@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { errorText } from "../util/error.js";
-import type { SecretsState } from "./api.js";
+import type { SecretsRead, SecretsState } from "./api.js";
 import { writeWhole, type SecretBox } from "./compute.js";
 
 const SECRETS_FILE = "storage-secrets.json";
@@ -18,8 +18,8 @@ const SECRETS_FILE = "storage-secrets.json";
 export const MAX_SECRETS_BYTES = 64 * 1024;
 
 export interface StorageSecrets {
-  /** The text kept, or null when none is (or it could not be read). */
-  load(): Promise<string | null>;
+  /** The text kept, or null when none is; with a problem when there is one that could not be read now. */
+  load(): Promise<SecretsRead>;
   /** Keeps `text`, or with null forgets what was kept; answers where it is kept. */
   save(text: unknown): Promise<SecretsState>;
 }
@@ -32,6 +32,8 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
   const keychain = () => (available ??= o.box.available().catch(() => false));
   /** Keeping and forgetting run one at a time, in the order asked: a slow encrypt never lands after a Forget. */
   let ops: Promise<unknown> = Promise.resolve();
+  /** The last read failed: the page doesn't know what the file holds, so a keep that fails too leaves it alone. */
+  let unread = false;
 
   const write = async (text: string): Promise<boolean> => {
     const encrypted = await keychain();
@@ -41,21 +43,32 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
     return encrypted;
   };
 
-  const read = async (): Promise<string | null> => {
-    let saved: { data?: unknown; encrypted?: unknown };
+  const read = async (): Promise<SecretsRead> => {
+    unread = false;
+    const failed = (e: unknown): SecretsRead => {
+      unread = true;
+      return { text: null, problem: `The remembered sign-ins could not be read from this computer (${errorText(e)}). They are still kept: restart NuoCAD to try again.` };
+    };
+    let raw: string;
     try {
-      saved = JSON.parse(fs.readFileSync(file, "utf8")) as typeof saved;
-    } catch {
-      return null;
+      raw = fs.readFileSync(file, "utf8");
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "ENOENT" ? { text: null } : failed(e);
     }
-    if (typeof saved.data !== "string") return null;
+    let saved: { data?: unknown; encrypted?: unknown } | null;
+    try {
+      saved = JSON.parse(raw) as typeof saved;
+    } catch {
+      return { text: null }; // damaged: there is nothing to read back, now or later
+    }
+    if (typeof saved?.data !== "string") return { text: null };
     try {
       const text = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
       // Kept in a plain file while the keychain could not encrypt it: now that it can, it moves there.
       if (saved.encrypted !== true && (await keychain())) await write(text).catch(() => undefined);
-      return text;
-    } catch {
-      return null;
+      return { text };
+    } catch (e) {
+      return failed(e);
     }
   };
 
@@ -76,12 +89,14 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
             fs.rmSync(file, { force: true });
             return { kept: false, encrypted: false };
           }
-          return { kept: true, encrypted: await write(text) };
+          const encrypted = await write(text);
+          unread = false;
+          return { kept: true, encrypted };
         } catch (e) {
           if (text === null) return { kept: true, encrypted: false, problem: `The remembered credentials could not be removed from this computer (${errorText(e)}).` };
-          // What was kept before must not come back at the next start in their place.
+          // What was kept before must not come back at the next start in their place, unless the page never saw it.
           try {
-            fs.rmSync(file, { force: true });
+            if (!unread) fs.rmSync(file, { force: true });
           } catch {
             // Left as it was: the next start reads the credentials kept before.
           }

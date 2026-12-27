@@ -21,8 +21,9 @@ This is no port iteration, so it names no solidcraft commit. Decisions D1 to D7 
   keeps to itself. GitHub gets one commit per save, and can start a new repository with a README.
 - **Save As… shows a live 3D view** to frame the design's preview picture, and keeps screenshots with the design. PNGs
   are compressed as far as they go.
-- **The desktop app remembers sign-ins and tokens** in the system's keychain, unless you untick Remember. The web app
-  forgets them when the page closes, unless you tick it: it then keeps them in the browser's storage.
+- **The desktop app remembers sign-ins and tokens** in the system's keychain, unless you untick Remember. If the
+  keychain can't be read at one start, NuoCAD says so and has them again at the next. The web app forgets them when the
+  page closes, unless you tick Remember: it then keeps them in the browser's storage.
 - **File › Open Demo Design…** opens a demo's finished design without playing its construction.
 - **"Also save as" is now called "Export on save".**
 - **For agents:** `file.save` takes `format: "directory"`, and `doc.open` and `nuocad-mcp` take a project folder. A

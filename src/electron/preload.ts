@@ -5,7 +5,7 @@
 
 import { contextBridge, ipcRenderer } from "electron";
 import { version } from "../version.js";
-import { CHANNELS, MAX_TITLE, type AgentDelivered, type AgentDown, type AgentServerState, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type SecretsState, type SignInAnswer, type TokenState, type UpdateState } from "./api.js";
+import { CHANNELS, MAX_TITLE, type AgentDelivered, type AgentDown, type AgentServerState, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type SecretsRead, type SecretsState, type SignInAnswer, type TokenState, type UpdateState } from "./api.js";
 
 let readySent = false;
 /** The progress listener of each running job. */
@@ -82,7 +82,7 @@ const api: DesktopApi = {
   },
   secrets: {
     load() {
-      return ipcRenderer.invoke(CHANNELS.secretsLoad) as Promise<string | null>;
+      return ipcRenderer.invoke(CHANNELS.secretsLoad) as Promise<SecretsRead>;
     },
     save(text) {
       return ipcRenderer.invoke(CHANNELS.secretsSave, typeof text === "string" ? text : null) as Promise<SecretsState>;

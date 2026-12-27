@@ -428,13 +428,17 @@ in `src/storage/signIn.ts`; no secret is in the code. Only Google's desktop clie
   provider's secret in the repository.
 - **The answer in the browser** crosses a `BroadcastChannel`, not `window.opener`: the services' pages cut that link.
 - **How long it lasts.** Access tokens are renewed five minutes before they end. Microsoft lets a browser app renew for
-  24 hours, and Google not at all (above), after which the user connects again; a desktop sign-in and Dropbox have no such
-  end.
+  24 hours, and Google not at all (above), after which the user connects again; Dropbox has no such end. A desktop
+  sign-in is renewed at the first use after a start, so it lasts over restarts: at Microsoft for 90 days without use and
+  at GitHub for six months, both counted anew with each renewal. At Google it ends after 7 days while the app there is in
+  "Testing".
 - **GitHub can't create a repository** for a signed-in user: that takes the permission "Administration", which would
   also let NuoCAD delete repositories. The dialog points to GitHub's own page; a personal access token still can.
 - **Remembered** by default in the desktop edition, in the keychain; forgotten by default in the browser, which could only
-  keep it unencrypted in its storage (owner, 2026-12-27).
-- **Disconnect** forgets the sign-in, and ends it at Dropbox. Microsoft, Google and GitHub end it in the account's settings; Google's
+  keep it unencrypted in its storage (owner, 2026-12-27). A keychain that can't be read at a start (macOS asks again after
+  a new build, and a person may say no) loses nothing: the kept credentials stay as they are, the user is told, and a new
+  sign-in has them read once more, to keep both. In the browser, a tab takes up what another one stored before it writes.
+- **Disconnect** forgets the sign-in, and ends it at Dropbox, or says that it could not. Microsoft, Google and GitHub end it in the account's settings; Google's
   own way would also cut off NuoCAD on the user's other computers.
 - **UI only**, for want of an agent that could sign in as a person (`TODOS.md`).
 

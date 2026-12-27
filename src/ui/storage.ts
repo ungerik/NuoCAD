@@ -58,7 +58,7 @@ import { designName, openNow, dropChanges, linksReplaced } from "./file";
 import { registerStorageHooks, useStorageDialog } from "./dialogs/storageState";
 import type { DesktopSecrets } from "../electron/api.js";
 import { desktop } from "./desktop";
-import { appStorage, onStorageChanged } from "./prefs";
+import { appStorage, onStorageChanged, watchStorage } from "./prefs";
 import { endTool } from "./sketch/tools";
 import { reloadOnHotUpdate } from "./hot";
 import { onDesignLeft, REPLAYING, useStore } from "./store";
@@ -103,9 +103,21 @@ const DEFAULT_SETTINGS: StorageSettings = {
 /** The settings where none are stored: the desktop edition remembers, as its keychain encrypts what is kept. */
 const freshSettings = (): StorageSettings => ({ ...DEFAULT_SETTINGS, rememberCredentials: keychain() !== null });
 
-function readSettings(): StorageSettings {
+/** The stored text this page last read or wrote: any other is another tab's. */
+let storedText: string | null = null;
+
+/** The settings' text in storage, or null when there is none or it can't be read. */
+function readStored(): string | null {
   try {
-    const raw = appStorage()?.getItem(STORAGE_SETTINGS_KEY);
+    return appStorage()?.getItem(STORAGE_SETTINGS_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readSettings(raw = readStored()): StorageSettings {
+  storedText = raw;
+  try {
     if (!raw) return freshSettings();
     const p = JSON.parse(raw) as Partial<StorageSettings>;
     const remember = typeof p.rememberCredentials === "boolean" ? p.rememberCredentials : keychain() !== null;
@@ -158,7 +170,7 @@ function withSecrets(s: StorageSettings, text: string): StorageSettings {
   } catch {
     return s;
   }
-  const pick = (own: string, k: string) => own || (typeof p[k] === "string" ? (p[k] as string).slice(0, 4096) : "");
+  const pick = (own: string, k: string) => own || (typeof p[k] === "string" ? (p[k] as string) : "");
   return {
     ...s,
     githubToken: pick(s.githubToken, "githubToken"),
@@ -173,6 +185,8 @@ function withSecrets(s: StorageSettings, text: string): StorageSettings {
   };
 }
 
+/** How often the keychain was read: only the newest read counts. */
+let secretsReads = 0;
 /** The text the keychain was last asked to keep (undefined: not asked yet this session). */
 let keptSecrets: string | null | undefined;
 /** The newest text to keep, while a keep is under way: the ones typed in between are skipped, never written late. */
@@ -204,10 +218,21 @@ function keepSecrets(box: DesktopSecrets, text: string | null): void {
   })();
 }
 
+/** What this page knows of the keychain's credentials: all of them, nothing yet as they are being read, or nothing as they
+ *  could not be read. Until it knows them it writes none over them. */
+let secretsRead: "done" | "reading" | "failed" = "done";
+/** The newest read of the keychain, which a service's credentials wait for (a system dialog may hold it up). */
+let readingSecrets: Promise<void> = Promise.resolve();
+
 function persistSettings(s: StorageSettings): void {
   const box = keychain();
   // The desktop edition keeps remembered credentials in the keychain, so its localStorage never holds them.
-  if (box) keepSecrets(box, s.rememberCredentials ? secretsText(s) : null);
+  if (box) {
+    if (!s.rememberCredentials) keepSecrets(box, null);
+    else if (secretsRead === "done") keepSecrets(box, secretsText(s));
+    // New credentials after a failed read: the kept ones are read once more, to keep both.
+    else if (secretsRead === "failed" && secretsText(s) !== null) queueMicrotask(() => void loadRememberedSecrets(true));
+  }
   try {
     const storage = appStorage();
     if (!storage) return;
@@ -236,29 +261,73 @@ function persistSettings(s: StorageSettings): void {
             },
           };
     storage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(toStore));
+    storedText = readStored();
   } catch {
     // Ignore storage quota or disabled storage
   }
 }
 
+const sameSignIn = (a: CloudTokens | null, b: CloudTokens | null): boolean => a?.accessToken === b?.accessToken && a?.refreshToken === b?.refreshToken && a?.expiresAt === b?.expiresAt;
+
+/** Takes up what another tab of the browser edition stored since this one last read or wrote, so that writing this tab's
+ *  settings doesn't bring back a sign-in ended there, or credentials told there not to be remembered. Credentials that
+ *  are only in this tab's memory stay. */
+function takeUpOtherTabs(raw: string | null = readStored()): void {
+  // Taken away (the site's data cleared): this tab keeps its own, as the preferences do.
+  if (raw === null || raw === storedText || keychain()) return;
+  const own = useStorageUI.getState().settings;
+  const theirs = readSettings(raw);
+  /** Whether they replace this tab's credentials, or only fill in for those it has none of. */
+  const replace = theirs.rememberCredentials && own.rememberCredentials;
+  const text = (mine: string, stored: string) => (replace ? stored : mine || stored);
+  // An unchanged sign-in stays the same object: a renewal under way knows it by that.
+  const signIn = (mine: CloudTokens | null, stored: CloudTokens | null) => (sameSignIn(mine, stored) || (!replace && mine) ? mine : stored);
+  useStorageUI.setState({
+    settings: {
+      rememberCredentials: theirs.rememberCredentials,
+      githubToken: text(own.githubToken, theirs.githubToken),
+      dropboxToken: text(own.dropboxToken, theirs.dropboxToken),
+      gdriveToken: text(own.gdriveToken, theirs.gdriveToken),
+      onedriveToken: text(own.onedriveToken, theirs.onedriveToken),
+      dropboxSignIn: signIn(own.dropboxSignIn, theirs.dropboxSignIn),
+      onedriveSignIn: signIn(own.onedriveSignIn, theirs.onedriveSignIn),
+      gdriveSignIn: signIn(own.gdriveSignIn, theirs.gdriveSignIn),
+      githubSignIn: signIn(own.githubSignIn, theirs.githubSignIn),
+      s3: { ...theirs.s3, accessKeyId: text(own.s3.accessKeyId, theirs.s3.accessKeyId), secretAccessKey: text(own.s3.secretAccessKey, theirs.s3.secretAccessKey) },
+    },
+  });
+}
+
 /** The desktop edition, at start and when the preferences storage changes: the credentials the keychain remembers come
- *  back, and any an earlier build left in localStorage move to the keychain (persistSettings writes both). */
-export async function loadRememberedSecrets(): Promise<void> {
+ *  back, and any an earlier build left in localStorage move to the keychain (persistSettings writes both). When they
+ *  can't be read, the keychain is left as it is and the user told. `again`: new credentials are waiting to be kept, so
+ *  they replace what still can't be read. */
+export function loadRememberedSecrets(again = false): Promise<void> {
+  const read = readRememberedSecrets(again);
+  readingSecrets = read;
+  return read;
+}
+
+async function readRememberedSecrets(again: boolean): Promise<void> {
   const box = keychain();
+  secretsRead = "done";
   if (!box) return;
   // Not remembered: nothing stays in the keychain or in localStorage (an earlier build may have left some there).
   if (!useStorageUI.getState().settings.rememberCredentials) return persistSettings(useStorageUI.getState().settings);
-  let text: string | null = null;
-  try {
-    text = await box.load();
-  } catch {
-    // Nothing kept, or the keychain refused: the tokens are typed again.
+  secretsRead = "reading";
+  const read = ++secretsReads;
+  const { text, problem } = await box.load().catch((e: unknown) => ({ text: null, problem: `The remembered sign-ins could not be read: ${errorText(e)}` }));
+  if (read !== secretsReads) return; // the storage changed meanwhile: a newer read is under way
+  if (problem && !again) {
+    secretsRead = "failed";
+    return useStore.getState().say(problem, true);
   }
+  secretsRead = "done";
   const s = useStorageUI.getState().settings;
   if (!s.rememberCredentials) return; // unticked meanwhile: forgotten
   const merged = text ? withSecrets(s, text) : s;
   if (text) keptSecrets = text;
-  useStorageUI.setState({ settings: merged });
+  useStorageUI.setState((u) => ({ settings: merged, credentialsRead: u.credentialsRead + (text ? 1 : 0) }));
   persistSettings(merged);
 }
 
@@ -267,6 +336,8 @@ export interface StorageUIState {
   readonly activeBackend: string;
   readonly currentSaved: SavedState | null;
   readonly settings: StorageSettings;
+  /** Rises when remembered credentials came back from the keychain: a dialog open already lists what they reach. */
+  readonly credentialsRead: number;
   openSaveDialog(backend?: string): void;
   openLoadDialog(backend?: string): void;
   closeStorageDialog(): void;
@@ -280,6 +351,7 @@ export const useStorageUI = create<StorageUIState>()((set, get) => ({
   activeBackend: opfsSupported() ? OPFS_BACKEND_ID : "local-file",
   currentSaved: null,
   settings: readSettings(),
+  credentialsRead: 0,
   openSaveDialog(backend) {
     useStorageDialog.setState({ dialog: "save" });
     set({ dialog: "save", ...(backend ? { activeBackend: backend } : {}) });
@@ -299,6 +371,7 @@ export const useStorageUI = create<StorageUIState>()((set, get) => ({
     set({ currentSaved });
   },
   updateSettings(patch) {
+    takeUpOtherTabs();
     const next: StorageSettings = {
       ...get().settings,
       ...patch,
@@ -311,10 +384,18 @@ export const useStorageUI = create<StorageUIState>()((set, get) => ({
 
 // Honor `configurePrefsStorage` (including `storage: null` for embedding hosts); the desktop edition's remembered
 // credentials come from its keychain.
+let unwatchStored: (() => void) | null = null;
+function watchStored(): void {
+  unwatchStored?.();
+  const storage = appStorage();
+  unwatchStored = storage && watchStorage(storage, STORAGE_SETTINGS_KEY, takeUpOtherTabs);
+}
 onStorageChanged(() => {
   useStorageUI.setState({ settings: readSettings() });
+  watchStored();
   void loadRememberedSecrets();
 });
+watchStored();
 void loadRememberedSecrets();
 
 /** An access token is renewed this long before it ends, so one handed out lasts through a slow upload. */
@@ -322,9 +403,28 @@ const RENEW_BEFORE_MS = 5 * 60_000;
 /** The renewals under way, by the sign-in they renew: a list and its previews ask at once. */
 const renewing = new Map<CloudTokens, Promise<CloudTokens>>();
 
+/** New tokens for `signIn`, kept in its place, from one request for all who ask. */
+function renewed(provider: SignInProvider, signIn: CloudTokens, refreshToken: string): Promise<CloudTokens> {
+  const under = renewing.get(signIn);
+  if (under) return under;
+  const key = SIGN_IN_KEYS[provider];
+  const renewal = renewSignIn(provider, refreshToken).then((tokens) => {
+    takeUpOtherTabs();
+    // Disconnected, or connected to another account, while it was renewed: these are not wanted any more.
+    if (useStorageUI.getState().settings[key] === signIn) useStorageUI.getState().updateSettings({ [key]: tokens });
+    return tokens;
+  });
+  renewing.set(signIn, renewal);
+  const done = () => void renewing.delete(signIn);
+  renewal.then(done, done);
+  return renewal;
+}
+
 /** The access token for a service: the sign-in's, renewed when it ends, else the pasted one, else null. */
 export async function cloudToken(provider: SignInProvider): Promise<string | null> {
   const key = SIGN_IN_KEYS[provider];
+  await readingSecrets;
+  takeUpOtherTabs();
   const now = useStorageUI.getState().settings;
   const signIn = now[key];
   if (!signIn) return now[TOKEN_KEYS[provider]] || null;
@@ -332,6 +432,7 @@ export async function cloudToken(provider: SignInProvider): Promise<string | nul
   const { label } = SIGN_IN_PROVIDERS[provider];
   /** The sign-in is over: forgotten, unless it was replaced meanwhile. */
   const ended = (cause?: unknown): StorageError => {
+    takeUpOtherTabs();
     if (useStorageUI.getState().settings[key] === signIn) useStorageUI.getState().updateSettings({ [key]: null });
     return new StorageError("Unauthorized", `Your ${label} sign-in has ended. Connect to ${label} again under File › Save As… or Open….`, { cause });
   };
@@ -339,19 +440,8 @@ export async function cloudToken(provider: SignInProvider): Promise<string | nul
     if (signIn.expiresAt > Date.now()) return signIn.accessToken;
     throw ended();
   }
-  let renewal = renewing.get(signIn);
-  if (!renewal) {
-    renewal = renewSignIn(provider, signIn.refreshToken).then((tokens) => {
-      // Disconnected, or connected to another account, while it was renewed: these are not wanted any more.
-      if (useStorageUI.getState().settings[key] === signIn) useStorageUI.getState().updateSettings({ [key]: tokens });
-      return tokens;
-    });
-    renewing.set(signIn, renewal);
-    const done = () => void renewing.delete(signIn);
-    renewal.then(done, done);
-  }
   try {
-    await renewal;
+    await renewed(provider, signIn, signIn.refreshToken);
   } catch (e) {
     if (e instanceof StorageError && e.code === "Unauthorized") throw ended(e);
     // It could not be renewed now (offline), but may have a few minutes left.
@@ -372,14 +462,25 @@ export function cloudConnected(s: StorageSettings, provider: SignInProvider): bo
   return s[SIGN_IN_KEYS[provider]] !== null || s[TOKEN_KEYS[provider]] !== "";
 }
 
+/** Has Dropbox end a sign-in, for which it takes an access token that still holds. */
+async function endDropboxSignIn(signIn: CloudTokens): Promise<void> {
+  try {
+    const holds = !signIn.refreshToken || signIn.expiresAt - RENEW_BEFORE_MS > Date.now();
+    const { accessToken } = holds ? signIn : await renewed("dropbox", signIn, signIn.refreshToken!);
+    const res = await fetch("https://api.dropboxapi.com/2/auth/token/revoke", { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!res.ok && res.status !== 401) throw new Error(`HTTP ${res.status}`); // 401: it had ended already
+  } catch (e) {
+    if (e instanceof StorageError && e.code === "Unauthorized") return; // the same
+    useStore.getState().say(`NuoCAD forgot your Dropbox sign-in, but could not tell Dropbox to end it (${errorText(e)}). To end it there too, disconnect NuoCAD in your Dropbox settings, under Connected apps.`, true);
+  }
+}
+
 /** Forgets a service's sign-in here. Dropbox is also told to end it. Microsoft offers apps no way to, GitHub only
  *  ones with a secret, and Google would end NuoCAD's access for the person's other computers too. */
 export function disconnectCloud(provider: SignInProvider): void {
   const signIn = useStorageUI.getState().settings[SIGN_IN_KEYS[provider]];
   useStorageUI.getState().updateSettings({ [SIGN_IN_KEYS[provider]]: null, [TOKEN_KEYS[provider]]: "" });
-  if (signIn && provider === "dropbox") {
-    void fetch("https://api.dropboxapi.com/2/auth/token/revoke", { method: "POST", headers: { Authorization: `Bearer ${signIn.accessToken}` } }).catch(() => undefined);
-  }
+  if (signIn && provider === "dropbox") void endDropboxSignIn(signIn);
 }
 
 let registry: StorageRegistry | null = null;
@@ -395,7 +496,7 @@ export function getStorageRegistry(): StorageRegistry {
   r.register(new DropboxBackend({ getToken: () => cloudToken("dropbox") }));
   r.register(new GoogleDriveBackend({ getToken: () => cloudToken("gdrive") }));
   r.register(new OneDriveBackend({ getToken: () => cloudToken("onedrive") }));
-  r.register(new S3Backend({ getConfig: () => useStorageUI.getState().settings.s3 }));
+  r.register(new S3Backend({ getConfig: async () => (await readingSecrets, useStorageUI.getState().settings.s3) }));
   registry = r;
   return r;
 }

@@ -77,6 +77,7 @@ export function LoadDialog() {
   const settings = useStorageUI((s) => s.settings);
   const updateSettings = useStorageUI((s) => s.updateSettings);
   const activeBackend = useStorageUI((s) => s.activeBackend);
+  const credentialsRead = useStorageUI((s) => s.credentialsRead);
 
   const [tab, setTab] = useState<LoadTab>(OPFS_BACKEND_ID);
   const [projects, setProjects] = useState<readonly ProjectSummary[]>([]);
@@ -204,7 +205,7 @@ export function LoadDialog() {
 
   useEffect(() => {
     if (open) void refreshList(tab, false);
-  }, [open, tab, refreshList]);
+  }, [open, tab, refreshList, credentialsRead]);
 
   if (!open) return null;
 

@@ -271,17 +271,28 @@ export class GitHubBackend implements VersionedStorageBackend {
   }
 
   /** The repositories a GitHub App's user token (`ghu_`, a sign-in of signIn.ts) can write: those the App is installed
-   *  on, in each account. `/user/repos` would name others too, whose saves GitHub refuses. */
+   *  on, in each account. `/user/repos` would name others too, whose saves GitHub refuses. An account that suspended the
+   *  App, or won't let it list (an organization that wants its own sign-on first), doesn't hide the others'. */
   private async installedRepos(signal?: AbortSignal): Promise<readonly GitHubRepoJson[]> {
-    const { installations } = await this.requestJson<{ installations: ReadonlyArray<{ id: number }> }>("/user/installations?per_page=100", {}, true, signal);
+    const { installations } = await this.requestJson<{ installations: ReadonlyArray<{ id: number; suspended_at?: string | null }> }>("/user/installations?per_page=100", {}, true, signal);
     const repos: GitHubRepoJson[] = [];
-    for (const { id } of installations) {
+    let denied: StorageError | null = null;
+    for (const { id, suspended_at } of installations) {
+      if (suspended_at) continue;
       for (let page = 1; ; page++) {
-        const r = await this.requestJson<{ total_count: number; repositories: readonly GitHubRepoJson[] }>(`/user/installations/${id}/repositories?per_page=100&page=${page}`, {}, true, signal);
+        let r: { total_count: number; repositories: readonly GitHubRepoJson[] };
+        try {
+          r = await this.requestJson<{ total_count: number; repositories: readonly GitHubRepoJson[] }>(`/user/installations/${id}/repositories?per_page=100&page=${page}`, {}, true, signal);
+        } catch (e) {
+          if (!(e instanceof StorageError) || (e.code !== "Forbidden" && e.code !== "NotFound")) throw e;
+          denied = e;
+          break;
+        }
         repos.push(...r.repositories);
         if (r.repositories.length === 0 || page * 100 >= r.total_count) break;
       }
     }
+    if (denied && repos.length === 0) throw denied;
     return repos.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
 

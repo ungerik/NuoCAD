@@ -146,10 +146,17 @@ export interface SecretsState {
   readonly problem?: string;
 }
 
+/** The storage credentials read back: `text` null when none are kept, or, with a `problem` to tell the user, when some
+ *  are and could not be read now. */
+export interface SecretsRead {
+  readonly text: string | null;
+  readonly problem?: string;
+}
+
 /** The storage credentials the page remembers (GitHub, Dropbox, Google Drive, OneDrive tokens, S3 keys), as one text
  *  the page writes and reads: kept in the keychain by the main process instead of the page's localStorage. */
 export interface DesktopSecrets {
-  load(): Promise<string | null>;
+  load(): Promise<SecretsRead>;
   save(text: string | null): Promise<SecretsState>;
 }
 

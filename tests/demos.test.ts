@@ -289,7 +289,9 @@ describe("File › Open Demo Design… in the mounted app", () => {
     expect(asked).toEqual(["Open Demo Design: the changes to Sketch basics (from demo) since it was last saved will be lost. Continue?"]);
     expect(useStore.getState().doc.name).toBe("Sketch basics (from demo)");
     agree = true;
+    const fits = useStore.getState().fitRequest;
     expect(await demos.openDemoDesign(shapes)).toBe(true);
+    expect(useStore.getState().fitRequest).toBeGreaterThan(fits); // the view goes to the new design
     expect(useStore.getState().doc.name).toBe(`${shapes.title} (from demo)`);
     file.setFileIO(null);
   });

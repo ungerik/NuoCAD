@@ -34,16 +34,16 @@ describe("the desktop edition's storage credentials", () => {
   it("keeps them encrypted by the keychain, reads them back, and forgets them", async () => {
     const dir = tmp();
     const secrets = createStorageSecrets({ userData: dir, box: keychain });
-    expect(await secrets.load()).toBeNull();
+    expect(await secrets.load()).toEqual({ text: null });
     expect(await secrets.save(CREDENTIALS)).toEqual({ kept: true, encrypted: true });
     const onDisk = fs.readFileSync(file(dir), "utf8");
     expect(onDisk).not.toContain("github_pat_example");
     expect(onDisk).not.toContain("s3-secret-example");
     // A new start (a new store over the same folder) reads them back.
-    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toBe(CREDENTIALS);
+    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toEqual({ text: CREDENTIALS });
     expect(await secrets.save(null)).toEqual({ kept: false, encrypted: false });
     expect(fs.existsSync(file(dir))).toBe(false);
-    expect(await secrets.load()).toBeNull();
+    expect(await secrets.load()).toEqual({ text: null });
   });
 
   // Linux without a secret service: a file only this account reads, said so; once the keychain works, they move there.
@@ -51,7 +51,7 @@ describe("the desktop edition's storage credentials", () => {
     const dir = tmp();
     expect(await createStorageSecrets({ userData: dir, box: noKeychain }).save(CREDENTIALS)).toEqual({ kept: true, encrypted: false });
     expect(fs.statSync(file(dir)).mode & 0o777).toBe(0o600);
-    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toBe(CREDENTIALS);
+    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toEqual({ text: CREDENTIALS });
     expect(JSON.parse(fs.readFileSync(file(dir), "utf8"))).toMatchObject({ encrypted: true });
     expect(fs.readFileSync(file(dir), "utf8")).not.toContain("github_pat_example");
   });
@@ -62,7 +62,7 @@ describe("the desktop edition's storage credentials", () => {
     await secrets.save(CREDENTIALS);
     const state = await secrets.save("x".repeat(MAX_SECRETS_BYTES + 1));
     expect(state).toMatchObject({ kept: true, encrypted: false, problem: expect.stringContaining("too long") });
-    expect(await secrets.load()).toBe(CREDENTIALS);
+    expect(await secrets.load()).toEqual({ text: CREDENTIALS });
   });
 
   // Keeps and forgets run in the order asked: a slow encrypt never lands after the Forget that followed it.
@@ -80,11 +80,25 @@ describe("the desktop edition's storage credentials", () => {
     expect(fs.existsSync(file(dir))).toBe(false);
   });
 
+  // macOS asks again after a new build, and a person may say no: the sign-ins come back once the keychain answers.
+  it("keeps what the keychain refused to read, also when it then refuses to keep anything", async () => {
+    const dir = tmp();
+    await createStorageSecrets({ userData: dir, box: keychain }).save(CREDENTIALS);
+    const no = async () => { throw new Error("User denied access"); };
+    const refusing = createStorageSecrets({ userData: dir, box: { ...keychain, encrypt: no, decrypt: no } });
+    expect(await refusing.load()).toEqual({ text: null, problem: "The remembered sign-ins could not be read from this computer (User denied access). They are still kept: restart NuoCAD to try again." });
+    expect(await refusing.save("{}")).toMatchObject({ kept: false, problem: expect.stringContaining("could not be kept") });
+    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toEqual({ text: CREDENTIALS });
+    // Forgetting them is still possible.
+    expect(await refusing.save(null)).toEqual({ kept: false, encrypted: false });
+    expect(fs.existsSync(file(dir))).toBe(false);
+  });
+
   it("reads nothing from a damaged file", async () => {
     const dir = tmp();
     fs.writeFileSync(file(dir), "{not json");
-    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toBeNull();
+    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toEqual({ text: null });
     fs.writeFileSync(file(dir), JSON.stringify({ encrypted: true, data: 5 }));
-    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toBeNull();
+    expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toEqual({ text: null });
   });
 });

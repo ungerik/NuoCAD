@@ -322,7 +322,8 @@ export function onOtherTab(listener: (before: Stored, after: Stored) => void): (
   return () => otherTab.delete(listener);
 }
 
-function watch(storage: PrefsStorage, key: string): () => void {
+/** Calls `heard` with the new text when another tab writes `key`; returns what stops it. */
+export function watchStorage(storage: PrefsStorage, key: string, heard: (value: string | null) => void): () => void {
   if (storage.subscribe) {
     // A host's subscribe that throws leaves the storage unwatched, not the app unmounted; so does an unsubscribe that
     // throws, which would otherwise stop the rest of mountNuoCAD's unmount.
@@ -387,7 +388,7 @@ export function configurePrefsStorage(options: PrefsOptions = {}): () => void {
   }
   written = text;
   usePrefs.setState(parseStored(text, target.defaults));
-  const stop = storage ? watch(storage, target.key) : () => {};
+  const stop = storage ? watchStorage(storage, target.key, heard) : () => {};
   unwatch = stop;
   if (moved) for (const r of reloaders) r();
   return () => {

@@ -234,6 +234,7 @@ export async function openDemoDesign(demo: Demo, read: (bytes: Uint8Array) => Pr
   if (!r.ok) return s.say(`Open Demo Design ${demo.title}: ${r.code}: ${r.what}`, true), false;
   const warnings = await openHandedOver(r.project, `${demo.title} (from demo)`, "Open Demo Design");
   if (warnings === null) return false;
+  useStore.getState().requestFit();
   useStore.getState().say(`Opened the demo design ${demo.title}; undo walks back through its steps${warnings.length ? ` (${warnings.join("; ")})` : ""}`);
   return true;
 }

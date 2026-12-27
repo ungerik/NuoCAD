@@ -29,6 +29,16 @@ export interface GoogleDriveBackendOptions {
   readonly fetch?: FetchLike;
 }
 
+/** What tells one content of a file from another. Not Drive's `version`: it also rises when only the file's details
+ *  change, by Drive's own doing too, and a save would then report a conflict with itself. */
+interface DriveRevision {
+  readonly headRevisionId?: string;
+  readonly md5Checksum?: string;
+  readonly modifiedTime?: string;
+}
+const REVISION_FIELDS = "headRevisionId,md5Checksum,modifiedTime";
+const revisionOf = (f: DriveRevision): string | undefined => f.headRevisionId ?? f.md5Checksum ?? f.modifiedTime;
+
 /** Creates a `ProjectLocator` for a `.nuocad` zip file in Google Drive. `fileId` is omitted for a brand-new file. */
 export function gdriveLocator(params: { readonly name: string; readonly fileId?: string; readonly folderId?: string }): ProjectLocator {
   const withExt = params.name.toLowerCase().endsWith(PROJECT_EXTENSION) ? params.name : `${params.name}${PROJECT_EXTENSION}`;
@@ -84,7 +94,7 @@ export class GoogleDriveBackend implements StorageBackend {
     if (folderId) clauses.push(`'${folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' in parents`);
     const qs = new URLSearchParams({
       q: clauses.join(" and "),
-      fields: "files(id,name,modifiedTime,size,version)",
+      fields: "files(id,name,modifiedTime,size)",
       orderBy: "modifiedTime desc",
       pageSize: "100",
     });
@@ -112,12 +122,12 @@ export class GoogleDriveBackend implements StorageBackend {
     if (typeof fileId !== "string" || !fileId) throw new StorageError("BadFormat", "Google Drive locator is missing fileId");
     const tok = await this.token();
 
-    const metaRes = await safeFetch(this.fetchFn, `${this.apiBase}/files/${encodeURIComponent(fileId)}?fields=id,name,version,modifiedTime,size`, {
+    const metaRes = await safeFetch(this.fetchFn, `${this.apiBase}/files/${encodeURIComponent(fileId)}?fields=id,name,size,${REVISION_FIELDS}`, {
       headers: { Authorization: `Bearer ${tok}` },
       signal,
     });
     if (!metaRes.ok) await throwHttpError(metaRes, `Google Drive metadata ${fileId}`);
-    const meta = (await metaRes.json()) as { id: string; name: string; version?: string; modifiedTime?: string; size?: string };
+    const meta = (await metaRes.json()) as { id: string; name: string; size?: string } & DriveRevision;
     if (meta.size && Number(meta.size) > MAX_PART_BYTES) throw new StorageError("TooLarge", `${meta.name} exceeds ${MAX_PART_BYTES} bytes`);
 
     const mediaRes = await safeFetch(this.fetchFn, `${this.apiBase}/files/${encodeURIComponent(fileId)}?alt=media`, {
@@ -131,7 +141,7 @@ export class GoogleDriveBackend implements StorageBackend {
     return {
       project: read.project,
       locator: gdriveLocator({ name: meta.name, fileId: meta.id }),
-      revisionToken: meta.version ?? meta.modifiedTime,
+      revisionToken: revisionOf(meta),
       entryDigests: entryDigests(projectToEntries(read.project)),
     };
   }
@@ -153,13 +163,13 @@ export class GoogleDriveBackend implements StorageBackend {
 
     // Optimistic concurrency check when updating an existing file.
     if (fileId && !options?.force && options?.previous?.revisionToken) {
-      const checkRes = await safeFetch(this.fetchFn, `${this.apiBase}/files/${encodeURIComponent(fileId)}?fields=version,modifiedTime`, {
+      const checkRes = await safeFetch(this.fetchFn, `${this.apiBase}/files/${encodeURIComponent(fileId)}?fields=${REVISION_FIELDS}`, {
         headers: { Authorization: `Bearer ${tok}` },
         signal,
       });
       if (!checkRes.ok) await throwHttpError(checkRes, `Google Drive metadata ${fileId}`);
-      const cur = (await checkRes.json()) as { version?: string; modifiedTime?: string };
-      const remote = cur.version ?? cur.modifiedTime;
+      const cur = (await checkRes.json()) as DriveRevision;
+      const remote = revisionOf(cur);
       if (remote && remote !== options.previous.revisionToken) {
         throw new StorageError("Conflict", `${name} was modified in Google Drive since it was loaded`, { remoteRevision: remote });
       }
@@ -168,7 +178,7 @@ export class GoogleDriveBackend implements StorageBackend {
     const metadata: Record<string, unknown> = { name, mimeType: "application/zip" };
     if (!fileId && folderId) metadata["parents"] = [folderId];
 
-    let saved: { id: string; name: string; version?: string; modifiedTime?: string };
+    let saved: { id: string; name: string } & DriveRevision;
     if (bytes.length <= MULTIPART_MAX_BYTES) {
       const boundary = `nuocad_${Date.now().toString(36)}`;
       const body = [
@@ -176,8 +186,8 @@ export class GoogleDriveBackend implements StorageBackend {
         `--${boundary}\r\nContent-Type: application/zip\r\nContent-Transfer-Encoding: base64\r\n\r\n${bytesToBase64(bytes)}\r\n--${boundary}--`,
       ].join("");
       const url = fileId
-        ? `${this.uploadBase}/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,version,modifiedTime`
-        : `${this.uploadBase}/files?uploadType=multipart&fields=id,name,version,modifiedTime`;
+        ? `${this.uploadBase}/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,${REVISION_FIELDS}`
+        : `${this.uploadBase}/files?uploadType=multipart&fields=id,name,${REVISION_FIELDS}`;
       const res = await safeFetch(this.fetchFn, url, {
         method: fileId ? "PATCH" : "POST",
         headers: { Authorization: `Bearer ${tok}`, "Content-Type": `multipart/related; boundary=${boundary}` },
@@ -185,12 +195,12 @@ export class GoogleDriveBackend implements StorageBackend {
         signal,
       });
       if (!res.ok) await throwHttpError(res, `Google Drive upload ${name}`);
-      saved = (await res.json()) as { id: string; name: string; version?: string; modifiedTime?: string };
+      saved = (await res.json()) as { id: string; name: string } & DriveRevision;
     } else {
       // Resumable upload for files > 5 MiB.
       const initUrl = fileId
-        ? `${this.uploadBase}/files/${encodeURIComponent(fileId)}?uploadType=resumable&fields=id,name,version,modifiedTime`
-        : `${this.uploadBase}/files?uploadType=resumable&fields=id,name,version,modifiedTime`;
+        ? `${this.uploadBase}/files/${encodeURIComponent(fileId)}?uploadType=resumable&fields=id,name,${REVISION_FIELDS}`
+        : `${this.uploadBase}/files?uploadType=resumable&fields=id,name,${REVISION_FIELDS}`;
       const initRes = await safeFetch(this.fetchFn, initUrl, {
         method: fileId ? "PATCH" : "POST",
         headers: {
@@ -212,12 +222,12 @@ export class GoogleDriveBackend implements StorageBackend {
         signal,
       });
       if (!putRes.ok) await throwHttpError(putRes, `Google Drive resumable upload ${name}`);
-      saved = (await putRes.json()) as { id: string; name: string; version?: string; modifiedTime?: string };
+      saved = (await putRes.json()) as { id: string; name: string } & DriveRevision;
     }
 
     return {
       locator: gdriveLocator({ name: saved.name, fileId: saved.id, ...(folderId ? { folderId } : {}) }),
-      revisionToken: saved.version ?? saved.modifiedTime,
+      revisionToken: revisionOf(saved),
       entryDigests: entryDigests(projectToEntries(project, undefined, { includeSessions: options?.includeSessions })),
     };
   }

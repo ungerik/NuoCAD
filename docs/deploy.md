@@ -67,10 +67,12 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   host that compresses for each visitor has time for a low level only: 7.3 MB. At 20 Mbit/s the first solid can be built
   a second earlier (`scripts/bench-startup.ts`: 3.0 instead of 4.0 s). Without that setting the file is only unused, and
   a browser that does not take Brotli gets what it got before.
-- `/oauth-callback.html`: where Dropbox and OneDrive send a visitor back who signed in (`src/ui/cloudSignIn.ts`). The
-  address `https://nuocad.com/oauth-callback.html` is registered at both, so the page stays at that path. It hands the
-  answer to the open app and sends nothing to the server beyond the request for the page itself, whose address holds a
-  one-time code that is useless without the secret the app keeps; the host keeps no access log.
+- `/oauth-callback.html`: where Dropbox, OneDrive and Google Drive send a visitor back who signed in
+  (`src/ui/cloudSignIn.ts`). The address `https://nuocad.com/oauth-callback.html` is registered at all three, so the page
+  stays at that path. It hands the answer to the open app and sends nothing to the server beyond the request for the page
+  itself. For Dropbox and OneDrive that request's address holds a one-time code that is useless without the secret the
+  app keeps, and the host keeps no access log. Google Drive's answer is an access token for an hour; it stands after the
+  `#`, which a browser never sends to a server.
 - No cross-origin isolation headers are needed, and nothing is loaded from another site. The app reaches another
   address only when the visitor turns it on: Agent access and the Local bridge (nuocad-bridge on `127.0.0.1`), a
   Hugging Face Space or Endpoint for Vectorize (Preferences › Compute & MCP), or an external storage provider chosen in Load

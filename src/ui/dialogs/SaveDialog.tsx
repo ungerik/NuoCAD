@@ -76,6 +76,7 @@ export function SaveDialog() {
   const updateSettings = useStorageUI((s) => s.updateSettings);
   const activeBackend = useStorageUI((s) => s.activeBackend);
   const currentSaved = useStorageUI((s) => s.currentSaved);
+  const credentialsRead = useStorageUI((s) => s.credentialsRead);
   const doc = useStore((s) => s.doc);
 
   const previewRef = useRef<PreviewViewportHandle>(null);
@@ -84,7 +85,7 @@ export function SaveDialog() {
   const [opfsFormat, setOpfsFormat] = useState<"directory" | "zip">("directory");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
 
   // GitHub state (existing repo vs create new repo, root vs subdirectory, unpacked default vs zip)
   const [ghMode, setGhMode] = useState<"existing" | "new">("existing");
@@ -113,9 +114,12 @@ export function SaveDialog() {
     setGhSubdir((doc.name || "part").toLowerCase().replace(/[^a-z0-9._-]+/g, "-"));
     setCloudPath(`/${doc.name || "Untitled"}.nuocad`);
     setError(null);
-    setConflict(false);
+    setConflict(null);
     if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as TargetTab);
   }, [open, doc.name, activeBackend]);
+
+  /** Where the fields say to save. Force Overwrite is offered only while it is where the save ran into another design. */
+  const target = JSON.stringify([tab, name, opfsFormat, ghMode, ghSelectedRepo, ghBranch, ghPlacement, ghSubdir, ghFormat, cloudPath, settings.s3.endpoint, settings.s3.bucket, settings.s3.prefix]);
 
   const loadGitHubRepos = useCallback(async () => {
     if (!cloudConnected(useStorageUI.getState().settings, "github")) return setGhRepos([]);
@@ -145,7 +149,7 @@ export function SaveDialog() {
     if (open && tab === GITHUB_BACKEND_ID) {
       void loadGitHubRepos();
     }
-  }, [open, tab, loadGitHubRepos]);
+  }, [open, tab, loadGitHubRepos, credentialsRead]);
 
   useEffect(() => {
     if (!open) return;
@@ -202,18 +206,18 @@ export function SaveDialog() {
 
   const applySaveResult = (r: { readonly ok: boolean; readonly error?: string | undefined; readonly code?: string | undefined }) => {
     if (r.ok) {
-      setConflict(false);
+      setConflict(null);
       close();
     } else {
       setError(r.error ?? "Save failed");
-      setConflict(r.code === "Conflict");
+      setConflict(r.code === "Conflict" ? target : null);
     }
   };
 
   const handleSave = async (force = false) => {
     setBusy(true);
     setError(null);
-    setConflict(false);
+    setConflict(null);
     try {
       const previewPng =
         shotsState.preview.mode === "auto" ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? null) : undefined;
@@ -326,7 +330,7 @@ export function SaveDialog() {
     try {
       const r = await loadDesignFromBackend(currentSaved.locator, { skipConfirm: true });
       if (r.ok) {
-        setConflict(false);
+        setConflict(null);
         close();
       } else {
         setError(r.error);
@@ -353,7 +357,7 @@ export function SaveDialog() {
 
         <div className="storage-tabs" role="tablist">
           {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`storage-tab ${tab === t.id ? "active" : ""}`} onClick={() => (setTab(t.id), setError(null), setConflict(false))}>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`storage-tab ${tab === t.id ? "active" : ""}`} onClick={() => (setTab(t.id), setError(null), setConflict(null))}>
               {t.label}
             </button>
           ))}
@@ -575,7 +579,7 @@ export function SaveDialog() {
             {error && (
               <div className="storage-error">
                 <div>{error}</div>
-                {conflict && (
+                {conflict === target && (
                   <div className="storage-row" style={{ marginTop: 6 }}>
                     <button type="button" className="btn" disabled={busy} onClick={() => void handleSave(true)}>
                       Force Overwrite

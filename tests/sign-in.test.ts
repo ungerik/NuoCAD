@@ -16,6 +16,7 @@ import { awaitDeviceSignIn, beginDeviceSignIn, beginGooglePageSignIn, beginSignI
 import { StorageError } from "../src/storage/types.js";
 import { canSignIn, signInTo } from "../src/ui/cloudSignIn.js";
 import { configurePrefsStorage } from "../src/ui/prefs.js";
+import { useStore } from "../src/ui/store.js";
 import { cloudToken, connectCloud, disconnectCloud, STORAGE_SETTINGS_KEY, useStorageUI } from "../src/ui/storage.js";
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
@@ -350,7 +351,7 @@ describe("keeping a sign-in", () => {
       cancel: () => undefined,
       refresh: async () => ({ ok: true, tokens: { accessToken: "ghu_2", expiresAt: Date.now() + HOUR, refreshToken: "ghr_2" } }),
     };
-    vi.stubGlobal("nuocadDesktop", { edition: "desktop", cloud, secrets: { load: async () => null, save: async (t: string | null) => (saved.push(t), { kept: t !== null, encrypted: true }) } });
+    vi.stubGlobal("nuocadDesktop", { edition: "desktop", cloud, secrets: { load: async () => ({ text: null }), save: async (t: string | null) => (saved.push(t), { kept: t !== null, encrypted: true }) } });
     expect(canSignIn("github")).toBe(true);
     expect(canSignIn("gdrive")).toBe(false); // a build without Google's secret
     ui().updateSettings({ rememberCredentials: true });
@@ -367,7 +368,7 @@ describe("keeping a sign-in", () => {
     const fresh = () => (configurePrefsStorage({ storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) } }), ui().settings.rememberCredentials);
     kept.clear();
     expect(fresh()).toBe(false);
-    vi.stubGlobal("nuocadDesktop", { edition: "desktop", secrets: { load: async () => null, save: async () => ({ kept: true, encrypted: true }) } });
+    vi.stubGlobal("nuocadDesktop", { edition: "desktop", secrets: { load: async () => ({ text: null }), save: async () => ({ kept: true, encrypted: true }) } });
     kept.clear();
     expect(fresh()).toBe(true);
     ui().updateSettings({ rememberCredentials: false });
@@ -376,7 +377,7 @@ describe("keeping a sign-in", () => {
 
   it("in the desktop edition, brings every remembered sign-in back after a restart, and none that was not", async () => {
     let box: string | null = null;
-    vi.stubGlobal("nuocadDesktop", { edition: "desktop", secrets: { load: async () => box, save: async (t: string | null) => ((box = t), { kept: t !== null, encrypted: true }) } });
+    vi.stubGlobal("nuocadDesktop", { edition: "desktop", secrets: { load: async () => ({ text: box }), save: async (t: string | null) => ((box = t), { kept: t !== null, encrypted: true }) } });
     const keys = ["dropboxSignIn", "onedriveSignIn", "gdriveSignIn", "githubSignIn"] as const;
     const all = Object.fromEntries(keys.map((k) => [k, old({ accessToken: k, expiresAt: Date.now() + HOUR })]));
     /** The page starts anew: its settings are read from its storage and the keychain. */
@@ -393,7 +394,155 @@ describe("keeping a sign-in", () => {
   });
 });
 
+describe("a keychain that can't be read at start", () => {
+  const HELD = { dropboxSignIn: { accessToken: "D", refreshToken: "DR", expiresAt: Date.now() + HOUR }, s3SecretAccessKey: "s3_kept" };
+  const kept = new Map<string, string>();
+  const ui = () => useStorageUI.getState();
+  let box: string | null, refuse: boolean, hold: Promise<void> | null;
+  const start = () => configurePrefsStorage({ storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) } });
+  beforeEach(() => {
+    [box, refuse, hold] = [JSON.stringify(HELD), false, null];
+    kept.clear();
+    vi.stubGlobal("nuocadDesktop", { edition: "desktop", secrets: {
+      load: async () => (await hold, refuse ? { text: null, problem: "The remembered sign-ins could not be read from this computer (denied)." } : { text: box }),
+      save: async (t: string | null) => ((box = t), { kept: t !== null, encrypted: true }),
+    } });
+  });
+  afterEach(async () => {
+    ui().updateSettings({ rememberCredentials: false, dropboxSignIn: null, onedriveSignIn: null, s3: { ...ui().settings.s3, accessKeyId: "", secretAccessKey: "" } });
+    await new Promise((r) => setTimeout(r, 0));
+    vi.unstubAllGlobals();
+    configurePrefsStorage({ storage: null });
+  });
+
+  it("loses nothing: the user is told, and the next start has the sign-ins again", async () => {
+    refuse = true;
+    start();
+    await vi.waitFor(() => expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("could not be read") }));
+    ui().updateSettings({ s3: { ...ui().settings.s3, bucket: "parts" } });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(JSON.parse(box!)).toEqual(HELD);
+    refuse = false;
+    start();
+    expect(await cloudToken("dropbox")).toBe("D"); // waits for the keychain
+  });
+
+  it("keeps a new sign-in beside the others once it can be read, and in their place when it can't", async () => {
+    const od = { accessToken: "O", refreshToken: "OR", expiresAt: Date.now() + HOUR };
+    for (const readable of [true, false]) {
+      box = JSON.stringify(HELD);
+      refuse = true;
+      start();
+      await cloudToken("dropbox");
+      refuse = !readable;
+      ui().updateSettings({ onedriveSignIn: od });
+      await vi.waitFor(() => expect(JSON.parse(box!).onedriveSignIn).toEqual(od));
+      expect(JSON.parse(box!).dropboxSignIn).toEqual(readable ? HELD.dropboxSignIn : null);
+      ui().updateSettings({ dropboxSignIn: null, onedriveSignIn: null });
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  });
+
+  it("writes nothing over the kept ones while they are still being read", async () => {
+    let answer!: () => void;
+    hold = new Promise((r) => (answer = r));
+    start();
+    ui().updateSettings({ onedriveToken: "typed" });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(JSON.parse(box!)).toEqual(HELD);
+    answer();
+    await vi.waitFor(() => expect(JSON.parse(box!)).toMatchObject({ onedriveToken: "typed", dropboxSignIn: HELD.dropboxSignIn }));
+    ui().updateSettings({ onedriveToken: "" });
+  });
+});
+
+describe("two tabs of the browser edition", () => {
+  const ui = () => useStorageUI.getState();
+  const A = { accessToken: "A", refreshToken: "R", expiresAt: Date.now() + HOUR };
+  let text: string | null, tell: (v: string | null) => void;
+  /** The other tab stores `patch` over what is stored; `heard`: the browser has told this tab. */
+  const other = (patch: object, heard: boolean) => {
+    text = JSON.stringify({ ...JSON.parse(text!), ...patch });
+    if (heard) tell(text);
+  };
+  beforeEach(() => {
+    text = null;
+    configurePrefsStorage({ storage: { getItem: (k) => (k === STORAGE_SETTINGS_KEY ? text : null), setItem: (k, v) => void (k === STORAGE_SETTINGS_KEY && (text = v)), subscribe: (k, l) => (k === STORAGE_SETTINGS_KEY && (tell = l), () => undefined) } });
+    ui().updateSettings({ rememberCredentials: true, dropboxSignIn: A });
+  });
+  afterEach(() => {
+    ui().updateSettings({ rememberCredentials: false, dropboxSignIn: null, onedriveToken: "" });
+    configurePrefsStorage({ storage: null });
+  });
+
+  it.each([true, false])("a sign-in ended in the other stays ended here (told: %s)", (heard) => {
+    other({ dropboxSignIn: null }, heard);
+    ui().updateSettings({ onedriveToken: "typed" });
+    expect(ui().settings.dropboxSignIn).toBeNull();
+    expect(JSON.parse(text!)).toMatchObject({ dropboxSignIn: null, onedriveToken: "typed" });
+  });
+
+  it("unticking Remember in the other stores no credential from here again, but keeps this tab's until it closes", () => {
+    other({ rememberCredentials: false, dropboxSignIn: null }, false);
+    ui().updateSettings({ onedriveToken: "typed" });
+    expect(ui().settings).toMatchObject({ rememberCredentials: false, dropboxSignIn: A, onedriveToken: "typed" });
+    expect(JSON.parse(text!)).toMatchObject({ rememberCredentials: false, dropboxSignIn: null, onedriveToken: "" });
+  });
+
+  it("keeps an unchanged sign-in the same object, and its own settings when the stored ones are cleared", () => {
+    const mine = ui().settings.dropboxSignIn;
+    other({ onedriveToken: "theirs" }, true);
+    expect(ui().settings.onedriveToken).toBe("theirs");
+    expect(ui().settings.dropboxSignIn).toBe(mine);
+    tell(null);
+    expect(ui().settings.dropboxSignIn).toBe(mine);
+  });
+});
+
+describe("disconnecting from Dropbox", () => {
+  const ui = () => useStorageUI.getState();
+  const asked: string[] = [];
+  const dropbox = (revoke: () => Response) => vi.stubGlobal("fetch", async (u: string, init: RequestInit) => {
+    asked.push(`${new URL(String(u)).pathname} ${(init.headers as Record<string, string>)["Authorization"] ?? ""}`.trim());
+    return String(u).endsWith("/revoke") ? revoke() : json({ access_token: "new", expires_in: 3600 });
+  });
+  beforeEach(() => void asked.splice(0));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("renews an access token that ended first, as Dropbox takes no other", async () => {
+    dropbox(() => json(null));
+    ui().updateSettings({ dropboxSignIn: { accessToken: "old", refreshToken: "R", expiresAt: Date.now() - 1 } });
+    disconnectCloud("dropbox");
+    expect(ui().settings.dropboxSignIn).toBeNull();
+    await vi.waitFor(() => expect(asked).toEqual(["/oauth2/token", "/2/auth/token/revoke Bearer new"]));
+    expect(ui().settings.dropboxSignIn).toBeNull();
+  });
+
+  it("says so when Dropbox could not be told", async () => {
+    dropbox(() => json({}, 503));
+    ui().updateSettings({ dropboxSignIn: { accessToken: "A", refreshToken: "R", expiresAt: Date.now() + HOUR } });
+    disconnectCloud("dropbox");
+    await vi.waitFor(() => expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("could not tell Dropbox to end it (HTTP 503)") }));
+    expect(asked).toEqual(["/2/auth/token/revoke Bearer A"]);
+  });
+});
+
 describe("GitHub's repositories for a sign-in", () => {
+  it("come from the accounts that let NuoCAD list them, past suspended and refusing ones", async () => {
+    const r = { name: "r", full_name: "a/r", description: null, private: false, default_branch: "main", updated_at: "2026-12-10T00:00:00Z", owner: { login: "a" } };
+    const list = (ids: readonly number[]) => new GitHubBackend({
+      getToken: () => "ghu_1",
+      fetch: async (u) => {
+        const p = new URL(String(u)).pathname;
+        if (p === "/user/installations") return json({ installations: ids.map((id) => ({ id, suspended_at: id === 1 ? "2026-12-01T00:00:00Z" : null })) });
+        return p.includes("/3/") ? json({ total_count: 1, repositories: [r] }) : json({ message: "Resource protected by organization SAML enforcement" }, 403);
+      },
+    }).listUserRepos();
+    expect((await list([1, 2, 3])).map((x) => x.fullName)).toEqual(["a/r"]);
+    expect(await list([1])).toEqual([]);
+    expect(await code(list([2]))).toBe("Forbidden");
+  });
+
   it("are those the app is installed on, over every page, newest first", async () => {
     const repo = (n: number) => ({ name: `r${n}`, full_name: `a/r${n}`, description: null, private: false, default_branch: "main", updated_at: `2026-12-${String(10 + (n % 15)).padStart(2, "0")}T00:00:00Z`, owner: { login: "a" } });
     const asked: string[] = [];

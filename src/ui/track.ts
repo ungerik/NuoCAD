@@ -774,8 +774,9 @@ export function stateAt(events: readonly TrackEvent[], rev: number): Partial<{ [
 
 /** The messages of the file commands (src/ui/file.ts, src/ui/storage.ts, src/ui/video.ts, Also save as's "Saved …; …" and "Also save as: …")
  *  and of a replay that would not begin (a watched file's refusal quotes its lines): they can name other files and
- *  folders on this machine. So can what is said of a file or a part of the design that another one took the place of. */
-export const FILE_MESSAGE = /^(Open|Save|Saved|Export on save|Each Save now also exports|Watch Recording|Export Video|Replay|Load|GitHub)\b|another design was opened meanwhile/;
+ *  folders on this machine, and so can what kept the storage sign-ins from being read or written. So can what is said
+ *  of a file or a part of the design that another one took the place of. */
+export const FILE_MESSAGE = /^(Open|Save|Saved|Export on save|Each Save now also exports|Watch Recording|Export Video|Replay|Load|GitHub)\b|^The (remembered )?(credentials|sign-ins) could not be |another design was opened meanwhile/;
 
 export class TrackRecorder {
   private events: TrackEvent[] = [];

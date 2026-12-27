@@ -249,6 +249,7 @@ Listens on `127.0.0.1:<port>` only (default `8765`, port probe range `BRIDGE_POR
 | File | Default Location | Mode | Purpose |
 |---|---|---|---|
 | `compute-token.json` | `<userData>/compute-token.json` | `0600` | Stores `{ encrypted, data, for? }`: HF token encrypted via `safeStorage` (or plaintext owner-only when no OS keychain is available) and optional pinned origin. |
+| `storage-secrets.json` | `<userData>/storage-secrets.json` | `0600` | Stores `{ encrypted, data }`: the remembered storage sign-ins, tokens and S3 keys, encrypted via `safeStorage` (or plaintext owner-only when no OS keychain is available). One that cannot be read at a start is left as it is. |
 | `mcp-tools.json` | `<userData>/mcp-tools.json` | default | Cached MCP tool list from the last linked window, served to `tools/list` while no window is linked, with the app's own tools that the cached list lacks. |
 | `electron/build.json` | Inside packaged app (`dist/desktop-app/electron/build.json`) | default | `{ "updates": "install" \| "notify" \| "off" }` written by `scripts/electron-package.ts`. |
 | `bridge-mcp-token` | `~/.config/nuocad/bridge-mcp-token` (or `$XDG_CONFIG_HOME/nuocad/`) | `0600` | Shared MCP client bearer credential used by both `nuocad-desktop` and `nuocad-bridge`. |

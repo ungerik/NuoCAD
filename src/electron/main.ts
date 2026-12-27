@@ -348,7 +348,7 @@ ipcMain.handle(CHANNELS.computeCheck, (e) => (fromApp(e) ? compute.check() : ref
 // The storage credentials the page remembers (GitHub, Dropbox, Google Drive, OneDrive, S3): in the keychain, not in the
 // page's localStorage.
 const storageSecrets = createStorageSecrets({ userData: app.getPath("userData"), box: keychainBox });
-ipcMain.handle(CHANNELS.secretsLoad, (e) => (fromApp(e) ? storageSecrets.load() : null));
+ipcMain.handle(CHANNELS.secretsLoad, (e) => (fromApp(e) ? storageSecrets.load() : { text: null }));
 ipcMain.handle(CHANNELS.secretsSave, (e, text: unknown) => (fromApp(e) ? storageSecrets.save(text) : { kept: false, encrypted: false }));
 
 // Signing in to Dropbox, OneDrive, Google Drive and GitHub: in the user's browser, back to a listener open only meanwhile.

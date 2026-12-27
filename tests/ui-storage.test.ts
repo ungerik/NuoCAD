@@ -190,7 +190,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     g.nuocadDesktop = {
       edition: "desktop",
       secrets: {
-        load: async () => kept,
+        load: async () => ({ text: kept }),
         save: async (text: string | null) => (saves.push(text), (kept = text), { kept: text !== null, encrypted: true }),
       },
     };

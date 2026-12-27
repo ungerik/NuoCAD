@@ -729,6 +729,21 @@ describe("Cloud API backends (Dropbox, Google Drive, OneDrive, S3) as .nuocad zi
     expect((await gdrive.load(saved.locator)).project.log).toBe(proj.log);
   });
 
+  // Drive raises `version` for changes to a file's details too, its own included.
+  it("GoogleDriveBackend reports a conflict for changed contents, not for a new version number", async () => {
+    let head = "rev1", version = 1;
+    const gdrive = new GoogleDriveBackend({ getToken: () => "g_tok", fetch: async (_u, init) => {
+      if (init?.method === "PATCH") head = "rev2";
+      return new Response(JSON.stringify({ id: "g1", name: "bracket.nuocad", version: String(version++), headRevisionId: head, md5Checksum: "m", modifiedTime: `2026-12-21T12:00:0${version}Z` }), { status: 200 });
+    } });
+    const loc = gdriveLocator({ name: "bracket", fileId: "g1" });
+    const saved = await gdrive.save(loc, sampleProject(true), { previous: { revisionToken: "rev1" } });
+    expect(saved.revisionToken).toBe("rev2");
+    await gdrive.save(loc, sampleProject(true), { previous: saved });
+    head = "someone else's";
+    await expect(gdrive.save(loc, sampleProject(true), { previous: saved })).rejects.toMatchObject({ code: "Conflict" });
+  });
+
   it("OneDriveBackend saves, lists, loads, and previews via Microsoft Graph API", async () => {
     const items = new Map<string, { id: string; name: string; bytes: Uint8Array; eTag: string }>();
     const od = new OneDriveBackend({
