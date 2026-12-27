@@ -32,7 +32,10 @@ PART=${2:-}
 { [ "$1" = --part ] && [[ $PART =~ ^[1-9][0-9]?$ ]] && [ "$PART" -le "$PARTS" ]; } || { echo "usage: scripts/tests/run.sh [--part <1 to $PARTS>]" >&2; exit 2; }
 part() { [ "$PART" = "$1" ]; }
 # No signature on the fixtures' commits, whatever the user's git does: gpg-agent runs out of memory when parts sign at once.
-export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false
+for key in commit.gpgsign tag.gpgsign; do
+  export GIT_CONFIG_COUNT=$((${GIT_CONFIG_COUNT:-0} + 1))
+  export "GIT_CONFIG_KEY_$((GIT_CONFIG_COUNT - 1))=$key" "GIT_CONFIG_VALUE_$((GIT_CONFIG_COUNT - 1))=false"
+done
 cd "$ROOT"
 TMP=${3:-$(mktemp -d "${TMPDIR:-/tmp}/nuocad-fixtures.XXXXXX")}
 # An early end waits for the background cases (expect_later): they still write below $TMP.
@@ -335,11 +338,9 @@ expect "test.sh --bench: a limit that is no number exits 2" 2 "takes a positive 
 # vitest dies while it writes the report.
 expect "test.sh --bench: a case over its limit exits 1" 1 "stopped after 0.2 s" -- sh -c "'$S/test.sh' --bench --limit 0.2 t2med_pipe_elbow 1>&2"
 
-# Value: protects=this file's parts run at the same time (scripts/lib/parts.sh) and still fail as one run did: a failed
-# case, a part that dies early and one that breaks after its last case each fail the stage, the output keeps the parts'
-# order, and an end by TERM leaves no process and no folder; fails_when=a part's exit code or missing counts are passed
-# over, or the parts outlive the run; why_new=the parts are new (2026-12-28); seam=scripts/tests/fake-parts.sh in place of
-# run.sh; no_claim=that the parts hold every case.
+# The parts of this file run at the same time and must still fail as one run did: for a failed case, a part that dies early,
+# one that breaks after its last case and one that ran nothing. The output keeps the parts' order, and an end by TERM
+# leaves no process and no folder. scripts/tests/fake-parts.sh stands in for this file.
 parts_of() { mkdir -p "$TMP/parts"; KINDS="$1" "$HERE/fake-parts.sh" "$(mktemp -d "$TMP/parts/XXXXXX")"; }
 expect "run_parts: the parts' cases add up" 0 "6 passed, 0 failed" -- parts_of "ok ok ok"
 expect "run_parts: ... and print in the parts' order, whichever ends first" 0 "part 1 ok part 2 ok part 3 ok" -- sh -c "KINDS='ok ok ok' '$HERE/fake-parts.sh' '$(mktemp -d "$TMP/parts/XXXXXX")' 2>&1 | tr -s '\\n ' ' '"
@@ -1459,14 +1460,16 @@ expect "sources: an unknown command exits 2 with usage" 2 "usage: scripts/lgpl-s
 
 elif part 10; then
 # --- test.sh --affected: the vitest files a change can affect (scripts/affected-tests.ts, tests/affected.ts) ---------
-# Value: protects=the lane sees what is committed, staged, changed and new since the merge base, a renamed file under both
-# names, runs what it chose and fails with it, says so when it runs everything or nothing, and never prints --all's
-# "all stages passed"; fails_when=one of git's four states is left out, a failing test's exit code is lost, or an unknown
-# file or an empty choice reads as a pass; why_new=the lane is new (2026-12-28); seam=a scratch copy with a history of its
-# own; no_claim=the rules themselves (tests/affected.test.ts).
+# In a scratch copy with a history of its own: the lane sees what is committed, staged, changed and new, runs what it chose
+# and fails with it, and never lets a run of everything, or of nothing, read as the other. The rules themselves are tested
+# in tests/affected.test.ts.
 D=$(scratch affected)
+# A node_modules folder of its own, as vitest keeps its results there.
+rm "$D/node_modules"; mkdir "$D/node_modules"; ln -s "$ROOT/node_modules/"* "$D/node_modules/"
 cp "$ROOT/.gitignore" "$ROOT/VERSION" "$ROOT/bun.lock" "$ROOT/"tsconfig*.json "$ROOT/"vite*.config.ts "$ROOT/CLAUDE.md" "$ROOT/.gitattributes" "$ROOT/.ship-request.json" "$D/"
-$COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude" "$ROOT/.claude-plugin" "$ROOT/.github" "$ROOT/.gstack" "$D/"
+$COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude-plugin" "$ROOT/.github" "$ROOT/.gstack" "$D/"
+# Not the rest of .claude, where agents keep whole worktrees.
+mkdir "$D/.claude"; $COPY "$ROOT/.claude/skills" "$D/.claude/"
 AG="git -C $D -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null"
 $AG init -q -b main && $AG add -A && $AG commit -q -m "fixture: the base" && $AG checkout -q -b work
 affected() { "$D/scripts/test.sh" --affected --since main "$@"; }
@@ -1476,7 +1479,7 @@ affected_run() { affected > "$TMP/affected.txt" 2>&1 || return; cat "$TMP/affect
 said() { grep -qxF -- "$1" "$TMP/affected.txt"; }
 expect "test.sh --affected: nothing changed is no pass" 0 "NO TEST RAN: nothing differs from the merge base with main. This is no pass" -- affected
 expect "test.sh --affected: unknown flag exits 2 with usage" 2 "usage: scripts/test.sh --affected" -- affected --no-such-flag
-expect "test.sh --integration --affected: usage, as --affected would skip the first" 2 "--integration does not go with --affected" -- "$D/scripts/test.sh" --integration --repo "$FAKE" --affected
+expect "test.sh --all --affected: usage, as --affected would skip the rest" 2 "--affected goes with no other lane or option" -- "$D/scripts/test.sh" --all --affected
 expect "test.sh --affected: an unknown --since exits 2" 2 "no merge base of HEAD with no-such-ref" -- "$D/scripts/test.sh" --affected --since no-such-ref
 $AG mv docs/themes.md docs/themes-moved.md && $AG commit -q -m "fixture: a renamed document"
 printf '\n' >> "$D/tests/web.test.ts" && $AG add tests/web.test.ts

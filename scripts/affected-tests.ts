@@ -94,6 +94,9 @@ if (!changed.length) {
   say(`NO TEST RAN: nothing differs from the merge base with ${since}. This is no pass; scripts/test.sh --all runs every test.`);
   process.exit(0);
 }
+// As vitest's command line sets them for every test, before Vite reads them.
+process.env.TEST = process.env.VITEST = "true";
+process.env.NODE_ENV ??= "test";
 // Without vitest's own triggers for the full suite, which take the plugin's package.json for the repository's
 // (EVERYTHING in tests/affected.ts stands in for them).
 const vitest = await createVitest("test", { root: ROOT, watch: false, reporters: ["dot"], forceRerunTriggers: [] });

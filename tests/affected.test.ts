@@ -12,7 +12,7 @@ const tests = files.filter((f) => /^tests\/[^/]+\.test\.ts$/.test(f));
 const textOf = new Map(files.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]));
 
 /** A call that opens or lists files, or starts a program, which the module graph does not show. */
-const BY_PATH = /\b(?:readFile|readFileSync|readdir|readdirSync|createReadStream|existsSync|copyFileSync|cpSync|openSync|spawn|spawnSync|execFile|execFileSync|execSync|fork|StdioClientTransport)\(|from "vite"|import\("vite"\)/;
+const BY_PATH = /\b(?:readFile|readFileSync|stat|statSync|lstatSync|realpathSync|opendirSync|fs\.open|readdir|readdirSync|createReadStream|existsSync|copyFileSync|cpSync|openSync|spawn|spawnSync|execFile|execFileSync|execSync|fork|StdioClientTransport)\(|from "vite"|import\("vite"\)/;
 
 /** A suite where each file is imported by the tests `graph` gives it. */
 const suite = (graph: Readonly<Record<string, readonly string[]>> = {}, over: Partial<Suite> = {}): Suite => ({
@@ -29,12 +29,10 @@ const chosen = async (changed: string[], s = suite()) => {
 };
 
 describe("the rules for affected tests", () => {
-  // Value: protects=a test that opens a file by its path or starts a program is known to --affected, so a change to that
-  // file cannot pass unnoticed; fails_when=a new test (or a helper it imports) does so without an entry in READS;
-  // why_new=the lane is new; seam=the test files' text; no_claim=that the entry names everything the test opens, or that
-  // a source module which opens files is noticed.
+  // By the text of the tests and the helpers they import. It cannot tell whether an entry names all that the test opens,
+  // nor see a source module that opens files.
   it("cover every test that opens files or starts programs", () => {
-    const importsOf = (f: string) => [...textOf.get(f)!.matchAll(/from "(\.[^"]+)"/g)].map((m) => path.posix.join(path.posix.dirname(f), m[1]!.replace(/\.js$/, ".ts"))).filter((x) => textOf.has(x));
+    const importsOf = (f: string) => [...textOf.get(f)!.matchAll(/(?:from |import\()"(\.[^"]+)"/g)].map((m) => path.posix.join(path.posix.dirname(f), m[1]!.replace(/\.js$/, ".ts"))).filter((x) => textOf.has(x));
     const opens = (f: string, seen = new Set<string>()): boolean => {
       if (seen.has(f)) return false;
       seen.add(f);
@@ -85,9 +83,7 @@ describe("the choice of affected tests", () => {
     expect(c.tests).toContain("tests/ui-ask.test.ts");
   });
 
-  // Value: protects=what the lists do not know runs everything instead of nothing; fails_when=an unknown or shared file is
-  // passed over, or a test that only scans a folder counts as knowing a file in it; why_new=the lane is new; seam=a
-  // stand-in for vitest's graph; no_claim=vitest's graph itself.
+  // A test that only scans a folder (SCANS) does not count as knowing a file in it.
   it("is the full suite for what every test rests on and for what nobody knows", async () => {
     for (const f of [...EVERYTHING, "vitest.config.ts", "new-folder/x.json", "tests/fixtures/new.json", "vite.new.config.ts"]) expect((await chosen([f, "README.md"])).full, f).toHaveLength(1);
     expect((await chosen(["a.config.ts"], suite({}, { config: ["a.config.ts"] }))).full).toHaveLength(1);
