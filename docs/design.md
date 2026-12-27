@@ -1371,7 +1371,8 @@ such lists folds in its own order (`docs/plans/2026-12-25-step-bodies.md`, decis
 *Note 2026-12-27 (`src/ops/replay.ts`, `replayPass`):* A step waits for the steps it names, even later ones. An extrude
 waits for its sketch's last Finish Sketch. A fillet waits for the step that made its edge. A step that reads or changes
 bodies also waits for earlier steps still waiting to change bodies or place another copy of a component (`heldBy`).
-That keeps the fillet behind any joins and cuts between it and the extrude. A mirrored component's bodies wait for
+That keeps the fillet behind any joins and cuts between it and the extrude. Construction planes, axes and points
+read bodies in this sense, and are listed in log order whatever order they were built in. A mirrored component's bodies wait for
 the source component's steps, even later sketches, so they hold up no other step under this rule. They read the
 bodies as they stand after the last of those steps. A sketch opened again does not move that place.
 

@@ -88,6 +88,26 @@ describe("a sketch opened again", () => {
     allOk(ops);
   });
 
+  it("leaves construction geometry on the body as it stands there, after a cut whose sketch is opened later", () => {
+    const ops = fresh();
+    const outline = rectangle(ops, "XY", [0, 0], [40, 40]);
+    const base = run(ops, "solid.extrude", { sketch: outline, distance: 10, name: "Block" }).feature;
+    const notch = rectangle(ops, "XY", [30, -5], [45, 45]);
+    run(ops, "solid.extrude", { sketch: notch, distance: 20, operation: "cut", targets: ["Block"] });
+    const edges = ops.getState().steps.find((s) => s.stepId === base)!.topology!.edges;
+    const front = { edge: { step: base, role: edges.find((e) => Math.hypot(e.midpoint[0] - 20, e.midpoint[1], e.midpoint[2] - 10) < 1e-6)!.role } };
+    run(ops, "construct.point.along_path", { path: front, t: 1, name: "End" });
+    run(ops, "construct.plane.along_path", { path: front, t: 0.5, name: "Middle" });
+    const built = () => { const { points, planes } = ops.getState(); return { end: points![0]!.at, middle: planes![0]!.frame.origin }; };
+    const before = built();
+    expectClose(before.end[0], 30);
+    expectClose(before.middle[0], 15);
+    reopen(ops, outline);
+    reopen(ops, notch);
+    allOk(ops);
+    expect(built()).toEqual(before);
+  });
+
   it("keeps the bodies in the order the design makes them", () => {
     const ops = fresh();
     const first = rectangle(ops, "XY", [0, 0], [10, 10]);

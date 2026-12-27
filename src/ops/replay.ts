@@ -1139,6 +1139,10 @@ export class Replayer {
     }
     // The bodies such a move took are known now: a step waits for it as for a move of those bodies by name.
     const needed = guessed.filter(({ move, reads }) => ctx.taken?.get(move)?.some((m) => reads.has(makerStep(m)))).map(({ step, move }) => waitKey(step, move));
+    // Planes, axes and points in the log's order too: one that waited for a sketch opened again was built after later ones.
+    inLogOrder(ctx.planes, ctx.order);
+    inLogOrder(ctx.axes, ctx.order);
+    inLogOrder(ctx.points, ctx.order);
     // Placements in the order the log made them, each numbered there: the lowest number no earlier placement of its
     // component holds. A placement that waits for a later parent (a reparent) keeps its name.
     if (ctx.occurrences.size) {
@@ -1289,14 +1293,15 @@ export class Replayer {
   }
 
   /** Whether a step builds on the bodies as they stand at its place in the log: one that makes, changes or places bodies, a
-   *  plane, a canvas on a face, a sketch on a face, and the step that opens a sketch for projections of the model or
-   *  constraints on it (not each of those: only one sketch is open at a time, so its steps run together). */
+   *  construction plane, axis or point, a canvas on a face, a sketch on a face, and the step that opens a sketch for
+   *  projections of the model or constraints on it (not each of those: only one sketch is open at a time, so its steps run
+   *  together). */
   private readsBodies(step: FoldedStep, folded: Folded): boolean {
     const p = step.params;
     if (step.command === "sketch.create") return parseFacePlane(p["plane"]) !== null || this.sessionReads(step, folded).length > 0;
     if (step.command === "sketch.edit") return this.sessionReads(step, folded).length > 0;
     if (step.command === "canvas.insert") return parseFacePlane(p["plane"]) !== null;
-    return isPlaneCommand(step.command) || changesModel(step) || step.command === "component.mirror.body";
+    return isConstructCommand(step.command) || changesModel(step) || step.command === "component.mirror.body";
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -9504,6 +9509,13 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
 /** Has step `stepId` do `apply` to the materials at its place in the log, whenever it is built. */
 function materialsAt(ctx: Ctx, stepId: string, apply: (t: MaterialTable) => void): void {
   ctx.materialChanges.push({ at: ctx.order.get(stepId) ?? 0, apply });
+}
+
+/** Puts `made`, by the step that made each, in the order of those steps. */
+function inLogOrder<T>(made: Map<string, T>, order: ReadonlyMap<string, number>): void {
+  const sorted = [...made].sort(([a], [b]) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+  made.clear();
+  for (const [id, x] of sorted) made.set(id, x);
 }
 
 /** Whether `s` builds, changes, moves or removes bodies. */
