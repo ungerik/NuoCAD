@@ -1368,6 +1368,13 @@ extension step or a split generate are folded in before the first step that list
 `tool_features` or `body_features`, so that step takes their bodies too. The log itself is not changed, and a log without
 such lists folds in its own order (`docs/plans/2026-12-25-step-bodies.md`, decision 6: where added steps are placed).
 
+*Note 2026-12-27 (`src/ops/replay.ts`, `replayPass`):* the order steps are built in. A step waits for the steps it names,
+which may stand later in the log: an extrude waits for its sketch's last Finish Sketch, a fillet for the step a resolution
+gave its edge to. A step that reads or changes bodies also waits for every earlier step that changes or places bodies and
+is itself still waiting (`heldBy`), named or not, so steps on one body are built in log order. Only where the earlier step
+waits for this one in turn is that second wait dropped. A step that would then write over a later step's change to a body
+it did not read fails (`overtaken`).
+
 **`resolved binding refs` is not optional.** Without it: a resolution that rebinds a chamfer
 from hole#1 to hole#2 changes no parameter and no input shape, so the memo returns the
 pre-resolution chamfer. Same for the active resolution set under an undo.

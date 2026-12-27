@@ -889,21 +889,77 @@ export class Replayer {
     // done again with the wait where the move turns out to take what the step reads.
     // A sketch's steps keep their order: one waits while an earlier step of its sketch waits (a sketch on a face, or a
     // projection, waiting for what it reads).
+    // A step that reads or changes bodies also keeps its place among the steps that change them (heldBy): a fillet named by
+    // an edge of the first extrude waits for the joins and cuts logged between them, though it names none.
     const sketchOf = (x: FoldedStep): string | null => (x.command === "sketch.create" ? x.stepId : (editsSketch(x.command) || x.command === "sketch.finish" || x.command === "sketch.edit") && typeof x.params["sketch"] === "string" ? x.params["sketch"] : null);
     // The waits of an edited sketch for a move that openEdited took away (waitKey).
     const opened = new Set<string>();
+    const producerLists = new Map<Folded, Map<string, string[]>>();
     const producers = (step: FoldedStep, by = folded) => {
-      const all = this.producersOf(step, by);
+      let lists = producerLists.get(by);
+      if (!lists) producerLists.set(by, (lists = new Map()));
+      let all = lists.get(step.stepId);
+      if (!all) lists.set(step.stepId, (all = this.producersOf(step, by)));
       return opened.size ? all.filter((p) => !opened.has(waitKey(step.stepId, p))) : all;
     };
     const waits = (step: FoldedStep, by = folded) => {
       if (producers(step, by).some((p) => ctx.onPath.has(p) && !results.has(p))) return true;
       const own = sketchOf(step);
-      if (own === null) return false;
-      for (const w of waiting) {
-        if (w === step) return false;
-        if (sketchOf(w) === own) return true;
+      if (own !== null) {
+        for (const w of waiting) {
+          if (w === step) break;
+          if (sketchOf(w) === own) return true;
+        }
       }
+      return heldBy(step) !== null;
+    };
+    // The step that changes bodies, logged before `step` and still waiting, that holds up `step`, which reads or changes
+    // bodies; null for none. One that waits for `step` in turn holds nothing up (a sketch edited to use an edge of the body
+    // its own pocket is in is read before the pocket). Kept until a step that others wait for (`awaited`) waits too: nothing
+    // else makes a circle.
+    const holders = new Map<string, FoldedStep>();
+    const awaited = new Set<string>();
+    const readers = new Map<string, boolean>();
+    const readsBodies = (s: FoldedStep): boolean => {
+      let reads = readers.get(s.stepId);
+      if (reads === undefined) readers.set(s.stepId, (reads = this.readsBodies(s, folded)));
+      return reads;
+    };
+    const heldBy = (step: FoldedStep): FoldedStep | null => {
+      const known = holders.get(step.stepId);
+      if (known && !results.has(known.stepId)) return known;
+      holders.delete(step.stepId);
+      if (!waiting.length || !readsBodies(step)) return null;
+      const at = ctx.order.get(step.stepId)!;
+      const free = new Set<string>();
+      for (const w of waiting) {
+        if (ctx.order.get(w.stepId)! >= at) break;
+        if (!changesModel(w) || !ctx.onPath.has(w.stepId) || reaches(w, step, at, free)) continue;
+        holders.set(step.stepId, w);
+        return w;
+      }
+      return null;
+    };
+    // Whether the waiting step `from` waits, over others too, for `to` at log place `at`. Of the waits heldBy adds, those of
+    // the steps before `to` count, so that where they close a circle the last step in the log gives way. `free`: the steps
+    // known not to.
+    const reaches = (from: FoldedStep, to: FoldedStep, at: number, free: Set<string>): boolean => {
+      const byId = new Map(waiting.map((s) => [s.stepId, s]));
+      const seen = new Set([from.stepId]);
+      const stack = [from];
+      while (stack.length) {
+        const s = stack.pop()!;
+        const own = sketchOf(s);
+        const place = ctx.order.get(s.stepId)!;
+        const before = own === null ? [] : waiting.slice(0, Math.max(0, waiting.indexOf(s))).filter((w) => sketchOf(w) === own);
+        const kept = place < at && readsBodies(s) ? waiting.filter((w) => ctx.order.get(w.stepId)! < place && changesModel(w)) : [];
+        for (const id of [...producers(s), ...[...before, ...kept].map((w) => w.stepId)]) {
+          if (id === to.stepId) return true;
+          const next = byId.get(id);
+          if (next && !seen.has(id) && !free.has(id)) seen.add(id), stack.push(next);
+        }
+      }
+      for (const id of seen) free.add(id);
       return false;
     };
     let waiting: FoldedStep[] = [];
@@ -979,6 +1035,14 @@ export class Replayer {
       if (waits(step)) {
         waiting.push(step);
         if (step.command === "sketch.finish") openEdited(step);
+        // Where a step before it waits for it, it may close a circle through one that was only held up (heldBy), which then
+        // runs.
+        if (awaited.has(step.stepId)) {
+          const held = waiting.filter((s) => holders.has(s.stepId));
+          holders.clear();
+          if (held.some((s) => !waits(s))) drain();
+        }
+        for (const id of producers(step)) awaited.add(id);
         circled ||= told !== null && !results.has(step.stepId) && circles(step);
       } else {
         run(step);
@@ -1074,6 +1138,17 @@ export class Replayer {
   private movesRead(step: FoldedStep, folded: Folded): string[] {
     const reads = step.command === "sketch.edit" ? this.sessionReads(step, folded) : isLinkCommand(step.command) || (isSketchEdit(step.command) && stepRefs(step.command, step.params)) ? this.linkProducers(step, folded) : [];
     return movesAffecting(step, folded, reads).filter((id) => !reads.includes(id));
+  }
+
+  /** Whether a step builds on the bodies as they stand at its place in the log: one that makes, changes or places bodies, a
+   *  plane, a canvas on a face, a sketch on a face, and the step that opens a sketch for projections of the model or
+   *  constraints on it (not each of those: only one sketch is open at a time, so its steps run together). */
+  private readsBodies(step: FoldedStep, folded: Folded): boolean {
+    const p = step.params;
+    if (step.command === "sketch.create") return parseFacePlane(p["plane"]) !== null || this.sessionReads(step, folded).length > 0;
+    if (step.command === "sketch.edit") return this.sessionReads(step, folded).length > 0;
+    if (step.command === "canvas.insert") return parseFacePlane(p["plane"]) !== null;
+    return isPlaneCommand(step.command) || changesModel(step);
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -5525,6 +5600,8 @@ export class Replayer {
     const cached = hit?.outcome;
     if (hit && cached && hit.result.status === "ok") {
       const outcome = renamedOutcome(cached, hit.names ?? names, names);
+      const lost = overtaken(step, ctx, outcome);
+      if (lost) return stepFailed(step, lost);
       return { result: resultOf(outcome, settle(outcome), true) };
     }
     // A build that failed fails again on the same inputs: it is cached too, so a failing step (a kernel trap
@@ -5535,6 +5612,9 @@ export class Replayer {
       // Measured as part of the build, so reads never call the kernel: a body the kernel cannot measure is a
       // failed (and cached) build like any other, and the body before it stays.
       for (const c of outcome.changes) if (c.body) this.measure(c.body);
+      // Not cached: another order of the steps builds it.
+      const lost = overtaken(step, ctx, outcome);
+      if (lost) return stepFailed(step, lost);
       const result = resultOf(outcome, settle(outcome), false);
       this.memoSet(step.stepId, memoKey, { result, outcome, names, gen: this.gen });
       return { result };
@@ -8727,6 +8807,19 @@ function bodyEntryAt(ctx: Ctx, name: string, at: string): BodyAt | undefined {
   return best;
 }
 
+/** Why `step` cannot give its bodies the shapes in `outcome`; null when it can. Replay builds a later step first where this
+ *  one waits for it (it names a face the later one made). Built on the body as it stood before that step, its result would
+ *  take that step's change off the body while both report ok. A fillet or chamfer builds on the body as it is now. */
+function overtaken(step: FoldedStep, ctx: Ctx, outcome: Outcome): string | null {
+  if (EDGE_BLENDS.has(step.command) && !isFullRound(step.command, step.params)) return null;
+  for (const c of outcome.changes) {
+    const now = ctx.bodyHistory.get(c.name)?.at(-1), read = bodyEntryAt(ctx, c.name, step.stepId);
+    if (!now || !read || now.maker !== c.maker || now.body === read.body) continue;
+    return `step ${now.step} comes after this step but had to be built before it, and this step would undo its change to ${c.name}: use a face or an edge that a step before this one made`;
+  }
+  return null;
+}
+
 /** The kernel's face numbers' names: `faceRoles` of a topology whose names are whole. */
 function rolesByIndex(t: Topology): string[] {
   const out: string[] = [];
@@ -8984,12 +9077,20 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
   };
 }
 
+/** Whether `s` builds, changes, moves or removes bodies. */
+function changesBodies(s: FoldedStep): boolean {
+  return BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || s.command === "solid.split_body" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete";
+}
+
+/** Whether `s` changes the bodies or where they are placed: a join reads how often a target's component is placed. */
+const changesModel = (s: FoldedStep): boolean => changesBodies(s) || s.command === "occurrence.copy" || s.command === "component.mirror.body";
+
 /** The steps before `step` in the log that build or change bodies: a boolean reads the bodies as they stand at its place. */
 function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || s.command === "solid.split_body" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
+    if (changesBodies(s)) out.push(s.stepId);
   }
   return out;
 }
@@ -9041,7 +9142,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
   const byId = new Map(folded.steps.map((s) => [s.stepId, s]));
   const closure = stepsBehind(folded, byId, refSteps);
   // The body the step recorded is read where the step it names no longer changes it (Replayer.boundBody). Only for moves
-  // that list steps: one by name does not wait for it, as designs saved before were built.
+  // that list steps: a move by name keeps its place before the step without this (replayPass heldBy).
   const maker = step.decided?.["maker"];
   const reads = typeof maker === "string" ? new Set([...closure, maker]) : closure;
   let may: Map<string, ReadonlySet<string> | null> | undefined;

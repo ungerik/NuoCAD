@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: a sketch opened again keeps the part (2026-12-27)
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **Edit Sketch and Finish Sketch no longer take material off the part.** Opening a finished sketch again, even without
+  changing it, could drop later joins, holes and fillets while every step still said it was fine: the Solid modeling
+  demo's bearing block lost its whole housing. It happened with a fillet or chamfer on an edge of an early extrude, with a
+  sketch that uses where its plane cuts a body, and in a few rarer cases. Such steps were built before the ones listed
+  ahead of them; now each keeps its place in the timeline. A design saved with parts missing for this reason shows them
+  again when it is opened.
+- **A thickened wall stays on its surface** where the moves before it were given other bodies and another sketch was then
+  edited; it missed the surface's last move.
+- **The body list keeps the timeline's order** after a sketch is edited; the bodies built on it went to the end of the list.
+- **A step that can only be built by undoing a later one fails and says so**, instead of dropping the later step's change.
+- Every demo and recorded session is now tested by opening each of its sketches again.
+
 ## Unreleased: the NuoCAD menu (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit.
