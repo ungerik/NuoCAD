@@ -31,9 +31,9 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   PlaneGCS's place. One open decision asks what happens to saved designs when the solver changes. The plan was revised
   after a review: recovery covers a crash and not an operation that hangs, a body's record holds NuoCAD's names beside
   its shape, and the licence is decided before the first built module is published.
-- `docs/plans/README.md`, `TODOS.md` and the README's document map list both. `docs/design.md`,
-  `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated note that points at
-  them.
+- `docs/plans/README.md` and `TODOS.md` list both, and the README's document map lists the research.
+  `docs/design.md`, `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated
+  note that points at them.
 
 ## Unreleased: the agent asks you, and hears what you do (2026-12-27)
 
