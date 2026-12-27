@@ -11,3 +11,6 @@ publish.workspace = true
 [dependencies]
 nuocad-kernel-api.workspace = true
 nuocad-kernel-geom.workspace = true
+
+[lints]
+workspace = true

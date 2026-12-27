@@ -43,11 +43,16 @@ Handle(Message_ProgressIndicator) indicator();
 struct Stopped {};
 void check_stopped();
 
-/// Runs one recipe. Nothing it throws gets past here.
+/// Throws `Stopped` once the deadline has passed.
+void in_time();
+
+/// Runs one recipe, unless the deadline has passed: what OCCT has no place to stop in ends with the call it is in. Nothing
+/// it throws gets past here.
 template <class Recipe>
 int guarded(const char* function, Recipe&& recipe) noexcept {
   try {
     enter(function);
+    in_time();
     recipe();
     return NK_OK;
   } catch (...) {

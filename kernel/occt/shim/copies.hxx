@@ -17,6 +17,9 @@
 
 namespace nk {
 
+/// `shape` as if no other shape had it as a part. OCCT notes that in the shape itself, when a result takes a whole body in.
+TopoDS_Shape unused(const TopoDS_Shape& shape);
+
 class Copies {
 public:
   /// A copy. What two shapes share, their copies share.

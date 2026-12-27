@@ -87,15 +87,17 @@ double deadline = 0;
 uint32_t questions = 0;
 bool stopped = false;
 
+bool passed() {
+  if (deadline <= 0) return false;
+  questions++;
+  if (!stopped && emscripten_get_now() >= deadline) stopped = true;
+  return stopped;
+}
+
 class Deadline : public Message_ProgressIndicator {
   DEFINE_STANDARD_RTTI_INLINE(Deadline, Message_ProgressIndicator)
 protected:
-  bool UserBreak() override {
-    if (deadline <= 0) return false;
-    questions++;
-    if (!stopped && emscripten_get_now() >= deadline) stopped = true;
-    return stopped;
-  }
+  bool UserBreak() override { return passed(); }
   void Show(const Message_ProgressScope&, const bool) override {}
 };
 
@@ -175,6 +177,10 @@ int caught(const char* function) noexcept {
     error_function = function;
     return NK_NO_MEMORY;
   }
+}
+
+void in_time() {
+  if (passed()) throw Stopped{};
 }
 
 Handle(Message_ProgressIndicator) indicator() {

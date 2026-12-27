@@ -71,7 +71,7 @@ fn combined(operation: BooleanOperation, target: Operand, tools: &[Operand], sum
             return Err(refused("boolean", format!("{which} is not a closed solid"), summary));
         }
     }
-    let sound = |made: &Made| -> Result<bool> { Ok(solid_count(&made.body.shape)? == 0 || made.body.shape.is_valid()?) };
+    let sound = |made: &Made| -> Result<bool> { Ok(solid_count(&made.body.shape)? == 0 || made.body.is_valid()?) };
     // The names of the faces that several tools made one, before the target was intersected with them.
     let mut several: Vec<Option<String>> = Vec::new();
     let made = if let (BooleanOperation::Intersect, [first, others @ ..]) = (operation, tools)
@@ -104,9 +104,15 @@ fn combined(operation: BooleanOperation, target: Operand, tools: &[Operand], sum
     if pieces == 0 {
         return Ok(Answer { body: None, topology: Topology { vertices: Some(Vec::new()), ..Topology::default() }, pieces, origins: Vec::new() });
     }
-    if !made.body.shape.is_valid()? {
+    if !made.body.is_valid()? {
         return Err(not_built("boolean", UNRESOLVED, summary));
     }
+    let topology = trace::stage("name the parts", || named(&made, &several))?;
+    Ok(Answer { body: Some(made.body), topology, pieces, origins: made.origins })
+}
+
+/// The parts of what a boolean made under their names. A face named in `several` had that name on more than one tool.
+fn named(made: &Made, several: &[Option<String>]) -> Result<Topology> {
     let mut faces = Vec::new();
     for (k, f) in faces_of(&made.body.shape)?.iter().enumerate() {
         let role = made.roles[k].clone();
@@ -116,8 +122,7 @@ fn combined(operation: BooleanOperation, target: Operand, tools: &[Operand], sum
         named.mixed = mixed.then_some(true);
         faces.push(named);
     }
-    let topology = named_topology(&made.body.shape, faces)?;
-    Ok(Answer { body: Some(made.body), topology, pieces, origins: made.origins })
+    named_topology(&made.body.shape, faces)
 }
 
 /// The origins of an intersection's faces, those of the tools' union followed to the tools themselves.
@@ -135,7 +140,8 @@ fn through_union(made: &[FaceOrigin], union: &[FaceOrigin]) -> Vec<FaceOrigin> {
 /// A boolean that OCCT answered, valid before its faces are merged: merging the faces of what it could not resolve reads
 /// past an array, which ends the instance, or takes minutes.
 fn built(kind: BooleanKind, args: &[&Shape], tools: &[&Shape], merge: bool, errors: impl Fn() -> Fault, invalid: impl Fn() -> Fault) -> Result<Boolean> {
-    let mut builder = trace::stage("intersect", || Boolean::new(kind, args, tools, 0.0, true)).map_err(|e| if e.code == Code::NotBuilt { errors() } else { e.into() })?;
+    let mut builder =
+        trace::stage("intersect", || Boolean::new(kind, args, tools, 0.0, true)).map_err(|e| if e.code == Code::NotBuilt { errors() } else { e.into() })?;
     if !trace::check(format!("the {} is a valid shape", word(kind)), trace::stage("check", || builder.shape()?.is_valid())?) {
         return Err(invalid());
     }

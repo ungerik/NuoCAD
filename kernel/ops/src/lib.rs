@@ -188,7 +188,8 @@ impl Session {
             Request::Extrude { profiles, frame, extent } => Outcome::built(extrude::extrude(&profiles, &frame, &extent)?, History::default()),
             Request::Boolean { operation, target, tools } => {
                 let bodies = std::iter::once(&target).chain(&tools).map(|x| self.body(op, x.body)).collect::<Result<Vec<_>>>()?;
-                let operands: Vec<_> = bodies.iter().zip(std::iter::once(&target).chain(&tools)).map(|(body, x)| boolean::Operand { body, roles: &x.face_roles }).collect();
+                let operands: Vec<_> =
+                    bodies.iter().zip(std::iter::once(&target).chain(&tools)).map(|(body, x)| boolean::Operand { body, roles: &x.face_roles }).collect();
                 let boolean::Answer { body, topology, pieces, origins } = boolean::boolean(operation, operands[0], &operands[1..])?;
                 Outcome {
                     shapes: body.into_iter().collect(),
@@ -198,13 +199,14 @@ impl Session {
             }
             Request::Fillet { body, edges, radius, names, named_on } => {
                 let own = self.body(op, body)?;
-                let earlier = named_on
-                    .map(|all| all.into_iter().map(|id| id.map(|id| self.body(op, id)).transpose()).collect::<Result<Vec<_>>>())
-                    .transpose()?;
+                let earlier =
+                    named_on.map(|all| all.into_iter().map(|id| id.map(|id| self.body(op, id)).transpose()).collect::<Result<Vec<_>>>()).transpose()?;
                 let made = fillet::fillet(&own, &edges, radius, names, earlier.as_deref())?;
                 Outcome::built((made.shape, made.topology), recorded(made.origins))
             }
-            Request::Tessellate { body, purpose, tolerance } => Outcome::told(Response::Tessellation(tessellate::tessellate(&*self.body(op, body)?, purpose, tolerance)?)),
+            Request::Tessellate { body, purpose, tolerance } => {
+                Outcome::told(Response::Tessellation(tessellate::tessellate(&*self.body(op, body)?, purpose, tolerance)?))
+            }
             Request::Measure { body } => Outcome::told(Response::Measures(measure::measure(&*self.body(op, body)?)?)),
             Request::Topology { body } => {
                 let body = self.body(op, body)?;
@@ -239,7 +241,8 @@ impl Session {
                     rest.push((r.topology, r.solid, r.valid, r.entity, r.location));
                 }
                 let value = move |ids: &[BodyId]| {
-                    let shape = |(body, (topology, solid, valid, entity, location)): (&BodyId, _)| StepShape { body: *body, topology, solid, valid, entity, location };
+                    let shape =
+                        |(body, (topology, solid, valid, entity, location)): (&BodyId, _)| StepShape { body: *body, topology, solid, valid, entity, location };
                     Response::Step(StepRead { shapes: ids.iter().zip(rest).map(shape).collect(), left_out: left_out as u32 })
                 };
                 Outcome { shapes, history: History::default(), value: Box::new(value) }

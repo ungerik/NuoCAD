@@ -85,7 +85,12 @@ impl Ask<'_> {
         for (i, x) in cavities.iter().enumerate() {
             if cut.roles.contains(&Some(format!("{CAP}{i}"))) {
                 let Feature { roles, faces, cavity, .. } = x;
-                return Ok(Attempt::InTheWay(Feature { body: crate::body::Body::of(x.body.shape.clone()), roles: roles.clone(), faces: faces.clone(), cavity: *cavity }));
+                return Ok(Attempt::InTheWay(Feature {
+                    body: crate::body::Body::of(x.body.shape.clone()),
+                    roles: roles.clone(),
+                    faces: faces.clone(),
+                    cavity: *cavity,
+                }));
             }
         }
         let Some(cut_roles) = cut.roles.into_iter().collect::<Option<Vec<String>>>() else { return Ok(Attempt::No) };
@@ -235,7 +240,8 @@ fn named_pieces(shape: &Shape, faces: &[Shape], roles: &[String], made: &[usize]
     }
     // Pieces that end at the same faces, as those along one curved wall do, cannot be told apart: a number, which no
     // reference takes, stands for the faces.
-    let named: Vec<(usize, String, bool)> = pieces.into_iter().enumerate().filter_map(|(k, ends)| ends.map(|e| (k, format!("{}@{e}", raw[k].role), !e.is_empty()))).collect();
+    let named: Vec<(usize, String, bool)> =
+        pieces.into_iter().enumerate().filter_map(|(k, ends)| ends.map(|e| (k, format!("{}@{e}", raw[k].role), !e.is_empty()))).collect();
     for (k, role, ends) in &named {
         let own = std::mem::take(&mut raw[*k].role);
         let alone = named.iter().filter(|x| x.1 == *role).count() == 1;

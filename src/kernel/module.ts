@@ -22,11 +22,16 @@ export type ModuleMethod = "primitive" | "extrude" | "boolean" | "fillet" | "tes
 
 const MODELLING_RANGE_MM = 1e7;
 
-/** A failure of the module, with everything it says about it beside the sentence. */
-export class ModuleFailure extends KernelFailure {
-  constructor(readonly failure: Failure) {
-    super(failure.operation, failure.detail, failure.input);
-  }
+/** What the module said of each failure beside its sentence. */
+const told = new WeakMap<KernelFailure, Failure>();
+
+/** Everything the module said of a failure: its kind and its debug record. Undefined for one that came from elsewhere. */
+export const failureBehind = (e: unknown): Failure | undefined => (e instanceof KernelFailure ? told.get(e) : undefined);
+
+function thrown(f: Failure): KernelFailure {
+  const e = new KernelFailure(f.operation, f.detail, f.input);
+  told.set(e, f);
+  return e;
 }
 
 export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes"> {
@@ -162,7 +167,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   private run<R extends Request>(request: R, input: string, operation: string = request.op): AnswerTo<R> {
     const r = this.session.run(request, {}, input);
     if (r.ok) return r.value;
-    throw new ModuleFailure(r.failure.kind.type === "crashed" ? { ...r.failure, operation } : r.failure);
+    throw thrown(r.failure.kind.type === "crashed" ? { ...r.failure, operation } : r.failure);
   }
 
   private built({ body, topology }: { readonly body: BodyId; readonly topology: Topology }): { body: Body; topology: Topology } {

@@ -24,6 +24,7 @@ export interface KernelModule {
   _nuocad_build_info(): number;
   _nk_debug_area(): number;
   _nk_debug_length(): number;
+  _nk_memory_used(): number;
 }
 
 /** The start function of the module's JavaScript file. */
@@ -87,6 +88,11 @@ export class KernelInstance {
 
   get memoryBytes(): number {
     return this.module.wasmMemory.buffer.byteLength;
+  }
+
+  /** Bytes of its memory that the instance has taken so far. What it frees stays taken, so this is the most it ever needed. */
+  get memoryTaken(): number {
+    return this.alive(() => this.module._nk_memory_used()) ?? this.memoryBytes;
   }
 
   /** What the instance noted of its last calls. It can be read after a crash. */

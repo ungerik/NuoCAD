@@ -2,7 +2,7 @@
 
 use super::places::{LIE_TOLERANCE_MM, parameter_lines, point_on_face, same, told};
 use crate::fault::{Fault, Result};
-use crate::parts::{normal_near};
+use crate::parts::normal_near;
 use crate::trace;
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::js::sort_by;

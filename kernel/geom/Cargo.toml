@@ -10,3 +10,6 @@ publish.workspace = true
 
 [dependencies]
 nuocad-kernel-api.workspace = true
+
+[lints]
+workspace = true

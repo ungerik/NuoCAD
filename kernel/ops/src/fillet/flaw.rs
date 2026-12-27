@@ -2,8 +2,8 @@
 
 use super::Rounded;
 use super::places::{
-    MOST_PLACES, Owned, SKIN_TOLERANCE_MM, STRAIGHT_PARTS, Skin, SolidSides, bulges, distinct_points, edge_parts, edge_points, edge_slack, extreme_point, face_places,
-    farthest_points, is_convex, outline_points, points_on_face, spread, told,
+    MOST_PLACES, Owned, SKIN_TOLERANCE_MM, STRAIGHT_PARTS, Skin, SolidSides, bulges, distinct_points, edge_parts, edge_points, edge_slack, extreme_point,
+    face_places, farthest_points, is_convex, outline_points, points_on_face, spread, told,
 };
 use super::touch::{only_touch, touch_points};
 use super::wedges::{Side, Wedges, lie};
@@ -459,7 +459,11 @@ impl Notch<'_> {
 /// The faces of the part of `face` that lies inside a solid (`Common`) or outside it (`Cut`).
 fn clipped_face(kind: BooleanKind, face: &Shape, solid: &Shape) -> Result<Shapes> {
     let made = Boolean::new(kind, &[face], &[solid], 0.0, false).map_err(|e| {
-        if e.code == Code::NotBuilt { Fault::Plain(format!("the {} of a face did not build (OCCT reported errors)", crate::boolean::word(kind))) } else { e.into() }
+        if e.code == Code::NotBuilt {
+            Fault::Plain(format!("the {} of a face did not build (OCCT reported errors)", crate::boolean::word(kind)))
+        } else {
+            e.into()
+        }
     })?;
     Ok(made.shape()?.explore(Kind::Face)?)
 }

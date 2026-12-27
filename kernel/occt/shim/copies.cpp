@@ -106,6 +106,12 @@ bool has_ring_or_ball(const TopoDS_Shape& shape) {
 
 } // namespace
 
+TopoDS_Shape unused(const TopoDS_Shape& shape) {
+  TopoDS_Shape out = shape;
+  out.TShape(like(shape.TShape(), children(shape.TShape())));
+  return out;
+}
+
 TopoDS_Shape Copies::of(const TopoDS_Shape& whole) {
   if (!has_ring_or_ball(whole)) return cloned(whole);
   // Merging the faces of a boolean changes the surface of a ring or a ball itself now and then.

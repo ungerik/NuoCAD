@@ -25,20 +25,20 @@ pub fn tessellate(body: &Body, purpose: Purpose, tolerance: f64) -> Result<Tesse
 }
 
 fn ranges(body: &Body, mesh: &[u32]) -> Result<Vec<FaceRange>> {
-    faces_of(&body.shape)?.iter().zip(mesh.chunks_exact(2)).map(|(f, r)| Ok(FaceRange { start: r[0], count: r[1], center: f.center()? })).collect()
+    faces_of(&body.shape)?.iter().zip(mesh.as_chunks::<2>().0).map(|(f, r)| Ok(FaceRange { start: r[0], count: r[1], center: f.center()? })).collect()
 }
 
 fn display(body: &Body, tolerance: f64) -> Result<Tessellation> {
     let made = Mesh::of(&body.shape, tolerance, ANGLE, true)?;
     let m = made.read();
-    let edge = |(e, r): (&nuocad_kernel_occt::Shape, &[u32])| Ok(EdgeRange { start: r[0], count: r[1], midpoint: e.middle()? });
+    let edge = |(e, r): (&nuocad_kernel_occt::Shape, &[u32; 2])| Ok(EdgeRange { start: r[0], count: r[1], midpoint: e.middle()? });
     Ok(Tessellation::Display {
         positions: Floats(m.points.to_vec()),
         normals: Floats(m.normals.to_vec()),
         indices: Indices(m.indices.to_vec()),
         faces: ranges(body, m.faces)?,
         lines: Floats(m.lines.to_vec()),
-        edges: edges_of(&body.shape)?.iter().zip(m.edges.chunks_exact(2)).map(edge).collect::<Result<_>>()?,
+        edges: edges_of(&body.shape)?.iter().zip(m.edges.as_chunks::<2>().0).map(edge).collect::<Result<_>>()?,
     })
 }
 

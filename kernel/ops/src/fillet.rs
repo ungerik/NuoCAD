@@ -64,7 +64,8 @@ pub fn fillet(body: &Body, edges: &EdgePick, radius: f64, names: Option<FilletNa
             return Err(refused("fillet", "no edge to round", &summary));
         }
         let made = Ask { body, all, radius, names: &names, summary: &summary }.fitted(&picked)?;
-        let origin = |(from, now): (usize, &Vec<usize>)| now.iter().map(move |k| FaceOrigin { face: *k as u32, input: 0, from: from as u32 }).collect::<Vec<_>>();
+        let origin =
+            |(from, now): (usize, &Vec<usize>)| now.iter().map(move |k| FaceOrigin { face: *k as u32, input: 0, from: from as u32 }).collect::<Vec<_>>();
         let origins = made.images.iter().enumerate().flat_map(origin).collect();
         Ok(Made { shape: made.body.shape, topology: made.topology, origins })
     };
@@ -151,9 +152,17 @@ impl Ask<'_> {
         if let Attempt::InTheWay(Feature { cavity, roles, .. }) = &search.answer {
             let what = if *cavity { "hole or pocket" } else { "boss" };
             let role = roles.iter().find(|r| *r != CAP).map_or("undefined", String::as_str);
-            return Err(not_built("fillet", format!("{place}: it runs over a {what} ({role}), which would be lost; make it smaller, or make the {what} after the fillet"), self.summary));
+            return Err(not_built(
+                "fillet",
+                format!("{place}: it runs over a {what} ({role}), which would be lost; make it smaller, or make the {what} after the fillet"),
+                self.summary,
+            ));
         }
-        Err(not_built("fillet", format!("{place}: it needs more room than the faces beside the edge have, or runs into another part of the body; make it smaller"), self.summary))
+        Err(not_built(
+            "fillet",
+            format!("{place}: it needs more room than the faces beside the edge have, or runs into another part of the body; make it smaller"),
+            self.summary,
+        ))
     }
 
     fn attempt(&self, edges: &[Shape]) -> Result<Attempt> {
@@ -161,11 +170,14 @@ impl Ask<'_> {
         let what = format!("a round of {} mm on {} edge(s)", number(self.radius), edges.len());
         let plain = trace::stage("round", || self.rounded(self.body, edges, self.names)).inspect_err(|_| trace::tried(&*what, "not built"))?;
         let flaw = trace::stage("check", || round_flaw(self.body, &plain))?;
-        trace::tried(&*what, match flaw {
-            None => "sound",
-            Some(Flaw::Unsound) => "unsound",
-            Some(Flaw::Lost) => "a face is lost",
-        });
+        trace::tried(
+            &*what,
+            match flaw {
+                None => "sound",
+                Some(Flaw::Unsound) => "unsound",
+                Some(Flaw::Lost) => "a face is lost",
+            },
+        );
         let Some(flaw) = flaw else { return Ok(Attempt::Fits(Box::new(plain))) };
         match trace::stage("round without the holes", || self.around(edges, plain, flaw)) {
             // The way around did not build: the round is refused for what is wrong with OCCT's.
@@ -222,7 +234,11 @@ impl Ask<'_> {
             for e in picked {
                 if !builder.takes(e)? {
                     let named = Ask { names, ..*self }.edge_name(e.middle()?);
-                    return Err(not_built("fillet", format!("{named} takes no fillet: its faces meet smoothly along it, or it is a seam of one face"), self.summary));
+                    return Err(not_built(
+                        "fillet",
+                        format!("{named} takes no fillet: its faces meet smoothly along it, or it is a seam of one face"),
+                        self.summary,
+                    ));
                 }
             }
         }

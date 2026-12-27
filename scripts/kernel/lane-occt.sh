@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# The kernel module's lane, a part of `scripts/test.sh --kernel`: builds the module from a clean checkout in the container
+# and checks it. Needs Docker, bun, node and, once, the network. .github/workflows/kernel-occt.yml runs the same.
+#
+#   scripts/kernel/lane-occt.sh                      everything of the module that would ship
+#   scripts/kernel/lane-occt.sh --checked <variant>  the module's own checks on a build with assertions (assert), the
+#                                                    address sanitizer (asan) or the one for undefined behaviour (ubsan)
+#
+# The first run compiles OCCT for each variant (assert uses the release's), minutes on many cores. It is kept in the Docker
+# volume that scripts/kernel/container.sh names. What is built lies in kernel/build and is never uploaded anywhere.
+set -eu
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$ROOT"
+VARIANT=release
+case "${1:-}" in
+  "") ;;
+  --checked) VARIANT=${2:?a variant: assert, asan or ubsan} ;;
+  *) echo "usage: scripts/kernel/lane-occt.sh [--checked assert|asan|ubsan]" >&2; exit 2 ;;
+esac
+in_container() { scripts/kernel/container.sh "$@"; }
+step() { printf '\n== %s\n' "$1" >&2; }
+
+FOLDER=kernel/build/module
+[ "$VARIANT" = release ] || FOLDER=kernel/build/module-$VARIANT
+step "OCCT's libraries ($VARIANT)"
+# assert links the release's.
+OCCT=$VARIANT; [ "$VARIANT" != assert ] || OCCT=release
+in_container cargo run -q -p xtask -- occt --variant "$OCCT"
+if [ "$VARIANT" = release ]; then
+  step "the crates: generated files, clippy, tests"
+  in_container bash -c 'cargo run -q -p xtask -- ffi --check && cargo run -q -p xtask -- types --check &&
+    cargo clippy -q --workspace --exclude nuocad-kernel-wasm --all-targets -- -D warnings &&
+    cargo clippy -q --workspace --exclude xtask --target wasm32-unknown-emscripten -- -D warnings && cargo test -q'
+fi
+step "the module ($VARIANT)"
+in_container bash -c 'cargo run -q -p xtask -- module --variant "$1" && mkdir -p "/repo/$2" && cp "$NUOCAD_KERNEL_BUILD/module-$1"/nuocad-kernel.* "/repo/$2/"' lane "$VARIANT" "$FOLDER"
+export NUOCAD_KERNEL_MODULE=$FOLDER
+
+step "the module's own checks"
+OUT=$(mktemp)
+trap 'rm -f "$OUT"' EXIT
+if ! bunx vitest run --config scripts/kernel/vitest.config.ts >"$OUT" 2>&1; then cat "$OUT"; exit 1; fi
+cat "$OUT"
+# The sanitizer for undefined behaviour goes on after a finding.
+if grep -q "runtime error:" "$OUT"; then echo "the sanitizer found undefined behaviour" >&2; exit 1; fi
+[ "$VARIANT" = release ] || exit 0
+
+step "beside today's adapter"
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts
+step "beside today's adapter, unrelated memory allocated before each call"
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --disturb
+step "beside today's adapter, every body sent through bytes"
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts
+step "whether an operation changes the bodies it is given"
+KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts

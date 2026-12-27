@@ -139,8 +139,8 @@ fn feature_solid(faces: &[Shape], own: Vec<usize>, mouths: &[&Opening], roles: &
     let named: Option<Vec<String>> = faced.iter().map(|f| now.iter().position(|p| p.is_same(f)).map(|k| parts[k].1.to_owned())).collect();
     // A point on one of the faces. Any face will do, so a shallow wall that no sample hits passes the question on.
     let mut found = None;
-    for from in 0..own.len() {
-        if let Some(at) = strict_inside_point(&parts[from].0, Some(EPS))? {
+    for (from, (face, _)) in parts.iter().enumerate().take(own.len()) {
+        if let Some(at) = strict_inside_point(face, Some(EPS))? {
             found = Some((from, at));
             break;
         }

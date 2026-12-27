@@ -1,15 +1,16 @@
 //! Safe Rust over the shim (kernel/occt/shim/nk.h): every handle is freed once, every result code becomes a `Result`, and
 //! no other crate says `unsafe` to OpenCascade.
 
-#[allow(clippy::all)]
-mod ffi;
 mod build;
+#[allow(clippy::all)]
+#[rustfmt::skip]
+mod ffi;
 mod files;
 mod measure;
 mod read;
 mod shape;
 
-pub use build::{Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, draft, face_on, flat_face, line, prism, primitive, closed_solid, spline, wire};
+pub use build::{Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, closed_solid, draft, face_on, flat_face, line, primitive, prism, spline, wire};
 pub use files::{Step, read_shape, write_shape};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
@@ -121,7 +122,7 @@ pub fn now() -> f64 {
     unsafe { ffi::nk_now() }
 }
 
-/// Bytes the instance's memory has, and bytes of it in use.
+/// Bytes the instance's memory has, and bytes of it taken by the program so far.
 pub fn memory() -> (f64, f64) {
     // SAFETY: they take nothing.
     unsafe { (ffi::nk_memory_size(), ffi::nk_memory_used()) }

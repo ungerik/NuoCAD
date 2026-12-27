@@ -34,7 +34,8 @@ pub fn extrude(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(
 fn taper_closes(profiles: &[Profile], extent: &Extent, extruded: impl Fn(&Extent) -> Result<(Shape, Topology)>) -> Result<Option<String>> {
     let Extent::Span { low, high, taper: Some(taper), first_below } = extent else { return Ok(None) };
     let builds = |reach: f64, deg: f64| -> Result<bool> {
-        let tried = Extent::Span { low: reach.min(0.0), high: reach.max(0.0), taper: Some(if reach < 0.0 { [deg, 0.0] } else { [0.0, deg] }), first_below: None };
+        let tried =
+            Extent::Span { low: reach.min(0.0), high: reach.max(0.0), taper: Some(if reach < 0.0 { [deg, 0.0] } else { [0.0, deg] }), first_below: None };
         match extruded(&tried) {
             Err(e) if e.is_final() => Err(e),
             other => {
@@ -163,7 +164,10 @@ fn extruded(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(Sha
             }
             // OCCT's draft takes planes and cylinders.
             if let Some(free) = segments.iter().find(|s| matches!(s, ProfileSegment::Bezier { .. })) {
-                let why = format!("not supported yet: a taper of a profile with a spline or an ellipse ({}); NuoCAD drafts walls of lines, arcs and circles", free.curve_id());
+                let why = format!(
+                    "not supported yet: a taper of a profile with a spline or an ellipse ({}); NuoCAD drafts walls of lines, arcs and circles",
+                    free.curve_id()
+                );
                 return Err(unsupported("extrude", why, summary));
             }
             sides = Some([(low, taper[0]), (high, taper[1])].into_iter().filter(|(reach, _)| reach.abs() >= MIN_LENGTH_MM).collect());
@@ -228,14 +232,22 @@ fn solid(profiles: &[Profile], frame: &Frame, origin: Vec3, length: f64, sides: 
         };
         // Straight: one prism over the whole span. Tapered: each side drafted from the plane on its own, then joined there.
         let pieces = match sides {
-            Some(sides) => sides.iter().map(|side| drafted(prism(&face()?, scale(frame.normal, side.0))?, origin, frame.normal, *side)).collect::<Result<Vec<_>>>()?,
+            Some(sides) => {
+                sides.iter().map(|side| drafted(prism(&face()?, scale(frame.normal, side.0))?, origin, frame.normal, *side)).collect::<Result<Vec<_>>>()?
+            }
             None => vec![prism(&face()?, scale(frame.normal, length))?],
         };
         for piece in pieces {
             solid = Some(match solid {
                 None => piece,
                 Some(so_far) => {
-                    let invalid = || not_built("extrude", if sides.is_some() { closes() } else { "the extruded profiles do not join into a valid solid".into() }, format!("{summary}, extent {given}"));
+                    let invalid = || {
+                        not_built(
+                            "extrude",
+                            if sides.is_some() { closes() } else { "the extruded profiles do not join into a valid solid".into() },
+                            format!("{summary}, extent {given}"),
+                        )
+                    };
                     merged_fuse(&so_far, &piece, invalid)?
                 }
             });

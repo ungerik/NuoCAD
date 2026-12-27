@@ -223,7 +223,9 @@ impl Shape {
 
     pub fn cylinder(&self) -> Result<Cylinder> {
         let mut c = Cylinder { origin: [0.0; 3], axis: [0.0; 3], x: [0.0; 3], radius: 0.0, along: [0.0; 2] };
-        done(unsafe { ffi::nk_face_cylinder(self.raw(), c.origin.as_mut_ptr(), c.axis.as_mut_ptr(), c.x.as_mut_ptr(), &raw mut c.radius, c.along.as_mut_ptr()) })?;
+        done(unsafe {
+            ffi::nk_face_cylinder(self.raw(), c.origin.as_mut_ptr(), c.axis.as_mut_ptr(), c.x.as_mut_ptr(), &raw mut c.radius, c.along.as_mut_ptr())
+        })?;
         Ok(c)
     }
 

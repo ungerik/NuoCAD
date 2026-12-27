@@ -25,7 +25,7 @@ pub fn weld_within(positions: &[f32], indices: &[u32], faces: &[FaceRange], gap:
     // Per triangle, how many indices were kept before it.
     let mut kept_before = Vec::with_capacity(indices.len() / 3 + 1);
     kept_before.push(0);
-    for t in indices.chunks_exact(3) {
+    for t in indices.as_chunks::<3>().0 {
         let [a, b, c] = [t[0], t[1], t[2]].map(|i| vertex_of[i as usize]);
         if a != b && b != c && c != a {
             out.extend([a, b, c]);
@@ -54,12 +54,18 @@ fn weld_points(positions: &[f32], gap: f64) -> (Vec<f32>, Vec<u32>) {
     let find = |cells: &HashMap<[i64; 3], Vec<u32>>, welded: &[[f64; 3]], p: &[f64; 3], c: [i64; 3]| {
         cells.get(&c).and_then(|list| list.iter().rev().copied().find(|w| (0..3).all(|k| (welded[*w as usize][k] - p[k]).abs() <= gap)))
     };
-    for point in positions.chunks_exact(3) {
+    for point in positions.as_chunks::<3>().0 {
         let p = [point[0], point[1], point[2]].map(f64::from);
         let c = p.map(|x| (x / size).floor() as i64);
         let side: [i64; 3] = std::array::from_fn(|k| {
             let into = p[k] - c[k] as f64 * size;
-            if into <= gap { -1 } else if into >= size - gap { 1 } else { 0 }
+            if into <= gap {
+                -1
+            } else if into >= size - gap {
+                1
+            } else {
+                0
+            }
         });
         let mut found = find(&cells, &welded, &p, c);
         for i in 1..8 {
@@ -87,7 +93,7 @@ fn weld_points(positions: &[f32], gap: f64) -> (Vec<f32>, Vec<u32>) {
 /// The mesh is closed, every triangle facing the same side, when both are 0.
 pub fn edge_defects(indices: &[u32]) -> (u32, u32) {
     let mut runs: HashMap<(u32, u32), u32> = HashMap::with_capacity(indices.len());
-    for t in indices.chunks_exact(3) {
+    for t in indices.as_chunks::<3>().0 {
         for edge in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
             *runs.entry(edge).or_default() += 1;
         }

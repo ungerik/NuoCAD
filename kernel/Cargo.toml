@@ -25,6 +25,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 
+[workspace.lints.clippy]
+# `!(x > limit)` is meant: a number that is none is refused with those below the limit.
+neg_cmp_op_on_partial_ord = "allow"
+type_complexity = "allow"
+
 [profile.release]
 opt-level = 3
 # One unit per crate: the same input gives the same module.

@@ -23,7 +23,7 @@ const LINK: &[&str] = &[
     "--no-entry",
 ];
 
-/// The functions JavaScript calls (kernel/wasm/src/lib.rs), and the shim's debug area.
+/// The functions JavaScript calls (kernel/wasm/src/lib.rs), and the shim's debug area and memory count.
 pub const EXPORTS: &[&str] = &[
     "nuocad_start",
     "nuocad_alloc",
@@ -36,6 +36,7 @@ pub const EXPORTS: &[&str] = &[
     "nuocad_build_info",
     "nk_debug_area",
     "nk_debug_length",
+    "nk_memory_used",
 ];
 
 pub struct Made {
@@ -102,8 +103,13 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
         // Names and lines go to two files beside the module. DWARF would keep the optimizer from most of its work: a module
         // linked with -gseparate-dwarf was 42% larger.
         Variant::Release => &["-O3", "-sEVAL_CTORS=2", "--closure=1", "-gsource-map", "--emit-symbol-map"],
-        Variant::Assert => &["-O1", "-sASSERTIONS=2", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=2", "--profiling-funcs"],
-        Variant::Address | Variant::Undefined => &["-O1", "-sASSERTIONS=1", "--profiling-funcs"],
+        // With a file system: OCCT looks for files of its messages that are not there, and without one the assertions end
+        // the module where the shipped one answers "no such file".
+        //
+        // Without SAFE_HEAP, which ends the module at the first misaligned access: OCCT's block allocator makes those
+        // (build.rs, `Variant::cxx`). The address sanitizer checks accesses.
+        Variant::Assert => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=2", "-sSTACK_OVERFLOW_CHECK=2", "--profiling-funcs"],
+        Variant::Address | Variant::Undefined => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=1", "--profiling-funcs"],
     }
 }
 

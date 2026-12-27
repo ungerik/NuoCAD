@@ -7,28 +7,19 @@ use std::process::{Command, Stdio};
 
 /// The toolkits the kernel links. CMake adds what these need, which for STEP includes the document framework and parts
 /// of the visualization module.
-const TOOLKITS: &[&str] = &[
-    "TKPrim", "TKBO", "TKBool", "TKFillet", "TKOffset", "TKFeat", "TKMesh", "TKShHealing", "TKHLR", "TKDESTEP",
-];
+const TOOLKITS: &[&str] = &["TKPrim", "TKBO", "TKBool", "TKFillet", "TKOffset", "TKFeat", "TKMesh", "TKShHealing", "TKHLR", "TKDESTEP"];
 
 /// The flags of the OCCT inside `replicad-opencascadejs` 1.2.1 (opencascade.js, build-configs/configurations.json,
 /// "single-threaded"), so that the old and the new adapter are compared on the same code. `-gline-tables-only` is added:
 /// it changes no instruction and is what the symbols file is made of.
-const FLAGS: &[&str] = &[
-    "-msimd128",
-    "-fwasm-exceptions",
-    "-DIGNORE_NO_ATOMICS=1",
-    "-DOCCT_NO_PLUGINS",
-    "-DOCCT_NO_DUMP",
-    "-UOCC_CONVERT_SIGNALS",
-    "-gline-tables-only",
-];
+const FLAGS: &[&str] =
+    &["-msimd128", "-fwasm-exceptions", "-DIGNORE_NO_ATOMICS=1", "-DOCCT_NO_PLUGINS", "-DOCCT_NO_DUMP", "-UOCC_CONVERT_SIGNALS", "-gline-tables-only"];
 
 /// One way to build the whole module: the one that ships, or one of the checked builds, which never do.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
     Release,
-    /// Emscripten's assertions, checked memory accesses and the stack overflow check. OCCT's objects are the release's.
+    /// Emscripten's assertions and the stack overflow check. OCCT's objects are the release's.
     Assert,
     /// The address sanitizer.
     Address,
@@ -61,9 +52,10 @@ impl Variant {
         let mut flags = match self {
             Self::Release | Self::Assert => vec!["-O3"],
             Self::Address => vec!["-O1", "-fsanitize=address"],
-            // OCCT compares and calls through mismatched handle types by design (`vptr`, `function`), and reads the
-            // null reference of an empty handle; those would drown every other report.
-            Self::Undefined => vec!["-O1", "-fsanitize=undefined", "-fno-sanitize=vptr,function,null"],
+            // OCCT compares and calls through mismatched handle types by design (`vptr`, `function`), reads the null
+            // reference of an empty handle, and its block allocator (NCollection_IncAllocator) gives places that are
+            // multiples of 4 to types that ask for 8, which WebAssembly allows. Those would drown every other report.
+            Self::Undefined => vec!["-O1", "-fsanitize=undefined", "-fno-sanitize=vptr,function,null,alignment"],
         };
         flags.extend(FLAGS);
         flags
@@ -164,11 +156,7 @@ impl Build {
         }
         let source = self.source()?;
         let scratch = self.out.join(format!("{}.cmake", self.key()?));
-        let flags = format!(
-            "{} -ffile-prefix-map={}=/occt -ffile-prefix-map=/emsdk=/emsdk",
-            self.variant.cxx().join(" "),
-            source.display()
-        );
+        let flags = format!("{} -ffile-prefix-map={}=/occt -ffile-prefix-map=/emsdk=/emsdk", self.variant.cxx().join(" "), source.display());
         if !scratch.join("build.ninja").is_file() {
             run(Command::new("emcmake")
                 .args(["cmake", "-G", "Ninja", "-Wno-dev", "-S"])
@@ -262,11 +250,7 @@ pub fn output(command: &mut Command) -> Outcome<String> {
 
 pub fn sha256_of(bytes: &[u8]) -> Outcome<String> {
     use std::io::Write;
-    let mut child = Command::new("sha256sum")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("sha256sum: {e}"))?;
+    let mut child = Command::new("sha256sum").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("sha256sum: {e}"))?;
     child.stdin.take().ok_or("sha256sum has no stdin")?.write_all(bytes).map_err(|e| e.to_string())?;
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let text = String::from_utf8(out.stdout).map_err(|e| e.to_string())?;

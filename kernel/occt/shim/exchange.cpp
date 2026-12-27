@@ -1,4 +1,5 @@
 // Shapes as bytes, and STEP files. SPDX-License-Identifier: MIT OR Apache-2.0
+#include "copies.hxx"
 #include "guard.hxx"
 
 #include <BRepBuilderAPI_Transform.hxx>
@@ -86,7 +87,7 @@ int nk_write(const nk_shape* shape, nk_bytes** out) {
   NK_RECIPE({
     Kept kept;
     std::ostream stream(&kept);
-    BinTools::Write(shape->shape, stream, false, false, BinTools_FormatVersion_VERSION_4);
+    BinTools::Write(nk::unused(shape->shape), stream, false, false, BinTools_FormatVersion_VERSION_4);
     if (!stream.good()) throw nk::NotBuilt{"OCCT could not write the body"};
     *out = new nk_bytes{std::move(kept.data)};
   });

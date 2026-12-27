@@ -146,7 +146,7 @@ impl Mesh {
     }
 
     pub fn read(&self) -> Triangles<'_> {
-        fn slice<'a, T>(mesh: &'a Mesh, get: unsafe extern "C" fn(*const ffi::nk_mesh, *mut u32) -> *const T) -> &'a [T] {
+        fn slice<T>(mesh: &Mesh, get: unsafe extern "C" fn(*const ffi::nk_mesh, *mut u32) -> *const T) -> &[T] {
             let mut count = 0;
             // SAFETY: the array has `count` items and lives as long as the mesh. An empty one can have no address.
             unsafe {

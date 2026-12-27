@@ -67,7 +67,11 @@ pub fn face_stays(a: &Shape, i: u32, on: &[(&Shape, &[u32])]) -> Result<bool> {
         let ours = faces_of(a)?;
         let f = ours.get(i as usize).ok_or_else(none)?;
         let bodies = on.iter().map(|(b, _)| faces_of(b)).collect::<Result<Vec<_>>>()?;
-        let kept = on.iter().zip(&bodies).map(|((_, picked), all)| picked.iter().map(|k| all.get(*k as usize).ok_or_else(none)).collect()).collect::<Result<Vec<Vec<&Shape>>>>()?;
+        let kept = on
+            .iter()
+            .zip(&bodies)
+            .map(|((_, picked), all)| picked.iter().map(|k| all.get(*k as usize).ok_or_else(none)).collect())
+            .collect::<Result<Vec<Vec<&Shape>>>>()?;
         Ok(or_by_point(f, &kept, || stays(f, &kept, &summary), |_| Ok(()))?.is_some())
     };
     find().explain("faceStays", || summary.clone())

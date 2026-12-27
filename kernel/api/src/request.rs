@@ -21,10 +21,21 @@ pub struct BodyId {
 #[cfg_attr(feature = "ts", derive(TS))]
 pub enum Request {
     /// A basic solid on a frame.
-    Primitive { solid: PrimitiveSolid, frame: Frame },
+    Primitive {
+        solid: PrimitiveSolid,
+        frame: Frame,
+    },
     /// Closed profiles on a frame made solid along its normal, joined where they touch.
-    Extrude { profiles: Vec<Profile>, frame: Frame, extent: Extent },
-    Boolean { operation: BooleanOperation, target: RoledBody, tools: Vec<RoledBody> },
+    Extrude {
+        profiles: Vec<Profile>,
+        frame: Frame,
+        extent: Extent,
+    },
+    Boolean {
+        operation: BooleanOperation,
+        target: RoledBody,
+        tools: Vec<RoledBody>,
+    },
     /// A round on a body's edges.
     Fillet {
         body: BodyId,
@@ -40,27 +51,64 @@ pub enum Request {
         named_on: Option<Vec<Option<BodyId>>>,
     },
     /// A body's triangles, for drawing (with normals and edge lines) or for print (one closed mesh).
-    Tessellate { body: BodyId, purpose: Purpose, tolerance: f64 },
-    Measure { body: BodyId },
+    Tessellate {
+        body: BodyId,
+        purpose: Purpose,
+        tolerance: f64,
+    },
+    Measure {
+        body: BodyId,
+    },
     /// A body's parts, numbered.
-    Topology { body: BodyId },
+    Topology {
+        body: BodyId,
+    },
     /// The surface under each face, in the body's order of faces.
-    FaceSurfaces { body: BodyId },
+    FaceSurfaces {
+        body: BodyId,
+    },
     /// Whether two bodies touch or overlap.
-    Meets { a: BodyId, b: BodyId },
+    Meets {
+        a: BodyId,
+        b: BodyId,
+    },
     /// A copy moved by a matrix of three rows of four.
-    Transform { body: BodyId, matrix: Vec<f64> },
+    Transform {
+        body: BodyId,
+        matrix: Vec<f64>,
+    },
     /// Whether two faces lie on one another in part, and whether they look the same way.
-    FacesShare { a: BodyId, face: u32, b: BodyId, other: u32 },
+    FacesShare {
+        a: BodyId,
+        face: u32,
+        b: BodyId,
+        other: u32,
+    },
     /// Whether a part of a face lies on a face of an earlier body and on the given faces of every body between.
-    FaceStays { a: BodyId, face: u32, b: BodyId, other: u32, between: Vec<PickedFaces> },
+    FaceStays {
+        a: BodyId,
+        face: u32,
+        b: BodyId,
+        other: u32,
+        between: Vec<PickedFaces>,
+    },
     /// The bodies of a STEP file.
-    ReadStep { file: Bytes, up: StepUp, frame: StepFrame },
+    ReadStep {
+        file: Bytes,
+        up: StepUp,
+        frame: StepFrame,
+    },
     /// A body as bytes that `readBody` takes in any session of the same kernel.
-    WriteBody { body: BodyId },
-    ReadBody { file: Bytes },
+    WriteBody {
+        body: BodyId,
+    },
+    ReadBody {
+        file: Bytes,
+    },
     /// For the tests of what a failure does.
-    Fail { how: FailHow },
+    Fail {
+        how: FailHow,
+    },
 }
 
 impl Request {
