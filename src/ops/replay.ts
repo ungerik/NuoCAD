@@ -981,13 +981,12 @@ export class Replayer {
       }
       return seen;
     };
-    // Each waiting step runs in its turn as soon as nothing it waits for is left; one that frees an earlier step is
-    // followed by another turn.
+    // The waiting steps that nothing holds up run, always the first of them in the log: a step may free an earlier one (a
+    // mirrored component's body, which waits for the component's later steps), and that one runs before the steps after it.
     const drain = () => {
-      for (let ran = true; ran; ) {
-        ran = false;
-        for (const s of waiting) if (!waits(s)) run(s), (ran = true);
-        if (ran) waiting = waiting.filter(still);
+      for (let s: FoldedStep | undefined; (s = waiting.find((x) => !waits(x))); ) {
+        run(s);
+        waiting = waiting.filter(still);
       }
     };
     // Only a move that lists steps may take fewer bodies than its entry tells.
