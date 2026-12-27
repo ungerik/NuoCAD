@@ -45,9 +45,12 @@ async function inBrowserWorker(): Promise<string> {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-kernel-"));
   const chrome = spawn(CHROME!, ["--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", ...(process.env.CI ? ["--no-sandbox"] : []), `http://127.0.0.1:${(server.address() as AddressInfo).port}/`], { stdio: "ignore" });
   const gone = new Promise<string>((ok) => chrome.once("exit", () => ok("failed: Chrome ended")).once("error", (e) => ok(`failed: ${e.message}`)));
+  let limit: NodeJS.Timeout | undefined;
   try {
-    return await Promise.race([answer, gone]);
+    // Shorter than the test's own limit, so that Chrome is ended in any case.
+    return await Promise.race([answer, gone, new Promise<string>((ok) => (limit = setTimeout(() => ok("failed: no answer within 90 s"), 90_000)))]);
   } finally {
+    clearTimeout(limit);
     chrome.kill();
     await gone;
     server.close();

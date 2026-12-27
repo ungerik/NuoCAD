@@ -5,7 +5,7 @@
 // everything returned is a copy, so that nothing points into the module's memory.
 //
 // A trap ends the instance: what its memory holds can no longer be trusted. The request it happened in answers `crashed`,
-// and so does every later one, without calling into the module again.
+// and so does every later one, without calling into the module again. A panic that left a session half changed ends it too.
 
 import type { Answers, BodyId, BuildInfo, Budget, DebugRecord, Done, Failure, FailureKind, Request } from "../generated/api.js";
 import { readDebugArea, type DebugArea } from "./debugRecord.js";
@@ -49,6 +49,9 @@ export interface Crash {
   readonly debug: DebugArea | null;
 }
 
+/** An address in the module's memory. WebAssembly gives it as a signed number, which is negative past 2 GB. */
+const place = (at: number): number => at >>> 0;
+
 type Part = Uint8Array | Float32Array | Uint32Array;
 
 export class KernelInstance {
@@ -60,7 +63,7 @@ export class KernelInstance {
 
   private constructor(private readonly module: KernelModule) {
     if (module._nuocad_start() !== 0) throw new Error("the kernel module did not start");
-    this.debugAt = module._nk_debug_area();
+    this.debugAt = place(module._nk_debug_area());
     this.debugLength = module._nk_debug_length();
     this.build = JSON.parse(this.reply(module._nuocad_build_info()).text) as BuildInfo;
   }
@@ -92,7 +95,7 @@ export class KernelInstance {
 
   /** Bytes of its memory that the instance has taken so far. What it frees stays taken, so this is the most it ever needed. */
   get memoryTaken(): number {
-    return this.alive(() => this.module._nk_memory_used()) ?? this.memoryBytes;
+    return this.alive(() => place(this.module._nk_memory_used())) ?? this.memoryBytes;
   }
 
   /** What the instance noted of its last calls. It can be read after a crash. */
@@ -108,7 +111,7 @@ export class KernelInstance {
   /** Takes memory in the instance and answers what frees it: for tests that an answer does not depend on where the module's
    *  memory places a shape. */
   reserve(length: number): () => void {
-    const at = this.alive(() => this.module._nuocad_alloc(length));
+    const at = this.alive(() => place(this.module._nuocad_alloc(length)));
     return () => {
       if (at) this.alive(() => this.module._nuocad_free(at, length));
     };
@@ -123,7 +126,7 @@ export class KernelInstance {
     return this.alive(() => {
       const m = this.module, given: [at: number, length: number][] = [];
       const give = (bytes: Uint8Array): number => {
-        const at = m._nuocad_alloc(bytes.length);
+        const at = place(m._nuocad_alloc(bytes.length));
         if (at) given.push([at, bytes.length]);
         // The memory is asked for anew: taking more of it may have replaced its buffer.
         if (at) new Uint8Array(m.wasmMemory.buffer, at, bytes.length).set(bytes);
@@ -141,6 +144,12 @@ export class KernelInstance {
     });
   }
 
+  /** Ends the instance: a fault in the kernel left a session half changed, so what the instance holds can't be trusted.
+   *  @internal */
+  end(message: string): void {
+    this.ended ??= { message, stack: "", debug: this.debugArea() };
+  }
+
   /** @internal */
   release(session: number, serial: number): void {
     this.alive(() => this.module._nuocad_release(session, serial));
@@ -152,8 +161,8 @@ export class KernelInstance {
   }
 
   /** Copies an answer out of the module and frees it there. */
-  private reply(at: number): { readonly text: string; readonly buffers: readonly Part[] } {
-    const memory = this.module.wasmMemory.buffer;
+  private reply(given: number): { readonly text: string; readonly buffers: readonly Part[] } {
+    const memory = this.module.wasmMemory.buffer, at = place(given);
     const [parts, count] = new Uint32Array(memory, at, 2) as unknown as [number, number];
     const words = new Uint32Array(memory, parts, 3 * count);
     const copy = (i: number) => memory.slice(words[3 * i]!, words[3 * i]! + words[3 * i + 1]!);
@@ -195,6 +204,7 @@ export class KernelSession {
     if (answer === "noMemory") return this.failed(request, { type: "outOfMemory" }, "the kernel has not enough memory for the request", input);
     if (!answer) return this.failed(request, { type: "crashed", retried: false }, this.instance.crash!.message, input);
     const result = JSON.parse(answer.text) as KernelResult<AnswerTo<R>>;
+    if (!result.ok && result.failure.kind.type === "internal" && result.failure.kind.unusable) this.instance.end(result.failure.detail);
     return result.ok && answer.buffers.length ? { ...result, value: withBuffers(result.value, answer.buffers) } : result;
   }
 

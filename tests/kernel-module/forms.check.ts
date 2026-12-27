@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { answerTo, formsOf, misfitOf } from "./conforms.js";
 import { everyOperation, FLAT } from "./exercise.js";
-import { failureOf, holedPlates, openModule, stepFile } from "./module.js";
+import { failureOf, holedPlates, MODULE_FOLDER, openModule, stepFile } from "./module.js";
 import type { Failure } from "../../src/kernel/generated/api.js";
 
 const kernel = await openModule();
@@ -56,6 +56,16 @@ describe("the module's interface", () => {
     expect([[...mesh.positions], [...mesh.normals], [...mesh.indices], [...mesh.lines]]).toEqual(before);
     // And the module goes on in its larger memory.
     expect([...kernel.tessellate(body, "display", 0.01).positions]).toEqual(before[0]);
+  });
+
+  // Not with a sanitizer, which needs a part of the memory for itself.
+  it.skipIf(/-(asan|ubsan)$/.test(MODULE_FOLDER))("works in memory past 2 GB, where addresses are negative numbers to JavaScript", async () => {
+    const high = await openModule(), taken = [0, 1, 2].map(() => high.instance.reserve(0.75e9));
+    expect(high.instance.memoryTaken).toBeGreaterThan(2 ** 31);
+    const { body } = high.primitive({ kind: "cylinder", radius: 5, height: 20 }, FLAT);
+    expect(high.tessellate(body, "display", 0.01)).toEqual(kernel.tessellate(kernel.primitive({ kind: "cylinder", radius: 5, height: 20 }, FLAT).body, "display", 0.01));
+    expect(high.instance.crash).toBeNull();
+    for (const free of taken) free();
   });
 
   it("refuses what is not of its session", () => {

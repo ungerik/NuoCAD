@@ -230,6 +230,8 @@ pub enum StepFrame {
 pub enum FailHow {
     /// A panic in the Rust code.
     Panic,
+    /// A panic while the bodies go into the session, which leaves it half changed.
+    PanicHalfway,
     /// A trap in the C++ code, which ends the instance.
     Trap,
 }

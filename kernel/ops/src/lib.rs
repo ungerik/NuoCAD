@@ -152,7 +152,7 @@ impl Session {
 
     fn failure(&self, operation: &str, fault: Fault, trace: trace::Trace, ms: f64) -> Box<Failure> {
         let panic = PANIC.take();
-        let stage = trace.running.last().copied().unwrap_or("start");
+        let stage = trace.failed.or(trace.running.last().copied()).unwrap_or("start");
         let Told { operation, mut kind, mut detail, input, call } = *fault.told(operation, "");
         if let Some(p) = &panic {
             kind = FailureKind::Internal { unusable: self.unusable };
@@ -253,6 +253,9 @@ impl Session {
             }
             Request::ReadBody { file } => Outcome::body(occt::read_shape(&file.0).explain(op, || format!("{} bytes", file.0.len()))?, History::default()),
             Request::Fail { how: FailHow::Panic } => panic!("asked to panic"),
+            Request::Fail { how: FailHow::PanicHalfway } => {
+                Outcome { shapes: Vec::new(), history: History::default(), value: Box::new(|_| panic!("asked to panic halfway")) }
+            }
             Request::Fail { how: FailHow::Trap } => {
                 occt::trap()?;
                 Outcome::told(Response::Meets(false))

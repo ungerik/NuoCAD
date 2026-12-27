@@ -13,7 +13,11 @@ on:
       - "licenses/sources.txt"
       - "src/kernel/client/**"
       - "src/kernel/generated/**"
+      - "src/kernel/meshbody.ts"
       - "src/kernel/module.ts"
+      - "src/kernel/replicad.ts"
+      - "src/kernel/types.ts"
+      - "scripts/test.sh"
       - "tests/kernel-gate/**"
       - "tests/kernel-module/**"
       - ".github/workflows/kernel-occt.yml"
@@ -64,7 +68,8 @@ jobs:
         run: |
           mkdir -p "$NUOCAD_KERNEL_VOLUME"
           echo "folder=$(realpath "$NUOCAD_KERNEL_VOLUME")" >> "$GITHUB_OUTPUT"
-          echo "key=$(scripts/kernel/container.sh cargo run -q -p xtask -- key --variant ${{ matrix.libraries }})" >> "$GITHUB_OUTPUT"
+          key=$(scripts/kernel/container.sh cargo run -q -p xtask -- key --variant ${{ matrix.libraries }})
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:

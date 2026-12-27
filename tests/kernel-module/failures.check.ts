@@ -61,6 +61,14 @@ describe("a failure", () => {
     expect(kernel.instance.crash).toBeNull();
   });
 
+  it("by a panic that leaves a session half changed ends the instance", async () => {
+    const kernel = await openModule();
+    const half = failureOf(kernel, { op: "fail", how: "panicHalfway" });
+    expect(half).toMatchObject({ kind: { type: "internal", unusable: true }, debug: { panic: { message: "asked to panic halfway" } } });
+    expect(kernel.instance.crash!.message).toBe(half.detail);
+    expect(() => kernel.primitive({ kind: "sphere", radius: 1 }, FLAT)).toThrow("restart the process before building again");
+  });
+
   it("by a trap ends the instance: its calls are refused, its notes can be read, others go on", async () => {
     const kernel = await openModule(), other = await openModule();
     const { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);

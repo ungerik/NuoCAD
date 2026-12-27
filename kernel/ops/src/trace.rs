@@ -12,6 +12,8 @@ pub struct Trace {
     pub checks: Vec<Tried>,
     /// The stages that run now, the innermost last.
     pub running: Vec<&'static str>,
+    /// The innermost stage of the last failure, until another stage begins: whoever hears of it may go on another way.
+    pub failed: Option<&'static str>,
 }
 
 /// As many attempts and checks as an answer lists: a search can make thousands.
@@ -51,18 +53,21 @@ pub fn in_time() -> crate::fault::Result<()> {
     }
 }
 
-/// Runs a part of an operation under a name. The stages of a part that fails stay in `running`: they say where it was.
+/// Runs a part of an operation under a name.
 pub fn stage<T, E>(name: &'static str, part: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
     occt::note(&format!("stage {name}"));
-    TRACE.with_borrow_mut(|t| t.running.push(name));
+    TRACE.with_borrow_mut(|t| {
+        t.running.push(name);
+        t.failed = None;
+    });
     let start = occt::now();
-    let depth = TRACE.with_borrow(|t| t.running.len());
     let out = part();
     let ms = occt::now() - start;
     TRACE.with_borrow_mut(|t| {
         t.stages.push(StageTime { stage: name.into(), ms });
-        if out.is_ok() {
-            t.running.truncate(depth - 1);
+        t.running.pop();
+        if out.is_err() {
+            t.failed.get_or_insert(name);
         }
     });
     out

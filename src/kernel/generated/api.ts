@@ -192,7 +192,7 @@ holes: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>>, } | { "k
 
 export type Facing = "same" | "opposite";
 
-export type FailHow = "panic" | "trap";
+export type FailHow = "panic" | "panicHalfway" | "trap";
 
 export type FailedCall = { function: string, step: string, exception: string, message: string, };
 

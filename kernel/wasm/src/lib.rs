@@ -138,7 +138,7 @@ pub unsafe extern "C" fn nuocad_run(session: u32, text: *mut u8, length: u32, bu
         Ok(done) => serde_json::to_string(done).map(|t| format!("{{\"ok\":true,{}", &t[1..])),
         Err(failure) => serde_json::to_string(failure).map(|t| format!("{{\"ok\":false,\"failure\":{t}}}")),
     };
-    // Only a number that JSON has no word for fails here, and none of the types can hold a map without text keys.
+    // Only a map without text keys fails here, and none of the types holds one. A number that is none is written as null.
     reply(text.expect("an answer is written as JSON"), take_out())
 }
 
