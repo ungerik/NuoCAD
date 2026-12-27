@@ -139,8 +139,8 @@ if (dryRun) {
     if (outFile) fs.writeFileSync(outFile, JSON.stringify(out, null, 1) + "\n");
     process.stderr.write(`${res.input_tokens} input tokens for ${tools.length} tools on ${model}; ${fallback} of ${authored + fallback} params schemas fell back to a draft\n`);
   } catch (e) {
-    const err = e as { status?: number; headers?: Record<string, string>; message?: string; name?: string };
-    const rid = err.headers?.["request-id"] ?? "unknown";
+    const err = e as { status?: number; requestID?: string | null; message?: string; name?: string };
+    const rid = err.requestID ?? "unknown";
     if (err.status === 401) fail("E_AUTH", `authentication failed (request-id ${rid})`, "re-export ANTHROPIC_API_KEY; no retry", 3);
     if (err.status === 404) fail("E_MODEL", `model not found: ${model} (request-id ${rid})`, "pass --model <id>", 2);
     if (err.status === 429 || err.status === 529) fail("E_RATE_LIMIT", `rate limited after retries (request-id ${rid})`, "wait and rerun", 3);
