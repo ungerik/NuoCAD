@@ -785,6 +785,10 @@ but it must be built, and SPINE in Next Steps is where that happens.
 
 ### usd-brep: researched, not used for now
 
+*Note 2026-12-27:* a Rust port of SMLib now exists and builds for WebAssembly: solidcore, the kernel upstream
+solidcraft builds on. `rust-kernel-research.md` ("A Rust port of an industrial kernel exists: solidcore") has what
+is known about it; the decision below stands until it is measured.
+
 *(Researched 2026-10-13.)* [NVIDIA-Omniverse/usd-brep](https://github.com/NVIDIA-Omniverse/usd-brep)
 1.0.0, released 2026-10-08 under Apache-2.0, is two things. **SMLib**, the NURBS B-rep kernel
 Solid Modeling Solutions / IntegrityWare sold as C++ source since 1998 and NVIDIA now owns:
@@ -1418,6 +1422,9 @@ Consequences, stated rather than glossed:
   replicad 1.x). Tune with data.
 
 ### Whether the kernel needs its own process at all
+
+*Note 2026-12-27:* `plans/2026-12-27-occt-kernel-module.md` ("Crashes and recovery", step KM6) proposes an answer:
+bodies kept as bytes outside the kernel, and a fresh instance after a trap. It is not built.
 
 **Open, and cheaper to settle than to argue.** An earlier draft asserted that
 replicad-opencascadejs aborts fatally on degenerate input and therefore *must* be isolated.

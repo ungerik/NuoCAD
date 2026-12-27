@@ -9,15 +9,18 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 This is no port iteration, so it names no solidcraft commit. It changes documents only.
 
 - **Research** (`docs/rust-kernel-research.md`): what a Rust port of OpenCascade (OCCT) could change for NuoCAD and
-  what wrapping the C++ from Rust already gives, the gaps NuoCAD fills itself, Fornjot and other Rust kernels, what
-  the LGPL 2.1 allows for a translation and for a wrapper, the Rust and Emscripten toolchain, existing wrappers and
-  their published sizes, OCCT's releases, and its vendor's new C interface (CascadeGeometryLight, published
-  2026-12-12).
+  what wrapping the C++ from Rust already gives, the gaps NuoCAD fills itself, how kernel crashes could be recovered
+  from, Fornjot and other Rust kernels, what the LGPL 2.1 allows for a translation and for a wrapper, the Rust and
+  Emscripten toolchain, existing wrappers and their published sizes, OCCT's releases, and its vendor's new C
+  interface (CascadeGeometryLight, published 2026-12-12). It also records solidcore, the Rust port of NVIDIA's SMLib
+  that upstream solidcraft now builds on (Apache-2.0): a second candidate, beside a port of OCCT, for a Rust kernel.
 - **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), proposed and not built: one WebAssembly module built in
-  this repository from unmodified OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated
-  from the Rust API, in place of replicad. Seven decisions are open for the owner; the first step is a gate that
-  measures one slice against today's adapter.
-- `docs/plans/README.md` and `TODOS.md` list both.
+  this repository from OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated from the
+  Rust API, in place of replicad. It lists what the Rust layer fills in that OCCT lacks, the changes to today's
+  `GeometryKernel` interface worth making, and how a fresh kernel takes over after a crash and retries the change.
+  Nine decisions are open for the owner; the first step is a gate that measures one slice against today's adapter.
+- `docs/plans/README.md`, `TODOS.md` and the README's document map list both. `docs/design.md`,
+  `docs/cad-landscape.md` and the remote-runtime findings each got a dated note that points at them.
 
 ## Unreleased: the agent asks you, and hears what you do (2026-12-27)
 

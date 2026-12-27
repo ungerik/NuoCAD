@@ -22,6 +22,11 @@ primary sources (release notes, repositories, package files) on the toolchain, o
 upstream; three READMEs were read directly afterwards. Nothing was built or benchmarked for this document. A figure
 marked *published* was read from a published package or README on that day and not measured in this repository.
 
+A review of this document on the same day found that it had missed upstream solidcraft's own Rust kernel, solidcore,
+and the earlier research on its origin (`design.md`, "usd-brep: researched, not used for now"). The section "A Rust
+port of an industrial kernel exists: solidcore" was added from upstream's checkout at the ledger pin `0b976da3bc24`.
+"Crashes and retries" answers a question the owner asked the same day.
+
 ## Summary
 
 - **A line-by-line translation of OCCT to Rust would buy little.** The same algorithms fail on the same inputs, and
@@ -49,6 +54,11 @@ marked *published* was read from a published package or README on that day and n
 - **A translation stays LGPL 2.1 for good.** The licence names translation into another language. A wrapper's own
   code can take any licence, as long as the module that contains OCCT stays a separately loaded, replaceable file.
 - **Fornjot offers lessons and almost no code.** It ended after almost six years with no usable kernel.
+- **A Rust port of an industrial kernel already exists, and it is not a port of OCCT.** solidcore, the kernel
+  upstream solidcraft now builds on, is a Rust port of NVIDIA's SMLib under Apache-2.0, in safe Rust, built for plain
+  WebAssembly. Its stated goals are the gains listed here for a port. How robust it is beside OCCT is not measured.
+- **A crash need not stop the app.** Bodies kept as bytes outside the kernel let a fresh instance take over after a
+  WebAssembly trap or a hang, and retry. That needs only the wrapper.
 - **OCCT has real gaps** that NuoCAD already works around: rounds and shells that change a shape's structure,
   helical and mitred sweeps, surface filling, draft, results that are wrong without an error.
 
@@ -58,15 +68,15 @@ Measured in this repository at `931f6cd2`:
 
 | What | Figure |
 |---|---|
-| The adapter, `src/kernel/replicad.ts`, the only file that imports replicad | 14,171 lines |
-| Manual frees in it (`.delete()`) | 158 |
-| The seam it implements, `GeometryKernel` in `src/kernel/types.ts` | 67 methods |
+| The adapter, `src/kernel/replicad.ts`, the only file under `src/` that imports replicad (nine test files import it too, and seven call OCCT directly through `getOC()`) | 14,171 lines |
+| Manual frees in it (`.delete()`) | 176 calls on 158 lines |
+| The seam it implements, `GeometryKernel` in `src/kernel/types.ts` | 67 methods, and the optional `memoryBytes` |
 | Functions and classes it imports from replicad | 21 |
 | Distinct OCCT class names it calls directly, found by a pattern search (a lower bound) | about 90, in 39 OCCT packages |
 | NuoCAD's own geometry beside it, written because OCCT could not do the job | 11 files in `src/kernel/` |
 
-*Published*, from `replicad-opencascadejs` 1.2.1 (OCCT 8.0.1): 248 bound symbols; `replicad_single.wasm` is 22.9 MB,
-7.19 MB with gzip and 4.85 MB with brotli; its TypeScript declarations are 1.6 MB.
+From `replicad-opencascadejs` 1.2.1 (OCCT 8.0.1), *measured* in `node_modules`: 302 bound classes, counted in its
+TypeScript declarations (1.6 MB); `replicad_single.wasm` is 22.9 MB, 7.19 MB with gzip and 4.85 MB with brotli.
 
 The stack is four layers, three of them maintained by hand: OCCT, its generated JavaScript bindings (Embind, the
 Emscripten tool that exposes C++ classes to JavaScript), replicad, and NuoCAD's adapter.
@@ -184,15 +194,39 @@ column is corrected with what the research below found.
 | History of each operation | Complete for booleans and defeaturing; partial for fillets, shells, prisms, sweeps and lofts | Yes |
 | Stopping a running operation | Booleans, meshing, shells by the join algorithm, STEP transfer. Fillets, chamfers, sweeps, lofts, prisms and revolves ignore it | Yes |
 | Bodies that can be stored and sent | Yes, as bytes in OCCT's binary shape format; not as cheap shared versions | Yes |
-| A panic or failure that leaves the instance usable | C++ exceptions and Rust panics, yes. A trap inside C++, no | Yes |
+| A panic or failure that leaves the instance usable | C++ exceptions and Rust panics, yes. A trap inside C++, no; a fresh instance can take over ("Crashes and retries" below) | Yes |
 | The same bits on every platform | No. Run to run inside one WebAssembly build is likely but unproven | Yes |
 | A much smaller file | No: about 3.0 to 4.6 MB compressed against 4.85 MB today | Unknown |
 | Threads | Booleans and meshing have a parallel mode; whether it works with Rust on this target is unconfirmed | Yes |
 | A native build of the same kernel for a server | Yes, the crate also builds natively | Yes |
 
+### Crashes and retries
+
+The owner asked on 2026-12-27 whether crashes of the C++ are handled gracefully, and whether the state can be saved
+before a change so that the change can be retried.
+
+- **Today.** A C++ exception is caught and the next build works (`design.md`, "Whether the kernel needs its own
+  process at all"). A WebAssembly trap is contained and not recovered from: the adapter refuses every later build
+  ("restart the process before building again"), and nothing restarts the kernel. The design is not lost, because it
+  is the log, and the failed step lands nothing.
+- **The same change crashes again in the same state,** because WebAssembly is deterministic. A fresh instance is not
+  in the same state: its memory is laid out differently and nothing has leaked. Crashes that depend on memory
+  addresses or on running out of memory can go away there.
+- **What a wrapper can do.** Write every body once, when it is made, as bytes in OCCT's binary shape format, and
+  keep the bytes outside the instance. After a trap, start a fresh instance from the compiled module, read back the
+  bodies the next steps need, and retry: the same change once, then the operation's other ways, then a failed step
+  with its reason. Ending the worker after a time limit becomes cheap in the same way, which stops the operations
+  OCCT cannot cancel.
+- **A copy of the whole WebAssembly memory,** taken before a change and put back after a trap, returns to exactly
+  the state before, so the same change crashes again. It costs time and memory in proportion to the heap on every
+  change. It adds nothing that the fresh instance does not give, and the plan leaves it out.
+- **Not verified:** how long writing and reading a body takes, how large the bytes are, and whether a restored
+  instance gives the same names. The plan's gate measures them.
+
 ## Gaps in the kernel
 
-Found in NuoCAD's own helpers and in `TODOS.md`, most valuable first:
+Found in NuoCAD's own helpers and in `TODOS.md`, most valuable first. The plan orders what the Rust layer fills in
+("What the Rust layer adds over OCCT"):
 
 1. **Rounds and chamfers that change a shape's structure.** OCCT rounds an edge only while the round fits beside
    its neighbours and leaves out an edge it cannot round without a word. Full rounds and chamfered three-edge
@@ -226,7 +260,8 @@ curvature-continuous filling (it throws in this build), and the STEP and mesh de
 stands". A module NuoCAD builds itself lifts all of them.
 
 **Where the helpers came from.** The helpers of items 3 to 5 are plain arithmetic ported from solidcraft's Rust
-(MIT or Apache-2.0, taken under MIT). A kernel written in Rust could link the originals.
+(`crates/kernel-solidcore`, its adapter over solidcore; MIT or Apache-2.0, taken under MIT). A kernel written in Rust
+could link the originals, which brings solidcore with them ("A Rust port of an industrial kernel exists" below).
 
 ## Fornjot and other Rust kernels
 
@@ -248,9 +283,61 @@ Other Rust kernels, *published* state on 2026-12-27:
 
 | Kernel | Licence | State |
 |---|---|---|
-| truck | Apache-2.0 | Last release 0.6.0 on 2024-09-20; the main branch is active with one main author. Unreleased work lists "Fillet for a single edge". Booleans still fail on some inputs ("Some coplanar configurations still return `None`"). solidcraft builds on it (`cad-landscape.md`) |
+| truck | Apache-2.0 | Last release 0.6.0 on 2024-09-20; the main branch is active with one main author. Unreleased work lists "Fillet for a single edge". Booleans still fail on some inputs ("Some coplanar configurations still return `None`"). solidcraft built on it (`cad-landscape.md`) and has since replaced it with solidcore |
+| solidcore | Apache-2.0 | A Rust port of NVIDIA's SMLib, in safe Rust, and the kernel of upstream solidcraft today. The next section has it |
 | vcad | Apache-2.0 | Its README claims booleans, fillets, chamfers, shell, sweep, loft and STEP. One author; the product is now a Mac app and the web editor is retired. Robustness against OCCT is unknown |
 | brepkit | AGPL-3.0 from 3.0.0 | Not usable (`design.md`, "No AGPL dependencies") |
+
+## A Rust port of an industrial kernel exists: solidcore
+
+The owner's question was what a port of a C++ kernel to Rust could give. One has been made, of another kernel.
+
+**Where it comes from.** `design.md` ("usd-brep: researched, not used for now", 2026-10-13) looked at SMLib, the
+NURBS B-rep kernel that NVIDIA published under Apache-2.0 in its usd-brep repository: about 970,000 lines of C++ with
+a C-style API. Its answer to "as the kernel" was no, first of all because there is no WebAssembly build: "Adopting it
+means an Emscripten port of ~970k lines and giving up replicad."
+
+**What exists now,** read in upstream solidcraft's checkout at the ledger pin `0b976da3bc24` (2026-12-25):
+
+- **solidcore** (`solidcore/` in solidcraft's repository, mirrored to `tangency-labs/solidcore`) is "a
+  boundary-representation (B-rep) solid modeling kernel in safe Rust", "based on NVIDIA's SMLib". Its `NOTICE` calls
+  it "a Rust port (a derivative work) of the SMLib and SM_API components of USD BRep", at v1.0.1. Licence:
+  Apache-2.0.
+- **Scope:** NURBS mathematics, B-rep topology, intersections, booleans, fillets and chamfers, offset and shell,
+  sweeps and skins, primitives, healing and stitching, mass properties, with crates for STEP, tessellation and
+  hidden lines. SMLib's OCCT translators, its USD integration and its Python bindings are out of scope.
+- **Size:** 3,140 Rust files with 3.19 million lines, 2.61 million of them outside test files (*measured* with
+  `wc`).
+- **Stated goals:** "no `unsafe` in the kernel, no panics on bad input, deterministic results, no global state (one
+  `Kernel` per thread), builds for `wasm32-unknown-unknown`, and exact or certified geometry".
+- **Stated status:** "Every SMLib kernel module has a Rust counterpart", and "Integration remains in progress:
+  deferred paths still limit coverage. The API is experimental (0.0.x)."
+- **It is solidcraft's kernel.** NuoCAD's changelog recorded at the pin `54dafd85` that "solidcore, upstream's Rust
+  port of NVIDIA's SMLib, is now the kernel on `main`". truck is no longer a dependency of upstream's kernel crate.
+- **Upstream's kernel interface** (`crates/kernel-api`, 17,861 lines) is a contract crate: one `Backend` trait in
+  families, the operations it covers, their inputs, and one typed error that every adapter maps its kernel's
+  failures into. A router picks the adapter for each operation, and a build's kernels are chosen at compile time. It
+  grew out of the boundary that `solidcraft-investigation.md` §8 ("Kernel boundary") described: an opaque body, no
+  kernel type in the public API, panics caught into a typed error.
+
+What follows from it:
+
+- **Those goals are the gains this document lists for a port:** no undefined behaviour, no panics, the same
+  results every time, no global state, a plain WebAssembly target without Emscripten.
+- **The first reason of the 2026-10-13 answer is gone for the port:** it builds for WebAssembly. The other reasons
+  stand until measured. `design.md` cites SMLib's own list of known issues: area and volume errors of up to about
+  1.4% at default accuracy on faces trimmed by circles, and healing that reports success when it did nothing.
+  Whether the port inherits them was not checked.
+- **The licence is the opposite of OCCT's case.** A translation of OCCT stays LGPL 2.1. solidcore is Apache-2.0
+  and may be linked into NuoCAD's own module.
+- **NuoCAD's gap fillers came from there.** `twist.ts`, `mitre.ts`, `fair.ts`, `heightFill.ts`, `matchSide.ts` and
+  `spacePath.ts` name files of `crates/kernel-solidcore` as their origin.
+- **A later Rust kernel behind NuoCAD's API need not be a port of OCCT.** solidcore behind the same API, one family
+  at a time, is the other candidate.
+- **It does not change the choice for now.** NuoCAD's recorded sessions were made on OCCT, STEP exchange and three
+  decades of fixes come with it, and solidcore calls its own API experimental. `solidcraft-investigation.md` §17
+  ("Build versus wrap") decided against wrapping upstream's engine. Using its kernel library behind NuoCAD's own API
+  is a different thing and was not looked at there.
 
 ## What the LGPL 2.1 allows
 
@@ -288,15 +375,20 @@ agreement that gives OPEN CASCADE SAS joint ownership, so the company can grant 
 
 **For a wrapper:**
 
-- The Rust layer and the C++ shim are NuoCAD's own code and can take any licence. Linked with OCCT into one
+- The Rust layer and the C++ shim are NuoCAD's own code and can take any licence, where they are written against
+  OCCT's API. Four classes the current build ships are C++ of `replicad-opencascadejs` itself, which is LGPL 2.1
+  only: `ReplicadShapeHasher`, `ReplicadShapeCaster` and the two mesh extractors behind `.mesh()`. A translation of
+  those stays LGPL; writing them anew from OCCT's API does not. Linked with OCCT into one
   WebAssembly file, that file is distributed under section 6: it stays a separately loaded, replaceable file, and
   what a user needs to rebuild it with a changed OCCT is available (the source of NuoCAD's part, or its object
   files).
 - Two public wrappers do exactly this: their own code is MIT or Apache-2.0, the built module LGPL 2.1 with the
   exception.
-- **One thing is new for NuoCAD.** Today NuoCAD's own code is JavaScript beside a separate OCCT file, and `NOTICE`
-  says that NuoCAD's code is not covered. With NuoCAD's kernel logic in Rust, code under the Business Source License
-  would sit inside the same file as OCCT for the first time. Section 6 allows that under terms that permit
+- **One thing is new for NuoCAD.** Today NuoCAD's own code is JavaScript. `NOTICE` says that the app "bundles their
+  JavaScript bindings in the worker and loads separate WebAssembly files", and that "NuoCAD's licence does not
+  restrict" the right to modify the libraries and to reverse engineer for debugging. So NuoCAD's code already shares
+  a bundle with the libraries' JavaScript bindings. New is NuoCAD's own compiled code, under the Business Source
+  License, inside the same WebAssembly file as OCCT. Section 6 allows that under terms that permit
   modification for the user's own use and reverse engineering to debug it. Whether NuoCAD's licence, with the
   permission `NOTICE` already gives, meets that for every recipient is a question for a lawyer; it is the plan's
   first open decision.
@@ -338,8 +430,8 @@ The realistic choice is Emscripten. It is also what NuoCAD's current OCCT file i
 | bherbruck/occt-rs | MIT or Apache-2.0 | 8.0.1 | A hand-written C interface with numeric handles | Rust on `wasm32-unknown-unknown` calling a separate Emscripten module | "about 24 MB, or 7.2 MB gzipped" | Operations return a shape with its history. A contract crate without FFI, a backend crate and a conformance test crate, so that the backend can be changed. Two commits (November 2026), one author |
 | occt-wasm | MIT or Apache-2.0 | 8.0.1, the author's fork | A C++ facade bound with Embind, generated from a method list by a Rust tool | Emscripten, single-threaded | 21.5 / 6.85 / 4.64 MB | Bodies are numeric ids in an arena ("You do not call `.delete()` by hand"); thrown errors with a code; `*WithHistory` methods. TypeScript, not Rust. One maintainer |
 | opencascade-rs | LGPL 2.1 | 7.8.1 | `cxx` over a hand-written header | None documented | | Values freed on drop. Its wrapper is LGPL, so it can be linked but not copied |
-| Chili3d's `cpp/` | LGPL 3.0 | 8.0.1 | A hand-written Embind wrapper, 12 files, 337 KB | Emscripten, `-Oz -flto`, exception catching off | 10.68 / 4.57 / 3.48 MB | Result structs `{shape, isOk, error}` with ancestor pairs. Ideas only (`design.md`) |
-| replicad-opencascadejs 1.2.1 | LGPL 2.1 | 8.0.1 | Generated Embind bindings for 248 symbols | Emscripten, `-fwasm-exceptions -msimd128 -O3` | 22.9 / 7.19 / 4.85 MB | Embind objects freed by hand. In use today |
+| Chili3d's `cpp/` | LGPL 3.0 | 8.0.1 | A hand-written Embind wrapper, 12 files, 337 KB | Emscripten, `-Oz -flto`, exception catching off | 10.68 / 4.57 / 3.48 MB | Result structs `{shape, isOk, error}` with ancestor pairs. Ideas only: the app around it is AGPL (`design.md`, "The 2D sketcher: build in phases, never fork Chili3d") |
+| replicad-opencascadejs 1.2.1 | LGPL 2.1 | 8.0.1 | Generated Embind bindings for 302 classes | Emscripten, `-fwasm-exceptions -msimd128 -O3` | 22.9 / 7.19 / 4.85 MB | Embind objects freed by hand. In use today |
 
 brepjs (Apache-2.0) has the nearest kernel interface in TypeScript: `KernelAdapter`, 15 sub-interfaces with about 164
 methods, kernels registered by id, and a lint rule that forbids calling a raw handle outside `src/kernel/`.
@@ -422,7 +514,8 @@ What follows from it:
 - **It cannot be used or copied.** The files may not be modified or redistributed, and there is no binary.
 - **The open-source OCCT may get less of the vendor's attention,** or the new kernel may become where fixes land
   first. That is a risk for any plan that relies on upstream's bug fixes, and it is not known.
-- **CascadeWorkspace is a competitor** to NuoCAD's app that `cad-landscape.md` does not list yet.
+- **CascadeWorkspace is a competitor** to NuoCAD's app. `cad-landscape.md` has it only as a note under "Kernels:
+  OCCT, truck, Fornjot" that points here.
 
 ## What this means
 
@@ -434,8 +527,13 @@ What follows from it:
   belongs in Rust beside it.
 - **Put the seam where a port can take over.** All use of OCCT sits in one crate behind functions that carry no
   OCCT type. A later Rust implementation replaces one family of those functions at a time and is checked against the
-  C++ one.
-- **Keep OCCT unmodified and pinned,** so that a new upstream release is a version bump and a test run.
+  C++ one. It may be a port of OCCT's code, or solidcore behind the same API.
+- **Recover from crashes in the wrapper.** Bodies kept as bytes outside the instance make a restart cheap and a
+  retry possible.
+- **Keep OCCT pinned and free of NuoCAD's own patches,** so that a new upstream release is a version bump and a test
+  run. Today's build is not unmodified: opencascade.js applies nine patch scripts (`src/patches/patch_*.py` at its
+  pinned commit `341fa789`), among them `patch_offset_mapsf_order.py` and `patch_geom2dgcc_tancengeo_index.py`,
+  whose names say that they change results. A build of NuoCAD's own carries those that do until upstream has them.
 - **Decide the port's method before its first line,** because the method decides its licence.
 - **Do not expect a smaller download or identical bits from the wrapper.**
 
@@ -454,12 +552,22 @@ What follows from it:
 - The gaps listed as "not hit yet" under "Gaps in the kernel".
 - Whether a rewrite by a model that has seen OCCT's source is a derived work.
 - What CascadeGeometryLight costs, who may have it, and what it means for the open-source OCCT.
+- How robust solidcore is beside OCCT on NuoCAD's recorded sessions, how large it is as WebAssembly, and whether
+  SMLib's known issues carry over to the port.
+- What each of the nine patch scripts of today's OCCT build changes: their names were read, their contents were not.
+- Everything under "Crashes and retries".
 
 ## Sources
 
 NuoCAD, at `931f6cd2`: `src/kernel/` (the adapter, the seam and the helpers), `src/ops/step.ts`,
 `src/ops/stepAssembly.ts`, `src/mesh/step.ts`, `src/runtime/load.ts`, `TODOS.md`, `design.md`, `cad-landscape.md`,
-`plans/2026-11-21-remote-runtime-findings.md`, `licenses/`, `NOTICE`, `deploy.md`.
+`plans/2026-11-21-remote-runtime-findings.md`, `solidcraft-investigation.md`, `licenses/`, `NOTICE`, `deploy.md`.
+
+Upstream solidcraft, a local checkout at the ledger pin `0b976da3bc24`: `solidcore/README.md`, `solidcore/NOTICE`,
+`ATTRIBUTION.md`, `CONTRIBUTING.md`, `crates/kernel-api/src/lib.rs`, `crates/kernel/Cargo.toml`.
+
+The patches of today's OCCT build:
+<https://github.com/taucad/opencascade.js/tree/341fa789f49ce73db76a0209d89ae518cc64a52d/src/patches>.
 
 Rust and Emscripten:
 
