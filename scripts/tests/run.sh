@@ -31,6 +31,8 @@ fi
 PART=${2:-}
 { [ "$1" = --part ] && [[ $PART =~ ^[1-9][0-9]?$ ]] && [ "$PART" -le "$PARTS" ]; } || { echo "usage: scripts/tests/run.sh [--part <1 to $PARTS>]" >&2; exit 2; }
 part() { [ "$PART" = "$1" ]; }
+# No signature on the fixtures' commits, whatever the user's git does: gpg-agent runs out of memory when parts sign at once.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false
 cd "$ROOT"
 TMP=${3:-$(mktemp -d "${TMPDIR:-/tmp}/nuocad-fixtures.XXXXXX")}
 # An early end waits for the background cases (expect_later): they still write below $TMP.
@@ -1122,6 +1124,8 @@ elif part 8; then
 # renamed or sends the wrong method, the token handshake or the exit codes break, or close leaves the app running;
 # why_new=/ship coverage of the capture script; seam=scripts/solidcraft-capture.py with --app;
 # no_claim=upstream's real app, its pictures, the cargo build (the skill's Look step checks those by eye).
+# These cases hold the fake app to times (the shortest: a clip started and stopped within a second). They run beside the
+# other parts all the same: 17 copies of this part at once passed beside a whole run, at a load of 154 on 18 processors.
 CAP="$S/solidcraft-capture.py"
 FAKE_APP="$HERE/fake-solidcraft-app.py"
 C="$TMP/capture"
@@ -1468,9 +1472,11 @@ $AG init -q -b main && $AG add -A && $AG commit -q -m "fixture: the base" && $AG
 affected() { "$D/scripts/test.sh" --affected --since main "$@"; }
 # Keeps what the lane says, for the cases after it.
 affected_list() { affected --list 2> "$TMP/affected.txt" || return; cat "$TMP/affected.txt"; }
+affected_run() { affected > "$TMP/affected.txt" 2>&1 || return; cat "$TMP/affected.txt"; }
 said() { grep -qxF -- "$1" "$TMP/affected.txt"; }
 expect "test.sh --affected: nothing changed is no pass" 0 "NO TEST RAN: nothing differs from the merge base with main. This is no pass" -- affected
 expect "test.sh --affected: unknown flag exits 2 with usage" 2 "usage: scripts/test.sh --affected" -- affected --no-such-flag
+expect "test.sh --integration --affected: usage, as --affected would skip the first" 2 "--integration does not go with --affected" -- "$D/scripts/test.sh" --integration --repo "$FAKE" --affected
 expect "test.sh --affected: an unknown --since exits 2" 2 "no merge base of HEAD with no-such-ref" -- "$D/scripts/test.sh" --affected --since no-such-ref
 $AG mv docs/themes.md docs/themes-moved.md && $AG commit -q -m "fixture: a renamed document"
 printf '\n' >> "$D/tests/web.test.ts" && $AG add tests/web.test.ts
@@ -1483,11 +1489,14 @@ expect "test.sh --affected --list: ... a test that reads a changed file by its p
 expect "test.sh --affected --list: ... what no test reads" 0 "" -- said "no test reads: docs/themes-moved.md, docs/themes.md"
 expect "test.sh --affected --list: ... and that nothing ran" 0 "" -- said "--list: nothing ran"
 $AG reset -q --hard
-expect "test.sh --affected: runs what it chose, and says that is not --all" 0 "test files passed. Before a pull request, scripts/test.sh --all" -- affected
-expect "test.sh --affected: ... without the words of a passed --all" 1 "" -- grep -rq "all stages passed" "$TMP/out"
+expect "test.sh --affected: runs what it chose, and says that is not --all" 0 "test files passed. Before a pull request, scripts/test.sh --all" -- affected_run
+expect "test.sh --affected: ... without the words of a passed --all" 1 "" -- grep -q "all stages passed" "$TMP/affected.txt"
 printf 'import { expect, it } from "vitest";\nit("runs", () => expect(1).toBe(2));\n' > "$D/tests/new.test.ts"
 expect "test.sh --affected: a chosen test that fails exits 1" 1 "expected 1 to be 2" -- affected
-rm "$D/tests/new.test.ts"; printf 'x\n' > "$D/unheard-of.txt"
+rm "$D/tests/new.test.ts"; printf 'const = ;\n' >> "$D/src/mcp/app/viewer/main.ts"
+expect "test.sh --affected --list: a source of the live 3D view that does not build chooses the view's tests" 0 "" -- affected_list
+expect "test.sh --affected --list: ... also the one that opens the page" 0 "" -- said "  tests/browser-live-view.test.ts  ← src/mcp/app/viewer/main.ts"
+$AG checkout -q -- src; printf 'x\n' > "$D/unheard-of.txt"
 expect "test.sh --affected --list: a file nobody knows is the full suite" 0 "unheard-of.txt: no test imports it and no rule in tests/affected.ts names it" -- affected_list
 expect "test.sh --affected --list: ... and says so" 0 "" -- grep -q "^FULL SUITE (" "$TMP/affected.txt"
 fi

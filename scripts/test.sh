@@ -50,6 +50,9 @@ done
 # A share of the suite is no check of the change: only a job that has the others beside it asks for one.
 [ -z "$SHARD" ] || [ "$LANE" = vitest ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--affected [args]|--bench [args]] [--integration --repo <path>]" "--shard needs --vitest"
 
+# It would run none of it and say nothing: --affected ends the script before that stage.
+[ "$INTEGRATION" = no ] || [ "$LANE" != affected ] || usage_fail "usage: scripts/test.sh --affected [--since <ref>] [--list]" "--integration does not go with --affected"
+
 need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
 need_tool jq "brew install jq (≥ 1.7)"
 need_tool python3 "brew install python (≥ 3.11)"

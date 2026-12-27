@@ -49,12 +49,16 @@ async function importing(vitest: Vitest, file: string): Promise<TestSpecificatio
   }
 }
 
-/** What the agents' live 3D view is bundled from; nothing when no source changed. A bundle that fails leaves out what it
- *  did not reach, and its tests, which vitest's graph chooses by the module they import, fail on the same error. */
+/** What the agents' live 3D view is bundled from; nothing when no source changed. When it cannot be built (a half-finished
+ *  edit), every changed source counts as part of it, so that its tests run and show the error. */
 async function viewerFiles(changed: readonly string[]): Promise<string[]> {
   if (!changed.some((f) => f.startsWith("src/"))) return [];
   const files = new Set<string>();
-  await buildViewerHtml((f) => files.add(nameOf(f)));
+  try {
+    await buildViewerHtml((f) => files.add(nameOf(f)));
+  } catch {
+    return changed.filter((f) => f.startsWith("src/"));
+  }
   return [...files];
 }
 

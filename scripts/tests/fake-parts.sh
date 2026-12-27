@@ -14,6 +14,8 @@ if [ "$1" != --part ]; then
   exit 0
 fi
 kind=${kinds[$(($2 - 1))]}
+# Before the line that says it is there: the test ends the run as soon as it reads that.
+[ "$kind" != hangs ] || { trap 'rm -rf "$3"' EXIT; trap 'exit 143' TERM; }
 echo "  part $2 $kind" >&2
 case "$kind" in
   ok) sleep "0.$((9 - $2))"; echo "2 0" >"$3.counts" ;; # an earlier part ends later
@@ -21,5 +23,5 @@ case "$kind" in
   dies) exit 3 ;;
   late) echo "1 0" >"$3.counts"; exit 4 ;;
   empty) echo "0 0" >"$3.counts" ;;
-  hangs) trap 'rm -rf "$3"' EXIT; trap 'exit 143' TERM; sleep 60 ;;
+  hangs) sleep 60 ;;
 esac

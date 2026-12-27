@@ -104,7 +104,8 @@ describe("the choice of affected tests", () => {
 
   it("is the full suite for a deleted file that may have been imported, but not for a deleted test or document", async () => {
     for (const f of ["src/ops/web.ts", "demos/ribs.nuocad"]) expect((await chosen([f], suite({}, { exists: () => false }))).full, f).toHaveLength(1);
-    expect((await chosen(["docs/design.md"], suite({}, { exists: () => false }))).full).toBeNull();
+    // The deleted file may be one that a rule names, which this file's own tests notice.
+    expect(await chosen(["docs/design.md"], suite({}, { exists: () => false }))).toEqual({ full: null, tests: ["tests/affected.test.ts", "tests/secrets.test.ts"], unread: ["docs/design.md"] });
     const gone = suite({}, { exists: (f) => f !== "tests/gone.test.ts" });
     expect((await chosen(["tests/gone.test.ts"], gone)).full).toBeNull();
     expect((await chosen(["tests/gone.test.ts"], gone)).tests).toContain("tests/shards.test.ts");

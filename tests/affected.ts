@@ -186,6 +186,7 @@ export async function choose(changed: readonly string[], suite: Suite): Promise<
   if (full.length) return { full, tests, unread };
   for (const file of changed) {
     const gone = !suite.exists(file), test = /^tests\/[^/]+\.test\.ts$/.test(file);
+    if (gone) add(["tests/affected.test.ts"], file); // it checks that what the lists here name exists
     // The graph holds what is there now: not what imported a deleted file, by its name or with its whole folder (the
     // demos, the icons).
     if (gone && !test && lookedUp(file)) {
@@ -195,7 +196,7 @@ export async function choose(changed: readonly string[], suite: Suite): Promise<
     const readers = [...listed(READS, file), ...(suite.viewer.includes(file) ? listed(READS, VIEWER_PAGE) : [])];
     const importers = !gone && lookedUp(file) ? [...(await suite.importing(file))] : [];
     for (const [folder, module] of Object.entries(PATTERNS)) if (file.startsWith(folder)) importers.push(...(await suite.importing(module)));
-    add([...new Set([...readers, ...importers, ...listed(SCANS, file)])], file);
+    add([...new Set([...readers, ...importers, ...listed(SCANS, file)])].filter((t) => !tests.get(t)?.includes(file)), file);
     // A test file that is gone has nothing left to run; the tests that look for test files by name are in SCANS.
     if (readers.length || importers.length || (gone && test)) continue;
     if (covers(UNREAD, file)) unread.push(file);
