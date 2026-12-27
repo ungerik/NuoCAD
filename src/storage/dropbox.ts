@@ -111,23 +111,28 @@ export class DropboxBackend implements StorageBackend {
   async list(scope?: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<readonly ProjectSummary[]> {
     const folder = typeof scope?.["path"] === "string" ? scope["path"] : "";
     const tok = await this.token();
-    const res = await safeFetch(this.fetchFn, `${this.apiBase}/2/files/list_folder`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ path: folder === "/" ? "" : folder, recursive: Boolean(scope?.["recursive"]) }),
-      signal,
-    });
-    if (!res.ok) await throwDropboxError(res, "Dropbox list_folder");
-    const data = (await res.json()) as {
-      entries: Array<{ ".tag": string; name: string; path_display?: string; path_lower?: string; client_modified?: string; size?: number; rev?: string }>;
-    };
-    return data.entries
+    const recursive = Boolean(scope?.["recursive"]);
+    const entries: { readonly ".tag": string; readonly name: string; readonly path_display?: string; readonly path_lower?: string; readonly client_modified?: string; readonly size?: number }[] = [];
+    for (let cursor: string | null = "", more = true; more; ) {
+      const res = await safeFetch(this.fetchFn, `${this.apiBase}/2/files/list_folder${cursor ? "/continue" : ""}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
+        body: JSON.stringify(cursor ? { cursor } : { path: folder === "/" ? "" : folder, recursive }),
+        signal,
+      });
+      if (!res.ok) await throwDropboxError(res, "Dropbox list_folder");
+      const data = (await res.json()) as { entries: typeof entries; cursor?: string; has_more?: boolean };
+      entries.push(...data.entries);
+      cursor = data.cursor ?? null;
+      more = data.has_more === true && Boolean(cursor);
+    }
+    return entries
       .filter((e) => e[".tag"] === "file" && e.name.toLowerCase().endsWith(PROJECT_EXTENSION))
       .map((e) => {
         const full = e.path_display ?? e.path_lower ?? `/${e.name}`;
         return {
           locator: dropboxLocator(full),
-          name: e.name.slice(0, -PROJECT_EXTENSION.length),
+          name: (recursive ? full.replace(/^\//, "") : e.name).slice(0, -PROJECT_EXTENSION.length),
           encoding: "zip" as const,
           modifiedAt: e.client_modified,
           sizeBytes: e.size,

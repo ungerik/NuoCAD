@@ -377,7 +377,7 @@ describe("Also save as in the app", () => {
     expect(FILE_MESSAGE.test(said()!.text)).toBe(true);
     expect(FILE_MESSAGE.test("Export on save: Downloads does not contain Bracket.nuocad; choose the folder it is saved in")).toBe(true);
     // So do the storage dialogs' refusals, which name repositories, folders and designs.
-    for (const text of ["Load Bracket: not a log", "Load Folder Secret: E_FORMAT", "GitHub: acme/private was not found", "Save: acme/private changed", "The credentials could not be kept on this computer (EACCES: /Users/ada/x)", "The remembered credentials could not be removed from this computer (EPERM: /Users/ada/x).", "The remembered sign-ins could not be read from this computer (EACCES: /Users/ada/x)."]) expect(FILE_MESSAGE.test(text)).toBe(true);
+    for (const text of ["Open: Bracket: not a log", "Open Folder: Secret: E_FORMAT", "Opened Bracket from GitHub", "GitHub: acme/private was not found", "Save: acme/private changed", "The credentials could not be kept on this computer (EACCES: /Users/ada/x)", "The remembered credentials could not be removed from this computer (EPERM: /Users/ada/x).", "The remembered sign-ins could not be read from this computer (EACCES: /Users/ada/x)."]) expect(FILE_MESSAGE.test(text)).toBe(true);
   });
 
   // The Design Properties checkboxes: ticking changes also_export through the same one step as the text fields; the

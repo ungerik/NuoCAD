@@ -90,23 +90,29 @@ export class GoogleDriveBackend implements StorageBackend {
   async list(scope?: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<readonly ProjectSummary[]> {
     const tok = await this.token();
     const folderId = typeof scope?.["folderId"] === "string" ? scope["folderId"] : null;
-    const clauses = ["trashed = false", `name contains '${PROJECT_EXTENSION}'`];
+    // No clause for the extension: Drive's `name contains` finds only what a word begins with. NuoCAD's access is to the
+    // files it made or the user picked for it, so the list is short.
+    const clauses = ["trashed = false"];
     if (folderId) clauses.push(`'${folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' in parents`);
     const qs = new URLSearchParams({
       q: clauses.join(" and "),
-      fields: "files(id,name,modifiedTime,size)",
+      fields: "nextPageToken,files(id,name,modifiedTime,size)",
       orderBy: "modifiedTime desc",
-      pageSize: "100",
+      pageSize: "1000",
     });
-    const res = await safeFetch(this.fetchFn, `${this.apiBase}/files?${qs.toString()}`, {
-      headers: { Authorization: `Bearer ${tok}` },
-      signal,
-    });
-    if (!res.ok) await throwHttpError(res, "Google Drive list files");
-    const data = (await res.json()) as {
-      files: Array<{ id: string; name: string; modifiedTime?: string; size?: string }>;
-    };
-    return data.files
+    const files: { readonly id: string; readonly name: string; readonly modifiedTime?: string; readonly size?: string }[] = [];
+    for (let next: string | undefined = ""; next !== undefined; ) {
+      if (next) qs.set("pageToken", next);
+      const res = await safeFetch(this.fetchFn, `${this.apiBase}/files?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${tok}` },
+        signal,
+      });
+      if (!res.ok) await throwHttpError(res, "Google Drive list files");
+      const data = (await res.json()) as { files: typeof files; nextPageToken?: string };
+      files.push(...data.files);
+      next = data.nextPageToken || undefined;
+    }
+    return files
       .filter((f) => f.name.toLowerCase().endsWith(PROJECT_EXTENSION))
       .map((f) => ({
         locator: gdriveLocator({ name: f.name, fileId: f.id }),
@@ -161,7 +167,8 @@ export class GoogleDriveBackend implements StorageBackend {
       throw e;
     }
 
-    // Optimistic concurrency check when updating an existing file.
+    // Drive has no way to replace a file only if it is still the one compared here: a change made elsewhere while this
+    // one uploads is replaced, and stays in the file's version history.
     if (fileId && !options?.force && options?.previous?.revisionToken) {
       const checkRes = await safeFetch(this.fetchFn, `${this.apiBase}/files/${encodeURIComponent(fileId)}?fields=${REVISION_FIELDS}`, {
         headers: { Authorization: `Bearer ${tok}` },

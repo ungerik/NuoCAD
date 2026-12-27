@@ -89,11 +89,15 @@ export function defaultRepoTemplate(options: RepoTemplateOptions): Map<string, U
     "*.glb binary",
     "*.stl binary",
     "",
+    "# A project's assets are named by their hash: other line endings would make them unreadable",
+    "**/assets/** -text",
+    "",
   ].join("\n");
 
   const nuocadIgnore = [
     "# Files ignored when NuoCAD loads a project from this repository.",
     "# Dotfiles, OS hidden files, README.md and LICENSE are always ignored by default.",
+    "# Files the design itself keeps in assets/ are never ignored.",
     "# Add any extra documentation, build scripts, or exported artifacts below:",
     "docs/",
     "exports/",

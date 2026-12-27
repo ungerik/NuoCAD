@@ -6,25 +6,9 @@
 // storage with zero permission prompts across Chrome, Firefox, and Safari.
 
 import { readProject, readZipPreview, writeProject } from "../project/container.js";
-import { createIgnoreMatcher, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
-import {
-  diffEntries,
-  entriesToProject,
-  entryDigests,
-  isManagedProjectPath,
-  LOG_FILE,
-  MANIFEST_FILE,
-  MAX_ENTRIES,
-  MAX_PART_BYTES,
-  MAX_TOTAL_BYTES,
-  orderEntriesForWrite,
-  PREVIEW_FILE,
-  PROJECT_EXTENSION,
-  ProjectBoundsError,
-  projectToEntries,
-  type Project,
-} from "../project/tree.js";
+import { entryDigests, LOG_FILE, MANIFEST_FILE, MAX_PART_BYTES, PREVIEW_FILE, PROJECT_EXTENSION, ProjectBoundsError, projectToEntries, type Project } from "../project/tree.js";
 import { errorText } from "../util/error.js";
+import { readFolder, writeFile, writeFolder, type FolderFileHandle, type FolderHandle } from "./folder.js";
 import {
   StorageError,
   type LoadedProject,
@@ -40,22 +24,9 @@ import {
 export const OPFS_BACKEND_ID = "opfs";
 const WORKSPACE_DIR = "nuocad-projects";
 
-/** Minimal subset of the standard File System Access / OPFS directory handle (injectable in tests). */
-export interface OpfsFileHandle {
-  readonly kind: "file";
-  readonly name: string;
-  getFile(): Promise<{ readonly size: number; readonly lastModified: number; arrayBuffer(): Promise<ArrayBuffer>; text?(): Promise<string> }>;
-  createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }>;
-}
-
-export interface OpfsDirHandle {
-  readonly kind: "directory";
-  readonly name: string;
-  getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<OpfsDirHandle>;
-  getFileHandle(name: string, options?: { create?: boolean }): Promise<OpfsFileHandle>;
-  removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>;
-  entries(): AsyncIterableIterator<[string, OpfsFileHandle | OpfsDirHandle]>;
-}
+/** The handles of the browser's own file system, which are the same as those of a folder the user picks. */
+export type OpfsFileHandle = FolderFileHandle;
+export type OpfsDirHandle = FolderHandle;
 
 /** Sanitizes a project name into a safe OPFS directory/file slug. */
 export function opfsSlug(name: string): string {
@@ -161,48 +132,7 @@ export class OpfsBackend implements StorageBackend {
       throw new StorageError("NotFound", `${key} not found in Browser Workspace`);
     }
 
-    let ignoreFileText: string | null = null;
-    try {
-      const ih = await dir.getFileHandle(NUOCAD_IGNORE_FILE);
-      const f = await ih.getFile();
-      ignoreFileText = new TextDecoder().decode(await f.arrayBuffer());
-    } catch {
-      ignoreFileText = null;
-    }
-    const matcher = createIgnoreMatcher({ ignoreFileText });
-
-    const entries = new Map<string, Uint8Array>();
-    let total = 0;
-    let lastMod = 0;
-
-    const walk = async (handle: OpfsDirHandle, prefix: string): Promise<void> => {
-      for await (const [name, child] of handle.entries()) {
-        const rel = prefix ? `${prefix}/${name}` : name;
-        const isDir = child.kind === "directory";
-        if (matcher.ignores(rel, isDir)) continue;
-        if (isDir) {
-          await walk(child, rel);
-        } else {
-          const f = await child.getFile();
-          if (f.size > MAX_PART_BYTES) throw new StorageError("TooLarge", `${rel} exceeds ${MAX_PART_BYTES} bytes`);
-          total += f.size;
-          if (total > MAX_TOTAL_BYTES) throw new StorageError("TooLarge", `project exceeds ${MAX_TOTAL_BYTES} bytes in total`);
-          if (entries.size >= MAX_ENTRIES) throw new StorageError("TooLarge", `project exceeds ${MAX_ENTRIES} entries`);
-          if (rel === LOG_FILE) lastMod = f.lastModified;
-          entries.set(rel, new Uint8Array(await f.arrayBuffer()));
-        }
-      }
-    };
-
-    await walk(dir, "");
-    const read = entriesToProject(entries);
-    if (!read.ok) throw new StorageError("BadFormat", `${key}: ${read.error.code}: ${read.error.what}`);
-    return {
-      project: read.project,
-      locator,
-      revisionToken: `${lastMod}:${entries.get(LOG_FILE)?.length ?? 0}`,
-      entryDigests: entryDigests(entries),
-    };
+    return { ...(await readFolder(dir, key)), locator };
   }
 
   async save(locator: ProjectLocator, project: Project, options?: SaveOptions): Promise<SavedState> {
@@ -230,7 +160,7 @@ export class OpfsBackend implements StorageBackend {
         throw new StorageError("IO", errorText(e), { cause: e });
       }
       const fh = await ws.getFileHandle(key, { create: true });
-      await writeOpfsFile(fh, bytes);
+      await writeFile(fh, bytes);
       const f = await fh.getFile();
       return {
         locator,
@@ -239,52 +169,9 @@ export class OpfsBackend implements StorageBackend {
       };
     }
 
-    let entries: Map<string, Uint8Array>;
-    try {
-      entries = projectToEntries(project, undefined, { includeSessions: options?.includeSessions, maxPngCompression: true });
-    } catch (e) {
-      if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
-      throw new StorageError("IO", errorText(e), { cause: e });
-    }
-
     const dir = await ws.getDirectoryHandle(key, { create: true });
-    if (!options?.force && options?.previous?.revisionToken) {
-      try {
-        const curLog = await (await dir.getFileHandle(LOG_FILE)).getFile();
-        const remote = `${curLog.lastModified}:${curLog.size}`;
-        if (remote !== options.previous.revisionToken) {
-          throw new StorageError("Conflict", `${key} changed in Browser Workspace since it was loaded`, { remoteRevision: remote });
-        }
-      } catch (e) {
-        if (e instanceof StorageError) throw e;
-      }
-    }
-
-    const diff = diffEntries(options?.previous?.entryDigests, entries);
-    const toWrite = orderEntriesForWrite([...diff.added, ...diff.modified]);
-
-    for (const rel of toWrite) {
-      const fh = await getNestedFile(dir, rel, true);
-      await writeOpfsFile(fh, entries.get(rel)!);
-    }
-
-    // Remove stale project files whether `previous.entryDigests` was passed or not.
-    const toRemove = new Set<string>(diff.removed);
-    if (!options?.previous?.entryDigests) {
-      const matcher = createIgnoreMatcher();
-      await collectOpfsStale(dir, "", matcher, entries, toRemove);
-    }
-    for (const rel of toRemove) {
-      if (!entries.has(rel)) await removeNestedFile(dir, rel);
-    }
-
-    const logFh = await dir.getFileHandle(LOG_FILE);
-    const logF = await logFh.getFile();
-    return {
-      locator,
-      revisionToken: `${logF.lastModified}:${logF.size}`,
-      entryDigests: diff.digests,
-    };
+    const { files: _files, ...saved } = await writeFolder(dir, locator.displayPath, project, options);
+    return { ...saved, locator };
   }
 
   async readPreview(locator: ProjectLocator): Promise<Uint8Array | null> {
@@ -362,59 +249,5 @@ export class OpfsBackend implements StorageBackend {
     if (!ws) return;
     const key = this.keyOf(locator);
     await ws.removeEntry(key, { recursive: locator.encoding === "directory" });
-  }
-}
-
-async function collectOpfsStale(
-  handle: OpfsDirHandle,
-  prefix: string,
-  matcher: ReturnType<typeof createIgnoreMatcher>,
-  keep: ReadonlyMap<string, Uint8Array>,
-  out: Set<string>,
-): Promise<void> {
-  for await (const [name, child] of handle.entries()) {
-    const rel = prefix ? `${prefix}/${name}` : name;
-    const isDir = child.kind === "directory";
-    if (matcher.ignores(rel, isDir)) continue;
-    if (isDir) {
-      if (rel === "assets" || rel === "sessions" || rel.startsWith("assets/") || rel.startsWith("sessions/")) {
-        await collectOpfsStale(child, rel, matcher, keep, out);
-      }
-    } else if (isManagedProjectPath(rel) && !keep.has(rel)) {
-      out.add(rel);
-    }
-  }
-}
-
-async function getNestedFile(root: OpfsDirHandle, rel: string, create: boolean): Promise<OpfsFileHandle> {
-  const parts = rel.split("/");
-  let cur = root;
-  for (let i = 0; i < parts.length - 1; i++) {
-    cur = await cur.getDirectoryHandle(parts[i]!, { create });
-  }
-  return cur.getFileHandle(parts.at(-1)!, { create });
-}
-
-async function removeNestedFile(root: OpfsDirHandle, rel: string): Promise<void> {
-  const parts = rel.split("/");
-  let cur = root;
-  try {
-    for (let i = 0; i < parts.length - 1; i++) {
-      cur = await cur.getDirectoryHandle(parts[i]!, { create: false });
-    }
-    await cur.removeEntry(parts.at(-1)!, { recursive: false });
-  } catch {
-    // Already absent
-  }
-}
-
-async function writeOpfsFile(fh: OpfsFileHandle, bytes: Uint8Array): Promise<void> {
-  const out = await fh.createWritable();
-  try {
-    await out.write(bytes);
-    await out.close();
-  } catch (e) {
-    await out.abort?.().catch(() => undefined);
-    throw e;
   }
 }

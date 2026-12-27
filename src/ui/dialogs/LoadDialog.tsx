@@ -78,6 +78,7 @@ export function LoadDialog() {
   const updateSettings = useStorageUI((s) => s.updateSettings);
   const activeBackend = useStorageUI((s) => s.activeBackend);
   const credentialsRead = useStorageUI((s) => s.credentialsRead);
+  const secretsPlain = useStorageUI((s) => s.secretsPlain);
 
   const [tab, setTab] = useState<LoadTab>(OPFS_BACKEND_ID);
   const [projects, setProjects] = useState<readonly ProjectSummary[]>([]);
@@ -190,7 +191,8 @@ export function LoadDialog() {
       if (!backend?.list) return;
       setLoading(true);
       try {
-        const list = await backend.list();
+        // Dropbox also from the folders in the app's own: a design may be saved in one.
+        const list = await backend.list(targetTab === DROPBOX_BACKEND_ID ? { recursive: true } : undefined);
         if (reqId !== reqIdRef.current) return;
         setProjects(list);
         void hydratePreviews(list, reqId);
@@ -301,14 +303,14 @@ export function LoadDialog() {
         <div className="load-body">
           {tab === "local-file" && (
             <div className="load-local-box">
-              <p>Load a .nuocad zip archive or bare .jsonl log from your computer.</p>
+              <p>Open a .nuocad zip archive or bare .jsonl log from your computer.</p>
               <button type="button" className="btn ok" onClick={() => { close(); void openDesign(); }}>Choose File…</button>
             </div>
           )}
 
           {tab === "local-dir" && (
             <div className="load-local-box">
-              <p>Load an unpacked NuoCAD project directory (manifest.json + log.jsonl). Dotfiles, OS hidden files, and .nuocad-ignore entries are automatically ignored.</p>
+              <p>Open an unpacked NuoCAD project directory (manifest.json + log.jsonl). Dotfiles, OS hidden files, and .nuocad-ignore entries are automatically ignored.</p>
               <button type="button" className="btn ok" onClick={() => { close(); void loadLocalDirectoryInBrowser(); }}>Choose Project Folder…</button>
             </div>
           )}
@@ -331,7 +333,7 @@ export function LoadDialog() {
                   checked={settings.rememberCredentials}
                   onChange={(e) => updateSettings({ rememberCredentials: e.target.checked })}
                 />
-                <span>{rememberLabel()}</span>
+                <span>{rememberLabel(secretsPlain)}</span>
               </label>
 
               {ghInspection ? (
@@ -403,7 +405,7 @@ export function LoadDialog() {
                   checked={settings.rememberCredentials}
                   onChange={(e) => updateSettings({ rememberCredentials: e.target.checked })}
                 />
-                <span>{rememberLabel()}</span>
+                <span>{rememberLabel(secretsPlain)}</span>
               </label>
             </div>
           )}

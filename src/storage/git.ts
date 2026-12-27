@@ -15,11 +15,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readProject, readZipPreview, writeProject } from "../project/container.js";
-import { createIgnoreMatcher, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
+import { createIgnoreMatcher, isHiddenSystemPath, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
 import {
-  diffEntries,
   entriesToProject,
   entryDigests,
+  isManagedProjectPath,
   LOG_FILE,
   MANIFEST_FILE,
   MAX_ENTRIES,
@@ -51,7 +51,6 @@ import {
 const execFileAsync = promisify(execFile);
 
 export const LOCAL_GIT_BACKEND_ID = "local-git";
-const MAX_IGNORE_BYTES = 64 * 1024;
 
 function assertSafeGitArg(value: string, label: string): void {
   if (!value || value.startsWith("-") || /[\0\r\n]/.test(value)) {
@@ -338,8 +337,8 @@ export class LocalGitBackend implements VersionedStorageBackend {
     const includeSessions = options?.includeSessions ?? false; // Decision D7: exclude sessions/ in Git by default
     if (p.branch) {
       const activeBranch = await this.currentBranch(p.repoPath);
-      if (activeBranch && activeBranch !== p.branch) {
-        throw new StorageError("Conflict", `repository is on branch ${activeBranch}, not ${p.branch}`);
+      if (activeBranch !== p.branch) {
+        throw new StorageError("Conflict", `repository is on ${activeBranch ? `branch ${activeBranch}` : "no branch (a detached HEAD)"}, not ${p.branch}`);
       }
     }
     const currentHead = await this.headSha(p.repoPath);
@@ -372,10 +371,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
       if (p.subpath) assertRepoRelPath(repoReal, p.subpath);
       const prefix = p.subpath ? `${p.subpath}/` : "";
       const entries = projectToEntries(project, undefined, { includeSessions, maxPngCompression: true });
-      for (const rel of entries.keys()) assertRepoRelPath(repoReal, `${prefix}${rel}`);
-      const diff = diffEntries(options?.previous?.entryDigests, entries);
-      // LocalGitBackend already validated Git HEAD concurrency above; pass only entryDigests (not the Git commit SHA)
-      // to saveDirectory so it doesn't compare a Git SHA against an mtime:size token.
+      // saveDirectory never writes a hidden path, such as a `.git/config` in a design from a stranger.
+      for (const rel of entries.keys()) if (!isHiddenSystemPath(rel)) assertRepoRelPath(repoReal, `${prefix}${rel}`);
+      // The Git HEAD was compared above: saveDirectory gets no commit to compare with its files' times.
       const savedDir = saveDirectory(
         target,
         { ...locator, encoding: "directory" },
@@ -383,17 +381,16 @@ export class LocalGitBackend implements VersionedStorageBackend {
         {
           ...options,
           previous: options?.previous?.entryDigests ? { entryDigests: options.previous.entryDigests } : undefined,
-          force: true,
           includeSessions,
           templateFiles: undefined,
           alsoExports: undefined,
         },
         repoReal,
       );
-      for (const rel of entries.keys()) stagePaths.push(`${prefix}${rel}`);
-      for (const rel of diff.removed) stagePaths.push(`${prefix}${rel}`);
-      for (const rel of savedDir.removedPaths ?? []) stagePaths.push(`${prefix}${rel}`);
-      digests = diff.digests;
+      // Of the files NuoCAD doesn't know only those this save wrote: an edit of the user's own to a file beside the
+      // project is not this commit's.
+      for (const rel of new Set([...savedDir.writtenPaths, ...savedDir.removedPaths, ...[...entries.keys(), ...(options?.previous?.entryDigests?.keys() ?? [])].filter(isManagedProjectPath)])) stagePaths.push(`${prefix}${rel}`);
+      digests = savedDir.entryDigests!;
     }
 
     // Write & stage optional template files at repo root.
@@ -529,10 +526,10 @@ export class LocalGitBackend implements VersionedStorageBackend {
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /** The branch checked out, also before its first commit; null for a detached HEAD. */
   async currentBranch(repoPath: string): Promise<string | null> {
     try {
-      const b = await this.gitText(repoPath, ["rev-parse", "--abbrev-ref", "HEAD"]);
-      return b === "HEAD" ? null : b;
+      return (await this.gitText(repoPath, ["symbolic-ref", "--short", "-q", "HEAD"])) || null;
     } catch {
       return null;
     }

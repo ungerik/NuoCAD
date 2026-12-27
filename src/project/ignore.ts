@@ -8,7 +8,10 @@
 //    GitHub template files (`README.md`, `LICENSE`, `LICENSE.*`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`,
 //    `CHANGELOG.md`) when loading directly from a repository root.
 // 3. Shared directories and repos may additionally carry a `.nuocad-ignore` file with gitignore-style patterns (comments,
-//    globs `*`, `**`, `?`, anchored `/`, directory-only trailing `/`, and `!` negation).
+//    globs `*`, `**`, `?`, anchored `/`, directory-only trailing `/`, and `!` negation). No pattern hides the design's own
+//    `assets/<sha256>.<ext>`, and any other file in `assets/` is the user's and ignored.
+
+import { ASSET_PATTERN } from "./tree.js";
 
 export const NUOCAD_IGNORE_FILE = ".nuocad-ignore";
 
@@ -85,7 +88,7 @@ export function parseIgnoreFile(text: string): string[] {
   return out;
 }
 
-const MAX_IGNORE_BYTES = 64 * 1024;
+export const MAX_IGNORE_BYTES = 64 * 1024;
 const MAX_IGNORE_RULES = 2_000;
 const MAX_WILDCARDS_PER_RULE = 20;
 
@@ -107,6 +110,10 @@ export function createIgnoreMatcher(options?: { readonly ignoreFileText?: string
       const norm = normalizeRel(relPath);
       if (!norm) return false;
       if (isHiddenSystemPath(norm)) return true;
+      // The design's own files in assets/ are part of it whatever a pattern says (`*.step`), and any others there are the
+      // user's, which are no part of it.
+      if (norm === "assets" && isDir) return false;
+      if (norm.startsWith("assets/")) return !ASSET_PATTERN.test(norm);
       // Check parent directory prefixes too: if a parent dir is ignored, everything inside it is ignored.
       const parts = norm.split("/");
       for (let i = 1; i < parts.length; i++) {

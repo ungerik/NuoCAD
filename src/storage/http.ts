@@ -79,18 +79,31 @@ export async function throwHttpError(res: Response, context: string, codeOverrid
 
 export type SafeFetchInit = Omit<RequestInit, "signal"> & { readonly signal?: AbortSignal | null | undefined };
 
-/** Calls `fetchFn` and wraps network failures as `StorageError("Network")`. */
+/** How long a service may take to begin its answer, besides the time a slow line needs for the request's body. */
+const ANSWER_MS = 60_000;
+const SLOWEST_BYTES_PER_MS = 20;
+
+/** Calls `fetchFn` past the browser's cache, which could answer whether someone else changed a design with what it was a
+ *  minute ago, and wraps failures as `StorageError`: "Network" for one that got no answer, also not in time, as a hung
+ *  request would hold up every later save. */
 export async function safeFetch(fetchFn: FetchLike, url: string, init?: SafeFetchInit): Promise<Response> {
-  const reqInit: RequestInit | undefined = init
-    ? (() => {
-        const { signal, ...rest } = init;
-        return signal !== undefined ? { ...rest, signal } : rest;
-      })()
-    : undefined;
+  const { signal, ...rest } = init ?? {};
+  const body = rest.body;
+  const bytes = typeof body === "string" ? body.length : body instanceof Uint8Array ? body.byteLength : 0;
+  // Stopped by `signal` for as long as the answer is read, and by the time only until it begins.
+  const stop = new AbortController();
+  if (signal?.aborted) stop.abort();
+  signal?.addEventListener("abort", () => stop.abort(), { once: true });
+  let late = false;
+  const timer = setTimeout(() => ((late = true), stop.abort()), ANSWER_MS + bytes / SLOWEST_BYTES_PER_MS);
+  const host = URL.canParse(url) ? new URL(url).host : url;
   try {
-    return await fetchFn(url, reqInit);
+    return await fetchFn(url, { ...rest, cache: "no-store", signal: stop.signal });
   } catch (e) {
+    if (late) throw new StorageError("Network", `${host} did not answer in time`, { cause: e });
     if (e instanceof Error && e.name === "AbortError") throw new StorageError("Cancelled", "request cancelled", { cause: e });
     throw new StorageError("Network", `network error calling ${url}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  } finally {
+    clearTimeout(timer);
   }
 }

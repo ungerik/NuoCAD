@@ -1,0 +1,371 @@
+// What a save never does to what is there already (docs/plans/2026-12-21-file-storage.md): delete or replace a file of the
+// user's own, put one design over another without asking, or miss that someone else changed it. For folders
+// (planFolderSave, src/storage/folder.ts, localFs.ts, git.ts), GitHub and the cloud services.
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { toolContext } from "../src/mcp/context.js";
+import { nodeFileHandlers } from "../src/mcp/files.js";
+import { assetName, type Project } from "../src/project/container.js";
+import { createIgnoreMatcher } from "../src/project/ignore.js";
+import { entryDigests, folderUse, planFolderSave, projectToEntries } from "../src/project/tree.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import { DropboxBackend } from "../src/storage/dropbox.js";
+import { gdriveLocator, GoogleDriveBackend } from "../src/storage/gdrive.js";
+import { LocalGitBackend, localGitLocator } from "../src/storage/git.js";
+import { GitHubBackend, githubLocator } from "../src/storage/github.js";
+import { base64ToBytes, bytesToBase64, safeFetch } from "../src/storage/http.js";
+import { LocalFsBackend, localLocator } from "../src/storage/localFs.js";
+import { OneDriveBackend, onedriveLocator } from "../src/storage/onedrive.js";
+import { S3Backend, s3Locator } from "../src/storage/s3.js";
+import { defaultRepoTemplate } from "../src/storage/templates.js";
+import { gitBlobSha1 } from "../src/util/sha1.js";
+import { box, kernel, solver } from "./support.js";
+
+const text = (s: string) => new TextEncoder().encode(s);
+const STEP = text("ISO-10303-21;");
+const project = (files: Record<string, Uint8Array> = {}): Project => ({ manifest: {}, log: '{"schema":1}\n', files: new Map(Object.entries(files)) });
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+/** A folder with `files` in it. */
+function folder(files: Record<string, string> = {}): string {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-safety-"));
+  dirs.push(d);
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(d, name)), { recursive: true });
+    fs.writeFileSync(path.join(d, name), content);
+  }
+  return d;
+}
+const read = (dir: string, name: string): string | null => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), "utf8") : null);
+
+/** The user's own files, in the places a project uses too. */
+const OWN = { "assets/logo.svg": "<svg/>", "assets/icons/a.png": "png", "sessions/notes.md": "mine", "src/app.ts": "app", "notes.txt": "my notes" };
+
+describe("a folder's own files", () => {
+  const local = new LocalFsBackend();
+
+  it("stay as they are, and the design saved beside them opens again", async () => {
+    const dir = folder(OWN);
+    const loc = localLocator(dir, "directory");
+    const design = project({ [assetName(STEP, "step")]: STEP, "notes.txt": text("the design's") });
+    const saved = await local.save(loc, design);
+    await local.save(loc, design, { previous: saved });
+    await local.save(loc, project(), { force: true });
+    for (const [name, content] of Object.entries(OWN)) expect(read(dir, name)).toBe(content);
+    // The other design's asset is stale and goes; the user's in the same folder don't make the project unreadable.
+    expect(read(dir, assetName(STEP, "step"))).toBeNull();
+    expect((await local.load(loc)).project.log).toBe(project().log);
+  });
+
+  it("are not replaced by a project's manifest, unless told to", async () => {
+    const dir = folder({ "manifest.json": '{"name":"web app"}' });
+    await expect(local.save(localLocator(dir, "directory"), project())).rejects.toMatchObject({ code: "Conflict" });
+    expect(read(dir, "manifest.json")).toBe('{"name":"web app"}');
+    await local.save(localLocator(dir, "directory"), project(), { force: true });
+    expect(read(dir, "manifest.json")).toContain("nuocad-project/1");
+  });
+
+  // A design may come from a stranger, and a saved folder is often a repository.
+  it("get no hidden or ignored file from a design", async () => {
+    const dir = folder({ ".nuocad-ignore": "private/\n" });
+    await local.save(localLocator(dir, "directory"), project({ ".github/workflows/x.yml": text("on: push"), ".envrc": text("x"), "private/a.txt": text("x"), "readable.txt": text("x") }));
+    expect(fs.readdirSync(dir).sort()).toEqual([".nuocad-ignore", "log.jsonl", "manifest.json", "readable.txt"]);
+  });
+
+  it("are safe from an agent's file.save, which names a folder it saves into", async () => {
+    const root = folder({ "app/manifest.json": '{"name":"web app"}', "app/assets/logo.svg": "<svg/>", "docs/readme.txt": "x" });
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    const save = nodeFileHandlers({ root })["file.save"]!;
+    const ctx = toolContext(rt);
+    for (const params of [{ path: "app" }, { path: "app", format: "directory" }, { path: "docs" }]) expect((await save(params, ctx)).error).toMatchObject({ code: "BadParams" });
+    expect([read(root, "app/manifest.json"), read(root, "app/assets/logo.svg"), read(root, "docs/log.jsonl")]).toEqual(['{"name":"web app"}', "<svg/>", null]);
+    expect((await save({ path: "docs", format: "directory" }, ctx)).error).toBeUndefined();
+    expect((await save({ path: "docs" }, ctx)).error).toBeUndefined(); // a project's by now
+    expect(read(root, "docs/readme.txt")).toBe("x");
+  });
+});
+
+describe("a save into a project folder", () => {
+  const local = new LocalFsBackend();
+
+  it("writes a whole project where someone deleted it, or a part of it", async () => {
+    const dir = folder();
+    const loc = localLocator(dir, "directory");
+    const design = project({ [assetName(STEP, "step")]: STEP });
+    const saved = await local.save(loc, design);
+    fs.rmSync(path.join(dir, assetName(STEP, "step")));
+    const again = await local.save(loc, { ...design, log: '{"schema":1,"x":1}\n' }, { previous: saved });
+    fs.rmSync(dir, { recursive: true });
+    await local.save(loc, design, { previous: again });
+    expect((await local.load(loc)).project.files.has(assetName(STEP, "step"))).toBe(true);
+  });
+
+  it("notices a change of its records, not only of its log", async () => {
+    const dir = folder();
+    const loc = localLocator(dir, "directory");
+    const saved = await local.save(loc, project());
+    fs.writeFileSync(path.join(dir, "audio.jsonl"), '{"id":"theirs"}\n');
+    await expect(local.save(loc, project({ "audio.jsonl": text('{"id":"mine"}\n') }), { previous: saved })).rejects.toMatchObject({ code: "Conflict" });
+    expect(read(dir, "audio.jsonl")).toContain("theirs");
+  });
+
+  it("overwrites every file when told to, and leaves tracks that are only left out", () => {
+    const entries = projectToEntries(project(), undefined, { includeSessions: false });
+    const there = new Set(["log.jsonl", "manifest.json", "audio.jsonl", "sessions/s1.jsonl", "sessions/mine.txt", "notes.txt"]);
+    const plan = (o: object) => planFolderSave({ entries, there, project: true, ignores: () => false, includeSessions: false, ...o });
+    const previous = entryDigests(entries);
+    expect(plan({ previous })).toMatchObject({ write: [], remove: [] });
+    expect(plan({ previous, force: true })).toMatchObject({ write: ["log.jsonl", "manifest.json"], remove: ["audio.jsonl"] });
+    // Another design's folder: its tracks are not this one's.
+    expect(plan({}).remove).toEqual(["audio.jsonl", "sessions/s1.jsonl"]);
+    expect(plan({ project: false }).remove).toEqual([]);
+  });
+
+  it("never hides the design's own files behind an ignore pattern", () => {
+    const template = new TextDecoder().decode(defaultRepoTemplate({ name: "x", subpath: "", encoding: "directory" }).get(".nuocad-ignore")!);
+    const m = createIgnoreMatcher({ ignoreFileText: `${template}\nassets/\n` });
+    expect([m.ignores(assetName(STEP, "step")), m.ignores("assets", true), m.ignores("assets/logo.svg"), m.ignores("part.step")]).toEqual([false, false, true, true]);
+  });
+
+  it("knows a project from a folder that only has files of the same names", () => {
+    const manifest = text('{"format":"nuocad-project/1"}');
+    expect(folderUse(["log.jsonl", "manifest.json", "x"], manifest)).toBe("project");
+    expect(folderUse(["README.md"], null)).toBe("free");
+    for (const [names, m] of [[["manifest.json"], text("{}")], [["manifest.json"], manifest], [["log.jsonl"], null], [["manifest.json", "log.jsonl"], text("not json")]] as const) expect(folderUse(names, m)).toBe("foreign");
+  });
+});
+
+describe("local Git", () => {
+  it("commits the design alone, and only on the branch it is for", async () => {
+    const repo = folder({ "notes.txt": "first\n" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "NuoCAD Test");
+    git("add", ".");
+    git("commit", "-m", "first");
+    const backend = new LocalGitBackend();
+    const loc = localGitLocator({ repoPath: repo, subpath: "", branch: "main" }, "directory", "Part");
+    await backend.save(loc, project());
+    const loaded = await backend.load(loc);
+    fs.writeFileSync(path.join(repo, "notes.txt"), "an edit of the user's\n");
+    const change = { ...loaded.project, log: '{"schema":1,"x":1}\n' };
+    await backend.save(loc, change, { previous: loaded });
+    expect(git("show", "--pretty=", "--name-only", "HEAD")).toBe("log.jsonl");
+    expect(git("status", "--porcelain")).toBe("M notes.txt");
+    git("checkout", "-q", "--detach");
+    await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict", message: expect.stringContaining("no branch") });
+  });
+});
+
+/** A repository of one branch behind GitHub's API; `calls` holds what was asked. */
+function github(files: Record<string, Uint8Array>) {
+  const blobs = new Map(Object.values(files).map((b) => [gitBlobSha1(b), b]));
+  const state = { tree: new Map(Object.entries(files).map(([p, b]) => [p, gitBlobSha1(b)])), head: 1, calls: [] as { url: string; init: RequestInit }[], beforeUpdate: () => undefined as void };
+  const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
+  let next = state.tree;
+  const fetch = async (u: string | URL, init: RequestInit = {}) => {
+    const url = String(u);
+    state.calls.push({ url, init });
+    const body = init.body ? JSON.parse(String(init.body)) : null;
+    if (url.includes("/git/ref/heads/")) return json({ object: { sha: `c${state.head}` } });
+    if (url.includes("/git/commits/")) return json({ sha: `c${state.head}`, tree: { sha: "t" } });
+    if (url.includes("/git/trees/")) return json({ tree: [...state.tree].map(([p, sha]) => ({ path: p, type: "blob", sha, size: blobs.get(sha)!.length })) });
+    if (url.includes("/git/blobs/")) return json({ content: bytesToBase64(blobs.get(url.split("/").at(-1)!)!), encoding: "base64" });
+    if (url.endsWith("/git/blobs")) {
+      const b = base64ToBytes(body.content);
+      blobs.set(gitBlobSha1(b), b);
+      return json({ sha: gitBlobSha1(b) }, 201);
+    }
+    if (url.endsWith("/git/trees")) {
+      next = new Map(state.tree);
+      for (const t of body.tree) t.sha ? next.set(t.path, t.sha) : next.delete(t.path);
+      return json({ sha: "t2" }, 201);
+    }
+    if (url.endsWith("/git/commits")) return json({ sha: `c${state.head + 1}` }, 201);
+    state.beforeUpdate();
+    if (body.sha !== `c${state.head + 1}` && !body.force) return json({ message: "Update is not a fast forward" }, 422);
+    [state.tree, state.head] = [next, state.head + 1];
+    return json({ object: { sha: body.sha } });
+  };
+  return { state, backend: new GitHubBackend({ getToken: () => "ghp_x", fetch: fetch as never }) };
+}
+
+describe("GitHub", () => {
+  const loc = githubLocator({ owner: "a", repo: "b", branch: "main", subpath: "" }, "directory", "b");
+  const other = { ...Object.fromEntries(projectToEntries(project({ "audio.jsonl": text("theirs\n"), "sessions/s1.jsonl": text("t") }))), "assets/logo.svg": text("<svg/>"), "README.md": text("#") };
+
+  it("asks before one design takes another's place, and then keeps none of its records", async () => {
+    const { state, backend } = github(other);
+    await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict", message: "There is already a design at a/b (main)" });
+    await backend.save(loc, { ...project(), log: '{"schema":1,"mine":1}\n' }, { force: true });
+    expect([...state.tree.keys()].sort()).toEqual(["README.md", "assets/logo.svg", "log.jsonl", "manifest.json"]);
+  });
+
+  it("keeps the tracks of an earlier save that this one leaves out", async () => {
+    const { state, backend } = github(other);
+    const loaded = await backend.load(loc);
+    await backend.save(loc, { ...loaded.project, log: '{"schema":1,"x":1}\n' }, { previous: loaded, includeSessions: false });
+    expect(state.tree.has("sessions/s1.jsonl")).toBe(true);
+  });
+
+  // Force Overwrite means the files, never the branch: a push between reading its head and moving it would be lost.
+  it("never drops a commit pushed meanwhile, and never asks the browser's cache", async () => {
+    const { state, backend } = github(other);
+    state.beforeUpdate = () => void state.head++;
+    await expect(backend.save(loc, project(), { force: true })).rejects.toMatchObject({ code: "Conflict" });
+    expect(state.calls.every((c) => c.init.cache === "no-store")).toBe(true);
+    expect(JSON.parse(String(state.calls.at(-1)!.init.body)).force).toBe(false);
+  });
+
+  it("lists every repository of a token", async () => {
+    const repo = (i: number) => ({ name: `r${i}`, full_name: `a/r${i}`, description: null, private: false, default_branch: "main", updated_at: "", owner: { login: "a" } });
+    const backend = new GitHubBackend({ getToken: () => "ghp_x", fetch: async (u) => new Response(JSON.stringify(new URL(String(u)).searchParams.get("page") === "1" ? Array.from({ length: 100 }, (_, i) => repo(i)) : [repo(100)])) });
+    expect(await backend.listUserRepos()).toHaveLength(101);
+  });
+});
+
+describe("cloud services", () => {
+  const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
+
+  it("list every page, and the designs in the app folder's folders", async () => {
+    const dbx = new DropboxBackend({ getToken: () => "t", fetch: async (u) => json(String(u).endsWith("/continue") ? { entries: [{ ".tag": "file", name: "b.nuocad", path_display: "/parts/b.nuocad" }], has_more: false } : { entries: [{ ".tag": "file", name: "a.nuocad", path_display: "/a.nuocad" }], cursor: "c", has_more: true }) });
+    expect((await dbx.list({ recursive: true })).map((x) => x.name)).toEqual(["a", "parts/b"]);
+
+    const drive = new GoogleDriveBackend({ getToken: () => "t", fetch: async (u) => {
+      const q = new URL(String(u)).searchParams;
+      expect(q.get("q")).not.toContain("contains"); // which finds only what a name begins with
+      return json(q.get("pageToken") ? { files: [{ id: "2", name: "b.nuocad" }] } : { files: [{ id: "1", name: "a.nuocad" }, { id: "3", name: "x.txt" }], nextPageToken: "n" });
+    } });
+    expect((await drive.list()).map((x) => x.name)).toEqual(["a", "b"]);
+
+    const od = new OneDriveBackend({ getToken: () => "t", apiBase: "https://g", fetch: async (u) => {
+      const url = String(u);
+      if (url === "https://g/next") return json({ value: [{ id: "2", name: "b.nuocad", file: {} }] });
+      if (url.includes(":/parts:")) return json({ value: [{ id: "3", name: "c.nuocad", file: {} }] });
+      return json({ value: [{ id: "1", name: "parts", folder: {} }], "@odata.nextLink": "https://g/next" });
+    } });
+    expect((await od.list()).map((x) => x.name)).toEqual(["b", "parts/c"]);
+  });
+
+  it("OneDrive compares the version again when a large upload begins", async () => {
+    let asked: Record<string, string> = {};
+    const od = new OneDriveBackend({ getToken: () => "t", fetch: async (u, init) => {
+      if (!String(u).endsWith("/createUploadSession")) return json({ eTag: "e1" });
+      asked = init!.headers as Record<string, string>;
+      return json({ error: { message: "changed" } }, 412);
+    } });
+    const big = crypto.getRandomValues(new Uint8Array(65536));
+    const bytes = new Uint8Array(5 * 2 ** 20);
+    for (let i = 0; i < bytes.length; i += big.length) bytes.set(crypto.getRandomValues(big), i);
+    await expect(od.save(onedriveLocator("a", "1"), project({ [assetName(bytes, "bin")]: bytes }), { previous: { revisionToken: "e1" } })).rejects.toMatchObject({ code: "Conflict" });
+    expect(asked["If-Match"]).toBe("e1");
+  });
+
+  it("give up on one that doesn't answer, and stop when told to", async () => {
+    vi.useFakeTimers();
+    try {
+      const hung = (_u: string | URL, init?: RequestInit) => new Promise<Response>((_, no) => init!.signal!.addEventListener("abort", () => no(new DOMException("x", "AbortError"))));
+      const late = expect(safeFetch(hung as never, "https://api.example.com/x?token=1")).rejects.toMatchObject({ code: "Network", message: "api.example.com did not answer in time" });
+      await vi.advanceTimersByTimeAsync(61_000);
+      await late;
+      const stop = new AbortController();
+      const stopped = expect(safeFetch(hung as never, "https://api.example.com", { signal: stop.signal })).rejects.toMatchObject({ code: "Cancelled" });
+      stop.abort();
+      await stopped;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Google Drive's locator without a file never counts as an update", async () => {
+    const methods: string[] = [];
+    const drive = new GoogleDriveBackend({ getToken: () => "t", fetch: async (_u, init) => (methods.push(init!.method!), json({ id: "1", name: "a.nuocad" })) });
+    await drive.save(gdriveLocator({ name: "a" }), project());
+    expect(methods).toEqual(["POST"]);
+  });
+});
+
+describe("S3", () => {
+  const cfg = { endpoint: "https://s3.example.test/", bucket: "parts", region: "auto", accessKeyId: "k", secretAccessKey: "s" };
+  /** A bucket; `etag`: whether a page may read that header, `conditions`: whether the server knows If-None-Match. */
+  function bucket(o: { etag?: boolean; conditions?: boolean; list?: boolean } = {}) {
+    const objects = new Map<string, { bytes: Uint8Array; rev: number }>();
+    const puts: string[] = [];
+    const fetch = async (u: string | URL, init: RequestInit = {}) => {
+      const url = new URL(String(u));
+      const h = init.headers as Record<string, string>;
+      const headers = (rev: number) => (o.etag === false ? undefined : { etag: `"${rev}"` });
+      if (url.searchParams.has("list-type")) {
+        if (o.list === false) return new Response("denied", { status: 403 });
+        const keys = [...objects.keys()].filter((k) => k.startsWith(url.searchParams.get("prefix") ?? "")).sort();
+        const from = Number(url.searchParams.get("continuation-token") ?? 0);
+        const more = from + 1 < keys.length ? `<NextContinuationToken>${from + 1}</NextContinuationToken>` : "";
+        return new Response(`<R>${keys.slice(from, from + 1).map((k) => `<Contents><Key>${k}</Key><ETag>&quot;${objects.get(k)!.rev}&quot;</ETag></Contents>`).join("")}${more}</R>`);
+      }
+      const key = url.pathname.split("/").slice(1).join("/");
+      const there = objects.get(key.replace(/^parts\//, ""));
+      if (init.method !== "PUT") return there ? new Response(init.method === "HEAD" ? null : (there.bytes as BodyInit), { headers: headers(there.rev)! }) : new Response("none", { status: 404 });
+      if (h["if-none-match"] && o.conditions === false) return new Response("NotImplemented", { status: 501 });
+      if ((h["if-none-match"] && there) || (h["if-match"] && h["if-match"] !== `"${there?.rev}"`)) return new Response("PreconditionFailed", { status: 412 });
+      puts.push(key);
+      const rev = (there?.rev ?? 0) + 1;
+      objects.set(key.replace(/^parts\//, ""), { bytes: new Uint8Array(init.body as Uint8Array), rev });
+      return new Response(null, { headers: headers(rev)! });
+    };
+    return { objects, puts, fetch: fetch as never };
+  }
+
+  it.each([{}, { conditions: false }, { list: false }])("never puts a new design over another (%o)", async (o) => {
+    const b = bucket(o);
+    const s3 = new S3Backend({ getConfig: () => cfg, fetch: b.fetch });
+    const loc = s3Locator("a", "parts", cfg.endpoint);
+    const saved = await s3.save(loc, project());
+    await expect(s3.save(loc, project())).rejects.toMatchObject({ code: "Conflict" });
+    await s3.save(loc, project(), { previous: saved });
+    await s3.save(loc, project(), { force: true });
+    expect(b.objects.get("a.nuocad")!.rev).toBe(3);
+  });
+
+  it("notices a change elsewhere also when the ETag header is hidden, or says that it can't", async () => {
+    const listed = bucket({ etag: false });
+    const s3 = new S3Backend({ getConfig: () => cfg, fetch: listed.fetch });
+    const loc = s3Locator("a", "parts", cfg.endpoint);
+    const saved = await s3.save(loc, project());
+    expect(saved).toMatchObject({ revisionToken: '"1"' });
+    listed.objects.get("a.nuocad")!.rev = 7;
+    await expect(s3.save(loc, project(), { previous: saved })).rejects.toMatchObject({ code: "Conflict" });
+
+    const blind = new S3Backend({ getConfig: () => cfg, fetch: bucket({ etag: false, list: false }).fetch });
+    const first = await blind.save(loc, project());
+    expect(first.warnings).toEqual([expect.stringContaining("ETag")]);
+    expect((await blind.save(loc, project(), { previous: first })).warnings).toHaveLength(1); // saved all the same
+  });
+
+  it("saves back to the bucket a design is from, whatever the settings name by now", async () => {
+    const b = bucket();
+    let now = cfg;
+    const s3 = new S3Backend({ getConfig: () => now, fetch: b.fetch });
+    const saved = await s3.save(s3Locator("a", "parts", cfg.endpoint), project());
+    now = { ...cfg, bucket: "others" };
+    await s3.save(saved.locator, project(), { previous: saved });
+    expect(b.puts).toEqual(["parts/a.nuocad", "parts/a.nuocad"]);
+    now = { ...cfg, endpoint: "https://elsewhere.test" };
+    await expect(s3.save(saved.locator, project(), { previous: saved })).rejects.toThrow("https://s3.example.test");
+  });
+
+  it("lists every page", async () => {
+    const b = bucket();
+    const s3 = new S3Backend({ getConfig: () => cfg, fetch: b.fetch });
+    for (const k of ["a", "b", "c"]) await s3.save(s3Locator(k, "parts", cfg.endpoint), project());
+    expect((await s3.list()).map((x) => x.name)).toEqual(["a", "b", "c"]);
+  });
+});

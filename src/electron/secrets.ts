@@ -14,6 +14,8 @@ import type { SecretsRead, SecretsState } from "./api.js";
 import { writeWhole, type SecretBox } from "./compute.js";
 
 const SECRETS_FILE = "storage-secrets.json";
+/** What could not be read when new credentials had to be kept, for a later start that can. */
+const UNREAD_FILE = "storage-secrets-unread.json";
 /** The largest text the page may keep: a few tokens and keys, with room to spare. */
 export const MAX_SECRETS_BYTES = 64 * 1024;
 
@@ -24,23 +26,58 @@ export interface StorageSecrets {
   save(text: unknown): Promise<SecretsState>;
 }
 
+/** The credentials in a kept text, by name. */
+function credentialsIn(text: string | null): Record<string, unknown> {
+  try {
+    const p: unknown = JSON.parse(text ?? "{}");
+    return p !== null && typeof p === "object" ? (p as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function createStorageSecrets(o: { readonly userData: string; readonly box: SecretBox }): StorageSecrets {
   const file = path.join(o.userData, SECRETS_FILE);
+  const unreadFile = path.join(o.userData, UNREAD_FILE);
   /** Asked once and only when something is to be read or kept: asking reads (or makes) the app's key in the keychain,
    *  which on macOS may ask for the password, so a start with nothing kept never asks. */
   let available: Promise<boolean> | null = null;
   const keychain = () => (available ??= o.box.available().catch(() => false));
   /** Keeping and forgetting run one at a time, in the order asked: a slow encrypt never lands after a Forget. */
   let ops: Promise<unknown> = Promise.resolve();
-  /** The last read failed: the page doesn't know what the file holds, so a keep that fails too leaves it alone. */
+  /** The last read failed: the page doesn't know what the file holds, so new credentials go beside it. */
   let unread = false;
+  /** The text the file holds, as last read or written; null: none, or not known. */
+  let known: string | null = null;
 
   const write = async (text: string): Promise<boolean> => {
     const encrypted = await keychain();
     const data = encrypted ? (await o.box.encrypt(text)).toString("base64") : text;
     fs.mkdirSync(o.userData, { recursive: true });
+    if (unread && fs.existsSync(file)) fs.copyFileSync(file, unreadFile);
     writeWhole(file, JSON.stringify({ encrypted, data }));
+    [unread, known] = [false, text];
     return encrypted;
+  };
+
+  /** `text` with the credentials set aside unread before, where it has none of its own, once they can be read. */
+  const withUnread = async (text: string | null): Promise<string | null> => {
+    let old: Record<string, unknown>;
+    try {
+      const saved = JSON.parse(fs.readFileSync(unreadFile, "utf8")) as { data: string; encrypted?: unknown };
+      old = credentialsIn(saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data);
+    } catch {
+      return text; // none, or still not to be read
+    }
+    const now = credentialsIn(text);
+    const both = JSON.stringify({ ...now, ...Object.fromEntries(Object.entries(old).filter(([k, v]) => v && !now[k])) });
+    try {
+      await write(both);
+      fs.rmSync(unreadFile, { force: true });
+    } catch {
+      // Tried again at the next start.
+    }
+    return both;
   };
 
   const read = async (): Promise<SecretsRead> => {
@@ -53,7 +90,7 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
     try {
       raw = fs.readFileSync(file, "utf8");
     } catch (e) {
-      return (e as NodeJS.ErrnoException).code === "ENOENT" ? { text: null } : failed(e);
+      return (e as NodeJS.ErrnoException).code === "ENOENT" ? { text: await withUnread(null) } : failed(e);
     }
     let saved: { data?: unknown; encrypted?: unknown } | null;
     try {
@@ -64,9 +101,10 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
     if (typeof saved?.data !== "string") return { text: null };
     try {
       const text = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
+      known = text;
       // Kept in a plain file while the keychain could not encrypt it: now that it can, it moves there.
-      if (saved.encrypted !== true && (await keychain())) await write(text).catch(() => undefined);
-      return { text };
+      const encrypted = saved.encrypted === true || ((await keychain()) && (await write(text).catch(() => false)));
+      return { text: await withUnread(text), ...(encrypted ? {} : { encrypted: false as const }) };
     } catch (e) {
       return failed(e);
     }
@@ -87,20 +125,23 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
         try {
           if (text === null) {
             fs.rmSync(file, { force: true });
+            fs.rmSync(unreadFile, { force: true });
+            known = null;
             return { kept: false, encrypted: false };
           }
-          const encrypted = await write(text);
-          unread = false;
-          return { kept: true, encrypted };
+          return { kept: true, encrypted: await write(text) };
         } catch (e) {
           if (text === null) return { kept: true, encrypted: false, problem: `The remembered credentials could not be removed from this computer (${errorText(e)}).` };
-          // What was kept before must not come back at the next start in their place, unless the page never saw it.
+          // What was kept before stays, or a full disk while one sign-in is renewed would end them all. Unless one of them
+          // is gone now: a service the user disconnected must not come back at the next start.
+          const now = credentialsIn(text);
+          const removed = Object.entries(credentialsIn(known)).some(([k, v]) => v && !now[k]);
           try {
-            if (!unread) fs.rmSync(file, { force: true });
+            if (!unread && removed) fs.rmSync(file, { force: true });
           } catch {
             // Left as it was: the next start reads the credentials kept before.
           }
-          return { kept: false, encrypted: false, problem: `The credentials could not be kept on this computer (${errorText(e)}): they last until the app quits.` };
+          return { kept: false, encrypted: false, problem: `The credentials could not be kept on this computer (${errorText(e)}): the new ones last until the app quits.` };
         }
       });
       ops = op.catch(() => undefined);

@@ -18,7 +18,7 @@ import type { ErrorBase } from "../ops/errors.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
 import { encodeMaxPng } from "../project/png.js";
 import { applyAutoPreview, PREVIEW_HEIGHT, PREVIEW_WIDTH, screenshotsOf } from "../project/screenshots.js";
-import { loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
+import { directoryUse, loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
 import { turned } from "../view/cameras.js";
 import { DEFAULT_CAMERA } from "../view/orbit.js";
@@ -207,6 +207,13 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       return refuse(`${given}: a directory already exists at that path; pass format: "directory" or choose another path`, "/path", given);
     }
     const isDirTarget = askedFormat === "directory" || (askedFormat === null && ext !== ".jsonl" && existsAsDir);
+    // Any folder can be named by mistake: only a project's is saved into without being asked to, and none whose files
+    // the project's would overwrite.
+    if (isDirTarget && existsAsDir) {
+      const use = directoryUse(target);
+      if (use === "foreign") return refuse(`${given}: the directory is no NuoCAD project, but holds files a project's would overwrite (such as manifest.json); choose another path`, "/path", given);
+      if (use === "free" && askedFormat === null && fs.readdirSync(target).length > 0) return refuse(`${given}: a directory that holds no NuoCAD project; pass format: "directory" to save one into it, or choose another path`, "/path", given);
+    }
     if (!isDirTarget && ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad), a directory (format: "directory"), or a bare log (.jsonl)`, "/path", given);
     if (design !== opened) return { structured: null, error: { code: "Conflict", what: `${given}: another design was opened before this save ran; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/path" } } };
     const r = await ctx.request({ kind: "log" });
@@ -352,7 +359,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     } catch (e) {
       unstage();
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
-      if (e instanceof ProjectBoundsError || (e instanceof StorageError && e.code === "TooLarge")) return refuse(`${given}: ${e.message}`, "/path", given);
+      if (e instanceof ProjectBoundsError || (e instanceof StorageError && (e.code === "TooLarge" || e.code === "Conflict"))) return refuse(`${given}: ${e.message}`, "/path", given);
       throw e;
     }
     // The design is written: each staged export now replaces the file at its name. One that fails is reported, never

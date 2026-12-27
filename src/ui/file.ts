@@ -60,7 +60,9 @@ export interface FileIO extends FolderIO {
 /** The STEP files Insert STEP, Relink… and Export STEP pick and save (ISO 10303-21's media type). */
 export const STEP_FILES: FileAccept = { description: "STEP file", mime: "model/step", extensions: [".step", ".stp"] };
 
+/** The tests' stand-in, or null: then the browser's, and the storage dialogs open for Save As… and Open…. */
 let io: FileIO | null = null;
+let browser: FileIO | null = null;
 
 /** Asks the person for a line of text; null when they cancel (or nothing can ask). */
 export async function askUser(text: string): Promise<string | null> {
@@ -86,7 +88,7 @@ export function setFileIO(x: FileIO | null): void {
 }
 
 function fileIO(): FileIO {
-  return (io ??= browserIO());
+  return io ?? (browser ??= browserIO());
 }
 
 /** A picked file's design, read where the IO reads it (the browser's: a worker). */
@@ -148,6 +150,15 @@ let saves = 0;
  *  back on the design. A later Save cancelled, or still at its picker, has written nothing and stops none of that. */
 let lastWritten = 0;
 
+/** The order of the Saves that write elsewhere (src/ui/storage.ts), which is the same: a slow upload that ends after a
+ *  later Save As… to a file must not move the design back. */
+export const saveOrder = {
+  next: (): number => ++saves,
+  written: (seq: number): void => void (lastWritten = Math.max(lastWritten, seq)),
+  /** Whether a Save started after `seq` has written the design. */
+  passed: (seq: number): boolean => lastWritten > seq,
+};
+
 /** File > Save (Ctrl+S): the design back to where it was loaded from or last saved (its local file, or a
  *  StorageBackend such as GitHub); a design saved nowhere yet opens the Save dialog, as Save As… does. With a FileIO
  *  stand-in (tests) or no dialogs registered, the local file's Save. */
@@ -203,9 +214,8 @@ export async function saveDesign(as = false, override?: { readonly name?: string
   // The linked files' handles this log names are kept for good from now on (src/ui/links.ts, pruning's rule 2): marked
   // before the write, as a cancelled Save only keeps more.
   await markSavedHandles(r.log);
-  if (override && override.previewPng !== undefined) {
-    project = applyAutoPreview(project, override.previewPng);
-  }
+  const previewPng = override ? override.previewPng : io === null ? await hooks?.freshPreview() : undefined;
+  if (previewPng !== undefined) project = applyAutoPreview(project, previewPng);
   // Also save as (src/ui/alsoExport.ts): the design's formats, made at the state this Save writes.
   const snap = useStore.getState().snapshot?.state;
   const state = snap && snap.revision === r.revision ? snap : null;

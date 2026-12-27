@@ -203,8 +203,11 @@ jobs:
           assets=$(gh release view "$tag" --json assets -q '.assets[].name')
           # Never replace a published tarball: the agent plugin's lockfile pins its sha512 (plugins/nuocad/package-lock.json),
           # so a rebuilt one that differs by a byte would break every install. A re-run with the same bytes is a no-op.
+          # A draft's is no one's yet, and may be of an earlier commit.
           f=$(ls nuocad-*.tgz)
-          if printf '%s\n' "$assets" | grep -qxF "$f"; then
+          if [ "$draft" = true ]; then
+            gh release upload "$tag" "$f" --clobber
+          elif printf '%s\n' "$assets" | grep -qxF "$f"; then
             gh release download "$tag" --pattern "$f" --output published.tgz
             cmp -s "$f" published.tgz || { echo "::error::$f on the release differs from this build; refusing to replace it"; exit 1; }
             echo "$f is already published with the same bytes"

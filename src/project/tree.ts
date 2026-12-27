@@ -154,9 +154,84 @@ const MANAGED_PROJECT_FILES = new Set([
   "evidence.jsonl",
 ]);
 
-/** Whether `rel` is a NuoCAD-managed project file path (safe to prune when stale, without touching unrelated user files). */
+const SESSION_PATTERN = /^sessions\/[^/]+\.jsonl$/;
+
+/** Whether `rel` is a name NuoCAD gives a file of an unpacked project. Only these are ever deleted from a folder or a
+ *  repository: `assets/` and `sessions/` may hold files of the user's own too. */
 export function isManagedProjectPath(rel: string): boolean {
-  return MANAGED_PROJECT_FILES.has(rel) || rel.startsWith("assets/") || rel.startsWith("sessions/");
+  return MANAGED_PROJECT_FILES.has(rel) || ASSET_PATTERN.test(rel) || SESSION_PATTERN.test(rel);
+}
+
+/** What a folder is ahead of a save into it: a NuoCAD project, one that holds a file of a name NuoCAD would overwrite and
+ *  isn't a project ("foreign": a web app's manifest.json), or "free". `names`: the files in it. */
+export function folderUse(names: Iterable<string>, manifest: Uint8Array | null): "project" | "foreign" | "free" {
+  const own = [...names].filter((n) => MANAGED_PROJECT_FILES.has(n));
+  if (own.length === 0) return "free";
+  if (!manifest || !own.includes(LOG_FILE)) return "foreign";
+  try {
+    const m = JSON.parse(new TextDecoder().decode(manifest)) as { format?: unknown } | null;
+    return typeof m?.format === "string" && m.format.startsWith(FORMAT_PREFIX) ? "project" : "foreign";
+  } catch {
+    return "foreign";
+  }
+}
+
+/** The files whose change means that someone else saved the project: every one a save may write new contents to, but the
+ *  preview, which holds nothing of the user's. A folder's revision token is made of them. */
+const REVISION_FILES = [LOG_FILE, MANIFEST_FILE, "screenshots.jsonl", "audio.jsonl", "evidence.jsonl"];
+
+/** A folder's revision token from its files' times and sizes (`stamp`: null for a file not there), or undefined when it
+ *  holds no log: there is nothing a save could overwrite. */
+export function folderToken(stamp: (name: string) => string | null): string | undefined {
+  return stamp(LOG_FILE) === null ? undefined : REVISION_FILES.map((f) => stamp(f) ?? "-").join("|");
+}
+
+/** Every folder a save of `entries` may write to or clean up in, "" for the project's own. */
+export function foldersOf(entries: ReadonlyMap<string, Uint8Array>): Set<string> {
+  const out = new Set(["", "assets", "sessions"]);
+  for (const name of entries.keys()) {
+    for (let at = name.indexOf("/"); at >= 0; at = name.indexOf("/", at + 1)) out.add(name.slice(0, at));
+  }
+  return out;
+}
+
+export interface FolderSave {
+  /** The entries to write, in write-before-reference order. */
+  readonly write: readonly string[];
+  /** The project's stale files to delete. */
+  readonly remove: readonly string[];
+  /** The digests of what the folder then holds of the project. */
+  readonly digests: ReadonlyMap<string, string>;
+}
+
+/** What a save of `entries` into an unpacked folder (or a repository's) writes and deletes. A file NuoCAD doesn't know,
+ *  which came with the design, is written only once, where there is none and the folder doesn't ignore its name: it never
+ *  replaces a file of the user's, and a design from a stranger can't bring in a `.github/workflows/` file. */
+export function planFolderSave(o: {
+  readonly entries: ReadonlyMap<string, Uint8Array>;
+  /** The files there now, in the folders of `foldersOf`. */
+  readonly there: ReadonlySet<string>;
+  /** Whether the folder is a NuoCAD project: only there are stale files deleted. */
+  readonly project: boolean;
+  readonly ignores: (rel: string) => boolean;
+  /** The digests of this design as last loaded from or saved here; undefined: another design is there, or none. */
+  readonly previous?: ReadonlyMap<string, string> | undefined;
+  /** What is there may have changed since: write every entry, delete all else of the project's. */
+  readonly force?: boolean | undefined;
+  /** Session tracks left out of this save stay where an earlier save of this design put them. */
+  readonly includeSessions?: boolean | undefined;
+}): FolderSave {
+  const kept = new Map([...o.entries].filter(([name]) => isManagedProjectPath(name) || (!o.ignores(name) && (!o.there.has(name) || o.previous?.has(name) === true))));
+  const diff = diffEntries(o.previous, kept);
+  // The project's own are written with `force` whatever the digests say, and when someone else deleted them there, so
+  // what a save leaves is always a whole project.
+  const again = diff.unchanged.filter((name) => isManagedProjectPath(name) && (o.force === true || !o.there.has(name)));
+  const write = orderEntriesForWrite([...diff.added, ...diff.modified, ...again]);
+  const stale = (name: string): boolean =>
+    isManagedProjectPath(name) && !kept.has(name) && !o.ignores(name) &&
+    (!o.previous || o.force === true || o.previous.has(name)) &&
+    !(o.previous && o.includeSessions === false && SESSION_PATTERN.test(name));
+  return { write, remove: o.project ? [...o.there].filter(stale) : [], digests: diff.digests };
 }
 
 /** Validates a raw entry map (from a ZIP, a local directory, OPFS, Git, or cloud) and builds a `Project`. */

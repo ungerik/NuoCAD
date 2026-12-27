@@ -4,7 +4,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StorageError, StorageRegistry, type SaveOptions, type StorageBackend } from "../src/storage/index.js";
+import { opfsLocator, StorageError, StorageRegistry, type SaveOptions, type StorageBackend } from "../src/storage/index.js";
 
 vi.mock("../src/ui/viewport/PreviewViewport", () => ({ PreviewViewport: () => null }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -14,6 +14,7 @@ const { OPFS_BACKEND_ID, setStorageRegistry, useStorageUI } = await import("../s
 const { useStore } = await import("../src/ui/store.js");
 
 let root: Root;
+let hangs = false;
 const saves: { readonly path: string; readonly force: boolean }[] = [];
 
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>(".save-modal button")].find((b) => b.textContent === text) ?? null;
@@ -26,6 +27,7 @@ const typeName = (from: string, to: string) => act(async () => {
 
 beforeEach(async () => {
   saves.splice(0);
+  hangs = false;
   const registry = new StorageRegistry();
   registry.register({
     id: OPFS_BACKEND_ID,
@@ -33,6 +35,7 @@ beforeEach(async () => {
     capabilities: {},
     save: async (loc: { displayPath: string }, _p: unknown, o?: SaveOptions) => {
       saves.push({ path: loc.displayPath, force: o?.force === true });
+      if (hangs) await new Promise(() => undefined);
       throw new StorageError("Conflict", `There is already a design at ${loc.displayPath}`);
     },
   } as unknown as StorageBackend, { isDefault: true });
@@ -62,5 +65,34 @@ describe("Force Overwrite", () => {
     expect(saves.map((s) => s.force)).toEqual([false, false, true]);
     expect(saves[1]!.path).toContain("bracket two");
     expect(saves[2]!.path).toBe(saves[1]!.path);
+  });
+});
+
+describe("Reload Latest", () => {
+  it("is offered only where the design is from, and asks before unsaved changes go", async () => {
+    await click("Save");
+    expect(button("Reload Latest")).toBeNull(); // another design's place
+    await act(async () => useStorageUI.getState().setCurrentSaved({ locator: opfsLocator("bracket", "directory"), revisionToken: "1" }));
+    await act(async () => useStore.getState().setDoc({ ...useStore.getState().doc, changed: true }));
+    await click("Save");
+    const asked = vi.fn(() => false);
+    vi.stubGlobal("confirm", asked);
+    await click("Reload Latest");
+    expect(asked).toHaveBeenCalledOnce();
+    expect(document.querySelector(".save-modal")).not.toBeNull();
+    expect(useStore.getState().doc.changed).toBe(true);
+  });
+});
+
+describe("a save that doesn't end", () => {
+  it("is cancelled by Cancel, which leaves the dialog open, and then closes it", async () => {
+    hangs = true;
+    await click("Save");
+    expect(button("Saving…")).not.toBeNull();
+    await click("Cancel");
+    expect(document.querySelector(".storage-error")!.textContent).toContain("cancelled");
+    expect(button("Save")).not.toBeNull();
+    await click("Cancel");
+    expect(document.querySelector(".save-modal")).toBeNull();
   });
 });

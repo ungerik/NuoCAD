@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { serializeLog } from "../src/log/file.js";
 import { newProject } from "../src/project/container.js";
 import { encodeMaxPng } from "../src/project/png.js";
@@ -14,7 +14,7 @@ import { MAX_PART_BYTES } from "../src/project/tree.js";
 import type { Transport } from "../src/runtime/client.js";
 import type { Envelope, Request } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import { OpfsBackend, s3Locator, StorageError, StorageRegistry, opfsLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
+import { OpfsBackend, s3Locator, StorageError, StorageRegistry, opfsLocator, type ProjectLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
 import { loadCommand, openHandedOver, saveAsCommand, saveCommand, saveDesign, setFileIO } from "../src/ui/file.js";
 import { configurePrefsStorage, type PrefsStorage } from "../src/ui/prefs.js";
 import {
@@ -35,6 +35,7 @@ import { UNTITLED, useStore } from "../src/ui/store.js";
 import { PreviewViewport } from "../src/ui/viewport/PreviewViewport.js";
 import { installVoice, useVoice } from "../src/ui/voice.js";
 import { box, kernel, solver } from "./support.js";
+import { mutated } from "./ui-support.js";
 
 function inProcessTransport(rt: CadRuntime): Transport {
   const t: Transport = {
@@ -197,7 +198,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     const { loadRememberedSecrets, rememberLabel } = await import("../src/ui/storage.js");
     const settle = () => new Promise((r) => setTimeout(r, 10));
     try {
-      expect(rememberLabel()).toBe("Remember tokens in this computer's keychain");
+      expect(rememberLabel(false)).toBe("Remember tokens in this computer's keychain");
       // An earlier build's localStorage with a token in it, and Remember on.
       const host = memoryStorage();
       host.map.set(STORAGE_SETTINGS_KEY, JSON.stringify({ rememberCredentials: true, githubToken: "ghp_left_behind", s3: { endpoint: "https://s3.test", bucket: "parts" } }));
@@ -226,7 +227,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
       delete g.nuocadDesktop;
       useStorageUI.setState({ settings: { ...useStorageUI.getState().settings, rememberCredentials: false, githubToken: "", dropboxToken: "", onedriveToken: "", s3: { ...useStorageUI.getState().settings.s3, accessKeyId: "", secretAccessKey: "" } } });
     }
-    expect(rememberLabel()).toBe("Remember tokens in browser storage");
+    expect(rememberLabel(false)).toBe("Remember tokens in browser storage");
   });
 
   it("blocks voice-note hotkey while SaveDialog or LoadDialog is open", () => {
@@ -327,9 +328,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(html).not.toContain("Toggle grid in preview");
   });
 
-  // Value: protects=site/privacy/index.html discloses Browser OPFS, optional external storage providers, and opt-in token persistence;
-  // fails_when=the privacy notice omits external storage disclosures required by docs/deploy.md;
-  // why_new=external storage backends were added to the web app; seam=none; no_claim=legal sufficiency beyond presence of the disclosure clauses.
+  // docs/deploy.md: what a storage service receives is told on the privacy page.
   it("discloses OPFS and optional external storage backends in site/privacy/index.html", () => {
     const privacyPath = path.resolve(import.meta.dirname, "../site/privacy/index.html");
     const html = fs.readFileSync(privacyPath, "utf8");
@@ -341,13 +340,11 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(html).toContain("S3-compatible");
     expect(html).toContain("sign in");
     expect(html).toContain("Remember tokens in browser storage");
-    // The desktop edition's checkbox, as rememberLabel() words it there.
+    // The desktop edition's checkbox, as rememberLabel(false) words it there.
     expect(html).toContain("Remember tokens in this computer's keychain");
   });
 
-  // Value: protects=saveDesignToBackend, loadDesignFromBackend, Ctrl+S save-back via storageHooks, and open-design screenshot CRUD;
-  // fails_when=saving/loading through StorageRegistry loses log/preview, Ctrl+S ignores active backend, or screenshot pin/reset/remove corrupts screenshots.jsonl;
-  // why_new=Step 7 coverage audit flagged UI backend wiring and open-design screenshot helpers ([GAP]); seam=none; no_claim=browser File System Access picker UX (uses in-memory OpfsBackend + real CadRuntime).
+  // The whole way of a design through a storage backend, over the in-memory Browser Workspace.
   it("round-trips designs through saveDesignToBackend, loadDesignFromBackend, Ctrl+S save-back, and open-design screenshot CRUD", async () => {
     const rt = new CadRuntime(kernel, solver);
     box(rt.ops);
@@ -385,7 +382,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
 
     // A design that did not come from there is not put over it, unless the user says so.
     useStorageUI.getState().setCurrentSaved(null);
-    expect(await saveDesignToBackend(loc)).toEqual({ ok: false, code: "Conflict", error: "There is already a design at Browser Workspace/Bracket" });
+    expect(await saveDesignToBackend(loc)).toMatchObject({ ok: false, code: "Conflict", error: "There is already a design at Browser Workspace/Bracket" });
     expect((await saveDesignToBackend(loc, { force: true })).ok).toBe(true);
 
     // S3 keys that may write a bucket but not list it still save.
@@ -452,9 +449,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect([saves, dialog()]).toEqual([["Bracket.nuocad"], null]);
   });
 
-  // Value: protects=saveLocalDirectoryInBrowser and loadLocalDirectoryInBrowser ignore rules, stale-file pruning, and MAX_PART_BYTES bounds;
-  // fails_when=browser directory save deletes README.md/dotfiles, leaves stale project files behind, or loads oversized files without refusal;
-  // why_new=Step 7 coverage audit flagged browser showDirectoryPicker flows ([GAP]); seam=none; no_claim=Chromium permission prompts (mocked showDirectoryPicker handle).
+  // The folder is the user's: what isn't the design's stays, and what an earlier design left goes.
   it("saveLocalDirectoryInBrowser & loadLocalDirectoryInBrowser respect ignore rules, prune stale files, and enforce size bounds", async () => {
     const rt = new CadRuntime(kernel, solver);
     box(rt.ops);
@@ -465,6 +460,9 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     dir.files.set("README.md", new TextEncoder().encode("# Keep me\n"));
     dir.files.set(".DS_Store", new Uint8Array([1, 2, 3]));
     dir.files.set("notes.txt", new TextEncoder().encode("user notes"));
+    // Another project's, whose records are not this design's.
+    dir.files.set("manifest.json", new TextEncoder().encode('{"format":"nuocad-project/1"}'));
+    dir.files.set("log.jsonl", new TextEncoder().encode('{"schema":1}\n'));
     dir.files.set("evidence.jsonl", new TextEncoder().encode('{"id":"old"}\n'));
 
     const g = globalThis as unknown as { showDirectoryPicker?: unknown; confirm?: unknown };
@@ -592,9 +590,119 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(useStorageUI.getState().currentSaved).toBeNull();
   });
 
-  // Value: protects=installKeys modal guard blocks global CAD shortcuts (S-box, Escape) while SaveDialog/LoadDialog is open;
-  // fails_when=pressing S or Escape inside SaveDialog opens the S-box or cancels underlying CAD state;
-  // why_new=Step 7 coverage audit flagged src/ui/keys.ts modal guard ([GAP]); seam=none; no_claim=browser focus routing across real DOM elements.
+  /** A box in the store, and a backend that writes only when told to. */
+  async function heldBackend() {
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null, doc: UNTITLED });
+    await useStore.getState().connect(inProcessTransport(rt));
+    const written: string[] = [];
+    const waiting: (() => void)[] = [];
+    const reg = new StorageRegistry();
+    reg.register({
+      id: OPFS_BACKEND_ID,
+      label: "Held",
+      capabilities: {},
+      load: async (loc: ProjectLocator) => ({ project: newProject(""), locator: loc }),
+      save: async (loc: ProjectLocator) => (written.push(loc.displayName), await new Promise<void>((r) => waiting.push(r)), { locator: loc, revisionToken: "1" }),
+    } as unknown as StorageBackend, { isDefault: true });
+    setStorageRegistry(reg);
+    return { rt, written, until: (n: number) => vi.waitFor(() => expect(waiting.length).toBe(n)), finish: (i: number) => waiting[i]!() };
+  }
+
+  it("Save writes nothing when another design took the place of the one it was asked for", async () => {
+    const b = await heldBackend();
+    setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
+    const first = saveDesignToBackend(opfsLocator("First", "directory"));
+    await b.until(1);
+    const second = saveDesignToBackend(opfsLocator("Second", "directory")); // waits for the first
+    await openHandedOver(newProject(serializeLog([], "2026-12-21T12:00:00.000Z")), "Other");
+    b.finish(0);
+    expect((await first).ok).toBe(true);
+    expect(await second).toMatchObject({ ok: false, error: expect.stringContaining("another design was opened") });
+    expect([b.written, useStore.getState().doc.name, useStorageUI.getState().currentSaved]).toEqual([["First"], "Other", null]);
+  });
+
+  it("a slow upload does not take the design back from a later Save As to a file", async () => {
+    const b = await heldBackend();
+    const upload = saveDesignToBackend(opfsLocator("Cloud", "directory"));
+    await b.until(1);
+    const handle = { name: "Local.nuocad" };
+    setFileIO({ pick: async () => null, save: async () => ({ name: "Local.nuocad", handle }) as never, confirm: () => true });
+    expect(await saveDesign(true)).toBe(true);
+    b.finish(0);
+    expect((await upload).ok).toBe(true);
+    expect([useStore.getState().doc.name, useStore.getState().doc.handle, useStorageUI.getState().currentSaved]).toEqual(["Local", handle, null]);
+  });
+
+  // The IO of a local file was once kept where the tests' stand-in goes, which turned the dialogs off for good.
+  it("Open… still opens the dialog after something used the browser's own file access", async () => {
+    await heldBackend();
+    setFileIO(null);
+    const g = globalThis as { confirm?: unknown };
+    const before = g.confirm;
+    g.confirm = () => false;
+    try {
+      useStore.setState({ doc: { ...UNTITLED, changed: true } });
+      expect(await loadDesignFromBackend(opfsLocator("x", "directory"))).toEqual({ ok: false, error: "cancelled" });
+    } finally {
+      g.confirm = before;
+    }
+    expect(await loadCommand()).toBe(false);
+    expect(useStorageUI.getState().dialog).toBe("load");
+  });
+
+  it("Save goes back to a folder, without a dialog, and asks when it changed there or holds another design", async () => {
+    await heldBackend();
+    const dir = fakeOpfsDir("bracket");
+    const g = globalThis as unknown as { showDirectoryPicker?: unknown; confirm?: unknown };
+    const before = [g.showDirectoryPicker, g.confirm];
+    const questions: string[] = [];
+    let answer = false;
+    g.showDirectoryPicker = async () => dir;
+    g.confirm = (q: string) => (questions.push(q), answer);
+    try {
+      expect(await saveLocalDirectoryInBrowser()).toBe(true);
+      expect(await saveCommand()).toBe(true);
+      expect([questions, useStorageUI.getState().dialog]).toEqual([[], null]);
+
+      const theirs = new TextEncoder().encode('{"schema":1,"theirs":true}\n');
+      dir.files.set("log.jsonl", theirs);
+      expect(await saveCommand()).toBe(false);
+      expect(questions.splice(0)).toEqual([expect.stringContaining("was changed since")]);
+      expect(dir.files.get("log.jsonl")).toBe(theirs);
+      answer = true;
+      expect(await saveCommand()).toBe(true);
+      expect(dir.files.get("log.jsonl")).not.toBe(theirs);
+      expect(questions).toHaveLength(1);
+
+      // Picked for a design that isn't from there.
+      questions.splice(0);
+      answer = false;
+      useStorageUI.getState().setCurrentSaved(null);
+      expect(await saveLocalDirectoryInBrowser()).toBe(false);
+      const site = fakeOpfsDir("site");
+      site.files.set("manifest.json", new TextEncoder().encode("{}"));
+      g.showDirectoryPicker = async () => site;
+      expect(await saveLocalDirectoryInBrowser()).toBe(false);
+      expect(questions).toEqual([expect.stringContaining("already holds a NuoCAD design"), expect.stringContaining("not a NuoCAD project folder")]);
+      expect([...site.files.keys()]).toEqual(["manifest.json"]);
+    } finally {
+      [g.showDirectoryPicker, g.confirm] = before;
+    }
+  });
+
+  it("Save says that Export on save wrote nothing outside a local file", async () => {
+    const b = await heldBackend();
+    await mutated({ op: "execute", id: "document.metadata.set", params: { key: "also_export", value: ["step"] } }, "also save as");
+    const save = saveDesignToBackend(opfsLocator("Cloud", "directory"));
+    await b.until(1);
+    b.finish(0);
+    expect((await save).ok).toBe(true);
+    expect(useStore.getState().messages.at(-1)!.text).toContain("Export on save wrote nothing");
+  });
+
+  // Typing a name into the dialog must not start a command under it.
   it("blocks global CAD hotkeys in installKeys while SaveDialog or LoadDialog is open", async () => {
     const listeners = new Map<string, Set<(e: unknown) => void>>();
     const g = globalThis as unknown as {

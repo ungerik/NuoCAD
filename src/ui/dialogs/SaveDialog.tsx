@@ -77,6 +77,7 @@ export function SaveDialog() {
   const activeBackend = useStorageUI((s) => s.activeBackend);
   const currentSaved = useStorageUI((s) => s.currentSaved);
   const credentialsRead = useStorageUI((s) => s.credentialsRead);
+  const secretsPlain = useStorageUI((s) => s.secretsPlain);
   const doc = useStore((s) => s.doc);
 
   const previewRef = useRef<PreviewViewportHandle>(null);
@@ -85,7 +86,9 @@ export function SaveDialog() {
   const [opfsFormat, setOpfsFormat] = useState<"directory" | "zip">("directory");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ readonly target: string; readonly own: boolean } | null>(null);
+  /** Ends the save under way: a service that doesn't answer must not hold the dialog. */
+  const stopRef = useRef<AbortController | null>(null);
 
   // GitHub state (existing repo vs create new repo, root vs subdirectory, unpacked default vs zip)
   const [ghMode, setGhMode] = useState<"existing" | "new">("existing");
@@ -151,18 +154,24 @@ export function SaveDialog() {
     }
   }, [open, tab, loadGitHubRepos, credentialsRead]);
 
+  /** Closes the dialog, or first cancels the save under way. */
+  const dismiss = useCallback(() => {
+    if (!busy) close();
+    else stopRef.current?.abort();
+  }, [busy, close]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) {
+      if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        close();
+        dismiss();
       }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [open, busy, close]);
+  }, [open, dismiss]);
 
   const shotsState = useMemo(
     () => (doc.project ? screenshotsOf(doc.project) : { screenshots: [] as ProjectScreenshot[], preview: { mode: "auto" as const }, warnings: [] }),
@@ -204,13 +213,13 @@ export function SaveDialog() {
     if (!res.ok) setError(res.error);
   };
 
-  const applySaveResult = (r: { readonly ok: boolean; readonly error?: string | undefined; readonly code?: string | undefined }) => {
+  const applySaveResult = (r: { readonly ok: boolean; readonly error?: string | undefined; readonly code?: string | undefined; readonly own?: boolean | undefined }) => {
     if (r.ok) {
       setConflict(null);
       close();
     } else {
       setError(r.error ?? "Save failed");
-      setConflict(r.code === "Conflict" ? target : null);
+      setConflict(r.code === "Conflict" ? { target, own: r.own === true } : null);
     }
   };
 
@@ -218,9 +227,11 @@ export function SaveDialog() {
     setBusy(true);
     setError(null);
     setConflict(null);
+    const { signal } = (stopRef.current = new AbortController());
     try {
-      const previewPng =
-        shotsState.preview.mode === "auto" ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? null) : undefined;
+      // A picture that could not be taken keeps the design's; a design without a body has none.
+      const none = useStore.getState().snapshot?.bodies.length ? undefined : null;
+      const previewPng = shotsState.preview.mode === "auto" ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? none) : undefined;
       if (tab === "local-file") {
         const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng });
         if (ok) close();
@@ -233,7 +244,7 @@ export function SaveDialog() {
       }
       if (tab === OPFS_BACKEND_ID) {
         const loc = opfsLocator(name || "Untitled", opfsFormat);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === GITHUB_BACKEND_ID) {
@@ -256,8 +267,7 @@ export function SaveDialog() {
           if (settings.githubSignIn) return setError("Create the repository on GitHub, then choose it under Existing repository.");
           const repoName = ghNewRepoName.trim();
           if (!repoName) return setError("Enter a repository name.");
-          applySaveResult(
-            await createGitHubRepoAndSaveDesign(
+          const r = await createGitHubRepoAndSaveDesign(
               {
                 name: repoName,
                 description: ghNewRepoDesc.trim(),
@@ -269,8 +279,10 @@ export function SaveDialog() {
                 useDefaultTemplate: ghUseTemplate,
               },
               { previewPng },
-            ),
-          );
+              signal,
+            );
+          // Its name may be taken: there is nothing to overwrite then, only another name or an existing repository.
+          applySaveResult(r.ok ? r : { ok: false, error: r.error });
           return;
         }
         const parts = ghSelectedRepo.split("/");
@@ -286,13 +298,13 @@ export function SaveDialog() {
             commitMessage: ghCommitMsg.trim() || `Save ${name.trim() || parts[1]!}`,
             includeSessions: ghIncludeSessions,
             force,
-          }),
+          }, signal),
         );
         return;
       }
       if (tab === DROPBOX_BACKEND_ID) {
         const loc = dropboxLocator(cloudPath.trim() || `/${name.trim() || "Untitled"}.nuocad`, name.trim() || "Untitled");
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === GDRIVE_BACKEND_ID) {
@@ -305,18 +317,18 @@ export function SaveDialog() {
             ? currentSaved.locator.params["fileId"]
             : undefined;
         const loc = gdriveLocator({ name: targetName, ...(existingFileId ? { fileId: existingFileId } : {}) });
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === ONEDRIVE_BACKEND_ID) {
         const loc = onedriveLocator(cloudPath.trim().replace(/^\/+/, "") || `${name.trim() || "Untitled"}.nuocad`);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === S3_BACKEND_ID) {
         const key = `${settings.s3.prefix ?? ""}${name.trim() || "Untitled"}.nuocad`;
-        const loc = s3Locator(key, settings.s3.bucket);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
+        const loc = s3Locator(key, settings.s3.bucket, settings.s3.endpoint);
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
       }
     } finally {
       setBusy(false);
@@ -328,11 +340,11 @@ export function SaveDialog() {
     setBusy(true);
     setError(null);
     try {
-      const r = await loadDesignFromBackend(currentSaved.locator, { skipConfirm: true });
+      const r = await loadDesignFromBackend(currentSaved.locator);
       if (r.ok) {
         setConflict(null);
         close();
-      } else {
+      } else if (r.error !== "cancelled") {
         setError(r.error);
       }
     } finally {
@@ -352,7 +364,7 @@ export function SaveDialog() {
       <div className="storage-modal save-modal">
         <div className="storage-header">
           <span>Save Design</span>
-          <button type="button" className="storage-close" aria-label="Close" disabled={busy} onClick={close}>×</button>
+          <button type="button" className="storage-close" aria-label="Close" onClick={dismiss}>×</button>
         </div>
 
         <div className="storage-tabs" role="tablist">
@@ -572,19 +584,19 @@ export function SaveDialog() {
                   checked={settings.rememberCredentials}
                   onChange={(e) => updateSettings({ rememberCredentials: e.target.checked })}
                 />
-                <span>{`${rememberLabel()} (otherwise kept in memory until the app is closed or reloaded)`}</span>
+                <span>{`${rememberLabel(secretsPlain)} (otherwise kept in memory until the app is closed or reloaded)`}</span>
               </label>
             )}
 
             {error && (
               <div className="storage-error">
                 <div>{error}</div>
-                {conflict === target && (
+                {conflict?.target === target && (
                   <div className="storage-row" style={{ marginTop: 6 }}>
                     <button type="button" className="btn" disabled={busy} onClick={() => void handleSave(true)}>
                       Force Overwrite
                     </button>
-                    {currentSaved?.locator.backend === tab && !error.startsWith("There is already") && (
+                    {conflict.own && (
                       <button type="button" className="btn" disabled={busy} onClick={() => void handleReloadLatest()}>
                         Reload Latest
                       </button>
@@ -597,7 +609,7 @@ export function SaveDialog() {
         </div>
 
         <div className="storage-footer">
-          <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
+          <button type="button" className="btn" onClick={dismiss}>Cancel</button>
           <button type="button" className="btn ok" disabled={busy} onClick={() => void handleSave(false)}>
             {busy ? "Saving…" : "Save"}
           </button>

@@ -13,19 +13,20 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readDesignFile, readZipPreview, writeProject } from "../project/container.js";
-import { createIgnoreMatcher, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
+import { createIgnoreMatcher, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
 import {
-  diffEntries,
   entriesToProject,
   entryDigests,
-  isManagedProjectPath,
+  foldersOf,
+  folderToken,
+  folderUse,
   LOG_FILE,
   MANIFEST_FILE,
   MAX_ENTRIES,
   MAX_PART_BYTES,
   MAX_TOTAL_BYTES,
-  orderEntriesForWrite,
   pathError,
+  planFolderSave,
   PREVIEW_FILE,
   PROJECT_EXTENSION,
   ProjectBoundsError,
@@ -46,7 +47,6 @@ import {
 } from "./types.js";
 
 export const LOCAL_FS_BACKEND_ID = "local-fs";
-const MAX_IGNORE_BYTES = 64 * 1024;
 
 function assertSafeSiblingName(name: string): void {
   if (!name || name.includes("/") || name.includes("\\") || name.includes("\0") || name === "." || name === "..") {
@@ -411,23 +411,63 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
   walk(rootReal, "");
   const read = entriesToProject(entries);
   if (!read.ok) throw new StorageError("BadFormat", `${dirPath}: ${read.error.code}: ${read.error.what}`);
-  const logSt = fs.statSync(path.join(rootReal, LOG_FILE));
-  return {
-    project: read.project,
-    locator,
-    revisionToken: `${logSt.mtimeMs}:${logSt.size}`,
-    entryDigests: entryDigests(entries),
-  };
+  return { project: read.project, locator, revisionToken: directoryToken(rootReal), entryDigests: entryDigests(entries) };
 }
 
-/** Saves an unpacked project directory atomically in write-before-reference order, leaving ignored/foreign files intact. */
+/** The revision token of the project in a directory now. */
+function directoryToken(rootReal: string): string | undefined {
+  return folderToken((name) => {
+    try {
+      const st = fs.statSync(path.join(rootReal, name));
+      return `${st.mtimeMs}:${st.size}`;
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** What a directory is ahead of a save into it (folderUse), "free" when there is none yet. */
+export function directoryUse(dirPath: string): "project" | "foreign" | "free" {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dirPath);
+  } catch {
+    return "free";
+  }
+  let manifest: Uint8Array | null = null;
+  try {
+    const file = path.join(dirPath, MANIFEST_FILE);
+    if (fs.statSync(file).size <= MAX_PART_BYTES) manifest = new Uint8Array(fs.readFileSync(file));
+  } catch {
+    manifest = null;
+  }
+  return folderUse(names, manifest);
+}
+
+/** The files in a directory, in the folders a save looks at (foldersOf), without following links to directories. */
+function filesThere(rootReal: string, folders: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>();
+  const look = (rel: string): void => {
+    for (const item of fs.readdirSync(path.join(rootReal, ...rel.split("/").filter(Boolean)), { withFileTypes: true })) {
+      const at = rel ? `${rel}/${item.name}` : item.name;
+      if (!item.isDirectory()) out.add(at);
+      else if (folders.has(at)) look(at);
+    }
+  };
+  look("");
+  return out;
+}
+
+/** Saves an unpacked project directory in write-before-reference order, each file atomically, leaving the user's own files
+ *  as they are (planFolderSave). A directory that holds a file of a name NuoCAD would overwrite, but no project, is
+ *  refused as a Conflict unless forced. */
 export function saveDirectory(
   dirPath: string,
   locator: ProjectLocator,
   project: Project,
   options?: SaveOptions,
   confinementRoot?: string,
-): SavedState & { readonly removedPaths?: readonly string[] } {
+): SavedState & { readonly writtenPaths: readonly string[]; readonly removedPaths: readonly string[] } {
   let entries: Map<string, Uint8Array>;
   try {
     entries = projectToEntries(project, undefined, { includeSessions: options?.includeSessions, maxPngCompression: true });
@@ -448,14 +488,13 @@ export function saveDirectory(
     throw new StorageError("Forbidden", `${dirPath} escapes ${confinementRoot}`);
   }
 
-  // Optimistic concurrency check against existing log.jsonl mtime/size when overwriting an already-loaded directory.
-  const existingLog = path.join(rootReal, LOG_FILE);
-  if (!options?.force && options?.previous?.revisionToken && fs.existsSync(existingLog)) {
-    const cur = fs.statSync(existingLog);
-    const remote = `${cur.mtimeMs}:${cur.size}`;
-    if (remote !== options.previous.revisionToken) {
-      throw new StorageError("Conflict", `${dirPath} changed on disk since it was loaded`, { remoteRevision: remote });
+  const use = directoryUse(rootReal);
+  if (!options?.force) {
+    const now = directoryToken(rootReal);
+    if (options?.previous?.revisionToken && now !== undefined && now !== options.previous.revisionToken) {
+      throw new StorageError("Conflict", `${dirPath} changed on disk since it was loaded`, { remoteRevision: now });
     }
+    if (use === "foreign") throw new StorageError("Conflict", `${dirPath} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
   }
 
   // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
@@ -469,10 +508,17 @@ export function saveDirectory(
   }
   const matcher = createIgnoreMatcher({ ignoreFileText });
 
-  const diff = diffEntries(options?.previous?.entryDigests, entries);
-  const toWrite = orderEntriesForWrite([...diff.added, ...diff.modified]);
+  const plan = planFolderSave({
+    entries,
+    there: filesThere(rootReal, foldersOf(entries)),
+    project: use === "project",
+    ignores: (rel) => matcher.ignores(rel),
+    previous: options?.previous?.entryDigests,
+    force: options?.force,
+    includeSessions: options?.includeSessions,
+  });
 
-  for (const rel of toWrite) {
+  for (const rel of plan.write) {
     const abs = path.join(rootReal, ...rel.split("/"));
     // Guard against intermediate symlink directories escaping `rootReal`.
     assertConfinedWritePath(rootReal, rel);
@@ -502,16 +548,9 @@ export function saveDirectory(
     }
   }
 
-  // Remove stale project-managed files no longer in `entries`. When `previous.entryDigests` was omitted, restrict
-  // pruning strictly to NuoCAD-managed paths (`assets/`, `sessions/`, `preview.png`, sidecar logs) so unrelated user
-  // files in a shared folder or repo root are NEVER deleted.
-  const stale = new Set<string>(diff.removed);
-  if (!options?.previous?.entryDigests) {
-    collectManagedStaleFiles(rootReal, "", matcher, stale, entries);
-  }
   const removedPaths: string[] = [];
-  for (const rel of stale) {
-    if (entries.has(rel) || templateKeys.has(rel) || matcher.ignores(rel, false)) continue;
+  for (const rel of plan.remove) {
+    if (templateKeys.has(rel)) continue;
     assertConfinedWritePath(rootReal, rel);
     const abs = path.join(rootReal, ...rel.split("/"));
     try {
@@ -547,14 +586,7 @@ export function saveDirectory(
 
   let totalBytes = 0;
   for (const bytes of entries.values()) totalBytes += bytes.length;
-  const logSt = fs.statSync(path.join(rootReal, LOG_FILE));
-  return {
-    locator,
-    revisionToken: `${logSt.mtimeMs}:${logSt.size}`,
-    entryDigests: diff.digests,
-    totalBytes,
-    ...(removedPaths.length ? { removedPaths } : {}),
-  };
+  return { locator, revisionToken: directoryToken(rootReal), entryDigests: plan.digests, totalBytes, writtenPaths: plan.write, removedPaths };
 }
 
 /** Refuses writing into `.git` metadata or through any existing symlink (including broken symlinks) escaping `rootReal`. */
@@ -611,35 +643,6 @@ function assertNoSymlinkEscape(target: string, rootReal: string): void {
     }
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-}
-
-function collectManagedStaleFiles(
-  absDir: string,
-  relPrefix: string,
-  matcher: ReturnType<typeof createIgnoreMatcher>,
-  out: Set<string>,
-  keep: ReadonlyMap<string, Uint8Array>,
-): void {
-  for (const item of fs.readdirSync(absDir, { withFileTypes: true })) {
-    const rel = relPrefix ? `${relPrefix}/${item.name}` : item.name;
-    const abs = path.join(absDir, item.name);
-    let lst: fs.Stats;
-    try {
-      lst = fs.lstatSync(abs);
-    } catch {
-      continue;
-    }
-    if (lst.isSymbolicLink()) continue;
-    const isDir = lst.isDirectory();
-    if (matcher.ignores(rel, isDir)) continue;
-    if (isDir) {
-      if (rel === "assets" || rel === "sessions" || rel.startsWith("assets/") || rel.startsWith("sessions/")) {
-        collectManagedStaleFiles(abs, rel, matcher, out, keep);
-      }
-    } else if (lst.isFile() && isManagedProjectPath(rel) && !keep.has(rel)) {
-      out.add(rel);
-    }
   }
 }
 

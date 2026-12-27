@@ -41,7 +41,7 @@ export interface S3BackendOptions {
 }
 
 /** Creates a `ProjectLocator` for a `.nuocad` zip object in an S3-compatible bucket. */
-export function s3Locator(key: string, bucket?: string): ProjectLocator {
+export function s3Locator(key: string, bucket?: string, endpoint?: string): ProjectLocator {
   const clean = key.replace(/^\/+/, "");
   const withExt = clean.toLowerCase().endsWith(PROJECT_EXTENSION) ? clean : `${clean}${PROJECT_EXTENSION}`;
   const base = withExt.split("/").at(-1)!.slice(0, -PROJECT_EXTENSION.length);
@@ -50,7 +50,7 @@ export function s3Locator(key: string, bucket?: string): ProjectLocator {
     encoding: "zip",
     displayName: base || "Untitled",
     displayPath: bucket ? `s3://${bucket}/${withExt}` : `s3://${withExt}`,
-    params: { key: withExt, ...(bucket ? { bucket } : {}) },
+    params: { key: withExt, ...(bucket ? { bucket } : {}), ...(endpoint ? { endpoint: endpoint.replace(/\/+$/, "") } : {}) },
   };
 }
 
@@ -77,12 +77,17 @@ export class S3Backend implements StorageBackend {
     this.now = options.now ?? (() => new Date());
   }
 
-  private async config(): Promise<S3Credentials> {
+  /** The credentials, for the bucket a design is in: the settings may name another by now, and a save must not land there. */
+  private async config(locator?: ProjectLocator): Promise<S3Credentials> {
     const cfg = await this.getConfig();
     if (!cfg || !cfg.endpoint || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey) {
       throw new StorageError("Unauthorized", "S3 endpoint, bucket and credentials are required");
     }
-    return cfg;
+    const { bucket, endpoint } = locator?.params ?? {};
+    if (typeof endpoint === "string" && endpoint !== cfg.endpoint.replace(/\/+$/, "")) {
+      throw new StorageError("Unauthorized", `${locator!.displayPath} is at ${endpoint}, but the S3 settings now name ${cfg.endpoint}: enter its endpoint and keys again, or use Save As… for another place`);
+    }
+    return typeof bucket === "string" ? { ...cfg, bucket } : cfg;
   }
 
   private objectUrl(cfg: S3Credentials, key: string): URL {
@@ -94,18 +99,10 @@ export class S3Backend implements StorageBackend {
   async list(scope?: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<readonly ProjectSummary[]> {
     const cfg = await this.config();
     const prefix = typeof scope?.["prefix"] === "string" ? scope["prefix"] : cfg.prefix ?? "";
-    const url = new URL(`${cfg.endpoint.replace(/\/+$/, "")}/${encodeRfc3986(cfg.bucket)}`);
-    url.searchParams.set("list-type", "2");
-    if (prefix) url.searchParams.set("prefix", prefix);
-    const headers = await signS3Request("GET", url, new Uint8Array(), cfg, this.now());
-    const res = await safeFetch(this.fetchFn, url.toString(), { method: "GET", headers, signal });
-    if (!res.ok) await throwHttpError(res, `S3 ListObjectsV2 ${cfg.bucket}`);
-    const xml = await res.text();
-    const items = parseListObjectsXml(xml);
-    return items
+    return (await this.objects(cfg, prefix, signal))
       .filter((it) => it.key.toLowerCase().endsWith(PROJECT_EXTENSION))
       .map((it) => ({
-        locator: s3Locator(it.key, cfg.bucket),
+        locator: s3Locator(it.key, cfg.bucket, cfg.endpoint),
         name: it.key.split("/").at(-1)!.slice(0, -PROJECT_EXTENSION.length),
         encoding: "zip" as const,
         modifiedAt: it.lastModified,
@@ -114,8 +111,40 @@ export class S3Backend implements StorageBackend {
       .sort((a, b) => (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "") || a.name.localeCompare(b.name));
   }
 
+  /** Every object whose key begins with `prefix`. */
+  private async objects(cfg: S3Credentials, prefix: string, signal?: AbortSignal): Promise<ReturnType<typeof parseListObjectsXml>> {
+    const out: ReturnType<typeof parseListObjectsXml> = [];
+    for (let next: string | null = ""; next !== null; ) {
+      const url = new URL(`${cfg.endpoint.replace(/\/+$/, "")}/${encodeRfc3986(cfg.bucket)}`);
+      url.searchParams.set("list-type", "2");
+      if (prefix) url.searchParams.set("prefix", prefix);
+      if (next) url.searchParams.set("continuation-token", next);
+      const headers = await signS3Request("GET", url, new Uint8Array(), cfg, this.now());
+      const res = await safeFetch(this.fetchFn, url.toString(), { method: "GET", headers, signal });
+      if (!res.ok) await throwHttpError(res, `S3 ListObjectsV2 ${cfg.bucket}`);
+      const xml = await res.text();
+      out.push(...parseListObjectsXml(xml));
+      const token = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
+      next = token ? decodeXml(token[1]!.trim()) : null;
+    }
+    return out;
+  }
+
+  /** The object's revision: the answer's ETag, or the bucket list's where the server doesn't let a page read that header
+   *  (its CORS rules must expose it). Undefined when neither tells. */
+  private async revisionOf(res: Response, cfg: S3Credentials, key: string, signal?: AbortSignal): Promise<string | undefined> {
+    const etag = res.headers.get("etag");
+    if (etag) return etag;
+    try {
+      return (await this.objects(cfg, key, signal)).find((o) => o.key === key)?.etag;
+    } catch (e) {
+      if (e instanceof StorageError && e.code === "Cancelled") throw e;
+      return undefined;
+    }
+  }
+
   async load(locator: ProjectLocator, signal?: AbortSignal): Promise<LoadedProject> {
-    const cfg = await this.config();
+    const cfg = await this.config(locator);
     const key = keyOf(locator);
     const url = this.objectUrl(cfg, key);
     const headers = await signS3Request("GET", url, new Uint8Array(), cfg, this.now());
@@ -127,14 +156,14 @@ export class S3Backend implements StorageBackend {
     if (!read.ok) throw new StorageError("BadFormat", `${key}: ${read.error.code}: ${read.error.what}`);
     return {
       project: read.project,
-      locator: s3Locator(key, cfg.bucket),
-      revisionToken: res.headers.get("etag") ?? undefined,
+      locator: s3Locator(key, cfg.bucket, cfg.endpoint),
+      revisionToken: await this.revisionOf(res, cfg, key, signal),
       entryDigests: entryDigests(projectToEntries(read.project)),
     };
   }
 
   async save(locator: ProjectLocator, project: Project, options?: SaveOptions, signal?: AbortSignal): Promise<SavedState> {
-    const cfg = await this.config();
+    const cfg = await this.config(locator);
     const key = keyOf(locator);
     let bytes: Uint8Array;
     try {
@@ -144,21 +173,32 @@ export class S3Backend implements StorageBackend {
       throw e;
     }
     const url = this.objectUrl(cfg, key);
-    const extra: Record<string, string> = { "content-type": "application/zip" };
-    if (!options?.force && options?.previous?.revisionToken) extra["if-match"] = options.previous.revisionToken;
-    const headers = await signS3Request("PUT", url, bytes, cfg, this.now(), extra);
-    const res = await safeFetch(this.fetchFn, url.toString(), { method: "PUT", headers, body: bytes as BodyInit, signal });
+    const put = async (condition: Readonly<Record<string, string>>): Promise<Response> => {
+      const headers = await signS3Request("PUT", url, bytes, cfg, this.now(), { "content-type": "application/zip", ...condition });
+      return safeFetch(this.fetchFn, url.toString(), { method: "PUT", headers, body: bytes as BodyInit, signal });
+    };
+    // Without an earlier load or save of this design there, an object of that key is another design.
+    const onlyNew = !options?.force && !options?.previous;
+    let res = await put(onlyNew ? { "if-none-match": "*" } : !options?.force && options?.previous?.revisionToken ? { "if-match": options.previous.revisionToken } : {});
+    if (onlyNew && res.status === 501) {
+      // A server that doesn't have that condition: asked beforehand instead.
+      const head = await safeFetch(this.fetchFn, url.toString(), { method: "HEAD", headers: await signS3Request("HEAD", url, new Uint8Array(), cfg, this.now()), signal });
+      if (head.status !== 404) throw new StorageError("Conflict", head.ok ? `There is already a design at ${locator.displayPath}` : `The server doesn't tell whether there is already a design at ${locator.displayPath}`);
+      res = await put({});
+    }
     if (!res.ok) await throwHttpError(res, `S3 PUT ${key}`);
+    const revisionToken = await this.revisionOf(res, cfg, key, signal);
     return {
-      locator: s3Locator(key, cfg.bucket),
-      revisionToken: res.headers.get("etag") ?? undefined,
+      locator: s3Locator(key, cfg.bucket, cfg.endpoint),
+      revisionToken,
       entryDigests: entryDigests(projectToEntries(project, undefined, { includeSessions: options?.includeSessions })),
+      ...(revisionToken ? {} : { warnings: ["the next Save can't notice a change made elsewhere: the bucket's CORS rules don't expose the ETag header"] }),
     };
   }
 
   async readPreview(locator: ProjectLocator, signal?: AbortSignal): Promise<Uint8Array | null> {
     try {
-      const cfg = await this.config();
+      const cfg = await this.config(locator);
       const key = keyOf(locator);
       const url = this.objectUrl(cfg, key);
       const headers = await signS3Request("GET", url, new Uint8Array(), cfg, this.now());
@@ -242,8 +282,8 @@ export async function signS3Request(
 }
 
 /** Minimal parser for S3 `ListObjectsV2` XML `<Contents>` entries. */
-export function parseListObjectsXml(xml: string): { readonly key: string; readonly lastModified?: string; readonly size?: number }[] {
-  const out: { key: string; lastModified?: string; size?: number }[] = [];
+export function parseListObjectsXml(xml: string): { readonly key: string; readonly lastModified?: string; readonly size?: number; readonly etag?: string }[] {
+  const out: { key: string; lastModified?: string; size?: number; etag?: string }[] = [];
   const blockRe = /<Contents>([\s\S]*?)<\/Contents>/g;
   const tag = (body: string, name: string): string | undefined => {
     const m = new RegExp(`<${name}>([\\s\\S]*?)<\\/${name}>`).exec(body);
@@ -254,7 +294,8 @@ export function parseListObjectsXml(xml: string): { readonly key: string; readon
     if (!key) continue;
     const lastModified = tag(m[1]!, "LastModified");
     const sizeStr = tag(m[1]!, "Size");
-    out.push({ key, ...(lastModified ? { lastModified } : {}), ...(sizeStr !== undefined ? { size: Number(sizeStr) } : {}) });
+    const etag = tag(m[1]!, "ETag");
+    out.push({ key, ...(lastModified ? { lastModified } : {}), ...(sizeStr !== undefined ? { size: Number(sizeStr) } : {}), ...(etag ? { etag } : {}) });
   }
   return out;
 }

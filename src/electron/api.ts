@@ -150,6 +150,8 @@ export interface SecretsState {
  *  are and could not be read now. */
 export interface SecretsRead {
   readonly text: string | null;
+  /** False: they are in a file only the user's account may read, as the system has no keychain. */
+  readonly encrypted?: false;
   readonly problem?: string;
 }
 

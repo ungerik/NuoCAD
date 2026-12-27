@@ -94,26 +94,38 @@ export class OneDriveBackend implements StorageBackend {
     if (folder && folder.split("/").some((s) => s === ".." || s === ".")) {
       throw new StorageError("BadFormat", `invalid OneDrive folder ${JSON.stringify(folder)}`);
     }
-    const url = folder
-      ? `${this.apiBase}${this.rootSegment}:/${folder.split("/").map(encodeURIComponent).join("/")}:/children`
-      : `${this.apiBase}${this.rootSegment}/children`;
-    const res = await safeFetch(this.fetchFn, url, { headers: { Authorization: `Bearer ${tok}` }, signal });
-    if (!res.ok) await throwHttpError(res, "OneDrive list children");
-    const data = (await res.json()) as {
-      value: Array<{ id: string; name: string; file?: unknown; size?: number; lastModifiedDateTime?: string }>;
-    };
-    return data.value
-      .filter((item) => item.file && item.name.toLowerCase().endsWith(PROJECT_EXTENSION))
-      .map((item) => {
-        const rel = folder ? `${folder}/${item.name}` : item.name;
-        return {
-          locator: onedriveLocator(rel, item.id),
-          name: item.name.slice(0, -PROJECT_EXTENSION.length),
-          encoding: "zip" as const,
-          modifiedAt: item.lastModifiedDateTime,
-          sizeBytes: item.size,
+    const out: ProjectSummary[] = [];
+    // The app's own folder is looked through with the folders in it, as a design may be saved in one; the whole drive,
+    // which another scope reaches, one folder at a time.
+    const deep = !folder && this.rootSegment.endsWith("/approot");
+    const todo = [folder];
+    for (let at = todo.shift(); at !== undefined; at = todo.shift()) {
+      let url: string | undefined = at
+        ? `${this.apiBase}${this.rootSegment}:/${at.split("/").map(encodeURIComponent).join("/")}:/children`
+        : `${this.apiBase}${this.rootSegment}/children`;
+      while (url) {
+        const res = await safeFetch(this.fetchFn, url, { headers: { Authorization: `Bearer ${tok}` }, signal });
+        if (!res.ok) await throwHttpError(res, "OneDrive list children");
+        const data = (await res.json()) as {
+          value: Array<{ id: string; name: string; file?: unknown; folder?: unknown; size?: number; lastModifiedDateTime?: string }>;
+          "@odata.nextLink"?: string;
         };
-      })
+        for (const item of data.value) {
+          const rel = at ? `${at}/${item.name}` : item.name;
+          if (item.folder && deep) todo.push(rel);
+          if (!item.file || !item.name.toLowerCase().endsWith(PROJECT_EXTENSION)) continue;
+          out.push({
+            locator: onedriveLocator(rel, item.id),
+            name: (deep ? rel : item.name).slice(0, -PROJECT_EXTENSION.length),
+            encoding: "zip",
+            modifiedAt: item.lastModifiedDateTime,
+            sizeBytes: item.size,
+          });
+        }
+        url = data["@odata.nextLink"];
+      }
+    }
+    return out
       .sort((a, b) => (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "") || a.name.localeCompare(b.name));
   }
 
@@ -191,7 +203,12 @@ export class OneDriveBackend implements StorageBackend {
       }
       const sessRes = await safeFetch(this.fetchFn, `${base}/createUploadSession`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
+        headers: {
+          Authorization: `Bearer ${tok}`,
+          "Content-Type": "application/json",
+          // Changed since it was compared above: Graph answers 412, a conflict.
+          ...(!options?.force && options?.previous?.revisionToken ? { "If-Match": options.previous.revisionToken } : {}),
+        },
         body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": onlyNew ? "fail" : "replace" } }),
         signal,
       });

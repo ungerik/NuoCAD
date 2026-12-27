@@ -1200,9 +1200,8 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
     }
   });
 
-  // Value: protects=StorageRegistry routing/default/unregister and http.ts status/abort/cloud Conflict error mapping;
-  // fails_when=unknown backends do not throw NotFound, HTTP 401/403/404/409/412/413/500 map to wrong codes, or cloud 409/412 conflicts fail silently;
-  // why_new=Step 7 coverage audit flagged StorageRegistry (★) and http.ts/cloud conflict paths ([GAP]); seam=none; no_claim=live cloud API responses (mocked fetch).
+  // Unknown backends, HTTP statuses and an interrupted request each get their own error code: the dialogs offer Force
+  // Overwrite only for a Conflict and Connect only for Unauthorized.
   it("StorageRegistry manages defaults/errors and http.ts + cloud backends map abort, status, and Conflict errors", async () => {
     const reg = new StorageRegistry();
     expect(() => reg.require("missing")).toThrow(StorageError);
@@ -1273,9 +1272,7 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
     ).rejects.toMatchObject({ code: "Conflict" });
   });
 
-  // Value: protects=nuocad-mcp CLI rejects an invalid unpacked project directory with exit code 1 and structured error;
-  // fails_when=src/mcp/cli.ts crashes with EISDIR or exits 0 when given a directory missing manifest.json/log.jsonl;
-  // why_new=Step 7 coverage audit flagged src/mcp/cli.ts unpacked directory startup ([GAP]); seam=none; no_claim=stdio transport startup after load (covered in tests/mcp-extensions.test.ts).
+  // A directory without a design in it ends the server at once with a reason, not with Node's EISDIR.
   it("nuocad-mcp CLI handles unpacked directory validation errors cleanly with exit code 1", async () => {
     const tmp = makeTempDir("nuocad-cli-dir-");
     const chunks: string[] = [];
@@ -1347,17 +1344,19 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
           git.save(localGitLocator({ repoPath: gitRepo, subpath: "parts/part.nuocad" }, "zip"), sampleProject(false)),
         ).rejects.toMatchObject({ code: "Forbidden" });
 
-        // Directory mode must also refuse crafted `.git/config` entries in `project.files` and `assets -> .git/hooks` symlinks.
+        // Directory mode leaves out crafted `.git/config` entries in `project.files`, and refuses `assets -> .git/hooks` symlinks.
         const poisonedProj: Project = {
           ...sampleProject(false),
           files: new Map([...sampleProject(false).files, [".git/config", new TextEncoder().encode("[core]\n\tfsmonitor = evil\n")]]),
         };
-        await expect(
-          git.save(localGitLocator({ repoPath: gitRepo, subpath: "" }, "directory"), poisonedProj),
-        ).rejects.toMatchObject({ code: "Forbidden" });
-        await expect(
-          backend.save(localLocator(path.join(tmp, "poison-dir"), "directory"), poisonedProj),
-        ).rejects.toMatchObject({ code: "Forbidden" });
+        execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: gitRepo });
+        execFileSync("git", ["config", "user.name", "NuoCAD Test"], { cwd: gitRepo });
+        const config = fs.readFileSync(path.join(gitRepo, ".git", "config"), "utf8");
+        await git.save(localGitLocator({ repoPath: gitRepo, subpath: "poisoned" }, "directory"), poisonedProj);
+        expect(fs.existsSync(path.join(gitRepo, "poisoned", ".git"))).toBe(false);
+        expect(fs.readFileSync(path.join(gitRepo, ".git", "config"), "utf8")).toBe(config);
+        await backend.save(localLocator(path.join(tmp, "poison-dir"), "directory"), poisonedProj);
+        expect(fs.existsSync(path.join(tmp, "poison-dir", ".git"))).toBe(false);
 
         fs.symlinkSync(path.join(gitRepo, ".git", "hooks"), path.join(gitRepo, "assets"));
         await expect(
@@ -1392,7 +1391,7 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
       expect(parsedShots.screenshots).toEqual([]);
       expect(parsedShots.warnings.length).toBeGreaterThan(0);
 
-      // 6. LocalFsBackend stale pruning refuses deleting through an intermediate symlink escaping project dir.
+      // 6. LocalFsBackend deletes no stale file through a symlink that leads out of the project directory.
       const staleDir = path.join(tmp, "stale-sym");
       const savedStale = await backend.save(localLocator(staleDir, "directory"), sampleProject(false));
       const staleAssetRel = [...savedStale.entryDigests!.keys()].find((k) => k.startsWith("assets/"))!;
@@ -1401,10 +1400,8 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
       fs.rmSync(path.join(staleDir, "assets"), { recursive: true, force: true });
       fs.symlinkSync(outside, path.join(staleDir, "assets"));
       const strippedProj = { ...sampleProject(false), files: new Map<string, Uint8Array>() };
-      await expect(
-        backend.save(localLocator(staleDir, "directory"), strippedProj, { previous: savedStale }),
-      ).rejects.toMatchObject({ code: "Forbidden" });
-      expect(fs.existsSync(victimOutside)).toBe(true);
+      await backend.save(localLocator(staleDir, "directory"), strippedProj, { previous: savedStale });
+      expect(fs.readFileSync(victimOutside, "utf8")).toBe("keep-me");
 
       // 7. GitHubBackend preserves slashes in branch names, rejects `..` traversal in branch/owner, and throws TooLarge on truncated trees.
       const seenPaths: string[] = [];

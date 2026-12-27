@@ -9,12 +9,7 @@
 // environments.
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import type { DisplayTessellation } from "../../kernel/types";
-import { encodeMaxPng, recompressPngMax } from "../../project/png";
-import type { Snapshot } from "../../runtime/protocol";
-import { THUMB_HEIGHT, THUMB_WIDTH } from "../../runtime/thumbnail";
 import { renderScene } from "../../view/render";
-import { sceneOfSnapshot, type ViewScene } from "../../view/scene";
 import { Icon } from "../icons/Icon";
 import { prefs } from "../prefs";
 import { useStore } from "../store";
@@ -22,6 +17,7 @@ import { agentCanvasReady, drawModel } from "./agentCanvas";
 import { CameraController, camera as mainCamera, fit, HOME, pan, zoomAt, type OrbitCamera } from "./camera";
 import { Compass } from "./Compass";
 import { standardView, wheelAction } from "./gestures";
+import { capturePreview, softwareScene } from "./previewCapture";
 import { arrowTurn, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import type { StickyMode } from "./NavBar";
 import { drawnCamera, useViewSettings } from "./viewSettings";
@@ -60,41 +56,6 @@ function modelBounds(): { readonly min: [number, number, number]; readonly max: 
     }
   }
   return x0 <= x1 ? { min: [x0, y0, z0], max: [x1, y1, z1] } : null;
-}
-
-/** Builds a clean software `ViewScene` of all visible bodies (with appearances, no sketches/chrome). */
-function buildSoftwareScene(): ViewScene | null {
-  const s = useStore.getState();
-  if (!s.snapshot) return null;
-  const visibleBodies = s.snapshot.bodies.filter((b) => !s.hiddenBodies.has(b.name));
-  if (visibleBodies.length === 0) return null;
-  const meshes: Record<string, DisplayTessellation> = {};
-  for (const b of visibleBodies) {
-    const m = s.meshes.get(b.meshId);
-    if (m) meshes[b.meshId] = m;
-  }
-  if (Object.keys(meshes).length === 0) return null;
-  const snap: Snapshot = { ...s.snapshot, bodies: visibleBodies, sketches: [], meshes };
-  return sceneOfSnapshot(snap);
-}
-
-async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array | null> {
-  // Prefer direct RGBA pixel read + encodeMaxPng (adaptive row filters + RGB stripping + zlib level 9) over
-  // canvas.toBlob("image/png"), which uses fast/weak zlib compression in browsers.
-  const ctx = canvas.getContext("2d");
-  if (ctx && typeof ctx.getImageData === "function" && canvas.width > 0 && canvas.height > 0) {
-    try {
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      return encodeMaxPng(new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength), canvas.width, canvas.height);
-    } catch {
-      // Fall through to toBlob
-    }
-  }
-  if (typeof canvas.toBlob === "function") {
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (blob) return recompressPngMax(new Uint8Array(await blob.arrayBuffer()));
-  }
-  return null;
 }
 
 export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewportProps>(function PreviewViewport(
@@ -145,7 +106,7 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
         // Fall through to software preview
       }
     }
-    const scene = buildSoftwareScene();
+    const scene = softwareScene();
     if (scene && typeof ImageData === "function" && typeof ctx.putImageData === "function") {
       try {
         const { img } = renderScene(scene, controller.get(), w, h, null, { grid: false, axes: false });
@@ -192,29 +153,7 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
   useImperativeHandle(
     ref,
     () => ({
-      async capturePng(outW = THUMB_WIDTH, outH = THUMB_HEIGHT): Promise<Uint8Array | null> {
-        const cam = controller.get();
-        if (agentCanvasReady()) {
-          try {
-            const drawn = drawModel(cam, {
-              width: outW,
-              height: outH,
-              grid: false,
-              axes: false,
-              ids: null,
-              cleanModel: true,
-            });
-            const bytes = await canvasToPngBytes(drawn.canvas);
-            if (bytes && bytes.length > 0) return bytes;
-          } catch {
-            // Fall through to software renderer
-          }
-        }
-        const scene = buildSoftwareScene();
-        if (!scene) return null;
-        const { img } = renderScene(scene, cam, outW, outH, null, { grid: false, axes: false });
-        return encodeMaxPng(img.data, outW, outH);
-      },
+      capturePng: (outW, outH) => capturePreview(controller.get(), outW, outH),
       getCamera() {
         return controller.get();
       },

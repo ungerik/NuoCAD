@@ -94,6 +94,37 @@ describe("the desktop edition's storage credentials", () => {
     expect(fs.existsSync(file(dir))).toBe(false);
   });
 
+  it("keeps new credentials beside those it could not read, and has both once it can", async () => {
+    const dir = tmp();
+    await createStorageSecrets({ userData: dir, box: keychain }).save(CREDENTIALS);
+    const locked = createStorageSecrets({ userData: dir, box: { ...keychain, decrypt: async () => { throw new Error("locked"); } } });
+    expect(await locked.load()).toMatchObject({ text: null, problem: expect.any(String) });
+    expect(await locked.save(JSON.stringify({ dropboxToken: "new", githubToken: "newer" }))).toMatchObject({ kept: true });
+    expect(await locked.save(JSON.stringify({ dropboxToken: "newest", githubToken: "newer" }))).toMatchObject({ kept: true }); // sets nothing aside again
+    const later = createStorageSecrets({ userData: dir, box: keychain });
+    expect(JSON.parse((await later.load()).text!)).toEqual({ dropboxToken: "newest", githubToken: "newer", s3SecretAccessKey: "s3-secret-example" });
+    expect(fs.readdirSync(dir)).toEqual(["storage-secrets.json"]);
+    // A Forget takes those set aside too.
+    await locked.load();
+    await locked.save("{}");
+    await locked.save(null);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  // A full disk, or a keychain that refuses, while one sign-in is renewed. But a service the user disconnected must not
+  // come back at the next start.
+  it("keeps the old credentials when new ones can't be written, unless one was removed", async () => {
+    const dir = tmp();
+    let full = false;
+    const secrets = createStorageSecrets({ userData: dir, box: { ...keychain, encrypt: async (t) => { if (full) throw new Error("ENOSPC"); return keychain.encrypt(t); } } });
+    await secrets.save(CREDENTIALS);
+    full = true;
+    expect(await secrets.save(JSON.stringify({ ...JSON.parse(CREDENTIALS), githubToken: "renewed" }))).toMatchObject({ problem: expect.stringContaining("ENOSPC") });
+    expect((await secrets.load()).text).toBe(CREDENTIALS);
+    await secrets.save(JSON.stringify({ githubToken: "github_pat_example" }));
+    expect(fs.existsSync(file(dir))).toBe(false);
+  });
+
   it("reads nothing from a damaged file", async () => {
     const dir = tmp();
     fs.writeFileSync(file(dir), "{not json");

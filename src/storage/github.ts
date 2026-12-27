@@ -12,21 +12,25 @@
 //   - Respects dotfiles, OS hidden files, default template ignore list, and `.nuocad-ignore`
 
 import { readProject, readZipPreview, writeProject } from "../project/container.js";
-import { createIgnoreMatcher, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
+import { createIgnoreMatcher, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
 import {
   entriesToProject,
   entryDigests,
+  folderUse,
+  isManagedProjectPath,
   LOG_FILE,
   MANIFEST_FILE,
   MAX_ENTRIES,
   MAX_PART_BYTES,
   MAX_TOTAL_BYTES,
+  planFolderSave,
   PREVIEW_FILE,
   PROJECT_EXTENSION,
   ProjectBoundsError,
   projectToEntries,
   type Project,
 } from "../project/tree.js";
+import { errorText } from "../util/error.js";
 import { gitBlobSha1 } from "../util/sha1.js";
 import { base64ToBytes, bytesToBase64, safeFetch, throwHttpError, type FetchLike } from "./http.js";
 import { defaultRepoTemplate } from "./templates.js";
@@ -44,7 +48,6 @@ import {
 
 export const GITHUB_BACKEND_ID = "github";
 const DEFAULT_API_BASE = "https://api.github.com";
-const MAX_IGNORE_BYTES = 64 * 1024;
 
 function assertSafeSegment(val: string, label: string): void {
   if (!val || val === "." || val === ".." || val.includes("/") || val.includes("\\") || /[\0\r\n]/.test(val)) {
@@ -258,7 +261,7 @@ export class GitHubBackend implements VersionedStorageBackend {
   async listUserRepos(signal?: AbortSignal): Promise<readonly GitHubRepoSummary[]> {
     const raw = (await this.getToken())?.startsWith("ghu_")
       ? await this.installedRepos(signal)
-      : await this.requestJson<GitHubRepoJson[]>("/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member", {}, true, signal);
+      : await this.ownRepos(signal);
     return raw.map((r) => ({
       owner: r.owner.login,
       repo: r.name,
@@ -268,6 +271,16 @@ export class GitHubBackend implements VersionedStorageBackend {
       defaultBranch: r.default_branch,
       updatedAt: r.updated_at,
     }));
+  }
+
+  /** The repositories a personal access token reaches. */
+  private async ownRepos(signal?: AbortSignal): Promise<readonly GitHubRepoJson[]> {
+    const out: GitHubRepoJson[] = [];
+    for (let page = 1; ; page++) {
+      const some = await this.requestJson<GitHubRepoJson[]>(`/user/repos?sort=updated&per_page=100&page=${page}&affiliation=owner,collaborator,organization_member`, {}, true, signal);
+      out.push(...some);
+      if (some.length < 100) return out;
+    }
   }
 
   /** The repositories a GitHub App's user token (`ghu_`, a sign-in of signIn.ts) can write: those the App is installed
@@ -490,10 +503,12 @@ export class GitHubBackend implements VersionedStorageBackend {
           await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
           continue;
         }
-        throw e;
+        break;
       }
     }
-    throw lastErr;
+    // Not a conflict to the caller: the repository is there now, and creating it again would only fail.
+    const code = lastErr instanceof StorageError && lastErr.code !== "Conflict" ? lastErr.code : "IO";
+    throw new StorageError(code, `${created.owner.login}/${created.name} was created, but the design could not be saved in it (${errorText(lastErr)}). Choose it under Existing repository to try again`, { cause: lastErr });
   }
 
   async load(locator: ProjectLocator, signal?: AbortSignal): Promise<LoadedProject> {
@@ -681,10 +696,18 @@ export class GitHubBackend implements VersionedStorageBackend {
     }
     const existingBlobs = new Map(baseTree.tree.filter((t) => t.type === "blob").map((b) => [b.path, b.sha]));
 
+    // Without an earlier load or save of this design there, what is there is another's.
+    const at = `${p.owner}/${p.repo}${p.subpath ? `/${p.subpath}` : ""} (${p.branch})`;
+    if (!options?.force && !options?.previous) {
+      const taken = locator.encoding === "zip" ? existingBlobs.has(p.subpath) : [MANIFEST_FILE, LOG_FILE].every((f) => existingBlobs.has(`${p.subpath ? `${p.subpath}/` : ""}${f}`));
+      if (taken) throw new StorageError("Conflict", `There is already a design at ${at}`);
+    }
+
     // 2. Build the map of repo-relative files to commit.
     const desired = new Map<string, Uint8Array>();
     const prefix = p.subpath ? `${p.subpath}/` : "";
     let digests: ReadonlyMap<string, string>;
+    let removed: readonly string[] = [];
 
     if (locator.encoding === "zip") {
       if (!p.subpath) throw new StorageError("BadFormat", "zip project on GitHub requires a filename in subpath (e.g. part.nuocad)");
@@ -705,8 +728,20 @@ export class GitHubBackend implements VersionedStorageBackend {
         if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
         throw e;
       }
-      for (const [rel, bytes] of entries) desired.set(`${prefix}${rel}`, bytes);
-      digests = entryDigests(entries);
+      const there = new Set([...existingBlobs.keys()].filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length)));
+      const readBlob = async (path: string): Promise<Uint8Array | null> => {
+        const sha = existingBlobs.get(path);
+        return sha ? this.fetchBlob(p.owner, p.repo, sha, signal) : null;
+      };
+      const use = folderUse(there, await readBlob(`${prefix}${MANIFEST_FILE}`));
+      if (use === "foreign" && !options?.force) throw new StorageError("Conflict", `${at} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
+      const ignore = (await readBlob(`${prefix}${NUOCAD_IGNORE_FILE}`)) ?? (await readBlob(NUOCAD_IGNORE_FILE));
+      const matcher = createIgnoreMatcher({ ignoreFileText: ignore && ignore.length <= MAX_IGNORE_BYTES ? new TextDecoder().decode(ignore) : null });
+      const plan = planFolderSave({ entries, there, project: use === "project", ignores: (rel) => matcher.ignores(rel), previous: options?.previous?.entryDigests, force: options?.force, includeSessions });
+      // All of the project's own: GitHub is compared with blob by blob below.
+      for (const rel of new Set([...plan.write, ...[...entries.keys()].filter(isManagedProjectPath)])) desired.set(`${prefix}${rel}`, entries.get(rel)!);
+      removed = plan.remove.map((rel) => `${prefix}${rel}`);
+      digests = plan.digests;
     }
 
     if (options?.templateFiles) {
@@ -741,23 +776,7 @@ export class GitHubBackend implements VersionedStorageBackend {
       uploads.push({ repoPath, bytes });
     }
 
-    // Delete project-tracked entries that existed previously in this project and were removed (never touch ignored/foreign files).
-    if (locator.encoding === "directory" && options?.previous?.entryDigests) {
-      let ignoreText: string | null = null;
-      const ignoreSha = existingBlobs.get(`${prefix}${NUOCAD_IGNORE_FILE}`) ?? existingBlobs.get(NUOCAD_IGNORE_FILE);
-      if (ignoreSha) {
-        const rawIgnore = await this.fetchBlob(p.owner, p.repo, ignoreSha, signal);
-        if (rawIgnore.length <= MAX_IGNORE_BYTES) ignoreText = new TextDecoder().decode(rawIgnore);
-      }
-      const matcher = createIgnoreMatcher({ ignoreFileText: ignoreText });
-
-      for (const prevRel of options.previous.entryDigests.keys()) {
-        const repoPath = `${prefix}${prevRel}`;
-        if (!desired.has(repoPath) && existingBlobs.has(repoPath) && !matcher.ignores(prevRel, false)) {
-          treeEntries.push({ path: repoPath, mode: "100644", type: "blob", sha: null });
-        }
-      }
-    }
+    for (const path of removed) if (!desired.has(path)) treeEntries.push({ path, mode: "100644", type: "blob", sha: null });
 
     if (uploads.length === 0 && treeEntries.length === 0) {
       return { locator, revisionToken: headCommitSha, commitSha: headCommitSha, entryDigests: digests, ...(warnings.length ? { warnings } : {}) };
@@ -778,7 +797,8 @@ export class GitHubBackend implements VersionedStorageBackend {
       treeEntries.push({ path: repoPath, mode: "100644", type: "blob", sha: created.sha });
     });
 
-    // 5. Create new tree, commit, and atomically advance the branch ref (`force: false`).
+    // 5. Create new tree, commit, and atomically advance the branch ref. Never forced, also not to overwrite: the commit
+    // follows the head read above, so a push made since would be lost.
     const newTree = await this.requestJson<{ sha: string }>(
       `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/trees`,
       {
@@ -810,7 +830,7 @@ export class GitHubBackend implements VersionedStorageBackend {
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sha: newCommit.sha, force: Boolean(options?.force) }),
+        body: JSON.stringify({ sha: newCommit.sha, force: false }),
       },
       true,
       signal,

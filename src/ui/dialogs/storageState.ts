@@ -8,6 +8,8 @@ export const useStorageDialog = create<{ readonly dialog: "save" | "load" | null
 export interface StorageHooks {
   saveCurrent(): Promise<boolean | null>;
   clearCurrent(): void;
+  /** The preview picture for a Save without the dialog (applyAutoPreview): undefined keeps the design's. */
+  freshPreview(): Promise<Uint8Array | null | undefined>;
   /** Opens the Save or Load dialog (File > Save As… and Open…). */
   openDialog(kind: "save" | "load"): void;
 }
