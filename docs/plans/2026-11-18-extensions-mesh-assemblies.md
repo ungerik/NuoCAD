@@ -80,7 +80,8 @@ mechanical parts, fasteners first; Studio's library of RC components is a librar
 - **No part library** (as of 2026-12-13). The ledger's scope leaves out upstream's `parts.*`
   (standard parts), `library.*` (appearances and materials) and `assembly.*` (with
   `assembly.bom`). `solid.hole`, `component.metadata` and `material.*` are in scope and
-  `not_started`, so a body has no material yet.
+  `not_started`, so a body has no material yet. *(2026-12-27: `material.*` is ported, `library.*` stays out; see
+  "Materials of bodies" under "Appearances".)*
 
 ## Decisions (owner, 2026-11-18)
 
@@ -468,7 +469,8 @@ recommendations.
   `material.*` is in the ledger's scope and `not_started`, and no step of this plan ports it.
   Recommended: the mating step takes the material as a value, from a short table the fastener
   library holds (steel, aluminium, plywood, a printed plastic), and reads the body's material
-  once `material.assign` is ported.
+  once `material.assign` is ported. *(2026-12-27: it is; a body's material is read by `inspect.measure`. The tapping
+  drill still waits for the mating step.)*
   The design property `material` (2026-12-17, `document.metadata.set`) is free text for the
   whole design and names no table row, so it is not read for this.
 - **Where a user's own library is kept.** *(Decided 2026-12-18 as recommended, decision 38.)*
@@ -1849,7 +1851,7 @@ interface survives every swap.
   *(2026-12-20.)* Upstream's part properties need components, not part records, so L5 was built after C1
   (components) without L1 (the library format): `component.metadata`, `component.metadata.set` and `assembly.bom`, with
   one placement per component until A1 (occurrences; since A1 a part counts once per placement, as upstream's), no
-  mass until bodies have materials, and no item numbers (`CHANGELOG.md`, the ledger rows' notes). Filling a component's properties from a record waits for L1.
+  mass until bodies had materials (since 2026-12-27 `mass: true` gives it), and no item numbers (`CHANGELOG.md`, the ledger rows' notes). Filling a component's properties from a record waits for L1.
 
 #### An assembly entry
 
@@ -2042,6 +2044,43 @@ A later step on the same target wins, as upstream's later entry does. A clear re
 Not taken: PBR (decision 60), the local libraries (`library.*`, decision 58), looks per configuration (NuoCAD has no
 configurations), and the identification colours of `component.set_color` (another namespace).
 
+### Materials of bodies
+
+*Built 2026-12-27 from upstream at `0b976da3bc24`.* Use `material.assign` on bodies or on a component's own bodies.
+Choose one of thirteen built-in materials or define one in the design (`material.create`, `material.edit`,
+`material.delete`). A material needs a density. Its colour and engineering card are optional. A solid's mass is its
+volume times the density.
+
+- **The log** records each change as a property step. It creates no geometry or timeline row and cannot be amended.
+  An assignment refers to the steps that created the body and the custom material, so renaming either is safe.
+  Copies made by a pattern, Mirror or Move follow their source until assigned a material of their own. A joined
+  copy inherits a material only if its sources agree. Split Body gives new pieces the material at the time of the split.
+- **Default** clears an assignment. A solid without a material uses Default's density of 1.29 g/cm³. The app flags
+  the estimate. Both `inspect.center_of_mass` and `assembly.bom` with `mass: true` list these bodies in
+  `without_material`, even when the bill of materials shows a typed label.
+- **Measure** (`inspect.measure`) reports each body's mass. A surface has no mass (`null`). **Center of Mass**
+  (`inspect.center_of_mass`) counts every placement of each selected body, or of all bodies if none are selected.
+  It includes reference parts, which the bill of materials omits.
+- **Properties** (`component.properties`) measures a component at its first placement, or the whole design at all
+  placements. Use `occurrence.properties` for one specific placement. Both omit reference parts within the assembly
+  being measured, but include a reference part when you ask for it directly.
+- **Include in Mass** (`body.mass`) excludes a body with `include: false` and restores it with `include: true`.
+  Move and body patterns copy the exclusion at the time they run. As in solidcraft, mirrored bodies, additional
+  pieces of a split, feature patterns and copies of several bodies joined together count by default. If you increase
+  a pattern's count after excluding its bodies, NuoCAD replays the pattern before the exclusions and can count
+  the new copy. Upstream excludes it.
+- **The look** of a material is the last step of `appearance.chain`, after face, body and component.
+- **The densities' source:** upstream's file names none. They are the usual handbook figures, and Titanium's 4.43 is the
+  alloy Ti-6Al-4V's. They are good for an estimate; a part whose weight matters gets a material of its own.
+- **The engineering card** records properties such as strength, stiffness and thermal values with a source for each.
+  `material.properties.validate` checks consistency. `material.properties.directional` gives the stiffness along a
+  direction in the card's axes. NuoCAD has no simulation solver. A density on the card is for comparison only.
+- **The design's `material`** (`document.metadata.set`) is free text for the title block. A component's material
+  label (`component.metadata.set`) takes precedence in the bill of materials. Neither label changes the mass.
+
+Not taken: material libraries (`library.*`, decision 58), PBR values (decision 60), and moments of inertia, which the
+kernel's build does not give. What is left is in `TODOS.md`, "Materials and mass".
+
 ### Design properties in exports: candidates beyond upstream (for the owner's decision)
 
 *Written 2026-12-17 with the port of upstream's design properties (`CHANGELOG.md`). The table below was the proposal; the
@@ -2115,7 +2154,7 @@ recommendation:
 | **STEP product data** | the mapping above: part number, project, description, revision, author, organization | a STEP file's header and product, read by every CAD system's PDM import | S. The header half (author, organization, description) came with step X1 as upstream's; upstream writes no part number, project or revision into the product, so that half is a NuoCAD addition: the product's id, name and description and the formation's id, which OCCT's writer sets through its XCAF document | **Add the product half**, after X1 (owner to decide): a PDM import then files the part by its number. **Decided and built** 2026-12-20 (decisions above) |
 | **Revision trace in the 3MF** | the design's log revision and the SHA-256 of its log, under a NuoCAD namespace (`nuocad:revision`) | a 3MF found later points back to the exact design state, even without the `.nuocad` file at hand | S. The evidence record (`evidence.jsonl`) already links an exported file's hash to its revision, but only inside the `.nuocad` file. The trace reveals the revision number to whoever gets the file | **Optional.** Worth it if exported files travel without their design (print farms, customers); otherwise the evidence record is enough |
 | **Requirements, design intent, AI provenance** | free text on why the part is as it is, or which agent made which step | nowhere outside NuoCAD | M | **Don't make them properties.** Each log entry already records its intent, and exports record their evidence. A property would be a second, unchecked copy. If agents need requirements, model them as data an agent can check against (the results of step V1, stored results and overlays), not as text |
-| **Mass and density** | density beside the material, so mass can be computed | an inspector, a BOM | M: a material library and units | **Don't make them properties.** Material is text that names, not weighs. Mass belongs to a material library and to upstream's mass per occurrence (after A1, a component placed several times) |
+| **Mass and density** | density beside the material, so mass can be computed | an inspector, a BOM | M: a material library and units | **Don't make them properties.** *(2026-12-27: mass and density came with `material.*`, on bodies.)* Material is text that names, not weighs. Mass belongs to a material library and to upstream's mass per occurrence (after A1, a component placed several times) |
 
 The owner decides which rows to build. Recommended for a first round: the two dates and the SPDX suggestions, about
 one S each. The copyright notice goes into the license property's text (owner, 2026-12-17), which takes text of
@@ -2318,8 +2357,8 @@ external commands in the one registry, and the change report of its steps.
 - **Joints, motion and an assembly solver** (`joint.*`, `assembly.constraint.*`). A library
   assembly has poses, and a mechanism in one plane is checked as a sketch (L6); a mechanism that
   moves in space waits for joints.
-- **Materials of bodies** (upstream's `material.*`, in the ledger's scope but not a step of this
-  plan), and with them mass from density and a tapping drill read from the body.
+- **A tapping drill read from the body's material.** Bodies have materials since 2026-12-27 ("Materials of bodies" under
+  "Appearances"); the drill waits for the mating step (L2).
 - **Parts downloaded from suppliers,** and a kind that extends another kind.
 - **`mesh.convert` beyond the faceted solid** (decision 44): upstream's recognised cylinders and planar shoulders,
   its `reconstruct` method and `repair`.

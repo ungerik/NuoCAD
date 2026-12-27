@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { APPEARANCE_PARAMS } from "../src/ops/appearance-params.js";
 import { COMMAND_IDS } from "../src/ops/cadops.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
+import { MATERIAL_PARAMS } from "../src/ops/material-params.js";
 import { OWN_BY_ID } from "../src/ops/own-commands.js";
 import { CONTACT_PARAMS } from "../src/ops/requirement-params.js";
 import { toJsonSchema, type Schema } from "../src/ops/schema.js";
@@ -66,7 +67,7 @@ const overlayPath = path.join(ROOT, "docs/cad-catalogue.overlay.json");
 const existing: Record<string, OverlayEntry> = fs.existsSync(overlayPath) ? (JSON.parse(fs.readFileSync(overlayPath, "utf8")) as { entries: Record<string, OverlayEntry> }).entries : {};
 
 /** The params of commands implemented by hand that src/ops already checks with a schema of the builder. */
-const CODE_SCHEMAS = new Map<string, Schema<unknown>>(Object.entries({ ...APPEARANCE_PARAMS, ...CONTACT_PARAMS }));
+const CODE_SCHEMAS = new Map<string, Schema<unknown>>(Object.entries({ ...APPEARANCE_PARAMS, ...MATERIAL_PARAMS, ...CONTACT_PARAMS }));
 
 const covered = inScope(registry.commands, ledger.scope).sort((a, b) => (a.id < b.id ? -1 : 1));
 

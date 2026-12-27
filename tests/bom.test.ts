@@ -170,7 +170,7 @@ describe("assembly.bom's rules (upstream bom_tests at b01cd951)", () => {
   // loses "steel"), joins differing materials into one row, takes a phantom's or a reference's own material, or a
   // length's unit or the mixed marker drops out of the row; why_new=only typed-in materials and quantity kinds (not their
   // row fields) were covered; seam=src/ops/bom.ts bomList, rowsJson, bomCsv; no_claim=bodies' physical materials
-  // (material.* is not ported).
+  // (tests/materials.test.ts has the bodies' materials and masses).
   it("names an assembly row's material from what it holds, and writes a quantity's unit", () => {
     const tree = (parts: readonly (readonly [string, string, Record<string, unknown>])[], bodies: readonly string[]): BomDesign => {
       const components = new Map<string, ComponentState>();
@@ -372,7 +372,7 @@ describe("component.metadata and component.metadata.set", () => {
 describe("assembly.bom as an agent calls it", () => {
   // Value: protects=upstream's command-level oracle (flat counts parts through subassemblies, top counts children, one
   // subassembly's own list), the CSV and JSON text, and the refusals; fails_when=the read changes the design, a row's
-  // fields or totals drift from upstream's, or mass or a path is accepted; why_new=L5 ports assembly.bom;
+  // fields or totals drift from upstream's, or a path is accepted; why_new=L5 ports assembly.bom;
   // seam=src/ops/commands/assembly.bom.ts; no_claim=a plate placed three times (A1): here three plate components.
   it("lists flat, top and one subassembly (upstream flat_counts_parts_through_subassemblies_and_top_counts_children)", () => {
     const ops = new PilotCadOps(kernel, solver);
@@ -391,7 +391,7 @@ describe("assembly.bom as an agent calls it", () => {
     const flat = read<{ rows: Row[]; total_occurrences: number }>(ops, "assembly.bom", {});
     expect(summary(flat)).toEqual([["PL-100", "Plate; Plate 2; Plate 3", 3], ["PN-040", "Hinge pin; Hinge 2 pin", 2]]);
     expect(flat.total_occurrences).toBe(5);
-    expect(flat.rows[0]).toMatchObject({ item: 1, description: "Plate, 3 mm", revision: "B", bom_type: "normal", material: "", finish: "" });
+    expect(flat.rows[0]).toMatchObject({ item: 1, description: "Plate, 3 mm", revision: "B", bom_type: "normal", material: "Default", finish: "" });
     expect(flat.rows[1]).toMatchObject({ properties: { finish: "zinc" }, finish: "zinc" });
     const top = read<{ rows: Row[]; total_occurrences: number }>(ops, "assembly.bom", { levels: "top" });
     expect(summary(top)).toEqual([["PL-100", "Plate; Plate 2; Plate 3", 3], ["", "Hinge", 1], ["", "Hinge 2", 1]]);
@@ -400,14 +400,13 @@ describe("assembly.bom as an agent calls it", () => {
     expect(ops.revision).toBe(rev);
     // As CSV and JSON text, for the app to save.
     const csv = read<{ text: string; format: string }>(ops, "assembly.bom", { format: "csv" });
-    expect(csv.text.split("\n")[1]).toBe(`"1","PL-100","Plate, 3 mm","B","3","Plate; Plate 2; Plate 3","","","",`.replace(/,$/, ""));
+    expect(csv.text.split("\n")[1]).toBe(`"1","PL-100","Plate, 3 mm","B","3","Plate; Plate 2; Plate 3","Default","",""`);
     const json = JSON.parse(read<{ text: string }>(ops, "assembly.bom", { format: "json" }).text);
     expect(json.total_occurrences).toBe(5);
     // A static material names the rows.
     must(ops.component.metadataSet({ component: "Plate", material: "5052-H32, 3 mm" }, meta(ops, "mat")));
     expect(read<{ rows: Row[] }>(ops, "assembly.bom", {}).rows[0]).toMatchObject({ material: "5052-H32, 3 mm", static: ["material"] });
     // What NuoCAD lacks is refused.
-    expect(ops.read("assembly.bom", { mass: true }).ok).toBe(false);
     expect(ops.read("assembly.bom", { path: "/tmp/bom.csv" }).ok).toBe(false);
     expect(ops.read("assembly.bom", { levels: "deep" }).ok).toBe(false);
   });

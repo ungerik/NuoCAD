@@ -942,6 +942,18 @@
     padding: 0 6px;
   }
 
+  .dialog .material-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .dialog .material-look {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
   .dialog .compare-results .group.success .head {
     color: var(--color-success-foreground);
   }

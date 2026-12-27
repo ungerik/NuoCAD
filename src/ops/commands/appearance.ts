@@ -11,6 +11,7 @@ import { chainParams, copyParams, favoriteParams, libraryParams, listParams, pai
 import { resolveComponent } from "../components.js";
 import { badParams, fail, ok, type Result } from "../errors.js";
 import { defineCommand, type ReadContext } from "../registry.js";
+import { bodyMaterial } from "../materials.js";
 import { nameOfMaker } from "../requirements.js";
 import { array, flag, nullable, number, object, oneOf, optional, string, tuple, union } from "../schema.js";
 
@@ -45,15 +46,23 @@ function targetOf(id: string, t: ChainTarget, doc: ReadContext): Result<{ body?:
 }
 
 /** The chain of a target (upstream AppearanceChain): its own look at each step, in precedence order, and the step that
- *  wins. NuoCAD has no physical materials yet, so the material step holds none. */
+ *  wins. A component's material step holds a look only when the material of each of its own bodies has that same look. A
+ *  body with a colour from the file it came from shows its material's look over it, as NuoCAD's imports bring no
+ *  materials: whoever gave it one did so since. */
 function chainOf(id: string, target: ChainTarget, doc: ReadContext): Result<{ steps: { step: string; look: Look | null }[]; active: string | null }> {
   const t = targetOf(id, target, doc);
   if (!t.ok) return t;
   const a = doc.state.appearances;
   const steps: { step: string; look: Look | null }[] = [];
-  if (t.value.component !== undefined) steps.push({ step: "component", look: a.components.get(t.value.component) ?? null });
-  else {
+  const materialLook = (maker: string) => bodyMaterial(doc.state.materials, maker).look;
+  let material: Look | null;
+  if (t.value.component !== undefined) {
+    const looks = [...doc.state.bodies.values()].filter((b) => b.component === t.value.component).map((b) => materialLook(b.maker));
+    material = looks.length && looks.every((l) => sameLook(l, looks[0])) ? looks[0]! : null;
+    steps.push({ step: "component", look: a.components.get(t.value.component) ?? null });
+  } else {
     const b = t.value.body!;
+    material = materialLook(b.maker);
     if (b.face !== undefined) {
       // The face's own look: the design's, never a colour the file it was imported from gives it (outside the chain).
       const shown = doc.state.looks.get(b.name);
@@ -61,7 +70,7 @@ function chainOf(id: string, target: ChainTarget, doc: ReadContext): Result<{ st
     }
     steps.push({ step: "body", look: a.bodies.get(b.maker)?.look ?? null }, { step: "component", look: a.components.get(b.component) ?? null });
   }
-  steps.push({ step: "material", look: null });
+  steps.push({ step: "material", look: material });
   return ok({ steps, active: steps.find((s) => s.look)?.step ?? null });
 }
 
@@ -74,7 +83,7 @@ export const appearanceChain = defineCommand({
   params: chainParams,
   result: chainResult,
   supported: ["{body}, {body, face: index}, {component}"],
-  rejected: ["a placed copy's name (no occurrences yet)", "the material step holds no look until material.* is ported"],
+  rejected: ["a placed copy's name (no occurrences yet)"],
   read: (p, doc) => chainOf("appearance.chain", p.target, doc),
 });
 
@@ -169,7 +178,7 @@ export const appearanceList = defineCommand({
     body: optional(object({ name: string(), appearance: nullable(lookReply), faces: array(object({ face: number(), appearance: lookReply })) })),
   }),
   supported: ["body, active_only"],
-  rejected: ["a placed copy's name (no occurrences yet)", "material looks (material.* is not ported)"],
+  rejected: ["a placed copy's name (no occurrences yet)"],
   read: (p, doc) => {
     const st = doc.state, a = st.appearances;
     if (p.body != null && !st.bodies.has(p.body)) return fail(badParams("appearance.list", "/body", `a body of the design: no body \`${p.body}\``, p.body));
@@ -202,11 +211,15 @@ export const appearanceList = defineCommand({
       for (const k of [...(shown.importedFaces ?? [])].sort((x, y) => x - y)) importedEntry(shown.faces.get(k)!).faces.push({ body: name, face: k });
     }
     for (const x of imported) entry(x.look);
+    // The bodies that show their physical material's look.
+    const byMaterial = [...st.looks].flatMap(([name, shown]) => (shown.source === "material" ? [{ name, look: shown.body! }] : [])).sort((x, y) => (x.name < y.name ? -1 : 1));
+    for (const x of byMaterial) entry(x.look);
     const in_design = looks.map((x) => {
       const from = imported.find((i) => sameLook(i.look, x.look));
       const assigned = x.bodies.length + x.faces.length + x.components.length > 0;
-      const sources = [...(assigned ? ["assigned" as const] : []), ...(from ? ["imported" as const] : [])];
-      return { ...x.look, sources, bodies: x.bodies, faces: x.faces, components: x.components, material_bodies: [], imported_bodies: from?.bodies ?? [], imported_faces: from?.faces ?? [] };
+      const material = byMaterial.filter((m) => sameLook(m.look, x.look)).map((m) => m.name);
+      const sources = [...(assigned ? ["assigned" as const] : []), ...(material.length ? ["material" as const] : []), ...(from ? ["imported" as const] : [])];
+      return { ...x.look, sources, bodies: x.bodies, faces: x.faces, components: x.components, material_bodies: material, imported_bodies: from?.bodies ?? [], imported_faces: from?.faces ?? [] };
     });
     const shown = p.body != null ? st.looks.get(p.body) : undefined;
     const body = p.body != null ? { name: p.body, appearance: shown?.body ?? null, faces: [...(shown?.faces ?? new Map<number, Look>())].sort((x, y) => x[0] - y[0]).map(([face, look]) => ({ face, appearance: look })) } : undefined;

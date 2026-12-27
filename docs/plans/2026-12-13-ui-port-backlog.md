@@ -1322,7 +1322,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **Draft** (5): #30385 #31696 #32671 #36563 #35393
 - **Loft and rib** (5): #36036 #36339 #33026 #36499 #36503. 36499 and 36503 came with `solid.rib` and `solid.web` on 2026-12-25
 - **Move/Copy types and handles (Point to Point, following the bodies, several components)** (5): #35643 #35569 #32227 #37543 #34493
-- **Materials and mass** (4): #25386 #34677 #27578 #34030
+- **Materials and mass** (4): #25386 #34677 #27578 #34030. The namespace and its dialog came on 2026-12-27 (`CHANGELOG.md`)
 - **Construction points, tangent planes, align** (4): #33788 #36319 #36488 #37749
 - **Dimensions and notes on the 3D model** (4): #35002 #39430 #39550 #38079
 - **Navigation presets, custom navigator, Look At** (4): #35453 #37913 #38919 #33779

@@ -2314,6 +2314,11 @@ ten `appearance.*` ids, plain looks (a colour and an opacity) on bodies, faces a
 timeline as upstream keeps them, carried by the 3MF and STEP exports and read from STEP files. The `library.*`
 namespace (the local look and material libraries) and the PBR finishes stay out of scope.
 
+Physical materials were built on 2026-12-27 (`material.*`, `body.mass`, `inspect.center_of_mass`; "Materials of bodies"
+in the extensions plan). A body's mass is its volume times its material's density. The built-in densities are upstream's,
+whose file names no source for them, so they are estimates; an engineering card keeps a source beside every value, is
+checked for agreement with itself, and changes no mass and no shape: a supplier's figure stays a supplier's figure.
+
 ## Revision note 2026-12-20 (Business Source License 1.1)
 
 NuoCAD moved from MIT to the Business Source License 1.1 (`BUSL-1.1`, `LICENSE`) with a rolling

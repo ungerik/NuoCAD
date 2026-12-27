@@ -2,15 +2,14 @@
 // crates/engine/src/schema/component.rs OccurrencePropertiesResult at b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR
 // Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): the geometric properties of one placement of a component
 // (step A1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md) in world coordinates, and where it sits: in its
-// parent and in the world. Material density, mass and inertia wait for material.* and kernel inertia support, as in
-// component.properties; `with` (other placements measured together) waits too.
+// parent and in the world. Inertia waits for the kernel, as in component.properties; `with` (other placements measured together) waits too.
 
 import type { Vec3 } from "../../kernel/types.js";
 import { axisAngleOf, MAX_PLACEMENT_DEPTH, type Mat34 } from "../../geom/placement.js";
 import { componentInstances, componentNameOf, instanceAt, occurrenceName, occurrenceRefused, resolveOccurrence } from "../occurrences.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, number, object, optional, point3, string, text, type Infer } from "../schema.js";
-import { bodyPropsSchema, measurePlaced, scopeOf, totalPropsSchema } from "./component.properties.js";
+import { bodyPropsSchema, leftOutSchema, measurePlaced, scopeOf, totalPropsSchema } from "./component.properties.js";
 
 const poseSchema = object({
   position: point3("where the component's origin stands, mm"),
@@ -23,7 +22,7 @@ export const occurrencePropertiesParams = object({
   occurrence: text(200, "the occurrence, by id or name (`Bracket:2`)"),
   path: optional(array(text(), { min: 1, max: MAX_PLACEMENT_DEPTH }, "the exact placement, occurrence ids from the design down (needed when its parent stands in more than one place)")),
   descendants: optional(flag("include the placements inside it (default true)")),
-  about: optional(point3("point [x, y, z] in mm for inertia calculation (not ported yet)")),
+  about: optional(point3("point [x, y, z] in mm for inertia calculation (not ported: the kernel gives no inertia)")),
   with: optional(array(array(text(), { min: 1, max: MAX_PLACEMENT_DEPTH }), { min: 1, max: MAX_PLACEMENT_DEPTH }, "other placements measured together with this one (not ported yet)")),
 });
 
@@ -41,6 +40,7 @@ export const occurrencePropertiesResult = object({
   }),
   body_count: integer("number of bodies measured"),
   bodies: array(bodyPropsSchema, {}, "per-body measurements"),
+  left_out: leftOutSchema,
   total: totalPropsSchema,
 });
 
@@ -55,7 +55,7 @@ function pose(m: Mat34): Infer<typeof poseSchema> {
 export const occurrenceProperties = defineCommand({
   id: "occurrence.properties",
   effects: "read-only",
-  summary: "Measures volume, area, centre of mass, bounding box and topology counts of one placement of a component in world coordinates, and says where it sits in its parent and in the world.",
+  summary: "Measures volume, area, mass, centre of mass, bounding box and topology counts of one placement of a component in world coordinates, and says where it sits in its parent and in the world.",
   params: occurrencePropertiesParams,
   result: occurrencePropertiesResult,
   supported: [
@@ -65,12 +65,11 @@ export const occurrenceProperties = defineCommand({
     "placement: in_parent and world, each {position, axis, angle_deg, matrix}",
   ],
   rejected: [
-    "about: inertia tensors wait for material.* and kernel inertia",
+    "about and inertia_g_mm2: the kernel gives no inertia",
     "with: other placements measured together (not ported yet)",
-    "material density, mass_g and inertia_g_mm2 (material.* not ported)",
   ],
   check: (p) => {
-    if (p.about !== undefined) return occurrenceRefused("occurrence.properties", "/about", "`about` is not ported yet: inertia tensors wait for material.* and kernel inertia");
+    if (p.about !== undefined) return occurrenceRefused("occurrence.properties", "/about", "`about` is not ported: the kernel gives no inertia");
     if (p.with !== undefined) return occurrenceRefused("occurrence.properties", "/with", "`with` is not ported yet: measure each placement on its own");
     return null;
   },
@@ -93,7 +92,7 @@ export const occurrenceProperties = defineCommand({
     if (!place) return { ok: false, error: occurrenceRefused("occurrence.properties", "/occurrence", `${occurrenceName(nameOf(occ.component), occ.number)} is placed nowhere: its parent is not placed`, p.occurrence) };
     const descendants = p.descendants !== false;
     const scope = scopeOf(doc, instances, occ.component, place.path, descendants);
-    const { bodies, total } = measurePlaced(doc, scope, place.path, instances);
+    const { bodies, total, leftOut } = measurePlaced(doc, scope, place.path, instances);
     return {
       ok: true,
       value: {
@@ -107,6 +106,7 @@ export const occurrenceProperties = defineCommand({
         placement: { in_parent: pose(occ.transform), world: pose(place.world) },
         body_count: bodies.length,
         bodies,
+        left_out: leftOut,
         total,
       },
     };

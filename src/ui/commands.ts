@@ -41,6 +41,8 @@ function withOwn(commands: readonly Command[]): Command[] {
 const NUOCAD_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = {
   "sketch.create3d": { tab: "SOLID", panel: "CREATE" },
   "inspect.compare": { tab: "SOLID", panel: "INSPECT" },
+  // Upstream lists it in the sketch's INSPECT, where no body is at hand.
+  "inspect.center_of_mass": { tab: "SOLID", panel: "INSPECT" },
 };
 
 const PLACES = { ...OLD_PLACES, ...NUOCAD_PLACES };
@@ -52,6 +54,14 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "construct.plane.offset",
   "construct.plane.at_angle",
   "appearance.assign",
+  "material.assign",
+  // Upstream's command palette alone has these: here they open the Physical Material dialog, which does them.
+  "material.create",
+  "material.edit",
+  "material.delete",
+  "material.list",
+  "material.inspect",
+  "body.mass",
   "sketch.create",
   "sketch.create3d",
   "sketch.line",
@@ -139,6 +149,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "inspect.interference",
   "inspect.compare",
   "inspect.compare_designs",
+  "inspect.center_of_mass",
   "sketch.inspect",
   "sketch.toggle_driven",
   "sketch.delete",
@@ -287,6 +298,10 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   // Six more (upstream f11ad0ce, #4592); the tools are not ported yet, so they show with the disabled reason.
   // en.json help.parameters.change (upstream #2758).
   "parameters.change": "Opens the table of named values and expressions that drive the dimensions of the design. Use it to change a size in one place and let every feature that uses it follow.",
+  // en.json help.material.assign and help.inspect.center_of_mass at 0b976da3bc24; upstream's says "at uniform density",
+  // while the command weighs each body by its material's, as here.
+  "material.assign": "Sets what the selected bodies are made of, such as steel, aluminum or ABS. Use it so that the mass and weight match the real part.",
+  "inspect.center_of_mass": "Shows the mass and the center of mass of bodies, each on its own and all together, by the density of their materials. Use it to see what a design weighs and where it balances.",
   // en.json help.inspect.compare at b01cd951, with what lines the bodies up.
   "inspect.compare": "Compares two bodies and shows where one has material the other does not, with volume and deviation. Use it to check a changed or imported part against the original. The bodies are compared where they stand: line them up with Move/Copy first.",
   "inspect.compare_designs": "Compares two designs and lists the bodies that were added, removed or changed, with the steps that differ. Use it to see what an edit did since the last save or an earlier step, or how a file you were sent differs from yours.",

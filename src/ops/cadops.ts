@@ -32,7 +32,8 @@ import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
 import type { StlToStep, StlToStepParams } from "./commands/file.stl_to_step.js";
 import { withStepHeader } from "./step.js";
-import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
+import type { CenterOfMassParams, CenterOfMassResult } from "./commands/inspect.center_of_mass.js";
+import type { BodyWeight, MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
@@ -131,6 +132,9 @@ import { MAX_COMPONENT_NAME as MAX_COMPONENT_NAME_CHARS } from "./components.js"
 import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
 import type { ComponentListParams, ComponentListResult } from "./commands/component.list.js";
 import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
+import { MATERIAL_KEYS, MATERIAL_LEFT_OUT, MATERIAL_PARAMS } from "./material-params.js";
+import { materialCall, type MaterialResult } from "./materialops.js";
+import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, gramsOf, isMaterialStep, materialOf, type MaterialRef, type MaterialStep } from "./materials.js";
 import { applyAppearanceStep, cloneAppearances, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
@@ -260,6 +264,9 @@ export interface OpResult extends ParameterReply {
   /** appearance.assign and .paste (upstream AppearanceAssignResult): the targets and the look they got (null: cleared);
    *  appearance.replace (upstream AppearanceReplaceResult): how many overrides it rewrote. */
   readonly appearance?: { readonly bodies: readonly string[]; readonly faces: readonly { readonly body: string; readonly point: Vec3 }[]; readonly components: readonly string[]; readonly appearance: Look | null } | { readonly count: number };
+  /** material.create, .edit, .delete, .assign, body.mass and component.physical_override: what upstream's replies hold
+   *  (materialops.ts). Nested, as `bodies` and `component` name other things in this result. */
+  readonly material?: MaterialResult;
   /** Component commands (C1): created/renamed/target component id, active component id, parent id, moved/deleted feature
    *  ids, moved body names, and created components from component.from_bodies. */
   readonly component?: string;
@@ -397,7 +404,7 @@ export interface DisplayBody {
   readonly topology?: Topology;
   /** Owning component id; absent for root. */
   readonly component?: string;
-  /** What the body shows of the design's looks (appearance.ts): its own or its component's look (null: the theme's
+  /** What the body shows of the design's looks (appearance.ts): its own, its component's or its material's look (null: the theme's
    *  colour), and each face with a look of its own as [face index, look]. Absent: none. */
   readonly looks?: BodyLookView;
 }
@@ -817,6 +824,8 @@ export interface CadOps {
     distanceToBody(params: DistanceToBodyParams): Result<DistanceToBodyResult>;
     /** inspect.interference, a read (src/ops/commands/inspect.interference.ts): the pairs of bodies that share volume. */
     interference(params?: InterferenceParams): Result<InterferenceResult>;
+    /** inspect.center_of_mass, a read (src/ops/commands/inspect.center_of_mass.ts): what bodies weigh and where they balance. */
+    centerOfMass(params?: CenterOfMassParams): Result<CenterOfMassResult>;
     /** inspect.silhouette, a read (src/ops/commands/inspect.silhouette.ts): the bodies' outline from a view, run-length rows. */
     silhouette(params?: SilhouetteParams): Result<SilhouetteResult>;
     /** inspect.compare_picture, a read (src/ops/commands/inspect.compare_picture.ts): the outline against a reference picture. */
@@ -933,6 +942,22 @@ export interface CadOps {
     paint(params: Record<string, unknown>): Result<unknown>;
     favorite(params: Record<string, unknown>): Result<unknown>;
   };
+  /** Physical materials (materials.ts; the extensions plan's "Materials of bodies"): create, edit, delete and assign are
+   *  property steps, the rest reads (src/ops/commands/material.ts). */
+  readonly material: {
+    create(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    edit(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    assign(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    list(params?: Record<string, never>): Result<unknown>;
+    inspect(params: Record<string, unknown>): Result<unknown>;
+    propertiesValidate(params: Record<string, unknown>): Result<unknown>;
+    propertiesDirectional(params: Record<string, unknown>): Result<unknown>;
+  };
+  readonly body: {
+    /** body.mass, a property step: bodies left out of the mass, or counted again. */
+    mass(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  };
   /** Construction planes (constructplane.ts): upstream construct.plane.offset and construct.plane.at_angle. */
   readonly construct: {
     planeOffset(params: PlaneOffsetParams, meta: Meta): Result<OpResult>;
@@ -953,6 +978,7 @@ export interface CadOps {
     pasteNew(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     mirror(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     mirrorBody(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    physicalOverride(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
   /** Occurrence commands (step A1; occurrences.ts, commands/occurrence.properties.ts). */
   readonly occurrence: {
@@ -1066,6 +1092,7 @@ const KEYS = {
   ...REQUIREMENT_KEYS,
   ...COMPONENT_KEYS,
   ...APPEARANCE_KEYS,
+  ...MATERIAL_KEYS,
   "occurrence.copy": [...OCCURRENCE_KEYS["occurrence.copy"], ...OCCURRENCE_LOGGED_KEYS["occurrence.copy"]],
   "occurrence.move": OCCURRENCE_KEYS["occurrence.move"],
   "occurrence.ground": OCCURRENCE_KEYS["occurrence.ground"],
@@ -1364,7 +1391,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -2734,6 +2761,7 @@ export class PilotCadOps implements CadOps {
     gap: (params: GapParams): Result<GapResult> => this.read("inspect.gap", params) as Result<GapResult>,
     distanceToBody: (params: DistanceToBodyParams): Result<DistanceToBodyResult> => this.read("inspect.distance_to_body", params) as Result<DistanceToBodyResult>,
     interference: (params: InterferenceParams = {}): Result<InterferenceResult> => this.read("inspect.interference", params) as Result<InterferenceResult>,
+    centerOfMass: (params: CenterOfMassParams = {}): Result<CenterOfMassResult> => this.read("inspect.center_of_mass", params) as Result<CenterOfMassResult>,
     silhouette: (params: SilhouetteParams = {}): Result<SilhouetteResult> => this.read("inspect.silhouette", params) as Result<SilhouetteResult>,
     comparePicture: (params: ComparePictureParams): Result<ComparedPicture> => this.read("inspect.compare_picture", params) as Result<ComparedPicture>,
     compare: (params: CompareParams = {}): Result<CompareResult> => this.read("inspect.compare", params) as Result<CompareResult>,
@@ -2879,6 +2907,40 @@ export class PilotCadOps implements CadOps {
     paint: (params: Record<string, unknown>): Result<unknown> => this.read("appearance.paint", params),
     favorite: (params: Record<string, unknown>): Result<unknown> => this.read("appearance.favorite", params),
   };
+
+  /** Physical materials (materialops.ts): each change one property step, which builds nothing and has no timeline row; a
+   *  call that changes nothing adds none. */
+  readonly material = {
+    create: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.changeMaterials("material.create", params, meta),
+    edit: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.changeMaterials("material.edit", params, meta),
+    delete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.changeMaterials("material.delete", params, meta),
+    assign: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.changeMaterials("material.assign", params, meta),
+    list: (params: Record<string, never> = {}): Result<unknown> => this.read("material.list", params),
+    inspect: (params: Record<string, unknown>): Result<unknown> => this.read("material.inspect", params),
+    propertiesValidate: (params: Record<string, unknown>): Result<unknown> => this.read("material.properties.validate", params),
+    propertiesDirectional: (params: Record<string, unknown>): Result<unknown> => this.read("material.properties.directional", params),
+  };
+
+  readonly body = {
+    mass: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.changeMaterials("body.mass", params, meta),
+  };
+
+  private changeMaterials(id: MaterialStep, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    return this.mutate(id, params, meta, () => {
+      const shape = shapeError(id, params);
+      if (shape) return fail(shape);
+      const step = this.mintStep(), st = this.state;
+      const call = materialCall(id, params, st, step, (name) => {
+        const m = this.replayer.measure(st.bodies.get(name)!.body);
+        return m.closed && (m.volume_mm3 ?? 0) > 0;
+      });
+      if (!call.ok) return call;
+      const { decided, reply, changes } = call.value;
+      if (!changes) return ok(this.unchanged(meta, { material: structuredClone(reply) }));
+      const r = this.appendOp(id, params, meta, step, decided as unknown as Decided, ROOT_COMPONENT);
+      return r.ok ? ok({ ...r.value, material: structuredClone(reply) }) : r;
+    });
+  }
 
   /** The look appearance.copy kept for appearance.paste: the session's, never the log's (upstream's clipboard). */
   private copiedLook: Look | null = null;
@@ -3566,6 +3628,8 @@ export class PilotCadOps implements CadOps {
     mirrorBody: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.mirror.body", params, meta, () => this.mirrorBodyStep(params, meta)),
     /** component.metadata, a read (src/ops/commands/component.metadata.ts): a component's part properties. */
     metadata: (params: Record<string, unknown>): Result<ComponentMetadataResult> => this.read("component.metadata", params) as Result<ComponentMetadataResult>,
+    /** component.physical_override (materialops.ts): the mass a robot's file gives the component, kept with the design. */
+    physicalOverride: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.changeMaterials("component.physical_override", params, meta),
     /** component.metadata.set (partprops.ts): a component's part properties and free properties, all or nothing, one step. */
     metadataSet: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.metadata.set", params, meta, () => this.setComponentMetadata(params, meta)),
     /** component.links, a read (src/ops/commands/component.links.ts): the linked STEP imports. */
@@ -4064,6 +4128,42 @@ export class PilotCadOps implements CadOps {
     return tidyMat(orthonormalised(mulMat(transformIn(after, owner, now), mulMat(invertRigid(transformIn(before.occurrences, owner, old)), captured))));
   }
 
+  /** Gives the bodies and components a paste made what their originals had when it started (upstream component_clone.rs
+   *  1611-1622): the material, being left out of the mass, and the mass override. `holderOf`: the copy of a body, by
+   *  maker; `fresh`: the copy of a component. */
+  private copyMaterials(was: ReplayState, inside: ReadonlySet<string>, holderOf: (maker: string) => string | undefined, fresh: ReadonlyMap<string, string>, next: (what?: string) => Meta): Result<void> {
+    const nowOf = new Map([...this.state.bodies].map(([name, b]) => [b.maker, name]));
+    const groups = new Map<string, { material: MaterialRef; bodies: { maker: string; body: string }[] }>();
+    const leftOut: { maker: string; body: string }[] = [], counted: { maker: string; body: string }[] = [];
+    for (const [, b] of was.bodies) {
+      if (!inside.has(b.component)) continue;
+      const maker = holderOf(b.maker), body = maker === undefined ? undefined : nowOf.get(maker);
+      if (maker === undefined || body === undefined) continue;
+      const had = was.materials.bodies.get(b.maker)?.material, material = had ?? assignedMaterial(was.materials, b.maker);
+      // A copy made inside the component follows the copy of its original, as the original's does.
+      if (material && materialOf(was.materials, material) && (had || JSON.stringify(assignedMaterial(this.state.materials, maker)) !== JSON.stringify(material))) {
+        const key = JSON.stringify(material);
+        if (!groups.has(key)) groups.set(key, { material, bodies: [] });
+        groups.get(key)!.bodies.push({ maker, body });
+      }
+      if (!addsMass(was.materials, b.maker)) leftOut.push({ maker, body });
+      // A copy step landed again reads its source as it is now: one left out since the original was copied leaves out this.
+      else if (!addsMass(this.state.materials, maker)) counted.push({ maker, body });
+    }
+    const names = (list: readonly { body: string }[]) => list.map((x) => x.body);
+    const steps: { id: MaterialStep; params: Record<string, unknown>; decided: unknown }[] = [...groups.values()].map(({ material, bodies }) => ({ id: "material.assign", params: { bodies: names(bodies), material: materialOf(was.materials, material)!.name }, decided: { material, bodies, each: true } }));
+    for (const [bodies, include] of [[leftOut, false], [counted, true]] as const) if (bodies.length) steps.push({ id: "body.mass", params: { bodies: names(bodies), include }, decided: { include, bodies } });
+    for (const [component, override] of was.materials.overrides) {
+      const copy = inside.has(component) ? fresh.get(component) : undefined;
+      if (copy !== undefined) steps.push({ id: "component.physical_override", params: { component: copy, ...override }, decided: { component: copy, override } });
+    }
+    for (const s of steps) {
+      const r = this.appendOp(s.id, s.params, next(), this.mintStep(), s.decided as Decided, ROOT_COMPONENT);
+      if (!r.ok) return r;
+    }
+    return ok(undefined);
+  }
+
   /**
    * component.paste_new: an independent copy of a component, its history and the components inside it, placed where the
    * source is (or translated). Every step of the source's components on the path is landed again under a new step id, its
@@ -4555,6 +4655,8 @@ export class PilotCadOps implements CadOps {
           const failed = copiedFeatureFailed(this.state.steps.find((x) => x.stepId === r.value.feature), `the copy's removal of ${outNames.join(", ")}`);
           if (failed) return fail(evaluationFailed(r.value.feature, "solid.remove", failed));
         }
+        const weighing = this.copyMaterials(before.state, inside, holderOf, fresh, next);
+        if (!weighing.ok) return weighing;
         const last = this.appendOp("component.rename", { component: copy, name: copyName }, next(), this.mintStep(), undefined, copy);
         if (!last.ok) return last;
         // Step PN6: the copy checked against the original as a whole (copycheck.ts): the original as it was, every step of
@@ -5634,6 +5736,14 @@ export class PilotCadOps implements CadOps {
     return ok(solvedReport(sk.value.report, this.replayer.profiles(sk.value).profiles.length));
   }
 
+  /** What a body is made of and weighs: null for a surface body, 0 for one left out of the mass (upstream measure). */
+  private weightOf(b: { readonly maker: string; readonly body: Body }): BodyWeight {
+    const m = this.replayer.measure(b.body), { name, density } = bodyMaterial(this.state.materials, b.maker);
+    const solid = m.closed && m.volume_mm3 !== null;
+    const counts = addsMass(this.state.materials, b.maker);
+    return { material: name, density_g_cm3: solid ? density : null, mass_g: solid ? (counts ? gramsOf(m.volume_mm3!, density) : 0) : null, ...(counts ? {} : { left_out: true as const }) };
+  }
+
   /** inspect.measure with the checks it had before the registry (its definition sets ownChecks). */
   private measureRead(params: MeasureParams): Result<MeasuredBodies | MeasuredCount> {
     const bad = paramsError("inspect.measure", params);
@@ -5647,7 +5757,7 @@ export class PilotCadOps implements CadOps {
     const offset = params.offset ?? 0;
     const start = Math.min(offset, matching.length);
     const end = params.limit === undefined ? matching.length : Math.min(start + params.limit, matching.length);
-    const bodies = matching.slice(start, end).map(([name, b]) => ({ name, measures: structuredClone(this.replayer.measure(b.body)) }));
+    const bodies = matching.slice(start, end).map(([name, b]) => ({ name, measures: structuredClone(this.replayer.measure(b.body)), ...this.weightOf(b) }));
     return ok(paged ? { body_count: matching.length, bodies, offset, truncated: end < matching.length } : { body_count: matching.length, bodies });
   }
 
@@ -5761,6 +5871,7 @@ export class PilotCadOps implements CadOps {
         if (id === "appearance.assign") return this.appearance.assign(params, meta);
         if (id === "appearance.paste") return this.appearance.paste(params, meta);
         if (id === "appearance.replace") return this.appearance.replace(params, meta);
+        if (isMaterialStep(id)) return this.changeMaterials(id, params, meta);
         if (isComponentCommand(id)) {
           const m = {
             "component.create": "create",
@@ -5926,6 +6037,8 @@ export class PilotCadOps implements CadOps {
       if (isContactCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) saved or removed an intended contact, which an amend does not change`, "assembly.intended_contact.add again (a pair saved again takes the new reason), assembly.intended_contact.remove, or an undo of the step"));
       // A look is given again, not edited (upstream has no edit of an assignment).
       if (isAppearanceStep(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) gave or replaced looks, which an amend does not change`, "appearance.assign again (a later look wins), appearance.replace, or an undo of the step"));
+      // So is a material, and what a body weighs with (materials.ts).
+      if (isMaterialStep(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) changed the design's materials or what counts in the mass, which an amend does not change`, "the command again (material.edit changes a material, a later material.assign wins), or an undo of the step"));
       if (NON_AMENDABLE_COMPONENT_COMMANDS.has(target.value.command)) {
         return fail(disabled("amend", `step ${stepId} (${target.value.command}) cannot be amended`, "undo or retract the step instead"));
       }
@@ -6973,7 +7086,7 @@ export class PilotCadOps implements CadOps {
       // NuoCAD's own builders place parts (an assembly's import): component.create and occurrence.copy, in components
       // they made themselves.
       const placing = !def.extension && (g.command === "component.create" || g.command === "occurrence.copy");
-      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isParameterCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || isAppearanceStep(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isParameterCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || isAppearanceStep(g.command) || isMaterialStep(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
       if (g.component !== undefined && (def.extension || !out.slice(0, i).some((x) => x.local === g.component && x.command === "component.create"))) return refused(`returned step ${g.local} in ${JSON.stringify(g.component)}, which is no component it made before`);
       if (g.params === null || typeof g.params !== "object" || Array.isArray(g.params)) return refused(`returned step ${g.local} without a params object`);
     }
@@ -8169,7 +8282,7 @@ export class PilotCadOps implements CadOps {
     // A design property step concerns no sketch (it builds nothing): one set while the sketch was open stays when the
     // cancel retracts the opener, as upstream keeps the properties outside the timeline. So do a requirement and an
     // intended contact, with their amends and retracts: they build nothing and have no timeline row.
-    const inert = new Set([...(this.folded.requirements ?? []).map((r) => r.stepId), ...this.folded.steps.filter((s) => isContactCommand(s.command) || isAppearanceStep(s.command)).map((s) => s.stepId)]);
+    const inert = new Set([...(this.folded.requirements ?? []).map((r) => r.stepId), ...this.folded.steps.filter((s) => isContactCommand(s.command) || isAppearanceStep(s.command) || isMaterialStep(s.command)).map((s) => s.stepId)]);
     const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && e.entry.kind !== "requirement" && !inert.has(e.entry.stepId) && !(e.entry.kind === "op" && (isMetadataCommand(e.entry.command) || isParameterCommand(e.entry.command)))));
     return outside ? `something outside the sketch changed since ${opener === sketch ? "it was created" : "Edit Sketch opened it"}` : null;
   }
@@ -11284,6 +11397,7 @@ function extentTried(p: Readonly<Record<string, unknown>>): boolean {
 
 /** Upstream keys a command does not take yet, with what to send instead (shapeError). */
 const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>> = {
+  ...MATERIAL_LEFT_OUT,
   ...MOTION_LEFT_OUT,
   ...PATTERN_LEFT_OUT,
   "appearance.assign": {
@@ -12075,6 +12189,13 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "appearance.paste":
     case "appearance.replace":
       return validate(id, APPEARANCE_PARAMS[id], p);
+    case "material.create":
+    case "material.edit":
+    case "material.delete":
+    case "material.assign":
+    case "body.mass":
+    case "component.physical_override":
+      return validate(id, MATERIAL_PARAMS[id], p);
     case "component.create":
     case "component.activate":
     case "component.activate.parent":
@@ -12138,6 +12259,7 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   if (sent && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
   if (sent && isContactCommand(id)) return `amend: ${id} saved or removed an intended contact, which an amend does not change`;
   if (sent && isAppearanceStep(id)) return `amend: ${id} gave or replaced looks, which an amend does not change`;
+  if (sent && isMaterialStep(id)) return `amend: ${id} changed the design's materials, which an amend does not change`;
   if (sent && NON_AMENDABLE_COMPONENT_COMMANDS.has(id)) {
     return `amend: ${id} cannot be amended`;
   }

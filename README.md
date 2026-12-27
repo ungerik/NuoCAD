@@ -95,7 +95,13 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Components and bill of materials** (`src/ops/components.ts`, `src/ops/partprops.ts`, `src/ops/bom.ts`): a component
   tree (`component.*`, the browser's component tree), each component's part properties (part number, description,
   revision, material, finish, bill of materials type and quantity, free properties: `component.metadata*`, recorded as
-  log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text.
+  log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text, with each part's mass
+  when asked for.
+- **Materials and mass** (`src/ops/materials.ts`, `src/ops/materialCard.ts`). Use Physical Material (`material.assign`)
+  to choose one of thirteen materials or create your own with a density, an optional colour and optional engineering
+  data. NuoCAD uses Default (1.29 g/cm³) for solids without a material and flags the estimate. Measure shows a
+  body's mass (`inspect.measure`), Properties shows a component's mass (`component.properties`) and Center of Mass
+  weighs the whole design or selected bodies (`inspect.center_of_mass`).
 - **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,

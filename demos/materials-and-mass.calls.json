@@ -1,0 +1,354 @@
+{
+  "title": "Materials and mass",
+  "group": "Components",
+  "order": 8.5,
+  "description": "A desk lamp of four components: a steel foot, an aluminium pole, a shade that is cork, then oak, and a glass bulb, with its cable left out of the mass. Shows Physical Material, making, editing and deleting a material of the design's own, Include in Mass and Mass Override.",
+  "calls": [
+    {
+      "intent": "name the design",
+      "say": "A desk lamp of four parts, each a component of its own. What does it weigh?",
+      "call": {
+        "op": "execute",
+        "id": "component.rename",
+        "params": {
+          "component": "root",
+          "name": "DeskLamp"
+        }
+      }
+    },
+    {
+      "intent": "the Foot component",
+      "say": "New Component: the foot.",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Foot",
+          "parent": "root"
+        }
+      }
+    },
+    {
+      "intent": "the foot",
+      "say": "Cylinder: a round foot 180 mm across and 14 mm high.",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 180,
+          "height": 14,
+          "base": [
+            0,
+            0,
+            0
+          ],
+          "name": "Foot"
+        }
+      }
+    },
+    {
+      "intent": "the Stand component",
+      "say": "New Component: what stands on the foot.",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Stand",
+          "parent": "root"
+        }
+      }
+    },
+    {
+      "intent": "the pole",
+      "say": "Cylinder: a pole 14 mm across, 290 mm up from the foot.",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 14,
+          "height": 290,
+          "base": [
+            0,
+            0,
+            14
+          ],
+          "name": "Pole"
+        }
+      }
+    },
+    {
+      "intent": "the bar",
+      "say": "Box: a bar across the shade's top, joined to the pole.",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 236,
+          "width": 12,
+          "height": 6,
+          "corner": [
+            -118,
+            -6,
+            298
+          ],
+          "operation": "join",
+          "targets": [
+            "Pole"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the Shade component",
+      "say": "New Component: the shade.",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Shade",
+          "parent": "root"
+        }
+      }
+    },
+    {
+      "intent": "the shade",
+      "say": "Cylinder: 240 mm across and 140 mm high, solid for now.",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 240,
+          "height": 140,
+          "base": [
+            0,
+            0,
+            162
+          ],
+          "name": "Shade"
+        }
+      }
+    },
+    {
+      "intent": "hollow the shade",
+      "say": "Shell leaves a wall of 2 mm; the two flat faces are picked, so the shade is open above and below.",
+      "call": {
+        "op": "execute",
+        "id": "solid.shell",
+        "params": {
+          "faces": [
+            {
+              "step": "$7",
+              "role": "bottom"
+            },
+            {
+              "step": "$7",
+              "role": "top"
+            }
+          ],
+          "thickness": 2
+        }
+      }
+    },
+    {
+      "intent": "the Fittings component",
+      "say": "New Component: the bulb and the cable, bought parts drawn only roughly.",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Fittings",
+          "parent": "root"
+        }
+      }
+    },
+    {
+      "intent": "the bulb",
+      "say": "Sphere: the bulb, 60 mm across.",
+      "call": {
+        "op": "execute",
+        "id": "solid.sphere",
+        "params": {
+          "diameter": 60,
+          "center": [
+            45,
+            0,
+            232
+          ],
+          "name": "Bulb"
+        }
+      }
+    },
+    {
+      "intent": "hollow the bulb",
+      "say": "A smaller sphere cut out of it: the bulb is thin glass, not a solid ball.",
+      "call": {
+        "op": "execute",
+        "id": "solid.sphere",
+        "params": {
+          "diameter": 57,
+          "center": [
+            45,
+            0,
+            232
+          ],
+          "operation": "cut",
+          "targets": [
+            "Bulb"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the cable",
+      "say": "Cylinder: the cable, lying on the desk behind the lamp.",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 6,
+          "height": 130,
+          "base": [
+            0,
+            85,
+            3
+          ],
+          "axis": "Y",
+          "operation": "new",
+          "name": "Cable"
+        }
+      }
+    },
+    {
+      "intent": "back to the design",
+      "say": "Activate Component goes back to the whole design.",
+      "call": {
+        "op": "execute",
+        "id": "component.activate",
+        "params": {
+          "component": "root"
+        }
+      }
+    },
+    {
+      "intent": "the foot of steel",
+      "say": "Physical Material gives a body a material: its density gives the mass, and its look shows on the body. The foot is of steel.",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "bodies": [
+            "Foot"
+          ],
+          "material": "Steel"
+        }
+      }
+    },
+    {
+      "intent": "the stand of aluminium",
+      "say": "The pole and its bar are of aluminium.",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "bodies": [
+            "Pole"
+          ],
+          "material": "Aluminum"
+        }
+      }
+    },
+    {
+      "intent": "a material of our own",
+      "say": "A material that isn't in the list is made with its name, its density and a colour. The shade is to be of cork.",
+      "call": {
+        "op": "execute",
+        "id": "material.create",
+        "params": {
+          "name": "Cork",
+          "density_g_cm3": 0.24,
+          "color": "#b98d5a"
+        }
+      }
+    },
+    {
+      "intent": "the shade of cork",
+      "say": "The new material is given like any other.",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "bodies": [
+            "Shade"
+          ],
+          "material": "Cork"
+        }
+      }
+    },
+    {
+      "intent": "a finer cork",
+      "say": "A finer cork is lighter, 0.19 g/cm³, and a little darker. Editing the material changes every body made of it.",
+      "call": {
+        "op": "execute",
+        "id": "material.edit",
+        "params": {
+          "material": "Cork",
+          "density_g_cm3": 0.19,
+          "color": "#a87c4c",
+          "name": "Fine Cork"
+        }
+      }
+    },
+    {
+      "intent": "oak after all",
+      "say": "Oak veneer after all: deleting the cork asks which material its bodies get instead.",
+      "call": {
+        "op": "execute",
+        "id": "material.delete",
+        "params": {
+          "material": "Fine Cork",
+          "replace": "Oak"
+        }
+      }
+    },
+    {
+      "intent": "the bulb of glass",
+      "say": "The bulb is of glass, and shows it.",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "bodies": [
+            "Bulb"
+          ],
+          "material": "Glass"
+        }
+      }
+    },
+    {
+      "intent": "the cable weighs nothing",
+      "say": "The cable is drawn only to be seen. Include in Mass, switched off, leaves it out of what the lamp weighs.",
+      "call": {
+        "op": "execute",
+        "id": "body.mass",
+        "params": {
+          "bodies": [
+            "Cable"
+          ],
+          "include": false
+        }
+      }
+    },
+    {
+      "intent": "the fittings' real mass",
+      "say": "The bulb's socket isn't drawn. Mass Override keeps the measured 45 g of bulb and socket with the component, beside the mass worked out from the drawing.",
+      "call": {
+        "op": "execute",
+        "id": "component.physical_override",
+        "params": {
+          "component": "Fittings",
+          "mass": 0.045
+        }
+      }
+    }
+  ]
+}

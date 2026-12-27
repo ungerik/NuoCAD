@@ -41,7 +41,7 @@ export function pickBody(body: string, placement?: number): boolean {
     s.patchDialog({ faces: [], body: d.body === body ? null : body });
     return true;
   }
-  if (d?.kind === "interference") {
+  if (d?.kind === "interference" || d?.kind === "centerOfMass") {
     s.patchDialog({ bodies: d.bodies.includes(body) ? d.bodies.filter((b) => b !== body) : [...d.bodies, body] });
     return true;
   }
@@ -49,6 +49,12 @@ export function pickBody(body: string, placement?: number): boolean {
     const patch = placement === undefined ? withCompared(d, body) : `Compare Bodies: this is a further place of ${body}, and the dialog compares first places only; pick the first, or have an agent compare this one with inspect.compare`;
     if (typeof patch === "string") s.say(patch, true);
     else s.patchDialog(patch);
+    return true;
+  }
+  if (d?.kind === "material") {
+    // Opened on a component, the dialog is about its bodies: a body clicked changes nothing. Until a material is chosen the
+    // one shown is the bodies', so what to use instead of a material deleted is asked again for the next one shown.
+    if (d.component === null) s.patchDialog({ bodies: d.bodies.includes(body) ? d.bodies.filter((b) => b !== body) : [...d.bodies, body], ...(d.material === null ? { replace: null } : {}) });
     return true;
   }
   if (d?.kind === "appearance" && !d.faces) {
@@ -65,14 +71,14 @@ export function pickBody(body: string, placement?: number): boolean {
 
 /** Whether the open dialog takes bodies from a click now. */
 export function takesBodies(d: Dialog | null): boolean {
-  return d?.kind === "combine" || ((d?.kind === "moveBodies" || d?.kind === "mirrorBodies") && d.active === "bodies") || (d?.kind === "solidPattern" && d.active === "objects" && d.objects === "bodies") || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces) || ((d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil" || d?.kind === "primitive") && d.pickTargets === true);
+  return d?.kind === "combine" || ((d?.kind === "moveBodies" || d?.kind === "mirrorBodies") && d.active === "bodies") || (d?.kind === "solidPattern" && d.active === "objects" && d.objects === "bodies") || d?.kind === "interference" || d?.kind === "compareBodies" || d?.kind === "centerOfMass" || d?.kind === "material" || (d?.kind === "appearance" && !d.faces) || ((d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil" || d?.kind === "primitive") && d.pickTargets === true);
 }
 
 /** The bodies the open dialog has picked, lit as a selection. Extrude's Target Bodies only while that input is the one
  *  being picked (dialogs.rs, upstream 0bec5dbbc6): lit the rest of the time, the whole target drew over the sketch being
  *  extruded. */
 export function pickedBodies(d: Dialog | null): Sel[] {
-  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "compareBodies" ? [d.a, d.b].filter((b) => b !== null) : d?.kind === "interference" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || (d?.kind === "solidPattern" && d.objects === "bodies") ? [...d.bodies] : d?.kind === "shell" ? (d.body !== null ? [d.body] : []) : d?.kind === "splitBody" ? splitBodies(d) : (d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil" || d?.kind === "primitive") && d.operation !== undefined && d.operation !== "new" && d.pickTargets ? (d.targets ?? []) : [];
+  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "compareBodies" ? [d.a, d.b].filter((b) => b !== null) : d?.kind === "interference" || d?.kind === "centerOfMass" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || (d?.kind === "solidPattern" && d.objects === "bodies") ? [...d.bodies] : d?.kind === "shell" ? (d.body !== null ? [d.body] : []) : d?.kind === "splitBody" ? splitBodies(d) : (d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil" || d?.kind === "primitive") && d.operation !== undefined && d.operation !== "new" && d.pickTargets ? (d.targets ?? []) : [];
   // A step's bodies of now stand for it, as V on its row shows and hides them.
   const snap = useStore.getState().snapshot, lit = d?.kind === "combine" || d?.kind === "moveBodies" || takesSteps(d) ? pickedSteps(d) : [];
   const made = snap && lit.length ? bodiesOfSteps(snap, lit).filter((b) => !(names as readonly string[]).includes(b)) : [];

@@ -353,11 +353,44 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   very large number of look steps would replay slowly; (9) the headless renderer (agent pictures) draws see-through
   faces in mesh order, not back to front as the viewport does; (10) OCCT's reader takes no body whose name holds two quotes
   in a row (written `''''` in the file; one quote, parentheses and commas read fine), so a STEP export of one cannot be
-  brought back in (measured 2026-12-20; a limit of the STEP port on main, not of the colours).
+  brought back in (measured 2026-12-20; a limit of the STEP port on main, not of the colours); (11) a copy's look can change
+  when a sketch is opened again (found 2026-12-27): a copy takes the look its source has when the copy is built, and
+  opening the source's sketch again builds both after every look given since. To reproduce: extrude a bar, pattern it to
+  two, make the first bar red, then open the bar's sketch and finish it unchanged. The second bar turns red too.
+  Materials take effect in the log's order at the end of a replay (`materialsAt` in `src/ops/replay.ts`); looks of bodies
+  and faces could do the same.
 - **Why:** A person can colour bodies and faces now and send them to a slicer and to other CAD in colour; the quicker
   tools are next.
 - **Context:** `CHANGELOG.md` "Appearances"; the plan's "Appearances (AP1 to AP3)".
 - **Effort:** the tools S each; face matching by geometry CC M. **Priority:** P2.
+
+## P2 — Materials and mass: what the 2026-12-27 port left
+
+- **What:** NuoCAD calculates mass from volume and material density. See "Materials and mass" in `CHANGELOG.md` and
+  [Materials of bodies](docs/plans/2026-11-18-extensions-mesh-assemblies.md#materials-of-bodies). Left:
+  - Moments of inertia (`about` and `inertia_g_mm2` of `component.properties` and `occurrence.properties`): the kernel's
+    WebAssembly build gives volume and centre alone. They could be worked out from the mesh. M.
+  - Materials in STEP files, both ways (upstream writes and reads names and densities). M.
+  - The Physical Material dialog lists the kinds of engineering data and their sources. To view the values, use
+    `material.inspect`. To enter or change them, use `material.create` or `material.edit`. M.
+  - Mass Override in the app: `component.physical_override` is a command only, as upstream's; a component's Properties
+    shows it. Its one use upstream is a robot's file (URDF, SDF), which NuoCAD does not write. S.
+  - Upstream's material libraries (`library.*`, and `entry` of `material.assign`) and PBR values: out of scope
+    (decisions 58 and 60 of the plan).
+  - `mass_g` of `inspect.parameter_sweep` and `inspect.parameter_variants` (upstream gives it for each candidate). S.
+  - A bill of materials window: `assembly.bom` and its masses are for agents only; the app shows no bill of materials. M.
+  - NuoCAD can check a card and calculate directional stiffness, but has no simulation solver. Choosing a tapping
+    drill by material waits for step L2 (mating parts).
+  - Paste New carries a body's material, but not a look given with `appearance.assign`, as before. S.
+  - Make a pattern of two cubes, exclude both from the mass, then increase the count to three. NuoCAD counts the
+    third cube because it replays the pattern before the exclusions. Upstream excludes the new cube
+    (`inherit_new_copy_appearances`). S.
+  - Paste New records `body.mass` after all the copied steps. Later history edits can change which pasted bodies
+    count. Increasing a pasted pattern's count can add a copy that counts even if the original was excluded before
+    the pattern. Undoing the step that included an external source body again can also exclude its pasted copy.
+    Record each exclusion or inclusion immediately after the step that created the copied body. S.
+- **Why:** later edits can change the total mass unexpectedly. The other items would extend how people use materials.
+- **Priority:** P2 for inertia and STEP, P3 for the rest.
 
 ## P2 — Design properties: what the 2026-12-17 port left
 
@@ -666,7 +699,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope
 
-- **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.
+- **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`, ported 2026-12-27), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.
 - **Surfaces** came in on 2026-12-07 (owner): `surface.*` (24 ids, 23 variants); scope 493 ids, 73 variants. The work is its own entry, "Surfaces and thicken".
 - **Open:** Tabs (`tab.*`, `view.next_tab`, `document.list`, `.activate`, `.close`): out until the several-open-designs question is decided. `joint.*`, `assembly.*`: out until a step of the extensions plan needs them. `frame.*` (tube frames) stays out unless the owner wants it for tube fuselages.
 - **Not done with the change:** ~~the UI's toolbar list (`src/ui/generated/commands.json`) still holds the old scope~~ (regenerated at `54dafd85` with stage 1 of the shell redesign, 2026-12-07: the 493 in-scope ids, the new ones disabled with "not ported"). The 15 new `FeatureKind` rows in the guide's §9 say "not mapped yet" for their kernel calls. `sketch.draw.dimensioned`, which NuoCAD had as its own command, is upstream's: its row is `ported`, without `as_drawn?`, `locate?`, a dimension given as `name = expression` and the reply's `created`, `defined` and `located` lists.
@@ -1244,7 +1277,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 397 units once each: 366 commands and 31 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 386 units once each: 355 commands and 31 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1278,7 +1311,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Body commands | `body.rename`, `body.remove_history`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces` | 6 | — | — |
 | Solid Sweep: carry a body along a path, slide, turn or screw | `solid.solid_sweep`, `SolidSweep` (feature) | 2 | — | P3 |
 | Convert a fillet to a chamfer and back | `solid.convert_blend` | 1 | — | — |
-| Leave a body out of the mass | `body.mass` | 1 | — | — |
 | **Surfaces and meshes** | | | | |
 | Surface midsurface, morph, rebuild, offset curve | `surface.midsurface`, `surface.midsurface_analyze`, `SurfaceMidsurface` (feature), `surface.morph`, `SurfaceMorph` (feature), `surface.rebuild`, `SurfaceRebuild` (feature), `surface.offset_curve` | 8 | — | — |
 | Inset Surface, Surface From Net, Edit Face | `surface.inset`, `SurfaceInset` (feature), `surface.from_net`, `SurfaceFromNet` (feature), `surface.edit_face`, `EditFace` (feature) | 6 | — | — |
@@ -1304,15 +1336,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Positions | `component.capture_position`, `CapturePosition` (feature), `component.revert_position`, `occurrence.align`, `occurrence.drag` | 5 | — | — |
 | Links and other designs | `component.link_mode`, `component.replace_with_link`, `component.set_link_parameters`, `component.insert_design`, `component.paste_from_design`, `component.save_part` | 6 | — | — |
 | Restructure components | `component.copies`, `component.copy_bodies`, `component.extract`, `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 7 | — | — |
-| Component looks and physical overrides | `component.set_color`, `component.cycle_color`, `component.physical_override` | 3 | — | — |
+| Component colours | `component.set_color`, `component.cycle_color` | 2 | — | — |
 | Occurrence on/off and BOM type | `occurrence.enable`, `occurrence.bom_type` | 2 | — | — |
-| Materials | `material.assign`, `material.create`, `material.delete`, `material.edit`, `material.inspect`, `material.list`, `material.properties.directional`, `material.properties.validate` | 8 | — | — |
 | **Inspect** | | | | |
 | List the threads of a design | `model.threads` | 1 | — (`get_state`'s `threads` answers most of it: size, class, hand, starts, modelled or not) | P3 |
 | Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete`, `inspect.section.measure` | 7 | — | — |
 | Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
 | Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |
-| Mass and point queries | `inspect.center_of_mass`, `inspect.classify_points`, `inspect.analysis`, `inspect.terminals` | 4 | — | — |
+| Point queries and analysis | `inspect.classify_points`, `inspect.analysis`, `inspect.terminals` | 3 | — | — |
 | Assembly checks | `inspect.free_occurrences`, `inspect.where_used`, `inspect.colored_components`, `inspect.sweep_clearance`, `inspect.tolerance_stack` | 5 | — | — |
 | Model queries | `model.body_features`, `model.control_net`, `model.edges`, `model.faces`, `model.mesh`, `model.select` | 6 | — | — |
 | **Selection, browser and view** | | | | |
