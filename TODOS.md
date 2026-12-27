@@ -851,7 +851,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - 7, when this starts: not now. The research and the plan stay as a record.
   - 4, what the gate (KM0) must show for a go: confirmed as proposed.
   - 1, the licence of NuoCAD's kernel code, which would sit in the same WebAssembly file as the LGPL library: MIT or
-    Apache-2.0, compatible with OCCT's licence.
+    Apache-2.0, compatible with OCCT's licence. That covers what NuoCAD wrote itself: the six geometry files that
+    follow solidcore stay under Apache-2.0 alone, also once they are Rust.
   - 2, where built modules are kept, so that the regular tests need no cargo: assets of GitHub releases.
   - 3, how embedding apps change over from the replicad peer dependencies: no app embeds NuoCAD today, so nothing
     changes over.
@@ -865,7 +866,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     translated as it is, and the C++ shim is written anew.
   - 9, whether a Rust kernel is measured on NuoCAD's own parts: yes, solidcore first, after the gate's go and
     beside KM1 (step KR0). Each further kernel is asked for again.
-- **Open:** only what the solver gate (KS0) must show for a go, which is asked on the day it starts.
+- **Asked again on the day the work starts** (the plan's section of that name):
+  - what the solver gate (KS0) must show for a go, which was proposed and never confirmed;
+  - the departure from `design.md`'s premise 1, which counts a thin wrapper over replicad as success;
+  - where the kernel's permissive licence ends: whether the TypeScript types generated from the Rust API and
+    the hand-written client take it or the Business Source License, and whether the six files with solidcore's
+    material get a crate of their own;
+  - whether the kernel gate's second result (the slice agrees with today's adapter) needs every method of the
+    slice covered by a test and a recorded session, which the plan proposes;
+  - whether it still holds that no app embeds NuoCAD and that no designs made for real work exist.
+- **Before the first built module is published** (step KM1): the root `LICENSE`, `NOTICE` and `package.json`
+  put everything of NuoCAD's under the Business Source License today and have to name `kernel/` as licensed
+  apart; nuocad.com's written offer has to cover what linking NuoCAD's code with OCCT again takes.
 - **To observe (owner, 2026-12-27: not built, kept in view):**
   - Recovery from a kernel crash by itself (the plan's step KM6, "Crashes and recovery"): a record of every body
     outside the kernel, a fresh kernel after a WebAssembly trap, and the same change retried once. Worth taking up
@@ -881,7 +893,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Related, not on `main`:** a research session of 2026-12-23 collected five OCCT bugs with C++ cases and built
   OCCT 8.0.2 for today's package (`docs/opencascade-bugs.md` on the local branch
   `research/opencascade-project-health`). Its open questions are where that build is hosted, which decision 2
-  answers (an asset of a GitHub release), and what is reported upstream.
+  answers (an asset of a GitHub release; the build is not published yet), and what is reported upstream.
 - **Effort:** CC L for KM0; CC M for KS0; CC L for KR0; CC XL for all steps. **Priority:** P3 since the owner's
   "not now" (decision 7). **Depends on:** the owner's word to start, and on what KS0 must show.
 

@@ -116,8 +116,10 @@ What hurts today, each from the adapter or `TODOS.md`:
 - **Wrong solids without an error.** Two bodies twisted about one axis give a wrong boolean result at every fuzzy
   value tried; `src/kernel/booleanCheck.ts` finds it from outside. A shell can leave a room solid;
   `src/kernel/shellSamples.ts` looks for it.
-- **Names depend on position.** Faces and edges of a step are numbered in position order, so a difference in the
-  last bits of a coordinate can rename them (`plans/2026-11-21-remote-runtime-findings.md`, "A native kernel").
+- **Names depend on position.** Faces, edges and corners that share a role are numbered by where they lie, so a
+  difference in the last bits of a coordinate can swap two numbers
+  (`plans/2026-11-21-remote-runtime-findings.md`, "A native kernel"). The list of faces itself keeps the order
+  in which the shape lists them (`namedTopology` in `src/kernel/replicad.ts`).
 - **A body is a pointer.** It lives in the WebAssembly heap and cannot cross a process boundary, which is why the
   kernel seam cannot be the process boundary (the same findings) and why the replay memo dies with the kernel
   (`design.md`, "Where the memo lives").
@@ -337,6 +339,10 @@ the plan's decision 5, and the owner answered on 2026-12-27 that NuoCAD's TypeSc
 Rust is not taken. A kernel written in Rust could link the originals, which brings solidcore with them ("A Rust
 port of an industrial kernel exists" below).
 
+Translating NuoCAD's TypeScript into Rust does not change where a file came from. The six files of the table
+that name solidcore stay under Apache-2.0 alone in Rust as well, whatever licence NuoCAD's own kernel code gets
+(the plan, "Build, the test lanes and licences").
+
 ## Fornjot and other Rust kernels
 
 Fornjot was a kernel written from scratch in Rust by one author. Read on 2026-12-27:
@@ -463,6 +469,14 @@ agreement that gives OPEN CASCADE SAS joint ownership, so the company can grant 
   files).
 - Two public wrappers do exactly this: their own code is MIT or Apache-2.0, the built module LGPL 2.1 with the
   exception.
+- **"NuoCAD's own code" ends where it was taken over from someone else.** Part of NuoCAD's geometry follows
+  solidcore, which is Apache-2.0 alone ("Where the helpers came from"), and part of the adapter follows
+  replicad, which is MIT. A translation into Rust keeps each under its licence with its notice. A licence chosen
+  for the kernel code covers only what NuoCAD wrote itself.
+- **The repository has to say so.** The root `LICENSE` puts all of NuoCAD under the Business Source License and
+  excepts only third-party material. Kernel code under other terms is NuoCAD's own, so the licence files and
+  the package's manifest have to name it before a module is published (the plan, "Build, the test lanes and
+  licences").
 - **The wrapper's own licence and the terms of the built file are two things.** Whatever licence NuoCAD's kernel
   code gets, a published file with OCCT linked in comes with what a recipient needs to build it again with a
   changed OCCT: OCCT's source, the patches, NuoCAD's part as source or object files, and the build scripts. That
@@ -478,7 +492,8 @@ agreement that gives OPEN CASCADE SAS joint ownership, so the company can grant 
   modification for the user's own use and reverse engineering to debug it. Whether NuoCAD's licence, with the
   permission `NOTICE` already gives, meets that for every recipient is a question for a lawyer. It was the plan's
   decision 1, and the owner answered it on 2026-12-27 with a permissive licence for the kernel code (MIT or
-  Apache-2.0), which permits both and so does not raise the question.
+  Apache-2.0), which permits both and so does not raise the question. All of this is a reading of the licences'
+  texts, not legal advice.
 - NuoCAD's other obligations (`deploy.md`, `licenses/sources.txt`) carry over unchanged in kind: the sources named
   change from replicad's build to NuoCAD's own.
 
@@ -697,8 +712,10 @@ one: the class list of `replicad-opencascadejs` 1.2.1 on OCCT 8.0.2, with openca
 - Of 5,536 tests, one recorded session moved (`surface-tools`): a patch comes out 0.001% larger, by a fix to how
   OCCT reports the error of such a patch. No code had to change.
 - None of the five bugs is fixed in 8.0.2.
-- The owner said "let's use 8.0.2". The build lies outside the repository on the owner's machine and waits for a
-  place to be hosted: releases of this repository, a package on npm, or the wait for the package's maintainers.
+- The owner said "let's use 8.0.2". The build lies outside the repository on the owner's machine. Where it is
+  hosted was open then: releases of this repository, a package on npm, or the wait for the package's
+  maintainers. *(2026-12-27: the owner chose assets of GitHub releases, the plan's decision 2. The build is not
+  published yet.)*
 
 **Its recommendation,** which this document's "What this means" agrees with: contribute to OCCT in small steps; do
 not fork it and do not port it; for urgent bugs, carry a few patches in NuoCAD's own build; and test an existing
@@ -838,8 +855,10 @@ repository.
 
 ## What this means
 
-- **Wrap now.** The gains that need only a wrapper are the ones NuoCAD feels daily: three hand-written layers,
-  manual frees, classes that are not bound, errors without data, a kernel that cannot be stopped.
+- **Wrap, and do not wait for a port.** The gains that need only a wrapper are the ones NuoCAD feels daily: three
+  hand-written layers, manual frees, classes that are not bound, errors without data, a kernel that cannot be
+  stopped. *(2026-12-27: this is what the findings recommend. The owner answered "not now" to starting, the
+  plan's decision 7, so nothing is built.)*
 - **Make the API NuoCAD's, not OCCT's.** `GeometryKernel` already says what NuoCAD needs: profiles on frames,
   roles for faces and edges, refusals by name. Its 74 methods and the logic behind them are the starting point of the
   Rust API. The geometry NuoCAD wrote because OCCT has a gap (11 files, most of them ported from solidcraft's Rust)

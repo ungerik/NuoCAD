@@ -40,6 +40,20 @@ This is no port iteration, so it names no solidcraft commit. It changes document
     yet;
   - where the kernel fills a gap, NuoCAD's own TypeScript is translated into Rust, and upstream's Rust is not taken;
   - a Rust kernel, upstream's solidcore first, is measured on NuoCAD's own parts once the first gate says go.
+- **What a last review of the plan made more exact:**
+  - the permissive licence covers what NuoCAD wrote itself; the six geometry files that follow solidcore stay
+    under Apache-2.0 alone, and the repository's licence files have to name the kernel as licensed apart before
+    a built module is published;
+  - what a kernel crash does without recovery: the TypeScript client reports it and keeps every later call out
+    of the dead instance;
+  - how faces, edges and corners are ordered and numbered today, which the Rust layer keeps;
+  - what cannot cross the API as JSON, the function `split` takes among it;
+  - who holds a body, so that none is released while still in use;
+  - in which order the tests move, and which tests cannot run on another kernel;
+  - how each of the two gates is measured, so that neither passes on an empty set or a guessed size;
+  - how solidcore is compared with OCCT: each replays whole sessions by itself.
+
+  A few points are asked again on the day the work starts, and the plan lists them.
 - `docs/plans/README.md` and `TODOS.md` list both, and the README's document map lists the research.
   `docs/design.md`, `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated
   note that points at them.
