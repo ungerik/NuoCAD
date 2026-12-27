@@ -20,7 +20,7 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   - upstream solidcraft's own experimental OCCT backend behind a C interface;
   - the sketch solver PlaneGCS and how NuoCAD uses it, and a measurement of upstream solidcraft's Rust sketch
     solver: it compiles to WebAssembly unchanged and solved a test sketch.
-- **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), on record and not started: one WebAssembly module
+- **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), whose two gates are started: one WebAssembly module
   built in this repository from OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated
   from the Rust API, in place of replicad. It lists what the Rust layer fills in that OCCT lacks, the changes to
   today's `GeometryKernel` interface worth making, and the debug information a failure carries: which OCCT call
@@ -29,7 +29,8 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   Rust solver is used directly, in a file of its own, and a second, smaller gate runs it on NuoCAD's sketch tests
   before it takes PlaneGCS's place.
 - **The owner's answers to the plan's decisions,** given the same day:
-  - the work does not start now, and the plan stays as a record;
+  - the work did not start at first; later the same day the owner gave the word to start, with the two gates
+    (below);
   - what the first gate must show is confirmed;
   - NuoCAD's kernel code will be MIT or Apache-2.0, compatible with OCCT's licence;
   - built modules will be assets of GitHub releases;
@@ -53,7 +54,21 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   - how each of the two gates is measured, so that neither passes on an empty set or a guessed size;
   - how solidcore is compared with OCCT: each replays whole sessions by itself.
 
-  A few points are asked again on the day the work starts, and the plan lists them.
+- **The work started the same day.** The owner asked for the two gates to start: the kernel's (one slice of
+  about ten operations, measured against today's adapter) and the sketch solver's (upstream's Rust solver on
+  NuoCAD's sketch tests). They run side by side as three pieces of work, because how the kernel's gate is
+  measured is fixed apart from the slice it measures. Every later step waits for its gate's go. With the word to
+  start the owner answered three points the plan had kept for that day:
+  - the TypeScript types generated from the Rust API take the kernel's licence;
+  - the geometry that follows solidcore gets a crate of its own under Apache-2.0 alone. The plan says what
+    was looked at for it: the six files follow code that solidcraft's authors wrote, not NVIDIA's; writing them
+    again is not taken, because it would drift back to upstream's while making upstream harder to follow; and
+    asking upstream for the MIT option is the owner's to do;
+  - no app embeds NuoCAD, and no designs made for real work exist, as before.
+
+  Three points were not answered and apply as the plan proposes: what the solver gate must show, that the
+  kernel gate's comparison needs every operation of its slice covered by a test and a recorded session, and
+  that replicad goes.
 - `docs/plans/README.md` and `TODOS.md` list both, and the README's document map lists the research.
   `docs/design.md`, `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated
   note that points at them.

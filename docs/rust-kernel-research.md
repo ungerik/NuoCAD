@@ -341,7 +341,11 @@ port of an industrial kernel exists" below).
 
 Translating NuoCAD's TypeScript into Rust does not change where a file came from. The six files of the table
 that name solidcore stay under Apache-2.0 alone in Rust as well, whatever licence NuoCAD's own kernel code gets
-(the plan, "Build, the test lanes and licences").
+(the plan, "Build, the test lanes and licences"). The owner decided on 2026-12-27 that they sit in a crate of
+their own. What the six follow was read the same day: by upstream's file headers it is code that solidcraft's
+authors wrote, not NVIDIA's, and the loop fill was under "MIT OR Apache-2.0" in solidcraft's own crate before
+it moved into solidcore's workspace. So asking upstream for the MIT option is possible, and writing the files
+again was not taken (the plan, "The geometry that follows solidcore").
 
 ## Fornjot and other Rust kernels
 
@@ -857,8 +861,8 @@ repository.
 
 - **Wrap, and do not wait for a port.** The gains that need only a wrapper are the ones NuoCAD feels daily: three
   hand-written layers, manual frees, classes that are not bound, errors without data, a kernel that cannot be
-  stopped. *(2026-12-27: this is what the findings recommend. The owner answered "not now" to starting, the
-  plan's decision 7, so nothing is built.)*
+  stopped. *(2026-12-27: this is what the findings recommend. The owner first answered "not now" to starting,
+  the plan's decision 7, and gave the word to start later the same day: the plan's two gates run.)*
 - **Make the API NuoCAD's, not OCCT's.** `GeometryKernel` already says what NuoCAD needs: profiles on frames,
   roles for faces and edges, refusals by name. Its 74 methods and the logic behind them are the starting point of the
   Rust API. The geometry NuoCAD wrote because OCCT has a gap (11 files, most of them ported from solidcraft's Rust)

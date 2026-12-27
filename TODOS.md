@@ -821,14 +821,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
   comparison command as a port (decision 3: `inspect.compare`, ported 2026-12-22); no paid agent runs for now (decision 4).
 
-## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (a plan on record, not started)
+## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (its two gates are started)
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
   kernel in Rust and TypeScript types generated from it; it replaces replicad and its OCCT build. The Rust API starts
   from today's `GeometryKernel`, may change it, and does not mirror OCCT; the adapter (`src/kernel/replicad.ts`) and
-  NuoCAD's own geometry move from TypeScript to Rust. **Nothing is built, and no step starts now** (the owner,
-  2026-12-27: the research and the plan stay as a record). The steps, for the day the work starts: KM0 (a gate: a
+  NuoCAD's own geometry move from TypeScript to Rust. **Nothing is built yet. The two gates started on
+  2026-12-27** (the owner's word, after a first "not now" the same day): KM0 and KS0 run side by side, as three
+  pieces of work, and every later step waits for its gate's go, which is the owner's. The steps: KM0 (a gate: a
   slice of about ten methods end to end, measured against today's adapter, with the owner's go or no-go), KM1 (the API
   as types, and the changes to today's interface), KM2 (the operations in six families, each checked against today's
   adapter call by call), KM3 (the switch), KM4 (remove replicad), KM5 (the procedure for a new OCCT release), KM7 (the
@@ -848,11 +849,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   solidcraft's Rust solver, used directly, in a file of its own beside the kernel's; PlaneGCS's C++ is not built
   in this repository.
 - **Answered 2026-12-27 (owner; the numbers are those of the plan's "Open decisions"):**
-  - 7, when this starts: not now. The research and the plan stay as a record.
+  - 7, when this starts: first "not now"; later the same day the word to start, with both gates.
   - 4, what the gate (KM0) must show for a go: confirmed as proposed.
   - 1, the licence of NuoCAD's kernel code, which would sit in the same WebAssembly file as the LGPL library: MIT or
     Apache-2.0, compatible with OCCT's licence. That covers what NuoCAD wrote itself: the six geometry files that
-    follow solidcore stay under Apache-2.0 alone, also once they are Rust.
+    follow solidcore stay under Apache-2.0 alone, also once they are Rust, in a crate of their own
+    (`kernel/geom-solidcore`). The TypeScript types generated from the Rust API take the kernel's licence.
   - 2, where built modules are kept, so that the regular tests need no cargo: assets of GitHub releases.
   - 3, how embedding apps change over from the replicad peer dependencies: no app embeds NuoCAD today, so nothing
     changes over.
@@ -866,15 +868,21 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     translated as it is, and the C++ shim is written anew.
   - 9, whether a Rust kernel is measured on NuoCAD's own parts: yes, solidcore first, after the gate's go and
     beside KM1 (step KR0). Each further kernel is asked for again.
-- **Asked again on the day the work starts** (the plan's section of that name):
-  - what the solver gate (KS0) must show for a go, which was proposed and never confirmed;
-  - the departure from `design.md`'s premise 1, which counts a thin wrapper over replicad as success;
-  - where the kernel's permissive licence ends: whether the TypeScript types generated from the Rust API and
-    the hand-written client take it or the Business Source License, and whether the six files with solidcore's
-    material get a crate of their own;
+- **Asked on the day the work started** (2026-12-27; the plan's section of that name). Answered by the owner:
+  the generated TypeScript types take the kernel's licence; what follows solidcore gets a crate of its own; no
+  app embeds NuoCAD and no designs made for real work exist, as before. **Not answered, and applied as the plan
+  proposes until the owner says otherwise:**
+  - what the solver gate (KS0) must show for a go: the plan's proposal is the bar its report is written
+    against;
   - whether the kernel gate's second result (the slice agrees with today's adapter) needs every method of the
-    slice covered by a test and a recorded session, which the plan proposes;
-  - whether it still holds that no app embeds NuoCAD and that no designs made for real work exist.
+    slice covered by a test and a recorded session: it does, and the owner can strike it;
+  - the departure from `design.md`'s premise 1, which counts a thin wrapper over replicad as success: taken as
+    accepted with the word to start; nothing is removed before step KM4.
+- **The owner's to do, if wanted:** ask solidcraft's authors whether `cad-geom` and their own additions in
+  solidcore's workspace may be used under MIT as well as Apache-2.0. The six files follow code they wrote, not
+  NVIDIA's, and one part of it was under "MIT OR Apache-2.0" before it moved into solidcore's workspace (the
+  plan, "The geometry that follows solidcore"). A yes makes `kernel/geom-solidcore` smaller; no step waits for
+  it.
 - **Before the first built module is published** (step KM1): the root `LICENSE`, `NOTICE` and `package.json`
   put everything of NuoCAD's under the Business Source License today and have to name `kernel/` as licensed
   apart; nuocad.com's written offer has to cover what linking NuoCAD's code with OCCT again takes.
