@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: newer packages, and Bun 1.5 and Node 26 in CI (2026-12-27)
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **Packages:** `three` and `@types/three` 0.187.0 → 0.188.0, `replicad` 1.2.1 → 1.2.2, `fflate` 0.8.2 → 0.8.4 (it fixes a
+  hang while unzipping), `zustand` 5.1.1, `lucide-react` 1.96.0, `@fontsource-variable/inter` 5.3.2 → 6.0.1, the MCP SDK
+  1.32.3, `typescript` 7.0.2 → 7.1.2, `vite` 8.4.6, `@vitejs/plugin-react` 6.4.0, `vitest` 5.1.2, `ajv` 8.21.0, `tsx`
+  4.23.16, `@types/node`, `@types/react`, and `@anthropic-ai/sdk` 0.135.0 → 1.25.0 (only `scripts/count-tool-tokens.ts`
+  uses it). React, Electron and the OpenCascade kernel were at their newest releases.
+- **The live 3D view agents show** draws bodies slightly paler, by at most 16 of 255 levels in two designs compared: in
+  `three` 0.188 ambient light also reflects off its material. The app's own viewport has no such material.
+- **An app that embeds NuoCAD** needs `three` 0.188 and `replicad` 1.2.2 or newer 1.x: the peer ranges moved with them.
+- **The agent plugin** installs the same `replicad` and MCP SDK; it still installs NuoCAD v0.12.0.
+- **CI** runs on Bun 1.5 and Node 26 instead of Bun 1.3 and Node 22. The versions NuoCAD supports did not change.
+- `NOTICE` and `ATTRIBUTION.md` carry the copyright lines of the new `fflate` and Inter releases.
+
 ## Unreleased: the agent plugin installs v0.12.0 (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed
