@@ -702,10 +702,10 @@ export interface Preview {
   readonly points: readonly PointView[];
   /** Where each component shows as the preview leaves it (displayPlacements). */
   readonly placements: DisplayPlacements;
-  /** Of a mirror that makes new bodies: whether an image touches or overlaps the body it was made from (upstream
-   *  mirror_meets), which the Mirror dialog starts its Operation from. */
   /** The other steps that build now and would fail, if any. */
   readonly broken?: readonly FailedFeature[];
+  /** Of a mirror that makes new bodies: whether an image touches or overlaps the body it was made from (upstream
+   *  mirror_meets), which the Mirror dialog starts its Operation from. */
   readonly mirrorMeets?: boolean;
 }
 

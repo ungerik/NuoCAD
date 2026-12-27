@@ -257,6 +257,15 @@ export function setAskValue(index: number, text: string): void {
   preview();
 }
 
+/** The slider moved to `v`. As the box writes it, unless that rounds past a limit the slider keeps to, or away from a finer
+ *  step. */
+export function slideAskValue(index: number, v: number): void {
+  const f = useAgentAsk.getState().open?.fields[index], text = formatBare(v);
+  if (!f) return;
+  const kept = f.by >= 0.001 && fieldProblem({ ...f, text }) === null;
+  setAskValue(index, kept ? text : `${v}`);
+}
+
 export const setAskNote = (note: string): void => patch({ note: note.slice(0, 1000) });
 
 // ---- the picks -------------------------------------------------------------------------------------------------------
@@ -388,7 +397,7 @@ export function startAsking(): () => void {
   return () => {
     offs.forEach((off) => off());
     if (access === mine) access = 0;
-    close("the user turned Agent access off");
+    close("the app's link to the agent ended: Agent access was turned off, or it links anew");
   };
 }
 

@@ -410,7 +410,11 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: AutoSe
   return {
     server: {
       async connect(transport) {
-        const heard = hearingListens(transport as Transport, (uris) => uris.forEach((uri) => void subscribe(uri).catch((e: unknown) => log(`nuocad-mcp: subscribe ${uri}: ${errorText(e)}`))));
+        const heard = hearingListens(transport as Transport, (uris) => uris.forEach((uri) => {
+          // Kept even when it fails now: the client is not told, and the next upstream is subscribed to it.
+          subscribed.add(uri);
+          void subscribe(uri).catch((e: unknown) => log(`nuocad-mcp: subscribe ${uri}: ${errorText(e)}`));
+        }));
         handle = serveStdio(serve, { transport: heard, onerror: (e) => log(`nuocad-mcp: ${errorText(e)}`) });
         const left = heard.onclose;
         heard.onclose = () => (left?.(), void end());

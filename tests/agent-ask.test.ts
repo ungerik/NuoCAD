@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userTools, withUserAnswer, type AskAnswer, type UserEventsPage } from "../src/mcp/user.js";
 import { defineTool, wrapTools, type ToolResult } from "../src/mcp/tool.js";
 import type { ToolContext } from "../src/mcp/context.js";
-import { answerAsk, askBlocked, declineAsk, setAskNote, setAskValue, startAsking, tabUserEndpoint, useAgentAsk } from "../src/ui/agent/ask.js";
+import { answerAsk, askBlocked, declineAsk, setAskNote, setAskValue, slideAskValue, startAsking, tabUserEndpoint, useAgentAsk } from "../src/ui/agent/ask.js";
 import { agentActs, SETTLE_MS, startUserFeed } from "../src/ui/agent/events.js";
 import { AgentAsk, askedPicks } from "../src/ui/viewport/AgentAsk.js";
 import { useSelectMode } from "../src/ui/viewport/selectMode.js";
@@ -242,6 +242,17 @@ describe("user.ask", () => {
     store().openDialog(null);
   });
 
+  it("lets the slider reach limits and steps finer than the box writes", async () => {
+    const step = await box();
+    await user("user.ask", { prompt: "How high?", values: [{ step, param: "height", min: 10 / 3, max: 20 / 3 }], wait_s: 0 });
+    slideAskValue(0, 10 / 3);
+    expect(open()!.fields[0]!.text).toBe(`${10 / 3}`);
+    expect(askBlocked(open()!)).toBeNull();
+    slideAskValue(0, 4.00049);
+    expect(open()!.fields[0]!.text).toBe("4");
+    await user("user.withdraw");
+  });
+
   it("says why a value can't be built, and lands nothing", async () => {
     const step = await box();
     const revision = store().snapshot!.state.revision;
@@ -398,6 +409,14 @@ describe("user.events", () => {
     expect(await all()).toEqual([]);
   });
 
+  it("goes on telling selections in the next design, also when nothing was selected as it opened", async () => {
+    await store().replaceDocument({ kind: "new" });
+    await box();
+    store().select({ kind: "body", body: bodyName() });
+    await settled();
+    expect(eventsOf(await user("user.events", { kinds: ["selection"] })).events.map((e) => e.data["count"])).toEqual([1]);
+  });
+
   it("tells the user's change that lands while an agent acts, and not what the agent took back", async () => {
     const step = await box();
     await all();
@@ -452,6 +471,24 @@ describe("the request card", () => {
     expect(answerOf(await asked)).toMatchObject({ state: "answered", picked: [{ kind: "face" }], values: [{ value: 6 }] });
     expect(host.textContent).toBe("");
     act(() => root.unmount());
+  });
+
+  it("keeps Enter and Delete on its buttons from the app, whose keys would edit or delete the feature picked", async () => {
+    await box();
+    const host = document.body.appendChild(document.createElement("div")), root = createRoot(host), heard: string[] = [];
+    const key = (e: KeyboardEvent) => void heard.push(e.key);
+    addEventListener("keydown", key);
+    try {
+      await act(async () => root.render(createElement(AgentAsk)));
+      await act(async () => void (await user("user.ask", { prompt: "Which feature?", pick: { kinds: ["feature"] }, wait_s: 0 })));
+      const decline = host.querySelector(".ask-btn")!;
+      for (const k of ["Enter", "Delete", "Backspace", "Escape"]) decline.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+      expect(heard).toEqual(["Escape"]);
+      await act(async () => void (await user("user.withdraw")));
+    } finally {
+      removeEventListener("keydown", key);
+      await act(async () => root.unmount());
+    }
   });
 
   it("says what to select in words", () => {

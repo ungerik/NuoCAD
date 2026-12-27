@@ -189,12 +189,12 @@ class Watch {
       useStore.subscribe((s, p) => {
         // Read as the design is shown: once it changes again, what it held can't be asked any more.
         if (s.snapshot !== p.snapshot) void this.table(s.snapshot);
+        const rebuilt = s.snapshot !== p.snapshot, another = s.designs !== this.design;
+        // Another design is there once its snapshot is, whether or not anything was selected as it came.
+        if (rebuilt) this.design = s.designs;
         if (s.selection === p.selection && s.dialog === p.dialog) return;
         // The design was rebuilt, or another opened, under the selection: not a pick of the user's.
-        if (s.snapshot !== p.snapshot || s.designs !== this.design) {
-          if (this.timer === null || s.designs !== this.design) this.baseline();
-          return void (s.snapshot !== p.snapshot && (this.design = s.designs));
-        }
+        if (rebuilt || another) return void ((this.timer === null || another) && this.baseline());
         if (agentIsActing()) return;
         if (this.timer) clearTimeout(this.timer);
         this.timer = setTimeout(() => this.flushSelection(), SETTLE_MS);

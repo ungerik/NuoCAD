@@ -161,7 +161,7 @@ function start(s: ComputeSettings, takeover: boolean): void {
   const stopAsking = startAsking();
   const stopWatching = () => {
     offSelection();
-    // An open request closes first: whoever waits for it hears why.
+    // An open request closes first. The link ends with it, so whoever waits hears why from user.answer once it is back.
     stopAsking();
     endFeed();
     for (const t of [told, more]) if (t) clearTimeout(t);

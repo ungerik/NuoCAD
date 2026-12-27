@@ -3,12 +3,16 @@
 // move; a line for a note; Done and Decline. It is no dialog: the model, the browser and the commands work beside it.
 
 import { reloadOnHotUpdate } from "../hot";
-import { answerAsk, askBlocked, askPicks, declineAsk, fieldProblem, fieldValue, previewProblem, setAskNote, setAskValue, unitOf, useAgentAsk, type AskField, type OpenAsk } from "../agent/ask";
+import { answerAsk, askBlocked, askPicks, declineAsk, fieldProblem, fieldValue, previewProblem, setAskNote, setAskValue, slideAskValue, unitOf, useAgentAsk, type AskField, type OpenAsk } from "../agent/ask";
 import { Button } from "../components/ui/index.js";
 import { formatBare } from "../sketch/snap";
 import { useStore } from "../store";
 
 reloadOnHotUpdate(import.meta.hot);
+
+/** Keys that are the card's while one of its buttons has the focus: the app's Enter edits the feature picked, and its Delete
+ *  deletes it (keys.ts). */
+const CARD_KEYS: ReadonlySet<string> = new Set(["Enter", "Delete", "Backspace"]);
 
 /** Picks named on the card; the rest are counted. */
 const NAMED = 4;
@@ -33,7 +37,7 @@ export function AgentAsk() {
   const blocked = askBlocked(open, s), picks = open.pick ? askPicks(open.pick, s) : [];
   const why = open.error ?? (s.dialog ? null : previewProblem(open, s));
   return (
-    <div className="agent-ask" role="region" aria-label="The agent asks" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+    <div className="agent-ask" role="region" aria-label="The agent asks" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => CARD_KEYS.has(e.key) && !e.ctrlKey && !e.metaKey && e.stopPropagation()}>
       <div className="ask-head">
         <span className="ask-badge">Agent asks</span>
         <span className="ask-prompt">{open.prompt}</span>
@@ -83,7 +87,7 @@ function Field({ field: f, index, disabled }: { readonly field: AskField; readon
       <span className="ask-label" title={f.label}>
         {f.label}
       </span>
-      <input type="range" aria-label={`${f.label}, slider`} min={f.from} max={f.to} step={f.by} value={v ?? f.from} disabled={disabled} onChange={(e) => setAskValue(index, formatBare(Number(e.target.value)))} />
+      <input type="range" aria-label={`${f.label}, slider`} min={f.from} max={f.to} step={f.by} value={v ?? f.from} disabled={disabled} onChange={(e) => slideAskValue(index, Number(e.target.value))} />
       <input type="text" inputMode="decimal" className="cad-num" aria-label={f.label} aria-invalid={problem !== null} title={problem ?? undefined} value={text} disabled={disabled} onChange={(e) => setAskValue(index, e.target.value)} onKeyDown={(e) => e.key === "Enter" && void answerAsk()} />
       <span className="ask-unit">{unit}</span>
       {problem && <span className="ask-problem">{problem}</span>}
