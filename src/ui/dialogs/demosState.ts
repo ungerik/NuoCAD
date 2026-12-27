@@ -20,12 +20,19 @@ export interface WatchOptions {
   readonly loop?: boolean;
 }
 
-/** The gallery's demos, whether its window is open, and what the replay plays (with the project it was read from, which
- *  Take over cuts), until that replay ends. */
-export const useDemos = create<{ readonly list: readonly Demo[]; readonly open: boolean; readonly playing: { readonly demo: Watched; readonly project: Project; readonly watch: WatchOptions } | null }>()(() => ({ list: [], open: false, playing: null }));
+/** The gallery's demos, whether its window is open and what picking a demo does there (`watch`: Help › Demos… plays it;
+ *  `open`: File › Open Demo Design… opens its finished design), and what the replay plays (with the project it was read
+ *  from, which Take over cuts), until that replay ends. */
+export const useDemos = create<{ readonly list: readonly Demo[]; readonly open: boolean; readonly mode: "watch" | "open"; readonly playing: { readonly demo: Watched; readonly project: Project; readonly watch: WatchOptions } | null }>()(() => ({ list: [], open: false, mode: "watch", playing: null }));
 
+/** Help › Demos…: the gallery, to watch a demo. */
 export function openDemos(): void {
-  useDemos.setState({ open: true });
+  useDemos.setState({ open: true, mode: "watch" });
+}
+
+/** File › Open Demo Design…: the gallery, to open a demo's finished design without watching it. */
+export function chooseDemoDesign(): void {
+  useDemos.setState({ open: true, mode: "open" });
 }
 
 export function closeDemos(): void {

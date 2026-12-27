@@ -87,7 +87,8 @@ describe("Preferences in the mounted app", () => {
   it("opens with Ctrl+, changes a setting at once, and Esc puts it back", async () => {
     const s = storage();
     const el = document.body.appendChild(document.createElement("div"));
-    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: s } });
+    const rt = runtime();
+    const m = mountNuoCAD(el, { runtime: rt, preferences: { storage: s } });
     live.push(m);
     await m.ready;
     await until(() => document.querySelector(".appbar") !== null);
@@ -120,7 +121,8 @@ describe("Preferences in the mounted app", () => {
   it("sets the orbit style on the Navigation page", async () => {
     const s = storage();
     const el = document.body.appendChild(document.createElement("div"));
-    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: s } });
+    const rt = runtime();
+    const m = mountNuoCAD(el, { runtime: rt, preferences: { storage: s } });
     live.push(m);
     await m.ready;
     await until(() => document.querySelector(".appbar") !== null);
@@ -286,10 +288,17 @@ describe("Preferences in the mounted app", () => {
       },
     };
     const el = document.body.appendChild(document.createElement("div"));
-    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: s } });
+    const rt = runtime();
+    const m = mountNuoCAD(el, { runtime: rt, preferences: { storage: s } });
     await m.ready;
-    expect(watched.sort()).toEqual(["nuocad.prefs", "nuocad.themes"]);
+    expect(watched.sort()).toEqual(["nuocad.prefs", "nuocad.storage.v1", "nuocad.themes"]);
     m.unmount();
+    expect(watched).toEqual([]);
+    // Mounted again on the same storage, it watches again.
+    const again = mountNuoCAD(el, { runtime: rt, preferences: { storage: s } });
+    await again.ready;
+    expect(watched).toContain("nuocad.storage.v1");
+    again.unmount();
     expect(watched).toEqual([]);
   });
   // Value: protects=the window being modal for the keyboard and over menus: while it is open every other part of the

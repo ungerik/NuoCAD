@@ -6,8 +6,12 @@
 //
 // Electron and Node's own modules stay imports; everything else is bundled (electron-updater too, so the packaged app
 // needs no node_modules).
+//
+// NUOCAD_GOOGLE_DESKTOP_SECRET, from the environment or .env.local, is the desktop client's secret at Google, which its
+// sign-in needs (src/storage/signIn.ts): main.js gets it, the preload only whether there is one. A build without it
+// offers a field for a Google Drive access token instead.
 import { builtinModules } from "node:module";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import { versionFile } from "./scripts/lib/viteVersion.js";
 import { mcpAppViewer } from "./scripts/lib/mcpAppViewer.js";
 
@@ -15,8 +19,10 @@ const external = ["electron", ...builtinModules, ...builtinModules.map((m) => `n
 
 export default defineConfig(({ mode }) => {
   const preload = mode === "preload";
+  const googleSecret = loadEnv(mode, import.meta.dirname, "NUOCAD_")["NUOCAD_GOOGLE_DESKTOP_SECRET"]?.trim() ?? "";
   return {
     publicDir: false,
+    define: preload ? { __GOOGLE_DRIVE_SIGN_IN__: String(googleSecret !== "") } : { __GOOGLE_DESKTOP_SECRET__: JSON.stringify(googleSecret) },
     // The main process's agent server serves the live 3D view's HTML (src/bridge/relay.ts).
     plugins: preload ? [versionFile()] : [versionFile(), mcpAppViewer()],
     build: {
