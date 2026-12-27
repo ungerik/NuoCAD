@@ -169,20 +169,23 @@ export class GoogleDriveBackend implements StorageBackend {
 
     // Drive has no way to replace a file only if it is still the one compared here: a change made elsewhere while this
     // one uploads is replaced, and stays in the file's version history.
-    if (fileId && !options?.force && options?.previous?.revisionToken) {
-      const checkRes = await safeFetch(this.fetchFn, `${this.apiBase}/files/${encodeURIComponent(fileId)}?fields=${REVISION_FIELDS}`, {
+    if (fileId) {
+      const checkRes = await safeFetch(this.fetchFn, `${this.apiBase}/files/${encodeURIComponent(fileId)}?fields=trashed,${REVISION_FIELDS}`, {
         headers: { Authorization: `Bearer ${tok}` },
         signal,
       });
       if (!checkRes.ok) await throwHttpError(checkRes, `Google Drive metadata ${fileId}`);
-      const cur = (await checkRes.json()) as DriveRevision;
+      const cur = (await checkRes.json()) as DriveRevision & { readonly trashed?: boolean };
+      // Drive writes into a file in its trash too, and deletes it there after 30 days.
+      if (cur.trashed) throw new StorageError("NotFound", `${name} is in Google Drive's trash: restore it there, or use Save As… for another place`);
       const remote = revisionOf(cur);
-      if (remote && remote !== options.previous.revisionToken) {
+      if (!options?.force && options?.previous?.revisionToken && remote && remote !== options.previous.revisionToken) {
         throw new StorageError("Conflict", `${name} was modified in Google Drive since it was loaded`, { remoteRevision: remote });
       }
     }
 
-    const metadata: Record<string, unknown> = { name, mimeType: "application/zip" };
+    // A file there already keeps its name: it may have been renamed in Drive since it was opened.
+    const metadata: Record<string, unknown> = { ...(fileId ? {} : { name }), mimeType: "application/zip" };
     if (!fileId && folderId) metadata["parents"] = [folderId];
 
     let saved: { id: string; name: string } & DriveRevision;

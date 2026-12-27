@@ -560,6 +560,7 @@ describe("GitHubBackend: new repo with templates, root vs subdir discovery, atom
   it("creates a repo with template files, skips unchanged blobs on re-save, and distinguishes root vs subdir repos", async () => {
     expect(parseGitHubRepoInput("alice/wing-rib")).toEqual({ owner: "alice", repo: "wing-rib" });
     expect(parseGitHubRepoInput("https://github.com/bob/parts.git")).toEqual({ owner: "bob", repo: "parts" });
+    expect(parseGitHubRepoInput("https://github.com/bob/parts.git/")).toEqual({ owner: "bob", repo: "parts" });
     expect(parseGitHubRepoInput("invalid")).toBeNull();
 
     const api = mockGitHubApi();

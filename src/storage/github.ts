@@ -140,7 +140,7 @@ export interface CreateGitHubRepoInput {
 
 /** Parses `"owner/repo"` or `"https://github.com/owner/repo(.git)?"` into `{ owner, repo }`, or null if invalid. */
 export function parseGitHubRepoInput(raw: string): { readonly owner: string; readonly repo: string } | null {
-  const s = raw.trim().replace(/\.git$/i, "").replace(/\/+$/, "");
+  const s = raw.trim().replace(/\/+$/, "").replace(/\.git$/i, "");
   const urlMatch = /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i.exec(s);
   if (urlMatch) return { owner: urlMatch[1]!, repo: urlMatch[2]! };
   const shortMatch = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(s);

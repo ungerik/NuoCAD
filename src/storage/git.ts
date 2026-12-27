@@ -30,9 +30,11 @@ import {
   PROJECT_EXTENSION,
   ProjectBoundsError,
   projectToEntries,
+  REVISION_FILES,
   type Project,
 } from "../project/tree.js";
 import { errorText } from "../util/error.js";
+import { sha256Bytes } from "../util/sha256.js";
 import { loadDirectory, saveDirectory } from "./localFs.js";
 import { defaultRepoTemplate } from "./templates.js";
 import {
@@ -157,6 +159,22 @@ function parseParams(locator: ProjectLocator): LocalGitParams {
   return { repoPath: path.resolve(repoPath), subpath: clean, ...(typeof branch === "string" && branch ? { branch } : {}) };
 }
 
+/** Whether the design at `target` is no longer as `previous` has it: edited there without a commit, which HEAD doesn't
+ *  tell. One not there any more is no change to lose. */
+function changedOnDisk(target: string, previous: ReadonlyMap<string, string>): boolean {
+  if (!fs.existsSync(target)) return false;
+  let now: ReadonlyMap<string, string>;
+  if (fs.statSync(target).isDirectory()) {
+    const files = REVISION_FILES.map((name) => [name, path.join(target, name)] as const).filter(([name, file]) => previous.has(name) && fs.existsSync(file));
+    now = new Map(files.map(([name, file]) => [name, sha256Bytes(new Uint8Array(fs.readFileSync(file)))]));
+  } else {
+    const read = readProject(new Uint8Array(fs.readFileSync(target)));
+    if (!read.ok) return true;
+    now = entryDigests(projectToEntries(read.project));
+  }
+  return REVISION_FILES.some((name) => now.has(name) && previous.has(name) && now.get(name) !== previous.get(name));
+}
+
 export class LocalGitBackend implements VersionedStorageBackend {
   readonly id = LOCAL_GIT_BACKEND_ID;
   readonly label = "Local Git Repository";
@@ -239,6 +257,8 @@ export class LocalGitBackend implements VersionedStorageBackend {
 
   async load(locator: ProjectLocator): Promise<LoadedProject> {
     const p = parseParams(locator);
+    // The files on disk are the checked-out branch's: another one's come from its last commit, read-only.
+    if (p.branch && (await this.currentBranch(p.repoPath)) !== p.branch) return this.loadAt(locator, p.branch);
     const repoReal = fs.realpathSync(p.repoPath);
     const target = p.subpath ? path.join(repoReal, ...p.subpath.split("/")) : repoReal;
     if (!fs.existsSync(target)) throw new StorageError("NotFound", `${target} does not exist`);
@@ -350,6 +370,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
 
     const repoReal = fs.realpathSync(p.repoPath);
     const target = p.subpath ? path.join(repoReal, ...p.subpath.split("/")) : repoReal;
+    if (!options?.force && options?.previous?.entryDigests && changedOnDisk(target, options.previous.entryDigests)) {
+      throw new StorageError("Conflict", `${target} changed on disk since it was opened or saved here`, { remoteRevision: currentHead ?? undefined });
+    }
     const stagePaths: string[] = [];
     let digests: ReadonlyMap<string, string>;
 
@@ -389,7 +412,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
       );
       // Of the files NuoCAD doesn't know only those this save wrote: an edit of the user's own to a file beside the
       // project is not this commit's.
-      for (const rel of new Set([...savedDir.writtenPaths, ...savedDir.removedPaths, ...[...entries.keys(), ...(options?.previous?.entryDigests?.keys() ?? [])].filter(isManagedProjectPath)])) stagePaths.push(`${prefix}${rel}`);
+      // Session tracks left out of this save stay where they are, and out of the commit too.
+      const known = [...entries.keys(), ...(options?.previous?.entryDigests?.keys() ?? [])].filter((rel) => isManagedProjectPath(rel) && (includeSessions || !rel.startsWith("sessions/")));
+      for (const rel of new Set([...savedDir.writtenPaths, ...savedDir.removedPaths, ...known])) stagePaths.push(`${prefix}${rel}`);
       digests = savedDir.entryDigests!;
     }
 

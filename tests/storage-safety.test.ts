@@ -9,7 +9,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toolContext } from "../src/mcp/context.js";
 import { nodeFileHandlers } from "../src/mcp/files.js";
-import { assetName, type Project } from "../src/project/container.js";
+import { assetName, writeProject, type Project } from "../src/project/container.js";
 import { createIgnoreMatcher } from "../src/project/ignore.js";
 import { entryDigests, folderUse, planFolderSave, projectToEntries } from "../src/project/tree.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -20,7 +20,7 @@ import { GitHubBackend, githubLocator } from "../src/storage/github.js";
 import { base64ToBytes, bytesToBase64, safeFetch } from "../src/storage/http.js";
 import { LocalFsBackend, localLocator } from "../src/storage/localFs.js";
 import { OneDriveBackend, onedriveLocator } from "../src/storage/onedrive.js";
-import { S3Backend, s3Locator } from "../src/storage/s3.js";
+import { parseListObjectsXml, S3Backend, s3Locator } from "../src/storage/s3.js";
 import { defaultRepoTemplate } from "../src/storage/templates.js";
 import { gitBlobSha1 } from "../src/util/sha1.js";
 import { box, kernel, solver } from "./support.js";
@@ -166,6 +166,57 @@ describe("local Git", () => {
   });
 });
 
+describe("local Git, beside the user's own work", () => {
+  const start = () => {
+    const repo = folder({ ".gitignore": "sessions/\n" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "NuoCAD Test");
+    return { repo, git, backend: new LocalGitBackend() };
+  };
+  const changed = (p: ReturnType<typeof project>, log: string) => ({ ...p, log });
+
+  it.each([["directory", "part"], ["zip", "part.nuocad"]] as const)("refuses to save over an edit nobody committed (%s)", async (encoding, subpath) => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath }, encoding);
+    await backend.save(loc, project());
+    const loaded = await backend.load(loc);
+    const other = await new LocalGitBackend().load(loc);
+    if (encoding === "directory") fs.writeFileSync(path.join(repo, subpath, "log.jsonl"), '{"schema":1,"other":1}\n');
+    else fs.writeFileSync(path.join(repo, subpath), writeProject(changed(other.project, '{"schema":1,"other":1}\n')));
+    const mine = changed(loaded.project, '{"schema":1,"mine":1}\n');
+    await expect(backend.save(loc, mine, { previous: loaded })).rejects.toMatchObject({ code: "Conflict" });
+    const saved = await backend.save(loc, mine, { previous: loaded, force: true });
+    await backend.save(loc, changed(mine, '{"schema":1,"mine":2}\n'), { previous: saved });
+  });
+
+  it("leaves session tracks it is not asked for out of the commit, ignored by Git or not", async () => {
+    const { repo, git, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
+    await backend.save(loc, project());
+    fs.mkdirSync(path.join(repo, "part/sessions"));
+    fs.writeFileSync(path.join(repo, "part/sessions/s.jsonl"), "{}\n");
+    const loaded = await backend.load(loc);
+    const saved = await backend.save(loc, changed(loaded.project, '{"schema":1,"x":1}\n'), { previous: loaded });
+    expect(saved.commitSha).not.toBe(loaded.revisionToken);
+    expect(git("ls-files")).not.toContain("sessions");
+    fs.rmSync(path.join(repo, ".gitignore"));
+    const again = await backend.load(loc);
+    await backend.save(loc, changed(again.project, '{"schema":1,"x":2}\n'), { previous: again });
+    expect(git("ls-files")).not.toContain("sessions");
+  });
+
+  it("loads the branch asked for, not the one checked out", async () => {
+    const { repo, git, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath: "part", branch: "main" }, "directory");
+    await backend.save(loc, project());
+    git("checkout", "-q", "-b", "other");
+    await backend.save(localGitLocator({ repoPath: repo, subpath: "part", branch: "other" }, "directory"), changed(project(), '{"schema":1,"other":1}\n'));
+    expect(await backend.load(loc)).toMatchObject({ readOnly: true, project: { log: project().log } });
+  });
+});
+
 /** A repository of one branch behind GitHub's API; `calls` holds what was asked. */
 function github(files: Record<string, Uint8Array>) {
   const blobs = new Map(Object.values(files).map((b) => [gitBlobSha1(b), b]));
@@ -286,6 +337,21 @@ describe("cloud services", () => {
     }
   });
 
+  it("Google Drive's file keeps the name it got there, and is not written in the trash", async () => {
+    let trashed = false;
+    const sent: string[] = [];
+    const drive = new GoogleDriveBackend({ getToken: () => "t", fetch: async (_u, init) => {
+      if (init?.method === "PATCH") sent.push(String(init.body));
+      return json({ id: "1", name: "renamed.nuocad", headRevisionId: "r1", trashed });
+    } });
+    const loc = gdriveLocator({ name: "a", fileId: "1" });
+    expect((await drive.save(loc, project(), { previous: { revisionToken: "r1" } })).locator.displayName).toBe("renamed");
+    expect(sent[0]).not.toContain("a.nuocad");
+    trashed = true;
+    for (const force of [false, true]) await expect(drive.save(loc, project(), { previous: { revisionToken: "r1" }, force })).rejects.toMatchObject({ code: "NotFound" });
+    expect(sent).toHaveLength(1);
+  });
+
   it("Google Drive's locator without a file never counts as an update", async () => {
     const methods: string[] = [];
     const drive = new GoogleDriveBackend({ getToken: () => "t", fetch: async (_u, init) => (methods.push(init!.method!), json({ id: "1", name: "a.nuocad" })) });
@@ -314,7 +380,7 @@ describe("S3", () => {
       const key = url.pathname.split("/").slice(1).join("/");
       const there = objects.get(key.replace(/^parts\//, ""));
       if (init.method !== "PUT") return there ? new Response(init.method === "HEAD" ? null : (there.bytes as BodyInit), { headers: headers(there.rev)! }) : new Response("none", { status: 404 });
-      if (h["if-none-match"] && o.conditions === false) return new Response("NotImplemented", { status: 501 });
+      if ((h["if-none-match"] || h["if-match"]) && o.conditions === false) return new Response("NotImplemented", { status: 501 });
       if ((h["if-none-match"] && there) || (h["if-match"] && h["if-match"] !== `"${there?.rev}"`)) return new Response("PreconditionFailed", { status: 412 });
       puts.push(key);
       const rev = (there?.rev ?? 0) + 1;
@@ -348,6 +414,20 @@ describe("S3", () => {
     const first = await blind.save(loc, project());
     expect(first.warnings).toEqual([expect.stringContaining("ETag")]);
     expect((await blind.save(loc, project(), { previous: first })).warnings).toHaveLength(1); // saved all the same
+  });
+
+  it("compares before a save back where the server knows no conditions", async () => {
+    const b = bucket({ conditions: false });
+    const s3 = new S3Backend({ getConfig: () => cfg, fetch: b.fetch });
+    const saved = await s3.save(s3Locator("a", "parts", cfg.endpoint), project());
+    const again = await s3.save(saved.locator, project(), { previous: saved });
+    expect(again.revisionToken).toBe('"2"');
+    b.objects.get("a.nuocad")!.rev = 7;
+    await expect(s3.save(saved.locator, project(), { previous: again })).rejects.toMatchObject({ code: "Conflict" });
+  });
+
+  it("reads the numeric references a server may write in its list", () => {
+    expect(parseListObjectsXml("<Contents><Key>Erik&#39;s &amp;#34; part.nuocad</Key><ETag>&#34;e1&#x22;</ETag></Contents>")).toEqual([{ key: "Erik's &#34; part.nuocad", etag: '"e1"' }]);
   });
 
   it("saves back to the bucket a design is from, whatever the settings name by now", async () => {

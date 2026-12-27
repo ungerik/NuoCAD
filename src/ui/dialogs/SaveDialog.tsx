@@ -69,6 +69,10 @@ const TABS: readonly { readonly id: TargetTab; readonly label: string }[] = [
   { id: S3_BACKEND_ID, label: "S3" },
 ];
 
+/** Where a design of this name goes unless the user types another path: in a cloud folder, and in a repository. */
+const cloudPathFor = (name: string) => `/${name || "Untitled"}.nuocad`;
+const subdirFor = (name: string) => (name || "part").toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+
 export function SaveDialog() {
   const open = useStorageUI((s) => s.dialog === "save");
   const close = useStorageUI((s) => s.closeStorageDialog);
@@ -114,12 +118,19 @@ export function SaveDialog() {
     if (!open) return;
     setName(doc.name || "Untitled");
     setGhNewRepoName((doc.name || "nuocad-project").toLowerCase().replace(/[^a-z0-9._-]+/g, "-"));
-    setGhSubdir((doc.name || "part").toLowerCase().replace(/[^a-z0-9._-]+/g, "-"));
-    setCloudPath(`/${doc.name || "Untitled"}.nuocad`);
+    setGhSubdir(subdirFor(doc.name));
+    setCloudPath(cloudPathFor(doc.name));
     setError(null);
     setConflict(null);
     if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as TargetTab);
   }, [open, doc.name, activeBackend]);
+
+  /** A new name moves the paths made from the old one along, or the Save would replace the design kept under that. */
+  const rename = (to: string) => {
+    setName(to);
+    setCloudPath((p) => (p === cloudPathFor(name) ? cloudPathFor(to) : p));
+    setGhSubdir((p) => (p === subdirFor(name) ? subdirFor(to) : p));
+  };
 
   /** Where the fields say to save. Force Overwrite is offered only while it is where the save ran into another design. */
   const target = JSON.stringify([tab, name, opfsFormat, ghMode, ghSelectedRepo, ghBranch, ghPlacement, ghSubdir, ghFormat, cloudPath, settings.s3.endpoint, settings.s3.bucket, settings.s3.prefix]);
@@ -418,7 +429,7 @@ export function SaveDialog() {
           <div className="save-form-col">
             <label className="storage-field">
               <span>Design name</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} />
+              <input value={name} onChange={(e) => rename(e.target.value)} />
             </label>
 
             {tab === OPFS_BACKEND_ID && (

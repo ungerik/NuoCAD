@@ -178,7 +178,7 @@ export function folderUse(names: Iterable<string>, manifest: Uint8Array | null):
 
 /** The files whose change means that someone else saved the project: every one a save may write new contents to, but the
  *  preview, which holds nothing of the user's. A folder's revision token is made of them. */
-const REVISION_FILES = [LOG_FILE, MANIFEST_FILE, "screenshots.jsonl", "audio.jsonl", "evidence.jsonl"];
+export const REVISION_FILES: readonly string[] = [LOG_FILE, MANIFEST_FILE, "screenshots.jsonl", "audio.jsonl", "evidence.jsonl"];
 
 /** A folder's revision token from its files' times and sizes (`stamp`: null for a file not there), or undefined when it
  *  holds no log: there is nothing a save could overwrite. */

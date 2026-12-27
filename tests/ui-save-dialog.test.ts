@@ -68,6 +68,18 @@ describe("Force Overwrite", () => {
   });
 });
 
+describe("Design name", () => {
+  it("moves the path made from it along, but none the user typed", async () => {
+    const paths = () => [...document.querySelectorAll<HTMLInputElement>(".save-modal input")].map((i) => i.value);
+    await click("Dropbox");
+    await typeName("bracket", "bracket two");
+    expect(paths()).toContain("/bracket two.nuocad");
+    await typeName("/bracket two.nuocad", "/parts/mine.nuocad");
+    await typeName("bracket two", "bracket three");
+    expect(paths()).toContain("/parts/mine.nuocad");
+  });
+});
+
 describe("Reload Latest", () => {
   it("is offered only where the design is from, and asks before unsaved changes go", async () => {
     await click("Save");

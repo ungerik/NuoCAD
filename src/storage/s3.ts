@@ -185,6 +185,13 @@ export class S3Backend implements StorageBackend {
       const head = await safeFetch(this.fetchFn, url.toString(), { method: "HEAD", headers: await signS3Request("HEAD", url, new Uint8Array(), cfg, this.now()), signal });
       if (head.status !== 404) throw new StorageError("Conflict", head.ok ? `There is already a design at ${locator.displayPath}` : `The server doesn't tell whether there is already a design at ${locator.displayPath}`);
       res = await put({});
+    } else if (res.status === 501 && !options?.force && options?.previous?.revisionToken) {
+      // The same for a save back: what is there is compared beforehand.
+      const head = await safeFetch(this.fetchFn, url.toString(), { method: "HEAD", headers: await signS3Request("HEAD", url, new Uint8Array(), cfg, this.now()), signal });
+      if (!head.ok) await throwHttpError(head, `S3 HEAD ${key}`);
+      const remote = await this.revisionOf(head, cfg, key, signal);
+      if (remote !== options.previous.revisionToken) throw new StorageError("Conflict", `${locator.displayPath} changed since it was opened or saved here`, { remoteRevision: remote });
+      res = await put({});
     }
     if (!res.ok) await throwHttpError(res, `S3 PUT ${key}`);
     const revisionToken = await this.revisionOf(res, cfg, key, signal);
@@ -300,6 +307,13 @@ export function parseListObjectsXml(xml: string): { readonly key: string; readon
   return out;
 }
 
+const XML_ENTITIES: Readonly<Record<string, string>> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+
+/** Numeric references too: servers written in Go, such as MinIO, send an ETag's quotes as `&#34;`. */
 function decodeXml(s: string): string {
-  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  return s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(lt|gt|quot|apos|amp));/gi, (all, hex?: string, dec?: string, name?: string) => {
+    if (name) return XML_ENTITIES[name.toLowerCase()]!;
+    const code = hex ? parseInt(hex, 16) : Number(dec);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
 }
