@@ -115,13 +115,13 @@ export type DesignRead = { ok: true; project: Project; zip: boolean } | { ok: fa
 
 /** A design file's project, as Open and the CLI read it: a zip as it is, a bare log (UTF-8 text) wrapped in an empty
  *  project. */
-export function readDesignFile(bytes: Uint8Array): DesignRead {
+export function readDesignFile(bytes: Uint8Array, bounds: ReadBounds = PROJECT_BOUNDS): DesignRead {
   if (isZip(bytes)) {
-    const r = readProject(bytes);
+    const r = readProject(bytes, bounds);
     return r.ok ? { ok: true, project: r.project, zip: true } : { ok: false, code: r.error.code, what: r.error.what };
   }
   // A bare log is one part: the same bound as a project's log.jsonl.
-  if (bytes.length > MAX_PART_BYTES) return { ok: false, code: PROJECT_CODES.bounds, what: `the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be` };
+  if (bytes.length > bounds.file) return { ok: false, code: PROJECT_CODES.bounds, what: `the log is ${bytes.length} bytes, more than the ${bounds.file} a log may be` };
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -172,6 +172,9 @@ export function baseParts(log: string): [string, Uint8Array][] {
   ];
 }
 
+/** The bounds a file is read with: a design link's are tighter (./link.ts), and never wider than PROJECT_BOUNDS. */
+export type ReadBounds = ProjectBounds;
+
 /** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); compressible
  *  parts are deflated at max compression (level 9), `preview.png` and already-compressed assets are stored as they are
  *  (level 0). Throws ProjectBoundsError for a project past the bounds readProject keeps. */
@@ -206,16 +209,16 @@ export function readZipPreview(bytes: Uint8Array): Uint8Array | null {
 }
 
 /** Reads a project file, refusing what the bounds and checks above refuse. */
-export function readProject(bytes: Uint8Array): ProjectRead {
+export function readProject(bytes: Uint8Array, bounds: ReadBounds = PROJECT_BOUNDS): ProjectRead {
   const refuse = (code: ProjectCode, what: string): ProjectRead => ({ ok: false, error: { code, what } });
-  if (bytes.length > MAX_PART_BYTES) return refuse(PROJECT_CODES.bounds, `the file is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a project may be`);
+  if (bytes.length > bounds.file) return refuse(PROJECT_CODES.bounds, `the file is ${bytes.length} bytes, more than the ${bounds.file} a project may be`);
   const dir = centralDirectory(bytes);
   if ("code" in dir) return { ok: false, error: dir };
   const files = new Map<string, Uint8Array>();
   let total = 0;
   for (const e of dir) {
     total += e.size;
-    if (total > MAX_TOTAL_BYTES) return refuse(PROJECT_CODES.bounds, `the parts expand to more than ${MAX_TOTAL_BYTES} bytes in total`);
+    if (total > bounds.total) return refuse(PROJECT_CODES.bounds, `the parts expand to more than ${bounds.total} bytes in total`);
     const data = expand(bytes, e);
     if ("code" in data) return { ok: false, error: data };
     if (e.name.endsWith("/")) continue; // a directory entry: nothing to keep

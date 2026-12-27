@@ -14,6 +14,7 @@ import { kernelSettled, unsaved, useStore } from "./store";
 import { setUnportedWording } from "./unported";
 import { VISITOR_WORDING } from "./unportedVisitor";
 import { desktop } from "./desktop";
+import { followAddress, openLinkText } from "./openLink";
 import { followUpdates } from "./updates";
 
 const NUOCAD_COM_RELEASE = import.meta.env.VITE_LEGAL_LINKS === "nuocad.com";
@@ -24,10 +25,12 @@ export function start(runtime: Worker): void {
   if (NUOCAD_COM_RELEASE || import.meta.env.VITE_DESKTOP_RELEASE === "github") setUnportedWording(VISITOR_WORDING);
   const mounted = mountNuoCAD(document.getElementById("root")!, { runtime });
   // The gallery's list (each demo's calls and picture) is not needed for the first render: it comes once the app drew.
-  void mounted.ready.then(() => import("./demoCatalog")).then(
+  const listed = mounted.ready.then(() => import("./demoCatalog")).then(
     (m) => setDemoCatalog(m.appDemos()),
     () => useStore.getState().say("The demos did not load. Reload the page to see them.", true),
   );
+  // A design link in the page's address (docs/plans/2026-12-27-design-links.md), now or pasted into the tab later.
+  followAddress(listed);
   // The desktop edition (src/electron/) is told when the runtime loaded whole or why it did not start, and then hands over
   // the designs the system asked it to open.
   // The web edition offers it for download (Help, About).
@@ -37,6 +40,8 @@ export function start(runtime: Worker): void {
     // before (which may still ask about unsaved changes), so the last one given is the one that stays open.
     let opening: Promise<unknown> = Promise.resolve();
     d.onOpenFile((file) => void (opening = opening.then(() => openGiven(file)).catch(() => undefined)));
+    // So does a nuocad:// link.
+    d.onOpenLink((link) => void (opening = opening.then(() => listed).then(() => openLinkText(link)).catch(() => undefined)));
     // Updates (EL5): the main process checks and installs; the page says so and offers Help › Restart to Update.
     followUpdates(d);
     void mounted.ready.then(kernelSettled).then(() => d.ready(useStore.getState().startError));

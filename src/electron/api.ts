@@ -46,6 +46,10 @@ export const CHANNELS = {
   cloudRefresh: "nuocad:cloud.refresh",
   /** main → renderer: a design the system asked the app to open (a `.nuocad` file opened with it, EL4). */
   openFile: "nuocad:open-file",
+  /** main → renderer: a nuocad:// link the system asked the app to open. */
+  openLink: "nuocad:open-link",
+  /** renderer ⇄ main: fetch the design file a link names (src/mcp/fetchDesign.ts). */
+  fetchDesign: "nuocad:fetch-design",
   /** main → renderer: the updates' state, at each change (EL5). */
   updateState: "nuocad:updates.state",
   /** renderer ⇄ main: the updates' state now. */
@@ -105,6 +109,9 @@ export interface GivenFile {
   readonly name: string;
   readonly bytes: Uint8Array;
 }
+
+/** The scheme the app registers with the system: `nuocad://open#<a design link's part after the #>`. */
+export const LINK_SCHEME = "nuocad";
 
 /** The largest design file the app reads when the system hands it one: a project's largest whole size
  *  (src/project/container.ts MAX_TOTAL_BYTES). */
@@ -228,6 +235,10 @@ export interface DesktopApi {
   readonly compute: DesktopCompute;
   /** Where the designs the system hands the app go: set before `ready`, which tells the main process to send them. */
   onOpenFile(open: (file: GivenFile) => void): void;
+  /** Where the nuocad:// links go, as onOpenFile. */
+  onOpenLink(open: (link: string) => void): void;
+  /** The design file at an https address on the public internet, or why not: the page itself may reach no site. */
+  fetchDesign(url: string): Promise<{ readonly bytes: Uint8Array } | { readonly error: string }>;
   readonly updates: DesktopUpdates;
   readonly agent: DesktopAgent;
   /** The storage credentials, in the keychain (absent in a preload older than this page). */

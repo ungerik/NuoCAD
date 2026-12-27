@@ -7,6 +7,7 @@
 import { useEffect, useRef } from "react";
 import { Badge, Button } from "../components/ui/index.js";
 import { closeDemos, openDemoDesign, openDemos, playDemo, useDemos, type Demo } from "../demos";
+import { openCopyLink } from "../linkWindow";
 import { useStore, type AppState } from "../store";
 
 /** The demos grouped for the window, in the catalog's order. */
@@ -74,7 +75,8 @@ export function DemosWindow() {
               <h3>{group}</h3>
               <div className="demo-grid">
                 {demos.map((d) => (
-                  <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-card" title={toOpen ? `Open "${d.title}"` : `Watch "${d.title}": ${d.steps} steps`} onClick={() => {
+                  <div key={d.name} className="demo-cell">
+                  <button ref={n++ === 0 ? first : undefined} className="demo-card" title={toOpen ? `Open "${d.title}"` : `Watch "${d.title}": ${d.steps} steps`} onClick={() => {
                     const back = opener.current;
                     if (toOpen) {
                       void openDemoDesign(d).then((ok) => {
@@ -96,6 +98,10 @@ export function DemosWindow() {
                     <span className="demo-desc">{d.description}</span>
                     <span className="demo-commands">{d.commands.join(" · ")}</span>
                   </button>
+                  <Button variant="unstyled" size="unstyled" className="demo-link" title={`Copy a link that plays "${d.title}"`} onClick={() => (closeDemos(), openCopyLink(d))}>
+                    Copy Link…
+                  </Button>
+                  </div>
                 ))}
               </div>
             </section>

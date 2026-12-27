@@ -21,10 +21,11 @@ import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHANNELS, MAX_OPEN_BYTES, MAX_TITLE, type AgentDelivered } from "./api.js";
+import { CHANNELS, LINK_SCHEME, MAX_OPEN_BYTES, MAX_TITLE, type AgentDelivered } from "./api.js";
 import { createAgentServer } from "./agentServer.js";
 import { bridgeStateFile } from "../bridge/config.js";
 import { isValidPort } from "../compute/bridgeProtocol.js";
+import { fetchDesignFile } from "../mcp/fetchDesign.js";
 import { createDesktopCompute, linuxKeychain, type SecretBox } from "./compute.js";
 import { createStorageSecrets } from "./secrets.js";
 import { createCloudSignIn } from "./cloudSignIn.js";
@@ -33,7 +34,7 @@ import { createUpdates, parseMode, type Updater } from "./updates.js";
 import { errorText } from "../util/error.js";
 import { version } from "../version.js";
 import { autoUpdater } from "electron-updater";
-import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "./appFiles.js";
+import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designLinks, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "./appFiles.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The built browser app, beside this file in dist/ (and in the packaged app's resources). */
@@ -60,7 +61,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
 let win: BrowserWindow | null = null;
 /** Whether the window's page set its handler for given designs and its runtime answered (the ready channel). */
 let pageReady = false;
-/** The designs the system handed the app before the page could take them. */
+/** The designs the system handed the app before the page could take them: files' paths, and nuocad:// links. */
 const toOpen: string[] = [];
 /** Restart to Update was chosen: the update installs once the window has closed (it asks about unsaved changes first). */
 let installOnClose = false;
@@ -97,6 +98,12 @@ async function openGiven(): Promise<void> {
       const file = toOpen[0]!;
       const target = win;
       const page = pageGeneration;
+      if (designLinks([file]).length) {
+        // The page reads it as it reads one pasted into File › Open Link….
+        target.webContents.send(CHANNELS.openLink, file);
+        toOpen.shift();
+        continue;
+      }
       try {
         const stat = await fs.stat(file);
         if (!stat.isFile()) throw new Error("not a file");
@@ -134,7 +141,18 @@ app.on("open-file", (e, file) => {
   e.preventDefault();
   enqueueOpenFiles(designPaths([file], "/"));
 });
-if (!smoke) enqueueOpenFiles(designPaths(process.argv.slice(app.isPackaged ? 1 : 2), process.cwd()));
+// A nuocad:// link likewise: this event on macOS, an argument elsewhere.
+app.on("open-url", (e, link) => {
+  e.preventDefault();
+  enqueueOpenFiles(designLinks([link]));
+});
+if (!smoke) {
+  const args = process.argv.slice(app.isPackaged ? 1 : 2);
+  enqueueOpenFiles([...designPaths(args, process.cwd()), ...designLinks(args)]);
+  // macOS and Linux read the scheme from the package (scripts/electron-package.ts); Windows is told by the app. An
+  // unpackaged app registers nothing: the system would start the Electron binary without the app.
+  if (app.isPackaged) app.setAsDefaultProtocolClient(LINK_SCHEME);
+}
 
 /** Whether an IPC message comes from the app's own page in its own window: the main frame, at the app's URL. */
 function fromApp(e: Pick<IpcMainEvent, "sender" | "senderFrame">): boolean {
@@ -276,7 +294,7 @@ function createWindow(): BrowserWindow {
 
 app.on("web-contents-created", (_e, contents) => guard(contents));
 app.on("second-instance", (_e, argv, cwd) => {
-  const files = designPaths(argv.slice(1), cwd);
+  const files = [...designPaths(argv.slice(1), cwd), ...designLinks(argv.slice(1))];
   if (tornDown) return void (startAgain = [...(startAgain ?? []), ...files]);
   if (files.length) return enqueueOpenFiles(files);
   // The window was closed while another (the MCP debug window, a licence) kept the app running: a new start brings it back.
@@ -297,6 +315,10 @@ ipcMain.on(CHANNELS.document, (e, doc: unknown) => {
 
 // The page's NuoCAD › Quit NuoCAD: what the native menu's Quit does, the question about unsaved changes included.
 ipcMain.on(CHANNELS.quit, (e) => fromApp(e) && app.quit());
+
+// The design file a link names (src/ui/fetchDesign.ts asks the person first): fetched here, guarded, as the page's
+// content security policy lets it reach no site but the storage services.
+ipcMain.handle(CHANNELS.fetchDesign, (e, url: unknown) => (fromApp(e) && typeof url === "string" ? fetchDesignFile(url, { sameHost: true }) : { error: "refused" }));
 
 // The system's keychain (safeStorage), for the compute token and the storage credentials.
 const keychainBox: SecretBox = {

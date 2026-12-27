@@ -43,9 +43,22 @@ const wake = () => {
 /** Resolves once the step just adopted has been drawn (the next animation frame), or at once without a DOM. */
 const drawn = () => new Promise<void>((r) => (globalThis.requestAnimationFrame ? globalThis.requestAnimationFrame(() => r()) : setTimeout(r, 0)));
 
+/** How many replays that no pick asked for began or are beginning (demos.ts counts its picks itself, as they are made). */
+let unpicked = 0;
+export const unpickedReplays = (): number => unpicked;
+
 /** Starts a replay of the open design (no `log`) or of a recording watched without replacing the design (`project`: the
- *  file it came from, whose voice notes play). */
-export async function startReplay(log?: { text: string; source: string; tracks?: readonly string[]; project?: Project }): Promise<boolean> {
+ *  file it came from, whose voice notes play; `picked`: demos.ts asked for it). */
+export async function startReplay(log?: { text: string; source: string; tracks?: readonly string[]; project?: Project; picked?: true }): Promise<boolean> {
+  if (log?.picked) return beginReplay(log);
+  // Counted from the start, as beginning one waits for the kernel, and not when it is refused.
+  unpicked++;
+  const began = await beginReplay(log);
+  if (!began) unpicked--;
+  return began;
+}
+
+async function beginReplay(log: Parameters<typeof startReplay>[0]): Promise<boolean> {
   const s = useStore.getState();
   if (s.replay) await stopReplay();
   const ended = ends;

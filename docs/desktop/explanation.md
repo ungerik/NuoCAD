@@ -23,6 +23,7 @@ The desktop edition ships the exact same built browser app (`dist/app`) inside a
   │                                                                                   │
   │  app://nuocad/ ──► dist/app (appFiles.ts: jailed path mapping + strict CSP)       │
   │  Window guards ──► blocks external navigation/webviews, links → user's browser    │
+  │  Design links  ──► nuocad:// to the renderer, HTTPS downloads in main            │
   │  ComputeHost   ──► HF Endpoint / Space (net.fetch + safeStorage keychain)         │
   │                    "This computer" (bridge.json adapters, process-tree cleanup)   │
   │  MCP Listener  ──► 127.0.0.1:<port> (/mcp, /mcp/status, /v1/health, /debug)       │
@@ -44,6 +45,17 @@ The desktop edition ships the exact same built browser app (`dist/app`) inside a
 ### Why a Custom `app://nuocad/` Origin Instead of `file://`
 
 Loading `index.html` over `file://` gives the page an opaque (`null`) origin, which breaks or weakens `localStorage` persistence, module workers, streaming WASM compilation, and File System Access handles. Registering `app://nuocad/` as a standard, secure scheme gives the renderer a stable, isolated origin backed by Electron's `userData` directory while `appFile()` jails every request strictly inside `dist/app/`.
+
+### How Design Links Reach the Window
+
+The packaged app registers `nuocad://` with the operating system. The main process queues incoming links with
+files until the window is ready. It passes the link as text to the same reader as **File › Open Link…**. The
+window stays on `app://nuocad/`, so the usual checks for unsaved work apply.
+
+The renderer cannot contact a file host directly. It asks for permission once per host per visit, except for
+GitHub's file server, then calls `fetchDesign`. The main process checks that each destination is a public HTTPS
+address and connects to the address it checked. It follows redirects only within the agreed host. This keeps
+the renderer's network policy intact and prevents a design link from reading local files or the local network.
 
 ### Why Compute and Secrets Live in the Main Process
 

@@ -33,6 +33,7 @@ import { chooseDemoDesign, openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
 import { desktop, desktopDownload, quitMenuItems } from "../desktop";
 import { updateMenuItems, useUpdates } from "../updates";
+import { openCopyLink, openOpenLink } from "../linkWindow";
 import { openMcpTutorial } from "../mcpTutorial";
 
 /** NuoCAD's logo (src/ui/assets/brand/logo.svg, the favicon too): an extruded N on the accent tile. */
@@ -136,6 +137,8 @@ export function AppBar() {
     { label: "Save", key: "Ctrl+S", tip: "Save the design back to where it was loaded from or last saved; a design not saved yet opens Save As…", run: () => void saveCommand() },
     { label: "Save As…", key: "Ctrl+Shift+S", tip: "Choose where to save the design (Browser Workspace, a local .nuocad file or folder, GitHub, Dropbox, Google Drive, OneDrive or S3) and frame its preview picture", run: () => void saveAsCommand() },
     { label: "Save a Copy Without Sessions…", tip: "Save the design as a new file without the session tracks (the view, picks and dialogs of each sitting), for sharing; this design keeps its file", run: () => void saveCopyWithoutSessions() },
+    { label: "Copy Link…", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Make a link that holds this design: whoever opens it gets a copy to edit, a read-only view, or its construction played", run: () => openCopyLink() },
+    { label: "Open Link…", tip: "Open a design from a NuoCAD link, or from the https:// address of a .nuocad file", run: () => openOpenLink() },
     { label: "Choose Folder for Export on Save…", tip: "Export on save (ticked per design in Design Properties: STL, 3MF or STEP) writes its files next to the design file. Choose the folder that contains the design file; the page keeps access to it while it is open", run: () => void chooseAlsoSaveFolder() },
     "sep",
     { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },

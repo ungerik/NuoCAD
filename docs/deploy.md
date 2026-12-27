@@ -127,12 +127,17 @@ none; whoever hosts such a build links legal pages of their own.
 The privacy policy says what the site and the app do: the host keeps no access log and the site sets no cookies;
 designs stay on the visitor's computer (in the browser's Origin Private File System or local files/folders),
 preferences are in the browser's localStorage, voice notes are saved in the design, nuocad-bridge on `127.0.0.1` is
-reached only when the visitor turns it on, and a Vectorize service or external storage provider (GitHub, Dropbox,
-Google Drive, OneDrive, S3) receives data only when the visitor chooses one (with sign-ins and API tokens kept in memory unless
-explicitly remembered in browser storage). Its section on the desktop app says the same for the app, where preferences
-live in the app's own data folder, the main process keeps the service's token and the remembered storage credentials (in
-the keychain, `src/electron/secrets.ts`), This computer runs nuocad-bridge's programs, and automatic updates check GitHub
-Releases without sending an install id. A change to
+reached only when the visitor turns it on, a Vectorize service or external storage provider (GitHub, Dropbox, Google
+Drive, OneDrive, S3) receives data only when the visitor chooses one (with sign-ins and API tokens kept in memory unless
+explicitly remembered in browser storage), and another site is reached only for a design a link names there, after asking
+(GitHub's file server without). While a link opens, the tab keeps a short checksum of it in session storage so it
+can ask before retrying a link that made the tab stop responding. It clears the checksum when the design opens
+for editing or the visitor leaves the view or playback.
+
+The policy's section on the desktop app says the same for the app, where preferences live in the app's own data folder,
+the main process keeps the service's token and the remembered storage credentials (in the keychain,
+`src/electron/secrets.ts`), This computer runs nuocad-bridge's programs, and automatic updates check GitHub Releases
+without sending an install id. A change to
 any of that (a feature that sends data off the computer, a
 third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
 

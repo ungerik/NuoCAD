@@ -19,6 +19,12 @@ ipcRenderer.on(CHANNELS.openFile, (_e, f: { name?: unknown; bytes?: unknown }) =
   if (typeof f?.name === "string" && f.bytes instanceof Uint8Array) opener?.({ name: f.name, bytes: f.bytes });
 });
 
+/** The page's handler for the links the system hands the app. */
+let linkOpener: ((link: string) => void) | null = null;
+ipcRenderer.on(CHANNELS.openLink, (_e, link: unknown) => {
+  if (typeof link === "string") linkOpener?.(link);
+});
+
 /** The page's listener for the updates' state. */
 let updateListener: ((state: UpdateState) => void) | null = null;
 ipcRenderer.on(CHANNELS.updateState, (_e, state: UpdateState) => updateListener?.(state));
@@ -96,6 +102,12 @@ const api: DesktopApi = {
   },
   onOpenFile(open) {
     opener = typeof open === "function" ? open : null;
+  },
+  onOpenLink(open) {
+    linkOpener = typeof open === "function" ? open : null;
+  },
+  fetchDesign(url) {
+    return ipcRenderer.invoke(CHANNELS.fetchDesign, String(url)) as Promise<{ bytes: Uint8Array } | { error: string }>;
   },
   updates: {
     state() {

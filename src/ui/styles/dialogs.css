@@ -1361,6 +1361,92 @@
     height: auto;
   }
 
+  /* Design links (dialogs/LinkWindow.tsx, dialogs/CopyLinkWindow.tsx). */
+  .prefs.link {
+    width: min(480px, calc(100vw - 32px));
+    height: auto;
+    max-height: calc(100vh - 48px);
+  }
+
+  .prefs-backdrop.link-question {
+    z-index: 80;
+  }
+
+  .link-text {
+    padding: 14px 18px 4px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .link-text p {
+    margin: 0 0 10px;
+  }
+
+  .link-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 18px 16px;
+  }
+
+  .link-form {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 16px 18px 6px;
+    font-size: 12.5px;
+  }
+
+  .link-form :is(input[type="text"], select, textarea) {
+    width: 100%;
+    padding: 5px 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font: inherit;
+  }
+
+  .link-form textarea {
+    height: 64px;
+    resize: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    word-break: break-all;
+  }
+
+  .link-form .full {
+    grid-column: 1 / -1;
+  }
+
+  .link-form .note {
+    margin: 0;
+    color: var(--color-muted-foreground);
+    line-height: 1.45;
+  }
+
+  .link-building {
+    position: fixed;
+    left: 50%;
+    bottom: 96px;
+    transform: translateX(-50%);
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 8px 8px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-popover);
+    color: var(--color-popover-foreground);
+    box-shadow: 0 8px 24px -6px rgb(0 0 0 / 28%);
+    font-size: 13px;
+  }
+
   /* Help › MCP Tutorial in-app viewer (dialogs/McpTutorialWindow.tsx): CSP-safe (no iframe/inline script) fallback
      used when pop-ups or Electron's setWindowOpenHandler block opening a new browser tab. It wears the app's look:
      the Preferences window's frame, sidebar and headings, the theme's code, success and warning colours, and the
@@ -2334,6 +2420,36 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: 16px;
+  }
+
+  .demo-cell {
+    position: relative;
+    display: grid;
+  }
+
+  .demo-link {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 3px 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-popover);
+    color: var(--color-popover-foreground);
+    font-size: 11px;
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .demo-cell:hover .demo-link,
+  .demo-link:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .demo-link {
+      opacity: 1;
+    }
   }
 
   .demo-card {

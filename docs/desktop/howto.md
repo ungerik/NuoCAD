@@ -6,6 +6,19 @@ For exact flags, IPC APIs, and file paths, see the [Desktop Reference](reference
 
 ---
 
+## How to Open a Design Link
+
+1. Choose **File › Open Link…**. Paste a NuoCAD link or the HTTPS address of a design file and press **Enter**.
+2. If you have unsaved changes, cancel and save them first. For a file on another site, check the host before
+   choosing **Load it**. NuoCAD skips this question for GitHub's file server.
+3. Use **Save** to keep an editable copy. When viewing a design or playing a demo, press **Esc** to return to yours.
+
+Try `nuocad://open#demo=ribs` to play a demo through the packaged app's registered link handler. If your system
+doesn't recognise the scheme or cuts a long link short, paste the original link into **File › Open Link…**.
+See [Design links](../design-links.md) for playback and presentation options.
+
+---
+
 ## How to Connect Claude Code or Codex to the Desktop App
 
 Connect a local AI coding agent directly to your open NuoCAD Desktop window without installing or running `nuocad-bridge`.

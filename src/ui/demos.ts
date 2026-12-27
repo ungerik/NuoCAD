@@ -7,12 +7,17 @@ import type { CallsFile, RecordedCall } from "../runtime/record";
 import type { DesignRead } from "../project/container";
 import { readDesignFile, sessionsOf } from "../project/container";
 import { label } from "./commands";
-import { pause, play, seek, shownRevision, startReplay, stopReplay, usePace } from "./replay";
+import { pause, play, seek, shownRevision, startReplay, stopReplay, unpickedReplays, usePace } from "./replay";
 import { projectUpTo } from "../project/handover";
 import { openHandedOver } from "./file";
 import type { Pace } from "./pacing";
 import { useStore } from "./store";
-import { closeDemos, useDemos } from "./dialogs/demosState";
+import { closeDemos, useDemos, type Watched, type WatchOptions } from "./dialogs/demosState";
+import { useExporting } from "./exporting";
+import { camera } from "./viewport/camera";
+import { standardView } from "./viewport/gestures";
+import { AUDIO_INDEX } from "../project/audio";
+import { LINK_CAMERAS, type LinkCamera } from "../project/link";
 import { errorText } from "../util/error";
 
 export { chooseDemoDesign, closeDemos, openDemos, useDemos } from "./dialogs/demosState";
@@ -120,21 +125,54 @@ async function pickFailed(mine: number, why: string): Promise<false | null> {
   return false;
 }
 
+/** Counts the picks and the replays begun without one (Watch Recording…, Replay Construction): a higher number later
+ *  says that something else was put on, or dropped, meanwhile. */
+export const picks = (): number => picked + unpickedReplays();
+
+/** Ends whatever plays and drops a pick still loading or beginning: a design about to open takes their place. */
+export async function dropPicks(): Promise<void> {
+  const mine = ++picked;
+  await beginning;
+  // A pick made since ends what plays itself.
+  if (mine !== picked) return;
+  stray = false;
+  if (useStore.getState().replay) await stopReplay();
+}
+
+/** What a link may ask of a replay besides WatchOptions. */
+export interface Watch extends WatchOptions {
+  /** Over the demo pace. */
+  readonly pace?: Partial<Pace>;
+  /** The entry it starts at, or is shown at. */
+  readonly at?: number;
+  /** Waits for a click before it plays. */
+  readonly paused?: boolean;
+  /** The view it starts from. */
+  readonly cam?: LinkCamera;
+}
+
 /** Plays a demo: its project read as Watch Recording reads a file, replayed at the demo pace from the start. False (the
  *  status line says why) when it could not be read or did not begin; null when a later pick replaced it. */
-export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<DesignRead> = async (b) => readDesignFile(b)): Promise<boolean | null> {
+export function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<DesignRead> = async (b) => readDesignFile(b), watch: Omit<Watch, "kind"> = {}): Promise<boolean | null> {
+  return watchDesign(demo, read, { ...watch, kind: "demo" });
+}
+
+/** Plays (or with `view` shows) a demo or a linked design over the open one, which the replay leaves untouched; answers
+ *  as playDemo. */
+export async function watchDesign(demo: Watched, read: (bytes: Uint8Array) => Promise<DesignRead>, watch: Watch): Promise<boolean | null> {
   closeDemos();
   const s = useStore.getState();
   const mine = ++picked;
+  const what = watch.kind === "demo" ? `Demo ${demo.title}` : demo.title;
   let bytes: Uint8Array;
   try {
     bytes = await demo.load();
   } catch (e) {
-    return mine === picked ? pickFailed(mine, `Demo ${demo.title}: ${errorText(e)}`) : null;
+    return mine === picked ? pickFailed(mine, `${what}: ${errorText(e)}`) : null;
   }
   const r = await read(bytes);
   if (mine !== picked) return null;
-  if (!r.ok) return pickFailed(mine, `Demo ${demo.title}: ${r.code}: ${r.what}`);
+  if (!r.ok) return pickFailed(mine, `${what}: ${r.code}: ${r.what}`);
   const before = beginning;
   let begun!: () => void;
   beginning = new Promise((done) => (begun = done));
@@ -142,11 +180,11 @@ export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<
     await before;
     if (mine !== picked) return null;
     const own = ownPace ?? usePace.getState();
-    usePace.setState(DEMO_PACE);
+    usePace.setState({ ...DEMO_PACE, ...watch.pace });
     // Set once the replay began: startReplay ends a replay already running, whose end must not put this pace back.
     ownPace = null;
     stray = false;
-    const began = await startReplay({ text: r.project.log, source: `the demo "${demo.title}"`, tracks: [...sessionsOf(r.project).values()], project: r.project });
+    const began = await startReplay({ text: r.project.log, source: watch.kind === "demo" ? `the demo "${demo.title}"` : demo.title, tracks: [...sessionsOf(r.project).values()], project: r.project, picked: true });
     if (!began) {
       usePace.setState(own);
       return false;
@@ -154,8 +192,26 @@ export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<
     ownPace = own;
     // A later pick waits to begin, and ends this replay when it does (or, failing first, as it gives up).
     if (mine !== picked) return (stray = true), null;
-    useDemos.setState({ playing: { demo, project: r.project } });
-    void play();
+    const { kind, view = false, bare = false, loop = false } = watch;
+    useDemos.setState({ playing: { demo, project: r.project, watch: { kind, view, bare, loop } } });
+    const rp = useStore.getState().replay!;
+    const total = rp.histories[rp.history].length;
+    // A view asked for replaces the recorded cameras: the first of them would turn away from it at once.
+    if (watch.cam) useStore.getState().setReplayTrack(rp.track.filter((e) => e.kind !== "camera"), rp.follow);
+    if (view || watch.at !== undefined) await seek(view ? (watch.at ?? total) : Math.min(watch.at!, total));
+    if (mine !== picked) return (stray = useStore.getState().replay !== null), null;
+    if (!useStore.getState().replay) return null;
+    const cameras = useStore.getState().replay!.track.some((e) => e.kind === "camera");
+    if (watch.cam || (view && !cameras)) lookFrom(watch.cam ?? "iso");
+    if (view || watch.cam) s.requestFit();
+    if (view) {
+      s.say(`Viewing ${demo.title}, read-only: Edit a copy makes it your own design (Esc goes back to yours)`);
+      return true;
+    }
+    // Sound needs a click in the page first: a design with voice notes waits for it, as one a link says to.
+    const silent = r.project.files.has(AUDIO_INDEX) && navigator.userActivation?.hasBeenActive === false;
+    // At its end it is shown, not played again from the start.
+    if (!watch.paused && !silent && (watch.at ?? 0) < total) void play();
     return true;
   } finally {
     begun();
@@ -180,6 +236,45 @@ export async function openDemoDesign(demo: Demo, read: (bytes: Uint8Array) => Pr
   if (warnings === null) return false;
   useStore.getState().say(`Opened the demo design ${demo.title}; undo walks back through its steps${warnings.length ? ` (${warnings.join("; ")})` : ""}`);
   return true;
+}
+
+/** Each camera of a link by its place in STANDARD_VIEWS. */
+const CAMERA_VIEWS: Readonly<Record<(typeof LINK_CAMERAS)[number], number>> = { front: 0, back: 1, left: 2, right: 3, top: 4, bottom: 5, iso: 6 };
+
+/** Turns to the view a link names; the caller fits the design in it. */
+export function lookFrom(cam: LinkCamera): void {
+  camera.set(standardView(camera.goal(), CAMERA_VIEWS[cam]));
+}
+
+/** How long a looped replay rests at its end (ms). */
+export const LOOP_REST_MS = 3000;
+
+// A looped replay that played to its end starts again, whoever set it playing (the banner, Space, the replay bar). One
+// stopped, moved, or being recorded by Export Video meanwhile does not.
+useStore.subscribe((n, p) => {
+  if (!p.replay?.playing || !n.replay || n.replay.playing) return;
+  const playing = useDemos.getState().playing;
+  const atEnd = (rp: NonNullable<typeof n.replay>) => rp.at >= rp.histories[rp.history].length;
+  if (!playing?.watch.loop || !atEnd(n.replay)) return;
+  setTimeout(() => {
+    const rp = useStore.getState().replay;
+    // The same design still, by its project: showing the app around it again (leaveBare) replaces the rest.
+    if (useDemos.getState().playing?.project === playing.project && rp && !rp.playing && atEnd(rp) && !useExporting.getState()) void play();
+  }, LOOP_REST_MS);
+});
+
+/** The whole app again around a design shown without it (`ui=none`). */
+export function leaveBare(): void {
+  const { playing } = useDemos.getState();
+  if (playing) useDemos.setState({ playing: { ...playing, watch: { ...playing.watch, bare: false } } });
+}
+
+/** A linked design shown finished is played from its start: how it was built. */
+export async function playViewed(): Promise<void> {
+  const { playing } = useDemos.getState();
+  if (!playing) return;
+  useDemos.setState({ playing: { ...playing, watch: { ...playing.watch, view: false } } });
+  await watchDemoAgain();
 }
 
 // The demo's replay ended (End Replay, Esc, Watch Recording, another demo, Take over): the person's pace comes back, and
@@ -227,7 +322,8 @@ export async function takeOverDemo(): Promise<boolean> {
   const refusal = takeOverRefusal(rp);
   if (refusal) return useStore.getState().say(`Take over: ${refusal}`, true), false;
   const revision = shownRevision(rp);
-  const warnings = await openHandedOver(projectUpTo(playing.project, revision), `${playing.demo.title} (from demo)`);
-  if (warnings) useStore.getState().say(`${playing.demo.title}: the design is yours from step ${rp.at} of ${rp.histories.everything.length}; undo walks back through the demo's steps${warnings.length ? ` (${warnings.join("; ")})` : ""}`);
+  const demo = playing.watch.kind === "demo";
+  const warnings = await openHandedOver(projectUpTo(playing.project, revision), demo ? `${playing.demo.title} (from demo)` : playing.demo.title);
+  if (warnings) useStore.getState().say(`${playing.demo.title}: the design is yours from step ${rp.at} of ${rp.histories.everything.length}; undo walks back through ${demo ? "the demo's" : "its"} steps${warnings.length ? ` (${warnings.join("; ")})` : ""}`);
   return warnings !== null;
 }

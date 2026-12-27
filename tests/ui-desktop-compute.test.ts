@@ -47,6 +47,8 @@ const api: DesktopApi = {
     check: async () => ({ ok: true, output: "This computer runs: aero (aero.*): ready." }),
   },
   onOpenFile: () => undefined,
+  onOpenLink: () => undefined,
+  fetchDesign: async () => ({ error: "offline" }),
   updates: { state: async () => ({ mode: "off", auto: false, phase: "idle" }), onState: () => undefined, setAuto: () => undefined, check: async () => ({ mode: "off", auto: false, phase: "idle" }), install: () => undefined },
   agent: {
     configure: async () => ({ state: "off" }),
