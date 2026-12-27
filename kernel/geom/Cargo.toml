@@ -1,5 +1,6 @@
 [package]
 name = "nuocad-kernel-geom"
+description = "Geometry that needs no kernel: vectors, profiles, triangle meshes, and numbers as JavaScript writes them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,3 +9,4 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nuocad-kernel-api.workspace = true

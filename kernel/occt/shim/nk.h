@@ -52,6 +52,8 @@ void nk_note(const char* text, uint32_t length);
 void nk_debug_clear(void);
 const uint8_t* nk_debug_area(void);
 uint32_t nk_debug_length(void);
+/* The warnings and errors OCCT wrote since `nk_debug_clear`, one a line. Valid until the next call. */
+const char* nk_messages(void);
 
 /* The moment the running operation should stop at, in milliseconds of `nk_now`; 0 for none. */
 void nk_deadline(double at);
@@ -59,7 +61,7 @@ double nk_now(void);
 /* How often OCCT asked whether to stop since `nk_deadline`. */
 uint32_t nk_stop_questions(void);
 
-/* Bytes the instance's memory has, and bytes of it handed out and not freed. */
+/* Bytes the instance's memory has, and bytes of it taken by the program so far. */
 double nk_memory_size(void);
 double nk_memory_used(void);
 
@@ -105,6 +107,7 @@ int nk_valid_parts(const nk_shape* shape, const nk_shape* const* parts, uint32_t
 
 /* ---- Reading vertices, edges and faces ---- */
 
+int nk_vertex(const double* point3, nk_shape** out);
 int nk_vertex_point(const nk_shape* vertex, double* out3);
 
 /* The kinds, as GeomAbs_CurveType numbers them. */
@@ -138,6 +141,10 @@ int nk_edge_on_face(const nk_shape* edge, const nk_shape* face, const double* at
 int nk_face_kind(const nk_shape* face, int* out);
 /* The range of the parameters the face takes up: u from, u to, v from, v to. */
 int nk_face_range(const nk_shape* face, double* out4);
+/* The range of the whole surface's parameters, as above; a direction without an end has +-2e100. */
+int nk_surface_range(const nk_shape* face, double* out4);
+/* A cylinder's place, axis, the direction its angles start at, its radius, and from where to where along the axis. */
+int nk_face_cylinder(const nk_shape* face, double* origin3, double* axis3, double* x3, double* radius, double* along2);
 int nk_face_center(const nk_shape* face, double* out3);
 /* The surface's point at parameters. */
 int nk_face_point(const nk_shape* face, double u, double v, double* out3);
@@ -179,7 +186,7 @@ typedef struct nk_box nk_box;
 /* A quick box with room to spare, and whether two are apart. */
 int nk_box_of(const nk_shape* shape, double gap, nk_box** out);
 int nk_box_apart(const nk_box* a, const nk_box* b);
-void nk_box_free(nk_box* box);
+void nk_box_free(nk_box* made);
 
 /* How two shapes lie to each other. `done`: whether OCCT found an answer; `solutions`: at how many places they are
  * nearest; `inner`: whether one lies inside the other. `distance` is written only where there is one. */
@@ -268,8 +275,24 @@ void nk_bytes_free(nk_bytes* bytes);
 /* A shape in OCCT's binary format at version 4, without triangles, and back. */
 int nk_write(const nk_shape* shape, nk_bytes** out);
 int nk_read(const uint8_t* data, uint32_t length, nk_shape** out);
-/* The shapes of a STEP file's roots, in millimetres. */
-int nk_step_read(const uint8_t* data, uint32_t length, nk_shapes** out);
+/* A STEP file as OCCT reads it, in millimetres. `readable`: whether it is one; `whole` is null where it holds no shape. */
+typedef struct nk_step nk_step;
+int nk_step_read(const uint8_t* data, uint32_t length, int* readable, nk_shape** whole, nk_step** out);
+/* Per solid and then per shell the number of the entity it came from; 0 where none is found. */
+int nk_step_entities(nk_step* step, const nk_shape* const* solids, uint32_t solid_count, const nk_shape* const* shells, uint32_t shell_count, uint32_t* out);
+void nk_step_free(nk_step* step);
+/* The parts of one kind that lie in no part of kind `avoid`. */
+int nk_explore_outside(const nk_shape* shape, int kind, int avoid, nk_shapes** out);
+/* A shape's place as three rows of four; `placed` is 0 where it has none. */
+int nk_location(const nk_shape* shape, int* placed, double* out12);
+/* The same shape without its place. */
+int nk_unplaced(const nk_shape* shape, nk_shape** out);
+/* A solid of a shell, as OCCT's repair of files makes it. */
+int nk_solid_from_shell(const nk_shape* shell, nk_shape** out);
+/* Whether a face holds triangles and no surface. */
+int nk_face_bare(const nk_shape* face, int* out);
+/* A copy turned a quarter turn about X: what pointed along Y points along Z. */
+int nk_turn_y_up(const nk_shape* shape, nk_shape** out);
 
 /* ---- For the tests of what a failure does ---- */
 

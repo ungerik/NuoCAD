@@ -107,6 +107,13 @@ impl Build {
         }
     }
 
+    /// OCCT's version as its archive names it, with the patches that change it.
+    pub fn occt_version(&self) -> Outcome<String> {
+        let url = self.pin()?.url;
+        let name = url.rsplit('/').next().unwrap_or(&url).trim_end_matches(".tar.gz").to_owned();
+        Ok(format!("{name} with {} patches", self.patches()?.len()))
+    }
+
     fn patches(&self) -> Outcome<Vec<PathBuf>> {
         let folder = self.kernel.join("occt/patches");
         let mut all: Vec<PathBuf> = fs::read_dir(&folder)

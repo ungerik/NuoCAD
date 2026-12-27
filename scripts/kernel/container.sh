@@ -16,5 +16,5 @@ fi
 # shellcheck disable=SC2086 # the extra options are words
 exec docker run --rm ${NUOCAD_KERNEL_DOCKER:-} \
   -v "$ROOT:/repo" -v "${NUOCAD_KERNEL_VOLUME:-nuocad-kernel-build}:/build" -w /repo/kernel \
-  -e NUOCAD_KERNEL_BUILD=/build -e CARGO_TARGET_DIR=/build/target -e NUOCAD_KERNEL_JOBS \
+  -e NUOCAD_KERNEL_BUILD=/build -e CARGO_TARGET_DIR=/build/target -e CARGO_HOME=/build/cargo -e NUOCAD_KERNEL_JOBS \
   "$IMAGE" "$@"

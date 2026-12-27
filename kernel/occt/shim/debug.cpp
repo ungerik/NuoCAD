@@ -15,6 +15,7 @@
 #include <malloc.h>
 #include <new>
 #include <string>
+#include <unistd.h>
 
 namespace {
 
@@ -73,6 +74,10 @@ void write(Slot (&ring)[SLOTS], uint32_t& written, const char* text, uint32_t le
   s.check = check_of(s);
 }
 
+// What OCCT wrote, kept for the answer: the first of it, for one fault can repeat itself without end.
+constexpr size_t MOST_MESSAGES = 4000;
+std::string messages;
+
 std::string error_class, error_message;
 const char* error_function = "";
 const char* error_step = "";
@@ -101,6 +106,7 @@ protected:
     if (gravity < Message_Warning) return;
     TCollection_AsciiString line = TCollection_AsciiString("occt ") + text;
     write(area.notes, notes_written, line.ToCString(), line.Length());
+    if (messages.size() < MOST_MESSAGES) messages += (messages.empty() ? "" : "\n") + std::string(text.ToCString());
   }
 };
 
@@ -197,6 +203,8 @@ int nk_start(void) {
   });
 }
 
+const char* nk_messages(void) { return messages.c_str(); }
+
 void nk_note(const char* text, uint32_t length) { write(area.notes, notes_written, text, length); }
 
 void nk_debug_clear(void) {
@@ -204,6 +212,7 @@ void nk_debug_clear(void) {
   for (uint32_t i = 0; i < SLOTS; i++) area.notes[i].order = area.calls[i].order = 0;
   notes_written = calls_written = 0;
   last_call = nullptr;
+  messages.clear();
 }
 
 const uint8_t* nk_debug_area(void) { return reinterpret_cast<const uint8_t*>(&area); }
@@ -216,6 +225,14 @@ void nk_deadline(double at) {
 }
 double nk_now(void) { return emscripten_get_now(); }
 uint32_t nk_stop_questions(void) { return questions; }
+
+/* mimalloc has none, and OCCT's OSD_MemInfo asks for one. It counts what was ever taken from the instance's memory;
+   an allocator with a count of its own replaces it. */
+__attribute__((weak)) struct mallinfo mallinfo(void) {
+  struct mallinfo info = {};
+  info.uordblks = static_cast<int>(reinterpret_cast<uintptr_t>(sbrk(0)));
+  return info;
+}
 
 double nk_memory_size(void) { return static_cast<double>(emscripten_get_heap_size()); }
 double nk_memory_used(void) { return static_cast<double>(static_cast<uint32_t>(mallinfo().uordblks)); }

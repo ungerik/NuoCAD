@@ -24,6 +24,7 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
+#include <gp_Cylinder.hxx>
 
 struct nk_box {
   Bnd_Box box;
@@ -40,6 +41,10 @@ double at_share(double first, double last, double share) { return first + (last 
 } // namespace
 
 extern "C" {
+
+int nk_vertex(const double* p, nk_shape** out) {
+  NK_RECIPE({ *out = new nk_shape{vertex(p)}; });
+}
 
 int nk_vertex_point(const nk_shape* v, double* out) {
   NK_RECIPE({ put(BRep_Tool::Pnt(TopoDS::Vertex(v->shape)).XYZ(), out); });
@@ -113,6 +118,25 @@ int nk_face_kind(const nk_shape* face, int* out) {
 
 int nk_face_range(const nk_shape* face, double* out) {
   NK_RECIPE({ BRepTools::UVBounds(TopoDS::Face(face->shape), out[0], out[1], out[2], out[3]); });
+}
+
+int nk_surface_range(const nk_shape* face, double* out) {
+  NK_RECIPE({
+    BRepAdaptor_Surface whole(TopoDS::Face(face->shape), false);
+    out[0] = whole.FirstUParameter(), out[1] = whole.LastUParameter(), out[2] = whole.FirstVParameter(), out[3] = whole.LastVParameter();
+  });
+}
+
+int nk_face_cylinder(const nk_shape* face, double* origin, double* axis, double* x, double* radius, double* along) {
+  NK_RECIPE({
+    BRepAdaptor_Surface own(TopoDS::Face(face->shape), true);
+    const gp_Cylinder c = own.Cylinder();
+    put(c.Position().Location().XYZ(), origin);
+    put(c.Position().Direction().XYZ(), axis);
+    put(c.Position().XDirection().XYZ(), x);
+    *radius = c.Radius();
+    along[0] = own.FirstVParameter(), along[1] = own.LastVParameter();
+  });
 }
 
 int nk_face_center(const nk_shape* face, double* out) {
@@ -211,7 +235,7 @@ int nk_box_of(const nk_shape* shape, double gap, nk_box** out) {
   });
 }
 int nk_box_apart(const nk_box* a, const nk_box* b) { return a->box.IsOut(b->box); }
-void nk_box_free(nk_box* box) { delete box; }
+void nk_box_free(nk_box* made) { delete made; }
 
 int nk_distance(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner) {
   NK_RECIPE({

@@ -10,3 +10,4 @@ publish.workspace = true
 
 [dependencies]
 nuocad-kernel-api = { workspace = true, features = ["ts"] }
+ts-rs.workspace = true

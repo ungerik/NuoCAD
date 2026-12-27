@@ -3,6 +3,7 @@
 //! ```text
 //! cargo run -p xtask -- occt   [--variant <name>]   fetch, patch and compile OCCT's static libraries
 //! cargo run -p xtask -- module [--variant <name>]   compile the shim and the crates and link the module
+//! cargo run -p xtask -- ffi    [--check]            write kernel/occt/src/ffi.rs, or fail where it is out of date
 //! cargo run -p xtask -- types  [--check]            write src/kernel/generated/, or fail where it is out of date
 //! cargo run -p xtask -- size                        the module's size: raw, gzip and brotli
 //! cargo run -p xtask -- key    [--variant <name>]   the name of OCCT's build, for a cache
@@ -11,6 +12,7 @@
 //! Everything it makes lies under `NUOCAD_KERNEL_BUILD` (default `kernel/build`).
 
 mod build;
+mod ffi;
 mod module;
 mod size;
 mod types;
@@ -33,12 +35,13 @@ fn run(args: &[String]) -> Outcome {
     match args.first().map(String::as_str) {
         Some("occt") => Build::new(variant)?.occt(),
         Some("module") => module::link(&Build::new(variant)?),
+        Some("ffi") => ffi::write(args.iter().any(|a| a == "--check")),
         Some("types") => types::write(args.iter().any(|a| a == "--check")),
         Some("size") => size::report(&Build::new(variant)?),
         Some("key") => {
             println!("{}", Build::new(variant)?.key()?);
             Ok(())
         }
-        _ => Err("usage: xtask occt | module | types | size | key  (see the top of kernel/xtask/src/main.rs)".into()),
+        _ => Err("usage: xtask occt | module | ffi | types | size | key  (see the top of kernel/xtask/src/main.rs)".into()),
     }
 }

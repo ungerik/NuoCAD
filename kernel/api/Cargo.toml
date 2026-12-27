@@ -1,5 +1,6 @@
 [package]
 name = "nuocad-kernel-api"
+description = "The requests, answers and failures of NuoCAD's kernel: types only"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,10 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Writes the TypeScript types (cargo run -p xtask -- types).
+ts = ["dep:ts-rs"]
+
 [dependencies]
 serde.workspace = true
 ts-rs = { workspace = true, optional = true }
-
-[features]
-# The TypeScript types, for the build tool only: nothing of it is in the module.
-ts = ["dep:ts-rs"]

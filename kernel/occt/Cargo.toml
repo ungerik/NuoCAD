@@ -1,5 +1,6 @@
 [package]
 name = "nuocad-kernel-occt"
+description = "Safe Rust over NuoCAD's C interface to OpenCascade"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
