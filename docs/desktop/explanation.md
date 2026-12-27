@@ -85,7 +85,7 @@ Instead of inventing a desktop-only control API over IPC, the main process embed
 - In the browser edition, `/v1/tab/*` HTTP/SSE routes supply the port.
 - In the desktop edition, Electron IPC (`windowLink.ts`) supplies the port.
 
-Both editions run the exact same tool implementation (`src/mcp/dispatch.ts`) and answerer (`src/ui/agent/answerer.ts`). Long-running call handling (`pending`, `cancel`, `running`, `Busy`), the `ui` input tool, the MCP Debug Window, port discovery (`bridge-current.port`), and the shared client credential (`bridge-mcp-token`) work identically across both editions. Every forwarded request carries an upper timeout bound (`maxCallMs`), and any window close, reload, or renderer crash immediately settles in-flight calls as `Unavailable` (`sideEffects: "unknown"`).
+Both editions run the exact same tool implementation (`src/mcp/dispatch.ts`) and answerer (`src/ui/agent/answerer.ts`). Long-running call handling (`pending`, `cancel`, `running`, `Busy`), the `ui` and `user` tools, the MCP Debug Window, port discovery (`bridge-current.port`), and the shared client credential (`bridge-mcp-token`) work identically across both editions. Every forwarded request carries an upper timeout bound (`maxCallMs`), and any window close, reload, or renderer crash immediately settles in-flight calls as `Unavailable` (`sideEffects: "unknown"`).
 
 ### Why the Desktop App Has No Headless Runtime
 
@@ -116,7 +116,7 @@ macOS binds keychain access ("NuoCAD Safe Storage") to the app's code-signing id
 
 ## Alternatives Considered
 
-- **Running `nuocadTools` directly in the Electron main process over `MessageChannelMain`** (the pattern in `docs/plans/2026-11-22-mcp-library.md` and `docs/library.md`): rejected for NuoCAD's own desktop edition because the view tools (`screenshot`, `view`, `ui`) need access to the renderer's UI thread (Three.js canvas, user camera, selection, and input). That architecture remains supported for embedding host apps like Wingwright Studio.
+- **Running `nuocadTools` directly in the Electron main process over `MessageChannelMain`** (the pattern in `docs/plans/2026-11-22-mcp-library.md` and `docs/library.md`): rejected for NuoCAD's own desktop edition because the view and UI tools (`screenshot`, `view`, `ui`, `user`) need access to the renderer's UI thread (Three.js canvas, user camera, selection, input, and the agent-ask card). That architecture remains supported for embedding host apps like Wingwright Studio.
 - **Building a native Rust/C++ desktop shell or native OCCT kernel:** rejected (`docs/plans/2026-11-21-remote-runtime-findings.md`) because the browser's V8 WASM timings are already fast enough and native kernels add heavy cross-platform build, ABI, and signing overhead.
 - **Bundling Chromium/FFmpeg source tarballs into every GitHub Release:** rejected in favor of an LGPL 2.1 §6(c) written offer (decision 5 in `docs/plans/2026-12-20-electron-edition.md`) to avoid shipping several gigabytes of source per Electron bump.
 - **Showing the live MCP credential in Preferences:** rejected in favor of **Copy Setup Commands** copying the live credential straight to the clipboard from main while displaying `<credential>` in the renderer, keeping all credentials out of the page's DOM and memory.

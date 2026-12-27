@@ -218,7 +218,7 @@ export class CadRuntime {
         const r = this.guard(() => this.ops.preview((m) => this.invoke(req.call, m)));
         if (!r.ok) return { kind: "preview", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
-        const preview: PreviewSnapshot = { ...(r.value.mirrorMeets !== undefined ? { mirrorMeets: r.value.mirrorMeets } : {}), result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedDatums(r.value, r.value.placements), bodies, meshes };
+        const preview: PreviewSnapshot = { ...(r.value.mirrorMeets !== undefined ? { mirrorMeets: r.value.mirrorMeets } : {}), ...(r.value.broken ? { broken: r.value.broken } : {}), result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedDatums(r.value, r.value.placements), bodies, meshes };
         return { kind: "preview", ok: true, preview };
       }
       case "measure": {

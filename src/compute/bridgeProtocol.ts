@@ -20,6 +20,10 @@ export const DESKTOP_NAME = "nuocad-desktop";
 /** A header an MCP client sends with its initialize: `no` keeps the session off the bridge's own CAD runtime (V10 of
  *  the agent-views plan), so with no tab linked it answers Unavailable. nuocad-mcp sends it: it has a design of its own. */
 export const HEADLESS_HEADER = "X-NuoCAD-Headless";
+/** What a tab tells the relay changed in it: the design, the command list, the user's selection, or that the user did
+ *  something (the feed of the agent-views plan's V12). */
+export const TAB_EVENTS = ["revision", "commands", "selection", "user"] as const;
+export type TabEvent = (typeof TAB_EVENTS)[number];
 /** The port design.md gives the local MCP listener: the bridge serves compute and (later) MCP on one port. */
 export const DEFAULT_BRIDGE_PORT = 8765;
 export const DEFAULT_BRIDGE_URL = `http://127.0.0.1:${DEFAULT_BRIDGE_PORT}`;

@@ -21,6 +21,7 @@ import { nuocadResources } from "../src/mcp/resources.js";
 import type { ToolAnnotations } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { uiTools } from "../src/mcp/ui.js";
+import { userTools } from "../src/mcp/user.js";
 import { viewTools } from "../src/mcp/view.js";
 import { loadCadRuntime } from "../src/runtime/load.js";
 import { headlessViewEndpoint, snapshotOf } from "../src/view/headless.js";
@@ -30,7 +31,7 @@ afterEach(cleanUp);
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
-const annotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...localLongCallTools()].map((t) => [t.name, t.annotations]));
+const annotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...userTools(null), ...localLongCallTools()].map((t) => [t.name, t.annotations]));
 
 /** Pictures of the design `context` holds, drawn in software. */
 const viewsOf = (context: ToolContext) =>
@@ -41,7 +42,7 @@ const viewsOf = (context: ToolContext) =>
 /** A tab with the surface the app links: the package tools, views and the ui tool. */
 async function appTab(url: string, token: string) {
   const ctx = toolContext(await cad());
-  return tab(url, token, ctx, { tools: [...nuocadTools(), ...viewsOf(ctx), ...uiTools(null)] });
+  return tab(url, token, ctx, { tools: [...nuocadTools(), ...viewsOf(ctx), ...uiTools(null), ...userTools(null)] });
 }
 
 /** The front of auto mode as nuocad-mcp builds it, with the client an agent would be, over the bridge at `url`. Its
@@ -57,7 +58,7 @@ async function front(url: string | null, opts: { resources?: boolean; onLook?: (
     version: "test",
     annotations,
     lookEveryMs: 0,
-    headless: () => headlessUpstream({ name: "nuocad", version: "test", context, tools: [...nuocadTools(), ...views, ...uiTools(null), ...localLongCallTools()], ...(opts.resources ? { resources: nuocadResources() } : {}) }),
+    headless: () => headlessUpstream({ name: "nuocad", version: "test", context, tools: [...nuocadTools(), ...views, ...uiTools(null), ...userTools(null), ...localLongCallTools()], ...(opts.resources ? { resources: nuocadResources() } : {}) }),
     tab: async () => (opts.onLook?.(), address && (await tabLinked(address)) ? tabUpstream(address) : null),
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -261,7 +262,7 @@ describe("nuocad-mcp's auto mode", () => {
       version: "test",
       annotations,
       lookEveryMs: 0,
-      headless: () => headlessUpstream({ name: "nuocad", version: "test", context, tools: [...nuocadTools(), ...viewsOf(context), ...uiTools(null), ...localLongCallTools()] }),
+      headless: () => headlessUpstream({ name: "nuocad", version: "test", context, tools: [...nuocadTools(), ...viewsOf(context), ...uiTools(null), ...userTools(null), ...localLongCallTools()] }),
       tab: async () => {
         // Start headless on the initial check, then take a brief moment to connect on the move.
         if (++tabCalls === 1) return null;
@@ -300,7 +301,7 @@ describe("nuocad-mcp's auto mode", () => {
     await f.client.subscribeResource({ uri: "nuocad://design/state" });
     const rt = await cad();
     const ctx = toolContext(rt);
-    const t = tab(url, token, ctx, { tools: [...nuocadTools(), ...viewsOf(ctx), ...uiTools(null)] });
+    const t = tab(url, token, ctx, { tools: [...nuocadTools(), ...viewsOf(ctx), ...uiTools(null), ...userTools(null)] });
     await t.reach("linked");
     await f.client.callTool({ name: "get_state", arguments: {} });
     expect(f.upstream().kind).toBe("tab");

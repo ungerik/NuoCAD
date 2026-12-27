@@ -34,3 +34,4 @@ component.apply_link_update # NuoCAD's own step (no upstream id): src/ops/comman
 inspect.compare_designs # NuoCAD's own read (no upstream id; upstream has the comparison in its engine only): src/ops/commands/inspect.compare_designs.ts, docs/plans/2026-12-25-compare-designs.md
 doc.link # NuoCAD's own command (no upstream id): src/ops/commands/link.ts, docs/plans/2026-12-27-design-links.md
 doc.open_link # NuoCAD's own command (no upstream id): src/ops/commands/link.ts, docs/plans/2026-12-27-design-links.md
+selection.changed # an MCP event type, not a command: src/mcp/user.ts (V12 of docs/plans/2026-12-18-agent-views.md)

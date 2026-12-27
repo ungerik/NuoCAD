@@ -28,6 +28,7 @@ import { SHOW_UNPORTED, unported } from "../unported";
 import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
 import { agentLinkText, desktopServerText, useAgent } from "../agent/agent";
+import { useAgentAsk } from "../agent/ask";
 import { useCompute } from "../compute";
 import { chooseDemoDesign, openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
@@ -56,6 +57,7 @@ export function historyTip(base: string, next: HistoryStepView | null | undefine
 function AgentChip() {
   const on = useCompute((c) => c.settings.agentAccess);
   const { link, call, showing, server } = useAgent();
+  const asks = useAgentAsk((a) => a.open !== null);
   if (!on) return null;
   if (server && server.state !== "listening") {
     const heard = desktopServerText(server);
@@ -69,7 +71,7 @@ function AgentChip() {
   }
   const said = agentLinkText(link);
   // While the agent moves the user's view, the chip says why (V3).
-  const label = link.state === "linked" ? (showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
+  const label = link.state === "linked" ? (asks ? "Agent: asks you" : showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
   return (
     <Button
       variant="unstyled"

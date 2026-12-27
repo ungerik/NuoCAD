@@ -31,10 +31,11 @@ import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
 import { nuocadResources } from "./resources.js";
 import { serveStdio, type ServerOptions } from "./server.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { bridgeAddress, createAutoServer, headlessUpstream, tabLinked, tabUpstream } from "./auto.js";
 import { localLongCallTools } from "./longCalls.js";
 import { uiTools } from "./ui.js";
+import { USER_INSTRUCTIONS, userResources, userTools } from "./user.js";
 import type { ToolAnnotations } from "./tool.js";
 import { bridgeStateFile } from "../bridge/config.js";
 import { commandServed, DEFAULT_TOOLS, defaultInstructions, nuocadTools } from "./tools.js";
@@ -197,17 +198,17 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       version,
       context,
       // Files are read and written in the design file's directory (else the working directory), and nowhere else.
-      // In auto mode the list names the tab's tools and view resources too (ui, pending, cancel, running,
+      // In auto mode the list names the tab's tools and view resources too (ui, user, pending, cancel, running,
       // nuocad://selection), so a move changes no name.
-      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, designFiles, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...localLongCallTools()] : [])],
+      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, designFiles, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...userTools(null), ...localLongCallTools()] : [])],
       // The live 3D view's HTML (V11) beside the design's resources, when show_design is served.
-      resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(liveView ? [viewerResource()] : []), ...(auto ? viewResources(viewEndpoint) : [])],
-      instructions: [defaultInstructions(), ...(saves ? [FILE_INSTRUCTIONS] : []), ...(views.length ? [liveView ? HEADLESS_VIEW_INSTRUCTIONS : HEADLESS_CANVAS_INSTRUCTIONS] : [])].join("\n"),
+      resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(liveView ? [viewerResource()] : []), ...(auto ? [...viewResources(viewEndpoint), ...userResources(null)] : [])],
+      instructions: [defaultInstructions(), ...(saves ? [FILE_INSTRUCTIONS] : []), ...(views.length ? [liveView ? HEADLESS_VIEW_INSTRUCTIONS : HEADLESS_CANVAS_INSTRUCTIONS] : []), ...(auto ? [USER_INSTRUCTIONS] : [])].join("\n"),
     };
   };
   if (auto) {
     const state = bridgeStateFile();
-    const annotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...localLongCallTools()].map((t) => [t.name, t.annotations]));
+    const annotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...userTools(null), ...localLongCallTools()].map((t) => [t.name, t.annotations]));
     let failed: string | null = null;
     try {
       const { server, upstream } = await createAutoServer({

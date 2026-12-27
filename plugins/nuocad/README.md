@@ -140,6 +140,9 @@ works there instead, in the design you have open: you see each step as it lands,
 - **Files:** in the open app the agent's commands save no files and open or import none: you do that in the app. An
   export answers the agent with the file's contents, and linked STEP files can be read again where the browser already
   lets the page read them.
+- **Asking you:** in versions after `v0.12.0` (the plugin still installs `v0.12.0`; run from a checkout with `NUOCAD_MCP`
+  above to try it now), the agent can open a card over the model asking you to pick geometry or adjust a value (`user`
+  tool), and hear what you select, change or open in the app (including through MCP Events in clients that support it).
 - **Mouse and keyboard:** off, unless you also turn on "Let the agent use the mouse and keyboard" on the same page. Then
   the agent can click and type in the app as you do. That includes Ctrl+S, which saves the design to the file it is open
   from, in whatever folder that file is.

@@ -218,7 +218,7 @@ Both properties are optional for older preloads. The renderer uses the credentia
 | `link(down)` | `(down: (m: AgentDown) => void) => void` | Links the window to the relay (`AgentDown` events: `hello`, `request`, `refused`, `unlinked`, `ended`). |
 | `unlink()` | `() => void` | Unlinks the window; pending calls settle immediately with `Unavailable`. |
 | `answer(body)` | `(body: unknown) => Promise<AgentDelivered>` | Sends a tool/resource reply to the relay (`MAX_ANSWER_BYTES = 48 MiB`). Returns `{ kind: "ok" \| "gone" \| "too_large" \| "failed" }`. |
-| `event(changed)` | `(changed: "revision" \| "commands" \| "selection") => void` | Notifies subscribed MCP clients that resources or tools changed. |
+| `event(changed)` | `(changed: "revision" \| "commands" \| "selection" \| "user") => void` | Notifies subscribed MCP clients that resources or tools changed. |
 | `openDebugWindow()` | `() => Promise<string \| null>` | Opens a sandboxed `NuoCAD MCP Debug` BrowserWindow (no preload) on a one-time `/debug#code=...` link, or returns an error string. |
 | `setup()` | `() => Promise<string \| null>` | Copies full Claude Code / Codex MCP setup commands (with live token) to clipboard and returns a redacted preview with `<credential>`. |
 
@@ -255,7 +255,7 @@ Both properties are optional for older preloads. The renderer uses the credentia
 | `nuocad:agent.link` | renderer → main | Link or unlink window from relay |
 | `nuocad:agent.down` | main → renderer | Forward relay messages to window |
 | `nuocad:agent.answer` | renderer ⇄ main | Deliver window's MCP reply to relay |
-| `nuocad:agent.event` | renderer → main | Notify relay of revision/commands/selection change |
+| `nuocad:agent.event` | renderer → main | Notify relay of revision/commands/selection/user change |
 | `nuocad:agent.debug` | renderer ⇄ main | Open MCP debug BrowserWindow |
 | `nuocad:agent.setup` | renderer ⇄ main | Copy setup commands and return redacted text |
 

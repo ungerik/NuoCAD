@@ -6,6 +6,7 @@ import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
 import type { AxisView, BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, PlaneView, PointView, SketchEditParams, SketchView, State } from "../ops/cadops.js";
+import type { FailedFeature } from "../ops/paramops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { SolidFilletParams } from "../ops/fullRound.js";
 import type { History } from "../ops/player.js";
@@ -174,6 +175,8 @@ export interface PlacementsView {
 
 export interface PreviewSnapshot {
   readonly result: OpResult;
+  /** The other steps that build now and would fail, if any. */
+  readonly broken?: readonly FailedFeature[];
   /** Of a solid.mirror that makes new bodies: whether an image touches or overlaps the body it was made from. */
   readonly mirrorMeets?: boolean;
   readonly sketches: readonly SketchView[];

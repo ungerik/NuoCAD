@@ -478,6 +478,16 @@ describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () 
     expect(pkg.exports["./ui/style.css"]).toBe(`./${build.outDir}/${lib.cssFileName}.css`);
   });
 
+  // The MCP SDK's v2 is bundled into nuocad-mcp, and a bundler takes its browser shims unless told otherwise: the built
+  // command then refused stdio, while everything run from the sources worked.
+  it("bundles the MCP SDK's v2 for Node, so the built nuocad-mcp serves stdio", async () => {
+    const { build: viteBuild } = await import("vite");
+    const out = await viteBuild({ configFile: false, logLevel: "error", ...(libConfig.resolve ? { resolve: libConfig.resolve } : {}), build: { write: false, minify: false, target: "es2022", lib: { entry: path.join(ROOT, "src/mcp/auto.ts"), formats: ["es"] }, rollupOptions: { external: (id: string) => (build.rollupOptions!.external as (id: string) => boolean)(id) } } });
+    const code = [out].flat().flatMap((o) => ("output" in o ? o.output : [])).map((c) => (c.type === "chunk" ? c.code : "")).join("\n");
+    expect(code).toContain("io.modelcontextprotocol/events");
+    expect(code).not.toContain("is not supported in this environment");
+  }, 60_000);
+
   it("leaves every dependency and peer, and their subpaths, as imports; resolves assets relative to the module", () => {
     const external = build.rollupOptions!.external as (id: string) => boolean;
     for (const dep of [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies)]) expect(external(dep)).toBe(true);

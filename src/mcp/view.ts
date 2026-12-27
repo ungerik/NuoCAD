@@ -16,7 +16,7 @@ import { appOnly, uiMeta } from "./apps.js";
 import { refText, resolveInScene, SCENE_TOOL, type SceneAnswer } from "./app/scene.js";
 import { renderCompact } from "./render.js";
 import { defineResource, type Resource } from "./resources.js";
-import { defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
+import { badArgument as bad, defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
 import { isRecord } from "../util/json.js";
 import { errorText } from "../util/error.js";
 import { eyeAngles } from "../view/orbit.js";
@@ -294,9 +294,6 @@ export const DEFAULT_HEIGHT = 600;
 export const MAX_SIDE = 2048;
 export const MIN_SIDE = 16;
 
-/** A refusal for wrong arguments. */
-const bad = (what: string, pointer: string, got: unknown): ToolResult =>
-  refusal({ code: "BadParams", what, recovery: "fix the argument and call again", sideEffects: "none", context: { pointer, got } });
 
 const unavailable = (what: string, recovery: string, sideEffects: ErrorBase["sideEffects"] = "none"): ToolResult => refusal({ code: "Unavailable", what, recovery, sideEffects, context: {} });
 
