@@ -4,6 +4,16 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: faster local test runs (2026-12-28)
+
+This is no port iteration, so it names no solidcraft commit. Nothing in the app changes.
+
+- **The script checks run at the same time.** `scripts/test.sh --fixtures`, also a part of `--all`, runs the same cases as
+  before in ten parts side by side. A part that fails, ends early or runs no case fails the stage.
+- **`scripts/test.sh --affected` runs only the tests a change can affect**, for use while working. It prints which files it
+  chose and why, and runs the whole suite when it cannot tell. `scripts/test.sh --all` is unchanged and still comes before
+  every pull request, and CI runs every test.
+
 ## v0.13.0 (2026-12-27): saving to Git, GitHub and the cloud, design links, and Section Analysis
 
 Designs save as folders, to Git and GitHub, or to Dropbox, Google Drive, OneDrive and S3, with a preview picture. A link opens a
