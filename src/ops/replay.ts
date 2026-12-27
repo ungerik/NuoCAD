@@ -4824,8 +4824,9 @@ export class Replayer {
     return { body, index: k[0]! };
   }
 
-  /** An edge a surface tool names (after resolutions): the body it is on and its midpoint. */
-  private edgeOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; at: Vec3; role: string } | { result: StepResult } | { retracted: true } {
+  /** An edge a step names (after resolutions): the body it is on and its midpoint there, or, on a body changed since, the
+   *  point by which the edge it became is found; `parts`, how many edges it became there with an end at that point. */
+  private edgeOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; at: Vec3; role: string; parts: number } | { result: StepResult } | { retracted: true } {
     const base = { stepId: step.stepId, command: step.command };
     const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
     if (resolution && "retract" in resolution) return { retracted: true };
@@ -4841,7 +4842,21 @@ export class Replayer {
     const part = partOf(producer, "edges", eff);
     const body = bodyOf(part.maker, part.name, `edge ${edge.role}`);
     if ("result" in body) return body;
-    return { body, at: edge.midpoint, role: edge.role };
+    const on = body.body === part.body ? null : this.edgesAlong(part.body, body.body, edge.midpoint);
+    if (on?.length === 0) return stepFailed(step, `edge ${edge.role} is no longer on ${body.name}: a later step changed it`);
+    return { body, at: on?.[0] ?? edge.midpoint, role: edge.role, parts: on?.length ?? 1 };
+  }
+
+  /** Where a cut has put an end of an edge of `now` at `at`, the middle of an edge of `was`, that point is on other edges
+   *  too: the middles of those that run on along the edge there. Null when no edge ends there: the point tells the edge. */
+  private edgesAlong(was: Body, now: Body, at: Vec3): Vec3[] | null {
+    const ending = this.reads.edgeEnds(now).flatMap((e) => (dist3(e.start, at) <= 1e-6 ? [{ mid: e.mid, dir: e.startDir }] : dist3(e.end, at) <= 1e-6 ? [{ mid: e.mid, dir: e.endDir }] : []));
+    if (!ending.length) return null;
+    const curve = this.reads.edgeCurve(was, at);
+    // A curve that is no line or circle has no direction to compare: the point stays what finds the edge.
+    if (!curve || curve.kind === "other") return null;
+    const along = curve.kind === "line" ? unit(sub(curve.b, curve.a)) : unit(cross(curve.normal, sub(at, curve.center)));
+    return ending.filter((e) => Math.abs(dot(e.dir, along)) > 1 - 1e-9).map((e) => e.mid);
   }
 
   /** The faces of `body` a surface tool names (`refs`, after resolutions), by their number on the body as it stands at
@@ -5418,7 +5433,7 @@ export class Replayer {
         frame: (f: Frame): Frame => (m ? placeFrame(m, f) : f),
       };
     };
-    return {
+    const source: DatumSource = {
       own,
       face: (ref): FoundFace => {
         const located = got(this.locateFace(step, ref, folded, ctx));
@@ -5450,6 +5465,7 @@ export class Replayer {
         }));
         const { body } = edge.body, to = from(edge.body.component);
         const gone = () => failed(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
+        const whole = () => void (edge.parts > 1 && failed(`edge ${edge.role} is not one edge of ${edge.body.name} as it stands: a later step cut it in two`));
         const piecesAt = (at: Vec3) => (this.reads.edgePieces(body, at) ?? gone()).map((x) => pieceAt(x, to.point, to.dir));
         /** The edges of the smooth chain the edge is in, in order, each with whether it runs against the chain. */
         const chainOf = () => {
@@ -5461,8 +5477,9 @@ export class Replayer {
         };
         return {
           curve: placedCurve(this.reads.edgeCurve(body, edge.at) ?? gone(), to.point, to.dir),
-          pieces: () => piecesAt(edge.at),
+          pieces: () => (whole(), piecesAt(edge.at)),
           chain: () => {
+            whole();
             const order = chainOf();
             if (order === "branches") return order;
             return order.map(({ mid, reversed }) => (reversed ? reversePieces(piecesAt(mid)) : piecesAt(mid)));
@@ -5490,7 +5507,8 @@ export class Replayer {
       },
       plane: (ref) => {
         const at = got(this.locatePlane(step, ref, folded, ctx));
-        return from(at.component).plane(at);
+        // Answered by a face, it is the plane that face gives when it is named itself, its origin at the face's centre.
+        return at.ref.role === PLANE_ROLE ? from(at.component).plane(at) : source.face(ref).plane!;
       },
       axis: (ref) => {
         const at = got(this.locateDatum(step, ref, "axis", ctx.axes, folded, ctx)), to = from(at.component);
@@ -5510,6 +5528,7 @@ export class Replayer {
         return { frame: to.frame(s.frame), model: s.model, place };
       },
     };
+    return source;
   }
 
   /** What `read` takes from a construction step's references (datumSource), or what the step is when one gives nothing. */

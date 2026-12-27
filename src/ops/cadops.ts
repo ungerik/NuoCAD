@@ -9438,7 +9438,7 @@ export class PilotCadOps implements CadOps {
     if (bad) return fail(bad);
     if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
     const { aheadMint, ahead } = this;
-    let first: ErrorBase | null = null;
+    let first: ErrorBase | null = null, lacks = false;
     for (const call of methodCalls(id, params["refs"] as unknown[], (params["with"] ?? {}) as Record<string, unknown>)) {
       // Each try takes the step id a preview of this call built ahead: only the one that builds keeps it.
       this.aheadMint = aheadMint;
@@ -9454,8 +9454,11 @@ export class PilotCadOps implements CadOps {
         return unfit ? fail(unfit) : this.constructOp(command, p, m);
       });
       if (r.ok) return ok({ ...r.value, method: command });
+      if (!fits) continue;
       // A reference that names nothing comes before a value that is missing: no command takes it.
-      if (fits && (!first || (first.code === "BadParams" && r.error.code === "UnresolvedReference"))) first = r.error;
+      const at = String(r.error.context?.["pointer"]).split("/")[1] ?? "";
+      if (!first || (lacks && (r.error.code === "UnresolvedReference" || constructRefKeys(command).includes(at)))) first = r.error;
+      lacks = first === r.error && r.error.code === "BadParams" && !constructRefKeys(command).includes(at);
     }
     return fail(first ?? badParams(id, "/refs", `references one of its commands takes (${methodLabels(id)})`, params["refs"]));
   }

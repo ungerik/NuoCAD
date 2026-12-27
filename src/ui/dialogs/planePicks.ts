@@ -160,8 +160,8 @@ const isSketchRef = (v: unknown) => typeof v === "object" && v !== null && "sket
 
 /** What is selected when Offset Plane or Plane at Angle starts becomes its inputs (dialogs.rs take_preselection). */
 export function planePreselection(kind: MeasuredPlaneState["kind"], selection: readonly Sel[]): MeasuredPlaneState {
-  const first = (input: Input, but?: PlanePick): PlanePick | undefined => {
-    for (const x of selection) {
+  const first = (input: Input, but?: PlanePick, among = selection): PlanePick | undefined => {
+    for (const x of among) {
       const p = planePickOf(x, input);
       if (p && !("refused" in p) && !(kind === "anglePlane" && isSketchRef(p.ref)) && JSON.stringify(p.ref) !== JSON.stringify(but?.ref)) return p;
     }
@@ -169,7 +169,9 @@ export function planePreselection(kind: MeasuredPlaneState["kind"], selection: r
   };
   const base = first("base");
   if (kind === "offsetPlane") {
-    const through = first("through", base);
+    // Only what is a point: a round edge or face selected with the base is not there to give its centre, a click on one is.
+    const points = selection.filter((x) => x.kind !== "edge" && x.kind !== "face");
+    const through = first("through", base, points);
     return newOffsetPlane({ ...(base ? { base } : {}), ...(through ? { through } : {}) });
   }
   // The face that is the plane is not the axis too: what else is selected may be (an edge of it, a round face).

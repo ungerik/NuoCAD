@@ -99,7 +99,7 @@ describe("a circular pattern about a construction axis", () => {
 
   it("turns the other way about a reversed axis", () => {
     const { ops, axis } = cubes();
-    run(ops, "solid.pattern.circular", { bodies: ["Cube"], axis: { axis: "Axis1" }, count: 2, angle: 90 });
+    must(ops.solid.patternCircular({ bodies: ["Cube"], axis: { axis: "Axis1" }, count: 2, angle: 90 }, meta(ops, "a quarter")));
     expectClose(span(ops).slice(2, 4), [0, 12]);
     amend(ops, axis, { reverse: true });
     expectClose(span(ops).slice(2, 4), [-12, 2]);

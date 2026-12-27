@@ -16,8 +16,8 @@ import { selectionNow } from "../src/ui/agent/selection.js";
 import { COMMAND_HELP, COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { datumCall, datumInputs, datumTitle, newDatum, withMethod, type DatumDialogState } from "../src/ui/dialogs/datums.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
-import { dialogTakes, planeDialogPatch, shapeOf } from "../src/ui/dialogs/planePicks.js";
-import { isPlaneDialog } from "../src/ui/dialogs/planes.js";
+import { dialogTakes, planeDialogPatch, planePreselection, shapeOf } from "../src/ui/dialogs/planePicks.js";
+import { isPlaneDialog, type OffsetPlaneState } from "../src/ui/dialogs/planes.js";
 import icons from "../src/ui/generated/command-icons.json" with { type: "json" };
 import { datumMenuItems, deleteDatum, renameDatum, selectedDatums } from "../src/ui/planeActions.js";
 import { Browser, editFeature } from "../src/ui/shell/Browser.js";
@@ -481,12 +481,22 @@ describe("a recorded construction dialog", () => {
 });
 
 describe("what is selected when a construction dialog opens", () => {
+  it("gives Offset Plane a point to go through only where one is selected", async () => {
+    const { face, vertex, wall, rim } = await model();
+    const opened = (...selection: Sel[]) => planePreselection("offsetPlane", selection) as OffsetPlaneState;
+    // The pin's wall is no point, and the centre of a rim of the face would put the plane on the face itself.
+    for (const other of [wall, rim]) expect(opened(face("top"), other)).toMatchObject({ through: null, distance: opened(face("top")).distance });
+    expect(opened(face("top"), vertex([40, 30, 20])).through?.ref).toHaveProperty("vertex");
+  });
+
   // Trying every way around picks that fit nowhere took 2^n steps.
   it("goes into a list at once, whatever else is selected", () => {
     const points = Array.from({ length: 200 }, (_, i) => ({ ref: { construct_point: `p${i}` }, label: `Point${i}` }));
     const planes = Array.from({ length: 3 }, (_, i) => ({ ref: { plane: `s${i}` }, label: `Plane${i}` }));
     const d = newDatum("construct.point.average", [...points.slice(0, 100), ...planes, ...points.slice(100)]);
     expect(d.picks["points"]).toEqual(points);
+    const flat = Array.from({ length: 2000 }, (_, i) => ({ ref: { face: { step: "B", role: `f${i}` } }, label: `Face${i}` }));
+    expect(newDatum("construct.plane.tangent", flat, () => "flat").picks).toEqual({ face: [flat[0]], reference: [flat[1]] });
     // As many as there is room for, the first picked first, and each where the others still fit.
     expect(newDatum("construct.plane.perpendicular", [{ ref: { axis: "A" }, label: "A" }, ...planes]).picks).toEqual({ line: [{ ref: { axis: "A" }, label: "A" }], plane: [planes[0]] });
   });

@@ -1383,8 +1383,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     choose a face behind the plane a click takes (hide the plane by its eye); Find in Browser and in Timeline.
   - **A sketch whose face is gone** is answered with another flat face, not with a plane, by a person and an agent alike;
     once it has a face, Redefine Sketch Plane puts it on a plane. A sketch on a plane takes either.
-  - **Plane Through Axis And Point** takes a straight edge as the axis only and a round edge as its centre only: upstream
-    also takes the spot where the edge was picked as the point, and `construct.plane` there builds from two edges that
+  - **Plane Through Axis And Point** takes a straight edge as the axis only and a round edge as its centre only, and refuses
+    a round edge whose centre is on the axis: upstream takes the spot where the edge was picked as the point, and `construct.plane` there builds from two edges that
     neither meet nor run side by side.
   - **The clicked point** a tangent plane touches is known only for a face picked while the dialog is open. For a face
     selected before, the plane touches where the command puts it by itself.
@@ -1393,6 +1393,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **For agents:** `view.pick` answers a body's faces, edges and corners, never construction geometry, because its hit
     names a body. It is in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`,
     `{axis: …}`, `{construct_point: …}`).
+- **Bugs older than the axes and points, left so that saved designs stay as they are:**
+  - An Offset Plane whose base plane is gone, answered with a flat face, starts at the world origin laid onto the face; one
+    made on that face starts at the face's centre. Paste New copies it as made on the face, so a sketch on the copy is
+    shifted. Reproduce: a box at `[100, 0, 0]` in a component, an offset plane on another, the other deleted and the
+    conflict answered with the box's top, a rectangle on the plane, then `component.paste_new`. The other construction
+    planes start at the face's centre either way.
+  - `sketch.project` of an edge whose midpoint a later cut made a corner may take another edge of that corner
+    (`src/ops/links.ts`; the steps that take an edge as an axis or a path find the right one, `edgesAlong` in
+    `src/ops/replay.ts`).
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that

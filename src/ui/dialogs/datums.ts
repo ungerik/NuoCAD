@@ -175,7 +175,13 @@ export function fits(ref: unknown, need: DatumInput["need"], shapeOf: Shape = ()
 export function place(command: DatumDialogState["command"], picks: readonly PlanePick[], shapeOf?: Shape): Readonly<Record<string, readonly PlanePick[]>> {
   const inputs = datumInputs(command);
   // What fits nowhere is left out first: trying around it would double the ways with every pick of a list.
-  const able = picks.map((pick) => ({ pick, in: inputs.filter((x) => fits(pick.ref, x.need, shapeOf)) })).filter((x) => x.in.length > 0);
+  // Of picks that fit the same inputs, no more than those inputs hold can matter.
+  const alike = new Map<string, number>();
+  const able = picks.map((pick) => ({ pick, in: inputs.filter((x) => fits(pick.ref, x.need, shapeOf)) })).filter((x) => {
+    const key = x.in.map((y) => y.key).join(), n = (alike.get(key) ?? 0) + 1;
+    alike.set(key, n);
+    return n <= x.in.reduce((sum, y) => sum + y.max, 0);
+  });
   const all = Math.min(able.length, inputs.reduce((n, x) => n + x.max, 0));
   let best: Record<string, readonly PlanePick[]> = {}, most = 0;
   const put = (i: number, into: Record<string, readonly PlanePick[]>, placed: number): boolean => {

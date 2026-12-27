@@ -312,7 +312,9 @@ describe("construct.plane from picked geometry", () => {
     along(held.normal, [-20, 10, 0]);
     expect(refusal(p.ops, "construct.plane.axis_point", { axis: { axis: "Z" }, point: { point: [0, 0, 5] } })).toContain("use Plane Through Point, Square To Line");
     // A round edge's centre on the axis: the plane goes through the edge.
-    along(plane(p.ops, "axis_point", { axis: p.side, point: edge(p.ops, p.c, [55, 0, 10]) }).now().normal, [0, 1, 0]);
+    // A round edge stands for its centre; about the axis itself it says no one point.
+    along(plane(p.ops, "axis_point", { axis: { axis: "Z" }, point: edge(p.ops, p.c, [55, 0, 10]) }).now().normal, [0, 1, 0]);
+    expect(refusal(p.ops, "construct.plane.axis_point", { axis: p.side, point: edge(p.ops, p.c, [55, 0, 10]) })).toContain("the edge's centre is on the axis");
   });
 
   it("stands square to a plane along a line, and square to a line at a point", () => {
@@ -502,6 +504,8 @@ describe("construct.plane, construct.axis and construct.point choose their comma
     // A face that is not there is the reason, not the offset it would need; for a plane that is there, the offset is.
     const gone = p.ops.execute("construct.plane", { refs: [{ face: { step: p.b, role: "nope" } }] }, meta(p.ops, "gone"));
     expect(gone).toMatchObject({ ok: false, error: { code: "UnresolvedReference" } });
+    expect(refusal(p.ops, "construct.plane", { refs: [{ plane: "Nope" }] })).toContain("a construction plane by its step id or name");
+    expect(refusal(p.ops, "construct.plane", { refs: [{ sketch: "Nope" }] })).toContain("a sketch on the path");
     expect(refusal(p.ops, "construct.plane", { refs: [{ plane: "XY" }] })).toContain("/offset");
   });
 
@@ -557,6 +561,43 @@ describe("a construction step in the design", () => {
     const { conflict } = status(p.ops, c.feature);
     must(p.ops.resolve(conflict!.conflictKey, { rebind: { step: b.feature, role: "axis" } }, meta(p.ops, "resolve")));
     along(c.now().dir, [1, 0, 0]);
+  });
+
+  it("follows an edge a cut shortens to its middle, which other edges meet in then", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const bar = run(ops, "solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 10, name: "Bar" }).feature;
+    const tool = run(ops, "solid.box", { corner: [60, -5, -5], length: 60, width: 20, height: 20, name: "Tool", operation: "new" }).feature;
+    run(ops, "solid.combine", { target: "Bar", tools: ["Tool"], operation: "cut" });
+    const top = { edge: { step: bar, role: "+z|-y" } };
+    const line = axis(ops, "edge", { edge: top }), mid = point(ops, "along_path", { path: top, t: 0.5 });
+    expectClose([...mid.now()], [30, 0, 10]);
+    const move = (x: number) => must(ops.amend(tool, { corner: [x, -5, -5] }, meta(ops, "cut elsewhere")));
+    move(50);
+    along(line.now().dir, [1, 0, 0]);
+    expectClose([...mid.now()], [25, 0, 10]);
+    // A slot there: the line is the same.
+    must(ops.amend(tool, { corner: [50, -5, -5], length: 1 }, meta(ops, "a slot")));
+    along(line.now().dir, [1, 0, 0]);
+    expectClose([...reopened(ops).getState().axes![0]!.dir], [...line.now().dir]);
+  });
+
+  it("starts at the face's centre when a plane it was made from is answered by a face", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const box = run(ops, "solid.box", { corner: [100, 0, 0], length: 10, width: 20, height: 30, name: "Box" }).feature;
+    const level = run(ops, "construct.plane.offset", { base: "XY", offset: 20 }).feature;
+    const side = { plane: "XZ" }, top = { face: { step: box, role: "+z" } };
+    const [answered, named] = [plane(ops, "midplane", { a: { plane: level }, b: side }), plane(ops, "midplane", { a: top, b: side })];
+    must(ops.retract(level, meta(ops, "retract")));
+    must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: top.face }, meta(ops, "resolve")));
+    expectClose([...answered.now().origin, ...answered.now().normal], [...named.now().origin, ...named.now().normal]);
+  });
+
+  it("finds where lines that are nearly parallel meet", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    for (const [from, rise] of [[2000, 6e-6], [1000, 1e-5]] as const) {
+      const a = run(ops, "construct.axis.two_points", { a: { point: [from, 0, 0] }, b: { point: [from + 1000, rise, 0] } }).feature;
+      expectClose([...point(ops, "two_edges", { a: { axis: a }, b: { axis: "X" } }).now()], [from, 0, 0], 1e-3);
+    }
   });
 
   it("keeps an answer to a plane or point that is gone when something else of the step is edited", () => {

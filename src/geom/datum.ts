@@ -116,8 +116,9 @@ export function lineMeetsPlane(l: Line3, p: Frame): Vec3 {
 /** The middle of the closest points of two lines, and how far apart those are. */
 export function linesClosest(a: Line3, b: Line3): { readonly at: Vec3; readonly gap: number } {
   if (parallel(a.dir, b.dir, extent([a.origin, b.origin]))) refuse("parallel lines");
-  const w = sub(a.origin, b.origin), k = dot(a.dir, b.dir), d = dot(a.dir, w), e = dot(b.dir, w), den = 1 - k * k;
-  const pa = add(a.origin, a.dir, (k * e - d) / den), pb = add(b.origin, b.dir, (e - k * d) / den);
+  // By the cross product: one less the square of the cosine loses the angle of lines that are nearly parallel.
+  const n = cross(a.dir, b.dir), w = sub(b.origin, a.origin), den = dot(n, n);
+  const pa = add(a.origin, a.dir, dot(cross(w, b.dir), n) / den), pb = add(b.origin, b.dir, dot(cross(w, a.dir), n) / den);
   return { at: tidy(scale(add(pa, pb), 0.5)), gap: dist3(pa, pb) };
 }
 

@@ -742,14 +742,9 @@ export function resolvePlane(id: DatumCommand, p: Readonly<Record<string, unknow
       case "construct.plane.axis_point": {
         const line = lineOf(src, at("axis")), g = at("point");
         const onAxis = "the point is on the axis: pick a point off the axis to define a unique plane. For a plane square to the axis through this point, use Plane Through Point, Square To Line";
-        try {
-          return { frame: planeThroughLineAndPoint(line, pointOf(src, g)), outline: null };
-        } catch (e) {
-          // A round edge's centre on the axis: the plane goes through the edge itself, where it starts.
-          if (!(e instanceof DatumRefusal) || e.why !== "point on axis") throw e;
-          const rim = g.kind === "edge" ? new MeasuredPath(src.edge(g.ref).pieces()).at(0).at : bad(onAxis);
-          return { frame: asked({ "point on axis": onAxis }, () => planeThroughLineAndPoint(line, rim)), outline: null };
-        }
+        // Upstream goes through the spot where a round edge about the axis was picked; an edge named by its role has none.
+        const centre = "the edge's centre is on the axis, and any point of the edge would give another plane: pick one point, such as a construction point from Point Along Path";
+        return { frame: asked({ "point on axis": g.kind === "edge" ? centre : onAxis }, () => planeThroughLineAndPoint(line, pointOf(src, g))), outline: null };
       }
       case "construct.plane.three_points": {
         const [a, b, c] = [pointOf(src, at("a")), pointOf(src, at("b")), pointOf(src, at("c"))];

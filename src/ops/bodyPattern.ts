@@ -81,7 +81,8 @@ export interface PatternRectangularParams extends PatternObjects {
 
 /** solid.pattern.circular's params (upstream PatternCircularParams, its ported part). */
 export interface PatternCircularParams extends PatternObjects {
-  axis: "X" | "Y" | "Z" | { origin: Vec3; dir: Vec3 } | { sketch: string; curve: string } | { edge: EntityRef } | { face: EntityRef };
+  /** A text is X, Y or Z, or a construction axis by its step id or name, as `{ axis }` is. */
+  axis: string | { axis: string } | { origin: Vec3; dir: Vec3 } | { sketch: string; curve: string } | { edge: EntityRef } | { face: EntityRef };
   count: Expr;
   angle?: Expr;
   alignment?: PatternAlignment;

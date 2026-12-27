@@ -1,5 +1,5 @@
 {
-  "description": "The construct.axis.* and construct.point.* commands (upstream at 0b976da3): every axis and point made from a box, a cylinder, a sphere, a torus and a sketch, and from each other; construct.axis and construct.point, which find the command; refusals; then the bodies, the sketch and a parameter edited under them, a rename, an axis the others need deleted and answered with another, undo and redo.",
+  "description": "The construct.axis.* and construct.point.* commands (upstream at 0b976da3): every axis and point made from a box, a cylinder, a sphere, a torus and a sketch, and from each other; construct.axis and construct.point, which find the command; refusals; then the bodies, the sketch and a parameter edited under them, a rename, an axis the others need deleted and answered with another, undo and redo; a bar's edge followed when a cut ends it at its former middle.",
   "calls": [
     {
       "intent": "a box 40 x 30 x 20",
@@ -638,6 +638,105 @@
       "call": {
         "op": "retract",
         "stepId": "$8"
+      }
+    },
+    {
+      "intent": "a bar",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            200,
+            0,
+            0
+          ],
+          "length": 100,
+          "width": 10,
+          "height": 10,
+          "name": "Bar",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "a block to cut it with",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            260,
+            -5,
+            -5
+          ],
+          "length": 60,
+          "width": 20,
+          "height": 20,
+          "name": "Cutter",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "the bar's end cut off",
+      "call": {
+        "op": "execute",
+        "id": "solid.combine",
+        "params": {
+          "target": "Bar",
+          "tools": [
+            "Cutter"
+          ],
+          "operation": "cut"
+        }
+      }
+    },
+    {
+      "intent": "the axis along the bar's edge",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.edge",
+        "params": {
+          "edge": {
+            "edge": {
+              "step": "$40",
+              "role": "+z|-y"
+            }
+          },
+          "name": "Bar edge"
+        }
+      }
+    },
+    {
+      "intent": "the middle of the edge",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.along_path",
+        "params": {
+          "path": {
+            "edge": {
+              "step": "$40",
+              "role": "+z|-y"
+            }
+          },
+          "t": 0.5,
+          "name": "Bar middle"
+        }
+      }
+    },
+    {
+      "intent": "cut to half, where the uncut edge's middle was: the axis and the point stay on the edge",
+      "call": {
+        "op": "amend",
+        "stepId": "$41",
+        "params": {
+          "corner": [
+            250,
+            -5,
+            -5
+          ]
+        }
       }
     }
   ]
