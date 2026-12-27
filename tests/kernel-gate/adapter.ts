@@ -16,6 +16,8 @@ export interface SecondAdapter {
   /** Allocates memory that has nothing to do with the next call and keeps some of it, so that the call finds its instance's
    *  heap in another state: KERNEL_DISTURB=1 runs it before every call. OCCT orders some results by memory address. */
   readonly disturb?: () => void;
+  /** One call into the module that does nothing there, for scripts/kernel/timing.ts to time. */
+  readonly emptyCall?: () => void;
 }
 
 export type OpenAdapter = () => Promise<SecondAdapter>;
@@ -24,9 +26,14 @@ const ROOT = path.resolve(import.meta.dirname, "..", "..");
 /** Today's adapter once more, its bodies hidden behind handles: what the harness is checked with. */
 const TODAY = "tests/kernel-gate/today.ts";
 
-export async function openSecond(file: string | undefined = process.env.KERNEL_SECOND): Promise<SecondAdapter> {
-  const from = path.resolve(ROOT, file || TODAY);
+/** The `openAdapter` a file exports. */
+export async function adapterFile(file: string): Promise<OpenAdapter> {
+  const from = path.resolve(ROOT, file);
   const { openAdapter } = (await import(/* @vite-ignore */ pathToFileURL(from).href)) as { openAdapter?: OpenAdapter };
   if (!openAdapter) throw new Error(`${from} exports no openAdapter (tests/kernel-gate/adapter.ts)`);
-  return openAdapter();
+  return openAdapter;
+}
+
+export async function openSecond(file: string | undefined = process.env.KERNEL_SECOND): Promise<SecondAdapter> {
+  return (await adapterFile(file || TODAY))();
 }
