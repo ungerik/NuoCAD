@@ -38,10 +38,9 @@ sends nothing to its author or to anyone else.
   design to the file it is open from, in whatever folder that file is.
 - **What the agent sees:** whatever the server answers it: the design, its measurements, and pictures of it. In an open
   NuoCAD that includes what you have selected, after version 0.12.0 also what you select and change while you work and
-  what you answer when the agent asks you something there, and, when the agent asks for it, a picture of your own view. In the 3D
-  view that `show_design` puts into the chat, it includes what you click there. That view gets the design's shape
-  through the app you chat in, and asks for no access to the network. Where
-  the agent sends that is governed by the agent's provider (Anthropic, OpenAI or Google) and your settings there,
-  not by this plugin.
+  what you answer when the agent asks you something there, and, when the agent asks for it, a picture of your own view.
+  In the 3D view that `show_design` puts into the chat, it includes what you click there. That view gets the design's
+  shape through the app you chat in, and asks for no access to the network. Where the agent sends that is governed by
+  the agent's provider (Anthropic, OpenAI or Google) and your settings there, not by this plugin.
 
 Questions: https://github.com/ungerik/NuoCAD/issues

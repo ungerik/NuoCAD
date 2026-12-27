@@ -197,7 +197,7 @@ never thrown across the interface or the MCP boundary:
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23) | none | `id`, optional `cause` (`src/ops/errors.ts`; draft `spec/cad-api.ts` planned `operation`, `inputSummary`, `detail`, `traceId`) |
 | `EvaluationFailed` | the step is unbuildable on replay (committed for a single op; rolled back inside a `batch`) | committed (none in a rolled-back `batch`) | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown (or `none` for read/pre-commit MCP failures) | usually `detail` plus top-level `traceId` (`src/ops/errors.ts`; some MCP-layer failures omit them); reconcile by `operationId` |
-| `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, or the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20) | none | recovery: call again in a moment; `pending` for the call still running |
+| `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20), `view.highlight` timed out waiting for the tab or was superseded, or `user.ask`/`user.withdraw` hit another open request, a replay, a starting runtime, another design opening, or a Done already landing (2026-12-27) | none | recovery: call again in a moment; `pending` for the call still running |
 | `Running` | the call outlasted its wait (60 s, an hour for `batch`) in `nuocad-bridge`'s relay and still runs in the tab: not a failure (2026-12-20); also `cancel`'s answer for a call that cannot be cancelled | none for a read, else unknown | `pending` (the call's id), `tool`; `cancellable: false` from `cancel` |
 | `Unavailable` | a command is registered but this server runs nothing for it (an external or file-io command its host passed no handler for; NuoCAD's own, not upstream's) | none | `id`, `effects` |
 
@@ -549,18 +549,37 @@ upstream at `b01cd951`):
   `replaying: true` while the tab plays a replay. In
   `src/mcp/view.ts`; the scene in `src/view/scenePayload.ts`, the page in `src/mcp/app/viewer/`.
 - `user` (built 2026-12-27, V12; NuoCAD's own, upstream has none; `{id, params}`): asks the user in the open app and tells
-  what they did there. `Unavailable` without a tab.
-  - `user.ask` `{prompt, pick?: {kinds?, min?, max?}, values?, wait_s?}` shows a card and waits (45 s, at most 50). `kinds`
-    are those of `selection.get`. A value is `{parameter}` or `{step, param}`, with `label?`, `min?`, `max?` and `by?` (the
-    slider's step); `param` is `distance`, `translate/0`, a sketch dimension's `value`, or `dimensions/width` of a shape
-    drawn at typed sizes. All are parameters, or all of one step, and land as one undo step.
-  - `user.answer` `{ask?, wait_s?}` waits on. `state` is `waiting`, `answered` (`picked`, `values`, `note`), `declined`,
-    `withdrawn` or `closed` (`why`). `user.withdraw` `{ask?}` takes a request back.
+  what they did there. `Unavailable` without a linked tab or when Agent access is off.
+  - `user.ask` `{prompt, pick?: {kinds?, min?, max?}, values?, wait_s?}` shows a card and waits (45 s default, 0–50 s;
+    `prompt` 1–300 chars). `kinds` are those of `selection.get`, and `component` accepts a placed component (kind
+    `occurrence`); `min` defaults to 1 (1–64), `max` is `min` to 64 (at most 64 picks even when `max` is omitted). Faces
+    carry the ref a command takes (`{step, role}`), or `ref: null` when no command can name the face (another body has a
+    face of the same name). `values` takes 1–8 entries, each `{parameter}` or `{step, param}`, with `label?` (at most 80
+    chars), `min?`, `max?` and `by?` (the slider's step); `param` is `distance`, `translate/0`, a sketch dimension's
+    `value`, or `dimensions/width` of a shape drawn at typed sizes. All are parameters, or all of one step; Done waits
+    for edits under way, refuses a value that would break another step or move another asked value past its limit (saying
+    why), lands them as one undo step, and answers what the design then holds (with an optional `note` up to 1,000 chars).
+    Returns `Busy` if another session has an open request, a replay is playing, the runtime is starting, the user just
+    pressed Done on this session's open request, another design opened while preparing, or a newer `user.ask` from this
+    session took over; a session's newer `user.ask` withdraws its open one.
+  - `user.answer` `{ask?, wait_s?}` waits on (45 s default, 0–50 s; the app keeps the last 16 settled requests). `state`
+    is `waiting`, `answered` (`picked`, `values`, `note`), `declined`, `withdrawn` or `closed` (`why`). Until the session
+    reads a settled request's answer, its other tool replies carry a note saying that the request was settled
+    (`withUserAnswer`). `user.withdraw` `{ask?}` takes a request back (`Busy` while Done is landing values); withdrawing
+    or replacing a request emits no event.
   - `user.events` `{kinds?, since?, wait_s?}`: `selection`, `change`, `design` and `answer`, oldest first, never what an
-    agent did. The app holds the latest 200; `truncated` says that some before are gone.
+    agent did (including `ui`, `select.*` and `doc.open_link`). `wait_s` defaults to 0 (0–50 s). Returns up to 50 events
+    per page with `cursor` (for the next read; omitting `since` continues from what the session read last, `""` starts
+    from the oldest held), `truncated` (events before the page are gone, or the page reloaded), and `more` (more wait
+    past this page). The app holds the latest 200 events; `selection` carries `count`, `kinds` (of all selected) and the
+    first 64 `items`; `change` lists at most 32 values (`values_left_out` names the rest) and cuts long texts at 200 chars.
   - The feed is also the resource `nuocad://user/events` (`/{since}` after a cursor), with updates for a subscriber, and
-    `nuocad-mcp` in auto mode offers it by the MCP Events extension (protocol revision 2026-07-28) as `selection.changed`,
-    `parameter.changed`, `design.changed`, `design.opened` and `request.answered`. In `src/mcp/user.ts` and `events.ts`.
+    `nuocad-mcp` in auto mode offers it by the MCP Events extension (protocol revision 2026-07-28, cursor-based `check`
+    over the app's feed) as `selection.changed`, `parameter.changed`, `design.changed`, `design.opened` and
+    `request.answered` (states `answered`, `declined`, `closed`). Resuming from a cursor misses nothing the feed still
+    holds, a gap is told as `truncated`, a subscription opened before a tab links hears from that time on, and a session
+    that changed a design of its own (or runs with a design file or `--headless`) is refused a subscription with the
+    reason. In `src/mcp/user.ts` and `events.ts`.
 - A ref given to `view.fit`, `view.highlight` or `show_design` may be older than the last change of its body: it finds the
   same face, edge or corner as it is named now, every piece of a face since split, and nothing where the entity is gone or
   not certain, or where the step never gave that name (`src/view/names.ts`). Of a step that changed several bodies it may

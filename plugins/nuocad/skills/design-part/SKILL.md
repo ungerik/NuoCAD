@@ -61,7 +61,8 @@ When the next step hangs on something only the user can point at or judge (which
 
 The answer has the refs to give the next command. A value they set is in the design already: take the revision from the
 answer and don't amend it again. `state: "waiting"` means the card is still open: call `user.answer` to wait on.
-`Unavailable` means no NuoCAD is open: ask in the chat.
+`Unavailable` means the session is not in an open NuoCAD (none is linked, or the session stayed on its own design):
+ask in the chat.
 
 ## Changing a design
 

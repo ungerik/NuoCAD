@@ -1493,19 +1493,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Refs a command refuses (found 2026-12-23 in V11's review)**: `selection.get`, `view.pick` and a screenshot's labels
   give a face's ref with its role and its number both (`{step, index, role}`, `src/runtime/runtime.ts` `faceRefs`), and
   `sketch.create` and the other commands take one of the two (`src/ops/sketchplane.ts` `parseFaceRef`), so an agent that
-  passes the ref on as it stands is refused and has to drop the number. The live 3D view gives the role alone
-  (`src/mcp/app/scene.ts` `commandRef`): do the same in the three, and in the refs that recorded calls expect
-  (`tests/calls-export.test.ts`). Nor do the three say which place of a component was meant, one that stands in several:
-  the ref is the same in each, and a command given no `path` takes the first. The live 3D view gives the `path` beside
-  the ref (`Picked.path`). And they give a sketch's curve as `{sketch, id}`, where a projection, a sweep's path and a
-  revolve's axis take `{sketch, curve}` (`src/ops/links.ts` `parseLinkRef`), as the live 3D view gives it.
+  passes the ref on as it stands is refused and has to drop the number. The live 3D view (`src/mcp/app/scene.ts`
+  `commandRef`), `user.ask` and the user event feed (`src/ui/agent/selection.ts` `forCommands`) already give the role
+  alone: do the same in the three, and in the refs that recorded calls expect (`tests/calls-export.test.ts`). Nor do the
+  three say which place of a component was meant, one that stands in several: the ref is the same in each, and a command
+  given no `path` takes the first. The live 3D view gives the `path` beside the ref (`Picked.path`). And they give a
+  sketch's curve as `{sketch, id}`, where a projection, a sweep's path and a revolve's axis take `{sketch, curve}`
+  (`src/ops/links.ts` `parseLinkRef`), as the live 3D view gives it.
 - **A name that one step gave on two bodies finds the first (found 2026-12-24 in V11's review)**: a cut through two
   bodies names its walls alike on both, and so does a move of a plate together with the pin that cut its hole. A command
   takes `{step, role}` for the first body that has it (`src/ops/replay.ts` `partOf`), without a word, and turns a face's
   number into its role first, so `{step, index}` is no way out. The live 3D view says of the other body's that no
-  command can name it yet (`SceneName.shared`); `selection.get`, `view.pick` and the labels give the ref all the same. A
+  command can name it yet (`SceneName.shared`), and `user.ask` and the user event feed give `ref: null` (`forCommands`);
+  `selection.get`, `view.pick` and the labels give the ref all the same. A
   ref that says which body it means would settle it (the maker, as `heldRefs` in `src/view/refs.ts` holds it); look at
   upstream's entity refs first.
+- **A replay started while a refused Done is tried closes the agent's request (found 2026-12-27 in V12's review)**: with a
+  card open that asks for a parameter, type a value the design refuses, press Done, and start a replay before the refusal
+  shows. `follow` (`src/ui/agent/ask.ts`) then reads the replay's design, finds no such parameter, and closes the card.
+  Nothing in the design is lost, and the agent is told that the request closed. `follow` should skip the reading while a
+  replay plays, since the end of a replay runs it again; `land` has the same gap.
 - **3D curves of a component that was moved are drawn where it was made (found 2026-12-24 in V11's review)**: the
   snapshot moves a sketch's frame to where its component stands (`src/runtime/runtime.ts` `placedInComponent`), but not
   its 3D curves (`SketchView.wires`), which the app draws as they come: move a component by 50 mm, draw a 3D line in it,

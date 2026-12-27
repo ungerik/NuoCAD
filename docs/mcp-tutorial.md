@@ -242,7 +242,7 @@ NuoCAD exposes a compact, strongly typed set of MCP tools built over the same co
 | `execute`, `batch` | Run one or more parametric mutations (`sketch.*`, `solid.*`, `surface.*`, `parameters.*`, `component.*`, `material.*`, `requirement.*`) with `intent` and `expected_revision`, or cut the view open to see inside (`inspect.section`, which leaves the bodies whole). |
 | `amend`, `retract`, `resolve` | Edit earlier steps parametrically, delete steps, or resolve downstream reference conflicts explicitly. |
 | `screenshot`, `view` | Render pictures from the agent's own camera with optional face/edge/body/sketch labels, with some bodies hidden or see-through, or the model cut open (`section`), in that one picture, inspect the user's viewport, pick entities, set the selection by item or rule (`select.*`), or highlight geometry for you. |
-| `user` | Ask you in the app: `user.ask` opens a card where you pick a face, an edge or a body, or drag a value, and the agent goes on with your answer. `user.events` tells it what you selected and changed. NuoCAD 0.12.0 and older do not offer it. |
+| `user` | Ask you in the app: `user.ask` opens a card where you pick a face, an edge or a body, or drag a value, and the agent goes on with your answer. `user.events` tells it what you selected and changed. The desktop app and the plugin of version 0.12.0 and older do not offer it. |
 | `show_design` | Open a live 3D view of the design in the chat, in clients that show MCP Apps: it follows every change, shows what the agent highlights, and a click on a face, an edge or a corner tells the agent which one you mean. Other clients get a few lines of text. An older `nuocad-bridge` does not offer it. |
 | `file` | In the live app: updates linked STEP files (`component.update_links`). In standalone headless `nuocad-mcp`: also opens/saves `.nuocad` files (`doc.open`, `file.save`) and writes STEP/STL/3MF/DXF exports to disk with export evidence. In both: makes a link that holds the design (`doc.link`) and opens one (`doc.open_link`). |
 | `ui` | Optional UI automation (`ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent`) for testing — enabled automatically in development mode (`bun run dev`), otherwise off unless you enable **Let the agent use the mouse and keyboard** in Preferences. |
@@ -261,14 +261,18 @@ A card with the question opens over the model. Select the geometry, or drag the 
 
 ### Events: the agent reacts to what you do
 
-An agent can also follow along without a question ("whenever I change the width, check that the volume stays below 20 cm³"). `nuocad-mcp` offers this through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview), so the client has to support it. In Claude Code (2.1.345 or newer, signed in with a claude.ai plan) events are still experimental. Turn them on when you start it:
+An agent can also follow along without a question ("whenever I change the width, check that the volume stays below 20 cm³"). `nuocad-mcp` offers this through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview), so the client has to support it.
+
+This needs a `nuocad-mcp` newer than 0.12.0 (not released yet). The Claude Code and Codex plugin still installs 0.12.0, and the desktop app alone does not install `nuocad-mcp`. Install the `nuocad` package (from a checkout or the next release) and add it by its full path under a second name such as `nuocad-events`, because `npx nuocad-mcp` fails outside the folder it is installed in and `nuocad` may already be taken by the plugin:
 
 ```sh
-claude mcp add nuocad -- npx nuocad-mcp
+claude mcp add nuocad-events -- /path/to/nuocad-bridge/node_modules/.bin/nuocad-mcp
 CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
 ```
 
-Claude asks before it subscribes, and `/tasks` lists and stops subscriptions. Other clients, and any client connected over the HTTP address, use the `user` tool instead: `user.events` can wait for the next thing you do.
+In [Claude Code](https://code.claude.com/docs/en/mcp), MCP events are experimental and require version 2.1.345 or later, a Pro, Max or Ultra plan, a local interactive terminal session, a model that supports auto mode, Code Mode off, no gateway, and a permission mode other than `bypassPermissions` or `dontAsk`. Claude asks before it subscribes, and `/tasks` lists and stops subscriptions. After 20 responses without a message from you, Claude stops responding to events until you write again.
+
+Events arrive only while a NuoCAD tab or desktop window is linked (a session that already changed a design of its own, or started with a design file or `--headless`, cannot subscribe). Other clients, and any client connected over the HTTP address, use the `user` tool instead: `user.events` can wait for the next thing you do.
 
 ## Inspecting calls with the MCP Debug Window
 
