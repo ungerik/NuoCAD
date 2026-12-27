@@ -694,10 +694,10 @@ async function runSave<T extends BackendSaveResult & { ok: true }>(job: SaveJob<
 
 /** Whether a design is kept at `locator` already, for the backends that would replace it without asking (the others
  *  refuse by themselves, and Google Drive adds a second file). An S3 server may not know the condition S3Backend sends. */
-async function isTaken(locator: ProjectLocator): Promise<boolean> {
+async function isTaken(locator: ProjectLocator, signal?: AbortSignal): Promise<boolean> {
   if (locator.backend !== OPFS_BACKEND_ID && locator.backend !== S3_BACKEND_ID) return false;
   try {
-    const there = await getStorageRegistry().get(locator.backend)?.list?.(locator.backend === S3_BACKEND_ID ? { prefix: locator.params["key"] } : undefined);
+    const there = await getStorageRegistry().get(locator.backend)?.list?.(locator.backend === S3_BACKEND_ID ? { prefix: locator.params["key"] } : undefined, signal);
     return there?.some((x) => sameLocator(x.locator, locator)) ?? false;
   } catch (e) {
     if (e instanceof StorageError && e.code === "Forbidden") return false; // S3 keys that may write a bucket but not list it
@@ -734,8 +734,10 @@ export function saveDesignToBackend(
     includeSessions,
     signal,
     write: async (project) => {
+      // The keychain may wait for the user: the next Save must not, once this one is cancelled.
+      await (signal ? cancellable(readingSecrets, signal) : readingSecrets);
       previous = known();
-      if (!previous && !options?.force && (await isTaken(locator))) throw new StorageError("Conflict", taken);
+      if (!previous && !options?.force && (await isTaken(locator, signal))) throw new StorageError("Conflict", taken);
       if (signal?.aborted) throw new StorageError("Cancelled", "cancelled");
       const tracks = includeSessions();
       const { previewPng: _preview, ...rest } = options ?? {};
@@ -765,6 +767,7 @@ export function createGitHubRepoAndSaveDesign(
     includeSessions: () => input.includeSessions ?? false,
     signal,
     write: async (project) => {
+      await (signal ? cancellable(readingSecrets, signal) : readingSecrets);
       const saved = await getGitHubBackend().createRepoAndSave(input, project, signal);
       if (input.includeSessions) withTracks.add(saved);
       return { ok: true as const, saved };
@@ -860,7 +863,7 @@ const agreed = (question: string): boolean => typeof globalThis.confirm === "fun
 
 /** Saves the open design as an unpacked project into a folder the user picks (Chromium's `showDirectoryPicker`), asking
  *  first when something is in it that this design didn't come from. */
-export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null): Promise<boolean> {
+export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null, signal?: AbortSignal): Promise<boolean> {
   const s = useStore.getState();
   const pick = folderPicker();
   if (!pick) return s.say(`Save Folder: ${NO_PICKER}`, true), false;
@@ -868,7 +871,7 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
   try {
     const dir = await pick();
     const cur = useStorageUI.getState().currentFolder;
-    if (cur && (cur.dir === dir || (await dir.isSameEntry?.(cur.dir)))) return await saveToFolder(cur, order, previewPng);
+    if (cur && (cur.dir === dir || (await dir.isSameEntry?.(cur.dir)))) return await saveToFolder(cur, order, previewPng, false, signal);
     const { use, empty } = await useOfFolder(dir);
     const question =
       use === "project"
@@ -879,7 +882,7 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
             ? null
             : `Save Folder: "${dir.name}" already contains files and is not a NuoCAD project folder. Write project files into it anyway?`;
     if (question && !agreed(question)) return false;
-    return await saveToFolder({ dir, saved: {} }, order, previewPng, use !== "free");
+    return await saveToFolder({ dir, saved: {} }, order, previewPng, use !== "free", signal);
   } catch (e) {
     if (e instanceof Error && e.name === "AbortError") return false;
     s.say(`Save Folder: ${errorText(e)}`, true);
@@ -889,18 +892,19 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
 
 /** Saves the open design into `folder`. When it was changed there since (another program, a `git pull`), the user says
  *  whether to replace that; `replace`: they did. */
-async function saveToFolder(folder: FolderPlace, order: ReturnType<typeof asked>, previewPng: Uint8Array | null | undefined | "fresh", replace = false): Promise<boolean> {
+async function saveToFolder(folder: FolderPlace, order: ReturnType<typeof asked>, previewPng: Uint8Array | null | undefined | "fresh", replace = false, signal?: AbortSignal): Promise<boolean> {
   const { dir } = folder;
   const save = (force: boolean) =>
     saveOpenDesign({
       ...order,
       verb: "Save Folder",
       previewPng,
+      signal,
       write: async (project) => {
         // In the Save's turn: one before it may have written there.
         const cur = useStorageUI.getState().currentFolder;
         const previous = cur?.dir === dir ? cur.saved : folder.saved;
-        const { files, ...saved } = await writeFolder(dir, dir.name, project, { force, ...(previous.entryDigests ? { previous } : {}) });
+        const { files, ...saved } = await writeFolder(dir, dir.name, project, { force, ...(previous.entryDigests ? { previous } : {}) }, signal);
         return { ok: true as const, files, saved: { ...saved, locator: { backend: "folder", encoding: "directory" as const, displayName: dir.name, displayPath: dir.name, params: {} } } };
       },
       landed: ({ files, saved }) => ({ name: dir.name, said: `Saved unpacked project to folder ${dir.name} (${[`${files} files`, ...(saved.warnings ?? [])].join("; ")})` }),
@@ -908,7 +912,7 @@ async function saveToFolder(folder: FolderPlace, order: ReturnType<typeof asked>
     });
   const r = await save(replace);
   if (r.ok || r.code !== "Conflict") return r.ok;
-  if (!agreed(`Save Folder: the design in "${dir.name}" was changed since it was opened or saved here. Replace it with this one?`)) return false;
+  if (!agreed(`Save Folder: the design in "${dir.name}" was changed or saved there meanwhile. Replace it with this one?`)) return false;
   return (await save(true)).ok;
 }
 

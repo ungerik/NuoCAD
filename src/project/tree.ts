@@ -169,9 +169,9 @@ export function isManagedProjectPath(rel: string): boolean {
 /** What a folder is ahead of a save into it: a NuoCAD project, one that holds a file of a name NuoCAD would overwrite and
  *  isn't a project ("foreign": a web app's manifest.json), or "free". `names`: the files in it. */
 export function folderUse(names: Iterable<string>, manifest: Uint8Array | null): "project" | "foreign" | "free" {
-  const own = [...names].map(foldName).filter((n) => MANAGED_PROJECT_FILES.has(n));
-  if (own.length === 0) return "free";
-  if (!manifest || !own.includes(LOG_FILE)) return "foreign";
+  const all = new Set(names);
+  if (![...all].some((n) => MANAGED_PROJECT_FILES.has(foldName(n)))) return "free";
+  if (!manifest || !all.has(LOG_FILE)) return "foreign";
   try {
     const m = JSON.parse(new TextDecoder().decode(manifest)) as { format?: unknown } | null;
     return typeof m?.format === "string" && m.format.startsWith(FORMAT_PREFIX) ? "project" : "foreign";
@@ -238,6 +238,11 @@ export function planFolderSave(o: {
     (!o.previous || o.force === true || o.previous.has(name)) &&
     !(o.previous && o.includeSessions === false && SESSION_PATTERN.test(name));
   return { write, remove: o.project ? [...o.there.keys()].filter(stale) : [], digests: diff.digests };
+}
+
+/** `project` for a save as one file that leaves out this sitting's session track, but not those `previous` had there. */
+export function withoutNewSessions(project: Project, previous: ReadonlyMap<string, string> | undefined): Project {
+  return { ...project, files: new Map([...project.files].filter(([name]) => !name.startsWith("sessions/") || previous?.has(name) === true)) };
 }
 
 /** Validates a raw entry map (from a ZIP, a local directory, OPFS, Git, or cloud) and builds a `Project`. */

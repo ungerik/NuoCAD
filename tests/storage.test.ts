@@ -1036,13 +1036,14 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
     await expect(opfs.save(dirLoc, proj, { previous: { revisionToken: "wrong-token" } })).rejects.toMatchObject({ code: "Conflict" });
     await opfs.save(dirLoc, proj, { previous: { revisionToken: "wrong-token" }, force: true });
 
-    // Stale managed file cleanup without previous.entryDigests (while unrelated user files are preserved).
+    // Another design does not take its place unasked; when it does, the stale records go and the user's files stay.
     const extraFiles = new Map(proj.files);
     extraFiles.set("evidence.jsonl", new TextEncoder().encode('{"id":"old"}\n'));
     extraFiles.set("notes.txt", new TextEncoder().encode("keep me"));
-    await opfs.save(dirLoc, { ...proj, files: extraFiles });
+    await expect(opfs.save(dirLoc, proj)).rejects.toMatchObject({ code: "Conflict" });
+    await opfs.save(dirLoc, { ...proj, files: extraFiles }, { force: true });
     expect((await opfs.load(dirLoc)).project.files.has("evidence.jsonl")).toBe(true);
-    await opfs.save(dirLoc, proj); // no previous passed
+    await opfs.save(dirLoc, proj, { force: true }); // no previous passed
     const afterPrune = await opfs.load(dirLoc);
     expect(afterPrune.project.files.has("evidence.jsonl")).toBe(false);
     expect(afterPrune.project.files.has("notes.txt")).toBe(true);

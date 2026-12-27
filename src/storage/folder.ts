@@ -124,6 +124,7 @@ export async function writeFolder(dir: FolderHandle, label: string, project: Pro
   }
 
   const { use } = await useOfFolder(dir);
+  if (!force && !previous && use === "project") throw new StorageError("Conflict", `There is already a design at ${label}`);
   if (!force && use === "foreign") {
     throw new StorageError("Conflict", previous ? `${label} changed since it was opened or saved here` : `${label} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
   }

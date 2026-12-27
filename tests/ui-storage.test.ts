@@ -26,6 +26,7 @@ import {
   removeOpenDesignScreenshot,
   resetOpenDesignAutoPreview,
   saveDesignToBackend,
+  S3_BACKEND_ID,
   saveLocalDirectoryInBrowser,
   setStorageRegistry,
   STORAGE_SETTINGS_KEY,
@@ -669,7 +670,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
       const theirs = new TextEncoder().encode('{"schema":1,"theirs":true}\n');
       dir.files.set("log.jsonl", theirs);
       expect(await saveCommand()).toBe(false);
-      expect(questions.splice(0)).toEqual([expect.stringContaining("was changed since")]);
+      expect(questions.splice(0)).toEqual([expect.stringContaining("was changed or saved there meanwhile")]);
       expect(dir.files.get("log.jsonl")).toBe(theirs);
       answer = true;
       expect(await saveCommand()).toBe(true);
@@ -719,6 +720,30 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     b.finish(1);
     expect((await third).ok).toBe(true);
     expect(b.written).toEqual(["First", "Third"]);
+  });
+
+  it("a cancelled Save that a service doesn't answer holds up no other", async () => {
+    const b = await heldBackend();
+    const reg = new StorageRegistry();
+    const signals: (AbortSignal | undefined)[] = [];
+    reg.register({ id: S3_BACKEND_ID, label: "S3", capabilities: {}, list: (_s: unknown, signal?: AbortSignal) => (signals.push(signal), new Promise((_, no) => signal?.addEventListener("abort", () => no(new StorageError("Cancelled", "x"))))) } as unknown as StorageBackend, { isDefault: true });
+    setStorageRegistry(reg);
+    const stop = new AbortController();
+    const hung = saveDesignToBackend(s3Locator("a", "parts", "https://s3.test"), undefined, stop.signal);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    const dir = fakeOpfsDir("next");
+    const g = globalThis as unknown as { showDirectoryPicker?: unknown };
+    const before = g.showDirectoryPicker;
+    g.showDirectoryPicker = async () => dir;
+    try {
+      const next = saveLocalDirectoryInBrowser();
+      stop.abort();
+      expect(await hung).toMatchObject({ code: "Cancelled" });
+      expect(await next).toBe(true);
+    } finally {
+      g.showDirectoryPicker = before;
+    }
+    expect(b.written).toEqual([]);
   });
 
   // Decision D7: a track shows how someone worked, and a repository may be public.

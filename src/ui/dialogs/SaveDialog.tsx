@@ -249,7 +249,7 @@ export function SaveDialog() {
         return;
       }
       if (tab === "local-dir") {
-        const ok = await saveLocalDirectoryInBrowser(previewPng);
+        const ok = await saveLocalDirectoryInBrowser(previewPng, signal);
         if (ok) close();
         return;
       }

@@ -141,11 +141,12 @@ export class OpfsBackend implements StorageBackend {
     const key = this.keyOf(locator);
 
     if (locator.encoding === "zip") {
-      if (!options?.force && options?.previous?.revisionToken) {
+      if (!options?.force) {
         try {
           const existing = await (await ws.getFileHandle(key)).getFile();
+          if (!options?.previous) throw new StorageError("Conflict", `There is already a design at ${locator.displayPath}`);
           const remote = `${existing.lastModified}:${existing.size}`;
-          if (remote !== options.previous.revisionToken) {
+          if (options.previous.revisionToken && remote !== options.previous.revisionToken) {
             throw new StorageError("Conflict", `${key} changed in Browser Workspace since it was loaded`, { remoteRevision: remote });
           }
         } catch (e) {

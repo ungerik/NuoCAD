@@ -128,6 +128,35 @@ describe("the desktop edition's storage credentials", () => {
     expect(JSON.parse(text!)).toEqual({ gdriveSignIn: { accessToken: "g" }, dropboxToken: "d", s3AccessKeyId: "id", s3SecretAccessKey: "key" });
   });
 
+  it("brings back a service connected again, but not what it had before it was disconnected", async () => {
+    const dir = tmp();
+    let [locked, refuses] = [true, false];
+    const box: SecretBox = {
+      available: async () => true,
+      encrypt: async (t) => { if (refuses) throw new Error("no"); return keychain.encrypt(t); },
+      decrypt: async (b) => { if (locked) throw new Error("locked"); return keychain.decrypt(b); },
+    };
+    const start = async () => { const s = createStorageSecrets({ userData: dir, box }); await s.load(); return s; };
+    await createStorageSecrets({ userData: dir, box: keychain }).save(JSON.stringify({ githubToken: "old", gdriveToken: "g" }));
+    const first = await start();
+    await first.save(JSON.stringify({ githubToken: "second", dropboxToken: "d" }));
+    // Disconnected while the keychain takes nothing: neither the old account nor a loss of the others.
+    refuses = true;
+    await first.save(JSON.stringify({ dropboxToken: "d" }));
+    refuses = false;
+    locked = false;
+    expect(JSON.parse((await (await start()).load()).text!)).toEqual({ dropboxToken: "d", gdriveToken: "g" });
+    // Connected again, and that file can't be read at a later start either.
+    locked = true;
+    const second = await start();
+    await second.save(JSON.stringify({ githubToken: "x" }));
+    await second.save(JSON.stringify({ dropboxToken: "e" }));
+    await second.save(JSON.stringify({ dropboxToken: "e", githubToken: "again" }));
+    await (await start()).save(JSON.stringify({ onedriveToken: "o" }));
+    locked = false;
+    expect(JSON.parse((await (await start()).load()).text!)).toEqual({ onedriveToken: "o", dropboxToken: "e", githubToken: "again", gdriveToken: "g" });
+  });
+
   it("never asks the keychain for having nothing to keep", async () => {
     const dir = tmp();
     let asked = 0;

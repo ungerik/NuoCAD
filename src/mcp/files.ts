@@ -350,6 +350,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         }
         const res = saveDirectory(target, localLocator(target, "directory"), saved);
         writtenBytes = res.totalBytes ?? 0;
+        warnings.push(...(res.warnings ?? []));
       } else {
         const bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
         if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);

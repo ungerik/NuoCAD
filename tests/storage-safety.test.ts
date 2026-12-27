@@ -219,6 +219,17 @@ describe("local Git, beside the user's own work", () => {
     await expect(backend.save(loc, project({ "audio.jsonl": text("mine") }), { previous: saved })).rejects.toMatchObject({ code: "Conflict" });
   });
 
+  it("finds no change in a record the ignore rules leave out", async () => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
+    fs.mkdirSync(path.join(repo, "part"));
+    fs.writeFileSync(path.join(repo, "part/.nuocad-ignore"), "audio.jsonl\n");
+    await backend.save(loc, project());
+    fs.writeFileSync(path.join(repo, "part/audio.jsonl"), "{}\n");
+    const loaded = await backend.load(loc);
+    await backend.save(loc, changed(loaded.project, '{"schema":1,"x":1}\n'), { previous: loaded });
+  });
+
   it("can save again after a commit that failed, and starts a repository around the user's files", async () => {
     const { repo, git, backend } = start();
     fs.writeFileSync(path.join(repo, "README.md"), "my own\n");
@@ -226,8 +237,10 @@ describe("local Git, beside the user's own work", () => {
     fs.writeFileSync(path.join(repo, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     await expect(backend.initAndSave(loc, project())).rejects.toMatchObject({ code: "IO" });
     fs.rmSync(path.join(repo, ".git/hooks/pre-commit"));
-    await backend.initAndSave(loc, changed(project(), '{"schema":1,"x":1}\n'));
-    expect(git("ls-files")).toContain("part/log.jsonl");
+    // Not another design's place, though: the first was never committed.
+    await expect(backend.save(loc, changed(project(), '{"schema":1,"other":1}\n'))).rejects.toMatchObject({ code: "Conflict" });
+    await backend.initAndSave(loc, changed(project(), '{"schema":1}\n{"n":1}\n'));
+    expect(git("ls-tree", "-r", "--name-only", "HEAD").split("\n")).toEqual(expect.arrayContaining(["part/log.jsonl", ".gitattributes", ".nuocad-ignore"]));
     expect([read(repo, "README.md"), read(repo, ".gitignore")]).toEqual(["my own\n", "sessions/\n"]);
   });
 
@@ -308,6 +321,23 @@ describe("GitHub", () => {
     expect(state.tree.has("sessions/s1.jsonl")).toBe(true);
   });
 
+  it("keeps the tracks of a design kept as one file, and adds none", async () => {
+    const zip = githubLocator({ owner: "a", repo: "b", branch: "main", subpath: "part.nuocad" }, "zip", "part");
+    const { backend } = github({ "part.nuocad": writeProject(project({ "sessions/s1.jsonl": text("t") })) });
+    const loaded = await backend.load(zip);
+    const files = new Map([...loaded.project.files, ["sessions/s2.jsonl", text("new")]]);
+    const saved = await backend.save(zip, { ...loaded.project, log: '{"schema":1,"x":1}\n', files }, { previous: loaded, includeSessions: false });
+    expect([...(await backend.load(zip)).project.files.keys()]).toEqual(["sessions/s1.jsonl"]);
+    expect(saved.entryDigests!.has("sessions/s1.jsonl")).toBe(true);
+  });
+
+  // GitHub has LOG.JSONL and log.jsonl side by side, so this is no project whose records may go.
+  it("takes no folder for a project by names in another case", async () => {
+    const { state, backend } = github({ "manifest.json": text('{"format":"nuocad-project/1"}'), "LOG.JSONL": text("x"), "audio.jsonl": text("theirs") });
+    await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict" });
+    expect(state.tree.has("audio.jsonl")).toBe(true);
+  });
+
   // Force Overwrite means the files, never the branch: a push between reading its head and moving it would be lost.
   it("never drops a commit pushed meanwhile, and never asks the browser's cache", async () => {
     const { state, backend } = github(other);
@@ -370,7 +400,7 @@ describe("cloud services", () => {
       await late;
       // Headers and then nothing: a body that doesn't end would hold up every later save.
       const half = new Response(new ReadableStream({ start: (c) => c.enqueue(text("{")) }));
-      const stalled = expect(safeFetch(async () => half, "https://api.example.com").then((r) => r.text())).rejects.toBeDefined();
+      const stalled = expect(safeFetch(async () => half, "https://api.example.com").then((r) => r.text())).rejects.toMatchObject({ code: "Network", message: "api.example.com stopped answering" });
       await vi.advanceTimersByTimeAsync(61_000);
       await stalled;
       const stop = new AbortController();
@@ -380,6 +410,11 @@ describe("cloud services", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("answers without a body stay as they are", async () => {
+    const res = { status: 204, body: new ReadableStream() } as unknown as Response; // as Chromium has them
+    expect(await safeFetch(async () => res, "https://api.example.com")).toBe(res);
   });
 
   it("Google Drive's file keeps the name it got there, and is not written in the trash", async () => {

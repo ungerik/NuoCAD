@@ -108,9 +108,13 @@ export async function safeFetch(fetchFn: FetchLike, url: string, init?: SafeFetc
   }
 }
 
+/** Answers without a body, for which Chromium has an empty one all the same, and which can't be made with any. */
+const NO_BODY: readonly number[] = [204, 205, 304];
+
 /** `res`, whose body fails as "Network" when nothing more of it arrives for ANSWER_MS. */
 function withoutStall(res: Response, host: string, stop: () => void): Response {
-  if (!res.body) return res;
+  if (!res.body || NO_BODY.includes(res.status)) return res;
+  let failed: unknown;
   const reader = (res.body as ReadableStream<Uint8Array>).getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(c) {
@@ -121,12 +125,19 @@ function withoutStall(res: Response, host: string, stop: () => void): Response {
         if (done) c.close();
         else c.enqueue(value);
       } catch (e) {
-        c.error(e);
+        failed = e instanceof Error && e.name === "AbortError" ? new StorageError("Cancelled", "request cancelled", { cause: e }) : e;
+        c.error(failed);
       } finally {
         clearTimeout(timer);
       }
     },
     cancel: (why) => reader.cancel(why),
   });
-  return new Response(body as BodyInit, { status: res.status, statusText: res.statusText, headers: res.headers });
+  const out = new Response(body as BodyInit, { status: res.status, statusText: res.statusText, headers: res.headers });
+  // Chromium says only "Failed to fetch" for a stream that failed.
+  for (const name of ["arrayBuffer", "json", "text"] as const) {
+    const read = out[name].bind(out) as () => Promise<never>;
+    Object.defineProperty(out, name, { value: () => read().catch((e: unknown) => Promise.reject(failed ?? e)) });
+  }
+  return out;
 }

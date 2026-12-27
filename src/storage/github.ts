@@ -28,6 +28,7 @@ import {
   PROJECT_EXTENSION,
   ProjectBoundsError,
   projectToEntries,
+  withoutNewSessions,
   type Project,
 } from "../project/tree.js";
 import { errorText } from "../util/error.js";
@@ -711,15 +712,16 @@ export class GitHubBackend implements VersionedStorageBackend {
 
     if (locator.encoding === "zip") {
       if (!p.subpath) throw new StorageError("BadFormat", "zip project on GitHub requires a filename in subpath (e.g. part.nuocad)");
+      const whole = includeSessions ? project : withoutNewSessions(project, options?.previous?.entryDigests);
       let bytes: Uint8Array;
       try {
-        bytes = writeProject(project, undefined, { includeSessions });
+        bytes = writeProject(whole);
       } catch (e) {
         if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
         throw e;
       }
       desired.set(p.subpath, bytes);
-      digests = entryDigests(projectToEntries(project, undefined, { includeSessions }));
+      digests = entryDigests(projectToEntries(whole));
     } else {
       let entries: Map<string, Uint8Array>;
       try {
