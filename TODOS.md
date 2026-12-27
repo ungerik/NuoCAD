@@ -1403,12 +1403,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     it, but a projection, Extend and Ruled Surface take one half without saying so.
   - An Offset Plane whose lost base plane was answered with a flat face before 2026-12-27 keeps starting at the world origin
     laid onto the face, so that saved designs stay as they are; undo and answer again to start it at the face's centre.
-- **A sketch's line projected after its sketch went to another component jumps at Finish Sketch, without a warning** (older
-  than this work; found 2026-12-27 with random designs, 20 of 3,000). In the root: sketch A with a line, sketch B, an extrude
-  of B, `component.move_features` of A and the extrude to a component that stands elsewhere, Edit Sketch on B, project A's
-  line, Finish Sketch. The move waits for the extrude and so for B: B reads A where it was before the move. A body read
-  that way is warned about (`staleOutlines` in `src/ops/replay.ts`), a sketch is not. `readRefs` there takes the source
-  where the waiting moves put it only when they take B too.
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that

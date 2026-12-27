@@ -535,6 +535,30 @@ describe("a step that a later one has to be built before", () => {
       allOk(ops);
     });
 
+    // The move takes the source and the extrude of the edited sketch, or the axis made from it, so it waits for that sketch.
+    it.each(["solid.extrude", "construct.axis.edge"])("projects a line of a sketch that moved alone from where it is now (after %s)", (command) => {
+      let other = { sketch: "", curve: "" };
+      const { ops, part, away } = lineBesidePart((o) => {
+        other = { sketch: run(o, "sketch.create", { plane: "XY" }).feature, curve: "" };
+        other.curve = run(o, "sketch.line", { points: [[20, 10], [30, 10]] }).created!.curves[0]!;
+        run(o, "sketch.finish", {});
+      });
+      const target = run(ops, "sketch.create", { plane: "XY" }).feature;
+      run(ops, "sketch.rectangle.two_point", { p0: [30, 0], p1: [40, 10] });
+      const curve = run(ops, "sketch.line", { points: [[5, 35], [5, 60]], construction: true }).created!.curves[0]!;
+      run(ops, "sketch.finish", {});
+      const made = run(ops, command, command === "solid.extrude" ? { sketch: target, distance: 4 } : { edge: { sketch: target, curve } }).feature;
+      run(ops, "component.move_features", { features: [other.sketch, made], component: part });
+      away();
+      const linked = () => ops.sketches().find((s) => s.stepId === target)!.points.filter((p) => p.link).map((p) => p.pos).flat();
+      run(ops, "sketch.edit", { sketch: target });
+      run(ops, "sketch.project", { refs: [other] });
+      expectClose(linked(), [120, 60, 130, 60]);
+      run(ops, "sketch.finish", {});
+      expectClose(linked(), [120, 60, 130, 60]);
+      allOk(ops);
+    });
+
     it("projects into the sketch from where it stayed when the move of it fails", () => {
       let box = "";
       const { ops, part, line, away } = lineBesidePart((o) => void (box = run(o, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature));

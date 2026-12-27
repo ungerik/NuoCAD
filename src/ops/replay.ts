@@ -5611,12 +5611,13 @@ export class Replayer {
     const list = stepRefs(command, step.params);
     if (!list || !list.length) return stepFailed(base, "refs must list what to project");
     // Where the sketch is at this place in the log: an earlier move of it to another component may still wait, for what
-    // is made from the sketch and so for this very session (holdsUp, waitersOf). What it reads is then taken where the
-    // waiting moves put it too; where none takes the sketch, a body is read as it stood before them (openEdited).
+    // is made from the sketch and so for this very session (holdsUp, waitersOf). Another sketch it reads is taken where
+    // the waiting moves put it too, and so is a body where one of them takes this sketch; else a body is read as it stood
+    // before them (openEdited), which Finish Sketch warns about (staleOutlines).
     const passed = ctx.readEarly?.get(step.stepId)?.passed ?? [];
     const component = componentAfter(ctx, passed, target.component, target.stepId);
     const sketchMoves = passed.some((s) => s.command === "component.move_features" && moveTakes(ctx, s, target.stepId)) ? passed : [];
-    const sketchIn = (sk: SketchState): string => componentAfter(ctx, sketchMoves, sk.component, sk.stepId);
+    const sketchIn = (sk: SketchState): string => componentAfter(ctx, passed, sk.component, sk.stepId);
     const findSketch = (key: string): SketchState | undefined => {
       const direct = ctx.sketches.get(key);
       if (direct) return direct;
