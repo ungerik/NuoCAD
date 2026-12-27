@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { toolContext } from "../src/mcp/context.js";
 import { nodeFileHandlers } from "../src/mcp/files.js";
 import { assetName, writeProject, type Project } from "../src/project/container.js";
+import { logIdOf } from "../src/project/track-file.js";
 import { createIgnoreMatcher } from "../src/project/ignore.js";
 import { entryDigests, foldersOf, folderUse, planFolderSave, projectToEntries } from "../src/project/tree.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -227,7 +228,10 @@ describe("local Git, beside the user's own work", () => {
     await backend.save(loc, project());
     fs.writeFileSync(path.join(repo, "part/audio.jsonl"), "{}\n");
     const loaded = await backend.load(loc);
-    await backend.save(loc, changed(loaded.project, '{"schema":1,"x":1}\n'), { previous: loaded });
+    // The design's own is written all the same, and is no change someone else made either.
+    const own = { ...loaded.project, log: '{"schema":1,"x":1}\n', files: new Map([["audio.jsonl", text("mine\n")]]) };
+    const saved = await backend.save(loc, own, { previous: loaded });
+    await backend.save(loc, { ...own, log: '{"schema":1,"x":2}\n' }, { previous: saved });
   });
 
   it("can save again after a commit that failed, and starts a repository around the user's files", async () => {
@@ -235,11 +239,14 @@ describe("local Git, beside the user's own work", () => {
     fs.writeFileSync(path.join(repo, "README.md"), "my own\n");
     const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
     fs.writeFileSync(path.join(repo, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-    await expect(backend.initAndSave(loc, project())).rejects.toMatchObject({ code: "IO" });
+    // As the app writes them: a log's header has the time it was written, another one at each try.
+    const at = (time: string, step: string) => changed(project(), `{"schema":1,"saved":"${time}"}\n{"entry":{"operationId":"${step}"}}\n`);
+    expect(logIdOf(at("1", "a").log).first).toBe("a");
+    await expect(backend.initAndSave(loc, at("1", "a"))).rejects.toMatchObject({ code: "IO" });
     fs.rmSync(path.join(repo, ".git/hooks/pre-commit"));
     // Not another design's place, though: the first was never committed.
-    await expect(backend.save(loc, changed(project(), '{"schema":1,"other":1}\n'))).rejects.toMatchObject({ code: "Conflict" });
-    await backend.initAndSave(loc, changed(project(), '{"schema":1}\n{"n":1}\n'));
+    await expect(backend.save(loc, at("2", "b"))).rejects.toMatchObject({ code: "Conflict" });
+    await backend.initAndSave(loc, at("3", "a"));
     expect(git("ls-tree", "-r", "--name-only", "HEAD").split("\n")).toEqual(expect.arrayContaining(["part/log.jsonl", ".gitattributes", ".nuocad-ignore"]));
     expect([read(repo, "README.md"), read(repo, ".gitignore")]).toEqual(["my own\n", "sessions/\n"]);
   });

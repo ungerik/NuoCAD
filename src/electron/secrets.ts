@@ -177,8 +177,10 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
           }
           if (servicesIn(text).size === 0) {
             // None left. The keychain isn't asked for that: it may ask the user for the password.
-            keepAside(text, false);
-            if (!unread) fs.rmSync(file, { force: true });
+            // One that could not be read may have the service just disconnected: it is set aside without that.
+            const aside = unread && goneFrom(text).length > 0;
+            keepAside(text, aside);
+            if (!unread || aside) fs.rmSync(file, { force: true });
             known = null;
             return { kept: false, encrypted: false };
           }

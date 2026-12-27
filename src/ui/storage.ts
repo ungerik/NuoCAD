@@ -626,6 +626,8 @@ interface SaveJob<T extends BackendSaveResult & { ok: true }> {
   /** What the failure messages begin with. */
   readonly verb: string;
   readonly signal?: AbortSignal | undefined;
+  /** What the place needs first (signedInTo), which a cancelled Save doesn't make the next one wait for. */
+  ready?(): Promise<unknown>;
   write(project: Project): Promise<T>;
   /** The saved design's name, and what to say. */
   landed(done: T): { readonly name: string; readonly said: string };
@@ -652,7 +654,19 @@ async function runSave<T extends BackendSaveResult & { ok: true }>(job: SaveJob<
   const s = useStore.getState();
   /** Told to the user already. */
   const cancelled = { ok: false as const, error: "cancelled", code: "Cancelled" as const };
+  const failed = (e: unknown) => {
+    if (job.signal?.aborted) return cancelled;
+    const failure = { ok: false as const, error: errorText(e), ...(e instanceof StorageError ? { code: e.code } : {}), ...job.failed?.(e) };
+    s.say(`${job.verb}: ${failure.error}`, true);
+    return failure;
+  };
   if (job.signal?.aborted) return cancelled;
+  try {
+    const ready = job.ready?.();
+    if (ready) await (job.signal ? cancellable(ready, job.signal) : ready);
+  } catch (e) {
+    return failed(e);
+  }
   const previewPng = job.previewPng === "fresh" ? await freshPreview() : job.previewPng;
   const built = await buildCurrentProject({ previewPng, includeSessions: job.includeSessions?.() });
   if (job.signal?.aborted) return cancelled;
@@ -685,11 +699,14 @@ async function runSave<T extends BackendSaveResult & { ok: true }>(job: SaveJob<
     s.say(exports ? `${said}; Export on save wrote nothing, as it works only for a design saved as a local .nuocad file` : said);
     return done;
   } catch (e) {
-    if (job.signal?.aborted) return cancelled;
-    const failure = { ok: false as const, error: errorText(e), ...(e instanceof StorageError ? { code: e.code } : {}), ...job.failed?.(e) };
-    s.say(`${job.verb}: ${failure.error}`, true);
-    return failure;
+    return failed(e);
   }
+}
+
+/** Waits for a service's credentials: for the keychain, which may ask the user, and for the renewal of a sign-in. */
+async function signedInTo(backend: string): Promise<void> {
+  if (backend in SIGN_IN_KEYS) await cloudToken(backend as SignInProvider);
+  else if (backend !== OPFS_BACKEND_ID) await readingSecrets;
 }
 
 /** Whether a design is kept at `locator` already, for the backends that would replace it without asking (the others
@@ -733,9 +750,8 @@ export function saveDesignToBackend(
     previewPng: options?.previewPng,
     includeSessions,
     signal,
+    ready: () => signedInTo(locator.backend),
     write: async (project) => {
-      // The keychain may wait for the user: the next Save must not, once this one is cancelled.
-      await (signal ? cancellable(readingSecrets, signal) : readingSecrets);
       previous = known();
       if (!previous && !options?.force && (await isTaken(locator, signal))) throw new StorageError("Conflict", taken);
       if (signal?.aborted) throw new StorageError("Cancelled", "cancelled");
@@ -766,8 +782,8 @@ export function createGitHubRepoAndSaveDesign(
     previewPng: options?.previewPng,
     includeSessions: () => input.includeSessions ?? false,
     signal,
+    ready: () => signedInTo(GITHUB_BACKEND_ID),
     write: async (project) => {
-      await (signal ? cancellable(readingSecrets, signal) : readingSecrets);
       const saved = await getGitHubBackend().createRepoAndSave(input, project, signal);
       if (input.includeSessions) withTracks.add(saved);
       return { ok: true as const, saved };

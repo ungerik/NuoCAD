@@ -157,6 +157,17 @@ describe("the desktop edition's storage credentials", () => {
     expect(JSON.parse((await (await start()).load()).text!)).toEqual({ onedriveToken: "o", dropboxToken: "e", githubToken: "again", gdriveToken: "g" });
   });
 
+  it("does not bring back a service disconnected while nothing could be read or written", async () => {
+    const dir = tmp();
+    await createStorageSecrets({ userData: dir, box: keychain }).save(JSON.stringify({ dropboxToken: "old", githubToken: "g" }));
+    const no = async () => { throw new Error("no"); };
+    const refusing = createStorageSecrets({ userData: dir, box: { ...keychain, encrypt: no, decrypt: no } });
+    await refusing.load();
+    await refusing.save(JSON.stringify({ dropboxToken: "new" }));
+    await refusing.save("{}");
+    expect(JSON.parse((await createStorageSecrets({ userData: dir, box: keychain }).load()).text!)).toEqual({ githubToken: "g" });
+  });
+
   it("never asks the keychain for having nothing to keep", async () => {
     const dir = tmp();
     let asked = 0;
