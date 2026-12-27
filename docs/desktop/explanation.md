@@ -24,6 +24,7 @@ The desktop edition ships the exact same built browser app (`dist/app`) inside a
   │  app://nuocad/ ──► dist/app (appFiles.ts: jailed path mapping + strict CSP)       │
   │  Window guards ──► blocks external navigation/webviews, links → user's browser    │
   │  Design links  ──► nuocad:// to the renderer, HTTPS downloads in main            │
+  │  Storage       ──► browser sign-in, token renewal and saved credentials          │
   │  ComputeHost   ──► HF Endpoint / Space (net.fetch + safeStorage keychain)         │
   │                    "This computer" (bridge.json adapters, process-tree cleanup)   │
   │  MCP Listener  ──► 127.0.0.1:<port> (/mcp, /mcp/status, /v1/health, /debug)       │
@@ -37,8 +38,8 @@ The desktop edition ships the exact same built browser app (`dist/app`) inside a
   ┌─────────────────── Renderer (Sandboxed Chromium) ── src/ui/ ──────────────────────┐
   │  Identical browser UI + CAD runtime Module Worker (OCCT WASM + PlaneGCS WASM)     │
   │  Agent link (windowLink.ts → answerer.ts → mcp/dispatch.ts) over IPC              │
-  │  Zero network/loopback egress (CSP connect-src 'self' data: blob:)                │
-  │  Never sees HF tokens or the MCP client bearer credential                         │
+  │  Calls named storage services with credentials from main (CSP connect-src)        │
+  │  Main keeps the saved compute token and the MCP client bearer credential          │
   └───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -52,17 +53,27 @@ The packaged app registers `nuocad://` with the operating system. The main proce
 files until the window is ready. It passes the link as text to the same reader as **File › Open Link…**. The
 window stays on `app://nuocad/`, so the usual checks for unsaved work apply.
 
-The renderer cannot contact a file host directly. It asks for permission once per host per visit, except for
+For a design link the renderer asks for permission once per host per visit, except for
 GitHub's file server, then calls `fetchDesign`. The main process checks that each destination is a public HTTPS
 address and connects to the address it checked. It follows redirects only within the agreed host. This keeps
 the renderer's network policy intact and prevents a design link from reading local files or the local network.
 
 ### Why Compute and Secrets Live in the Main Process
 
-Moving `ComputeHost` into the main process (`src/electron/compute.ts`) achieves two properties at once:
-1. **Zero secrets in the renderer.** The Hugging Face token is sent across IPC once when the user clicks **Keep** and is never returned to the page. Main stores it encrypted via Electron's `safeStorage` (or an owner-only `0600` file where no OS keychain exists; on Linux, Chromium's `basic_text` fallback is deliberately treated as *no keychain* because its key is compiled into Chromium).
+Moving `ComputeHost` into the main process (`src/electron/compute.ts`) keeps compute requests and the saved compute token together.
+1. **The saved compute token stays in main.** The Hugging Face token is sent across IPC once when the user clicks **Keep** and is never returned to the page. Main stores it encrypted via Electron's `safeStorage` (or an owner-only `0600` file where no OS keychain exists; on Linux, Chromium's `basic_text` fallback is deliberately treated as *no keychain* because its key is compiled into Chromium).
 2. **Destination-pinned tokens.** Because the renderer (or an agent interacting with Preferences via the `ui` tool) controls the provider URL field, a naive main process could be tricked into sending the stored HF token to an arbitrary third-party server or a malicious Hugging Face Space. `tokenFor()` restricts the token to `*.huggingface.co`, the built-in default Space, or the single origin active when the user clicked **Keep**, over HTTPS only (or loopback HTTP). Changing to a different endpoint requires **Forget Token** and re-saving.
-3. **Zero-egress renderer CSP.** Because cloud compute runs in main and local agents reach the window over IPC, the renderer's `Content-Security-Policy` allows no `https:` and no `127.0.0.1`/`localhost` connections at all.
+3. **A renderer CSP that names its hosts.** Because cloud compute runs in main and local agents reach the window over IPC, the renderer's `Content-Security-Policy` allows no `127.0.0.1`/`localhost` connection, and `https:` only to the storage services the page saves designs to and opens them from (`STORAGE_HOSTS`, `src/electron/appFiles.ts`). An S3-compatible server at an address of its own is out of the desktop app's reach.
+
+### Why Signing In Runs in the Main Process
+
+Dropbox, OneDrive and Google Drive send the user back to an address when they signed in. For the desktop app that is `http://localhost:47615/oauth/callback`: `src/electron/cloudSignIn.ts` opens the service's page in the user's own browser (where they can see whose page it is) and listens on that port only while a sign-in waits. The main process also trades the code for tokens and renews them, since Microsoft gives a desktop app tokens only for requests without a web origin, and GitHub's token endpoint answers no page at all. GitHub needs no listener: the user types a code the app shows into GitHub's page. The tokens go to the page, which calls the storage services, and are kept as every storage credential is (`src/electron/secrets.ts`).
+
+The desktop app remembers storage credentials by default. It reads them back into the renderer at startup because
+the renderer calls the storage services. Main encrypts `storage-secrets.json` with the system keychain when available.
+Otherwise the app warns that the file is unencrypted and readable only by the user's account. If decryption fails
+and new credentials need saving, main sets the old ones aside in `storage-secrets-unread.json`. On recovery it
+keeps newer sign-ins and skips services disconnected since. Turning off Remember clears both files.
 
 ### Why Electron Fuses Are Locked Down
 

@@ -85,6 +85,7 @@ import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { onDesignLeft, picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
+import { useStorageDialog } from "../dialogs/storageState";
 import { back, camera, fit, HOME, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
@@ -697,6 +698,9 @@ function orbitDragStep(d: Drag, x: number, y: number, dx: number, dy: number, sh
   d.orbit.shownAs(camera.get());
 }
 
+/** No selection drawn: one list for every render, so the memoised bodies stay as they are. */
+const NOTHING_SELECTED: readonly Sel[] = [];
+
 export function Viewport() {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -802,9 +806,11 @@ export function Viewport() {
   // Section Analysis: the bodies drawn, cut, with the faces that close the cuts (upstream scene_with_section).
   const section = useStore(shownSection);
   const drawn = useMemo(() => (section ? cutBodies(bodies.map((b) => b.view), meshOf, hidden, section) : null), [bodies, section, hidden, meshes, preview]);
+  // The Save dialog's picture is drawn from this scene (PreviewViewport.tsx): nothing in it is lit while that is open.
+  const savePreviewOpen = useStorageDialog((s) => s.dialog === "save");
   // The hover names a committed body's item (pickInput): lit on the drawn body that is that body, else over the preview
   // from the committed mesh, so the face or edge lit is the one a click picks (hover.ts).
-  const hovered = useMemo(() => hoverLit(hover, snap?.bodies ?? [], bodies.map((b) => b.view)), [hover, snap, bodies]);
+  const hovered = useMemo(() => hoverLit(savePreviewOpen ? null : hover, snap?.bodies ?? [], bodies.map((b) => b.view)), [savePreviewOpen, hover, snap, bodies]);
   const hoverOverMesh = hovered.over ? cutDesign(useStore.getState()).meshes.get(hovered.over.meshId) : undefined;
   const hoverOverTint = bodies.find((b) => b.view.name === hovered.over?.body)?.tint ?? "normal";
   // A dialog's picked items are highlighted like a selection, on the bodies drawn (dialogPicks.ts).
@@ -814,15 +820,16 @@ export function Viewport() {
   }, [dialog, bodies, snap, meshes, hidden, toolPicks]);
   // One list until it changes: every body is drawn again when it does (scene.tsx Body).
   const litSelection = useMemo(() => {
+    if (savePreviewOpen) return NOTHING_SELECTED;
     // A selected feature lights its faces, a component its bodies.
     const shown = selection.some((x) => x.kind === "feature" || x.kind === "component") ? selection.flatMap((x) => shownAs(x, snap)) : selection;
     return lit.length ? [...shown, ...lit] : shown;
-  }, [selection, lit, snap]);
-  const hoverParts = useMemo(() => (hover?.kind === "feature" || hover?.kind === "component" ? shownAs(hover, snap) : []), [hover, snap]);
+  }, [savePreviewOpen, selection, lit, snap]);
+  const hoverParts = useMemo(() => (!savePreviewOpen && (hover?.kind === "feature" || hover?.kind === "component") ? shownAs(hover, snap) : []), [savePreviewOpen, hover, snap]);
   // A placement selected or hovered lights what is drawn in that place alone.
   const litPlaces = useMemo(() => selection.flatMap((x) => (x.kind === "occurrence" ? [x.path] : [])), [selection]);
   const wholeLook = (b: BodyView): "selected" | "hover" | undefined =>
-    !snap ? undefined : litPlaces.some((path) => drawnIn(b, path, snap)) ? "selected" : hover?.kind === "occurrence" && drawnIn(b, hover.path, snap) ? "hover" : undefined;
+    !snap || savePreviewOpen ? undefined : litPlaces.some((path) => drawnIn(b, path, snap)) ? "selected" : hover?.kind === "occurrence" && drawnIn(b, hover.path, snap) ? "hover" : undefined;
   const ribOpen = dialog?.kind === "rib", editedRib = ribOpen ? dialog.editing : undefined;
   const consumed = useMemo(() => usedUpSketches(snap?.steps ?? [], ribOpen ? { editing: editedRib } : undefined), [snap, ribOpen, editedRib]);
   const dialogSketch =
@@ -1387,10 +1394,12 @@ export function Viewport() {
         {/* An open sketch shows its grid unless its Sketch Grid is off; outside a sketch the Grid switch decides
             (viewport.rs build_sketch_scene, grid_shown; upstream be9ecd4d0c). */}
         {(activeFrame ? sketchGridOn : showGrid) && <Grid frame={activeFrame} />}
-        {(showOrigin || planesXray || canvasPlane) && <Origin xray={planesXray} hover={hover} />}
-        <ConstructionPlanes xray={planesXray} />
-        <ConstructionLines xray={isPlaneDialog(dialog) || (picksLine(dialog) && dialog.active === "axis")} />
-        <CanvasImages />
+        <group userData={{ previewChrome: true }}>
+          {(showOrigin || planesXray || canvasPlane) && <Origin xray={planesXray} hover={hover} />}
+          <ConstructionPlanes xray={planesXray} />
+          <ConstructionLines xray={isPlaneDialog(dialog) || (picksLine(dialog) && dialog.active === "axis")} />
+          <CanvasImages />
+        </group>
         {bodies.map(({ view: b, tint, added }) => {
           const m = drawn?.bodies.get(b)?.mesh ?? meshOf(b.meshId);
           return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : (hoverParts.find((x) => x.kind === "body" && x.body === b.name) ?? null)} selection={litSelection} whole={wholeLook(b)} style={visualStyle} /> : null;
@@ -1401,25 +1410,27 @@ export function Viewport() {
           const lit = wholeLook(b) ?? (litSelection.some((x) => x.kind === "body" && x.body === b.name) ? "selected" : (hovered.body?.kind === "body" && hovered.body.body === b.name) || hoverParts.some((x) => x.kind === "body" && x.body === b.name) ? "hover" : null);
           return <SectionCaps key={`${b.name}-${b.placement ?? 0}`} view={b} cut={cut} hatch={drawn.state.hatch ? (drawn.hatches.get(b) ?? 0) : null} tint={tint} lit={lit} style={visualStyle} />;
         })}
-        {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
-          ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
-          : <FaceHover mesh={hoverOverMesh} index={hovered.over.index} tint={hoverOverTint} />)}
-        {hoverParts.map((x) => {
-          const b = x.kind === "face" ? snap?.bodies.find((q) => q.name === x.body && q.placement === undefined) : undefined, m = b && cutDesign(useStore.getState()).meshes.get(b.meshId);
-          return m && x.kind === "face" && !hidden.has(x.body) ? <FaceHover key={`${x.body}-${x.index}`} mesh={m} index={x.index} tint="normal" /> : null;
-        })}
-        {throughMesh && seenThrough?.sel.kind === "face" && <ThroughFaces mesh={throughMesh} index={seenThrough.sel.index} />}
-        {throughMesh && seenThrough?.sel.kind === "body" && hidden.has(seenThrough.sel.body) && <ThroughFaces mesh={throughMesh} index={null} />}
-        {throughMesh && seenThrough?.sel.kind === "edge" && hidden.has(seenThrough.sel.body) && <EdgeHighlight mesh={throughMesh} index={seenThrough.sel.index} kind="hover" />}
-        {sketches.map((k) => {
-          const active = k.stepId === snap?.state.activeSketch;
-          const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : (pathLit.get(k.stepId) ?? partLit.get(k.stepId));
-          return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(lit ? { lit } : {})} />;
-        })}
-        <ToolPreview />
-        <EvidenceOverlay />
-        <AgentMarks3D />
-        {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
+        <group userData={{ previewChrome: true }}>
+          {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
+            ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
+            : <FaceHover mesh={hoverOverMesh} index={hovered.over.index} tint={hoverOverTint} />)}
+          {hoverParts.map((x) => {
+            const b = x.kind === "face" ? snap?.bodies.find((q) => q.name === x.body && q.placement === undefined) : undefined, m = b && cutDesign(useStore.getState()).meshes.get(b.meshId);
+            return m && x.kind === "face" && !hidden.has(x.body) ? <FaceHover key={`${x.body}-${x.index}`} mesh={m} index={x.index} tint="normal" /> : null;
+          })}
+          {throughMesh && seenThrough?.sel.kind === "face" && <ThroughFaces mesh={throughMesh} index={seenThrough.sel.index} />}
+          {throughMesh && seenThrough?.sel.kind === "body" && hidden.has(seenThrough.sel.body) && <ThroughFaces mesh={throughMesh} index={null} />}
+          {throughMesh && seenThrough?.sel.kind === "edge" && hidden.has(seenThrough.sel.body) && <EdgeHighlight mesh={throughMesh} index={seenThrough.sel.index} kind="hover" />}
+          {sketches.map((k) => {
+            const active = k.stepId === snap?.state.activeSketch;
+            const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : (pathLit.get(k.stepId) ?? partLit.get(k.stepId));
+            return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(lit ? { lit } : {})} />;
+          })}
+          <ToolPreview />
+          <EvidenceOverlay />
+          <AgentMarks3D />
+          {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
+        </group>
       </Canvas>
       <Compass />
       <NavBar mode={mode} setMode={setMode} />

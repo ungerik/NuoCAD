@@ -2,7 +2,9 @@
   "mergePr": {
     "method": "squash",
     "targetRace": "merge",
-    "versionPerPr": false,
-    "deleteBranch": "auto"
+    "versionPerPr": true,
+    "tag": "never",
+    "release": "never",
+    "deleteBranch": "always"
   }
 }

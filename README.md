@@ -49,10 +49,10 @@ NuoCAD is built around three pillars:
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
   it writes nothing while a requirement is not met until the caller repeats it with `proceed: true`
   (the app asks first), and NuoCAD's core returns the bytes for the app or host to save (`nuocad-mcp`'s `file` tool
-  writes them to a `path`; Also save as writes STL, 3MF and STEP beside the design file at every save, in the app into the
-  folder granted with File › Choose Folder for Also Save As…). Each file saved adds a record to
-  `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
-  file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
+  writes them to a `path`). In the app, **Export on save** in Design Properties writes STL, 3MF or STEP only
+  beside a local `.nuocad` file. Grant access with File › Choose Folder for Export on Save….
+  Each file saved adds a record to `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the
+  log revision the file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
   `bun scripts/project.ts evidence design.nuocad part.stl` names the revision a file was made from.
   A new export lands with its evidence record (`recordExport` in `src/ui/file.ts`,
   `src/project/evidence.ts`).
@@ -86,7 +86,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 - **Append-only document & `.nuocad` project container** (`src/log/`, `src/project/`,
   `src/ops/replay.ts`): log parsing/serialization, deterministic memoized replay, undo/redo via
-  `head` entries, zip project files (`manifest.json`, `log.jsonl`, assets, session/voice-note
+  `head` entries, zip files or unpacked folders (`manifest.json`, `log.jsonl`, assets, session/voice-note
   sidecars, and export evidence records), step-by-step construction playback, and the design properties (project,
   part number, revision, author, organization, description, material, finish and license: `document.metadata*` and
   File › Design Properties…; recorded as log steps, and a 3MF export's Title, Designer, Description and LicenseTerms;
@@ -192,6 +192,16 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   [docs/themes.md](docs/themes.md)), live previews, [selection tools](docs/plans/2026-12-27-selection-tools.md)
   (box, lasso, Select Other, filters and rules), feature timeline, browser tree, preferences, command search and
   construction replay bar.
+- **[Saving and opening designs](docs/plans/2026-12-21-file-storage.md)**. Use File › Save As… (Ctrl+Shift+S)
+  to choose a destination and frame the preview. File › Open… (Ctrl+O) offers the same places. Save (Ctrl+S)
+  returns to the last one and asks where to save a new design.
+  - **Browser Workspace** keeps designs in this browser by default. For a portable copy choose Local ZIP
+    (`.nuocad`). Local Folder needs a Chromium-based browser or the desktop app. A folder lets Git compare
+    individual files. To commit locally, use Git yourself or the [library](docs/library.md).
+  - **GitHub** saves a folder or zip at the repository root or in a subfolder. Open accepts a public
+    `owner/repo`. For a private repository use a personal access token or sign in from the desktop app.
+  - **Dropbox, Google Drive, OneDrive and S3** store a `.nuocad` file. Sign in with the service or enter
+    credentials. For S3, check the [bucket settings](docs/deploy.md#s3-bucket-settings).
 - **[Design links](docs/design-links.md)** open a design in the browser or desktop app. Share an editable copy,
   show the finished part or play its construction. Try [the ribs demo](https://nuocad.com/#demo=ribs).
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
@@ -257,7 +267,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
   [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from
-  Help › Demos…; Stop halts one, to resume it or to continue from that step as your own design.
+  Help › Demos…; Stop halts one, to resume it or to continue from that step as your own design. File › Open Demo
+  Design… opens a demo's finished design at once, without playing it.
 - **Mechanical-engineering knowledge library**: authoring the first reference unit
   (`parts/aircraft/rib.solid-sheet.md`) and runtime verification workflow once the core CAD
   milestones are ready ([docs/design.md](docs/design.md)).
@@ -311,7 +322,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS and upstream's Rust solver, the LGPL, the toolchain |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
-| [docs/release.md](docs/release.md) | The version: the `VERSION` file, where it shows, how to bump it and make a release |
+| [docs/release.md](docs/release.md) | The version: the `VERSION` file, where it shows, how each merged pull request gets one and is released |
 | [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source (the desktop app's `licences.txt` links them too), the legal pages, the unported placeholders (shown in `bun run dev`, compiled out of production builds) and the visitor wording, rollback |
 | [plugins/nuocad/README.md](plugins/nuocad/README.md) | NuoCAD as a plugin for Claude Code, Codex and Antigravity: install, the launcher, what it fetches, where files go |
 | [listings/README.md](listings/README.md) | The plugin's listings in plugin directories: what is prepared, what is left for the owner (none submitted) |
@@ -329,7 +340,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
-Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
+Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `storage`, `runtime`, `mcp`, `lib`,
 `ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`

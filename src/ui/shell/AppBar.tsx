@@ -15,7 +15,9 @@ import { BY_ID } from "../commands";
 import type { HistoryStepView } from "../../ops/cadops";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
-import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
+import { chooseAlsoSaveFolder, loadCommand, newDesign, saveAsCommand, saveCommand, saveCopyWithoutSessions, watchRecording } from "../file";
+// Registers the storage hooks that Open…, Save and Save As… use (src/ui/dialogs/storageState.ts).
+import "../storage";
 import { keyNames, setPref, usePrefs } from "../prefs";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
@@ -28,7 +30,7 @@ import { openPreferences } from "../dialogs/prefsPages";
 import { agentLinkText, desktopServerText, useAgent } from "../agent/agent";
 import { useAgentAsk } from "../agent/ask";
 import { useCompute } from "../compute";
-import { openDemos, useDemos } from "../demos";
+import { chooseDemoDesign, openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
 import { desktop, desktopDownload, quitMenuItems } from "../desktop";
 import { updateMenuItems, useUpdates } from "../updates";
@@ -132,13 +134,14 @@ export function AppBar() {
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
-    { label: "Open…", key: "Ctrl+O", run: () => void openDesign() },
-    { label: "Save", key: "Ctrl+S", run: () => void saveDesign() },
-    { label: "Save As…", key: "Ctrl+Shift+S", run: () => void saveDesign(true) },
+    { label: "Open…", key: "Ctrl+O", tip: "Open a design from the Browser Workspace, a local .nuocad file or project folder, GitHub, Dropbox, Google Drive, OneDrive or S3", run: () => void loadCommand() },
+    ...(demos ? [{ label: "Open Demo Design…", tip: "Open the finished design of a demo as a new, unsaved design, without watching it being built", run: chooseDemoDesign }] : []),
+    { label: "Save", key: "Ctrl+S", tip: "Save the design back to where it was loaded from or last saved; a design not saved yet opens Save As…", run: () => void saveCommand() },
+    { label: "Save As…", key: "Ctrl+Shift+S", tip: "Choose where to save the design (Browser Workspace, a local .nuocad file or folder, GitHub, Dropbox, Google Drive, OneDrive or S3) and frame its preview picture", run: () => void saveAsCommand() },
     { label: "Save a Copy Without Sessions…", tip: "Save the design as a new file without the session tracks (the view, picks and dialogs of each sitting), for sharing; this design keeps its file", run: () => void saveCopyWithoutSessions() },
     { label: "Copy Link…", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Make a link that holds this design: whoever opens it gets a copy to edit, a read-only view, or its construction played", run: () => openCopyLink() },
     { label: "Open Link…", tip: "Open a design from a NuoCAD link, or from the https:// address of a .nuocad file", run: () => openOpenLink() },
-    { label: "Choose Folder for Also Save As…", tip: "The folder Save writes the design's Also save as exports in (Design Properties ticks STL, 3MF or STEP): the folder the design file is in, granted once while this page is open", run: () => void chooseAlsoSaveFolder() },
+    { label: "Choose Folder for Export on Save…", tip: "Export on save (ticked per design in Design Properties: STL, 3MF or STEP) writes its files next to the design file. Choose the folder that contains the design file; the page keeps access to it while it is open", run: () => void chooseAlsoSaveFolder() },
     "sep",
     { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },
     { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },

@@ -26,7 +26,9 @@ import { createAgentServer } from "./agentServer.js";
 import { bridgeStateFile } from "../bridge/config.js";
 import { isValidPort } from "../compute/bridgeProtocol.js";
 import { fetchDesignFile } from "../mcp/fetchDesign.js";
-import { createDesktopCompute, linuxKeychain } from "./compute.js";
+import { createDesktopCompute, linuxKeychain, type SecretBox } from "./compute.js";
+import { createStorageSecrets } from "./secrets.js";
+import { createCloudSignIn } from "./cloudSignIn.js";
 import { createSmokeDriver } from "./smoke.js";
 import { createUpdates, parseMode, type Updater } from "./updates.js";
 import { errorText } from "../util/error.js";
@@ -83,6 +85,7 @@ function pageGone(why: string): void {
   pageGeneration++;
   unlinkWindow(why);
   compute.cancelAll();
+  cloudSignIn.cancel();
 }
 
 /** Hands the page the designs the system asked the app to open, once it can take them: each read here, at most
@@ -314,19 +317,22 @@ ipcMain.on(CHANNELS.document, (e, doc: unknown) => {
 ipcMain.on(CHANNELS.quit, (e) => fromApp(e) && app.quit());
 
 // The design file a link names (src/ui/fetchDesign.ts asks the person first): fetched here, guarded, as the page's
-// content security policy lets it reach no site.
+// content security policy lets it reach no site but the storage services.
 ipcMain.handle(CHANNELS.fetchDesign, (e, url: unknown) => (fromApp(e) && typeof url === "string" ? fetchDesignFile(url, { sameHost: true }) : { error: "refused" }));
+
+// The system's keychain (safeStorage), for the compute token and the storage credentials.
+const keychainBox: SecretBox = {
+  available: async () => (await safeStorage.isAsyncEncryptionAvailable()) && (process.platform !== "linux" || linuxKeychain(safeStorage.getSelectedStorageBackend())),
+  encrypt: (text) => safeStorage.encryptStringAsync(text),
+  decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
+};
 
 // Compute in the main process (EL3): the page sends tasks; the HF token stays here, encrypted by the system's keychain
 // where there is one.
 const compute = createDesktopCompute({
   userData: app.getPath("userData"),
   fetch: (input, init) => net.fetch(input as string, init),
-  box: {
-    available: async () => (await safeStorage.isAsyncEncryptionAvailable()) && (process.platform !== "linux" || linuxKeychain(safeStorage.getSelectedStorageBackend())),
-    encrypt: (text) => safeStorage.encryptStringAsync(text),
-    decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
-  },
+  box: keychainBox,
 });
 const refused = { ok: false, code: "auth", message: "not the app's own page", retryable: false } as const;
 ipcMain.on(CHANNELS.computeConfig, (e, config: unknown) => fromApp(e) && compute.configure(config));
@@ -338,6 +344,25 @@ ipcMain.handle(CHANNELS.computeRun, (e, job: unknown, task: unknown, provider: u
 });
 ipcMain.on(CHANNELS.computeCancel, (e, job: unknown) => fromApp(e) && typeof job === "string" && compute.cancel(job));
 ipcMain.handle(CHANNELS.computeCheck, (e) => (fromApp(e) ? compute.check() : refused));
+
+// The storage credentials the page remembers (GitHub, Dropbox, Google Drive, OneDrive, S3): in the keychain, not in the
+// page's localStorage.
+const storageSecrets = createStorageSecrets({ userData: app.getPath("userData"), box: keychainBox });
+ipcMain.handle(CHANNELS.secretsLoad, (e) => (fromApp(e) ? storageSecrets.load() : { text: null }));
+ipcMain.handle(CHANNELS.secretsSave, (e, text: unknown) => (fromApp(e) ? storageSecrets.save(text) : { kept: false, encrypted: false }));
+
+// Signing in to Dropbox, OneDrive, Google Drive and GitHub: in the user's browser, back to a listener open only meanwhile.
+const cloudSignIn = createCloudSignIn({ fetch: (input, init) => net.fetch(String(input), init), openExternal: (url) => shell.openExternal(url), googleSecret: __GOOGLE_DESKTOP_SECRET__ });
+const notOurs = { ok: false, code: "Forbidden", message: "not the app's own page" } as const;
+ipcMain.handle(CHANNELS.cloudSignIn, async (e, provider: unknown) => {
+  if (!fromApp(e)) return notOurs;
+  const answer = await cloudSignIn.signIn(provider, (code) => !e.sender.isDestroyed() && e.sender.send(CHANNELS.cloudCode, code));
+  // The browser is in front now: the app comes back with the answer.
+  if (answer.ok && win && !win.isDestroyed()) win.focus();
+  return answer;
+});
+ipcMain.on(CHANNELS.cloudCancel, (e) => fromApp(e) && cloudSignIn.cancel());
+ipcMain.handle(CHANNELS.cloudRefresh, (e, provider: unknown, refreshToken: unknown) => (fromApp(e) ? cloudSignIn.refresh(provider, refreshToken) : notOurs));
 
 // Updates (EL5): what this build may do is its build.json's (scripts/electron-package.ts); an unpackaged app and the
 // smoke run never update.

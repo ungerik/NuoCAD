@@ -2,9 +2,11 @@
 
 nuocad.com serves the browser app from `main` as a static site, built to the hosting contract in ungerik/website's
 README ("Hosting other projects"): one gzipped tar of `public/` per commit, uploaded over SSH, served by Caddy as the
-files are. There is no sign-in and no server code: a visitor starts a design, saves it to a file on their own computer
-and opens it again from there (`src/ui/file.ts`: the File System Access API in Chromium, a download and a file input
-elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `static`).
+files are. NuoCAD has no account server. File › Open… and Save As… offer the Browser Workspace (OPFS by default),
+local files, local folders in Chromium-based browsers, and external services. For local files the app uses the File
+System Access API where available and a download and file input elsewhere. Visitors can sign in directly with
+Dropbox, Google Drive or OneDrive, use a personal access token for GitHub or supply keys for S3.
+The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `static`).
 
 ## What runs
 
@@ -15,7 +17,7 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
 - **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks
   that `node_modules` holds the library versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
   legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
-  build), checks that `index.html`, `licences.txt`, `favicon.ico` and the legal pages are there, that `licences.txt`
+  build), checks that `index.html`, `licences.txt`, `favicon.ico`, `oauth-callback.html` and the legal pages are there, that `licences.txt`
   links the source archives' release and carries the written offer of source (below), that every file `index.html`
   loads is in the build, below `/assets/` (or `licences.txt`), that the tar holds only plain files and directories and
   stays under the host's 100 MB, writes OpenCascade's file a second time compressed with Brotli at its highest level
@@ -28,17 +30,17 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
   than counting as missing. It holds `contents: write` and runs no repository code; it publishes only the archives the
   commit's own `licenses/sources.txt` names (read from the commit, not taken from the build job), each checked against
   the hash pinned there, and ends only once the release is public and complete.
-- **deploy**, a separate job that holds the deploy key and runs no repository code:
+- **version** and **release**: when `VERSION` names a version not published yet, `.github/workflows/release.yml` builds the
+  package and the desktop apps and publishes them as its GitHub release ([release.md](release.md)).
+- **deploy**, after them, a separate job that holds the deploy key and runs no repository code:
   `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA < release.tar.gz`, with host key checking on against
   `DEPLOY_KNOWN_HOSTS`. A re-run of a run (attempt 2 or later) uploads only while its commit is still the head of
   `main`, so re-running an old failed run does not put an older commit back; going back is `rollback` (below).
 
-One run at a time (`concurrency: deploy-nuocad` on the workflow), so releases go up in push order: a push waits for the
-run before it, a newer push replaces one still waiting (GitHub shows that one as cancelled, and its commit gets no
-checks of its own: the newer one's run checks both), and an upload in progress is never cancelled. A re-run joins the same queue: re-running an old run while a newer one waits cancels the newer one,
-and the re-run uploads nothing (its commit is not the head of `main`), so re-run the head's run afterwards.
+The workflow runs one job sequence at a time (`concurrency: deploy-nuocad`). Up to 100 pushes can wait
+(`queue: max`). A new push leaves a running upload and earlier queued pushes in place. A re-run joins the same queue.
 
-**sources** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
+**version**, **sources**, **release** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
 `main` builds the release and stops there. The deploy secrets live in the GitHub environment `production`:
 
 | Secret | What |
@@ -65,12 +67,28 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   host that compresses for each visitor has time for a low level only: 7.3 MB. At 20 Mbit/s the first solid can be built
   a second earlier (`scripts/bench-startup.ts`: 3.0 instead of 4.0 s). Without that setting the file is only unused, and
   a browser that does not take Brotli gets what it got before.
-- No cross-origin isolation headers are needed, and nothing is loaded from another site. The app reaches another
-  address only when the visitor turns it on: Agent access and the Local bridge (nuocad-bridge on `127.0.0.1`), or a
-  Hugging Face Space or Endpoint for Vectorize (Preferences › Compute & MCP). nuocad-bridge allows `https://nuocad.com` by
+- `/oauth-callback.html`: where Dropbox, OneDrive and Google Drive send a visitor back who signed in
+  (`src/ui/cloudSignIn.ts`). The address `https://nuocad.com/oauth-callback.html` is registered at all three, so the page
+  stays at that path. It hands the answer to the open app and sends nothing to the server beyond the request for the page
+  itself. For Dropbox and OneDrive that request's address holds a one-time code that is useless without the secret the
+  app keeps, and the host keeps no access log. Google Drive's answer is an access token for an hour; it stands after the
+  `#`, which a browser never sends to a server.
+- The app needs no cross-origin isolation headers. A visitor can open a [design link](design-links.md) to
+  another site, turn on Agent access or the Local bridge (nuocad-bridge on `127.0.0.1`), use a Hugging Face
+  Space or Endpoint for Vectorize (Preferences › Compute & MCP), or choose a storage provider in Open… or
+  Save As…. Save uses that provider again. nuocad-bridge allows `https://nuocad.com` by
   default, so Agent access and the Local bridge work from the live site with no config file. The bridge still asks
   for its pairing code and token (docs/compute-bridge.md, "Security model"). A config file that sets its own
   `allowedOrigins` must list `https://nuocad.com` too.
+
+## S3 bucket settings
+
+For the origin serving the app, allow the signed requests to list, read and write objects (`GET`, `HEAD`, `PUT`).
+Include `if-match` and `if-none-match` among the allowed request headers in the bucket's CORS rules and expose
+the `ETag` response header. NuoCAD uses it to detect another writer's changes. If the header is hidden, it tries
+the bucket listing. If neither gives a revision after a save, NuoCAD warns that the next Save cannot check for changes.
+Save keeps the original bucket and endpoint. Use Save As… to switch. The [desktop app](desktop/reference.md#storage-hosts)
+can reach only the listed providers.
 
 ## The source archives
 
@@ -97,10 +115,10 @@ too: deleting an old `lgpl-sources-*` release leaves the offer to be met by hand
 A host other than nuocad.com builds with `bun run build:distribution` (README, "Notices"), which puts the archives
 beside `licences.txt` in `sources/` and carries no offer: that host distributes the source itself.
 
-The desktop app (docs/plans/2026-12-20-electron-edition.md, step EL4) links the same release: its download sits on the
-same repository's releases, LGPL 2.1 §6(d)'s "same place". `.github/workflows/release.yml` publishes a version only
-once the archives' release its `licences.txt` names is public with every file. This workflow makes it on a push to
-`main`, before the release's branch is cut ([release.md](release.md), step 1). Every desktop version still
+The desktop app links the same release. Its download sits on the same repository's releases, LGPL 2.1 §6(d)'s
+"same place". On a push to `main`, `deploy.yml` publishes any missing source archives before calling
+`release.yml`. That workflow checks that the release named in `licences.txt` is public and complete before
+[publishing the version](release.md). Every desktop version still
 downloadable keeps that release in use, not only the latest one. Electron's own LGPL libraries (FFmpeg, Blink's parts
 from WebKit and KHTML) are not in these archives: the desktop app's `licences.txt` makes a written offer for them
 instead (`electronNotice` in `vite.config.ts`).
@@ -119,16 +137,19 @@ Any other build (`bun run build:distribution`, the dev server) and an embedding 
 none; whoever hosts such a build links legal pages of their own.
 
 The privacy policy says what the site and the app do: the host keeps no access log and the site sets no cookies;
-designs stay on the visitor's computer, preferences are in the browser's localStorage, voice notes are saved in the
-design, nuocad-bridge on `127.0.0.1` is reached only when the visitor turns it on, a Vectorize service gets the
-picture only when the visitor chooses one, and another site is reached only for a design a link names there, after asking
+designs stay on the visitor's computer unless saved to an external provider,
+preferences are in the browser's localStorage, voice notes are saved in the design, nuocad-bridge on `127.0.0.1` is
+reached only when the visitor turns it on, a Vectorize service or external storage provider (GitHub, Dropbox, Google
+Drive, OneDrive, S3) receives data only when the visitor chooses one (with sign-ins and API tokens kept in memory unless
+explicitly remembered in browser storage), and another site is reached only for a design a link names there, after asking
 (GitHub's file server without). While a link opens, the tab keeps a short checksum of it in session storage so it
 can ask before retrying a link that made the tab stop responding. It clears the checksum when the design opens
 for editing or the visitor leaves the view or playback.
 
-The policy's section on the desktop app says the same for the app, where preferences
-live in the app's own data folder, the main process keeps the service's token, This computer runs nuocad-bridge's
-programs, and automatic updates check GitHub Releases without sending an install id. A change to
+The desktop app keeps preferences in its own data folder. The main process keeps the compute token and any
+remembered storage credentials. It uses the system keychain for encryption when available and otherwise
+an owner-only file (`src/electron/secrets.ts`). The page reads storage credentials back to call the providers.
+This computer runs nuocad-bridge's programs, and automatic updates check GitHub Releases without sending an install id. A change to
 any of that (a feature that sends data off the computer, a
 third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
 
