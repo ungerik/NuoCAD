@@ -39,7 +39,7 @@ and a rename changes nothing.
 - **For agents:** `component.list` lists the axes and points with the planes, and pictures, `view.fit`, `view.highlight` and the
   chat's 3D view show them.
 - **Golden files** of recorded sessions now hold where construction geometry stands; the ten recordings with planes were
-  written again for that alone.
+  written again for that, and one of them for the answered Offset Plane above.
 - **What is left** is in `TODOS.md`, "Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left".
 
 Two demos show them: Axes and points (a foot for a mast) and Planes from geometry (a desk console).

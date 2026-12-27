@@ -505,6 +505,53 @@ describe("a step that a later one has to be built before", () => {
       allOk(ops);
     });
 
+    // The move waits for what is built from the sketch, and takes the source along.
+    it.each(["one move", "a move each", "a move each, the source first", "a dimension", "a sketch's line"])("reads a source that moved with the sketch from the same component (%s)", (how) => {
+      let box = "", other = { sketch: "", curve: "" };
+      const { ops, part, line, away } = lineBesidePart((o) => {
+        box = run(o, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
+        other = { sketch: run(o, "sketch.create", { plane: "XY" }).feature, curve: "" };
+        other.curve = run(o, "sketch.line", { points: [[20, 10], [30, 10]] }).created!.curves[0]!;
+        run(o, "sketch.finish", {});
+      });
+      const axis = run(ops, "construct.axis.edge", { edge: line }).feature;
+      const source = how === "a sketch's line" ? other.sketch : box;
+      const move = (features: string[]) => run(ops, "component.move_features", { features, component: part });
+      if (how === "a move each") move([line.sketch, axis]), move([source]);
+      else if (how === "a move each, the source first") move([source]), move([line.sketch, axis]);
+      else move([line.sketch, axis, source]);
+      away();
+      run(ops, "sketch.edit", { sketch: line.sketch });
+      const corner = { edge: { step: box, role: "+x|+y" } };
+      if (how === "a dimension") run(ops, "sketch.dimension", { entities: [`${line.curve}.start`, corner], type: "distance", orientation: "horizontal", value: 12 });
+      else run(ops, "sketch.project", { refs: [how === "a sketch's line" ? other : corner] });
+      const sketch = () => ops.sketches().find((s) => s.stepId === line.sketch)!;
+      const places = () => (how === "a dimension" ? sketch().points.map((p) => p.pos).flat() : sketch().points.filter((p) => p.link).map((p) => p.pos).flat());
+      const open = places();
+      if (how === "a dimension") expect(sketch().points.some((p) => Math.abs(p.pos[0] - 8) < 1e-6)).toBe(true);
+      else expectClose(open.slice(0, 2), [20, 10]);
+      run(ops, "sketch.finish", {});
+      expectClose(places(), open);
+      allOk(ops);
+    });
+
+    it("projects into the sketch from where it stayed when the move of it fails", () => {
+      let box = "";
+      const { ops, part, line, away } = lineBesidePart((o) => void (box = run(o, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature));
+      run(ops, "construct.axis.edge", { edge: line });
+      const plane = run(ops, "construct.plane.offset", { base: "XY", offset: 5 }).feature;
+      run(ops, "component.move_features", { features: [line.sketch, plane], component: part });
+      away();
+      must(ops.retract(plane, meta(ops, "no plane")));
+      const linked = () => ops.sketches().find((s) => s.stepId === line.sketch)!.points.filter((p) => p.link).map((p) => p.pos).flat();
+      run(ops, "sketch.edit", { sketch: line.sketch });
+      run(ops, "sketch.project", { refs: [{ edge: { step: box, role: "+x|+y" } }] });
+      expectClose(linked(), [20, 10]);
+      run(ops, "sketch.finish", {});
+      expectClose(linked(), [20, 10]);
+      expect(ops.getState().steps.filter((s) => s.status !== "ok" && s.status !== "retracted").map((s) => s.command)).toEqual(["component.move_features"]);
+    });
+
     it("keeps a plane made through an axis that was deleted with the component", () => {
       const { ops, part, line } = lineBesidePart();
       const axis = run(ops, "construct.axis.two_points", { a: { point: [0, 0, 5] }, b: { point: [10, 0, 5] } }).feature;

@@ -5611,11 +5611,12 @@ export class Replayer {
     const list = stepRefs(command, step.params);
     if (!list || !list.length) return stepFailed(base, "refs must list what to project");
     // Where the sketch is at this place in the log: an earlier move of it to another component may still wait, for what
-    // is made from the sketch and so for this very session (holdsUp, waitersOf).
-    const component = (ctx.readEarly?.get(step.stepId)?.passed ?? []).reduce((at, s) => {
-      const to = s.params["component"] ?? s.component ?? ROOT_COMPONENT, features = s.params["features"];
-      return s.command === "component.move_features" && Array.isArray(features) && features.includes(target.stepId) && typeof to === "string" && (to === ROOT_COMPONENT || ctx.components.has(to)) ? to : at;
-    }, target.component);
+    // is made from the sketch and so for this very session (holdsUp, waitersOf). What it reads is then taken where the
+    // waiting moves put it too; where none takes the sketch, a body is read as it stood before them (openEdited).
+    const passed = ctx.readEarly?.get(step.stepId)?.passed ?? [];
+    const component = componentAfter(ctx, passed, target.component, target.stepId);
+    const sketchMoves = passed.some((s) => s.command === "component.move_features" && moveTakes(ctx, s, target.stepId)) ? passed : [];
+    const sketchIn = (sk: SketchState): string => componentAfter(ctx, sketchMoves, sk.component, sk.stepId);
     const findSketch = (key: string): SketchState | undefined => {
       const direct = ctx.sketches.get(key);
       if (direct) return direct;
@@ -5624,7 +5625,7 @@ export class Replayer {
         if (s.command !== "sketch.create" || s.params["name"] !== key) continue;
         const sk = ctx.sketches.get(s.stepId);
         if (!sk) continue;
-        if (sk.component === component) return sk;
+        if (sketchIn(sk) === component) return sk;
         if (!fallback) fallback = sk;
       }
       return fallback;
@@ -5653,9 +5654,12 @@ export class Replayer {
     // moving the source onto the plane. What the read gives keys the step's memo, so a move rebuilds it.
     const sourceOf = (r: LinkRef): string | null => {
       if (r.kind === "origin" || r.kind === "axis" || r.kind === "plane") return null;
-      if (r.kind === "sketch") return findSketch(r.sketch)?.component ?? null;
+      if (r.kind === "sketch") {
+        const sk = findSketch(r.sketch);
+        return sk ? sketchIn(sk) : null;
+      }
       const b = r.kind === "body" ? world.built(r.ref.step) : world.built(r.ref.step, r.kind === "vertex" ? "vertices" : r.kind === "edge" ? "edges" : "faces", r.ref);
-      return b ? componentOfBody(ctx, b.name, step.stepId) : null;
+      return b ? componentAfter(ctx, sketchMoves, componentOfBody(ctx, b.name, step.stepId), makerStep(b.maker), b.maker) : null;
     };
     // A reference to another component's sketch, projected into a sketch outside the root, keeps the placement it
     // recorded (`decided.placements`, by the reference's place in `refs`; upstream Link.sketch_placements); body geometry
@@ -11034,6 +11038,24 @@ function componentAt(ctx: Ctx, maker: string, step: string): string | undefined 
  *  root for a body replay does not know (the read that wants it fails on its own). */
 function componentOfBody(ctx: Ctx, name: string, at: string): string {
   return bodyEntryAt(ctx, name, at)?.component ?? ctx.bodies.get(name)?.component ?? ROOT_COMPONENT;
+}
+
+/** Whether `move`, a component move that has not run yet, will take what step `id` made, and its body of `maker`: nothing
+ *  where the move is going to fail (component.move_features and component.move_bodies in runComponentStep). */
+function moveTakes(ctx: Ctx, move: FoldedStep, id: string, maker?: string): boolean {
+  const dest = moveTarget(move);
+  if (dest !== ROOT_COMPONENT && !ctx.components.has(dest)) return false;
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const features = strings(move.params["features"]);
+  if (move.command === "component.move_features") return features.includes(id) && features.every((f) => ctx.onPath.has(f));
+  if (move.command !== "component.move_bodies" || maker === undefined) return false;
+  return strings(move.decided?.["bodies"]).includes(maker) || features.some((f) => ctx.onPath.has(f) && (f === id || !!ctx.bodyOfStep.get(f)?.parts.some((x) => x.maker === maker)));
+}
+const moveTarget = (move: FoldedStep): string => (typeof move.params["component"] === "string" ? move.params["component"] : (move.component ?? ROOT_COMPONENT));
+
+/** The component of what step `id` made (its body of `maker`), in `component` now, once the waiting steps `moves` have run. */
+function componentAfter(ctx: Ctx, moves: readonly FoldedStep[], component: string, id: string, maker?: string): string {
+  return moves.reduce((at, s) => (moveTakes(ctx, s, id, maker) ? moveTarget(s) : at), component);
 }
 
 /** What a construction step is when a reference of it gives nothing (datumSource). */
