@@ -4,6 +4,21 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: research and a plan for NuoCAD's own kernel module (2026-12-27)
+
+This is no port iteration, so it names no solidcraft commit. It changes documents only.
+
+- **Research** (`docs/rust-kernel-research.md`): what a Rust port of OpenCascade (OCCT) could change for NuoCAD and
+  what wrapping the C++ from Rust already gives, the gaps NuoCAD fills itself, Fornjot and other Rust kernels, what
+  the LGPL 2.1 allows for a translation and for a wrapper, the Rust and Emscripten toolchain, existing wrappers and
+  their published sizes, OCCT's releases, and its vendor's new C interface (CascadeGeometryLight, published
+  2026-12-12).
+- **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), proposed and not built: one WebAssembly module built in
+  this repository from unmodified OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated
+  from the Rust API, in place of replicad. Seven decisions are open for the owner; the first step is a gate that
+  measures one slice against today's adapter.
+- `docs/plans/README.md` and `TODOS.md` list both.
+
 ## Unreleased: the agent asks you, and hears what you do (2026-12-27)
 
 NuoCAD's own, no port. **An agent can ask in the app** for what only you can point at or judge.

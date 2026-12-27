@@ -821,6 +821,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
   comparison command as a port (decision 3: `inspect.compare`, ported 2026-12-22); no paid agent runs for now (decision 4).
 
+## P2 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the plan)
+
+- **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
+  WebAssembly module built in this repository (`kernel/`) from unmodified C++ OpenCascade (OCCT), a thin C++ shim,
+  NuoCAD's kernel in Rust and TypeScript types generated from it; it replaces replicad and its OCCT build. The Rust
+  API starts from today's `GeometryKernel` and does not mirror OCCT; the adapter (`src/kernel/replicad.ts`) and
+  NuoCAD's own geometry move from TypeScript to Rust. **Nothing is built.** Steps: KM0 (a gate: seven methods end to
+  end, measured against today's adapter, with the owner's go or no-go), KM1 (the API as types), KM2 (the operations
+  in six families, each checked against today's adapter call by call), KM3 (the switch), KM4 (remove replicad), KM5
+  (the procedure for a new OCCT release).
+- **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
+  that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust port later. It makes any OCCT
+  class reachable (today's build binds 248 symbols), gives failures as data and time limits where OCCT allows them,
+  and removes the hand-written freeing of kernel objects.
+- **Decided 2026-12-27 (owner):** no third-party wrapper; the API is high level and NuoCAD's, not OCCT's; gaps of
+  the C++ are filled in Rust.
+- **Open (the plan's "Open decisions"):** 1 (the licence of NuoCAD's kernel code, which would sit in the same
+  WebAssembly file as the LGPL library), 2 (where built modules are kept, so that the regular tests need no cargo),
+  3 (how embedding apps change over from the replicad peer dependencies), 4 (what the gate must show for a go), 5
+  (whether upstream solidcraft's Rust may be taken where a gap is filled), 6 (whether to ask OCCT's vendor about
+  CascadeGeometryLight), 7 (when this starts; the priority above is a placeholder until then).
+
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 
 - **What:** the CadQuery of all 17,900 BenchCAD 1.0 parts (106 families of industrial parts) and of its 748 edit
