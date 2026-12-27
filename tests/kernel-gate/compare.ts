@@ -201,6 +201,10 @@ export class Comparison {
       if (!(off <= reach(box))) this.say(`${what}: the two lines lie up to ${off.toPrecision(3)} mm apart`);
     });
 
+    // The app draws every line, an edge's or not. A mesh body has only such as belong to none.
+    const loose = (m: DisplayTessellation) => m.lines.length / 3 - m.edges.reduce((n, e) => n + e.count, 0);
+    if (display) this.exact("points of line that belong to no edge", loose(display.a), loose(display.b));
+
     // Both counted from one point: what an open surface encloses with a point depends on which.
     const from = a.indices.length ? vertex(a.positions, a.indices[0]!) : ([0, 0, 0] as Point), x = enclosed(a, from), y = enclosed(b, from);
     if (!(Math.abs(x.volume - y.volume) <= 2 * tolerance * (Math.max(x.area, y.area) + x.reach ** 2) + 1e-4 * Math.max(1, Math.abs(x.volume)))) this.say(`the mesh encloses ${x.volume.toPrecision(8)} mm³, the second adapter's ${y.volume.toPrecision(8)}`);

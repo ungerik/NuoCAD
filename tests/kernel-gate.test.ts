@@ -240,6 +240,8 @@ describe("an adapter with one thing wrong is caught:", () => {
       });
       return { lines: Float32Array.from(lines), edges };
     });
+    const loose = display((m) => ({ lines: Float32Array.from([...m.lines, 0, 0, 0, 50, 0, 0]) }));
+    expect(found(loose, mesh)).toContain("points of line that belong to no edge: 0, the second adapter 2");
     expect(found(coarse, mesh)).toMatch(/\d+ pieces of line for edge \d, the second adapter \d+/);
   });
 
@@ -418,6 +420,7 @@ describe("the switches", () => {
     [{ KERNEL_SET: "all" }, "KERNEL_SET is frozen or not set"],
     [{ KERNEL_SECOND: "x.ts" }, "KERNEL_SECOND without KERNEL=second or KERNEL=both compares nothing"],
     [{ KERNEL: "today", KERNEL_DISTURB: "1", KERNEL_REPORT: "x" }, "KERNEL_DISTURB, KERNEL_REPORT without KERNEL=second or KERNEL=both"],
+    [{ KERNEL: "both", KERNEL_DISTURB: "true" }, "KERNEL_DISTURB is 1 or not set, not true"],
     [{ KERNEL: "both", KERNEL_RECORD: "x" }, "KERNEL_RECORD records today's adapter"],
   ])("refuse %j", (env, why) => {
     expect(() => gateFromEnvironment(env)).toThrow(why);
@@ -433,10 +436,12 @@ describe("the outcome of a run of the set", () => {
   const file = (name: string, status: string, tests: Record<string, string>, message = "") => ({ name: `/repo/${name}`, status, message, assertionResults: Object.entries(tests).map(([fullName, s]) => ({ fullName, status: s, failureMessages: s === "failed" ? ["expected 1 to be 2"] : [] })) });
   const A = file("tests/a.test.ts", "passed", { "a one": "passed", "a two": "passed", "a three": "skipped" }), B = file("tests/b.test.ts", "passed", { "b one": "passed" }), S = file("tests/s.test.ts", "passed", { "s.nuocad builds": "passed", "s.nuocad replays": "passed" });
   const report = (differs: string | null = null): GateReport => ({ file: "tests/a.test.ts", second: "x", tests: [{ name: "a > one", differs }, { name: "a > two", differs: null }], tallies: { measure: { ...newMethodTally(), calls: 2, values: 10, worst: 0.5 } } });
-  const verdict = (files: VitestResult["testResults"], reports = [report()], named: string[] = [], exit = 0) => verdictOf(set, { testResults: files }, reports, named, "/repo", exit);
+  /** What the harness reports of the other files, where nothing differs. */
+  const others: GateReport[] = [["tests/b.test.ts", "b > one"], ["tests/s.test.ts", "s.nuocad > builds", "s.nuocad > replays"]].map(([file, ...names]) => ({ file: file!, second: "x", tests: names.map((name) => ({ name, differs: null })), tallies: {} }));
+  const verdict = (files: VitestResult["testResults"], reports = [report(), ...others], named: string[] = [], exit = 0) => verdictOf(set, { testResults: files }, reports, named, "/repo", exit);
 
   it("is agreement when every member ran and passed", () => {
-    expect(verdict([A, B, S], [report(), { ...report(), tallies: { measure: { ...newMethodTally(), calls: 3, worst: 0.2 } } }])).toMatchObject({ ok: true, passed: 5, failed: [], notRun: [], methods: { measure: { calls: 5, values: 10, worst: 0.5 } } });
+    expect(verdict([A, B, S], [report(), ...others, { ...report(), tallies: { measure: { ...newMethodTally(), calls: 3, worst: 0.2 } } }])).toMatchObject({ ok: true, passed: 5, failed: [], notRun: [], methods: { measure: { calls: 5, values: 10, worst: 0.5 } } });
   });
 
   it("is none when a member did not run: renamed, skipped, in a file that is gone, or one check of a session", () => {
@@ -449,8 +454,13 @@ describe("the outcome of a run of the set", () => {
   it("is none when a test failed, a file did not start, vitest did not end well, or a result differs", () => {
     expect(verdict([file("tests/a.test.ts", "failed", { "a one": "failed", "a two": "passed" }), B, S])).toMatchObject({ ok: false, failed: [{ file: "tests/a.test.ts", name: "a one", why: "expected 1 to be 2" }], filesFailed: [] });
     expect(verdict([A, file("tests/b.test.ts", "failed", {}, "no module"), S])).toMatchObject({ ok: false, filesFailed: [{ file: "tests/b.test.ts", message: "no module" }] });
-    expect(verdict([A, B, S], [report()], [], 1).ok).toBe(false);
-    expect(verdict([A, B, S], [report("volume")])).toMatchObject({ ok: false, differing: [{ name: "a > one", differs: "volume" }] });
+    expect(verdict([A, B, S], [report(), ...others], [], 1).ok).toBe(false);
+    expect(verdict([A, B, S], [report("volume"), ...others])).toMatchObject({ ok: false, differing: [{ name: "a > one", differs: "volume" }] });
+  });
+
+  it("is none when a member passed and the harness reports nothing of it", () => {
+    expect(verdict([A, B, S], [report(), others[1]!])).toMatchObject({ ok: false, failed: [], notRun: [], notCompared: ["tests/b.test.ts: b > one"] });
+    expect(verdict([A, B, S], []).notCompared).toHaveLength(5);
   });
 
   it("counts only the files asked for, their sessions too, and is none when they hold no member", () => {

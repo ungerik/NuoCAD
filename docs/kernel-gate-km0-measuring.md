@@ -105,7 +105,7 @@ bun scripts/kernel/compare.ts [--second <file>] [--alone] [--disturb] [--json <f
 It runs the frozen set and prints, for each method: the calls, how many both adapters refused, how many differ, the
 numbers compared and how many of them are the same bit for bit, and the largest difference as a share of its tolerance.
 Failed tests follow, each with the call that differs. It exits with 1 when a test fails, a result differs, or a member of
-the set (with test files named: a member in those files) did not run. A run takes about a minute and a half.
+the set (with test files named: a member in those files) did not run or was not compared. A run takes about a minute and a half.
 
 - `--second <file>`: the second adapter. Without it, today's adapter runs beside itself, on an OCCT instance of its own.
 - `--alone`: the second adapter in today's place, nothing compared.
@@ -184,9 +184,9 @@ Counted and not required: how many numbers are the same bit for bit, and how man
 
 ### What it cannot see
 
-- **Tests that start a kernel of their own** and do not use the one of `tests/support.ts`. They are in no list: `library`,
-  `link-update`, `mesh-import`, `compare-designs`, `compare-picture`, part of `step-import`, the `mcp` tests and those that
-  use `tests/bridge-support.ts`.
+- **Tests that start a kernel of their own** and do not use the one of `tests/support.ts`. Those that call
+  only the slice's methods are listed under `OWN_KERNEL` in `tests/kernel-gate/left-out.ts`, as far as they start it in the
+  tests' own process.
 - **Other triangles for the same faces.** They are counted, not reported as a difference, as long as their number is about
   the same. So are other normals of a mesh.
 - **A changed input.** Nothing checks that an operation leaves the bodies it was given as they were, except where a later
@@ -208,7 +208,7 @@ before every call. The second copy runs on an OCCT instance of its own, and its 
 what is behind them. Every number was the same bit for bit.
 
 Each run passed all 2,406 tests of the set: 25,640 calls, 138 of them refused by both with the same sentence, 10,134
-bodies and 3.3 million numbers compared, and 2,692 meshes with the same triangles.
+bodies and 9.9 million numbers compared, and 2,692 meshes with the same triangles.
 
 **The second copy alone**, in today's place, passes the set but for the one test named above.
 
@@ -238,8 +238,8 @@ several times. Without it, only today's adapter runs.
   them. The medians count.
 - An adapter loads once in a process, so a warm load is a load in a new process. A cold one cannot empty the operating
   system's file cache.
-- It checks that all adapters built bodies of the same volume and as many triangles, and exits with 1 when they did not:
-  their times would compare nothing.
+- It checks that all adapters built bodies of the same volume and meshes of the same size within 1%, and exits with 1 when
+  they did not: their times would compare nothing.
 - It prints the machine's load before and after, and says so when something else is running. It does not refuse to run.
 
 The findings of November do not name the size of the hole. A radius of 5 mm gives exactly the mesh they record (4,848

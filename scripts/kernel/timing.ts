@@ -39,8 +39,11 @@ interface Made {
 
 const TODAY = "today";
 const EMPTY_CALLS = 100_000;
+/** The environment variable that makes this script the process of the adapter it names. */
+const CHILD = "KERNEL_TIMING_ADAPTER";
 
-if (process.send) await child(process.argv[2]!);
+// Told by a variable and not by the channel: whatever starts this script may give it a channel of its own.
+if (process.env[CHILD]) await child(process.env[CHILD]);
 else await main();
 
 // ---- One adapter, in a process of its own ----
@@ -186,14 +189,14 @@ async function main(): Promise<void> {
   for (const f of files) kept.push(await start(f)); // the first process of each: loading, cold
   const ran: Ran[][] = files.map(() => []);
   for (let i = 0; i <= runs; i++) for (const [a, k] of kept.entries()) ran[a]!.push(await k.ask<Ran>(i === 0));
-  for (const k of kept) k.stop();
+  for (const k of kept) await k.stop();
   // An adapter loads once in a process, so a warm load is one in a new process, its files in the system's cache.
   const loads: Loaded[][] = kept.map((k) => [k.loaded]);
   for (let i = 0; i < runs; i++) {
     for (const [a, f] of files.entries()) {
       const p = await start(f);
       loads[a]!.push(p.loaded);
-      p.stop();
+      await p.stop();
     }
   }
 
@@ -248,8 +251,8 @@ function median(all: readonly number[]): number {
   return s.length % 2 ? s[half]! : (s[half - 1]! + s[half]!) / 2;
 }
 
-async function start(file: string): Promise<{ loaded: Loaded; ask: <T>(m: boolean) => Promise<T>; stop: () => void }> {
-  const p: ChildProcess = fork(fileURLToPath(import.meta.url), [file], { execPath: process.versions.bun ? "node" : process.execPath, execArgv: ["--import", "tsx", "--expose-gc"], cwd: path.resolve(import.meta.dirname, "..", "..") });
+async function start(file: string): Promise<{ loaded: Loaded; ask: <T>(m: boolean) => Promise<T>; stop: () => Promise<void> }> {
+  const p: ChildProcess = fork(fileURLToPath(import.meta.url), [], { execPath: process.versions.bun ? "node" : process.execPath, execArgv: ["--import", "tsx", "--expose-gc"], cwd: path.resolve(import.meta.dirname, "..", ".."), env: { ...process.env, [CHILD]: file } });
   const answer = <T>() => new Promise<T>((done, failed) => {
     const gone = (code: number | null) => failed(new Error(`${file}: its process ended with ${code}`));
     p.once("exit", gone);
@@ -262,5 +265,10 @@ async function start(file: string): Promise<{ loaded: Loaded; ask: <T>(m: boolea
     });
   });
   const loaded = await answer<Loaded>();
-  return { loaded, ask: <T>(m: boolean) => { const a = answer<T>(); p.send(m); return a; }, stop: () => p.disconnect() };
+  return {
+    loaded,
+    ask: <T>(m: boolean) => { const a = answer<T>(); p.send(m); return a; },
+    // Waited for, so that the next process does not work beside one that is ending.
+    stop: () => new Promise((done) => { p.once("exit", () => done()); p.disconnect(); }),
+  };
 }

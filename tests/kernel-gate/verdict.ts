@@ -1,6 +1,6 @@
 // What a run of the frozen set came to (scripts/kernel/compare.ts): which tests failed, which results differ, and which
 // members of the set did not run. A member that did not run is no agreement, whether it was renamed, removed, skipped, or
-// stands in a file that did not start.
+// stands in a file that did not start; nor is one that passed without the harness round its kernel.
 
 import path from "node:path";
 import type { FrozenSet } from "./frozen.js";
@@ -25,6 +25,8 @@ export interface Verdict {
   readonly differing: readonly { readonly file: string; readonly name: string; readonly differs: string }[];
   /** Members of the set that did not run, as `file: title`. */
   readonly notRun: readonly string[];
+  /** Members that passed and that no report of the harness names, as `file: title`: nothing of them was compared. */
+  readonly notCompared: readonly string[];
   /** Test files that did not start: vitest skips their tests and fails none. */
   readonly filesFailed: readonly { readonly file: string; readonly message: string }[];
   readonly methods: Readonly<Partial<Record<string, MethodTally>>>;
@@ -54,6 +56,9 @@ export function verdictOf(set: FrozenSet, result: VitestResult, reports: readonl
   const wanted = members.filter(([file]) => asked(file));
   const notRun = wanted.filter(([file, name]) => !ran.has(`${file}: ${plain(name)}`)).map(([file, name]) => `${file}: ${name}`);
 
+  const reported = new Set(reports.flatMap((r) => r.tests.map((t) => `${r.file}: ${t.name}`))), passed = new Set(all.filter((t) => t.status === "passed").map((t) => `${t.file}: ${plain(t.fullName)}`));
+  const notCompared = wanted.filter(([file, name]) => passed.has(`${file}: ${plain(name)}`) && !reported.has(`${file}: ${name}`)).map(([file, name]) => `${file}: ${name}`);
+
   const methods: Partial<Record<string, MethodTally>> = {};
   for (const r of reports) {
     for (const [m, t] of Object.entries(r.tallies)) {
@@ -61,6 +66,6 @@ export function verdictOf(set: FrozenSet, result: VitestResult, reports: readonl
       for (const k of Object.keys(sum) as (keyof MethodTally)[]) sum[k] = k === "worst" ? Math.max(sum[k], t[k]) : sum[k] + t[k];
     }
   }
-  const ok = exit === 0 && !failed.length && !differing.length && !filesFailed.length && !notRun.length && wanted.length > 0;
-  return { ok, passed: all.filter((t) => t.status === "passed").length, failed, differing, notRun, filesFailed, methods };
+  const ok = exit === 0 && !failed.length && !differing.length && !filesFailed.length && !notRun.length && !notCompared.length && wanted.length > 0;
+  return { ok, passed: all.filter((t) => t.status === "passed").length, failed, differing, notRun, notCompared, filesFailed, methods };
 }
