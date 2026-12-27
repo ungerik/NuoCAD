@@ -832,10 +832,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   slice of about ten methods end to end, measured against today's adapter, with the owner's go or no-go), KM1 (the API
   as types, and the changes to today's interface), KM2 (the operations in six families, each checked against today's
   adapter call by call), KM3 (the switch), KM4 (remove replicad), KM5 (the procedure for a new OCCT release), KM7 (the
-  app's own code on the new API). KM6 (a fresh kernel after a crash, and the same change retried) is not planned: see
-  "To observe" below. The sketch solver comes under the same API (decided 2026-12-27): KS0 (a gate that runs upstream
-  solidcraft's Rust sketch solver, which compiles to WebAssembly unchanged, on NuoCAD's sketch tests), KS1 (solving a
-  sketch as a request of the API), KS3 (the Rust solver in PlaneGCS's place). There is no KS2.
+  app's own code on the new API), KR0 (solidcore, upstream's Rust kernel, measured on NuoCAD's own parts after the
+  gate's go). KM6 (a fresh kernel after a crash, and the same change retried) is not planned: see "To observe" below.
+  The sketch solver comes under the same API (decided 2026-12-27): KS0 (a gate that runs upstream solidcraft's Rust
+  sketch solver, which compiles to WebAssembly unchanged, on NuoCAD's sketch tests), KS1 (solving a sketch as a
+  request of the API), KS3 (the Rust solver in PlaneGCS's place). There is no KS2.
 - **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
   that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust kernel later. It makes any
   OCCT class reachable (today's build binds 302), gives failures as data and time limits where OCCT allows them,
@@ -860,10 +861,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - 11, what happens to saved designs when the sketch solver changes (their sketches are solved again on opening,
     and one that is not fully constrained can come out differently): accepted, because nobody has used NuoCAD for
     real work yet.
-- **Open:** 5 (whether upstream solidcraft's Rust is taken where the kernel fills a gap, or NuoCAD's TypeScript is
-  translated as it is) and 9 (whether a Rust kernel, solidcore first, is measured on NuoCAD's own parts). The owner
-  asked for both to be explained; neither is needed while nothing starts. What the solver gate (KS0) must show for
-  a go is not confirmed either.
+  - 5, whether upstream solidcraft's Rust is taken where the kernel fills a gap: no. NuoCAD's TypeScript is
+    translated as it is, and the C++ shim is written anew.
+  - 9, whether a Rust kernel is measured on NuoCAD's own parts: yes, solidcore first, after the gate's go and
+    beside KM1 (step KR0). Each further kernel is asked for again.
+- **Open:** only what the solver gate (KS0) must show for a go, which is asked on the day it starts.
 - **To observe (owner, 2026-12-27: not built, kept in view):**
   - Recovery from a kernel crash by itself (the plan's step KM6, "Crashes and recovery"): a record of every body
     outside the kernel, a fresh kernel after a WebAssembly trap, and the same change retried once. Worth taking up
@@ -880,9 +882,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   OCCT 8.0.2 for today's package (`docs/opencascade-bugs.md` on the local branch
   `research/opencascade-project-health`). Its open questions are where that build is hosted, which decision 2
   answers (an asset of a GitHub release), and what is reported upstream.
-- **Effort:** CC L for KM0; CC M for KS0; CC XL for all steps. **Priority:** P3 since the owner's "not now"
-  (decision 7). **Depends on:** the owner's word to start; decision 5 if KM0's C++ shim starts from upstream's;
-  the owner's word on what KS0 must show.
+- **Effort:** CC L for KM0; CC M for KS0; CC L for KR0; CC XL for all steps. **Priority:** P3 since the owner's
+  "not now" (decision 7). **Depends on:** the owner's word to start, and on what KS0 must show.
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 

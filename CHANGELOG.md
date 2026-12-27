@@ -37,10 +37,9 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   - OCCT's vendor is not asked about CascadeGeometryLight;
   - the kernel does not recover from a crash by itself, and that design stays in `TODOS.md` to observe;
   - a solver change may move sketches that are not fully constrained, because nobody has used NuoCAD for real work
-    yet.
-
-  Two decisions are open: whether upstream's Rust is taken where the kernel fills a gap, and whether a Rust kernel
-  is measured on NuoCAD's own parts.
+    yet;
+  - where the kernel fills a gap, NuoCAD's own TypeScript is translated into Rust, and upstream's Rust is not taken;
+  - a Rust kernel, upstream's solidcore first, is measured on NuoCAD's own parts once the first gate says go.
 - `docs/plans/README.md` and `TODOS.md` list both, and the README's document map lists the research.
   `docs/design.md`, `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated
   note that points at them.

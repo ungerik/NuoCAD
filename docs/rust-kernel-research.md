@@ -332,8 +332,9 @@ NuoCAD's files:
 Until 2026-12-27 the header of `spacePath.ts` named the MIT option for a file of the solidcore workspace, which
 has no such option. `main` corrected that on the same day (#138): the headers of the files that come from solidcore
 say Apache-2.0, `NOTICE` reproduces solidcore's notice, `licenses/Apache-2.0.txt` holds the licence text, and
-`ATTRIBUTION.md` lists each file ("Material from solidcore"). Whether any of these originals is taken as Rust is
-the plan's decision 5. A kernel written in Rust could link the originals, which brings solidcore with them ("A Rust
+`ATTRIBUTION.md` lists each file ("Material from solidcore"). Whether any of these originals is taken as Rust was
+the plan's decision 5, and the owner answered on 2026-12-27 that NuoCAD's TypeScript is translated and upstream's
+Rust is not taken. A kernel written in Rust could link the originals, which brings solidcore with them ("A Rust
 port of an industrial kernel exists" below).
 
 ## Fornjot and other Rust kernels
@@ -413,7 +414,8 @@ What follows from it:
 - **It does not change the choice for now.** NuoCAD's recorded sessions were made on OCCT, STEP exchange and three
   decades of fixes come with it, and solidcore calls its own API experimental. `solidcraft-investigation.md` §17
   ("Build versus wrap") decided against wrapping upstream's engine. Using its kernel library behind NuoCAD's own API
-  is a different thing and was not looked at there.
+  is a different thing and was not looked at there. *(2026-12-27: the owner decided that solidcore is measured on
+  NuoCAD's own parts once the kernel plan's first gate says go; the plan's decision 9 and step KR0.)*
 
 ## What the LGPL 2.1 allows
 
