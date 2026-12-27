@@ -1,7 +1,8 @@
 // Runs the kernel gate's frozen set on two adapters side by side and sums up what was compared
 // (docs/kernel-gate-km0-measuring.md, "Running two adapters side by side").
 //
-// Exit 0 when every member of the set that was asked for ran and passed and nothing differs; 1 otherwise; 2 on wrong usage.
+// Exit 0 when every member of the set that was asked for ran, was compared and passed, and nothing differs; 1 otherwise;
+// 2 on wrong usage.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -11,7 +12,7 @@ import { METHODS } from "../../tests/kernel-gate/methods.js";
 import type { GateReport } from "../../tests/kernel-gate/switch.js";
 import { verdictOf, type VitestResult } from "../../tests/kernel-gate/verdict.js";
 import { isRecordedPart } from "../../tests/shards.js";
-import { readFlags } from "./args.js";
+import { readFlags, withoutSwitches } from "./args.js";
 
 const USAGE = `usage: bun scripts/kernel/compare.ts [--second <file>] [--alone] [--disturb] [--json <file>] [<test file>...]
   --second <file>  the second adapter (tests/kernel-gate/adapter.ts); without it today's once more, bundled so that it
@@ -45,10 +46,10 @@ function run(): boolean {
   }
   const resultFile = path.join(dir, "vitest.json"), reportDir = path.join(dir, "reports");
   // Two adapters and the reads that compare them take a slow test past vitest's usual minute.
-  const vitest = spawnSync("bunx", ["vitest", "run", "--reporter=json", `--outputFile=${resultFile}`, "--testTimeout=300000", ...(named.length ? named : frozenFiles(set, parts))], {
+  const vitest = spawnSync("bunx", ["vitest", "run", "--reporter=json", `--outputFile=${resultFile}`, "--testTimeout=300000", "--hookTimeout=300000", ...(named.length ? named : frozenFiles(set, parts))], {
     cwd: ROOT,
     stdio: ["ignore", "ignore", "inherit"],
-    env: { ...process.env, KERNEL: isAlone ? "second" : "both", KERNEL_SET: "frozen", KERNEL_REPORT: reportDir, ...adapter, ...(disturb ? { KERNEL_DISTURB: "1" } : {}) },
+    env: { ...withoutSwitches(), KERNEL: isAlone ? "second" : "both", KERNEL_SET: "frozen", KERNEL_REPORT: reportDir, ...adapter, ...(disturb ? { KERNEL_DISTURB: "1" } : {}) },
   });
   if (!fs.existsSync(resultFile)) {
     console.error("vitest wrote no result");
@@ -68,6 +69,7 @@ function run(): boolean {
   for (const f of v.filesFailed) console.log(`\nFILE FAILED ${f.file}\n${f.message.slice(0, 600)}`);
   for (const t of v.failed) console.log(`\nFAILED ${t.file}: ${t.name}\n${t.why.slice(0, 1200)}`);
   for (const m of v.notRun) console.log(`\nNOT RUN ${m}`);
+  for (const m of v.notCompared) console.log(`\nNOT COMPARED ${m}`);
   if (!v.ok) console.log("\nNOT IN AGREEMENT: see above, or no test of the set was asked for");
   if (json) fs.writeFileSync(json, `${JSON.stringify({ second: reports[0]?.second, alone: isAlone, disturb, ...v }, null, 1)}\n`);
   return v.ok;

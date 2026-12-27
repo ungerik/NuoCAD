@@ -12,7 +12,7 @@ import { METHODS, SLICE, type Method } from "../../tests/kernel-gate/methods.js"
 import type { FileCalls } from "../../tests/kernel-gate/recorder.js";
 import { FROZEN_FILE, frozenSet, recordingOf, type FrozenSet } from "../../tests/kernel-gate/frozen.js";
 import { LEFT_OUT } from "../../tests/kernel-gate/left-out.js";
-import { readFlags } from "./args.js";
+import { readFlags, withoutSwitches } from "./args.js";
 
 const USAGE = `usage: bun scripts/kernel/frozen-set.ts [--from <dir>] [--write --commit <sha>]
   runs the whole suite under the recorder and says how it differs from the frozen set
@@ -35,7 +35,7 @@ const from = given.get("--from")?.at(-1);
 let dir = from ?? "";
 if (!from) {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-kernel-calls-"));
-  const run = spawnSync("bunx", ["vitest", "run", "--reporter=dot"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, KERNEL_RECORD: dir } });
+  const run = spawnSync("bunx", ["vitest", "run", "--reporter=dot"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"], env: { ...withoutSwitches(), KERNEL_RECORD: dir } });
   if (run.status !== 0) {
     console.error(`the suite fails under the recorder; its recordings are in ${dir}`);
     process.exit(1);
@@ -120,9 +120,9 @@ if (given.has("--write")) {
   fs.writeFileSync(FROZEN_FILE, `${JSON.stringify(set, null, 1)}\n`);
   console.log(`\nwrote ${path.relative(ROOT, FROZEN_FILE)}`);
 } else if (fs.existsSync(FROZEN_FILE)) {
-  const was = frozenSet(), keys = (s: FrozenSet) => [...Object.entries(s.tests).flatMap(([f, ts]) => Object.keys(ts).map((n) => `${f}: ${n}`)), ...Object.keys(s.sessions)];
+  const was = frozenSet(), keys = (s: FrozenSet) => [...Object.entries(s.tests).flatMap(([f, ts]) => Object.keys(ts).map((n) => `${f}: ${n}`)), ...Object.keys(s.sessions), ...Object.values(s.checks).flatMap((byFile) => Object.entries(byFile).flatMap(([f, ns]) => ns.map((n) => `${f}: ${n}`)))];
   const now = new Set(keys(set)), then = new Set(keys(was));
   for (const k of then) if (!now.has(k)) console.log(`frozen, and not found any more: ${k}`);
   const news = [...now].filter((k) => !then.has(k)).length;
-  if (news) console.log(`${news} tests or sessions are new since the set was frozen, or call fewer methods`);
+  if (news) console.log(`${news} tests, sessions or checks of a session are new since the set was frozen, or call fewer methods`);
 }

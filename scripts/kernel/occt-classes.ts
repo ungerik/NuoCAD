@@ -176,7 +176,7 @@ export function reachedIn(files: ReadonlyMap<string, string>, from: Uses): Uses 
 
 export interface Used {
   readonly name: string;
-  /** Named in the adapter's own source: the files and lines. */
+  /** Named in the adapter's own source: the files and lines, each line once. */
   readonly inAdapter: readonly string[];
   /** Named by a function of replicad that the adapter reaches. */
   readonly inReplicad: boolean;
@@ -362,7 +362,7 @@ class an object is, so a method counts for every class that has one of its name:
 
 ## Named in the adapter: ${adapter.length} classes
 
-The number is how many times the adapter's source names the class.
+The number is how many lines of the adapter's source name the class.
 
 ${table(adapter, true)}
 

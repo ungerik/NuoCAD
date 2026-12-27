@@ -9,6 +9,10 @@ export interface Flags {
   readonly rest: readonly string[];
 }
 
+/** This process's environment without the kernel gate's switches (tests/kernel-gate/switch.ts): one left set in the shell
+ *  would change what a script runs without its report saying so. */
+export const withoutSwitches = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^KERNEL(_|$)/.test(k)));
+
 /** Reads `args`; `takes` says of every flag whether a value follows it. */
 export function readFlags(usage: string, takes: Readonly<Record<string, boolean>>, rest: boolean, args: readonly string[] = process.argv.slice(2)): Flags {
   const wrong = (what: string): never => {

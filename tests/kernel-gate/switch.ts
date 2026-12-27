@@ -35,6 +35,7 @@ export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { ker
   const { KERNEL: which = "today", KERNEL_SET: only, KERNEL_REPORT: report, KERNEL_RECORD: record } = env;
   if (!ADAPTERS.includes(which as never)) throw new Error(`KERNEL is ${ADAPTERS.join(", ")}, not ${which}`);
   if (only !== undefined && only !== "frozen") throw new Error(`KERNEL_SET is frozen or not set, not ${only}`);
+  if (env.KERNEL_DISTURB !== undefined && env.KERNEL_DISTURB !== "1") throw new Error(`KERNEL_DISTURB is 1 or not set, not ${env.KERNEL_DISTURB}`);
   // Set by hand without KERNEL, each of these would leave a green run that compared nothing.
   const idle = which === "today" ? ["KERNEL_SECOND", "KERNEL_DISTURB", "KERNEL_REPORT"].filter((k) => env[k] !== undefined) : [];
   if (idle.length) throw new Error(`${idle.join(", ")} without KERNEL=second or KERNEL=both compares nothing`);

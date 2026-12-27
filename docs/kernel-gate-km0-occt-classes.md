@@ -9,7 +9,7 @@ class an object is, so a method counts for every class that has one of its name:
 
 ## Named in the adapter: 87 classes
 
-The number is how many times the adapter's source names the class.
+The number is how many lines of the adapter's source name the class.
 
 | Class | Named by | Called |
 |---|---|---|
