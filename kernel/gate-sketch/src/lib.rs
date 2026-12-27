@@ -309,12 +309,12 @@ mod asking {
     }
 
     /// While it lives, allocations ask.
-    pub struct Armed(Box<CancelToken>);
+    pub struct Armed(*mut CancelToken);
 
     impl Armed {
         pub fn new(token: &CancelToken) -> Armed {
-            let own = Box::new(token.clone());
-            TOKEN.store(std::ptr::from_ref::<CancelToken>(&own).cast_mut(), Relaxed);
+            let own = Box::into_raw(Box::new(token.clone()));
+            TOKEN.store(own, Relaxed);
             Armed(own)
         }
     }
@@ -322,7 +322,8 @@ mod asking {
     impl Drop for Armed {
         fn drop(&mut self) {
             TOKEN.store(std::ptr::null_mut(), Relaxed);
-            let _ = &self.0;
+            // SAFETY: from `Box::into_raw` in `new`, and nothing reads it once `TOKEN` is cleared.
+            drop(unsafe { Box::from_raw(self.0) });
         }
     }
 

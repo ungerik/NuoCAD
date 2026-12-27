@@ -5,6 +5,7 @@
 
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
+import { collapsed } from "../../../src/ops/sketchops.js";
 import type { SketchModel } from "../../../src/sketch/model.js";
 import type { Determination, Freedoms, SketchSolver, SolveOptions, SolveReport } from "../../../src/sketch/solver.js";
 import { SAME_PLACE_MM, toleranceOf } from "./bar.js";
@@ -18,6 +19,8 @@ export interface Outcome {
   readonly ms: number;
   /** The constraint missed most by a solved sketch, by constraint-error.ts. */
   readonly worst?: Miss;
+  /** A solved sketch in which a curve shrank to nothing (sketchops.ts `collapsed`): a line of no length meets every direction. */
+  readonly collapsed?: true;
 }
 
 /** One solve by both, as a line of the record. */
@@ -56,13 +59,19 @@ export function apart(a: SketchModel, b: SketchModel): number {
   return mm;
 }
 
+/** What `after`, solved from `before` with `report`, shows besides the report. */
+function shows(report: SolveReport, before: SketchModel, after: SketchModel): Pick<Outcome, "worst" | "collapsed"> {
+  if (report.status !== "ok") return {};
+  const worst = misses(after)[0];
+  return { ...(worst ? { worst } : {}), ...(collapsed(before, after) ? { collapsed: true } : {}) };
+}
+
 export function run(solver: SketchSolver, model: SketchModel, options?: SolveOptions): Outcome {
-  const t = performance.now();
+  const before = structuredClone(model), t = performance.now();
   try {
     const report = solver.solve(model, options);
     const ms = performance.now() - t;
-    const worst = report.status === "ok" ? misses(model)[0] : undefined;
-    return { report, ms, ...(worst ? { worst } : {}) };
+    return { report, ms, ...shows(report, before, model) };
   } catch (e) {
     return { thrown: String(e).slice(0, 300), ms: performance.now() - t };
   }
@@ -86,6 +95,8 @@ export function solvesDiffer(pg: Outcome, rs: Outcome, a: SketchModel, b: Sketch
   };
   if (pg.worst && !(pg.worst.error <= tolerance)) differs.push("planegcs misses");
   if (rs.worst && !(rs.worst.error <= tolerance)) differs.push("rust misses");
+  if (pg.collapsed) differs.push("planegcs collapses");
+  if (rs.collapsed) differs.push("rust collapses");
   if (!pg.report || !rs.report) {
     if (!!pg.report !== !!rs.report) differs.push(pg.report ? "rust throws" : "planegcs throws");
     return { differs, ids, tolerance };
@@ -98,7 +109,8 @@ export function solvesDiffer(pg: Outcome, rs: Outcome, a: SketchModel, b: Sketch
   if (pg.report.dof !== rs.report.dof) differs.push("dof");
   list("redundant", pg.report.redundant, rs.report.redundant);
   const mm = apart(a, b);
-  if (mm > tolerance) differs.push(pg.report.dof !== 0 ? "moved" : mm <= SAME_PLACE_MM ? "same place, less exactly" : "place");
+  // Not `>`: a position that is no number is a difference too.
+  if (!(mm <= tolerance)) differs.push(pg.report.dof !== 0 ? "moved" : mm <= SAME_PLACE_MM ? "same place, less exactly" : "place");
   return { differs, mm, ids, tolerance };
 }
 
@@ -139,8 +151,7 @@ export class Beside implements SketchSolver {
     try {
       const report = this.planegcs.solve(model, options);
       const ms = performance.now() - t;
-      const worst = report.status === "ok" ? misses(model)[0] : undefined;
-      pg = { report, ms, ...(worst ? { worst } : {}) };
+      pg = { report, ms, ...shows(report, input, model) };
     } catch (e) {
       thrown = e;
       pg = { thrown: String(e).slice(0, 300), ms: performance.now() - t };

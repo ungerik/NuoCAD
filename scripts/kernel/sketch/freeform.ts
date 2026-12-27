@@ -85,7 +85,7 @@ function touching(at: (t: number) => Vec2, a: Vec2, b: Vec2): number {
   return best;
 }
 
-interface Case { readonly name: string; readonly open?: true; /** NuoCAD's own measure refuses it. */ readonly own?: true; readonly build: (m: SketchModel, s: SketchSpline) => void; readonly missed: (m: SketchModel, at: (t: number) => Vec2) => number }
+interface Case { readonly name: string; readonly open?: true; /** NuoCAD's own measure refuses it. */ readonly own?: true; /** Has no solution with a control spline held: only a fit spline ends without a bend. */ readonly unsolvable?: true; readonly build: (m: SketchModel, s: SketchSpline) => void; readonly missed: (m: SketchModel, at: (t: number) => Vec2) => number }
 const hold = (m: SketchModel, ids: readonly string[]) => void (m.points = m.points.map((p) => (ids.includes(p.id) ? { ...p, fixed: true } : p)));
 /** Without NuoCAD's own check, which refuses what PlaneGCS cannot solve (a point on a spline, splineRefusal). */
 const constrain = (m: SketchModel, kind: ConstraintKind) => void (m.constraints = [...m.constraints, { id: `k${m.constraints.length + 1}`, kind, driven: false } as SketchModel["constraints"][number]]);
@@ -120,6 +120,7 @@ const CASES: Case[] = [
   {
     name: "Smooth with a line at its end",
     open: true,
+    unsolvable: true,
     build: (m, s) => void constrain(m, { kind: "smooth", a: addLine(m, s.points[0]!, addPoint(m, [-14, -9]).id, false, "l").id, b: s.id }),
     missed: (m, at) => {
       const [a, b] = ends(m, "l"), l = Math.hypot(b[0] - a[0], b[1] - a[1]), h = 1e-3;
@@ -133,6 +134,8 @@ const CASES: Case[] = [
 
 const planegcs = await initPlanegcsSolver();
 const solidcore = new RustSolver(SketchModule.load(moduleFile("solidcore"))), plain = new RustSolver(SketchModule.load(moduleFile("plain")));
+/** What the build with the kernel is held to, in mm: a line touching a spline is found on a polyline of it. */
+const CLOSE_MM = 1e-3;
 let wrong = 0;
 console.log("How far the constraint is missed, in mm, by the points each solver gives.\n");
 console.log("| Curve | Constraint | Curve held | PlaneGCS | With the kernel | Without it |\n|---|---|---|---|---|---|");
@@ -157,19 +160,23 @@ for (const kind of KINDS) for (const c of CASES) for (const held of [true, false
         (ok = r.status === "solved"), (dof = r.dof);
         if (ok) write(own, up, r);
       }
-      if (!ok) return "fails";
+      if (!ok) {
+        if (solver === solidcore && !(held && c.unsolvable && kind.control)) wrong++;
+        return "fails";
+      }
       const off = c.missed(own, curveOf(own, own.curves[0] as SketchSpline, kind.nurbs));
       // Where NuoCAD has the curve, the gate's own measure has to say the same.
       const also = kind.nurbs || c.own ? off : (misses(own)[0]?.error ?? 0);
-      if (solver === solidcore && !(off < 1e-3)) wrong++;
+      if (solver === solidcore && !(off < CLOSE_MM)) wrong++;
       return `${off.toExponential(1)}${off < 1e-6 !== also < 1e-6 ? ` (${also.toExponential(1)} by constraint-error.ts)` : ""}, ${dof} free`;
     } catch (e) {
+      if (solver === solidcore) wrong++;
       return `throws: ${String(e).slice(0, 80)}`;
     }
   };
   console.log(`| ${kind.name} | ${c.name} | ${held ? "yes" : "no"} | ${shown("planegcs")} | ${shown(solidcore)} | ${shown(plain)} |`);
 }
 if (process.argv.includes("--check") && wrong) {
-  console.log(`\nWRONG: ${wrong} constraints the build with the kernel calls solved are missed by more than 0.001 mm`);
+  console.log(`\nWRONG: ${wrong} constraints fail in the build with the kernel, or are missed by more than ${CLOSE_MM} mm`);
   process.exitCode = 1;
 }

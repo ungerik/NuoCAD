@@ -203,11 +203,29 @@ export interface Miss {
   readonly error: number;
 }
 
-/** Every constraint of the sketch with how far it is missed, and every arc whose two ends are not on one circle about its
- *  centre (`<arc>#arc`), which is the arc's own rule. The largest first. */
+/** How far each copy of an offset lies from where its source and the distance put it (`<copy>#offset`). The offset's own
+ *  dimension says nothing of that: it is the distance the copies were made with. A copied line is measured at its two ends,
+ *  a round one by its radius and its centre. */
+export function offsetMisses(m: SketchModel): Miss[] {
+  return (m.offsets ?? []).flatMap((o) =>
+    o.sources.flatMap((s, i): Miss[] => {
+      if (o.roles?.[i]!.retired) return [];
+      const from = curveById(m, s.curve), to = curveById(m, o.roles ? o.roles[i]!.output : o.outputs[i]!), d = Math.abs(o.distance);
+      const error =
+        from.type === "line" && to.type === "line"
+          ? Math.max(...lineEnds(m, to).map((q) => Math.abs(offLine(m, from.id, q) - d)))
+          : Math.max(dist(centerOf(m, from), centerOf(m, to)), Math.abs(Math.abs(radiusOf(m, to) - radiusOf(m, from)) - d));
+      return [{ id: `${to.id}#offset`, kind: "offset", error }];
+    }),
+  );
+}
+
+/** Every constraint of the sketch with how far it is missed, every arc whose two ends are not on one circle about its
+ *  centre (`<arc>#arc`), which is the arc's own rule, and every offset's copies. The largest first. */
 export function misses(m: SketchModel): Miss[] {
   const out: Miss[] = m.constraints.map((c) => ({ id: c.id, kind: c.kind.kind, error: constraintError(m, c) }));
   for (const c of m.curves) if (c.type === "arc") out.push({ id: `${c.id}#arc`, kind: "arc", error: Math.abs(dist(at(m, c.center), at(m, c.start)) - dist(at(m, c.center), at(m, c.end))) });
+  out.push(...offsetMisses(m));
   return out.sort((a, b) => (Number.isNaN(a.error) ? -1 : Number.isNaN(b.error) ? 1 : b.error - a.error));
 }
 

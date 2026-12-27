@@ -256,10 +256,11 @@ export class RustSolver implements SketchSolver {
     const answer = this.ask(up, options, this.edit && !held ? { old: {} } : {});
     const failed = (reason?: string): SolveReport => {
       const known = new Set(model.constraints.map((c) => c.id));
-      return { status: "failed", dof: -1, redundant: [], conflicting: reason === COPY_OUT_OF_RANGE ? [] : answer.failing.filter((id) => known.has(id)), solver: SOLVER_NAME, ...(reason === undefined ? {} : { reason }) };
+      return { status: "failed", dof: -1, redundant: [], conflicting: reason === COPY_OUT_OF_RANGE ? [] : [...new Set([...answer.failing, ...answer.folded])].filter((id) => known.has(id)), solver: SOLVER_NAME, ...(reason === undefined ? {} : { reason }) };
     };
     if (answer.oversized != null) return failed(`${answer.oversized} unknowns in one connected group are more than the sketch solver takes`);
-    if (answer.status !== "solved") return failed();
+    // `folded`: solved by turning part of the sketch over, which upstream's commands refuse.
+    if (answer.status !== "solved" || answer.folded.length) return failed();
     const before = { points: model.points.map((p) => p.pos), radii: model.curves.map((c) => (c.type === "circle" || c.type === "ellipse" ? c.r : 0)) };
     write(model, up, answer);
     followPatternSeeds(model);

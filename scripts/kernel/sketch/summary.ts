@@ -2,8 +2,9 @@
 //
 //   bun scripts/kernel/sketch/summary.ts <out dir> [--list <difference> | --check | --write]
 //
-// --check fails when the recordings differ in anything but what docs/kernel-gate-ks0.md accounts for: the number of inputs
-// for each difference, and the recordings that come out as another design, as expected.json holds them. --write writes it.
+// --check fails when the recordings differ in anything but what docs/kernel-gate-ks0.md accounts for: for each
+// difference the recordings that show it and on how many inputs, how far constraints are missed, and the recordings that come
+// out as another design, as expected.json holds them. --write writes it.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -14,24 +15,45 @@ const [dir, flag, wanted] = process.argv.slice(2);
 if (!dir) throw new Error("usage: summary.ts <out dir> [--list <difference> | --check | --write]");
 const lines = <T>(prefix: string): T[] => fs.readdirSync(dir).filter((f) => f.startsWith(prefix)).flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as T));
 
-const records = lines<Record_>("solves."), designs = lines<Design>("designs.");
+const file = path.join(import.meta.dirname, "expected.json");
+let records = lines<Record_>("solves."), designs = lines<Design>("designs.");
+if (flag === "--check") {
+  const known = new Set((JSON.parse(fs.readFileSync(file, "utf8")) as { recordings: string[] }).recordings);
+  const later = designs.filter((d) => !known.has(d.file)).map((d) => d.file);
+  if (later.length) console.log(`not in the report, so not checked: ${later.join(", ")}`);
+  (records = records.filter((r) => known.has(r.where))), (designs = designs.filter((d) => known.has(d.file)));
+}
 const short = (r: Record_) => {
   const of = (o: Record_["planegcs"]) => (o ? (o.thrown ?? `${o.report!.status} dof ${o.report!.dof}, worst ${o.worst ? `${o.worst.error.toExponential(1)} (${o.worst.kind} ${o.worst.id})` : "-"}, ${o.ms.toFixed(1)} ms`) : "");
   return `${r.where} #${r.n} ${r.call} ${r.input} [${r.points} pts, ${r.constraints} constraints] ${r.differs.join(", ")}${r.mm === undefined ? "" : ` ${r.mm.toExponential(2)} mm`} ${r.options.slice(0, 120)}\n    planegcs: ${of(r.planegcs)}\n    rust:     ${of(r.rust)}\n    ${JSON.stringify(r.ids ?? {})}`;
 };
 if (flag === "--check" || flag === "--write") {
-  const inputs: Record<string, number> = {};
-  for (const r of new Map(records.map((r) => [r.input, r])).values()) for (const d of r.differs) inputs[d] = (inputs[d] ?? 0) + 1;
+  // Per difference, how many different inputs of each recording show it.
+  const inputs: Record<string, Record<string, number>> = {};
+  // How far a solver misses a kind of constraint at most, in mm: those past the tolerance.
+  const missed: Record<string, number> = {};
+  const farthest = (what: string, mm: number) => (missed[what] = Math.max(missed[what] ?? 0, Number(mm.toPrecision(2))));
+  for (const r of new Map(records.map((r) => [`${r.where} ${r.input}`, r])).values()) {
+    for (const d of r.differs) (inputs[d] ??= {})[r.where] = (inputs[d]![r.where] ?? 0) + 1;
+    for (const who of ["planegcs", "rust"] as const) if (r.differs.includes(`${who} misses`)) farthest(`${who} ${r[who]!.worst!.kind}`, r[who]!.worst!.error);
+  }
+  for (const d of designs) for (const [kind, mm] of Object.entries(d.missedAlone)) farthest(`rust alone ${kind}`, mm);
+  const sorted = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
   const files = (f: (d: Design) => boolean) => designs.filter(f).map((d) => d.file).sort();
   const found = {
-    inputs: Object.fromEntries(Object.entries(inputs).sort(([a], [b]) => (a < b ? -1 : 1))),
+    inputs: sorted(Object.fromEntries(Object.entries(inputs).map(([d, of]) => [d, sorted(of)]))),
+    missed: sorted(missed),
     positionsOther: files((d) => d.moved.length > 0),
     bodiesOther: files((d) => d.endsOther),
     thrown: files((d) => d.thrown !== undefined),
+    recordings: files(() => true),
   };
-  const file = path.join(import.meta.dirname, "expected.json"), text = `${JSON.stringify(found, null, 2)}\n`;
+  // A miss may be up to twice as far as written: how far rounding differs between processors. The rest has to be the same.
+  const same = (was: typeof found): boolean =>
+    JSON.stringify({ ...was, missed: 0 }) === JSON.stringify({ ...found, missed: 0 }) && Object.entries(missed).every(([what, mm]) => mm <= 2 * (was.missed[what] ?? 0)) && Object.keys(was.missed).every((what) => what in missed);
+  const text = `${JSON.stringify(found, null, 2)}\n`;
   if (flag === "--write") fs.writeFileSync(file, text);
-  else if (fs.readFileSync(file, "utf8") !== text) {
+  else if (!same(JSON.parse(fs.readFileSync(file, "utf8")) as typeof found)) {
     console.error(`the recordings differ in other ways than expected.json says; found:\n${text}`);
     process.exitCode = 1;
   } else console.log(`${records.length} answers of ${designs.length} recordings differ only where docs/kernel-gate-ks0.md accounts for it`);

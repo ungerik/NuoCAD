@@ -3,11 +3,13 @@
 // PlaneGCS alone: the Rust solver's module is built by scripts/kernel/lane-sketch.sh only.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { constraintError, misses } from "../scripts/kernel/sketch/constraint-error.js";
+import { run, solvesDiffer } from "../scripts/kernel/sketch/compare.js";
+import { constraintError, misses, offsetMisses } from "../scripts/kernel/sketch/constraint-error.js";
 import { toUpstream } from "../scripts/kernel/sketch/rust-solver.js";
 import { timingSet, unknownsOf } from "../scripts/kernel/sketch/timing-set.js";
-import { addCircle, addConstraint, addLine, addPoint, emptySketch, type ConstraintKind, type SketchModel } from "../src/sketch/model.js";
+import { addCircle, addConstraint, addLine, addPoint, curvePoints, emptySketch, type ConstraintKind, type SketchModel } from "../src/sketch/model.js";
 import { initPlanegcsSolver, type PlanegcsSolver } from "../src/sketch/planegcs.js";
+import type { SketchSolver } from "../src/sketch/solver.js";
 
 let solver: PlanegcsSolver;
 beforeAll(async () => void (solver = await initPlanegcsSolver()));
@@ -39,6 +41,25 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
     const m = drawn();
     addConstraint(m, kind);
     expect(constraintError(m, m.constraints[0]!)).toBeCloseTo(mm, 9);
+  });
+
+  it("finds the copies of an offset that stay behind their sources, or lie at another distance", () => {
+    const { model } = timingSet().find((t) => t.name === "offset-16")!;
+    expect(solver.solve(model).status).toBe("ok");
+    expect(offsetMisses(model).length).toBeGreaterThan(0);
+    expect(misses(model)[0]!.error).toBeLessThan(1e-6);
+    const copies = new Set(model.offsets!.flatMap((o) => o.outputs).flatMap((id) => curvePoints(model.curves.find((c) => c.id === id)!)));
+    for (const p of model.points) if (copies.has(p.id)) p.pos = [p.pos[0] + 5, p.pos[1] + 5];
+    expect(misses(model)[0]!).toMatchObject({ kind: "offset", error: expect.closeTo(5, 6) });
+  });
+
+  it("calls a position that is no number, and a line shrunk to nothing, a difference", () => {
+    const m = drawn(), off = structuredClone(m), report = { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "" } as const;
+    off.points[2]!.pos = [NaN, 0];
+    expect(solvesDiffer({ report, ms: 0 }, { report, ms: 0 }, m, off).differs).toEqual(["place"]);
+    const shrinks: SketchSolver = { solve: (s) => ((s.points.find((p) => p.id === "p2")!.pos = [0, 0]), report) };
+    const rs = run(shrinks, structuredClone(m));
+    expect(solvesDiffer({ report, ms: 0 }, rs, m, m).differs).toEqual(["rust collapses"]);
   });
 
   it("finds nothing missed in what PlaneGCS solves of the timing set, and each edit before it is solved", () => {

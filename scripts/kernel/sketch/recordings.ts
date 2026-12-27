@@ -21,6 +21,7 @@ import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
 import type { SketchSolver } from "../../../src/sketch/solver.js";
 import { toleranceOf } from "./bar.js";
 import { apart, Beside } from "./compare.js";
+import { misses } from "./constraint-error.js";
 import { moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -50,6 +51,9 @@ export interface Design {
   readonly moved: readonly { readonly sketch: string; readonly mm: number; readonly dof: number }[];
   /** The same at any entry: the farthest. */
   readonly movedEver: number;
+  /** What the Rust solver misses most when every solve builds on its own earlier ones, by kind of constraint, in mm: past the
+   *  tolerance only. */
+  readonly missedAlone: Readonly<Record<string, number>>;
   readonly thrown?: string;
 }
 
@@ -68,6 +72,7 @@ async function job(out: string, k: number, of: number, build: "solidcore" | "pla
     solves = 0;
     const a = new LogPlayer(kernel, counted, assets), b = new LogPlayer(kernel, rust, assets);
     const other: { entry: number; intent: string; bodies: boolean; diff: string[] }[] = [];
+    const missedAlone: Record<string, number> = {};
     let moved: { sketch: string; mm: number; dof: number }[] = [], movedEver = 0, endsOther = false, thrown: string | undefined;
     for (let i = 1; i <= entries.length; i++) {
       const pg = a.at(entries, i);
@@ -78,17 +83,20 @@ async function job(out: string, k: number, of: number, build: "solidcore" | "pla
         endsOther = bodies.length > 0;
         if (diff.length) other.push({ entry: i - 1, intent: entries[i - 1]!.intent, bodies: bodies.length > 0, diff: diff.slice(0, 12) });
         const theirs = sketchesOf(rs);
+        for (const { model, dof } of theirs.values()) {
+          for (const { kind, error } of dof < 0 ? [] : misses(model)) if (!(error <= toleranceOf(model))) missedAlone[kind] = Math.max(missedAlone[kind] ?? 0, error);
+        }
         moved = sketches.flatMap(([sketch, s]) => {
           const t = theirs.get(sketch);
           const mm = t ? apart(s.model, t.model) : Infinity;
-          return mm > toleranceOf(s.model) ? [{ sketch, mm, dof: s.dof }] : [];
+          return !(mm <= toleranceOf(s.model)) ? [{ sketch, mm, dof: s.dof }] : [];
         });
         movedEver = Math.max(movedEver, ...moved.map((x) => x.mm));
       } catch (e) {
         thrown ??= `entry ${i - 1}: ${String(e).slice(0, 300)}`;
       }
     }
-    const design: Design = { file, entries: entries.length, solves, other, endsOther, moved, movedEver, ...(thrown ? { thrown } : {}) };
+    const design: Design = { file, entries: entries.length, solves, other, endsOther, moved, movedEver, missedAlone, ...(thrown ? { thrown } : {}) };
     fs.appendFileSync(path.join(out, `designs.${k}.jsonl`), `${JSON.stringify(design)}\n`);
   }
 }

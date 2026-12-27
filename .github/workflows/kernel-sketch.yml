@@ -2,7 +2,8 @@ name: kernel-sketch
 
 # The sketch solver gate (docs/plans/2026-12-27-occt-kernel-module.md, step KS0): builds upstream's Rust sketch solver as
 # WebAssembly and runs it beside PlaneGCS. It needs cargo and the network, which checks.yml does without. Nothing it builds
-# leaves the run.
+# leaves the run. It does not run for a changed recording alone, or most pull requests would wait half an hour for a solver
+# NuoCAD does not use yet: recordings the report does not know are named and do not fail it (summary.ts).
 on:
   pull_request:
     paths:
