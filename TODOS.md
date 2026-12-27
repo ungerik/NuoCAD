@@ -834,8 +834,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   after a crash, and the same change retried; an operation that hangs is not covered), KM7 (the app's own code on
   the new API). The sketch solver comes under the same API (decided 2026-12-27): KS0 (a gate that runs upstream
   solidcraft's Rust sketch solver, which compiles to WebAssembly unchanged, on NuoCAD's sketch tests), KS1 (solving
-  a sketch as a request of the API), KS2 (PlaneGCS's C++ built in this repository; only if decision 10 keeps it),
-  KS3 (the Rust solver in PlaneGCS's place).
+  a sketch as a request of the API), KS3 (the Rust solver in PlaneGCS's place). There is no KS2.
 - **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
   that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust kernel later. It makes any
   OCCT class reachable (today's build binds 302), gives failures as data and time limits where OCCT allows them,
@@ -843,23 +842,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   failure a debug record (which OCCT call failed, what was tried, which build ran).
 - **Decided 2026-12-27 (owner):** no third-party wrapper; the API is high level and NuoCAD's, not OCCT's; gaps of
   the C++ are filled in Rust; today's `GeometryKernel` interface may change where both sides gain; good debug
-  information when something goes wrong; one API for solids and sketches, with the sketch solver built by NuoCAD
-  and in the end in Rust.
+  information when something goes wrong; one API for solids and sketches; the sketch solver is upstream
+  solidcraft's Rust solver, used directly, in a file of its own beside the kernel's; PlaneGCS's C++ is not built
+  in this repository.
 - **Open (the plan's "Open decisions"):** 1 (the licence of NuoCAD's kernel code, which would sit in the same
   WebAssembly file as the LGPL library), 2 (where built modules are kept, so that the regular tests need no cargo),
   3 (how embedding apps change over from the replicad peer dependencies), 4 (what the gate must show for a go), 5
   (whether upstream solidcraft's Rust may be taken where a gap is filled), 6 (whether to ask OCCT's vendor about
   CascadeGeometryLight), 7 (when this starts), 8 (whether the kernel recovers from crashes by itself, which keeps
   a record of every body outside the kernel; with two additions: trying another way after a crash, and ending an
-  operation that hangs), 9 (whether to measure a Rust kernel, solidcore first, on NuoCAD's own parts), 10 (whether
-  PlaneGCS's C++ is still built in this repository first, as the owner said before upstream's Rust solver was
-  measured, or whether the Rust solver takes its place directly; the plan recommends the second if KS0 passes).
+  operation that hangs), 9 (whether to measure a Rust kernel, solidcore first, on NuoCAD's own parts), 11 (what
+  happens to saved designs when the sketch solver changes: their sketches are solved again on opening, and one
+  that is not fully constrained can come out differently). Decision 10 (the sketch solver) was answered on
+  2026-12-27.
 - **Related, not on `main`:** a research session of 2026-12-23 collected five OCCT bugs with C++ cases and built
   OCCT 8.0.2 for today's package (`docs/opencascade-bugs.md` on the local branch
   `research/opencascade-project-health`). Its open questions are where that build is hosted, which decision 2 also
   answers, and what is reported upstream.
 - **Effort:** CC L for KM0; CC M for KS0; CC XL for all steps. **Priority:** P2, a placeholder until decision 7.
-  **Depends on:** decisions 4 and 7 for KM0; decision 7 for KS0.
+  **Depends on:** decisions 4 and 7 for KM0, and decision 5 if its C++ shim starts from upstream's; decision 7
+  for KS0.
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 

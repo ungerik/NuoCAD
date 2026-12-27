@@ -19,8 +19,9 @@ The plan for that is [`plans/2026-12-27-occt-kernel-module.md`](plans/2026-12-27
 
 **How this was made.** NuoCAD's code and docs were read at that commit. Three web research passes on 2026-12-27 read
 primary sources (release notes, repositories, package files) on the toolchain, on existing wrappers and on OCCT
-upstream; three READMEs were read directly afterwards. Nothing was built or benchmarked for this document. A figure
-marked *published* was read from a published package or README on that day and not measured in this repository.
+upstream; three READMEs were read directly afterwards. Nothing of the kernel module was built or benchmarked for this
+document; the one build made for it is upstream's sketch solver as WebAssembly ("The sketch solver: PlaneGCS"). A
+figure marked *published* was read from a published package or README on that day and not measured in this repository.
 
 A review of this document on the same day found that it had missed upstream solidcraft's own Rust kernel, solidcore,
 and the earlier research on its origin (`design.md`, "usd-brep: researched, not used for now"). The section "A Rust
@@ -76,7 +77,7 @@ of them with a measurement of upstream's Rust solver as WebAssembly.
 - **The sketch solver is already used the way a kernel should be,** and its Rust replacement runs today. PlaneGCS
   sits behind a small interface of NuoCAD's own, keeps no state and recovers from a crash. Upstream solidcraft's
   Rust solver compiled to WebAssembly unchanged and solved a test sketch (measured 2026-12-27). The owner decided
-  that sketches come under the kernel's API.
+  that sketches come under the kernel's API and that upstream's Rust solver is used for them directly.
 - **OCCT has real gaps** that NuoCAD already works around: rounds and shells that change a shape's structure,
   helical and mitred sweeps, surface filling, draft, results that are wrong without an error.
 
@@ -395,7 +396,8 @@ What follows from it:
   stand until measured. `design.md` cites SMLib's own list of known issues: area and volume errors of up to about
   1.4% at default accuracy on faces trimmed by circles, and healing that reports success when it did nothing.
   Whether the port inherits them was not checked.
-- **The licence is the opposite of OCCT's case.** A translation of OCCT stays LGPL 2.1. solidcore is Apache-2.0
+- **The licence is the opposite of OCCT's case.** A translation of OCCT stays under copyleft (the LGPL 2.1, or
+  the GPL if section 3 is used). solidcore is Apache-2.0
   and may be linked into NuoCAD's own module.
 - **NuoCAD's gap fillers came from there:** from `crates/kernel-solidcore` and from solidcore's own crates (the
   table under "Gaps in the kernel").
@@ -627,7 +629,8 @@ the port the owner's first question imagined, begun by others.
 
 **A public benchmark of kernels.** brep-bench (<https://brepbench.org>, source `bmander/brep-bench`) calls itself
 "Rosetta Code for B-rep kernels. Each case describes a solid in words and gives its volume and area as closed
-forms." The session's figures of 2026-12-23, for 705 cases:
+forms." The session's figures of 2026-12-23. It named 705 cases; the three columns it gave add up to between
+672 and 687 for each kernel, so some cases are in none of them, and why was not recorded:
 
 | Kernel | First published | Passed | Refused | Wrong, crashed or timed out |
 |---|---|---|---|---|
@@ -643,7 +646,9 @@ forms." The session's figures of 2026-12-23, for 705 cases:
 - **The figures move.** The site draws its table by script, and it could not be read again on 2026-12-27.
   OCCT-Rust's own README that day reports, for a suite of 675 cases, 561 passed and 9 wrong for itself, and about
   569 passed and 7 wrong for the C++ OCCT 8.0.1. By its own count the port passes about as many cases as the
-  original, which fits this document's first finding: a translation by itself buys little robustness.
+  original, which fits this document's first finding: a translation by itself buys little robustness. That is
+  another run than the table above, in which the port passes 619 cases and OCCT 556; the two cannot be compared
+  until the benchmark is run again in one go.
 - springrep, read again on 2026-12-27: "an exact boundary-representation (B-rep) geometry kernel, in safe Rust with
   no dependencies", under MIT or Apache-2.0, with 681 commits. Its README says nothing of WebAssembly.
 - solidcore had 418 open issues, among them refused fillets and shells and some wrong booleans.
@@ -715,9 +720,9 @@ of this document missed it.
   wasm build of it."
 - **Where its shim comes from:** two of its C++ files are from another project of the same author
   (`bherbruck/text-to-cad-rs`, `crates/occt-capi-sys`, MIT or Apache-2.0).
-- **Upstream also records a failed kernel call as a case** that holds only the failing call and the bodies it
-  took, and replays on the kernel alone (`crates/kernel-api/src/kernel_case.rs`,
-  `crates/kernel-solidcore/src/kernel_case.rs`).
+- **Upstream also records a failed kernel call as a case** that holds the failing call, the kernel calls that made its
+  operands, and the bodies those started from as records, and replays on the kernel alone
+  (`crates/kernel-api/src/kernel_case.rs`, `crates/kernel-solidcore/src/kernel_case.rs`).
 
 What follows: the construction the plan proposes (a C interface of NuoCAD's own over OCCT, Rust above it, a kernel
 interface above that) has been built once by the project NuoCAD ports from, for the same OCCT version, and can be
@@ -733,7 +738,8 @@ Rust solver is. Read in NuoCAD's code and measured on upstream's code that day.
 ### How NuoCAD uses PlaneGCS
 
 - **What it is.** `@salusoft89/planegcs` 1.3.0: FreeCAD's sketch solver compiled to WebAssembly by a third party,
-  under LGPL 2.0 or later, with a TypeScript wrapper. The file is 484 KB (137 KB with brotli). The third party
+  under LGPL 2.0 or later by its package's declaration (FreeCAD's source files say LGPL 2.1 or later), with a
+  TypeScript wrapper. The file is 484 KB (137 KB with brotli). The third party
   takes FreeCAD's source (about 450 KB of C++ in eleven files, with Eigen and Boost headers), applies about a dozen
   text replacements to it, generates bindings and builds with Emscripten at a fixed memory size.
 - **How NuoCAD uses it.** Behind an interface of NuoCAD's own, `SketchSolver` (`src/sketch/solver.ts`, 65 lines):
@@ -749,10 +755,11 @@ Rust solver is. Read in NuoCAD's code and measured on upstream's code that day.
 - **Its replacement is decided.** `design.md`: the sketcher sits "behind a `SketchSolver` interface, with planegcs
   as the first implementation (gate decision uc2b) and solidcraft's own LM solver as a later second one". The
   porting guide planned that second one as a port to TypeScript (`PortedLmSolver`).
-- **What is wrong with it** (`TODOS.md`): the build has a fixed memory size, so a solve aborts at about 1,800
-  entities where NuoCAD allows 10,000; NuoCAD refuses a connected group of more than 600 unknowns before the solve,
-  by a check that does not count equations; and it moves points differently from upstream's solver when a
-  dimension changes.
+- **What is wrong with it** (`TODOS.md`): the build has a fixed memory of about 22 MB and aborts past it, so NuoCAD
+  refuses a connected group of more than 600 unknowns and a solve of more than 2,000 in all, by a check that
+  counts unknowns and not equations (since 2026-12-22 parts that stand solved go in as constants, and an older
+  figure of about 1,800 entities no longer describes the limit); and it moves points differently from upstream's
+  solver when a dimension changes.
 
 ### Upstream's Rust solver, measured as WebAssembly
 
@@ -760,10 +767,11 @@ Upstream solidcraft at NuoCAD's pin `0b976da3bc24`, with its pinned Rust 1.99.1.
 repositories, and nothing in upstream's checkout was changed.
 
 - **The code.** The crate `crates/sketch` (`solidcraft-sketch`, MIT or Apache-2.0): 85,145 lines in 84 files with
-  1,008 tests. The solver itself is about 13,000 of them: `solver.rs` (6,991 lines, about 1,070 of them tests) and
-  twelve files beside it (`decompose.rs`, `loci.rs`, `dims.rs`, `linalg.rs`, `sparse.rs`, `carried.rs`,
-  `construct.rs`, `cursor.rs`, `redundancy.rs`, `lm_memo.rs`, `symmetry_seed.rs`, `union_find.rs`). The rest is the
-  sketch model, profiles, offsets, text and links, most of which NuoCAD has ported to TypeScript.
+  1,008 tests under `src/`. The solver itself is 14,146 of them, tests inside those files included: `solver.rs` (6,991
+  lines, about 1,070 of them tests) and twelve files beside it (`decompose.rs`, `loci.rs`, `dims.rs`, `linalg.rs`,
+  `sparse.rs`, `carried.rs`, `construct.rs`, `cursor.rs`, `redundancy.rs`, `lm_memo.rs`, `symmetry_seed.rs`,
+  `union_find.rs`). The rest is the sketch model, profiles, offsets, text and links, most of which NuoCAD has ported
+  to TypeScript.
 - **What it builds on.** `cad-geom` and `cad-values` from upstream's solidcore workspace (Apache-2.0) for its
   maths, which gives the same results on every platform (`cad_geom::det`); upstream's own `solidcraft-geom`; and
   the kernel facade `solidcraft-kernel`, whose feature `solidcore` links upstream's kernel.
@@ -777,24 +785,33 @@ repositories, and nothing in upstream's checkout was changed.
   The first solve took 6 ms, each of 200 more about 0.04 ms.
 - **Its size.** 1,719,452 bytes (368,008 with brotli) without upstream's kernel; 7,258,325 bytes (1,596,338) with
   it. That is the whole crate behind one function, with JSON reading and writing.
-- **It needs upstream's kernel for splines.** In a handful of places the solver asks the kernel for the nearest
-  point on a spline and the direction there (`solidcraft_kernel::curves::closest_point`, `curve_at`,
-  `bspline_closest`). Without the feature `solidcore` those calls answer "this build has no geometry kernel". Lines,
-  circles, arcs and ellipses do not need them. Only a sketch without splines was run.
-- **How fast it changes.** 83 commits touched the solver's main files in the 30 days to 2026-12-27, and 838 the
+- **It needs upstream's kernel for free-form curves.** The solver asks the kernel for the nearest point on a
+  spline and the direction there (`solidcraft_kernel::curves::closest_point`, `curve_at`, `bspline_closest`), and
+  the crate's curve code reaches it for fitted Bézier pieces, periodic splines and the conversion to NURBS. Without
+  the feature `solidcore` some of those calls refuse ("this build has no geometry kernel") and others answer with
+  nothing or a fallback value. Lines, circles and arcs do not need them. Only a sketch without splines was run.
+- **How fast it changes.** 102 commits touched those thirteen files from 2026-11-27 to 2026-12-27, and 838 the
   crate. `solver.rs` had 2,430 lines when NuoCAD first read it (`solidcraft-investigation.md`).
-- **How it fits NuoCAD's sketches.** NuoCAD's sketch model is a port of upstream's. By name, 31 of the 34 kinds of
-  constraint in `src/sketch/model.ts` are among upstream's 39; NuoCAD's own are `circle_distance`, `project` and
-  `radius_gap`. Upstream's interface has points held for one solve (`Hold`), a point or a line dragged toward a
-  target (`move_point_towards`, `move_line_towards`), and a report with the determined points and curves and the
-  redundant and failing constraints. It allows 4,000 unknowns in one connected group.
+- **How it fits NuoCAD's sketches.** NuoCAD's sketch model is a port of upstream's. By name, 31 of NuoCAD's 33 kinds
+  of constraint (`ConstraintKind` in `src/sketch/model.ts`) are among upstream's 39; `circle_distance` looks like
+  upstream's `CircleCircleDistance`, and `radius_gap` has no counterpart. Upstream's interface has points held for one
+  solve (`Hold`), a point or a line dragged toward a target (`move_point_towards`, `move_line_towards`), and a report
+  with the determined points and curves and the redundant and failing constraints. It allows 4,000 unknowns in one
+  connected group. Its solves after an edit (`solve_after_edit`, `solve_after_link_move`) also take the driving values
+  from before the edit, the stored solved positions and the linked geometry, which NuoCAD's `SketchSolver` does not
+  hand over; so the same movement as upstream is not shown by this measurement. Its `Budget` counts work and is not a
+  deadline in time.
 
 ### What follows
 
 - **A port of upstream's solver to TypeScript is not manageable.** It would follow code that changes almost three
   times a day. Taking it as Rust is: an update is a move of the pin NuoCAD already keeps, and a test run.
-- **It would remove workarounds.** The six helper files exist because PlaneGCS lacks what upstream's solver has,
-  and the known difference in which points move goes away.
+- **It would remove most workarounds.** The six helper files exist because PlaneGCS lacks what upstream's solver
+  has. Whether the known difference in which points move goes away depends on calling upstream's solves after an
+  edit with what they take.
+- **A solver change can move what users saved.** Opening a design solves its sketches again, and a sketch that is
+  not fully constrained can come out differently under another solver, or after a move of upstream's pin. The plan
+  asks what to do about it (decision 11).
 - **One API for sketches and solids is worth having:** the same requests, results, failures and debug records,
   generated TypeScript types, one build and test lane. A solved sketch's curves are the profiles an extrude takes.
 - **One WebAssembly file for both is not.** Sketching would wait for 23 MB where half a megabyte is enough, and a
@@ -803,9 +820,10 @@ repositories, and nothing in upstream's checkout was changed.
   hands. It adds a second C++ library to pin, patch, build and offer as source, and it moves about 2,000 lines of
   TypeScript to Rust that the Rust solver later makes unnecessary.
 
-**Decided by the owner on 2026-12-27:** one API for sketches and solids; NuoCAD builds what it wraps; Rust fills
-what the solver lacks; in the end the solver is Rust. The owner said to wrap PlaneGCS's C++ first, before the
-measurement above was made. Whether that step is still built is decision 10 of the plan.
+**Decided by the owner on 2026-12-27:** one API for sketches and solids; Rust fills what the solver lacks; in the
+end the solver is Rust. The owner first said to wrap PlaneGCS's C++, and with the measurement above decided to use
+upstream's Rust solver directly, in a file of its own beside the kernel's. PlaneGCS's C++ is not built in this
+repository.
 
 ## What this means
 
@@ -828,14 +846,14 @@ measurement above was made. Whether that step is still built is decision 10 of t
   whose names say that they change results. A build of NuoCAD's own carries those that do until upstream has them.
 - **Decide the port's method before its first line,** because the method decides its licence.
 - **Do not expect a smaller download or identical bits from the wrapper.**
-- **Bring the sketch solver under the same API,** as the owner decided, and measure upstream's Rust solver on
-  NuoCAD's own sketch tests before building PlaneGCS's C++ in this repository: if it passes, the C++ step builds
-  nothing that lasts.
+- **Bring the sketch solver under the same API, as upstream's Rust solver,** as the owner decided. Run it on
+  NuoCAD's own sketch tests first; today's PlaneGCS package stays until it passes them.
 
 ## Not measured, not verified
 
-- Nothing was built. Whether Rust, the C++ shim and OCCT link into one module with today's stable toolchains, how
-  large it is, how long a call takes and whether results equal the current build's are the plan's first step.
+- Nothing of the kernel module was built. Whether Rust, the C++ shim and OCCT link into one module with today's stable
+  toolchains, how large it is, how long a call takes and whether results equal the current build's are the plan's
+  first step.
 - The sizes, versions, dates and quotations in "The toolchain", "Existing wrappers" and "OCCT upstream" come from
   research passes that read the sources through summarising tools. The READMEs of CascadeGeometryLight, occt-rs and
   cadrum were read directly; the rest was not re-read.

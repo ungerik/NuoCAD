@@ -2288,8 +2288,8 @@ Three calls in this document were revised by the owner on 2026-10-18 and confirm
    sketch model, constraint vocabulary, DOF reporting and tests behind a `SketchSolver` interface,
    with planegcs as the first implementation (gate decision uc2b) and solidcraft's own LM solver as a
    later second one. *(2026-12-27: the kernel plan, `docs/plans/2026-12-27-occt-kernel-module.md`, "The sketch
-   solver", proposes that second one as upstream's Rust compiled to WebAssembly, in PlaneGCS's place, and not as
-   a port to TypeScript.)*
+   solver", takes that second one as upstream's Rust compiled to WebAssembly, in PlaneGCS's place, and not as a
+   port to TypeScript; the owner decided so that day.)*
 3. **Fillet, chamfer, shell, draft, hole, patterns, mirror, loft and sweep are interface methods.**
    Where v1 excluded "fillet and chamfer as a general op surface", the plan puts them in the
    interface; implementation order is the guide's roadmap, which (gate decision uc4c) puts a

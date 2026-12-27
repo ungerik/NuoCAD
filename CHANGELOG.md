@@ -25,12 +25,12 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   Rust API, in place of replicad. It lists what the Rust layer fills in that OCCT lacks, the changes to today's
   `GeometryKernel` interface worth making, how a fresh kernel takes over after a crash and retries the same change,
   and the debug information a failure carries: which OCCT call failed, what was tried, readable stacks, and a file
-  that reproduces it. Ten decisions are open for the owner; the first step is a gate that measures one slice
-  against today's adapter. The sketch solver comes under the same API, as the owner decided; a second, smaller
-  gate runs upstream's Rust solver on NuoCAD's sketch tests, and one decision asks whether PlaneGCS's C++ is still
-  built in this repository before that solver replaces it. The plan was revised after a review: recovery covers a
-  crash and not an operation that hangs, a body's record holds NuoCAD's names beside its shape, and the licence is
-  decided before the first built module is published.
+  that reproduces it. Ten decisions are open for the owner; the first step is a gate that measures one slice against
+  today's adapter. The sketch solver comes under the same API, as the owner decided: upstream's Rust solver is used
+  directly, in a file of its own, and a second, smaller gate runs it on NuoCAD's sketch tests before it takes
+  PlaneGCS's place. One open decision asks what happens to saved designs when the solver changes. The plan was revised
+  after a review: recovery covers a crash and not an operation that hangs, a body's record holds NuoCAD's names beside
+  its shape, and the licence is decided before the first built module is published.
 - `docs/plans/README.md`, `TODOS.md` and the README's document map list both. `docs/design.md`,
   `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated note that points at
   them.
