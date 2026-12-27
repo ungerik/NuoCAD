@@ -4,7 +4,13 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: designs saved as folders, to Git and GitHub, or to cloud storage (2026-12-27)
+## v0.13.0 (2026-12-27): saving to Git, GitHub and the cloud, design links, and Section Analysis
+
+Designs save as folders, to Git and GitHub, or to Dropbox, Google Drive, OneDrive and S3, with a preview picture. A link opens a
+design or a demo. Section Analysis cuts the model open, geometry can be picked by box, lasso or rule, and construction axes, points
+and planes are built from it. Bodies have materials and a mass. An agent can ask you in the app and hear what you do.
+
+### Designs saved as folders, to Git and GitHub, or to cloud storage (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit. See the [file storage plan](docs/plans/2026-12-21-file-storage.md).
 
@@ -47,7 +53,7 @@ This is no port iteration, so it names no solidcraft commit. See the [file stora
 - **For contributors**, each merge publishes a [version](docs/release.md) before updating the site.
   A draft takes the package built from that commit. Published packages stay unchanged.
 
-## Unreleased: research and a plan for NuoCAD's own kernel module (2026-12-27)
+### Research and a plan for NuoCAD's own kernel module (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit. It changes documents only.
 
@@ -116,7 +122,7 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   `docs/design.md`, `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated
   note that points at them.
 
-## Unreleased: the agent asks you, and hears what you do (2026-12-27)
+### The agent asks you, and hears what you do (2026-12-27)
 
 NuoCAD's own, no port. **An agent can ask in the app** for what only you can point at or judge.
 
@@ -136,7 +142,7 @@ NuoCAD's own, no port. **An agent can ask in the app** for what only you can poi
 - **Still to come.** MCP Events for clients connected over the HTTP address of `nuocad-bridge` or the desktop app. They
   have the `user` tool and the resource.
 
-## Unreleased: design links (2026-12-27)
+### Design links (2026-12-27)
 
 NuoCAD's own, no port. **A link opens a design**, in the browser and in the desktop app. Everything stands after the `#`,
 which browsers do not send to nuocad.com.
@@ -162,7 +168,7 @@ which browsers do not send to nuocad.com.
 
 Existing designs need no changes. The [design link formats](docs/design-links.md) stay readable in every later version.
 
-## Unreleased: selection tools (2026-12-27)
+### Selection tools (2026-12-27)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`select.*`, box selection,
 Select Other, modes and filters). See the [selection tools plan](docs/plans/2026-12-27-selection-tools.md).
@@ -205,7 +211,7 @@ Select Other, modes and filters). See the [selection tools plan](docs/plans/2026
 - **Changed:** a drag from an empty spot, which did nothing before, now selects, and a Shift or Ctrl click there keeps
   the selection, as upstream.
 
-## Unreleased: Section Analysis, a cut through the model to see inside (2026-12-27)
+### Section Analysis, a cut through the model to see inside (2026-12-27)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`inspect.section` and its `.save`,
 `.show`, `.list`, `.rename`, `.delete` and `.measure`).
@@ -237,7 +243,7 @@ Select Other, modes and filters). See the [selection tools plan](docs/plans/2026
 - **`inspect.section.measure`** gives the area, perimeter, centroid and holes of each region a plane cuts, from the
   exact faces.
 
-## Construction axes, points and planes, solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-27)
+### Construction axes, points and planes, solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-27)
 
 The rest of upstream's construction geometry: axes, points and eight more ways to make a plane, by hand and for agents
 through the same commands. Each is a step that holds what it was made from by reference, so it moves when that is edited,
@@ -282,7 +288,7 @@ Existing designs need no changes. One where a step had taken the wrong edge, or 
 built right when it is opened. An Offset Plane answered with a face earlier stays where it is; Paste New now copies it there. To open a design
 saved with one of the new construction steps, use a version of NuoCAD that knows that command.
 
-## Unreleased: materials and mass (2026-12-27)
+### Materials and mass (2026-12-27)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`material.*`, `body.mass`,
 `component.physical_override`, `inspect.center_of_mass`).
@@ -322,7 +328,7 @@ saved with one of the new construction steps, use a version of NuoCAD that knows
   solidcraft's material libraries and physically based rendering settings. `component.physical_override` stores a
   measured mass for robot files, which NuoCAD does not yet write. Properties shows it beside the calculated mass.
 
-## Unreleased: a sketch opened again keeps the part (2026-12-27)
+### A sketch opened again keeps the part (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit.
 
@@ -343,7 +349,7 @@ This is no port iteration, so it names no solidcraft commit.
 - **A step that can only be built by undoing a later one fails and says so**, instead of dropping the later step's change.
 - Every demo and every recorded session in `tests/sessions/` is tested by reopening and finishing each sketch unchanged.
 
-## Unreleased: the NuoCAD menu (2026-12-26)
+### The NuoCAD menu (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit.
 
@@ -358,7 +364,7 @@ This is no port iteration, so it names no solidcraft commit.
 - **Space works like Enter in every menu.** Use Up or Down to highlight an item, then press Space or Enter to choose it.
   Holding either key down runs the command only once.
 
-## Unreleased: newer packages, and Bun 1.5 and Node 26 in CI (2026-12-27)
+### Newer packages, and Bun 1.5 and Node 26 in CI (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit.
 
@@ -380,7 +386,7 @@ This is no port iteration, so it names no solidcraft commit.
   The token-counting script shows the API's request ID in errors again.
 - `NOTICE` and `ATTRIBUTION.md` carry the copyright lines of the new `fflate` and Inter releases.
 
-## Unreleased: the agent plugin installs v0.12.0 (2026-12-26)
+### The agent plugin installs v0.12.0 (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed
 `v0.11.1` until now. Its agents get what `v0.12.0` brought: patterns, ribs and webs, Split Body, full-round fillets, steps
