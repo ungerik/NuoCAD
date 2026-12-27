@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { newProject, readDesignFile, writeProject } from "../src/project/container.js";
-import { builtOtherwise, designLink, fromBase64Url, linkHash, linkProject, linkResult, linkResultOf, LINKED_FILE_EXPANDED, MAX_FILE_TEXT, readLinkHash, readLinkText, resultsDiffer, toBase64Url, type LinkResult } from "../src/project/link.js";
+import { builtOtherwise, designLink, fileNameIn, fromBase64Url, linkHash, linkProject, linkResult, linkResultOf, LINKED_FILE_EXPANDED, MAX_FILE_TEXT, readLinkHash, readLinkText, resultsDiffer, toBase64Url, type LinkResult } from "../src/project/link.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { kernel, solver } from "./support.js";
 
@@ -59,6 +59,10 @@ describe("reading a link", () => {
   it("turns a GitHub page of a file into its file server's address", () => {
     for (const page of ["blob", "raw"]) expect(linkOf(`#url=https://github.com/ungerik/NuoCAD/${page}/main/demos/ribs.nuocad`).source).toEqual({ kind: "url", url: "https://raw.githubusercontent.com/ungerik/NuoCAD/main/demos/ribs.nuocad" });
     expect(linkOf("#url=https://github.com.evil.example/a/b/blob/main/x").source).toEqual({ kind: "url", url: "https://github.com.evil.example/a/b/blob/main/x" });
+  });
+
+  it("reads the file's name out of an address, as a person reads it", () => {
+    for (const [url, name] of [["https://example.com/a/My%20Part.nuocad?x=1", "My Part.nuocad"], ["https://example.com/a%E2%80%AEb%0Ac", "a b c"], ["https://example.com/50%25", "50%"], ["https://example.com/5%", "5%"], ["https://example.com/", ""]] as const) expect(fileNameIn(new URL(url))).toBe(name);
   });
 
   it("leaves out, and names, an option or a value it does not know", () => {

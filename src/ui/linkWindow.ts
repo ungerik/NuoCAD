@@ -52,12 +52,13 @@ export function answerLink(id: string | null): void {
   r?.(id);
 }
 
-/** Which window is open: Copy Link for the design (null) or a demo, or Open Link. */
-export const useCopyLink = create<{ readonly open: "copy" | "open" | null; readonly demo: Demo | null; readonly options: LinkOptions }>(() => ({ open: null, demo: null, options: {} }));
+/** Which window is open: Copy Link for the design (null) or a demo, or Open Link. `asked` counts the openings of Copy
+ *  Link: one asked for while it is open (by an agent, after it changed the design) makes the link anew. */
+export const useCopyLink = create<{ readonly open: "copy" | "open" | null; readonly demo: Demo | null; readonly options: LinkOptions; readonly asked: number }>(() => ({ open: null, demo: null, options: {}, asked: 0 }));
 
 /** `options`: what the link says to begin with (an agent asked for it). */
 export function openCopyLink(demo: Demo | null = null, options: LinkOptions = {}): void {
-  useCopyLink.setState({ open: "copy", demo, options });
+  useCopyLink.setState((s) => ({ open: "copy", demo, options, asked: s.asked + 1 }));
 }
 export function openOpenLink(): void {
   useCopyLink.setState({ open: "open", demo: null });

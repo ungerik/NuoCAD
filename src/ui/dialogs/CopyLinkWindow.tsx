@@ -10,8 +10,8 @@ import { useStore } from "../store";
 import type { Demo } from "../demos";
 
 export function CopyLinkWindow() {
-  const { open, demo, options } = useCopyLink();
-  return open === "copy" ? <CopyLink demo={demo} given={options} /> : open === "open" ? <OpenLink /> : null;
+  const { open, demo, options, asked } = useCopyLink();
+  return open === "copy" ? <CopyLink key={asked} demo={demo} given={options} /> : open === "open" ? <OpenLink /> : null;
 }
 
 function Window({ title, children }: { title: string; children: ReactNode }) {
@@ -27,21 +27,19 @@ function Window({ title, children }: { title: string; children: ReactNode }) {
       if (e.key === "Escape") e.preventDefault(), closeCopyLink();
       e.stopPropagation();
     };
-    // Esc before anything else; the other keys go to the window's fields first and stop at the window, so the app's own
-    // keys do not run behind it.
+    // Esc before anything else.
     const esc = (e: KeyboardEvent) => void (e.key === "Escape" && key(e));
-    const stop = (e: KeyboardEvent) => e.stopPropagation();
     addEventListener("keydown", esc, true);
-    own.addEventListener("keydown", stop);
     return () => {
       removeEventListener("keydown", esc, true);
-      own.removeEventListener("keydown", stop);
       for (const c of others) c.removeAttribute("inert");
       if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   }, []);
+  // The other keys go to the window's fields first and stop at the window, so the app's own keys do not run behind it.
+  // Stopped by React, not by a listener on the element: that would keep them from React's own, and so from the fields.
   return (
-    <div ref={backdrop} className="prefs-backdrop" onPointerDown={(e) => e.target === e.currentTarget && closeCopyLink()}>
+    <div ref={backdrop} className="prefs-backdrop" onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.target === e.currentTarget && closeCopyLink()}>
       <div className="prefs link" role="dialog" aria-modal="true" aria-label={title}>
         <div className="prefs-title">
           <span>{title}</span>

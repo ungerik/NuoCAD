@@ -3,7 +3,7 @@
 // address. In a browser the page fetches it itself, without cookies or a referrer, which the site must allow
 // (cross-origin reads); in the desktop app the main process does (src/mcp/fetchDesign.ts), as its page may reach no site.
 
-import { checkedDesignUrl, GITHUB_FILES, LINKED_URL_BYTES, LINKED_URL_EXPANDED } from "../project/link";
+import { checkedDesignUrl, fileNameIn, GITHUB_FILES, LINKED_URL_BYTES, LINKED_URL_EXPANDED } from "../project/link";
 import type { ReadBounds } from "../project/container";
 import { errorText } from "../util/error";
 import { desktop } from "./desktop";
@@ -29,7 +29,7 @@ export async function fetchDesign(address: string): Promise<FetchedDesign | { re
     if (yes !== "yes") return null;
     agreed.add(url.hostname);
   }
-  const name = fileName(url);
+  const name = fileNameIn(url) || url.hostname;
   const bounds: ReadBounds = { file: LINKED_URL_BYTES, total: LINKED_URL_EXPANDED };
   const d = desktop();
   if (d) {
@@ -68,13 +68,4 @@ async function bounded(r: Response, max: number): Promise<Uint8Array | null> {
   let at = 0;
   for (const c of chunks) out.set(c, at), (at += c.length);
   return out;
-}
-
-function fileName(url: URL): string {
-  const last = url.pathname.split("/").at(-1) ?? "";
-  try {
-    return decodeURIComponent(last) || url.hostname;
-  } catch {
-    return last || url.hostname;
-  }
 }

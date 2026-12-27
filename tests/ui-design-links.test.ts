@@ -249,7 +249,49 @@ describe("Stop", () => {
   });
 });
 
+describe("Open Link", () => {
+  it("opens the link typed at Enter", async () => {
+    ui.win.openOpenLink();
+    await until(() => document.querySelector(".prefs.link textarea") !== null);
+    const field = document.querySelector<HTMLTextAreaElement>(".prefs.link textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, `#name=Typed&file=${BASICS}`);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => !document.querySelector<HTMLButtonElement>(".link-buttons .primary")!.disabled);
+    const behind = vi.fn();
+    addEventListener("keydown", behind);
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "s", bubbles: true, cancelable: true }));
+    expect(behind, "the app's own keys do not run behind the window").not.toHaveBeenCalled();
+    removeEventListener("keydown", behind);
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until(() => state().doc.name === "Typed");
+  });
+});
+
 describe("Copy Link", () => {
+  it("makes the link anew when it is asked for again while its window is open", async () => {
+    await visit(`#name=Bracket&file=${BASICS}`);
+    await until(() => state().doc.name === "Bracket");
+    const field = () => document.querySelector<HTMLTextAreaElement>(".prefs.link textarea");
+    ui.win.openCopyLink();
+    await until(() => field() !== null);
+    const first = field()!.value;
+    expect((await draw()).ok).toBe(true);
+    ui.win.openCopyLink(null, { mode: "view" });
+    await until(() => field() !== null && field()!.value.includes("mode=view"));
+    expect(field()!.value.split("file=")[1]).not.toBe(first.split("file=")[1]);
+  });
+
+  it("records nothing of a replay shown at the design's own revision", async () => {
+    await visit(`#name=Bracket&at=3&file=${BASICS}`);
+    await until(() => state().doc.name === "Bracket");
+    expect(await ui.open.openTextLink("#demo=ribs&mode=view&at=3")).toHaveProperty("opened");
+    expect(state().snapshot!.state.revision).toBe(3);
+    const d = await ui.copy.linkedDesign(false);
+    if ("error" in d) throw new Error(d.error);
+    const read = readDesignFile(fromBase64Url(d.data)!);
+    expect(read.ok && read.project.manifest["link"]).toBeUndefined();
+  });
+
   it("never offers the link with the session while the one without is made", async () => {
     await visit(`#name=Bracket&file=${BASICS}`);
     await until(() => state().doc.name === "Bracket");
@@ -431,6 +473,14 @@ describe("what an opened link answers and leaves", () => {
     const first = ui.open.openTextLink("https://raw.githubusercontent.com/a/b/main/first.nuocad");
     expect(await ui.open.openTextLink("#demo=no-such-demo")).toHaveProperty("error");
     expect(await first).toHaveProperty("opened");
+  });
+
+  it("forgets the address when what it played ended for a link that failed", async () => {
+    await visit("#demo=ribs&paused");
+    await until(() => state().replay !== null);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await ui.open.openTextLink(`#file=${BASICS.slice(0, 900)}`)).toHaveProperty("error");
+    expect([state().replay, location.hash]).toEqual([null, ""]);
   });
 
   it("starts an editable copy from the view the link names", async () => {

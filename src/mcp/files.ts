@@ -19,7 +19,7 @@ import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFil
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
-import { builtOtherwise, designLink, fromBase64Url, LINKED_FILE_EXPANDED, LINKED_URL_BYTES, LINKED_URL_EXPANDED, linkProject, linkResult, MAX_FILE_TEXT, MAX_MADE_LINK, readLinkText, toBase64Url, type LinkOptions } from "../project/link.js";
+import { builtOtherwise, designLink, fileNameIn, fromBase64Url, LINKED_FILE_EXPANDED, LINKED_URL_BYTES, LINKED_URL_EXPANDED, linkProject, linkResult, MAX_FILE_TEXT, MAX_MADE_LINK, readLinkText, toBase64Url, type LinkOptions } from "../project/link.js";
 import { projectUpTo } from "../project/handover.js";
 import { version } from "../version.js";
 import { differsText, linkAdvice, linkOptions, MAX_TYPED_LINK, tooLongLink, type Fetched } from "./designLinks.js";
@@ -142,9 +142,9 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       return false;
     }
   };
-  const refuse = (what: string, pointer: string, got: unknown): { structured: null; error: ErrorBase } => ({
+  const refuse = (what: string, pointer: string, got: unknown, recovery = `name a file inside ${root}`): { structured: null; error: ErrorBase } => ({
     structured: null,
-    error: { code: "BadParams", what, recovery: `name a file inside ${root}`, sideEffects: "none", context: { pointer, got } },
+    error: { code: "BadParams", what, recovery, sideEffects: "none", context: { pointer, got } },
   });
   const conflict = (what: string, recovery: string): { structured: null; error: ErrorBase } => ({ structured: null, error: { code: "Conflict", what, recovery, sideEffects: "none", context: {} } });
   const refuseReadOnly = (given: string) => refuse(`${given}: the file is read-only on disk, so it is not replaced; name another \`path\``, "/path", given);
@@ -386,12 +386,12 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       // The demos are the app's: their names are not known here, and a link to one that is none says so when opened.
       const text = designLink({ kind: "demo", name: params["demo"] as string }, o.options);
       const back = readLinkText(text);
-      return back.ok ? { structured: { link: text, characters: text.length, left_out: [] } } : refuse(back.what, "/demo", params["demo"]);
+      return back.ok ? { structured: { link: text, characters: text.length, left_out: [] } } : refuse(back.what, "/demo", params["demo"], "name a built-in demo, as sketch-basics");
     }
     const design = opened;
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
-    if (r.revision === 0) return refuse("the design is empty: nothing was built yet", "", undefined);
+    if (r.revision === 0) return refuse("the design is empty: nothing was built yet", "", undefined, "build something first");
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
     const state = await ctx.state();
@@ -403,7 +403,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     try {
       text = designLink({ kind: "file", data: toBase64Url(writeProject(project)) }, { ...o.options, ...(name ? { name } : {}) });
     } catch (e) {
-      if (e instanceof ProjectBoundsError) return refuse(e.message, "", undefined);
+      if (e instanceof ProjectBoundsError) return refuse(e.message, "", undefined, "the design is too large for a link: save it as a .nuocad file for the user to send");
       throw e;
     }
     if (text.length > MAX_MADE_LINK) return { structured: null, error: tooLongLink(text.length).error };
@@ -425,30 +425,31 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   const openLink: CommandHandler = async (params, ctx) => {
     const given = params["link"] as string;
     const shown = given.length > 200 ? `${given.slice(0, 200)}…` : given;
+    const refuseLink = (what: string) => refuse(what, "/link", shown, "open another link; the design that was open stays as it was");
     const read = readLinkText(given);
-    if (!read.ok) return refuse(read.what, "/link", shown);
+    if (!read.ok) return refuseLink(read.what);
     const { source, options: o, ignored } = read.link!;
     // A design still loading may be overtaken by a change or another opening: those are not dropped unasked.
     const design = opened;
     const before = await ctx.state();
     let bytes: Uint8Array;
     let name = o.name;
-    if (source.kind === "demo") return refuse(`the demo "${source.name}" plays in the NuoCAD app only`, "/link", shown);
+    if (source.kind === "demo") return refuseLink(`the demo "${source.name}" plays in the NuoCAD app only`);
     if (source.kind === "file") {
       const data = fromBase64Url(source.data);
-      if (!data) return refuse("the design in the link is damaged", "/link", shown);
+      if (!data) return refuseLink("the design in the link is damaged");
       bytes = data;
     } else {
       const fetcher = options.fetch === undefined ? fetchDesignFile : options.fetch;
-      if (!fetcher) return refuse("this server opens no design from another address", "/link", shown);
+      if (!fetcher) return refuseLink("this server opens no design from another address");
       const got = await fetcher(source.url);
-      if ("error" in got) return refuse(got.error, "/link", shown);
+      if ("error" in got) return refuseLink(got.error);
       bytes = got.bytes;
-      name ??= path.posix.basename(new URL(source.url).pathname).replace(/\.(nuocad|jsonl)$/i, "");
+      name ??= fileNameIn(new URL(source.url)).replace(/\.(nuocad|jsonl)$/i, "");
     }
     const file = readDesignFile(bytes, source.kind === "file" ? { file: MAX_FILE_TEXT, total: LINKED_FILE_EXPANDED } : { file: LINKED_URL_BYTES, total: LINKED_URL_EXPANDED });
-    if (file.ok && !file.zip && source.kind === "file") return refuse("the link is incomplete, probably cut by the app it was sent with", "/link", shown);
-    if (!file.ok) return refuse(source.kind === "file" ? `the link is incomplete or damaged, probably cut by the app it was sent with (${file.code}: ${file.what})` : `${file.code}: ${file.what}`, "/link", shown);
+    if (file.ok && !file.zip && source.kind === "file") return refuseLink("the link is incomplete, probably cut by the app it was sent with");
+    if (!file.ok) return refuseLink(source.kind === "file" ? `the link is incomplete or damaged, probably cut by the app it was sent with (${file.code}: ${file.what})` : `${file.code}: ${file.what}`);
     const project = o.at !== undefined ? projectUpTo(file.project, o.at) : file.project;
     if (source.kind === "url") {
       const now = await ctx.state();

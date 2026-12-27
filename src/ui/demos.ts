@@ -193,7 +193,8 @@ export async function watchDesign(demo: Watched, read: (bytes: Uint8Array) => Pr
     // A view asked for replaces the recorded cameras: the first of them would turn away from it at once.
     if (watch.cam) useStore.getState().setReplayTrack(rp.track.filter((e) => e.kind !== "camera"), rp.follow);
     if (view || watch.at !== undefined) await seek(view ? (watch.at ?? total) : Math.min(watch.at!, total));
-    if (mine !== picked || !useStore.getState().replay) return null;
+    if (mine !== picked) return (stray = useStore.getState().replay !== null), null;
+    if (!useStore.getState().replay) return null;
     const cameras = useStore.getState().replay!.track.some((e) => e.kind === "camera");
     if (watch.cam || (view && !cameras)) lookFrom(watch.cam ?? "iso");
     if (view || watch.cam) s.requestFit();
@@ -231,7 +232,8 @@ useStore.subscribe((n, p) => {
   if (!playing?.watch.loop || !atEnd(n.replay)) return;
   setTimeout(() => {
     const rp = useStore.getState().replay;
-    if (useDemos.getState().playing === playing && rp && !rp.playing && atEnd(rp) && !useExporting.getState()) void play();
+    // The same design still, by its project: showing the app around it again (leaveBare) replaces the rest.
+    if (useDemos.getState().playing?.project === playing.project && rp && !rp.playing && atEnd(rp) && !useExporting.getState()) void play();
   }, LOOP_REST_MS);
 });
 

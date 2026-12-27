@@ -18,7 +18,7 @@ import { answerLink, askLink, tellLink, useLinkWindow } from "./linkWindow";
 import type { Pace } from "./pacing";
 import { shownRevision } from "./replay";
 import { kernelSettled, openRevision, unsaved, useStore } from "./store";
-import { voiceBusy } from "./voice";
+import { settleVoice, voiceBusy } from "./voice";
 
 /** How long a linked design may keep the runtime busy before the page offers Stop. */
 export const BUILD_PATIENCE_MS = 10_000;
@@ -128,9 +128,12 @@ export async function openLinkText(text: string): Promise<void> {
 export async function openTextLink(text: string): Promise<LinkOutcome> {
   const r = readLinkText(text);
   if (!r.ok) return { error: [`${capital(r.what)}.`] };
+  const replayed = useStore.getState().replay !== null;
   const done = await openLink(r.link!);
-  // The address may hold an earlier link, whose design is not the one shown any more.
-  if (typeof done === "object" && "opened" in done && !addressed && linkInAddress()) dropAddress();
+  // The address may hold an earlier link, whose design is not the one shown any more: another opened, or its playing
+  // ended for one that then failed.
+  const gone = (typeof done === "object" && "opened" in done) || (replayed && useStore.getState().replay === null);
+  if (gone && !opening && !addressed && linkInAddress()) dropAddress();
   return done;
 }
 
@@ -246,6 +249,8 @@ function refusal(inLink: boolean, name: string, read: Extract<DesignRead, { ok: 
  *  hangs the runtime takes the open one with it. */
 async function mayStart(link: DesignLink, replaces: boolean): Promise<boolean> {
   await useStore.getState().settled();
+  // As Open… does: a voice note under way becomes part of the design first, or replacing it would be asked about twice.
+  if (replaces) await settleVoice();
   const s = useStore.getState();
   if (!unsaved(s) && !voiceBusy()) return true;
   const text = replaces ? `${s.doc.name} has changes that are not saved. Opening the link here replaces it.` : `${s.doc.name} has changes that are not saved. They stay while the linked design plays, but save them first if you don't trust the link: a design that never finishes building takes this tab with it.`;
@@ -273,12 +278,17 @@ const atEnd = (rp: NonNullable<ReturnType<typeof useStore.getState>["replay"]>) 
 
 function tellAtEnd(): void {
   const rp = useStore.getState().replay;
-  if (!atItsEnd || !rp || !atEnd(rp)) return;
+  // A question waits for its answer: telling now would answer it with no. Told once it is answered (below).
+  if (!atItsEnd || !rp || !atEnd(rp) || useLinkWindow.getState().question) return;
   const { project, name } = atItsEnd;
   atItsEnd = null;
   const made = differsNow(project);
   if (made) sayDifference(name, made);
 }
+
+useLinkWindow.subscribe((n, p) => {
+  if (p.question && !n.question) tellAtEnd();
+});
 
 /** A promise's answer, or an error once `ms` have passed. */
 function within<T>(ms: number, answer: Promise<T>): Promise<T> {

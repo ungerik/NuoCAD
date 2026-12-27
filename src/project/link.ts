@@ -161,6 +161,16 @@ export function checkedDesignUrl(text: string): URL | string {
   return github ? new URL(`https://${GITHUB_FILES}/${github[1]}/${github[2]}/${github[3]}`) : url;
 }
 
+/** The file's name in a design's address as a person reads it, one plain line; "" when the address ends in no name. */
+export function fileNameIn(url: URL): string {
+  const last = url.pathname.split("/").at(-1) ?? "";
+  try {
+    return cleanName(decodeURIComponent(last));
+  } catch {
+    return last;
+  }
+}
+
 /** GitHub's file server: the one host a design is loaded from without asking (the plan's decision 6). */
 export const GITHUB_FILES = "raw.githubusercontent.com";
 

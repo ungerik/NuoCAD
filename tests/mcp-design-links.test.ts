@@ -73,6 +73,7 @@ describe("doc.open_link", () => {
     const { call } = await served({ fetch: async (url) => (asked.push(url), { bytes: new Uint8Array(fs.readFileSync(PLATE)), url }) });
     expect(await call("doc.open_link", { link: "https://nuocad.com/#url=https://example.com/lid.nuocad&vr=1" })).toMatchObject({ name: "lid", left_out: ["vr=1"] });
     expect(asked).toEqual(["https://example.com/lid.nuocad"]);
+    expect(await call("doc.open_link", { link: "https://example.com/My%20Lid.nuocad" })).toMatchObject({ name: "My Lid" });
     const off = await served({ fetch: null });
     expect(await off.call("doc.open_link", { link: "https://example.com/lid.nuocad" })).toMatchObject({ error: { what: expect.stringContaining("no design from another address") } });
   });
@@ -107,7 +108,7 @@ describe("doc.open_link", () => {
       ["file:///etc/passwd", /not a link/],
       ["#demo=ribs", /in the NuoCAD app only/],
     ] as const)
-      expect(await call("doc.open_link", { link })).toMatchObject({ error: { code: "BadParams", what: expect.stringMatching(why) } });
+      expect(await call("doc.open_link", { link })).toMatchObject({ error: { code: "BadParams", what: expect.stringMatching(why), recovery: expect.stringContaining("another link") } });
     expect(await steps()).toEqual(before);
   });
 });

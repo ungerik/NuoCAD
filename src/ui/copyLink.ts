@@ -18,13 +18,13 @@ export async function linkedDesign(sessions: boolean): Promise<{ readonly data: 
   const s = useStore.getState();
   const r = await s.fetchLog();
   if (!r.ok) return { error: r.error.what };
-  const { doc, snapshot } = useStore.getState();
+  const { doc, snapshot, replay } = useStore.getState();
   const files = new Map(doc.project?.files ?? []);
   for (const [name, bytes] of Object.entries(r.assets)) files.set(name, bytes);
   const track = recorder.text(logIdOf(r.log).first);
   if (track) files.set(`sessions/${track.id}.jsonl`, new TextEncoder().encode(track.text));
-  // What it builds, when the design shown is the one the log is of.
-  const state = snapshot?.state.revision === r.revision ? snapshot.state : null;
+  // What it builds, when the design shown is the one the log is of (a replay shows another, maybe at the same revision).
+  const state = !replay && snapshot?.state.revision === r.revision ? snapshot.state : null;
   const { project, left } = linkProject({ ...(doc.project ?? newProject("")), log: r.log, files }, state && linkResult(state, version), sessions);
   try {
     return { data: toBase64Url(await writeOff(project)), name: doc.name, left, revision: r.revision };
