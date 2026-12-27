@@ -2,7 +2,8 @@
 // events (a selection made, a change of the design, another design opened, a request answered), read by cursor through
 // user.events and nuocad://user/events (src/mcp/user.ts). It runs while Agent access is on and holds only what the user
 // did: what an agent does comes over a session of its own (a pushed revision), and what it does through this tab (the
-// view tool's select.*, the ui tool's clicks) is bracketed by `agentActs`.
+// view tool's select.*, the ui tool's clicks) is bracketed by `agentActs`, which marks what the store hears meanwhile as
+// the agent's (StoreAct.agent).
 //
 // A selection is told once the user pauses, and only when it differs from the one told last; the design rebuilt under it
 // moves nothing. A change carries the values it set, found by comparing the design before and after, so an undo tells the
@@ -12,9 +13,9 @@ import { EVENTS_PAGE, UserRefused, type UserEvent, type UserEventKind, type User
 import type { ParameterRow } from "../../ops/parameters.js";
 import type { OpCall, Snapshot } from "../../runtime/protocol.js";
 import { selKey } from "../../view/selectRules.js";
-import { onDesignLeft, onStoreAct, useStore, type StoreAct } from "../store.js";
+import { agentIsActing, asAgent, onDesignLeft, onStoreAct, useStore, type StoreAct } from "../store.js";
 import { dialogPicks } from "../viewport/dialogPicks.js";
-import { selectionNow } from "./selection.js";
+import { forCommands, selectionNow } from "./selection.js";
 import { rawValues } from "./values.js";
 
 /** Events held at most. */
@@ -23,8 +24,8 @@ const HELD = 200;
 export const SETTLE_MS = 250;
 /** Sessions whose place in the feed is kept. */
 const SESSIONS = 32;
-/** Values one change tells at most (an import of a parameter table). */
-const MAX_VALUES = 32;
+/** Values one change tells at most; an import of a parameter table can set more, which `values_left_out` counts. */
+const MAX_VALUES = 200;
 
 export class UserFeed {
   /** A page reload starts another feed, whose numbers mean other events. */
@@ -93,20 +94,27 @@ export class UserFeed {
   }
 }
 
-/** How many of the agent's own acts through this tab run now. */
-let acting = 0;
 let watching: Watch | null = null;
+
+/** The user's own next pointer or key press: what an agent's ui tool sends is not trusted. */
+const userPresses = (signal: AbortSignal): Promise<void> =>
+  new Promise((done) => {
+    for (const type of ["pointerdown", "keydown"]) globalThis.addEventListener?.(type, (e) => void (e.isTrusted && done()), { capture: true, signal });
+  });
 
 /** Runs `act`, something an agent does through this tab: what it selects and changes is not told as the user's. */
 export async function agentActs<T>(act: () => Promise<T>): Promise<T> {
   watching?.flushSelection();
-  acting++;
+  const over = asAgent();
   try {
     return await act();
   } finally {
-    // A click's change lands after the click.
-    await useStore.getState().settled();
-    if (--acting === 0) watching?.baseline();
+    // A click's change is queued, and lands, after the click. What the user does while a slow one computes is theirs.
+    const waiting = new AbortController();
+    await Promise.race([useStore.getState().settled(), userPresses(waiting.signal)]);
+    waiting.abort();
+    over();
+    if (!agentIsActing()) watching?.baseline();
   }
 }
 
@@ -166,6 +174,8 @@ function changedParameters(old: Table, now: Table): SetValue[] {
 class Watch {
   private reported: string;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The design shown (AppState.designs). */
+  private design = useStore.getState().designs;
   /** What is told waits its turn, so events keep the order they happened in. */
   private chain: Promise<void> = Promise.resolve();
   /** The parameters of the designs shown last, by parameterSteps. */
@@ -180,14 +190,17 @@ class Watch {
         // Read as the design is shown: once it changes again, what it held can't be asked any more.
         if (s.snapshot !== p.snapshot) void this.table(s.snapshot);
         if (s.selection === p.selection && s.dialog === p.dialog) return;
-        // The design was rebuilt, or closed, under the selection: not a pick of the user's.
-        if (s.snapshot !== p.snapshot) return void (this.timer === null && this.baseline());
-        if (acting) return;
+        // The design was rebuilt, or another opened, under the selection: not a pick of the user's.
+        if (s.snapshot !== p.snapshot || s.designs !== this.design) {
+          if (this.timer === null || s.designs !== this.design) this.baseline();
+          return void (s.snapshot !== p.snapshot && (this.design = s.designs));
+        }
+        if (agentIsActing()) return;
         if (this.timer) clearTimeout(this.timer);
         this.timer = setTimeout(() => this.flushSelection(), SETTLE_MS);
       }),
       onDesignLeft(() => this.baseline()),
-      onStoreAct((act) => void (acting === 0 && this.act(act))),
+      onStoreAct((act) => void (!act.agent && this.act(act))),
     ];
   }
 
@@ -217,7 +230,7 @@ class Watch {
     this.baseline();
     if (this.reported === was) return;
     const { count, items, dialog } = selectionNow(), revision = useStore.getState().snapshot?.state.revision ?? 0;
-    this.tell("selection", { count, items, dialog, revision });
+    this.tell("selection", { count, items: forCommands(items), dialog, revision });
   }
 
   tell(kind: UserEventKind, data: Record<string, unknown> | Promise<Record<string, unknown>>): void {
@@ -236,7 +249,7 @@ class Watch {
     const parameters = parameterSteps(before) === parameterSteps(after) ? [] : Promise.all([this.table(before), this.table(after)]).then(([old, now]) => changedParameters(old, now));
     const data = async () => {
       const all = [...(await parameters), ...values];
-      return { command, does: intent, ...(command.startsWith("edit.") ? {} : { step: result.feature }), ...(all.length ? { values: all.slice(0, MAX_VALUES) } : {}), ...(status === "ok" ? {} : { status }), ...(ask ? { ask } : {}), revision };
+      return { command, does: intent, ...(command.startsWith("edit.") ? {} : { step: result.feature }), ...(all.length ? { values: all.slice(0, MAX_VALUES) } : {}), ...(all.length > MAX_VALUES ? { values_left_out: all.length - MAX_VALUES } : {}), ...(status === "ok" ? {} : { status }), ...(ask ? { ask } : {}), revision };
     };
     this.tell("change", data());
   }

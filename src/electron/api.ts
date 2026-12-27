@@ -3,6 +3,7 @@
 // integration off, context isolation and the sandbox on, IPC senders and payloads validated). Types and channel names
 // only, no Electron: the preload, the main process and the app all import this file.
 
+import type { TabEvent } from "../compute/bridgeProtocol.js";
 import type { ComputeErrorCode } from "../compute/errors.js";
 import type { Progress } from "../compute/types.js";
 import type { Delivered } from "../ui/agent/answerer.js";
@@ -166,7 +167,7 @@ export interface DesktopAgent {
   link(down: (m: AgentDown) => void): void;
   unlink(): void;
   answer(body: unknown): Promise<AgentDelivered>;
-  event(changed: "revision" | "commands" | "selection" | "user"): void;
+  event(changed: TabEvent): void;
   /** Opens the MCP debug window: null, or why it did not open. */
   openDebugWindow(): Promise<string | null>;
   /** Copies the commands that add NuoCAD to Claude Code and Codex whole to the clipboard, and returns them with

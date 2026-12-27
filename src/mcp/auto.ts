@@ -6,8 +6,8 @@
 // moving would leave that work behind. After design work it stays headless, and its next reply after a tab appears
 // says so. In the tab it stays in the tab: a lost bridge session (a restart, an eviction) is opened again once the
 // bridge has a tab linked, never replaced by a design of its own, and its bridge sessions ask the bridge never to
-// answer them from the bridge's own headless design (X-NuoCAD-Headless: no). The move sends tools/list_changed; the tool names are the same either way (the headless list carries `ui`
-// and the long-call tools too), so a client that does not follow the notice (Codex) needs none.
+// answer them from the bridge's own headless design (X-NuoCAD-Headless: no). The move sends tools/list_changed; the tool names are the same either way (the headless list carries `ui`,
+// `user` and the long-call tools too), so a client that does not follow the notice (Codex) needs none.
 //
 // The front is an MCP server over stdio whose every request goes to the upstream of the moment, an MCP client: of the
 // headless server in memory, or of the bridge over Streamable HTTP. Notifications come back the same way.
@@ -34,7 +34,7 @@ import { mcpTokenFile, readMcpTokenFile } from "../bridge/mcpToken.js";
 import { portFile, portHolder, readPortFile } from "../bridge/portFile.js";
 import { BRIDGE_NAME, DESKTOP_NAME, HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
 import { appendNote, BATCH_WAIT_MS, changesDesign, mayHaveLanded, relayRefusal } from "./longCalls.js";
-import { userEventFeed } from "./events.js";
+import { NoFeed, userEventFeed } from "./events.js";
 import { createServer, type ServerOptions } from "./server.js";
 import type { ToolAnnotations } from "./tool.js";
 import { USER_EVENTS_URI } from "./user.js";
@@ -194,7 +194,7 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: AutoSe
   const wire = (u: Upstream) => {
     u.client.setNotificationHandler(ToolListChangedNotificationSchema, async () => listChanged());
     u.client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => {
-      if (n.params.uri === USER_EVENTS_URI && followed) void events.pull();
+      if (n.params.uri === USER_EVENTS_URI) events.noticed();
       if (subscribed.has(n.params.uri)) servers.forEach((s) => void s.server.sendResourceUpdated({ uri: n.params.uri }).catch(() => undefined));
     });
   };
@@ -208,9 +208,7 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: AutoSe
     for (const uri of new Set([...subscribed, ...(followed ? [USER_EVENTS_URI] : [])])) await next.client.subscribeResource({ uri }).catch(() => undefined);
     await old.close().catch(() => undefined);
     listChanged();
-    // The app now followed is another's work until here; after a lost connection it is the same, and nothing is skipped.
-    if (old.kind === "headless") events.restart();
-    void events.pull();
+    events.noticed();
   };
 
   /** Before a request: a headless session that did no design work moves to a tab that linked since. Concurrent callers
@@ -298,18 +296,25 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: AutoSe
   const events = userEventFeed({
     read: async (uri) => {
       // A design of its own has no user at it: the feed starts once the session moved to a tab.
-      if (up.kind === "headless") return null;
-      const r = await read((u) => u.client.readResource({ uri }));
+      if (up.kind === "headless") await maybeMove();
+      if (up.kind === "headless") {
+        if (!o.tab) throw new NoFeed("nuocad-mcp serves a design of its own here (a design file, or --headless), which no user has open");
+        if (designWork) throw new NoFeed("this session changed a design of its own, which the user does not see, and stays on it. Save it (file.save) or start a new session to work in the open NuoCAD");
+        return null;
+      }
+      const r = await read((u) => u.client.readResource({ uri })).catch((e: unknown) => {
+        if (e instanceof McpError && e.code === ErrorCode.InvalidParams) throw new NoFeed("the open NuoCAD is too old to tell what the user does. Update it, or ask the user in the chat");
+        throw e;
+      });
       const text = r.contents[0] && "text" in r.contents[0] ? r.contents[0].text : null;
       return typeof text === "string" ? JSON.parse(text) : null;
     },
     subscribe: async (uri, on) => {
       followed = on;
+      // Without the notices the feed is still read every few seconds.
       if (on) await read((u) => u.client.subscribeResource({ uri })).catch((e: unknown) => log(`nuocad-mcp: subscribe: ${errorText(e)}`));
-      else if (!subscribed.has(uri)) await up.client.unsubscribeResource({ uri });
+      else if (!subscribed.has(uri)) await up.client.unsubscribeResource({ uri }).catch(() => undefined);
     },
-    look: () => maybeMove(),
-    log,
     ...(o.eventsEveryMs !== undefined ? { everyMs: o.eventsEveryMs } : {}),
   });
 
@@ -400,7 +405,6 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: AutoSe
   let closed: Promise<void> | null = null;
   const end = () =>
     (closed ??= (async () => {
-      events.close();
       await up.close().catch(() => undefined);
     })());
   return {

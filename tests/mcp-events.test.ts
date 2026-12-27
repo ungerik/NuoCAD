@@ -23,12 +23,18 @@ const endpointOf = (feed: () => UserFeed): UserEndpoint => ({ ask: never, answer
 /** A tab linked to the bridge at `url` whose user does what `did` says. `reload` starts the page anew. */
 async function userTab(url: string, token: string, o: { old?: boolean } = {}) {
   const ctx = toolContext(await cad());
-  let feed = new UserFeed();
-  const endpoint = endpointOf(() => feed);
+  let feed = new UserFeed(), broken = false;
+  const endpoint = endpointOf(() => {
+    if (broken) throw new Error("the feed can't be read now");
+    return feed;
+  });
   const t = tab(url, token, ctx, { tools: [...nuocadTools(), ...userTools(endpoint)], resources: [...nuocadResources(), ...(o.old ? [] : userResources(endpoint))] });
   await t.reach("linked");
   return {
     did: (kind: UserEventKind, data: Record<string, unknown>) => (feed.push(kind, data), t.link.tell("user")),
+    /** Something the user did that the app has not told of yet. */
+    quietly: (kind: UserEventKind, data: Record<string, unknown>) => feed.push(kind, data),
+    breaks: (yes: boolean) => void (broken = yes),
     reload: () => void (feed = new UserFeed()),
   };
 }
@@ -64,15 +70,17 @@ async function modern(url: string | null, eventsEveryMs = 60_000) {
     await expect.poll(() => got.some((m) => m.id === i), { timeout: 5000 }).toBe(true);
     return got.find((m) => m.id === i)!;
   };
-  const events = () => got.filter((m) => m.method === "notifications/events/event").map((m) => m.params as { name: string; eventId: string; timestamp: string; data: Record<string, unknown> });
-  /** Opens a stream of `name` and waits until it is active. */
-  const stream = async (name: string, args: object = {}) => {
+  const events = () => got.filter((m) => m.method === "notifications/events/event").map((m) => m.params as { name: string; eventId: string; timestamp: string; cursor: string; data: Record<string, unknown> });
+  /** Opens a stream of `name` and waits until it is active; answers its request's id. */
+  const stream = async (name: string, args: object = {}, cursor: string | null = null) => {
     const active = () => got.filter((m) => m.method === "notifications/events/active").length;
     const before = active();
-    await send("events/stream", { name, arguments: args, cursor: null });
+    const i = await send("events/stream", { name, arguments: args, cursor });
     await expect.poll(active, { timeout: 5000 }).toBe(before + 1);
+    return i;
   };
-  return { ask, send, stream, events, got, upstream };
+  const cancel = (requestId: number) => b.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId, _meta } } as never);
+  return { ask, send, stream, cancel, events, got, upstream };
 }
 
 const face = { count: 1, items: [{ kind: "face", label: "Body1 · face 3", ref: { step: "s1", role: "top" } }], dialog: null, revision: 4 };
@@ -88,6 +96,9 @@ describe("the event types", () => {
     expect(type("selection.changed").matches(face, { kinds: ["edge"] })).toBe(false);
     expect(type("selection.changed").matches(face, { kinds: ["edge", "face"] })).toBe(true);
     expect(type("request.answered").matches({ ask: "ask-1" }, { ask: "ask-2" })).toBe(false);
+    // What an event leaves out may be what was asked for.
+    expect(type("parameter.changed").matches({ ...change.data, values_left_out: 3 }, { parameters: ["len"] })).toBe(true);
+    expect(type("selection.changed").matches({ ...face, count: 65 }, { kinds: ["edge"] })).toBe(true);
   });
 });
 
@@ -173,6 +184,77 @@ describe("MCP Events over nuocad-mcp", () => {
     t.reload();
     t.did("design", { revision: 0 });
     await expect.poll(() => c.events().map((e) => e.name), { timeout: 5000 }).toEqual(["design.opened"]);
+    // What the old page still had to tell is lost, which the client hears.
+    expect(c.got.filter((m) => m.method === "notifications/events/active").map((m) => m.params!["truncated"])).toEqual([false, true]);
+  });
+
+  it("goes on from the cursor of the last event a client got, after its stream ended", async () => {
+    const { url, token } = await bridge();
+    const t = await userTab(url, token);
+    const c = await modern(url);
+    const first = await c.stream("selection.changed");
+    t.did("selection", { ...face, count: 1 });
+    await expect.poll(() => c.events().length, { timeout: 5000 }).toBe(1);
+    await c.cancel(first);
+    t.did("selection", { ...face, count: 2 });
+    await c.stream("selection.changed", {}, c.events()[0]!.cursor);
+    t.did("selection", { ...face, count: 3 });
+    await expect.poll(() => c.events().map((e) => e.data["count"]), { timeout: 5000 }).toEqual([1, 2, 3]);
+  });
+
+  it("pages a poll by its maxEvents without losing any", async () => {
+    const { url, token } = await bridge();
+    const t = await userTab(url, token);
+    const c = await modern(url);
+    const poll = async (cursor: unknown) => (await c.ask("events/poll", { name: "selection.changed", arguments: {}, cursor, maxEvents: 2 })).result as { cursor: string; hasMore: boolean; events: { data: { count: number } }[] };
+    let { cursor } = await poll(null);
+    for (let count = 1; count <= 5; count++) t.did("selection", { ...face, count });
+    const got: number[][] = [];
+    await expect.poll(async () => {
+      const p = await poll(cursor);
+      cursor = p.cursor;
+      if (p.events.length) got.push(p.events.map((e) => e.data.count));
+      return got;
+    }, { timeout: 5000 }).toEqual([[1, 2], [3, 4], [5]]);
+  });
+
+  it("starts a new subscription from now, whatever another has not been told yet", async () => {
+    const { url, token } = await bridge();
+    const t = await userTab(url, token);
+    const c = await modern(url);
+    await c.stream("design.changed");
+    t.quietly("selection", { ...face, count: 7 });
+    await c.stream("selection.changed");
+    t.did("selection", face);
+    await expect.poll(() => c.events().map((e) => e.data["count"]), { timeout: 5000 }).toEqual([1]);
+  });
+
+  it("refuses a subscription while the app can't be read, and lets the next one hear", async () => {
+    const { url, token } = await bridge();
+    const t = await userTab(url, token);
+    const c = await modern(url);
+    t.breaks(true);
+    const refused = await Promise.all(["selection.changed", "design.changed"].map((name) => c.ask("events/poll", { name, arguments: {}, cursor: null })));
+    for (const r of refused) expect(r.error?.message).toContain("can't be read now");
+    t.breaks(false);
+    await c.stream("selection.changed");
+    t.did("selection", face);
+    await expect.poll(() => c.events().length, { timeout: 5000 }).toBe(1);
+  });
+
+  it("tells a stream once that the app can't be read, and goes on where it was once it can be", async () => {
+    const { url, token } = await bridge();
+    const t = await userTab(url, token);
+    const c = await modern(url, 100);
+    await c.stream("selection.changed");
+    t.breaks(true);
+    t.quietly("selection", face);
+    const errors = () => c.got.filter((m) => m.method === "notifications/events/error").length;
+    await expect.poll(errors, { timeout: 5000 }).toBe(1);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(errors()).toBe(1);
+    t.breaks(false);
+    await expect.poll(() => c.events().length, { timeout: 5000 }).toBe(1);
   });
 
   it("takes a subscription before a tab is linked, and moves to the tab by itself once one is", async () => {
@@ -181,12 +263,17 @@ describe("MCP Events over nuocad-mcp", () => {
     await c.stream("selection.changed");
     expect(c.upstream().kind).toBe("headless");
     const t = await userTab(url, token);
+    // Done before the session found the tab, but after the subscription.
     t.did("selection", { ...face, count: 7 });
     await expect.poll(() => c.upstream().kind, { timeout: 5000 }).toBe("tab");
-    // The first read after the move only notes the place.
-    await new Promise((r) => setTimeout(r, 300));
     t.did("selection", face);
-    await expect.poll(() => c.events().map((e) => e.data["count"]), { timeout: 5000 }).toEqual([1]);
+    await expect.poll(() => c.events().map((e) => e.data["count"]), { timeout: 5000 }).toEqual([7, 1]);
+  });
+
+  it("refuses a subscription once the session changed a design of its own, which it stays on", async () => {
+    const c = await modern(null);
+    expect((await c.ask("tools/call", { name: "execute", arguments: { id: "sketch.create", params: { plane: "XY" }, intent: "a sketch", expected_revision: 0 } })).result!["isError"]).not.toBe(true);
+    expect((await c.ask("events/poll", { name: "selection.changed", arguments: {}, cursor: null })).error?.message).toContain("a design of its own");
   });
 
   it("refuses a subscription in a tab too old to tell what the user does", async () => {

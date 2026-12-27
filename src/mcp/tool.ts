@@ -148,6 +148,9 @@ export function refusal(error: ErrorBase): ToolResult {
   return { structured: { error }, text: renderRefusal(error), isError: true };
 }
 
+/** A refusal for a wrong argument, `pointer` naming it. */
+export const badArgument = (what: string, pointer: string, got: unknown): ToolResult => refusal({ code: "BadParams", what, recovery: "fix the argument and call again", sideEffects: "none", context: { pointer, got } });
+
 /**
  * Whether `next` tells an auto-approving client less than `base` does (principle 4): marking a tool read-only that is
  * not, dropping destructiveHint or openWorldHint, or claiming idempotence it does not have. Narrowing may make the

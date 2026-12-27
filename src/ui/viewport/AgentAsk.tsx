@@ -3,7 +3,7 @@
 // move; a line for a note; Done and Decline. It is no dialog: the model, the browser and the commands work beside it.
 
 import { reloadOnHotUpdate } from "../hot";
-import { answerAsk, askBlocked, askPicks, declineAsk, fieldProblem, fieldValue, setAskNote, setAskValue, unitOf, useAgentAsk, type AskField, type OpenAsk } from "../agent/ask";
+import { answerAsk, askBlocked, askPicks, declineAsk, fieldProblem, fieldValue, previewProblem, setAskNote, setAskValue, unitOf, useAgentAsk, type AskField, type OpenAsk } from "../agent/ask";
 import { Button } from "../components/ui/index.js";
 import { formatBare } from "../sketch/snap";
 import { useStore } from "../store";
@@ -31,7 +31,7 @@ export function AgentAsk() {
   // A replay's bar and banner take the place; the request waits for its end.
   if (!open || s.replay) return null;
   const blocked = askBlocked(open, s), picks = open.pick ? askPicks(open.pick, s) : [];
-  const why = open.error ?? (blocked !== null && blocked === s.previewError ? blocked : null);
+  const why = open.error ?? (s.dialog ? null : previewProblem(open, s));
   return (
     <div className="agent-ask" role="region" aria-label="The agent asks" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="ask-head">

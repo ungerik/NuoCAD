@@ -14,7 +14,7 @@
 import type { ErrorCode } from "../ops/errors.js";
 import { renderCompact } from "./render.js";
 import { defineResource, type Resource } from "./resources.js";
-import { answer, defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
+import { answer, badArgument as bad, defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
 import type { SelectionItem } from "./view.js";
 import { isRecord } from "../util/json.js";
 import { errorText } from "../util/error.js";
@@ -34,7 +34,7 @@ export interface AskPick {
 
 /** A value to set: a parameter of the design, or a value of a step (`param` as its params name it: `distance`,
  *  `translate/0` for the first of a list, a sketch dimension's `value`, `dimensions/width` of a shape drawn at typed
- *  sizes). `min` and `max` are limits the user's value keeps to; `step` is what the slider moves by. */
+ *  sizes). `min` and `max` are limits the user's value keeps to; `by` is what the slider moves by. */
 export interface AskValue {
   readonly parameter?: string;
   readonly step?: string;
@@ -59,7 +59,7 @@ export interface AnsweredValue {
   readonly label: string;
   readonly unit: "mm" | "deg" | "";
   readonly value: number;
-  /** What it was when asked; null for an expression that came to nothing. */
+  /** What it was when the agent asked; null for an expression that came to nothing. */
   readonly was: number | null;
 }
 
@@ -86,7 +86,7 @@ export const USER_EVENT_KINDS = ["selection", "change", "design", "answer"] as c
 export type UserEventKind = (typeof USER_EVENT_KINDS)[number];
 
 export interface UserEvent {
-  /** Stable: the same event read twice has the same id. */
+  /** Stable: the same event read twice has the same id, `<feed>-<number>`. */
   readonly id: string;
   /** ISO 8601. */
   readonly at: string;
@@ -104,6 +104,9 @@ export interface UserEventsPage {
   /** More wait past this page. */
   readonly more: boolean;
 }
+
+/** The cursor to read on from after `e`: `<feed>:<number>`, as a page that ended with it would give. */
+export const cursorAfter = (e: UserEvent): string => e.id.replace("-", ":");
 
 /** Events in one page at most. */
 export const EVENTS_PAGE = 50;
@@ -143,7 +146,6 @@ const MAX_VALUES = 8;
 export const USER_INSTRUCTIONS =
   "When the next step hangs on something only the user can point at or judge (which face, which edges, how thick), ask in the app instead of guessing: user.ask with a one-line prompt, and pick (the user selects the geometry) or values (the user drags or types them, the design following live). It waits for the answer up to 45 s; while it says waiting, call user.answer to wait on, or do other work and call it later. The answer carries the refs and values to go on with, and a value the user set is already in the design: use its revision. user.events lists what the user did on their own meanwhile (selected, changed, opened).";
 
-const bad = (what: string, pointer: string, got: unknown): ToolResult => refusal({ code: "BadParams", what, recovery: "fix the argument and call again", sideEffects: "none", context: { pointer, got } });
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const text = (v: unknown, most: number): v is string => typeof v === "string" && v.trim() !== "" && v.length <= most;
 const extraKey = (o: Record<string, unknown>, known: readonly string[]) => Object.keys(o).find((k) => !known.includes(k));
@@ -242,7 +244,7 @@ function askParam(id: string, p: Record<string, unknown>, more: readonly string[
 const COMMANDS: readonly UserCommand[] = [
   {
     id: "user.ask",
-    does: `shows the user a request in the app and waits for the answer: {prompt, pick?: {kinds?: [${ASK_KINDS.slice(0, 5).join(", ")}…], min? (default 1), max?}, values?: [{parameter: name} or {step, param}, each with label?, min?, max?, by? (the slider's step)], wait_s? (default ${DEFAULT_WAIT_S}, at most ${MAX_WAIT_S})}. param is named as the step's params are: distance, translate/0 for the first of a list, value for a sketch dimension, dimensions/width for a shape drawn at typed sizes. The values of one request are parameters of the design, or values of one step; the design previews them as the user drags, and Done lands them as one undo step`,
+    does: `shows the user a request in the app and waits for the answer: {prompt, pick?: {kinds?: [${ASK_KINDS.slice(0, 5).join(", ")}…], min? (default 1), max? (at most 64)}, values?: [{parameter: name} or {step, param}, each with label?, min?, max?, by? (the slider's step)], wait_s? (default ${DEFAULT_WAIT_S}, at most ${MAX_WAIT_S})}. param is named as the step's params are: distance, translate/0 for the first of a list, value for a sketch dimension, dimensions/width for a shape drawn at typed sizes. The values of one request are parameters of the design, or values of one step; the design previews them as the user drags, and Done lands them as one undo step`,
     run: async (p, session, e) => {
       const r = askRequest(p);
       if ("structured" in r) return r;
@@ -271,7 +273,7 @@ const COMMANDS: readonly UserCommand[] = [
   },
   {
     id: "user.events",
-    does: `what the user did in the app, oldest first, never what you did: {kinds?: [${USER_EVENT_KINDS.join(", ")}], since? (a cursor an earlier answer gave; default: after what you read last), wait_s? (waits for one; default 0)}`,
+    does: `what the user did in the app, oldest first, never what you did: {kinds?: [${USER_EVENT_KINDS.join(", ")}], since? (a cursor an earlier answer gave; default: after what you read last), wait_s? (waits for one; default 0)}. With kinds, the others are read past: give since to read them again`,
     run: async (p, session, e) => {
       const extra = extraKey(p, ["kinds", "since", "wait_s"]);
       if (extra !== undefined) return bad("user.events takes kinds, since and wait_s", `/params/${extra}`, p[extra]);
@@ -351,7 +353,6 @@ export function userResources(endpoint: UserEndpoint | null): Resource[] {
  *  and the payload. */
 export interface UserEventType {
   readonly name: string;
-  readonly title: string;
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly payloadSchema: Readonly<Record<string, unknown>>;
@@ -366,6 +367,7 @@ const strings = (description: string, values?: readonly string[]) => ({ type: "a
 const REVISION = { type: "integer", description: "The design's revision after it: read or change the design from there" };
 const ITEMS = { type: "array", items: { type: "object" }, description: "Each item as selection.get gives it: kind, label, and the ref a command takes" };
 const VALUES = { type: "array", items: object({ parameter: { type: "string" }, step: { type: "string" }, param: { type: "string" }, value: { type: ["number", "string", "null"] }, was: { type: ["number", "string", "null"] } }), description: "What was set: a parameter of the design by name, or a param of a step" };
+const LEFT_OUT = { type: "integer", description: "How many more were set than values lists: read them with parameters.list" };
 /** Whether `wanted` (an argument that lists what to hear of) leaves room for one of `has`. */
 const among = (wanted: unknown, has: readonly unknown[]) => !Array.isArray(wanted) || has.some((x) => wanted.includes(x));
 const records = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : []);
@@ -373,37 +375,34 @@ const records = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v
 export const USER_EVENT_TYPES: readonly UserEventType[] = [
   {
     name: "selection.changed",
-    title: "The user selected something",
     description: "The user selected something else in the open NuoCAD app, or nothing (count 0); once they pause, not at every click. What an agent selects is not told.",
     inputSchema: { ...object({ kinds: strings("Only selections that hold one of these kinds", ASK_KINDS) }), additionalProperties: false },
-    payloadSchema: object({ count: { type: "integer" }, items: ITEMS, dialog: { type: ["string", "null"], description: "The dialog open while they picked" }, revision: REVISION }, ["count", "items"]),
+    payloadSchema: object({ count: { type: "integer", description: "How many are selected: items lists the first 64" }, items: ITEMS, dialog: { type: ["string", "null"], description: "The dialog open while they picked" }, revision: REVISION }, ["count", "items"]),
     payload: (e) => (e.kind === "selection" ? { ...e.data } : null),
-    matches: (d, a) => among(a["kinds"], records(d["items"]).map((x) => x["kind"])),
+    // More were selected than are listed: one of them may be of the kind.
+    matches: (d, a) => among(a["kinds"], records(d["items"]).map((x) => x["kind"])) || Number(d["count"]) > records(d["items"]).length,
   },
   {
     name: "parameter.changed",
-    title: "The user changed a value",
     description: "The user changed a parameter of the design, or a value of a feature (an extrude's distance): typed, dragged, or set in answer to user.ask.",
     inputSchema: { ...object({ parameters: strings("Only these parameters, by name"), steps: strings("Only values of these steps, by id") }), additionalProperties: false },
-    payloadSchema: object({ values: VALUES, command: { type: "string" }, revision: REVISION }, ["values", "revision"]),
+    payloadSchema: object({ values: VALUES, values_left_out: LEFT_OUT, command: { type: "string" }, revision: REVISION }, ["values", "revision"]),
     payload: (e) => (e.kind === "change" && records(e.data["values"]).length ? { ...e.data } : null),
     matches: (d, a) => {
-      if (a["parameters"] === undefined && a["steps"] === undefined) return true;
+      if ((a["parameters"] === undefined && a["steps"] === undefined) || d["values_left_out"] !== undefined) return true;
       return records(d["values"]).some((v) => (Array.isArray(a["parameters"]) && a["parameters"].includes(v["parameter"])) || (Array.isArray(a["steps"]) && a["steps"].includes(v["step"])));
     },
   },
   {
     name: "design.changed",
-    title: "The user changed the design",
     description: "The user changed the design in the open NuoCAD app, undo and redo and the changes parameter.changed tells included. What an agent changes is not told.",
     inputSchema: { ...object({ commands: strings("Only these commands, by id (solid.extrude, edit.undo)") }), additionalProperties: false },
-    payloadSchema: object({ command: { type: "string", description: "The command, or amend or retract" }, does: { type: "string", description: "What it did, in the app's words" }, step: { type: "string" }, values: VALUES, status: { type: "string", description: "How the step fared, when not ok" }, revision: REVISION }, ["command", "revision"]),
+    payloadSchema: object({ command: { type: "string", description: "The command, or amend or retract" }, does: { type: "string", description: "What it did, in the app's words" }, step: { type: "string" }, values: VALUES, values_left_out: LEFT_OUT, status: { type: "string", description: "How the step fared, when not ok" }, revision: REVISION }, ["command", "revision"]),
     payload: (e) => (e.kind === "change" ? { ...e.data } : null),
     matches: (d, a) => among(a["commands"], [d["command"]]),
   },
   {
     name: "design.opened",
-    title: "Another design was opened",
     description: "Another design took the place of the open one in the NuoCAD app: step ids, bodies and revisions known from before no longer hold.",
     inputSchema: { ...object({}), additionalProperties: false },
     payloadSchema: object({ revision: REVISION }),
@@ -412,10 +411,9 @@ export const USER_EVENT_TYPES: readonly UserEventType[] = [
   },
   {
     name: "request.answered",
-    title: "The user answered a request",
     description: "The user answered or declined what user.ask asked, or the request closed without an answer: the event names the request; user.answer gives the whole of it.",
     inputSchema: { ...object({ ask: { type: "string", description: "Only this request, by the id user.ask gave" } }), additionalProperties: false },
-    payloadSchema: object({ ask: { type: "string" }, state: { type: "string", enum: ["answered", "declined", "withdrawn", "closed"] }, picked: ITEMS, values: VALUES, note: { type: "string" }, revision: REVISION }, ["ask", "state"]),
+    payloadSchema: object({ ask: { type: "string" }, state: { type: "string", enum: ["answered", "declined", "closed"] }, picked: ITEMS, values: VALUES, note: { type: "string" }, revision: REVISION }, ["ask", "state"]),
     payload: (e) => (e.kind === "answer" ? { ...e.data } : null),
     matches: (d, a) => a["ask"] === undefined || a["ask"] === d["ask"],
   },

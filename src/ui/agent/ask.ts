@@ -11,13 +11,13 @@ import { UserRefused, type AnsweredValue, type AskAnswer, type AskKind, type Ask
 import type { SelectionItem } from "../../mcp/view.js";
 import { UNITS } from "../../ops/expr.js";
 import type { ParameterRow } from "../../ops/parameters.js";
-import type { OpCall } from "../../runtime/protocol.js";
+import type { OpCall, PreviewSnapshot } from "../../runtime/protocol.js";
 import type { PickMode } from "../../view/selectNames.js";
 import { formatBare, parseAngle, parseLength } from "../sketch/snap.js";
 import { designNow, onDesignLeft, previewKey, useStore, type AppState } from "../store.js";
 import { useSelectMode, type PickFilter } from "../viewport/selectMode.js";
 import { landingAsk, tellAnswer, tellSelection, userFeed } from "./events.js";
-import { selectionNow } from "./selection.js";
+import { forCommands, selected, selectionItem } from "./selection.js";
 import { amendParams, namedStep, settableValues, type ValueKind } from "./values.js";
 
 /** A value on the card. */
@@ -27,6 +27,10 @@ export interface AskField {
   readonly kind: ValueKind;
   /** The design's value now, mm, degrees or plain; null for an expression that came to nothing. */
   readonly was: number | null;
+  /** The design's value when the agent asked. */
+  readonly asked: number | null;
+  /** A parameter's expression when it reads others, whose change moves it too. */
+  readonly expression: string | null;
   /** What the user typed or dragged it to; null while untouched, when it follows the design. */
   readonly text: string | null;
   /** What the slider moves by, and between. */
@@ -76,8 +80,11 @@ function settle(state: Exclude<AskState, "waiting">, more: Partial<AskAnswer> = 
   const h = held.get(open.id);
   if (!h) return;
   h.answer = { ask: open.id, state, prompt: open.prompt, ...more, revision: revision() };
-  const { prompt: _, ...told } = h.answer;
-  tellAnswer(told);
+  // Taken back by the agent itself: nothing the user did.
+  if (state !== "withdrawn") {
+    const { prompt: _, ...told } = h.answer;
+    tellAnswer(told);
+  }
   for (const w of [...h.waiting]) w();
 }
 
@@ -85,7 +92,13 @@ const outcome = ({ note }: OpenAsk) => (note.trim() ? { note: note.trim() } : {}
 
 // ---- what may be picked while it is open -----------------------------------------------------------------------------
 
-const FILTER_OF: Partial<Record<AskKind, PickFilter>> = { face: "faces", edge: "edges", vertex: "vertices", plane: "datums", axis: "datums", point: "datums" };
+const SOLID_FILTERS = ["faces", "edges", "vertices", "datums"] as const;
+/** The filters a kind is picked through: of the solid's, the others are switched off; those of a sketch are only switched
+ *  on, since a click there takes the nearest item whatever is filtered. */
+const FILTERS_OF: Partial<Record<AskKind, readonly PickFilter[]>> = {
+  face: ["faces"], edge: ["edges"], vertex: ["vertices"], plane: ["datums"], axis: ["datums"], point: ["datums"],
+  profile: ["sketch"], sketch_curve: ["sketch", "sketch_curves"], sketch_point: ["sketch", "sketch_points"], sketch_midpoint: ["sketch", "sketch_points"], sketch_constraint: ["constraints", "dimensions"],
+};
 const MODE_OF: Partial<Record<AskKind, PickMode>> = { body: "bodies", feature: "features", occurrence: "parts", component: "components", sketch_point: "sketch", sketch_curve: "sketch", sketch_midpoint: "sketch", sketch_constraint: "sketch", profile: "sketch", face: "faces", edge: "faces", vertex: "faces" };
 
 type Mode = { readonly mode: PickMode; readonly off: ReadonlySet<PickFilter> };
@@ -97,10 +110,11 @@ function fitMode(kinds: readonly AskKind[] | null): void {
   const { mode, off } = useSelectMode.getState();
   const modes = new Set(kinds.flatMap((k) => MODE_OF[k] ?? []));
   // Two kinds no one mode picks: the user's mode stays, and they switch it.
-  const fit = modes.size === 1 ? [...modes][0]! : modes.size ? mode : kinds.some((k) => FILTER_OF[k]) ? "faces" : mode;
-  const wanted = new Set(kinds.flatMap((k) => FILTER_OF[k] ?? []));
+  const fit = modes.size === 1 ? [...modes][0]! : modes.size ? mode : kinds.some((k) => FILTERS_OF[k]) ? "faces" : mode;
+  const wanted = new Set(kinds.flatMap((k) => FILTERS_OF[k] ?? []));
   const next = new Set(off);
-  if (wanted.size) for (const f of ["faces", "edges", "vertices", "datums"] as const) (wanted.has(f) ? next.delete(f) : next.add(f));
+  if (SOLID_FILTERS.some((f) => wanted.has(f))) for (const f of SOLID_FILTERS) next.add(f);
+  for (const f of wanted) next.delete(f);
   modeWas = { before: { mode, off }, set: { mode: fit, off: next } };
   useSelectMode.setState({ mode: fit, off: next });
 }
@@ -152,8 +166,10 @@ function slider(kind: ValueKind, value: number, spec: AskValue): Pick<AskField, 
   return { by, from, to };
 }
 
+type Found = Pick<AskField, "label" | "kind" | "was" | "expression">;
+
 /** The value the design holds for `spec`, or why it has none to set. */
-async function lookUp(spec: AskValue): Promise<{ readonly label: string; readonly kind: ValueKind; readonly was: number | null } | string> {
+async function lookUp(spec: AskValue): Promise<Found | string> {
   const s = useStore.getState();
   if (spec.parameter !== undefined) {
     const r = await s.read("parameters.list", {});
@@ -163,7 +179,7 @@ async function lookUp(spec: AskValue): Promise<{ readonly label: string; readonl
     if (p.source !== "user" || p.read_only) return `${p.name} is read-only: it measures the design`;
     const unit = UNITS.find(([n]) => n === p.unit)?.[1];
     if (p.unit !== "" && unit !== "length" && unit !== "angle") return `${p.name} is no length, angle or plain number`;
-    return { label: p.name, kind: unit === "length" || unit === "angle" ? unit : "number", was: p.value };
+    return { label: p.name, kind: unit === "length" || unit === "angle" ? unit : "number", was: p.value, expression: p.uses.length ? p.expression : null };
   }
   const snap = s.snapshot, at = snap && namedStep(spec.step!, snap);
   if (!at) return `the design has no step ${JSON.stringify(spec.step)}`;
@@ -175,20 +191,43 @@ async function lookUp(spec: AskValue): Promise<{ readonly label: string; readonl
     const e = r.ok ? (r.value as { ok: boolean; value?: unknown }) : null;
     if (e?.ok && typeof e.value === "number") was = e.value;
   }
-  return { label: `${at.name} · ${v.label}`, kind: v.kind, was };
+  return { label: `${at.name} · ${v.label}`, kind: v.kind, was, expression: null };
 }
 
-/** The change that lands the values set, or null when none differs from the design's. */
-export function askCall(o: OpenAsk): OpCall | null {
+/** The change that lands the values set, or null when none differs from the design's. `tried`: to preview it. The answer
+ *  then says what the untouched values that read a set one come to, as their expressions are given again, bracketed so
+ *  that they count as changed. */
+export function askCall(o: OpenAsk, tried = false): OpCall | null {
   const set = changed(o);
   if (!set.length || o.fields.some(fieldProblem)) return null;
   const step = set[0]!.spec.step;
   if (step === undefined) {
     const text = (f: AskField) => `${fieldValue(f)!}${unitOf(f) ? ` ${unitOf(f)}` : ""}`;
-    return { op: "execute", id: "parameters.change", params: { changes: Object.fromEntries(set.map((f) => [f.spec.parameter!, text(f)])) } };
+    const read = tried ? o.fields.filter((f) => f.expression !== null && !set.includes(f)) : [];
+    return { op: "execute", id: "parameters.change", params: { changes: Object.fromEntries([...set.map((f) => [f.spec.parameter!, text(f)]), ...read.map((f) => [f.spec.parameter!, `(${f.expression!})`])]) } };
   }
   const snap = useStore.getState().snapshot, at = snap && namedStep(step, snap);
   return at ? { op: "amend", stepId: step, params: amendParams(at.step, new Map(set.map((f) => [f.spec.param!, fieldValue(f)!]))) } : null;
+}
+
+/** Why what a trial of askCall came to can't land, or null. */
+function triedProblem(o: OpenAsk, p: PreviewSnapshot): string | null {
+  const ev = p.result.evaluation, broken = p.broken?.[0], snap = useStore.getState().snapshot;
+  if (ev.status === "failed" || ev.status === "conflict") return ev.error?.what ?? ev.conflict?.phrase ?? ev.status;
+  if (broken) return `${(snap && namedStep(broken.feature, snap)?.name) ?? "a step"} would fail: ${broken.error}`;
+  for (const f of o.fields) {
+    const v = f.expression !== null && fieldValue(f) === f.was ? p.result.changed_values?.[f.spec.parameter!] : undefined;
+    const problem = typeof v === "number" ? fieldProblem({ ...f, text: null, was: v }) : null;
+    if (problem) return `${f.label} would be ${formatBare(v!)}${unitOf(f) ? ` ${unitOf(f)}` : ""}: ${problem}`;
+  }
+  return null;
+}
+
+/** Why the values set can't land, as far as their preview has shown it. */
+export function previewProblem(o: OpenAsk, s: AppState = useStore.getState()): string | null {
+  const call = askCall(o, true);
+  if (!call || s.previewFor !== previewKey(call, designNow(s.snapshot?.state))) return null;
+  return s.previewError ?? (s.preview && triedProblem(o, s.preview.snapshot as PreviewSnapshot));
 }
 
 /** Whether the preview on show is this request's. */
@@ -198,7 +237,7 @@ let previewed = false;
 function preview(): void {
   const s = useStore.getState(), open = useAgentAsk.getState().open;
   if (!open || open.sending || s.dialog || s.replay) return;
-  const call = askCall(open);
+  const call = askCall(open, true);
   if (!call && !previewed) return;
   previewed = call !== null;
   s.requestPreview(call);
@@ -222,9 +261,14 @@ export const setAskNote = (note: string): void => patch({ note: note.slice(0, 10
 
 // ---- the picks -------------------------------------------------------------------------------------------------------
 
+/** Picks an answer holds at most. */
+const MAX_PICKS = 64;
+
 /** What the user has selected of the kinds asked for. */
 export function askPicks(pick: AskPick, s: AppState = useStore.getState()): readonly SelectionItem[] {
-  return selectionNow(s).items.filter((x) => !pick.kinds || (pick.kinds as readonly string[]).includes(x.kind));
+  // A click on a component picks the place clicked, an occurrence, which names its component.
+  const asked = (kind: string) => !pick.kinds || (pick.kinds as readonly string[]).includes(kind) || (kind === "occurrence" && pick.kinds.includes("component"));
+  return selected(s).map((x) => selectionItem(x, s)).filter((x) => asked(x.kind));
 }
 
 /** Why Done can't be pressed yet, or null. */
@@ -232,39 +276,65 @@ export function askBlocked(o: OpenAsk, s: AppState = useStore.getState()): strin
   if (s.replay) return "end the replay first";
   if (s.dialog) return "finish the open command first";
   if (o.pick) {
-    const n = askPicks(o.pick, s).length;
+    const n = askPicks(o.pick, s).length, max = o.pick.max ?? MAX_PICKS;
     if (n < o.pick.min) return o.pick.min === 1 ? "select it on the model first" : `select ${o.pick.min - n} more`;
-    if (o.pick.max !== null && n > o.pick.max) return `select at most ${o.pick.max}: ${n} are selected`;
+    if (n > max) return `select at most ${max}: ${n} are selected`;
   }
   if (o.fields.some(fieldProblem)) return "a value is out of range or no number";
-  const call = askCall(o);
-  return call && s.previewError !== null && s.previewFor === previewKey(call, designNow(s.snapshot?.state)) ? s.previewError : null;
+  return previewProblem(o, s);
 }
 
 // ---- how it ends -----------------------------------------------------------------------------------------------------
 
+/** Lands the values of the open request `id` on the design as it is once every edit under way has landed: an amend holds the
+ *  whole of a list it changes one number of. Answers why it can't, or null. */
+async function land(id: string): Promise<string | null> {
+  const store = useStore.getState;
+  for (;;) {
+    await store().settled();
+    const design = store().snapshot;
+    if (!(await refresh(id))) return null;
+    const o = useAgentAsk.getState().open!, call = askCall(o), tried = askCall(o, true);
+    if (o.fields.some(fieldProblem)) return "a value is out of range or no number";
+    if (!call || !tried) return null;
+    // Only what was seen to build lands: a value typed and answered at once has no preview yet.
+    const s = store();
+    if (!s.preview || s.previewFor !== previewKey(tried, designNow(design?.state))) {
+      const seen = await s.dryRun(tried);
+      const why = seen?.kind !== "preview" ? "the change could not be tried" : seen.ok ? triedProblem(o, seen.preview) : seen.error.what;
+      if (why !== null) return why;
+    } else {
+      const why = previewProblem(o, s);
+      if (why !== null) return why;
+    }
+    if (useAgentAsk.getState().open?.id !== id) return null;
+    if (store().snapshot !== design || store().busy) continue;
+    const r = await landingAsk(call, id, () => s.mutate(call, `set ${changed(o).map((f) => `${f.label} to ${formatBare(fieldValue(f)!)}${unitOf(f) ? ` ${unitOf(f)}` : ""}`).join(", ")}, as asked by the agent`));
+    if (!r.ok) return r.error.what;
+    // A value that reads one of those set is another one now.
+    await refresh(id);
+    return null;
+  }
+}
+
 /** Done: the values land as one change, and the agent gets them with the picks. */
 export async function answerAsk(): Promise<void> {
-  const o = useAgentAsk.getState().open, s = useStore.getState();
+  const o = useAgentAsk.getState().open, { selection } = useStore.getState();
   if (!o || o.sending || askBlocked(o)) return;
   tellSelection();
-  const call = askCall(o), picked = o.pick && askPicks(o.pick);
-  const values = o.fields.map((f): AnsweredValue => ({ ...(f.spec.parameter !== undefined ? { parameter: f.spec.parameter } : { step: f.spec.step!, param: f.spec.param! }), label: f.label, unit: unitOf(f), value: fieldValue(f)!, was: f.was }));
-  if (call) {
+  const picked = o.pick && askPicks(o.pick);
+  if (o.fields.length) {
     patch({ sending: true, error: null });
-    // Only what was seen to build lands: a value typed and answered at once has no preview yet.
-    const seen = s.previewFor === previewKey(call, designNow(s.snapshot?.state)) ? null : await s.dryRun(call);
-    const ev = seen?.kind === "preview" && seen.ok ? seen.preview.result.evaluation : null;
-    const why = seen?.kind === "preview" && !seen.ok ? seen.error.what : ev && (ev.status === "failed" || ev.status === "conflict") ? (ev.error?.what ?? ev.conflict?.phrase ?? ev.status) : null;
+    const why = await land(o.id);
     if (useAgentAsk.getState().open?.id !== o.id) return;
     if (why !== null) return patch({ sending: false, error: why });
-    const r = await landingAsk(call, o.id, () => s.mutate(call, `set ${changed(o).map((f) => `${f.label} to ${formatBare(fieldValue(f)!)}${unitOf(f) ? ` ${unitOf(f)}` : ""}`).join(", ")}, as asked by the agent`));
-    if (useAgentAsk.getState().open?.id !== o.id) return;
-    if (!r.ok) return patch({ sending: false, error: r.error.what });
   }
-  // The change rebuilt what was picked: as it is now, unless some of it is gone.
-  const now = o.pick && askPicks(o.pick);
-  settle("answered", { ...(picked ? { picked: now!.length === picked.length ? now! : picked } : {}), ...(values.length ? { values } : {}), ...outcome(useAgentAsk.getState().open!) });
+  const now = useAgentAsk.getState().open!;
+  const values = now.fields.map((f): AnsweredValue => ({ ...(f.spec.parameter !== undefined ? { parameter: f.spec.parameter } : { step: f.spec.step!, param: f.spec.param! }), label: f.label, unit: unitOf(f), value: fieldValue(f)!, was: f.asked }));
+  // The picks are those at Done. Where the change rebuilt them, their faces and edges are numbered anew: the refs hold.
+  const stands = useStore.getState().selection === selection;
+  const picks = picked && forCommands(stands ? askPicks(o.pick!) : picked.map(({ index: _, ...x }) => x as SelectionItem));
+  settle("answered", { ...(picks ? { picked: picks } : {}), ...(values.length ? { values } : {}), ...outcome(now) });
 }
 
 /** Decline: the agent hears that the user won't, with their note. */
@@ -275,34 +345,49 @@ export function declineAsk(): void {
 
 const close = (why: string): void => settle("closed", { why });
 
-/** Follows the design while a request is open: a value the user has not touched is the design's, and a step or parameter
- *  that is gone closes the request. */
-let following = 0;
-async function follow(): Promise<void> {
-  const turn = ++following, open = useAgentAsk.getState().open;
-  if (!open || open.sending || !open.fields.length) return;
+/** Reads the values of the open request `id` from the design again: one the user has not touched is the design's. Answers
+ *  whether the request is still open; a step or parameter that is gone closes it. */
+let reading = 0;
+async function refresh(id: string): Promise<boolean> {
+  const turn = ++reading, open = useAgentAsk.getState().open;
+  if (open?.id !== id) return false;
   const now = await Promise.all(open.fields.map((f) => lookUp(f.spec)));
   const still = useAgentAsk.getState().open;
-  if (turn !== following || still?.id !== open.id || still.sending) return;
+  if (still?.id !== id) return false;
+  if (turn !== reading) return true;
   const gone = now.find((x) => typeof x === "string");
-  if (gone !== undefined) return close(gone as string);
-  patch({ fields: still.fields.map((f, i) => ({ ...f, was: (now[i] as { was: number | null }).was })) });
-  preview();
+  if (gone !== undefined) return close(gone), false;
+  patch({ fields: still.fields.map((f, i) => ({ ...f, was: (now[i] as Found).was, expression: (now[i] as Found).expression })) });
+  return true;
 }
+
+/** Follows the design while a request is open. */
+async function follow(): Promise<void> {
+  const open = useAgentAsk.getState().open;
+  if (open && !open.sending && open.fields.length && (await refresh(open.id))) preview();
+}
+
+/** Counts the times Agent access was turned on: a request being prepared as it went off is not shown. 0: it is off. */
+let access = 0;
+let times = 0;
 
 /** Watches the design while Agent access is on; answers the call that stops it and closes an open request. */
 export function startAsking(): () => void {
+  const mine = (access = ++times);
   const offs = [
     useStore.subscribe((s, p) => {
       if (!useAgentAsk.getState().open) return;
+      // The dialog that opens takes the preview over.
+      if (s.dialog && !p.dialog) previewed = false;
       // A replay shows other designs: the request waits for its end.
       if (s.snapshot !== p.snapshot && !s.replay) void follow();
       else if ((p.dialog && !s.dialog) || (p.replay && !s.replay)) preview();
     }),
-    onDesignLeft(() => close("the user opened another design")),
+    onDesignLeft(() => close("another design was opened")),
   ];
   return () => {
     offs.forEach((off) => off());
+    if (access === mine) access = 0;
     close("the user turned Agent access off");
   };
 }
@@ -320,9 +405,18 @@ function readBy(session: string | null, h: Held): AskAnswer {
   return h.answer.state === "waiting" ? { ...h.answer, revision: revision() } : h.answer;
 }
 
+/** Each session's request being prepared, by a count: a newer one stands. */
+const preparing = new Map<string | null, number>();
+let prepared = 0;
+
 export function tabUserEndpoint(): UserEndpoint {
   return {
     async ask(session, r: AskRequest) {
+      const mine = ++prepared, on = access;
+      const off = () => {
+        if (!on || access !== on) throw new UserRefused("Unavailable", "Agent access is off in the app", "ask the user to turn it on");
+      };
+      off();
       const busy = () => {
         const open = useAgentAsk.getState().open;
         if (open && (open.session !== session || open.sending)) throw new UserRefused("Busy", `the user has another agent's request open ("${open.prompt}")`, `try again once it is answered; if it was yours, from an earlier connection, take it back: user.withdraw {"ask": "${open.id}"}`);
@@ -331,14 +425,19 @@ export function tabUserEndpoint(): UserEndpoint {
       const s = useStore.getState();
       if (s.replay) throw new UserRefused("Busy", "the app plays a replay", "ask again when it has ended");
       if (!s.snapshot) throw new UserRefused("Busy", "the CAD runtime is starting", "ask again in a moment");
+      preparing.set(session, mine);
       const design = s.designs, found = await Promise.all(r.values.map(lookUp));
+      const newer = preparing.get(session) !== mine;
+      if (!newer) preparing.delete(session);
+      off();
+      if (newer) throw new UserRefused("Busy", "a newer request of yours came before this one was shown", "call user.answer for the newer one, then ask again if this one still matters");
       const wrong = found.findIndex((x) => typeof x === "string");
       if (wrong >= 0) throw new UserRefused("BadParams", found[wrong] as string, "read the design (get_state, parameters.list) and name a value it has", `/params/values/${wrong}`);
       busy();
-      if (useStore.getState().designs !== design) throw new UserRefused("Busy", "the user opened another design meanwhile", "read the design again, then ask");
+      if (useStore.getState().designs !== design) throw new UserRefused("Busy", "another design was opened meanwhile", "read the design again, then ask");
       const fields = r.values.map((spec, i): AskField => {
-        const { label, kind, was } = found[i] as Exclude<Awaited<ReturnType<typeof lookUp>>, string>;
-        return { spec, label: spec.label ?? label, kind, was, text: null, ...slider(kind, was ?? spec.min ?? 0, spec) };
+        const { label, kind, was, expression } = found[i] as Found;
+        return { spec, label: spec.label ?? label, kind, was, asked: was, expression, text: null, ...slider(kind, was ?? spec.min ?? 0, spec) };
       });
       // The session's own request still open gives way.
       settle("withdrawn", { why: "a newer request of yours took its place" });

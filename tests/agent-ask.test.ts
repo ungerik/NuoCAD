@@ -13,6 +13,7 @@ import { answerAsk, askBlocked, declineAsk, setAskNote, setAskValue, startAsking
 import { agentActs, SETTLE_MS, startUserFeed } from "../src/ui/agent/events.js";
 import { AgentAsk, askedPicks } from "../src/ui/viewport/AgentAsk.js";
 import { useSelectMode } from "../src/ui/viewport/selectMode.js";
+import { selectionNow } from "../src/ui/agent/selection.js";
 import { useStore } from "../src/ui/store.js";
 import { connected, mutated } from "./ui-support.js";
 
@@ -66,7 +67,9 @@ describe("user.ask", () => {
     await answerAsk();
     const a = answerOf(await asked);
     expect(a).toMatchObject({ state: "answered", note: "the big one", revision: store().snapshot!.state.revision });
-    expect(a.picked).toEqual([expect.objectContaining({ kind: "face", index: 1, ref: expect.objectContaining({ step: expect.any(String), role: expect.any(String) }) })]);
+    // By its role alone: a command refuses a ref with the number too.
+    expect(a.picked).toEqual([expect.objectContaining({ kind: "face", index: 1, ref: { step: expect.any(String), role: expect.any(String) } })]);
+    await mutated({ op: "execute", id: "sketch.create", params: { plane: { face: a.picked![0]!.ref } } } as never, "a sketch on the picked face");
     expect(open()).toBeNull();
     // The filters are the user's again.
     expect(useSelectMode.getState().off.size).toBe(0);
@@ -126,6 +129,119 @@ describe("user.ask", () => {
     expect(store().snapshot!.steps.find((s) => s.stepId === drawn.feature)!.params["dimensions"]).toEqual({ width: 20, height: 14 });
   });
 
+  it("lands on the edits still under way: the rest of a list, and what the value was when asked", async () => {
+    const box1 = await box();
+    const body = bodyName();
+    const step = (await mutated({ op: "execute", id: "solid.move", params: { bodies: [body], translate: [1, 2, 3] } } as never, "a move")).feature;
+    expect(box1).not.toBe(step);
+    const asked = user("user.ask", { prompt: "How far?", values: [{ step, param: "translate/0" }] });
+    await expect.poll(() => open()?.fields[0]?.was).toBe(1);
+    setAskValue(0, "10");
+    const other = store().mutate({ op: "amend", stepId: step, params: { translate: [5, 20, 3] } }, "elsewhere");
+    await answerAsk();
+    await other;
+    expect(store().snapshot!.steps.find((s) => s.stepId === step)!.params["translate"]).toEqual([10, 20, 3]);
+    expect(answerOf(await asked).values).toEqual([expect.objectContaining({ value: 10, was: 1 })]);
+  });
+
+  it("answers what a value that reads another comes to, and keeps it to its limits", async () => {
+    await box();
+    await mutated({ op: "execute", id: "parameters.add", params: { name: "span", expression: "len * 2" } }, "a parameter");
+    const asked = user("user.ask", { prompt: "How long?", values: [{ parameter: "len" }, { parameter: "span", max: 45 }] });
+    await expect.poll(() => open()?.fields[1]?.was).toBe(40);
+    setAskValue(0, "30");
+    await answerAsk();
+    expect(open()!.error).toBe("span would be 60 mm: at most 45 mm");
+    setAskValue(0, "21");
+    await expect.poll(() => askBlocked(open()!)).toBeNull();
+    await answerAsk();
+    expect(answerOf(await asked).values).toEqual([expect.objectContaining({ parameter: "len", value: 21, was: 20 }), expect.objectContaining({ parameter: "span", value: 42, was: 40 })]);
+    const span = ((await store().read("parameters.list", {})) as { value: { parameters: { name: string; expression: string }[] } }).value.parameters.find((p) => p.name === "span")!;
+    expect(span.expression).toBe("len * 2");
+  });
+
+  it("lands no value that breaks another step, and says which", async () => {
+    await box();
+    const revision = store().snapshot!.state.revision;
+    const asked = user("user.ask", { prompt: "How long?", values: [{ parameter: "len" }] });
+    await expect.poll(() => open()).not.toBeNull();
+    setAskValue(0, "-5");
+    await expect.poll(() => askBlocked(open()!)).toContain("would fail");
+    await answerAsk();
+    expect(store().snapshot!.state.revision).toBe(revision);
+    expect(open()).not.toBeNull();
+    declineAsk();
+    await asked;
+  });
+
+  it("answers the picks as they were at Done, also when the user selects on while the values land", async () => {
+    await box();
+    await mutated({ op: "execute", id: "parameters.add", params: { name: "free", expression: "1 mm" } }, "a parameter no body reads");
+    const asked = user("user.ask", { prompt: "Which face, and how much?", pick: { kinds: ["face"], max: 1 }, values: [{ parameter: "free" }] });
+    await expect.poll(() => open()).not.toBeNull();
+    store().select({ kind: "face", body: bodyName(), index: 1 });
+    const role = selectionNow().items[0]!.ref as { role: string };
+    setAskValue(0, "2");
+    const done = answerAsk();
+    store().select({ kind: "face", body: bodyName(), index: 2 });
+    await done;
+    expect(answerOf(await asked).picked).toEqual([expect.objectContaining({ ref: expect.objectContaining({ role: role.role }) })]);
+  });
+
+  it("takes a placed component for a component, switches a sketch's filters on, and leaves no pick out unsaid", async () => {
+    await box();
+    useSelectMode.setState({ mode: "faces", off: new Set(["sketch", "sketch_curves", "sketch_points"]) });
+    await user("user.ask", { prompt: "Which curve?", pick: { kinds: ["sketch_curve"] }, wait_s: 0 });
+    expect(useSelectMode.getState()).toMatchObject({ mode: "sketch" });
+    expect([...useSelectMode.getState().off]).toEqual(["sketch_points"]);
+    declineAsk();
+    expect([...useSelectMode.getState().off].sort()).toEqual(["sketch", "sketch_curves", "sketch_points"]);
+    await user("user.answer");
+
+    const component = (await mutated({ op: "execute", id: "component.create", params: { name: "Part" } } as never, "a component")).component!;
+    const place = store().snapshot!.state.occurrences!.find((o) => o.component === component)!;
+    const asked = user("user.ask", { prompt: "Which component?", pick: { kinds: ["component"], max: 1 } });
+    await expect.poll(() => open()).not.toBeNull();
+    store().select({ kind: "occurrence", path: [place.id] });
+    await answerAsk();
+    expect(answerOf(await asked).picked).toEqual([expect.objectContaining({ kind: "occurrence", component })]);
+
+    await user("user.ask", { prompt: "Which?", pick: {}, wait_s: 0 });
+    useStore.setState({ selection: Array.from({ length: 65 }, (_, index) => ({ kind: "edge", body: "none", index })) });
+    expect(askBlocked(open()!)).toBe("select at most 64: 65 are selected");
+    await user("user.withdraw");
+  });
+
+  it("shows no request once Agent access went off, and lets the newer of two overlapping ones stand", async () => {
+    await box();
+    const values = [{ parameter: "len" }];
+    const older = user("user.ask", { prompt: "Older?", values });
+    const newer = user("user.ask", { prompt: "Newer?", pick: {} });
+    expect(refusalOf(await older)).toMatchObject({ code: "Busy", what: expect.stringContaining("a newer request") });
+    expect(open()?.prompt).toBe("Newer?");
+    declineAsk();
+    await newer;
+    const late = user("user.ask", { prompt: "Too late?", values });
+    ends.pop()!();
+    expect(refusalOf(await late).code).toBe("Unavailable");
+    expect(open()).toBeNull();
+  });
+
+  it("leaves the preview to a dialog that opens over it", async () => {
+    const step = await box();
+    const asked = user("user.ask", { prompt: "How high?", values: [{ step, param: "height" }] });
+    await expect.poll(() => open()).not.toBeNull();
+    setAskValue(0, "9");
+    await expect.poll(() => store().preview).not.toBeNull();
+    store().openDialog({ kind: "measure" } as never);
+    store().requestPreview({ op: "execute", id: "solid.box", params: { length: 1, width: 1, height: 1 } });
+    await expect.poll(() => store().preview).not.toBeNull();
+    declineAsk();
+    await asked;
+    expect(store().preview).not.toBeNull();
+    store().openDialog(null);
+  });
+
   it("says why a value can't be built, and lands nothing", async () => {
     const step = await box();
     const revision = store().snapshot!.state.revision;
@@ -178,7 +294,7 @@ describe("user.ask", () => {
     const next = user("user.ask", { prompt: "Which plane?", pick: { kinds: ["plane"] } });
     await expect.poll(() => open()).not.toBeNull();
     await store().replaceDocument({ kind: "new" });
-    expect(answerOf(await next)).toMatchObject({ state: "closed", why: "the user opened another design" });
+    expect(answerOf(await next)).toMatchObject({ state: "closed", why: "another design was opened" });
   });
 
   it("refuses what can't be asked, naming the param", async () => {
@@ -269,12 +385,41 @@ describe("user.events", () => {
     expect(refusalOf(await user("user.events", { since: "yesterday" })).context["pointer"]).toBe("/params/since");
   });
 
-  it("tells that another design was opened", async () => {
+  it("tells that the user opened another design, and no selection it took along", async () => {
     await box();
+    store().select({ kind: "face", body: bodyName(), index: 1 });
+    await settled();
     await all();
     await store().replaceDocument({ kind: "new" });
-    const events = await all({ wait_s: 5 });
-    expect(events.at(-1)).toMatchObject({ kind: "design" });
+    await settled();
+    expect((await all()).map((e) => e.kind)).toEqual(["design"]);
+    await store().replaceDocument({ kind: "new" }, true);
+    await settled();
+    expect(await all()).toEqual([]);
+  });
+
+  it("tells the user's change that lands while an agent acts, and not what the agent took back", async () => {
+    const step = await box();
+    await all();
+    const mine = store().mutate({ op: "amend", stepId: step, params: { height: 7 } }, "the user's");
+    await agentActs(async () => void store().mutate({ op: "amend", stepId: step, params: { width: 11 } }, "the agent's"));
+    await mine;
+    await expect.poll(async () => (await all({ since: "", kinds: ["change"] })).at(-1)?.data).toMatchObject({ does: "the user's", values: [{ param: "height", value: 7 }] });
+    await all();
+    const { ask } = answerOf(await user("user.ask", { prompt: "Which?", pick: {}, wait_s: 0 }));
+    await user("user.withdraw", { ask });
+    await settled();
+    expect(await all()).toEqual([]);
+  });
+
+  it("counts the values of one change it leaves out", async () => {
+    await box();
+    await all();
+    const names = Array.from({ length: 205 }, (_, i) => `p${i}`);
+    await mutated({ op: "execute", id: "parameters.import", params: { text: `name,unit,expression\n${names.map((n, i) => `${n},mm,${i + 1}`).join("\n")}` } } as never, "a table");
+    const [e] = await all({ wait_s: 5 });
+    expect(e!.data["values"]).toHaveLength(200);
+    expect(e!.data["values_left_out"]).toBe(5);
   });
 });
 

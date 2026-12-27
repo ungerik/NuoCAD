@@ -23,7 +23,7 @@ import {
   type ServerCapabilities,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolContext } from "./context.js";
-import { callToolResult, findResource, McpRequestError, readResource, resourceList, resourceTemplateList } from "./dispatch.js";
+import { contextFor, callToolResult, findResource, McpRequestError, readResource, resourceList, resourceTemplateList } from "./dispatch.js";
 import { matchTemplate, type Prompt, type Resource } from "./resources.js";
 import { callTool, listTools, type Tool } from "./tool.js";
 
@@ -60,7 +60,7 @@ export function createServer(options: ServerOptions): Server {
 
   // Every client is listed the tools only an app calls too: which tools its model sees is the client's (apps.ts modelTools).
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await listTools(tools, ctx) }));
-  server.setRequestHandler(CallToolRequestSchema, async (req) => callToolResult(await callTool(tools, req.params.name, req.params.arguments ?? {}, ctx)));
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => callToolResult(await callTool(tools, req.params.name, req.params.arguments ?? {}, contextFor(ctx, extra.sessionId))));
 
   /** URIs a client subscribed to: told when the push their resource changes with arrives. */
   const subscribed = new Set<string>();

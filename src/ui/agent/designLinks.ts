@@ -33,7 +33,7 @@ const link: CommandHandler = async (params) => {
 const openLink: CommandHandler = async (params) => {
   const text = params["link"] as string;
   const read = readLinkText(text);
-  const done = await openTextLink(text);
+  const done = await openTextLink(text, true);
   if (typeof done === "object" && "error" in done) return refuse("BadParams", done.error.join(" "), "open another link; the design that was open stays as it was");
   if (done === "replaced") return refuse("Conflict", "the user opened another link or design meanwhile", "read the design before going on");
   if (done === "kept") return refuse("Conflict", "the user kept the design that is open", "ask the user before trying again");

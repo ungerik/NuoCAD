@@ -7,9 +7,9 @@ import type { Snapshot, StepParams } from "../../runtime/protocol.js";
 import { sketchNames } from "../../view/sketchNames.js";
 import { featureList } from "../shell/features.js";
 import { dimensionAmend } from "../sketch/SketchOverlay.js";
-import { inputsOf } from "../viewport/featureDims.js";
+import { inputsOf, type Input } from "../viewport/featureDims.js";
 
-export type ValueKind = "length" | "angle" | "number" | "count";
+export type ValueKind = Input["kind"];
 
 /** A value as its step holds it: a number (mm, degrees, plain), or an expression as `text`. */
 export interface StepValue {

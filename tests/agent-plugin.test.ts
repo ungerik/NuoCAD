@@ -574,9 +574,7 @@ describe("the skills' worked examples", () => {
     expect(checked).toBeGreaterThan(20);
   }, 120_000);
 
-  // Value: protects=the requests design-part shows for asking the user, which need an open app and so are not run with
-  // the other examples; fails_when=a param of user.ask is renamed and the skill still teaches it; why_new=user.ask is
-  // new; seam=askRequest. no_claim=the card.
+  // They need the open app, so they are not run with the other examples.
   it("design-part asks the user with params user.ask takes", () => {
     const asks = [...skills().find((x) => x.dir === "design-part")!.body.matchAll(/`(\{"id": "user\.ask".*\})`/g)].map((m) => JSON.parse(m[1]!) as { params: Record<string, unknown> });
     expect(asks).toHaveLength(2);

@@ -59,7 +59,7 @@ import {
   SubscribeRequestSchema,
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
+import { HEADLESS_HEADER, TAB_EVENTS, type TabEvent } from "../compute/bridgeProtocol.js";
 import { clip, preview, type ErrorBase } from "../ops/errors.js";
 import type { ToolContext } from "../mcp/context.js";
 import { answerMcp, callToolResult, McpRequestError, readResource, resourceList, resourceTemplateList, type McpSurface } from "../mcp/dispatch.js";
@@ -171,9 +171,6 @@ export interface Relay {
   close(): Promise<void>;
 }
 
-/** What a tab tells the relay changed in its runtime. */
-export const TAB_EVENTS = ["revision", "commands", "selection", "user"] as const;
-export type TabEvent = (typeof TAB_EVENTS)[number];
 const isTabEvent = (v: unknown): v is TabEvent => (TAB_EVENTS as readonly unknown[]).includes(v);
 
 /** A tab's answer: the result, and the revision around a tool call when the tab says. A call that answered Running
