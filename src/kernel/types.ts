@@ -301,12 +301,14 @@ export type SpacePiece =
   | { readonly kind: "arc"; readonly center: Vec3; readonly x: Vec3; readonly y: Vec3; readonly radius: number; readonly start: number; readonly end: number; readonly curveId: string }
   | { readonly kind: "bezier"; readonly points: readonly Vec3[]; readonly weights?: readonly number[]; readonly curveId: string };
 
-/** An edge through a point: its midpoint, its curve in both forms, and whether it ends at the point. */
+/** An edge through a point: its midpoint, its curve in both forms, whether it ends at the point, and the unit direction it
+ *  runs in there where the point is an end or the midpoint. */
 export interface EdgeAt {
   readonly mid: Vec3;
   readonly curve: EdgeCurve;
   readonly pieces: readonly SpacePiece[];
   readonly ends: boolean;
+  readonly dir?: Vec3;
 }
 
 /** The two ends of an edge, and the unit direction its curve runs at each. */

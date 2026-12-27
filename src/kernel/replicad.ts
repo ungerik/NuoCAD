@@ -2655,7 +2655,10 @@ export class ReplicadKernel implements GeometryKernel {
     const shape = brep(body, "edgesAt");
     try {
       return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) =>
-        found.map((e) => ({ mid: tuple(e.pointAt(0.5)), curve: curveOf(e), pieces: piecesOf(e), ends: [0, 1].some((t) => dist3(tuple(e.pointAt(t)), at) <= 1e-6) })),
+        found.map((e) => {
+          const t = [0, 1, 0.5].find((t) => dist3(tuple(e.pointAt(t)), at) <= 1e-6);
+          return { mid: tuple(e.pointAt(0.5)), curve: curveOf(e), pieces: piecesOf(e), ends: t === 0 || t === 1, ...(t === undefined ? {} : { dir: unit(tuple(e.tangentAt(t))) }) };
+        }),
       );
     } catch (e) {
       throw explain("edgesAt", e, `edges at ${JSON.stringify(at)}`);

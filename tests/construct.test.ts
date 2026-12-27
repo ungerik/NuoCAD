@@ -602,9 +602,47 @@ describe("a construction step in the design", () => {
       run(sheet, "sketch.finish", {});
       const wall = run(sheet, "surface.extrude", { sketch, curves: ids, distance: 10, name: "T" }).feature;
       const ridge = topology(sheet, wall).edges.find((e) => Math.hypot(e.midpoint[0] - 10, e.midpoint[1], e.midpoint[2] - 10) < 1e-6)!;
-      const at = axis(sheet, "edge", { edge: { edge: { step: wall, role: ridge.role } } });
-      along(at.now().dir, [1, 0, 0]);
+      const path = { edge: { step: wall, role: ridge.role } };
+      along(axis(sheet, "edge", { edge: path }).now().dir, [1, 0, 0]);
+      for (const chain of [false, true]) expectClose([...point(sheet, "along_path", { path, t: 0.5, chain }).now()], [10, 0, 10]);
+      const quarter = [false, true].map((chain) => point(sheet, "along_path", { path, t: 0.25, chain }).now());
+      for (const q of quarter) expectClose([Math.abs(q[0] - 10), q[1], q[2]], [5, 0, 10]);
     }
+  });
+
+  it("faces a plane along a rim as the rim's own faces do, also at the end a slanted cut made at its middle", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const disc = run(ops, "solid.cylinder", { base: [0, 0, 0], radius: 10, height: 10, name: "Disc" }).feature;
+    const bevel = run(ops, "solid.chamfer", { edges: [edge(ops, disc, [-10, 0, 10]).edge], distance: 1 }).feature;
+    const rim = nearest(topology(ops, bevel).edges, [-10, 0, 9], (e) => e.midpoint), path = { edge: { step: bevel, role: rim.role } };
+    expectClose([...rim.midpoint], [-10, 0, 9]);
+    // Its face runs through the middle of the rim, 30° off the radius there.
+    const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, -5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
+    const [c, s] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    run(ops, "sketch.line", { points: [[-10 - 9 * c, -9 * s], [-10 + 40 * c, 40 * s], [-10 + 40 * c + 40 * s, 40 * s - 40 * c], [-10 - 9 * c + 40 * s, -9 * s - 40 * c]], closed: true });
+    run(ops, "sketch.finish", {});
+    run(ops, "solid.extrude", { sketch, distance: 20, operation: "cut", targets: ["Disc"] });
+    const at = (t: number) => plane(ops, "along_path", { path, t, orientation: "along" }).now();
+    const [cut, beside] = [[1, 0.999], [0, 0.001]].map((ts) => ts.map(at)).find(([x]) => Math.hypot(x!.origin[0] + 10, x!.origin[1]) < 1e-6)!;
+    expectClose([...cut!.normal], [...beside!.normal], 0.02);
+  });
+
+  it("follows a spline edge that a cut along another spline ends at its middle", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const prism = (points: number[][], back: number[][], name: string, z = 0, height = 10) => {
+      const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
+      run(ops, "sketch.spline.fit_point", { points });
+      run(ops, "sketch.line", { points: back });
+      run(ops, "sketch.finish", {});
+      return run(ops, "solid.extrude", { sketch, distance: height, operation: "new", name }).feature;
+    };
+    const wavy = prism([[-20, 0], [-8, 3], [0, 0], [7, -4], [20, 0]], [[20, 0], [20, 30], [-20, 30], [-20, 0]], "Wavy");
+    const ridge = topology(ops, wavy).edges.filter((e) => Math.abs(e.midpoint[2] - 10) < 1e-6 && e.midpoint[1] < 5).sort((a, b) => Math.abs(a.midpoint[0]) - Math.abs(b.midpoint[0]))[0]!;
+    const [x, y] = ridge.midpoint, path = { edge: { step: wavy, role: ridge.role } };
+    prism([[x, y - 10], [x - 1, y - 5], [x, y], [x + 2, y + 15], [x, y + 40]], [[x, y + 40], [x - 40, y + 40], [x - 40, y - 10], [x, y - 10]], "Cutter", -5, 20);
+    run(ops, "solid.combine", { target: "Wavy", tools: ["Cutter"], operation: "cut" });
+    const ends = [0, 1].map((t) => point(ops, "along_path", { path, t }).now()).sort((a, b) => a[0] - b[0]);
+    expectClose([...ends[0]!, ...ends[1]!], [x, y, 10, 20, 0, 10], 1e-6);
   });
 
   it("says when a cut leaves both halves of a path", () => {

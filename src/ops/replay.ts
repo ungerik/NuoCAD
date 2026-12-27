@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { type EdgeCurve, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
+import { type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -5452,13 +5452,20 @@ export class Replayer {
         const { body } = edge.body, to = from(edge.body.component);
         const gone = () => failed(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
         // Where a cut ends the edge at its former middle, or walls of a sheet touch there, other edges pass the point too:
-        // the edge is the one on the curve it had, which is two when the cut left both halves.
+        // the edge is the one on the curve it had: uncut, with its middle there still, else what a cut left, both halves
+        // or one.
+        const middleAt = (at: Vec3) => (x: EdgeAt) => dist3(x.mid, at) <= 1e-6;
         const there = this.reads.edgesAt(body, edge.at);
         const own = there.length > 1 ? this.reads.edgesAt(edge.was, edge.at) : [];
-        const had = own.find((x) => dist3(x.mid, edge.at) <= 1e-6) ?? own[0];
-        const kept = had ? there.filter((x) => sameCurve(had.curve, x.curve)) : there;
+        const had = own.find(middleAt(edge.at)) ?? own[0];
+        const like = had ? there.filter((x) => sameCurve(had, x)) : there;
+        const uncut = like.find(middleAt(edge.at)), kept = uncut ? [uncut] : like;
         const now = kept[0] ?? gone();
-        const piecesAt = (at: Vec3) => (this.reads.edgePieces(body, at) ?? gone()).map((x) => pieceAt(x, to.point, to.dir));
+        /** The pieces of an edge of the body by its midpoint, which an edge that ends there does not have. */
+        const piecesOf = (mid: Vec3) => {
+          const at = this.reads.edgesAt(body, mid);
+          return (at.find(middleAt(mid)) ?? at[0] ?? gone()).pieces.map((x) => pieceAt(x, to.point, to.dir));
+        };
         /** The edges of the smooth chain the edge is in, in order, each with whether it runs against the chain. */
         const chainOf = () => {
           const ends = this.reads.edgeEnds(body);
@@ -5476,7 +5483,7 @@ export class Replayer {
           chain: () => {
             const order = chainOf();
             if (order === "branches") return order;
-            return order.map(({ mid, reversed }) => (reversed ? reversePieces(piecesAt(mid)) : piecesAt(mid)));
+            return order.map(({ mid, reversed }) => (reversed ? reversePieces(piecesOf(mid)) : piecesOf(mid)));
           },
           walls: (p, chain) => {
             const q = to.inverse(p);
@@ -5484,7 +5491,7 @@ export class Replayer {
             if (beside.length > 2) {
               // At a corner: only the two faces along the edge of the path that ends (or starts) there.
               const order = chain ? chainOf() : "branches";
-              const along = order === "branches" ? edge.at : order.find((e) => dist3(e.start, q) <= 1e-6 || dist3(e.end, q) <= 1e-6)?.mid ?? edge.at;
+              const along = order === "branches" ? now.mid : order.find((e) => dist3(e.start, q) <= 1e-6 || dist3(e.end, q) <= 1e-6)?.mid ?? now.mid;
               const both = this.reads.facesAt(body, along);
               beside = beside.filter((f) => both.includes(f));
             }
@@ -9461,8 +9468,10 @@ export function partOf(p: { readonly parts: readonly StepPart[] }, kind: "faces"
   return p.parts.find(holds) ?? p.parts[0]!;
 }
 
-/** Whether two edges run on one curve, both through a point: the same line, or circle. Of other curves only the kind tells. */
-function sameCurve(a: EdgeCurve, b: EdgeCurve): boolean {
+/** Whether two edges, both through a point, run on one curve there: the same line, or circle, or another curve of one kind and
+ *  direction. */
+function sameCurve({ curve: a, dir }: EdgeAt, { curve: b, dir: other }: EdgeAt): boolean {
+  if (dir && other && Math.abs(dot(dir, other)) <= 1 - 1e-9) return false;
   if (a.kind === "line") return b.kind === "line" && Math.abs(dot(unit(sub(a.b, a.a)), unit(sub(b.b, b.a)))) > 1 - 1e-9;
   if (a.kind === "other") return b.kind === "other" && a.type === b.type;
   return (b.kind === "circle" || b.kind === "arc") && dist3(a.center, b.center) <= 1e-6 && Math.abs(dot(a.normal, b.normal)) > 1 - 1e-9;

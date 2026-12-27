@@ -1402,8 +1402,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - An edge is found on a changed body by its former midpoint. Where a later cut ends it there, or another wall of a sheet
     touches it there, `solid.revolve`, `solid.move`, a pattern, Plane at Angle, the surface tools, a sweep's path and
     `sketch.project` take the first edge through the point, which can be another one (`edgeCurve`). Reproduce: a bar
-    100 mm long cut to 60 mm by a block, a revolve about the cut edge of the bar, then the block moved to cut at 50 mm.
-    Axes, points and the planes of `src/ops/construct.ts` take the edge on the curve it had (`edgesAt`).
+    100 mm long cut to 60 mm by a block, a sketch in the plane of the bar's top, a revolve about the top's front edge
+    (`+z|-y`), then the block moved to cut at 50 mm: the revolve says its axis is not in the sketch's plane. Axes, points
+    and the planes of `src/ops/construct.ts` take the edge on the curve it had (`edgesAt`); only of two walls of a sheet
+    that cross at the middles of both edges they take the first.
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that
