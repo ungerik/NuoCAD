@@ -453,7 +453,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Not ported, refused by name (`solid.sweep` has its twist since 2026-12-23): twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
     a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
     connectors, `leave`, continuity above g0 and crown (a fitted loft), `sampled_ends`, angle and scale expressions,
-    cone or torus face axes, `new_component`, `keep_removed`.
+    `new_component`, `keep_removed`.
   - A path whose line meets an arc at a corner is swept with OCCT's transformed transition (its mitre fails there);
     upstream mitres the corner.
   - Profiles swept or lofted apart become one body; upstream makes one per region.
@@ -1028,7 +1028,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     geometry that goes along or stays: upstream takes a plane along only when `carry` names it, and axes and points built
     on the bodies unless `leave` does), `body_name` and `body_names` (`name` names one copy),
     `origin` beside `about` (upstream keeps it as a fallback for a lost `about`; NuoCAD puts the step in conflict, to be
-    answered by another edge or face), an `about` on a cone or a torus.
+    answered by another edge or face).
   - `solid.mirror`: `features` (upstream's Mirror of features; patterns of features, 2026-12-25, can now replay a feature's
     tool elsewhere), `components` (`component.mirror` does that), and `placements` (one of several placements of a
     body).
@@ -1051,8 +1051,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   line, the line's own direction decides which way the turn goes.
 - **Where to start:** `src/ops/bodyMotion.ts` (`MOTION_LEFT_OUT`), `src/ui/dialogs/bodyMotion.ts`; upstream
   `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/dialogs_move.rs`.
-- **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction axes and points for `leave`; `carry` can take
-  the planes now.
+- **Effort:** S to M per item. **Priority:** P3. **Depends on:** nothing: `carry` and `leave` have the
+  planes, axes and points they name since 2026-12-27.
 
 ## P3 — Shell: what the 2026-12-23 port left
 
@@ -1383,15 +1383,25 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     choose a face behind the plane a click takes (hide the plane by its eye); Find in Browser and in Timeline.
   - **A sketch whose face is gone** is answered with another flat face, not with a plane, by a person and an agent alike;
     once it has a face, Redefine Sketch Plane puts it on a plane. A sketch on a plane takes either.
+  - **Plane Through Axis And Point** takes a straight edge as the axis only and a round edge as its centre only: upstream
+    also takes the spot where the edge was picked as the point, and `construct.plane` there builds from two edges that
+    neither meet nor run side by side.
+  - **The clicked point** a tangent plane touches is known only for a face picked while the dialog is open. For a face
+    selected before, the plane touches where the command puts it by itself.
+  - **What upstream also accepts, refused here:** `null` for a parameter that may be absent, `Top` or `xy` for an origin
+    plane, `{axis: "z"}` in small letters, and `X`, `Y` or `Z` as the name of a construction axis.
   - **For agents:** `view.pick` answers a body's faces, edges and corners, never construction geometry, because its hit
     names a body. It is in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`,
     `{axis: …}`, `{construct_point: …}`).
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
-  whose `carry` is not ported); and a model edge's or cylinder's line runs in the direction whose largest component is
-  positive, read again on every rebuild, so an edit that turns the body far enough makes a plane at an angle about it
-  lean the other way.
+  whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
+  cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that
+  turns the body far enough makes a plane at an angle about it lean the other way.
+- **Unlike upstream:** the other construction commands take a model edge the way NuoCAD's kernel runs it, which can be the
+  opposite of upstream's. A point or a plane along a path of such edges can then stand at `1 - t`, and an axis or a plane's
+  normal point the other way. `t` and `reverse` correct it.
 - **Why:** a sketch at a distance or an angle follows its parent; these are the ways upstream has beyond that.
-- **Effort:** human M / CC M, most of it the axis and point commands. **Priority:** P2. **Depends on:** nothing.
+- **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
 
@@ -1628,8 +1638,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       the kernel); 5bbfa5ea6 with the pattern rows in the browser it needs (`sketch_pattern_tree.rs`, about 100 lines);
       a chain double-click for the Project tool (from ba45ae821, reusing `curveChain`).
     - **Waiting for something NuoCAD lacks:** c58781c7c and 491687d4c's spline half (Trim and On for splines), 2014e60ae
-      (offset `instances`, the scope decision), 1720c5684 (the canvas drag arrows), 878339cac (parameters), a6a55b256
-      (`construct.point`), ba45ae821's box select (a Project dialog and box selection), 718d5a438
+      (offset `instances`, the scope decision), 1720c5684 (the canvas drag arrows), 878339cac (parameters), ba45ae821's box select (a Project dialog and box selection), 718d5a438
       (`sketch.intersection_curve`), 162b3cd4e's Project half (a Project dialog).
   - **With features NuoCAD has not ported:** conics and equation curves (a7048f41a, 5bb3b6717); text (4eaa0adb8, 420785b51, 2e22ff803, 634f0a230); the construction-line toolkit and its X-lines (81cbcef31, 682b547d9, ba341ccd7, 94663f8db, b557f22f9, e0c1b8adb); Centerline and Infinite line types (f87b657c8 keeps the dimension box focused after a line type click); the sketch Transform box (6848c7842, 7b31c0567, 5e4c52a7c); Divide Curve (a2218e8a8); 3D sketches (07b81af7c, 35601da3f, aee57875f, 2863b8057); sketch axes as references (15bf23036, b41c817b1, 1939adba6, abeb232f1, afe7dcd4e; unblocked, the link model landed with #27); snap points (0d7a0c621, 3abae284a, e68c50a21, 2fc2b6eae); a point placed on a midpoint guide held lined up with that midpoint (226a074cf), and the snap onto two guides' meeting (313d2bdb4's sketch_recent_snap, off by default upstream), with Preferences; the two-tangent circle (2cc6615c2); parameters and expressions (236c240ab, f595f38e1, c8c5c882d); design units (9d45fa6b3); the quick menu (4d92af667); tool families that remember their variant (9a7a75788); the tool's icon at the cursor (5dd881028); the docking system and the shell redesign (a30b34707, 90d9c6488, 9c7936498, 58ed90874, d8bf4c9be, 2434640f0, 8e53d5050, 67d505179, 5a477b777); per-sketch view tabs (2790650c2, #18295: cancelling a new sketch closes its view); components, assemblies and joints (31213045a, 280783a7e, 8af20b5e2, dfa9afd39, 2e3448f34); canvases and decals (18ee82f77, 3b3f406c6, 556b1aec6, c688054db, 59faca385); section view (2cc7b6664, f504c8221); construct (e063a7778).
   - **Engine changes found among them, for their command rows:** Move letting go of constraints to fixed geometry with `released` (32528d4dc; M, it needs a check of which constraints still hold), not ported; the drag's reported grab point (1cf7ae8e5) holds in effect, NuoCAD reporting the grabbed entity's own point; the dimension's orientation inputs ported 2026-11-22 (`orientation`, `offset`, `distance_x`, `distance_y`), while its auto orientation from where the text is pulled (278ab40a0, 2841210fb) is `autoOrientation` in `sketchops.ts`. Landed with package 5 (#23): a negative distance dimension (f35909ecb), Concentric with a point and Coincident with `{midpoint}` (24b91bd45, b99d4ddde), point-or-circle to circle dimensions (157c0d68d).

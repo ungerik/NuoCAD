@@ -136,8 +136,8 @@ const app = mountNuoCAD(document.getElementById("root")!, { runtime });
 await app.ready; // the runtime answered its first snapshot, or the app shows why it did not start
 ```
 
-`app.ready` comes with the sketch solver. OpenCascade (23 MB) may still load then: sketches, parameters and planes work
-already, a call that needs a solid is answered once it is there, with every later call of any client behind it, and the
+`app.ready` comes with the sketch solver. OpenCascade (23 MB) may still load then: sketches, parameters and construction geometry that
+needs no body work already, a call that needs a solid is answered once it is there, with every later call of any client behind it, and the
 app says so. A client of your own sees it as `RuntimeClient.kernelLoading`, and `RuntimeClient.kernel` settles when it
 loaded or did not. Create the worker as early as you can, before the code that mounts NuoCAD has loaded: the client asks a
 runtime that was ready first for its hello.

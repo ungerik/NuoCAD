@@ -311,11 +311,15 @@ Construction axes (`construct.axis.*`), points (`construct.point.*`) and the pla
 `construct.plane.*`, all built 2026-12-27, upstream `0b976da3`; `src/ops/construct.ts`) are steps that hold references too.
 A reference is an object that says what it names: `{face}`, `{edge}` or `{vertex}` with `{step, role}`, `{plane}`,
 `{axis}` or `{construct_point}` with a step id or name (`XY`, `X`… for the origin's), `{sketch, point}`, `{sketch, curve}`,
-`{sketch}` (its plane) or `{point: [x, y, z]}`. What is recorded is the step id, so a rename leaves it alone.
+`{sketch}` (its plane) or `{point: [x, y, z]}`; a plane can also be `{plane: {origin, normal}}`. Where a command takes a
+point (`through` and `pivot` of the two older planes too), a round `{edge}`, a sphere's or torus's `{face}` and a
+`{sketch, curve}` that is a circle or an arc stand for their centre. What is recorded is the step id, so a rename leaves it alone.
 `solid.pattern.circular`, `solid.revolve` and `surface.revolve` take a construction axis as `axis` (recorded as
 `{axis: <step id>}`) and `solid.mirror` a construction plane as `plane` (its step id), of the step's own component.
 `construct.plane`, `construct.axis` and `construct.point` take one to three such `refs` in any order, build with the first
-command that takes them, and answer with its id (`method`); the step is that command's.
+command that takes them, and answer with its id (`method`); the step is that command's. `with` holds that command's other
+parameters, such as `angle` or `t`, and a `{face}` may carry `at: [x, y, z]`, where it was picked, which a tangent plane
+touches. `construct.point.average` is reached by its own name only.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
