@@ -42,6 +42,13 @@ export function disturbance(): () => void {
   };
 }
 
+/** The least that crosses into today's module: a coordinate read from a point already there. */
+export function emptyCall(): () => void {
+  const o = getOC() as unknown as { gp_Pnt: new (x: number, y: number, z: number) => { X(): number } };
+  const point = new o.gp_Pnt(0, 0, 0);
+  return () => void point.X();
+}
+
 export async function openAdapter(occt?: OcctSource): Promise<SecondAdapter> {
-  return { name: "today's adapter once more", methods: SLICE, kernel: behindHandles(await initReplicadKernel(occt)), disturb: disturbance() };
+  return { name: "today's adapter once more", methods: SLICE, kernel: behindHandles(await initReplicadKernel(occt)), disturb: disturbance(), emptyCall: emptyCall() };
 }
