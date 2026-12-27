@@ -521,7 +521,7 @@ export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.
       const plane = p["plane"];
       const named = typeof plane === "string" && ["XY", "XZ", "YZ"].includes(plane.toUpperCase());
       const custom = plane !== null && typeof plane === "object" && !Array.isArray(plane) && isVec((plane as Record<string, unknown>)["origin"]) && isVec((plane as Record<string, unknown>)["normal"]) && Object.keys(plane).every((k) => k === "origin" || k === "normal");
-      if (!named && !custom) return r("/plane", "`plane` must be XY, XZ, YZ or {origin: [x, y, z], normal: [x, y, z]} in world coordinates (construction planes are not ported)", plane);
+      if (!named && !custom) return r("/plane", "`plane` must be XY, XZ, YZ or {origin: [x, y, z], normal: [x, y, z]} in world coordinates (a construction plane is not taken here yet)", plane);
       if (custom && !(Math.hypot(...((plane as { normal: number[] }).normal as [number, number, number])) > 1e-12)) return r("/plane/normal", "the plane's normal must not be zero", plane);
       const as = typeof p["as"] === "string" ? p["as"].trim().toLowerCase() : p["as"];
       if (as !== undefined && as !== "instance" && as !== "opposite_hand" && as !== "opposite") return r("/as", `\`as\` must be instance or opposite_hand, not ${JSON.stringify(p["as"])}`, p["as"]);

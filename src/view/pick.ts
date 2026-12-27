@@ -6,8 +6,11 @@
 
 import type { PickHit } from "../mcp/view.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import type { BodyView } from "../runtime/protocol.js";
 import { hiddenBehind } from "./cover.js";
+import type { Sel } from "./sel.js";
 import type { Ray, Screen } from "./project.js";
+import { cutAway } from "./section.js";
 import { boundsRadius, type Bounds, type ViewScene } from "./scene.js";
 
 const EDGE_PX = 4;
@@ -30,12 +33,13 @@ export function faceOfTriangle(mesh: DisplayTessellation, tri: number): number {
   return -1;
 }
 
-/** Where `r` first meets the mesh, either side of a triangle: its distance along the ray, the triangle and its normal. */
-export function rayMesh(r: Ray, mesh: DisplayTessellation): { t: number; tri: number; normal: Vec3 } | null {
+/** Where `r` first meets the mesh, either side of a triangle: its distance along the ray, the triangle and its normal.
+ *  `within`: only the triangles of that stretch of its indices (a face). */
+export function rayMesh(r: Ray, mesh: Pick<DisplayTessellation, "positions" | "indices">, within: { readonly start: number; readonly count: number } = { start: 0, count: mesh.indices.length }): { t: number; tri: number; normal: Vec3 } | null {
   const P = mesh.positions, I = mesh.indices;
   const at = (i: number): Vec3 => [P[3 * i]!, P[3 * i + 1]!, P[3 * i + 2]!];
   let best: { t: number; tri: number; normal: Vec3 } | null = null;
-  for (let k = 0; k + 2 < I.length; k += 3) {
+  for (let k = within.start; k + 2 < within.start + within.count; k += 3) {
     const a = at(I[k]!), b = at(I[k + 1]!), c = at(I[k + 2]!);
     const e1 = sub(b, a), e2 = sub(c, a);
     const p = cross(r.dir, e2);
@@ -80,7 +84,7 @@ const segDist2 = (p: { x: number; y: number }, a: { x: number; y: number }, b: {
   return Math.hypot(a.x + abx * t - p.x, a.y + aby * t - p.y);
 };
 
-/** What `ray` meets first among the shown bodies. `at` (a picture's screen and the pixel the ray came through) gives
+/** What `ray` meets first among the shown bodies, of a scene already cut by its section (section.ts sectionedScene). `at` (a picture's screen and the pixel the ray came through) gives
  *  the edge and corner tolerances in pixels; without it they are the pick slack in mm. `bounds`: what is drawn, for the
  *  slack. */
 export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { screen: Screen; x: number; y: number } | null = null): PickHit | null {
@@ -90,9 +94,17 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
   const r: Ray = { origin: ray.origin, dir: [ray.dir[0] / n, ray.dir[1] / n, ray.dir[2] / n] };
   const slack = 0.02 * boundsRadius(bounds);
   const bodies = snap.bodies.filter((b) => !s.hiddenBodies.has(b.name));
-  let face: { body: string; index: number; point: Vec3; normal: Vec3; depth: number } | null = null;
+  let face: { body: string; index: number; point: Vec3; normal: Vec3; depth: number; cap?: number } | null = null;
   let hides: (p: Vec3) => boolean = () => false;
   for (const b of bodies) {
+    // Where a section closes the body, the cut face hides what is behind it as a face does.
+    for (const cap of s.section?.bodies.get(b)?.caps ?? []) {
+      const hit = rayMesh(r, cap);
+      if (!hit || (face && hit.t >= face.depth)) continue;
+      const normal = dot(cap.normal, r.dir) > 0 ? ([-cap.normal[0], -cap.normal[1], -cap.normal[2]] as Vec3) : cap.normal, point = along(r, hit.t);
+      face = { body: b.name, index: -1, point, normal, depth: hit.t, cap: cap.plane };
+      hides = hiddenBehind(r, hit.t, { origin: point, normal: cap.normal }, slack);
+    }
     const mesh = s.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
     const hit = rayMesh(r, mesh);
@@ -109,6 +121,7 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
   let edge: { body: string; index: number; d: number; point: Vec3 } | null = null;
   for (const b of bodies) {
     (b.vertices ?? []).forEach((v, k) => {
+      if (cutAway(s, v.point)) return;
       let d: number;
       if (at) {
         const q = at.screen.toPixel(v.point);
@@ -143,12 +156,68 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
   const point = onBody(v) ? v!.point : onBody(e) ? e!.point : face!.point;
   return {
     body,
-    face: face?.body === body ? face.index : null,
-    ...(face?.body === body ? { face_ref: refOf(body, "faces", face.index) } : {}),
+    face: face?.body === body && face.cap === undefined ? face.index : null,
+    ...(face?.body !== body ? {} : face.cap === undefined ? { face_ref: refOf(body, "faces", face.index) } : { section_cap: true as const, section_plane: face.cap }),
     ...(onBody(e) ? { edge: e!.index, edge_ref: refOf(body, "edges", e!.index) } : {}),
     ...(onBody(v) ? { vertex: v!.index, vertex_ref: refOf(body, "vertices", v!.index) } : {}),
     point: clean(point),
     ...(face?.body === body ? { normal: clean(face.normal) } : {}),
     depth: depthOf(point),
   };
+}
+
+/** The most things of one kind pickThrough lists. */
+const MAX_PER_KIND = 20;
+
+/** The bodies a scene draws. */
+export const shownBodies = (s: ViewScene): readonly BodyView[] => (s.snapshot?.bodies ?? []).filter((b) => !s.hiddenBodies.has(b.name));
+
+/** Everything `ray` passes, for the thing pickRay cannot reach because something lies over it (Select Other,
+ *  src/ui/viewport/selectOther.ts, whose order this is): the bodies nearest first, hidden ones too, each with its corners
+ *  and edges in reach of the ray, nearest it first, its faces along it, the far side included, and itself. Of a scene cut by
+ *  its section (section.ts sectionedScene), only what the section leaves. `shown`: the bodies drawn, whose cut faces hide
+ *  what lies behind them; a picture can leave out some that the design shows. */
+export function pickThrough(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { screen: Screen; x: number; y: number } | null = null, shown: readonly BodyView[] = shownBodies(s)): Sel[] {
+  const n = Math.hypot(ray.dir[0], ray.dir[1], ray.dir[2]);
+  const r: Ray = { origin: ray.origin, dir: [ray.dir[0] / n, ray.dir[1] / n, ray.dir[2] / n] };
+  const slack = 0.02 * boundsRadius(bounds);
+  const depthOf = (p: Vec3) => dot(sub(p, r.origin), r.dir);
+  // Where a section's cut face closes a shown body, no face behind it is listed (src/ui/viewport/selectOther.ts).
+  const capAlong = (b: BodyView): number => Math.min(Infinity, ...(s.section?.bodies.get(b)?.caps ?? []).flatMap((c) => rayMesh(r, c)?.t ?? []));
+  const cover = Math.min(Infinity, ...shown.map(capAlong));
+  const bodies: { depth: number; items: Sel[] }[] = [];
+  for (const b of s.snapshot?.bodies ?? []) {
+    const mesh = s.meshes.get(b.meshId);
+    if (!mesh) continue;
+    const own = capAlong(b), cut = own < Infinity && own <= cover;
+    const faces = mesh.faces.flatMap((f, index) => (f.count >= 3 ? [{ index, t: rayMesh(r, mesh, f)?.t ?? Infinity }] : [])).filter((f) => f.t < Infinity && f.t <= cover).sort((a, c) => a.t - c.t);
+    const corners = (b.vertices ?? []).flatMap((v, index) => {
+      if (cutAway(s, v.point)) return [];
+      const q = at?.screen.toPixel(v.point), d = !at ? rayDistance(r, v.point) : q ? Math.hypot(q.x - at.x, q.y - at.y) : Infinity;
+      return d <= (at ? VERTEX_PX : slack) ? [{ index, d, t: depthOf(v.point) }] : [];
+    });
+    const edges = mesh.edges.flatMap((e, index) => {
+      let best: { index: number; d: number; t: number } | null = null;
+      for (let i = e.start; i + 1 < e.start + e.count; i += 2) {
+        const a: Vec3 = [mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!], c: Vec3 = [mesh.lines[3 * i + 3]!, mesh.lines[3 * i + 4]!, mesh.lines[3 * i + 5]!];
+        const p = segmentClosest(r, a, c), sa = at?.screen.toPixel(a), sc = at?.screen.toPixel(c);
+        const d = !at ? rayDistance(r, p) : sa && sc ? segDist2({ x: at.x, y: at.y }, sa, sc) : Infinity;
+        if (d <= (at ? EDGE_PX : slack) && (!best || d < best.d)) best = { index, d, t: depthOf(p) };
+      }
+      return best ? [best] : [];
+    });
+    if (!faces.length && !cut && !corners.length && !edges.length) continue;
+    const named = (kind: "vertex" | "edge" | "face", list: readonly { readonly index: number }[]): Sel[] => list.slice(0, MAX_PER_KIND).map(({ index }) => ({ kind, body: b.name, index }));
+    const near = (a: { d: number }, c: { d: number }) => a.d - c.d;
+    bodies.push({
+      depth: Math.min(...faces.slice(0, 1).map((f) => f.t), cut ? own : Infinity, ...corners.map((v) => v.t), ...edges.map((e) => e.t)),
+      items: [...named("vertex", corners.sort(near)), ...named("edge", edges.sort(near)), ...named("face", faces), ...(faces.length || cut ? [{ kind: "body" as const, body: b.name }] : [])],
+    });
+  }
+  // A component's body stands once at each of its places, and is one thing: listed where the ray meets it first.
+  const seen = new Set<string>();
+  return bodies.sort((a, b) => a.depth - b.depth).flatMap((b) => b.items.filter((x) => {
+    const key = `${x.kind} ${"index" in x ? x.index : ""} ${"body" in x ? x.body : ""}`;
+    return !seen.has(key) && seen.add(key);
+  }));
 }

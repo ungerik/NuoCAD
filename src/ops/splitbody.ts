@@ -75,10 +75,7 @@ const isName = (v: unknown): v is string => typeof v === "string" && v.trim().le
 const PLANE_WORDS = "XY, XZ, YZ, {origin, normal}, {origin, x_dir, y_dir}, a construction plane (its step id or name) or {face: {step, role}} (a flat face)";
 
 /** What a split's plane says: a plane as it is, a flat face, or a construction plane. */
-export function parseSplitPlane(v: unknown): { origin: Vec3; normal: Vec3 } | { face: EntityRef } | { plane: EntityRef } | null {
-  const named = planeRefOf(v);
-  return named ? { plane: named } : parseMirrorPlane(v);
-}
+export const parseSplitPlane = parseMirrorPlane;
 
 /** What a split's params cut with. */
 export type SplitBy =

@@ -3,6 +3,7 @@
 // shown, picked, hidden, renamed and edited, and that a sketch on it moves with it. And the same planes as an agent sees
 // them: the selection, a mark's reference, the picture drawn without a browser.
 
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { dialogOf } from "../src/runtime/demo-track.js";
@@ -12,7 +13,7 @@ import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { planeDialogPatch } from "../src/ui/dialogs/planePicks.js";
 import { anglePlaneCall, editPlaneDialog, offsetPlaneCall } from "../src/ui/dialogs/planes.js";
 import { namedPlaneFrame } from "../src/ui/dialogs/insertSvg.js";
-import { deletePlane, planeMenuItems, renamePlane, selectedPlanes, usePlaneRename } from "../src/ui/planeActions.js";
+import { deleteDatum, datumMenuItems, renameDatum, selectedDatums, useDatumRename } from "../src/ui/planeActions.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog, type Sel } from "../src/ui/store.js";
@@ -216,7 +217,8 @@ describe("editing a construction plane whose base changes", () => {
     await editFeature(p);
     state().patchDialog({ distance: "9" });
     await mutated(sent(offsetPlaneCall(dialog("offsetPlane"))), "higher");
-    expectClose(plane(p).frame.origin, [0, 0, 29]);
+    // Above the middle of the block's top, 40 × 30 mm.
+    expectClose(plane(p).frame.origin, [20, 15, 29]);
   });
 });
 
@@ -262,7 +264,7 @@ describe("a construction plane in the view and the lists", () => {
     camera.set({ ...DEFAULT_CAMERA, target: [20, 15, 25], distance: 300 });
     syncCamera(camera.get());
     const at = toScreen([20, 15, 25])!;
-    expect(planeDialogClick(at.x, at.y, () => ({ sel: { kind: "cplane", step: above } }) as never)).toBe(true);
+    expect(planeDialogClick(at.x, at.y, () => ({ sel: { kind: "cplane", step: above }, point: new THREE.Vector3(20, 15, 25) }))).toBe(true);
     expect(dialog("offsetPlane").base).toEqual({ ref: above, label: "Plane1" });
   });
 
@@ -272,13 +274,13 @@ describe("a construction plane in the view and the lists", () => {
     expect(featureList(snap()).at(-1)).toMatchObject({ step: p, name: "Lid", icon: "plane" });
     expect(featureFolder(snap()).map((f) => f.step)).not.toContain(p);
     state().select({ kind: "cplane", step: p });
-    expect(selectedPlanes().map((x) => x.id)).toEqual([p]);
-    expect(planeMenuItems(p).flatMap((x) => (x === "sep" ? [] : [(x as { label: string }).label]))).toEqual(["Create Sketch", "Offset Plane", "Plane at Angle", "Edit Feature", "Rename", "Show/Hide", "Delete"]);
+    expect(selectedDatums().map((x) => x.id)).toEqual([p]);
+    expect(datumMenuItems(p).flatMap((x) => (x === "sep" ? [] : [(x as { label: string }).label]))).toEqual(["Create Sketch", "Offset Plane", "Plane at Angle", "Section View", "Edit Feature", "Rename", "Show/Hide", "Delete"]);
     const key = await standInKeys();
     key("F2");
-    expect(usePlaneRename.getState().id).toBe(p);
-    usePlaneRename.setState({ id: null });
-    await renamePlane(p, "  Cover ");
+    expect(useDatumRename.getState().id).toBe(p);
+    useDatumRename.setState({ id: null });
+    await renameDatum(p, "  Cover ");
     expect(plane(p).name).toBe("Cover");
     key("v");
     expect(state().hiddenPlanes.has(p)).toBe(true);
@@ -310,7 +312,7 @@ describe("a construction plane in the view and the lists", () => {
     const high = await offset({ base: { sketch: on }, offset: 10, name: "High" });
     await mutated({ op: "sketch.create", params: { plane: high } }, "a sketch above");
     expect([...snap().state.sketchPlanes!].sort()).toEqual([low, high].sort());
-    await deletePlane(low);
+    await deleteDatum(low);
     expect(state().status).toMatchObject({ text: "Delete: the open sketch lies on Low. Finish the sketch first" });
     expect(snap().planes!.map((x) => x.name)).toEqual(["Low", "High"]);
     await mutated({ op: "sketch.finish", params: {} }, "done");

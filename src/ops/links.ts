@@ -9,7 +9,10 @@
 
 import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { conflictKey, isRefPath, MAX_REF_PATH, type EntityRef } from "../log/document.js";
-import { isPlaneCommand, planeRefList, planeRefOf } from "./constructplane.js";
+import { bodyDatum } from "./bodyMotion.js";
+import { constructRefList, isConstructCommand } from "./construct.js";
+import { planeRefOf } from "./constructplane.js";
+import { standingEdges } from "./standingEdge.js";
 import { addLink, breakLink, geometryPresent, linksShowing, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
@@ -91,12 +94,12 @@ export function parseLinkRef(v: unknown): LinkRef | string {
   }
   if ("axis" in o) {
     const a = typeof o["axis"] === "string" ? o["axis"].toUpperCase() : "";
-    if (!only("axis") || !(AXES as readonly string[]).includes(a)) return "{axis: \"X\" | \"Y\" | \"Z\"} (construction axes are not ported yet)";
+    if (!only("axis") || !(AXES as readonly string[]).includes(a)) return "{axis: \"X\" | \"Y\" | \"Z\"} (a construction axis cannot be projected yet)";
     return { kind: "axis", axis: a as "X" };
   }
   if ("plane" in o) {
     const p = typeof o["plane"] === "string" ? o["plane"].toUpperCase() : "";
-    if (!only("plane") || !(PLANES as readonly string[]).includes(p)) return "{plane: \"XY\" | \"XZ\" | \"YZ\"} (construction planes are not ported yet)";
+    if (!only("plane") || !(PLANES as readonly string[]).includes(p)) return "{plane: \"XY\" | \"XZ\" | \"YZ\"} (a construction plane cannot be projected yet)";
     return { kind: "plane", plane: p as "XY" };
   }
   if ("origin" in o && only("origin")) return { kind: "origin" };
@@ -610,7 +613,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         const now = w.current(b.name) ?? b.body;
         // Read from the body as it stands: an edge a later step removed (a fillet) is gone, not projected from the body
         // it was on.
-        const curve = w.kernel.edgeCurve(now, e.midpoint);
+        const curve = standingEdges(w.kernel, b.body, now, e.midpoint)[0]?.curve;
         if (!curve) throw gone(r.ref, "edge", e.role, b.name, () => b.topology.edges.filter((x) => x !== e && w.kernel.edgeCurve(now, x.midpoint)));
         if (kind === "intersect") return crossings(f, curve);
         if (kind === "include" && !inPlane(f, curve)) refuseOffPlane(what);
@@ -733,12 +736,14 @@ function shownAs(m: SketchModel, what: string, links: readonly string[]): string
 
 /** What a conflict's reference names, by the step that owns it: a sketch on a face names a face; a projection, or a
  *  constraint or dimension on model geometry, names what its reference at that key is (refEntity); a fillet names edges. */
-export type ReferenceKind = "edge" | "face" | "vertex" | "body" | "curve" | "point" | "plane";
+export type ReferenceKind = "edge" | "face" | "vertex" | "body" | "curve" | "point" | "plane" | "axis" | "construct_point";
 export function referenceKind(owner: { readonly stepId: string; readonly command: string; readonly params: Record<string, unknown> }, ref: EntityRef): ReferenceKind {
   // A sketch's and a canvas's one reference is the face it lies on (a canvas: since A3a, so a linked file's update rebinds it).
   // A sketch on a construction plane names the plane.
   if (owner.command === "sketch.create" && planeRefOf(owner.params["plane"])) return "plane";
-  if (isPlaneCommand(owner.command)) return planeRefList(owner.params).find((x) => conflictKey(owner.stepId, x.ref) === conflictKey(owner.stepId, ref))?.kind ?? "face";
+  if (isConstructCommand(owner.command)) return constructRefList(owner.params).find((x) => conflictKey(owner.stepId, x.ref) === conflictKey(owner.stepId, ref))?.kind ?? "face";
+  const datum = bodyDatum(owner.command, owner.params);
+  if (datum && conflictKey(owner.stepId, datum.ref) === conflictKey(owner.stepId, ref)) return datum.key;
   if (owner.command === "sketch.create" || owner.command === "canvas.insert" || owner.command === "canvas.decal") return "face";
   const refs = stepRefs(owner.command, owner.params);
   if (!refs) return "edge";

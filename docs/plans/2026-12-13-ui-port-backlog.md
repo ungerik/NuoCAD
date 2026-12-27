@@ -696,6 +696,9 @@ Examples: 43d4f6fa7e, 6ea59f66d9, 0b7ec12c21, fdf8963376.
 
 ### Selection tools NuoCAD lacks (Select Other, selection filters and modes, box and lasso selection, named selections, invert, parallel edges, quick menu): 36
 
+Select Other, the filters and modes, box and lasso selection, invert and parallel edges are ported
+(`2026-12-27-selection-tools.md`, at `0b976da3`); named selections and the quick menu are left.
+
 Examples: beb38b44aa, f49cd33db1, 6848c78424, 93066ab60c.
 
 <details><summary>All 36</summary>
@@ -1094,7 +1097,7 @@ control), as `TODOS.md` "Upstream changes found at b01cd951" says.
   revision and active sketch are unchanged and nothing newer was selected. Drop it after OK.
 - **aff37b258d** (follow-up) no restore when Undo or Redo ran while the dialog was open.
 - **e82b91ef5b** (follow-up) count successful undo/redo steps so a return to the same state cannot restore old picks;
-  its construction-window half waits on construction planes.
+  its construction-window half waited on construction geometry, all of it there since 2026-12-27.
 - **a9de4af40e** Undo/Redo tooltips name the next action: `src/ui/shell/AppBar.tsx` titles become
   `Undo (Ctrl+Z)\n<label>`, plain text when there is none; `src/runtime/protocol.ts` must expose the labels.
 - **0bec5dbbc6** Extrude Join preview keeps the joined body's colour and tints only the faces the feature adds
@@ -1193,7 +1196,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
   - Picking one sketch curve for a path also takes every curve that continues it smoothly, and stops at a corner; the picked curve stays first. Upstream does it while Tangent Chain is ticked. NuoCAD toggles one curve; `sketch/chains.ts` joins end to end without testing tangency.
 - **#32606 (c8afdbdb4b)** | M | dialogs/PlaneDialogs.tsx:63,82 + dialogs/planes.ts:59,67 + ops/constructplane.ts
   - Upstream: Construction planes and axes: a Reverse tick turns one around, and everything built on it follows
-  - Offset Plane and Plane at Angle get a tick "Reverse normal" (parameter `reverse`) and an arrow in the preview that shows which way the plane faces. NuoCAD has neither.
+  - Offset Plane and Plane at Angle get a tick "Reverse normal" (parameter `reverse`) and an arrow in the preview that shows which way the plane faces. The tick is there since 2026-12-25 for these two and 2026-12-27 for the other planes and the axes; the arrow is not.
 - **#36141 (75e8c5c127)** | S | dialogs/calls.ts:137-146 (`shownScope`, `embossCall`)
   - Upstream: Cut: a cut or hole that names no bodies cuts the solid and leaves a mesh body alone
   - The bodies a new Emboss or Deboss with no Target Face names leave mesh bodies out, which it cannot change. NuoCAD names every shown body of the component.
@@ -1318,12 +1321,12 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **3D sketch drawing tools** (8): #33800 #30614 #33351 #34811 #36154 #36365 #37463 #37467
 - **Solid patterns** (8): #34130 #32536 #36359 #37668 #37868 #34452 #35549 #34930. #32536 is ported, and Object Type has Bodies, Features and Faces (2026-12-25, "Solid patterns (K5)" in the extensions plan).
 - **Parts library and part generators** (7): #33977 #33488 #33271 #33243 #31313 #32590 #35298
-- **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131. `inspect.distance_to_body` (#33131) landed 2026-12-25, for agents.
+- **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131. `inspect.distance_to_body` (#33131) landed 2026-12-25, for agents. Section Analysis and its measure command (#36406) landed 2026-12-27.
 - **Draft** (5): #30385 #31696 #32671 #36563 #35393
 - **Loft and rib** (5): #36036 #36339 #33026 #36499 #36503. 36499 and 36503 came with `solid.rib` and `solid.web` on 2026-12-25
 - **Move/Copy types and handles (Point to Point, following the bodies, several components)** (5): #35643 #35569 #32227 #37543 #34493
-- **Materials and mass** (4): #25386 #34677 #27578 #34030
-- **Construction points, tangent planes, align** (4): #33788 #36319 #36488 #37749
+- **Materials and mass** (4): #25386 #34677 #27578 #34030. The namespace and its dialog came on 2026-12-27 (`CHANGELOG.md`)
+- **Construction points, tangent planes (both ported 2026-12-27), align** (4): #33788 #36319 #36488 #37749
 - **Dimensions and notes on the 3D model** (4): #35002 #39430 #39550 #38079
 - **Navigation presets, custom navigator, Look At** (4): #35453 #37913 #38919 #33779
 - **Parameters filter and views, named dimensions, export bar** (4): #28726 #34071 #33371 #35250

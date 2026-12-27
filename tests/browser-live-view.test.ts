@@ -1054,4 +1054,20 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(await v.pick(pixel(v.scene, ISO, [80, 0, 4]))).toMatch(/^Rail · /);
     expect(await v.pick(pixel(v.scene, ISO, [40, 0, 4]))).toMatch(/^Wall · /);
   });
+
+  it("cuts the design by the section on show, closes the cut with hatched faces, and picks what is left", async () => {
+    const design = plate();
+    await run(design, ...box("Slab", [40, 0], [70, 30], 12), ["inspect.section", { plane: "XY", at: 6 }]);
+    const v = await preview(design, "top"), at = (x: number, y: number) => pixel(v.scene, [0, -1e-4, 1], [x, y, 6]);
+    expect(v.scene.bodies.map((b) => [b.section!.caps.length, b.section!.hatch])).toEqual([[1, expect.any(Number)], [1, expect.any(Number)]]);
+    expect(new Set(v.scene.bodies.map((b) => b.section!.hatch)).size).toBe(2);
+    // Between the darker lines the cut face goes toward its hatch's green; no body or grid is that colour.
+    expect(await drawnAt(v.page, [at(20, 15)], "g > r + 12 && g > b + 4", "section")).toEqual([true]);
+    // The cut face is the body's: a click takes the body, no face a command could be given.
+    expect(await v.pick(at(20, 15))).toBe("Plate");
+    // The upper corners and edges are cut away; what is left is picked as before.
+    await v.turnTo("front");
+    expect(await v.pick(pixel(v.scene, [0, -1, 0], [20, 0, 9]))).toBeNull();
+    expect(await v.pick(pixel(v.scene, [0, -1, 0], [20, 0, 3]))).toMatch(/^Plate · face \d+$/);
+  });
 });

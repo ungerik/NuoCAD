@@ -1,0 +1,148 @@
+{
+ "description": "Section Analysis by a person's input: started as its toolbar button starts it, the block's top face clicked for the plane, the distance typed and Enter to save; Escape closes the dialog, which had stayed open for another plane; Undo takes the section off the view and out of the design in one step.",
+ "calls": [
+  {
+   "intent": "the block",
+   "call": {
+    "op": "execute",
+    "id": "solid.box",
+    "params": {
+     "length": 40,
+     "width": 30,
+     "height": 20,
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "name": "Block"
+    }
+   }
+  },
+  {
+   "intent": "the view on the block",
+   "read": "view.home",
+   "params": {
+    "target": "user"
+   }
+  },
+  {
+   "intent": "start Section Analysis",
+   "input": "ui.intent",
+   "params": {
+    "command": "inspect.section"
+   }
+  },
+  {
+   "intent": "the block's top face",
+   "input": "ui.click",
+   "params": {
+    "at": {
+     "world": [
+      20,
+      15,
+      20
+     ]
+    }
+   }
+  },
+  {
+   "intent": "8 into the block",
+   "input": "ui.text",
+   "params": {
+    "text": "8"
+   }
+  },
+  {
+   "intent": "Save",
+   "input": "ui.key",
+   "params": {
+    "key": "Enter"
+   }
+  },
+  {
+   "intent": "kept as the first section, 8 below the top",
+   "read": "inspect.section.list",
+   "params": {},
+   "expect": {
+    "sections": [
+     {
+      "name": "Section 1",
+      "planes": [
+       {
+        "id": 1,
+        "origin": [
+         20,
+         15,
+         12
+        ],
+        "normal": [
+         0,
+         0,
+         1
+        ],
+        "hidden": false
+       }
+      ]
+     }
+    ],
+    "shown": "Section 1"
+   }
+  },
+  {
+   "intent": "the dialog stays for another: Done",
+   "input": "ui.key",
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "intent": "a click where the block's top was goes to the cut: the body, not a face",
+   "input": "ui.click",
+   "params": {
+    "at": {
+     "world": [
+      20,
+      15,
+      12
+     ]
+    }
+   }
+  },
+  {
+   "intent": "nothing beside the block",
+   "read": "view.pick",
+   "params": {
+    "pixels": [
+     [
+      1,
+      1
+     ]
+    ],
+    "frame": "viewport"
+   },
+   "expect": {
+    "hits": [
+     null
+    ]
+   }
+  },
+  {
+   "intent": "undo by its key",
+   "input": "ui.key",
+   "params": {
+    "key": "z",
+    "ctrl": true
+   }
+  },
+  {
+   "intent": "the section and its saved copy are gone with one undo",
+   "read": "inspect.section.list",
+   "params": {},
+   "expect": {
+    "sections": [],
+    "shown": null
+   }
+  }
+ ]
+}

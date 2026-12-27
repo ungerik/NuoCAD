@@ -18,6 +18,7 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
+import { PICK_MODES, type PickMode } from "../view/selectNames.js";
 import { DEFAULT_NAVIGATION, type ViewerNavigation } from "./viewport/navigationDefaults.js";
 import { isThemeId } from "./theme/importers.js";
 import { DEFAULT_THEME_ID } from "./theme/palettes.js";
@@ -75,6 +76,11 @@ export interface Prefs extends ViewerNavigation {
   readonly sketch_open_look_at: boolean;
   readonly escape_twice_finishes_sketch: boolean;
   readonly sketch_exit_view: SketchExitView;
+  readonly select_other_hidden: boolean;
+  /** What a click on the model picks (viewport/selectMode.ts), kept as last chosen. */
+  readonly pick_mode: PickMode;
+  /** A click on a face also shows the dimensions that made it (viewport/featureDims.ts). */
+  readonly dimensions_on_face_click: boolean;
   readonly hide_constraint_glyphs_zoomed_out: boolean;
   readonly dimension_text_scale: number;
   readonly dimension_colour: Rgb | null;
@@ -172,6 +178,10 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   // Off since upstream f44cc19ede (2026-12-13): Esc only cancels the tool, dialog or selection; Finish Sketch ends it.
   escape_twice_finishes_sketch: { default: false, page: "Sketch", check: bool },
   sketch_exit_view: { default: "keep", page: "Sketch", check: oneOf("previous", "keep", "unless_rotated") },
+  select_other_hidden: { default: true, page: "Sketch", check: bool },
+  // On the Sketch page, whose defaults take back its own choice of whole bodies and leave any other mode (resetPage).
+  pick_mode: { default: "faces", page: null, check: oneOf(...PICK_MODES) },
+  dimensions_on_face_click: { default: false, page: "Sketch", check: bool },
   hide_constraint_glyphs_zoomed_out: { default: true, page: "Sketch", check: bool },
   dimension_text_scale: { default: 1, page: "Sketch", check: numberIn(DIMENSION_TEXT_SCALE.min, DIMENSION_TEXT_SCALE.max) },
   dimension_colour: { default: null, page: "Sketch", check: rgbOrNull },
@@ -456,7 +466,7 @@ export function setDefault<K extends keyof Prefs>(key: K, value: Prefs[K]): void
  *  follows again (no longer the user's choice). */
 export function resetPage(page: PageId): void {
   const s = usePrefs.getState();
-  const keys = KEYS.filter((k) => FIELDS[k].page === page);
+  const keys = KEYS.filter((k) => FIELDS[k].page === page || (k === "pick_mode" && page === "Sketch" && s.prefs.pick_mode === "bodies"));
   const chosen = new Set(s.chosen);
   for (const k of keys) chosen.delete(k);
   // A newer version's value for them goes too: the page follows the defaults now.

@@ -4,8 +4,9 @@
 // consistently oriented), else a `MeshSurface` with its defects listed. Nothing here needs the kernel.
 //
 // Weld, orientation and measure follow upstream's mesh bodies (crates/kernel-solidcore/src/meshbody.rs weld_mesh and
-// finish_mesh, solidcore-faceted winding.rs orient_like_source, kernel-solidcore/src/measure.rs, at b01cd9515700, MIT OR
-// Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md). Where NuoCAD differs: the weld takes a gap (decision 14;
+// finish_mesh, solidcore/crates/solidcore-faceted winding.rs orient_like_source, kernel-solidcore/src/measure.rs, at
+// b01cd9515700; solidcraft is MIT OR Apache-2.0, taken under MIT, and its solidcore/ is Apache-2.0 only, rewritten here in
+// TypeScript; see NOTICE and ATTRIBUTION.md). Where NuoCAD differs: the weld takes a gap (decision 14;
 // upstream joins only equal coordinates, which a gap of 0 does here), and the defects are reported with where they are.
 
 import type { Measures, Vec3 } from "../kernel/types.js";

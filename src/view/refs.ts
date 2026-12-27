@@ -1,18 +1,21 @@
 // The entities an agent names, found in the design (docs/plans/2026-12-18-agent-views.md, step V3): view.fit
 // frames them and view.highlight lights them. An agent names an entity as the commands and the label tables do: a body
 // by its name, a face, edge or corner by its stable reference ({step, role}, or {step, index}), alone or under the key
-// of its kind ({face: {step, role}}), a sketch by {sketch: step id}.
+// of its kind ({face: {step, role}}), a sketch by {sketch: step id}, construction geometry by its step id, its name, or
+// {plane}, {axis} or {construct_point} with either.
 
 import type { Vec3 } from "../kernel/types.js";
-import { PLANE_ROLE } from "../ops/constructplane.js";
+import { DATUM_ROLE, datumOfRole, type DatumKind } from "../ops/construct.js";
 import { POSITIONAL_ROLE } from "../ops/roles.js";
 import { fullRef, isObj, makersAt, resolveIn, type Built, type EntityKind, type Found } from "./names.js";
 export type { Found } from "./names.js";
 import { originSize, type OrbitCamera } from "./orbit.js";
 import { planeQuad, planesInScene } from "./planes.js";
-import type { ViewScene } from "./scene.js";
+import { axisSpan } from "./datums.js";
+import { sceneBounds, type ViewScene } from "./scene.js";
 
-// A construction plane by its step id, its name, or {plane: step id or name}.
+/** The kind of construction geometry a selection of that kind holds. */
+export const datumOfSel = (kind: "cplane" | "caxis" | "cpoint"): DatumKind => (kind === "cplane" ? "plane" : kind === "caxis" ? "axis" : "point");
 
 /** What `ref` names in the design now: none, one, or more (a role two bodies share). A reference of an earlier step finds
  *  the same face, edge or corner as the last step left it (names.ts), so what is lit stays lit while its body changes; one
@@ -22,7 +25,7 @@ import type { ViewScene } from "./scene.js";
  *  may have one role. */
 export function resolveRef(ref: unknown, s: ViewScene, before?: Built, only?: EntityKind): Found[] {
   const snap = s.snapshot;
-  return snap ? resolveIn(ref, { bodies: snap.bodies, sketches: snap.sketches.map((k) => k.stepId), planes: snap.planes ?? [], built: snap.built, steps: snap.state.steps }, before, only) : [];
+  return snap ? resolveIn(ref, { bodies: snap.bodies, sketches: snap.sketches.map((k) => k.stepId), planes: snap.planes ?? [], axes: snap.axes, points: snap.points, built: snap.built, steps: snap.state.steps }, before, only) : [];
 }
 
 /** What an agent lit (view.highlight): the refs as heldRefs holds them, and its note. */
@@ -47,8 +50,8 @@ export function marksIn(s: ViewScene, refs: readonly unknown[], note: string | n
 export const litNow = (m: Marks | null, s: ViewScene): Found[] | null =>
   m && (m.design === undefined || m.design === s.snapshot?.design) ? m.refs.flatMap((r) => resolveRef(r, s, m.built)) : null;
 
-/** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it, and a sketch and a construction
- *  plane by theirs, so it stays on them when they are renamed, and never moves to another that takes the name or is called
+/** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it, and a sketch and construction
+ *  geometry by theirs, so it stays on them when they are renamed, and never moves to another that takes the name or is called
  *  as the step was. A face, edge or corner by its role there and the body of the step that has it (heldRole): all of what an
  *  older reference names, however later steps divide it. By its full name on the body it is on now where `ref` has no role:
  *  its number there may come to be another's when a step is edited. */
@@ -57,7 +60,7 @@ export function heldRefs(ref: unknown, found: readonly Found[], s: ViewScene): u
   if (byRole) return byRole;
   const snap = s.snapshot!;
   const held = found.flatMap((f): unknown[] => {
-    if (f.kind === "cplane") return [{ step: f.step, role: PLANE_ROLE }];
+    if (f.kind === "cplane" || f.kind === "caxis" || f.kind === "cpoint") return [{ step: f.step, role: DATUM_ROLE[datumOfSel(f.kind)] }];
     if (f.kind === "sketch") return [{ sketch: f.step }];
     const b = snap.bodies.find((x) => x.name === f.body)!;
     if (f.kind === "body") return [{ body: f.body, maker: b.maker }];
@@ -74,7 +77,7 @@ export function heldRefs(ref: unknown, found: readonly Found[], s: ViewScene): u
 function heldRole(ref: unknown, found: readonly Found[], s: ViewScene): unknown[] | null {
   const built = s.snapshot!.built, given = isObj(ref) ? (["face", "edge", "vertex"].map((kind) => ref[kind]).find(isObj) ?? ref) : {};
   const { step, role, maker } = given;
-  if (!built || typeof step !== "string" || typeof role !== "string" || role === PLANE_ROLE || POSITIONAL_ROLE.test(role)) return null;
+  if (!built || typeof step !== "string" || typeof role !== "string" || datumOfRole(role) || POSITIONAL_ROLE.test(role)) return null;
   const kinds = [...new Set(found.map((f) => f.kind))];
   const held = makersAt(step, built).filter((m) => maker === undefined || m === maker).flatMap((m) => kinds.map((kind) => {
     const by = { [kind]: { step, maker: m, role } };
@@ -91,6 +94,14 @@ export function pointsOf(f: Found, s: ViewScene, c: OrbitCamera): Vec3[] {
   if (f.kind === "cplane") {
     const p = snap.planes?.find((x) => x.id === f.step);
     return p ? [...planeQuad(planesInScene([p], originSize(c), s)[0]!)] : [];
+  }
+  if (f.kind === "caxis") {
+    const a = snap.axes?.find((x) => x.id === f.step);
+    return a ? [...axisSpan(a, originSize(c), sceneBounds(s))] : [];
+  }
+  if (f.kind === "cpoint") {
+    const p = snap.points?.find((x) => x.id === f.step);
+    return p ? [p.at] : [];
   }
   if (f.kind === "sketch") {
     const k = snap.sketches.find((x) => x.stepId === f.step);

@@ -41,7 +41,7 @@
     { "intent": "the first level", "read": "assembly.bom", "params": { "levels": "top" }, "expect": { "rows": [{ "part_number": "HG-1" }, { "part_number": "ISO 4762 M4x10" }, { "part_number": "PL-100" }, { "definition": "Grease" }] } },
     { "intent": "all levels, the hinge folded with its pin", "read": "assembly.bom", "params": { "levels": "all", "group_children": true }, "expect": { "rows": [{ "item": 1, "part_number": "HG-1" }, { "item": "1.1", "part_number": "PN-040", "each": 1 }, { "item": 2 }, { "item": 3 }, { "item": 4 }] } },
     { "intent": "the parts list as CSV text", "read": "assembly.bom", "params": { "format": "csv" }, "expect": { "format": "csv" } },
-    { "intent": "a mass is refused: bodies have no material yet", "read": "assembly.bom", "params": { "mass": true }, "refused": "BadParams" },
+    { "intent": "the masses: no body has a material, so all weigh as Default", "read": "assembly.bom", "params": { "mass": true }, "expect": { "total_mass_g": 6.678318542775699 }, "tolerance": 1e-6 },
 
     { "intent": "the hinge's revision, a property step to undo", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Hinge", "revision": "C", "properties": { "torque": "2 Nm" } } } },
     { "intent": "undo the hinge's revision", "call": { "op": "undo" } },

@@ -11,15 +11,17 @@ import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import type { Transport } from "../src/runtime/client.js";
 import { kernel, solver } from "./support.js";
 
-/** The worker transport in-process: each request answered by a CadRuntime on a later tick, as a worker would. */
+/** The worker transport in-process: each request answered by a CadRuntime on a later tick, as a worker would, and what
+ *  the runtime pushes of other clients' changes. */
 function inProcess(rt: CadRuntime): Transport {
   const t: Transport = {
     onmessage: null,
     postMessage(message) {
       const { id, body } = message as Envelope<Request>;
-      setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: rt.handle(body) } }), 0);
+      setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: rt.handle(body, session) } }), 0);
     },
   };
+  const session = rt.connect((body) => t.onmessage?.({ data: { nuocad: 1, body } }));
   queueMicrotask(() => t.onmessage?.({ data: { nuocad: 1, kind: "ready" } }));
   return t;
 }

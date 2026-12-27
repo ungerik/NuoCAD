@@ -325,7 +325,7 @@ export function cuttingPlane(v: unknown, range = Infinity): { origin: Vec3; norm
   return { origin: [...(o["origin"] as number[])] as unknown as Vec3, normal: [n[0]!, n[1]!, n[2]!] };
 }
 
-const PLANE_WORDS = "XY, XZ, YZ or {origin: [x, y, z], normal: [x, y, z]} (construction planes are not ported yet)";
+const PLANE_WORDS = "XY, XZ, YZ or {origin: [x, y, z], normal: [x, y, z]} (a construction plane is not taken here yet)";
 
 /** A trim's tool: `{body}` (a whole cutting sheet or solid) or a face `{step, role}` (its surface extended). */
 export function trimTool(v: unknown): { body: string } | { face: EntityRef } | null {

@@ -70,7 +70,7 @@ NuoCAD is built around three pillars:
 
 Rather than inventing an untested basic CAD surface from scratch, NuoCAD ports the command
 vocabulary, behavioural semantics, oracle test cases, and UI ergonomics of
-[SolidCraft](https://github.com/tangency-labs/solidcraft) (MIT OR Apache-2.0) — **porting behaviour
+[SolidCraft](https://github.com/tangency-labs/solidcraft) (MIT OR Apache-2.0; its geometry kernel solidcore Apache-2.0) — **porting behaviour
 and data, not Rust** — onto NuoCAD's TypeScript, OCCT, `planegcs`, and append-only-log stack.
 Upstream progress is tracked systematically against a commit-pinned ledger
 ([docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md)) with automated extraction, sync,
@@ -95,7 +95,13 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Components and bill of materials** (`src/ops/components.ts`, `src/ops/partprops.ts`, `src/ops/bom.ts`): a component
   tree (`component.*`, the browser's component tree), each component's part properties (part number, description,
   revision, material, finish, bill of materials type and quantity, free properties: `component.metadata*`, recorded as
-  log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text.
+  log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text, with each part's mass
+  when asked for.
+- **Materials and mass** (`src/ops/materials.ts`, `src/ops/materialCard.ts`). Use Physical Material (`material.assign`)
+  to choose one of thirteen materials or create your own with a density, an optional colour and optional engineering
+  data. NuoCAD uses Default (1.29 g/cm³) for solids without a material and flags the estimate. Measure shows a
+  body's mass (`inspect.measure`), Properties shows a component's mass (`component.properties`) and Center of Mass
+  weighs the whole design or selected bodies (`inspect.center_of_mass`).
 - **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
@@ -119,8 +125,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs), rows, grids and rings of bodies,
   of features, or of a pocket, hole or boss by its picked faces
   (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs),
-  construction planes at a distance or an angle (`construct.plane.offset`, `construct.plane.at_angle`, with their Offset
-  Plane and Plane at Angle dialogs) that the sketches on them follow,
+  construction planes, axes and points made from faces, edges, corners, sketches and each other (`construct.plane.*`,
+  `construct.axis.*`, `construct.point.*`, each with its dialog; `construct.plane`, `construct.axis` and `construct.point`
+  find the way from what is picked), which follow what they are made from as the sketches on them do,
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
@@ -140,7 +147,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   favourites, import and export as text), each change a log step that replay applies before any other step, so a
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
   `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, rib's, web's, thread's, basic solid's, move's, solid pattern's, thicken's, construction
-  plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
+  plane's and point's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…). `inspect.parameter_variants` tries named sets of
   values in a copy of the design and says what volume and how many bodies each gives and what breaks;
   `inspect.parameter_sweep` says at which values of one parameter something breaks.
@@ -171,6 +178,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   upstream's intended contacts; requirements in the log (`requirement.clearance`, `requirement.no_overlap`,
   `requirement.rationale`) checked again on every replay, never loosened without a reason; and the Interference dialog
   (SOLID › INSPECT) with Make requirement, beside a Requirements folder in the browser.
+- **[Section Analysis](docs/plans/2026-12-27-section-view.md)** (INSPECT › Section Analysis) cuts the view open
+  with up to six planes or a slice. The bodies stay whole. Save sections by name and show them again from the
+  browser's Analysis folder. While editing a sketch, turn on Slice to see inside at its plane.
+  Agents can make the same cuts with `inspect.section` and measure them with `inspect.section.measure`.
 - **Canvases and plan scans** (`src/ops/canvas*.ts`, `src/image/`, `src/compute/`, `src/bridge/`,
   [docs/compute-bridge.md](docs/compute-bridge.md)): reference images on a plane or a body's face
   (decals), calibrated, straightened and framed by a sketch; tracing an image into a sketch
@@ -178,8 +189,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   through a Hugging Face endpoint, a Hugging Face Space or the local `nuocad-bridge`.
 - **Browser CAD app** (`src/ui/`): React + Three.js viewport, an interface on Tailwind CSS v4 and Base UI, built-in
   light and dark themes and imported T3 Code or VS Code colour themes (Preferences › Appearance;
-  [docs/themes.md](docs/themes.md)), live previews,
-  feature timeline, browser tree, preferences, command search, and construction replay bar.
+  [docs/themes.md](docs/themes.md)), live previews, [selection tools](docs/plans/2026-12-27-selection-tools.md)
+  (box, lasso, Select Other, filters and rules), feature timeline, browser tree, preferences, command search and
+  construction replay bar.
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
   [docs/library.md](docs/library.md)): headless runtime (`nuocad`), Web Worker host with
   multi-client `MessagePort` push so an agent and the live viewport share one design
@@ -191,9 +203,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   [docs/plans/2026-12-18-agent-views.md](docs/plans/2026-12-18-agent-views.md)): a local agent (Claude Code, Codex)
   works in the open tab through `nuocad-bridge` (Preferences › Compute & MCP › MCP & Agent access), or in the desktop app's window
   with no bridge (its own listener, the same Agent access), and before a tab links on a
-  design of the bridge's own; `screenshot` and `view` give
-  it pictures from its own camera with labelled bodies, faces, edges and sketch entities and with bodies left out or faded in one picture, picks, highlights and the
-  user's selection; `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
+  design of the bridge's own. With `screenshot` and `view` it can take labelled pictures from its own camera, hide or
+  fade bodies in one picture, pick and highlight geometry, and set the user's selection by item or rule (`select.*`).
+  The `section` parameter of `screenshot` cuts just that picture or shows the model whole.
+  `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
   follows every change, shows the agent's highlights and tells the agent what the user clicks; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
   model's outline against a reference picture; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design
   file works in the tab linked to the bridge, or on a design of its own that moves into a tab linking later while it
@@ -221,7 +234,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid modelling**: patterns along a path, and construction axes and points. Of the surface commands,
+- **Broader 3D solid modelling**: patterns along a path. Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md). `surface.edit_face`, `surface.from_net`,
   `surface.inset` and `surface.rebuild` are not ported yet either and are listed in [TODOS.md](TODOS.md).
@@ -232,9 +245,9 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: twenty-three scripted demos that together show most construction commands (still without a demo: the
+- **Feature demos**: twenty-seven scripted demos that together show most construction commands (still without a demo: the
   plan-scan ones — SVG and DXF import, canvases, emboss, engrave — parameters, requirements and intended contacts, STEP
-  and mesh imports, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`),
+  and mesh imports, mesh conversion, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
@@ -315,7 +328,7 @@ Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
 (the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings),
-`site/` (nuocad.com's legal pages), `licenses/` (LGPL texts and source pin), and
+`site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence texts and the source pin), and
 `parts/` (home of upcoming engineering knowledge units).
 
 ## Licence & Attribution

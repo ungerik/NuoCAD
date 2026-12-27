@@ -6,13 +6,16 @@
 
 import { prefs } from "../prefs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AUTO_COMMANDS, DATUM_COMMANDS } from "../../ops/construct";
 import { PRIMITIVES } from "../../ops/primitives";
 import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, IMPLEMENTED, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Button as UiButton } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
+import { isPlaneDialog } from "../dialogs/planes";
 import { endTool, TOOLS } from "../sketch/tools";
 import { useStore, type Dialog } from "../store";
+import { MODE_ICON, modeTip, selectionMenuItems, useSelectionMenu } from "../viewport/selectMode";
 import { Menu, type MenuItem } from "./Menu";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { fit, PANELS_LEFT, PANELS_RIGHT_MARGIN, planLabels, planWidth, type Plan } from "./toolbarFit";
@@ -45,6 +48,7 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   thread: "solid.thread",
   hole: "solid.hole",
   measure: "inspect.measure",
+  section: "inspect.section",
   sketchPattern: "sketch.pattern.rectangular",
   sketchMove: "sketch.move",
   offset: "sketch.offset",
@@ -67,20 +71,26 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   // Its own command: activeCommand reads it from the dialog.
   solidPattern: "solid.pattern.rectangular",
   appearance: "appearance.assign",
+  material: "material.assign",
+  centerOfMass: "inspect.center_of_mass",
   updateLinks: "component.update_links",
   offsetPlane: "construct.plane.offset",
   anglePlane: "construct.plane.at_angle",
+  // Its own command: activeCommand reads it from the dialog.
+  datum: "construct.plane",
 };
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
  *  Decal's (Insert Canvas's card placing a decal). */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), ...PRIMITIVES, "solid.pattern.circular", "sketch.insert_dxf", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), ...PRIMITIVES, ...AUTO_COMMANDS, ...DATUM_COMMANDS, "solid.pattern.circular", "sketch.insert_dxf", "canvas.decal"]);
 
 function activeCommand(): string | null {
   const s = useStore.getState();
   if (s.tool) return s.tool;
   const d = s.dialog;
-  if (d?.kind === "sketchPattern" || d?.kind === "solidPattern" || d?.kind === "primitive" || d?.kind === "rib") return d.command;
+  // Plane, Axis and Point stay pressed whichever way their Type row builds.
+  if (isPlaneDialog(d) && d.tool) return d.tool;
+  if (d?.kind === "datum" || d?.kind === "sketchPattern" || d?.kind === "solidPattern" || d?.kind === "primitive" || d?.kind === "rib") return d.command;
   if (d?.kind === "insertSvg" && d.format === "dxf") return "sketch.insert_dxf";
   if (d?.kind === "insertCanvas" && d.decal) return "canvas.decal";
   return d ? DIALOG_COMMAND[d.kind] : null;
@@ -137,16 +147,11 @@ function Button({ c, labelled, stride }: { c: Command; labelled: boolean; stride
   );
 }
 
-/** A panel's drop-down rows: every command of the panel (the buttons it shows too), or the selection filter. */
+/** A panel's drop-down rows: every command of the panel (the buttons it shows too), or the selection mode and the pick filters. */
 function panelItems(tab: string, name: string): MenuItem[] {
   const all = panelCommands(tab, name);
-  return SHOW_UNPORTED && name === "SELECT"
-      ? [
-          { heading: "Selection filter" },
-          { label: "Select bodies (a face picks its body)", unported: unported().selectionFilter },
-          { label: "Faces", checked: true, unported: unported().selectionFilter },
-          { label: "Edges", checked: true, unported: unported().selectionFilter },
-        ]
+  return name === "SELECT"
+      ? selectionMenuItems()
       : all.length
         ? all.map((c) => {
             const why = disabledReason(c.id);
@@ -170,9 +175,11 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
   const collapsed = plan.fit === "collapsed";
   // Sketch > Create's buttons carry their label while there is room for one.
   const labelled = tab === "SKETCH" && name === "CREATE" && planLabels(plan);
-  const enabled = all.length > 0 || (SHOW_UNPORTED && name === "SELECT");
-  const isUnportedPanel = SHOW_UNPORTED && all.every((c) => !IMPLEMENTED.has(c.id));
-  const unportedPanelReason = isUnportedPanel ? (name === "SELECT" ? unported().selectionFilter : unported().control) : undefined;
+  const picks = useSelectionMenu(); // the SELECT panel's menu and button show it
+  const select = name === "SELECT";
+  const enabled = all.length > 0 || select;
+  const isUnportedPanel = SHOW_UNPORTED && !select && all.every((c) => !IMPLEMENTED.has(c.id));
+  const unportedPanelReason = isUnportedPanel ? unported().control : undefined;
   // Both the label and a collapsed panel's button open the drop-down below the label; either closes it again.
   const toggle = () => {
     const r = label.current!.getBoundingClientRect();
@@ -184,7 +191,11 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
   return (
     <div className={`panel ${labelled ? "sketchcreate" : ""} ${collapsed ? "collapsed" : ""} ${isUnportedPanel ? "unported" : ""}`} style={{ width: planWidth(plan) }}>
       <div className="buttons">
-        {collapsed ? (
+        {select ? (
+          <UiButton ref={fold} variant="unstyled" size="unstyled" className="tbbtn" title={modeTip(picks)} aria-label="Selection mode" {...opens} onClick={toggle}>
+            <Icon id={MODE_ICON[picks.mode]} size={26} />
+          </UiButton>
+        ) : collapsed ? (
           // One button: the panel's first command's icon over a caret; it opens the drop-down of every command.
           <UiButton ref={fold} variant="unstyled" size="unstyled" className="tbbtn fold" title={unportedPanelReason ? `${name} (${count})\n${unportedPanelReason}` : `${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
             {first && <Icon id={first.icon} size={26} />}
@@ -217,6 +228,7 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
 function MoreMenu({ tab, panels }: { tab: string; panels: readonly string[] }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
+  useSelectionMenu(); // the SELECT panel may be among them
   const items = panels.flatMap((p, i): MenuItem[] => [...(i ? (["sep"] as const) : []), { heading: p }, ...panelItems(tab, p)]);
   return (
     <>

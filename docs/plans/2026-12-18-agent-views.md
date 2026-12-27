@@ -83,7 +83,7 @@ Read at `b01cd951` (the pin). NuoCAD takes upstream's names and reply fields whe
 | Bridged mode (`solidcraft-cli mcp --connect`, `docs/control-protocol.md`) | newline-delimited JSON over TCP to the running app. The agent's `view` and `camera` move the user's viewport: nothing renders offscreen | a relay through the bridge; the agent's view commands move its own canvas's camera, and the user's only when asked (decision 5) |
 | `view.apply`, `view.save`, `view.list`, `view.fit`, `view.rename`, `view.delete`, `view.set_home`, `view.reset_home` (`crates/engine/src/cmd/browser.rs:119`) | named views and the camera; not undo steps | ported in V3 |
 | `view.pick` (`crates/engine/src/cmd/view_pick.rs`) | `rays` (headless too) or `pixels` with `frame: "window" \| "model"`; hits with `body`, `face`, `edge`, `point`, `normal`, `depth` | ported in V3; the hits also carry `ref` |
-| Selection (`crates/mcp/src/server.rs:697`) | every tool reply gets a text block "Selected in SolidCraft right now: N item(s)" (at most 64); `selection.get`; a `solidcraft://selection` resource; `select.set {items, add?}` sets it | `selection.get`, the resource and the reply line ported in V3; `select.set` left out (below) |
+| Selection (`crates/mcp/src/server.rs:697`) | every tool reply gets a text block "Selected in SolidCraft right now: N item(s)" (at most 64); `selection.get`; a `solidcraft://selection` resource; `select.set {items, add?}` sets it | `selection.get`, the resource and the reply line ported in V3; `select.set` built 2026-12-27 (`2026-12-27-selection-tools.md`) |
 | `agent_cursor {show, speed, follow_camera}` (`crates/ui-egui/src/agent_cursor.rs`) | off by default; a second, labelled pointer glides to the command's toolbar button and to each pick before the command runs | V3, after `view.highlight` |
 | Operations panel | names the running command, shows batch progress, a red X cancels it | the status chip (V0); cancel later |
 | `compare_picture` (`tools.rs:441`) | the model's outline over a reference picture: `overlap` and the edges' gaps in mm at nine stations | V5 |
@@ -213,18 +213,20 @@ Requests the tab's UI answers. Ids follow upstream where upstream has the comman
 | `view.render` | a PNG and its label table (below). `source: "model"` (the default) renders the agent canvas: offscreen, from its camera, or from a `view` or `camera` given, which the agent camera then keeps. `source: "viewport"` is what the user sees, overlays included | no |
 | `view.apply` | moves a camera to a `view` or `camera`. `target: "agent"` (the default) moves the agent canvas's; `target: "user"` moves the user's, animated, to show the user the work | only with `target: "user"` |
 | `view.save`, `view.list`, `view.fit`, `view.home` | upstream's named views and fits; `fit` and `home` take `target` as `view.apply` does, `fit` also `refs` (frame these entities) | only with `target: "user"` |
-| `view.pick` | the entities under pixels of the last render, or along world rays | no |
+| `view.pick` | the first hit per pixel or ray, plus bodies, faces, edges and corners with `through: true` | no |
+| `select.*` | set the selection by item or rule, or change what a click picks or shows | yes |
 | `view.highlight` | lights entities in the agent colour with an optional short note beside them, until cleared, replaced, or the user clicks | yes, without touching the selection |
 
 **The user's selection** is ported as upstream has it: `selection.get` (a read), a `nuocad://selection` resource, and a
 line on every tool reply while something is selected ("Selected in NuoCAD right now: 2 edges: E3 `{step: s4, role:
 side:l1}`, …", at most 64 items), so the agent knows what "this edge" means without asking.
 
-Upstream's `select.set` (the agent setting the user's selection, so a dialog opens with the agent's picks) is left out
-of this plan: it changes the user's state and needs its own rules for a selection the user is building.
+*(Changed 2026-12-27: `2026-12-27-selection-tools.md` builds `select.set` and the other select commands, which do write
+the selection.)* Upstream's `select.set` (the agent setting the user's selection, so a dialog opens with the agent's picks)
+was left out of this plan: it changes the user's state and needs its own rules for a selection the user is building.
 `view.highlight` points without touching it. While a pick dialog is open, the selection it took is held for Cancel to
-restore (`openDialog(d, takeSelection)` and `cancelDialog`, ported from upstream in #52), so
-`selection.get` answers the dialog's picks then, and no view request writes the selection.
+restore (`openDialog(d, takeSelection)` and `cancelDialog`, ported from upstream in #52). `selection.get` lists what
+stays selected followed by the dialog's picks. `select.set` and the rules fill the active input.
 
 **The label table.** Upstream's three lists, widened from bodies to every kind of entity. `labelled` has one row per
 label drawn: `{label, kind, body, ref, pixel: [x, y]}`, where `label` is the short tag in the picture (`B1`, `F3`,
@@ -532,9 +534,9 @@ endpoint answers through too:
   edges and sketch lines depth-tested against them; the grid and the origin when asked; an id pass whose per-entity
   pixels go through the same anchor step as the tab's, so labels land alike; labels on a dark pill in a 5 × 7 font
   drawn twice its size. About 150 ms a 960 × 600 picture.
-- **The headless endpoint** (`headless.ts`): `HeadlessView`, synchronous, and `headlessViewEndpoint` over it. A camera
-  per session from Home fitted to the design; what needs the user (the viewport source, `target: "user"`,
-  `view.highlight`, a pick in the user's view) refused `Unavailable` with what to do instead; no selection.
+- **The headless endpoint** (`headless.ts`) gives each session a camera from Home fitted to the design. Requests
+  that need a user (the viewport source, `target: "user"`, a pick in the user's view) return `Unavailable`.
+  Since 2026-12-27, the design's agents share one selection (`select.*`, `selection.get`).
   `nuocad-mcp` serves `screenshot` and `view` through it (`--tools` names them too), with view instructions of its
   own (`HEADLESS_VIEW_INSTRUCTIONS`); `nuocad/mcp/server` exports it.
 - **View reads in calls files:** `view.render`, `view.pick`, `view.apply`, `view.fit`, `view.home` and `view.state`
@@ -662,8 +664,8 @@ Choices of the build, departing from the text above:
 - **`ui.intent` starts a command** as its toolbar button does; upstream's `ui.intent` addresses its described-UI nodes,
   which NuoCAD has no counterpart of yet.
 - **`nuocad-mcp --headless` (or with a design file) does not list `ui`:** it has no window and never moves to a tab; the bridge and `nuocad-mcp` in auto mode (V10) list it with or without a tab so tool names stay fixed across a move.
-- **No box selection to drag:** NuoCAD's left drag moves sketch geometry (a box selection is not ported), so the drag
-  session drags a corner.
+- **Box selection by `ui.drag`** since 2026-12-27 (`2026-12-27-selection-tools.md`): a drag from an empty spot draws the
+  box. A held press (`ui.click` with `hold: true`) opens Select Other. The earlier drag session drags a corner.
 
 **V9 built 2026-12-20:**
 - **The range:** without `--port`, the bridge takes its config's port or the next free one of ten
@@ -711,7 +713,7 @@ two bridges apart); the tab looks only from the agent link, not from a compute j
   403, 405, no MCP answer) counts as lost; any other status, a 500 included, is passed on. A move waits for every request still
   running on the headless upstream. A bridge session let go is ended (DELETE), and a session told it stays on its own
   design stops looking for the tab. The headless list in auto mode carries `ui`
-  (`Unavailable`), `pending`, `cancel`, `running` (answering that nothing is pending) and `nuocad://selection` (empty)
+  (`Unavailable`), `pending`, `cancel`, `running` (answering that nothing is pending) and `nuocad://selection`
   so the names match the tab's.
 - Tested in `tests/bridge-headless.test.ts` (the bridge's sessions and `/mcp/status`) and `tests/mcp-auto.test.ts`
   (`bridgeAddress`, `tabLinked`, the front's start, move and stay, and the built-in `nuocad-mcp` over stdio with a
@@ -745,6 +747,9 @@ no sketches, planes or origin; `axes: false` leaves the origin out, and `grid: f
 first: hide it to pick what is behind. `source: "viewport"` refuses all four, since it is what the user sees. The debug
 window's Look offers none of them.
 
+**A picture cut open, built 2026-12-27:** every picture and pick shows the Section Analysis on show, and `section` cuts one
+picture alone or leaves the section out of it (`src/view/pictureSection.ts`; `2026-12-27-section-view.md`).
+
 ## V11: the live 3D view in the chat (added 2026-12-23)
 
 Asked by the owner on 2026-12-23 (the threads "MCP Apps for agent integration" and "Live previews in chat"): build the
@@ -760,9 +765,9 @@ the client offers them, in the client's theme. It follows the design while it sh
 in the app) makes, and every `view.highlight`, appears within a second (within five after a minute without news). While
 the design has changes no file holds, it says "Not saved". Highlights look as in the app
 (`AgentMarks.tsx`): faces and bodies tinted in the agent colour, edges a rimmed line, corners dots, a sketch's curves,
-a plane's outline, the agent's note beside them. Clicking a body (⌥), a face, an edge, a corner or a sketch curve lights
-it in the selection colour (⇧ adds) and sends it to the model, with its ref, for the user's next message: "chamfer these
-2 mm" needs no picture and no label table. The app's own selection is never changed.
+a plane's outline, a construction axis or point, the agent's note beside them. Clicking a body (⌥), a face, an edge,
+a corner or a sketch curve lights it in the selection colour (⇧ adds) and sends it to the model, with its ref, for
+the user's next message. "Chamfer these 2 mm" needs no picture and no label table. The app's own selection is never changed.
 
 **How it is built.**
 - **`_meta` through every layer** (`src/mcp/apps.ts`, SDK-free): `ToolDef._meta` and `ResourceDef._meta` are listed as
@@ -787,10 +792,11 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   that is called where there are several); the display meshes; the sketches the viewport shows (the open one, and the
   finished ones no feature used up) as world polylines, 3D curves included (the snapshot has those where the component
   is built, so the scene moves them to where it is drawn); apart from them the used-up ones (`usedSketches`), which the
-  view draws only as the agent's mark, as the app does; the construction planes as the Home view sizes them; which
-  design it is (`Snapshot.design`); the key (that, the revision, meshes and looks, the bodies' measures, the sketches'
-  planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
-  resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
+  view draws only as the agent's mark, as the app does; the construction planes and axes as the Home view sizes them
+  and the positions of construction points; which design it is (`Snapshot.design`); the key (that, the revision, meshes
+  and looks, the bodies' measures, the sketches' planes, points and curves, the construction geometry, what is hidden,
+  the open sketch); and the marks, resolved with `resolveRef` as the app resolves them. A
+  `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again whenever the scene's
   key changes, so they follow the design, next) and the reply says they show in the live view only. A server that does
@@ -863,10 +869,9 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   role and the step the agent gave, with the maker of each body it was found on, as a step may have given that role on
   several. So what an older ref names stays lit as long as anything of it is left: lit as the pieces a slot had cut it
   into, a face went dark when the slot was widened over one of them. Where the agent gave a number, which another face
-  takes when the step is edited, it is held as a pick is, by its body and its full name there. A body or a plane lit by
-  its name is held by its step. An agent names a body by its name, which a rename changes and another body may take, so
-  `view.highlight` keeps the step that made the body (`BodyView.maker`, the engine's own identity of a body) and a
-  construction plane's step. The body stays lit through a rename, goes dark when a join takes it in, and is lit again
+  takes when the step is edited, it is held as a pick is, by its body and its full name there. When a body, construction
+  plane, axis or point is lit by name, `view.highlight` keeps the step that made it (`BodyView.maker` for a body),
+  since another may take the name. The body stays lit through a rename, goes dark when a join takes it in, and is lit again
   when that is undone. A plane named like a step's id is not taken for that step's. The view's own memory of which
   bodies the user switched off, and its picks, hold the same step.
 - **All of that holds within one design** (`Snapshot.design`: another after Open, New Design, or in another runtime). A
@@ -996,7 +1001,7 @@ checked by hand in the browser, V4 with label-table goldens.
 ## Out of scope
 
 - A headless agent that renders without the tab before V4.
-- `view.select` (the agent setting the user's selection).
+- `view.select` (the agent setting the user's selection); built 2026-12-27 as `select.set` (`2026-12-27-selection-tools.md`).
 - Video or streamed frames to the agent; pictures are taken on request.
 - A sync server and its lease (design.md); the bridge keeps the executor tab in memory.
 - Images the agent sends into the design beyond what `canvas.insert` does today.

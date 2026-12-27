@@ -79,10 +79,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - The rest of upstream's navigation around the free orbit (CHANGELOG "Free orbit and roll"): Orbit around (the
     origin, the point under the cursor, the selection) with its mark, the Roll key and Level View, the navigator's
     orbit and roll arrows, and the trackpad twist; `src/ui/viewport/navigation.ts` and `Viewport.tsx`, M.
-  - "Continue the UI port" (3): box selection, Select Other, the selection filter, rename (F2) and the remaining
-    context-menu items (`context_menu.rs`, `select_other.rs`), M to L; splits into box selection with Select Other,
-    and the filter with rename and the menu (both touch `src/ui/viewport/pick.ts` and `menus.ts`: one after the
-    other).
+  - "Continue the UI port" (3): rename (F2) and the remaining context-menu items (`context_menu.rs`), M. Box selection,
+    Select Other and the selection filter landed 2026-12-27 (`docs/plans/2026-12-27-selection-tools.md`).
   - The extrude arrow's rest ("Continue the UI port" (2), the CHANGELOG entry of #34): wheel stepping, the boxes'
     Preferences switch and `merge_regions` for several picked regions, M. To Object, All and Two Sides landed
     2026-12-14 (CHANGELOG "Extrude extents"); the taper handle beside the tip and the face stops are left, S-M.
@@ -143,13 +141,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   which files each group holds keeps the next parallel round from colliding the same way.
 - **Context:** Several agents edit this file at once; a new workspace should name the entry it takes in its first
   commit here, so the next agent reading this file sees it taken. Recommended next round, one from each group: the
-  view settings in the Preferences, box selection with Select Other, projecting ellipses and splines, and
+  view settings in the Preferences, projecting ellipses and splines, and
   incremental replay. Rewrite this entry when a round merges.
 - **Effort:** none itself; per item as named. **Priority:** P1. **Depends on:** nothing.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
-- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`; ported 2026-11-22 in #34 for One Side, Reverse and Symmetric: what waits for To Object, All, Two Sides and the taper, and the face stops (#2398), wheel stepping and the boxes' Preferences switch, is in its CHANGELOG entry; the arrow's base for several picked regions still differs from upstream's until `merge_regions` is ported onto the outlines: collinear sides are not rejoined at a shared edge's ends and a picked island is not cancelled against its hole); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`; landed 2026-11-22 from 578451de in #37, the settings in memory behind `viewSettings.ts`'s load/store seam; storing them with the Preferences of `src/ui/prefs.ts` under upstream's top-level keys (`perspective`, `auto_ortho_faces`, `visual_style`, `grid`, `perspective_fov`) is next, as they reset on every reload until then; ground shadow, ambient occlusion, the graphics preset, origin axes across the view, view angles, the tool at the cursor and the agent cursor wait, listed disabled in the View menu); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist (landed 2026-11-22 in #35: `src/ui/prefs.ts`, a host's storage through `mountNuoCAD`); (6) styled tooltips and the Ubuntu font upstream renders with.
+- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`; ported 2026-11-22 in #34 for One Side, Reverse and Symmetric: what waits for To Object, All, Two Sides and the taper, and the face stops (#2398), wheel stepping and the boxes' Preferences switch, is in its CHANGELOG entry; the arrow's base for several picked regions still differs from upstream's until `merge_regions` is ported onto the outlines: collinear sides are not rejoined at a shared edge's ends and a picked island is not cancelled against its hole); (3) rename (F2) and the remaining context-menu items (`context_menu.rs`; box selection, Select Other and the selection filter landed 2026-12-27); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`; landed 2026-11-22 from 578451de in #37, the settings in memory behind `viewSettings.ts`'s load/store seam; storing them with the Preferences of `src/ui/prefs.ts` under upstream's top-level keys (`perspective`, `auto_ortho_faces`, `visual_style`, `grid`, `perspective_fov`) is next, as they reset on every reload until then; ground shadow, ambient occlusion, the graphics preset, origin axes across the view, view angles, the tool at the cursor and the agent cursor wait, listed disabled in the View menu); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist (landed 2026-11-22 in #35: `src/ui/prefs.ts`, a host's storage through `mountNuoCAD`); (6) styled tooltips and the Ubuntu font upstream renders with.
 - **(6) landed 2026-11-22** (#36): the UI rendered in Ubuntu Light, egui's default face that upstream renders with (later replaced by IBM Plex on 2026-12-07 and T3 Code's Inter stack on 2026-12-21), and every tooltip shows in egui's popup frame with its timing and placement (`src/ui/tooltip.ts`).
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user could not sketch by hand until (1) landed. The eight sketch packages merged 2026-11-21 and milestone 1's checks pass (guide §16); what the merges left was fixed on 2026-11-22 (#31) and what that round left on 2026-11-23 (#40), except the UI half in "Sketch: what the 2026-11-22 round left".
 - **Pros:** Each step is a slice a person can test in the browser.
@@ -379,11 +377,44 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   very large number of look steps would replay slowly; (9) the headless renderer (agent pictures) draws see-through
   faces in mesh order, not back to front as the viewport does; (10) OCCT's reader takes no body whose name holds two quotes
   in a row (written `''''` in the file; one quote, parentheses and commas read fine), so a STEP export of one cannot be
-  brought back in (measured 2026-12-20; a limit of the STEP port on main, not of the colours).
+  brought back in (measured 2026-12-20; a limit of the STEP port on main, not of the colours); (11) a copy's look can change
+  when a sketch is opened again (found 2026-12-27): a copy takes the look its source has when the copy is built, and
+  opening the source's sketch again builds both after every look given since. To reproduce: extrude a bar, pattern it to
+  two, make the first bar red, then open the bar's sketch and finish it unchanged. The second bar turns red too.
+  Materials take effect in the log's order at the end of a replay (`materialsAt` in `src/ops/replay.ts`); looks of bodies
+  and faces could do the same.
 - **Why:** A person can colour bodies and faces now and send them to a slicer and to other CAD in colour; the quicker
   tools are next.
 - **Context:** `CHANGELOG.md` "Appearances"; the plan's "Appearances (AP1 to AP3)".
 - **Effort:** the tools S each; face matching by geometry CC M. **Priority:** P2.
+
+## P2 — Materials and mass: what the 2026-12-27 port left
+
+- **What:** NuoCAD calculates mass from volume and material density. See "Materials and mass" in `CHANGELOG.md` and
+  [Materials of bodies](docs/plans/2026-11-18-extensions-mesh-assemblies.md#materials-of-bodies). Left:
+  - Moments of inertia (`about` and `inertia_g_mm2` of `component.properties` and `occurrence.properties`): the kernel's
+    WebAssembly build gives volume and centre alone. They could be worked out from the mesh. M.
+  - Materials in STEP files, both ways (upstream writes and reads names and densities). M.
+  - The Physical Material dialog lists the kinds of engineering data and their sources. To view the values, use
+    `material.inspect`. To enter or change them, use `material.create` or `material.edit`. M.
+  - Mass Override in the app: `component.physical_override` is a command only, as upstream's; a component's Properties
+    shows it. Its one use upstream is a robot's file (URDF, SDF), which NuoCAD does not write. S.
+  - Upstream's material libraries (`library.*`, and `entry` of `material.assign`) and PBR values: out of scope
+    (decisions 58 and 60 of the plan).
+  - `mass_g` of `inspect.parameter_sweep` and `inspect.parameter_variants` (upstream gives it for each candidate). S.
+  - A bill of materials window: `assembly.bom` and its masses are for agents only; the app shows no bill of materials. M.
+  - NuoCAD can check a card and calculate directional stiffness, but has no simulation solver. Choosing a tapping
+    drill by material waits for step L2 (mating parts).
+  - Paste New carries a body's material, but not a look given with `appearance.assign`, as before. S.
+  - Make a pattern of two cubes, exclude both from the mass, then increase the count to three. NuoCAD counts the
+    third cube because it replays the pattern before the exclusions. Upstream excludes the new cube
+    (`inherit_new_copy_appearances`). S.
+  - Paste New records `body.mass` after all the copied steps. Later history edits can change which pasted bodies
+    count. Increasing a pasted pattern's count can add a copy that counts even if the original was excluded before
+    the pattern. Undoing the step that included an external source body again can also exclude its pasted copy.
+    Record each exclusion or inclusion immediately after the step that created the copied body. S.
+- **Why:** later edits can change the total mass unexpectedly. The other items would extend how people use materials.
+- **Priority:** P2 for inertia and STEP, P3 for the rest.
 
 ## P2 — Design properties: what the 2026-12-17 port left
 
@@ -446,7 +477,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Not ported, refused by name (`solid.sweep` has its twist since 2026-12-23): twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
     a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
     connectors, `leave`, continuity above g0 and crown (a fitted loft), `sampled_ends`, angle and scale expressions,
-    construction axes, cone or torus face axes, `new_component`, `keep_removed`.
+    `new_component`, `keep_removed`.
   - A path whose line meets an arc at a corner is swept with OCCT's transformed transition (its mitre fails there);
     upstream mitres the corner.
   - Profiles swept or lofted apart become one body; upstream makes one per region.
@@ -640,16 +671,42 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Faults found while scripting the demos (2026-12-14)
 
-- **What:** six behaviours the demo scripts had to work around, each to reproduce in a session and then fix or confirm against upstream:
+- **What:** behaviours the demo scripts had to work around (six; the last is fixed), each to reproduce in a session and then fix or confirm against upstream:
   1. **Concentric with a fixed arc centre distorts the sketch:** `sketch.constraint.concentric` with `{a: <circle>, b: <arc>}` while the arc's centre is fixed threw the outline far out of shape (a notch about 150 mm off); `{a: <arc>, b: <circle>}` works. The operand order should not matter.
   2. **Move/Copy of a rounded rectangle's curves leaves its centre point behind:** `sketch.move` given only the curves of a `sketch.rectangle.rounded` distorts it (40 × 24 moved by (155, 50) came out about 23 × 8, misplaced), as the centre point tied to its construction diagonal stays; moving its points works. Move should take the centre along, or refuse.
   3. **A face sketch is refused after a Combine Join through that face:** a 40 × 40 box joined with a cylinder centred on its top (radius 12, through the top), then `sketch.create` on `{face: {step: <box>, role: "top"}}` is refused with `UnresolvedReference`; with the cylinder at the box's edge it works (`booleans.calls.json`). The top face with a hole in it should keep its role.
   4. **Tangent Arc's `created.points` order follows the arc's direction:** for a clockwise tangent arc `created.points.0` is its end, for an anticlockwise one `created.points.1`; a script closing an outline on `.1` closed it at the arc's centre without a word. Compare with upstream (`sketch.arc.center_point` stores clockwise arcs reversed on purpose).
   5. **AutoConstrain adds constraints already implied** (a vertical on a polygon side that Polygon and Perpendicular fix, a length on a side Equal ties), leaving the solve at a borderline rank: the constraints demo recorded differently under Bun and Node until it was rewritten. The solver's freedom count takes such an implied constraint (a length on a Polygon side whose size is fixed, a second length under an Equal) as removing a freedom. Arcs add to it: their radius and angles go through `Math.hypot`/`Math.atan2` on every solve, which Bun and Node may round differently in the last digit, so a sketch whose arcs move while solving can record differently under the two.
-  6. **Edit Sketch after a Combine and a Fillet silently drops later features** (the worst of the six): fillet the base's corners after a Combine Join, reopen the base's first sketch (`sketch.edit`), add two circles and finish; the fillet, the bolt pads and their hole cut drop out of the part (26 faces to 16) while every step still reports `ok` and no conflict. Without the Combine before the fillet, or without the fillet, the same reopen works. The solid-modeling demo fillets after its Edit Sketch to avoid it.
+  6. ~~Edit Sketch after a Combine and a Fillet silently drops later features~~ (fixed 2026-12-27: the fillet was built before the steps between it and the extrude whose edge it names; the session is `reopened-sketch`). The other five have other causes.
 - **Why:** each turns a reasonable script or UI action into a distorted or refused design.
-- **Context:** found by the agents that wrote `demos/` (2026-12-14); none is fixed yet. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
+- **Context:** found by the agents that wrote `demos/` (2026-12-14); 1 to 5 are open. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
+
+## P2 — A cut in a mirrored body fails once its part gets another step (2026-12-27)
+
+- **What:** in a component make a 20 mm cube named `Block`, mirror the component as the opposite hand, cut a 5 × 5 mm hole
+  through `Block (mirror)` from the root, then add any step to the part, such as a 3 mm box beside the cube or a sketch.
+  The cut fails: “the body step … made is not in the design”. Deleting the added step brings the cut back.
+- **Why:** a mirrored part cannot be worked on from outside and then changed. The failure is shown, on `main` too.
+- **Context:** the mirrored body waits for the part's last step, and `solid.box` with `operation: "cut"` does not wait for
+  the mirrored body it names (`producersOf`, `src/ops/replay.ts`). Waiting for it is not enough: a join in the part waits
+  for every body step before it, the cut in the mirror among them, which would close a circle, and the mirror would then
+  be built without the join and without a word.
+- **Effort:** CC M. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — A sketch nothing uses can bring a cut into a mirrored part (2026-12-27)
+
+- **What:** a part mirrored for the other hand is built after the last step of the part it mirrors, and has the cuts and
+  moves made to that part's bodies from outside it up to there. Any later step of the part moves that place, also one
+  that changes no body. To see it: in a component make a 20 mm cube named `Block`, mirror the component as the opposite
+  hand, and cut a 5 × 5 mm hole through `Block` from the root: the mirror stays whole (8000 mm³). Add a sketch to the
+  part and use it for nothing: the mirror now has the hole (7500 mm³).
+- **Why:** which cuts the other hand has should not depend on a sketch nothing uses. Opening a sketch again no longer
+  moves the place (fixed 2026-12-27, session `mirrored-part-other-sketch`).
+- **Context:** `producersOf`, case `component.mirror.body`, and `placeOf` in `src/ops/replay.ts`. Counting only the steps
+  that change bodies would take such cuts out of the mirror in saved designs (2 of 128 random designs), so the owner
+  decides first whether a cut from outside belongs in the other hand at all.
+- **Effort:** CC S. **Priority:** P3. **Depends on:** that decision.
 
 ## P2 — Other places that tell faces apart by their centre alone (2026-12-24)
 
@@ -666,7 +723,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope
 
-- **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.
+- **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`, ported 2026-12-27), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.
 - **Surfaces** came in on 2026-12-07 (owner): `surface.*` (24 ids, 23 variants); scope 493 ids, 73 variants. The work is its own entry, "Surfaces and thicken".
 - **Open:** Tabs (`tab.*`, `view.next_tab`, `document.list`, `.activate`, `.close`): out until the several-open-designs question is decided. `joint.*`, `assembly.*`: out until a step of the extensions plan needs them. `frame.*` (tube frames) stays out unless the owner wants it for tube fuselages.
 - **Not done with the change:** ~~the UI's toolbar list (`src/ui/generated/commands.json`) still holds the old scope~~ (regenerated at `54dafd85` with stage 1 of the shell redesign, 2026-12-07: the 493 in-scope ids, the new ones disabled with "not ported"). The 15 new `FeatureKind` rows in the guide's §9 say "not mapped yet" for their kernel calls. `sketch.draw.dimensioned`, which NuoCAD had as its own command, is upstream's: its row is `ported`, without `as_drawn?`, `locate?`, a dimension given as `name = expression` and the reply's `created`, `defined` and `located` lists.
@@ -921,7 +978,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     2026-12-23 port left".
   - **P2 offset and angled construction planes: done 2026-12-22, commands and cases.** CadQuery's
     `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62 families**, are `construct.plane.offset` and
-    `construct.plane.at_angle`; what the port left is in "Construction planes: what the 2026-12-22 port left". The
+    `construct.plane.at_angle`; what the port left is in "Construction geometry: what the ports of
+    2026-12-22 and 2026-12-27 left". The
     cases whose edit moves an offset plane: `pan_head_screw_extrude_f130` (T1, the slot's depth),
     `t2med_pan_head_screw` (T3, the shank from the head) and `t2med_table` (T3, the legs from the top's length). No
     case turns an angled plane: the one record that does, `t_pipe_fitting_cylinder_radius_f90_rev`, is dropped in
@@ -984,7 +1042,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   as it is, as upstream's command takes it: it does not follow the edge.
 - **Where to start:** `src/ops/bodyPattern.ts` (`PATTERN_LEFT_OUT`), `src/ui/dialogs/solidPattern.ts`; upstream
   `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/pattern_skip.rs`.
-- **Effort:** S to M per item. **Priority:** P3. **Depends on:** nothing; construction axes for an axis by name.
+- **Effort:** S to M per item. **Priority:** P3. **Depends on:** nothing.
 
 ## P3 — Moving and mirroring bodies: what the 2026-12-22 port left
 
@@ -994,11 +1052,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     geometry that goes along or stays: upstream takes a plane along only when `carry` names it, and axes and points built
     on the bodies unless `leave` does), `body_name` and `body_names` (`name` names one copy),
     `origin` beside `about` (upstream keeps it as a fallback for a lost `about`; NuoCAD puts the step in conflict, to be
-    answered by another edge or face), an `about` on a cone or a torus.
+    answered by another edge or face).
   - `solid.mirror`: `features` (upstream's Mirror of features; patterns of features, 2026-12-25, can now replay a feature's
-    tool elsewhere), `components` (`component.mirror` does that), `placements` (one of several placements of a body), and
-    a construction plane as `plane` (the planes are ported since: read it as a sketch's `plane` is, `parseMirrorPlane` in
-    `src/ops/bodyMotion.ts`).
+    tool elsewhere), `components` (`component.mirror` does that), and `placements` (one of several placements of a
+    body).
   - An amend cannot turn a move into a copy, or a joined mirror into a new body, or back: retract the step and make another.
 - **The dialogs:** upstream's Move/Copy also has the Free Move, Point to Point and Point to Position types, the triad
   in the view and the switch to moving components. NuoCAD's has typed distances, an angle and a picked axis line. A move
@@ -1018,8 +1075,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   line, the line's own direction decides which way the turn goes.
 - **Where to start:** `src/ops/bodyMotion.ts` (`MOTION_LEFT_OUT`), `src/ui/dialogs/bodyMotion.ts`; upstream
   `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/dialogs_move.rs`.
-- **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction axes and points for `leave`; `carry` can take
-  the planes now.
+- **Effort:** S to M per item. **Priority:** P3. **Depends on:** nothing: `carry` and `leave` have the
+  planes, axes and points they name since 2026-12-27.
 
 ## P3 — Shell: what the 2026-12-23 port left
 
@@ -1239,12 +1296,22 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   design's). Check upstream's `paste_new` first.
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
 
+## P3 — Selection tools: what the port left (2026-12-27)
+
+- **What:** See [what the selection tools port left](docs/plans/2026-12-27-selection-tools.md#left). Select Other
+  stays closed while a constraint tool or Dimension is active in a sketch. Upstream lists what the tool takes
+  (`tool_picks` in `select_other.rs`). `view.pick` names no sketch regions, curves or points, placements or construction
+  geometry. Edit Dimensions only shows values to a person. An agent changes them with `amend` or `sketch.toggle_driven`
+  with `sketch`. The pick filters and lasso have no agent commands either. They only affect clicks and drags, and
+  an agent names what it selects.
+- **Effort:** S each.
+
 ## P2 — Every feature still to build: BenchCAD's needs and all of upstream's `not_started` units (table, 2026-12-22)
 
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 397 units once each: 366 commands and 31 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 342 units once each: 313 commands and 29 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1259,7 +1326,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
-| Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | **Solid features** | | | | |
 | Pattern along a path | `solid.pattern.path` | 1 | — (rows, grids and rings of bodies, features and picked faces ported 2026-12-25; see "Solid patterns: what the port left") | — |
@@ -1278,7 +1344,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Body commands | `body.rename`, `body.remove_history`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces` | 6 | — | — |
 | Solid Sweep: carry a body along a path, slide, turn or screw | `solid.solid_sweep`, `SolidSweep` (feature) | 2 | — | P3 |
 | Convert a fillet to a chamfer and back | `solid.convert_blend` | 1 | — | — |
-| Leave a body out of the mass | `body.mass` | 1 | — | — |
 | **Surfaces and meshes** | | | | |
 | Surface midsurface, morph, rebuild, offset curve | `surface.midsurface`, `surface.midsurface_analyze`, `SurfaceMidsurface` (feature), `surface.morph`, `SurfaceMorph` (feature), `surface.rebuild`, `SurfaceRebuild` (feature), `surface.offset_curve` | 8 | — | — |
 | Inset Surface, Surface From Net, Edit Face | `surface.inset`, `SurfaceInset` (feature), `surface.from_net`, `SurfaceFromNet` (feature), `surface.edit_face`, `EditFace` (feature) | 6 | — | — |
@@ -1304,19 +1369,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Positions | `component.capture_position`, `CapturePosition` (feature), `component.revert_position`, `occurrence.align`, `occurrence.drag` | 5 | — | — |
 | Links and other designs | `component.link_mode`, `component.replace_with_link`, `component.set_link_parameters`, `component.insert_design`, `component.paste_from_design`, `component.save_part` | 6 | — | — |
 | Restructure components | `component.copies`, `component.copy_bodies`, `component.extract`, `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 7 | — | — |
-| Component looks and physical overrides | `component.set_color`, `component.cycle_color`, `component.physical_override` | 3 | — | — |
+| Component colours | `component.set_color`, `component.cycle_color` | 2 | — | — |
 | Occurrence on/off and BOM type | `occurrence.enable`, `occurrence.bom_type` | 2 | — | — |
-| Materials | `material.assign`, `material.create`, `material.delete`, `material.edit`, `material.inspect`, `material.list`, `material.properties.directional`, `material.properties.validate` | 8 | — | — |
 | **Inspect** | | | | |
 | List the threads of a design | `model.threads` | 1 | — (`get_state`'s `threads` answers most of it: size, class, hand, starts, modelled or not) | P3 |
-| Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete`, `inspect.section.measure` | 7 | — | — |
 | Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
 | Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |
-| Mass and point queries | `inspect.center_of_mass`, `inspect.classify_points`, `inspect.analysis`, `inspect.terminals` | 4 | — | — |
+| Point queries and analysis | `inspect.classify_points`, `inspect.analysis`, `inspect.terminals` | 3 | — | — |
 | Assembly checks | `inspect.free_occurrences`, `inspect.where_used`, `inspect.colored_components`, `inspect.sweep_clearance`, `inspect.tolerance_stack` | 5 | — | — |
 | Model queries | `model.body_features`, `model.control_net`, `model.edges`, `model.faces`, `model.mesh`, `model.select` | 6 | — | — |
 | **Selection, browser and view** | | | | |
-| Selection | `select.all`, `select.clear`, `select.invert`, `select.set`, `select.mode`, `select.filter`, `select.boundary`, `select.edge_loop`, `select.parallel_edges`, `select.sharp_edges`, `select.same_look`, `select.dimensions_on_click` | 12 | — | — |
 | Browser | `browser.find`, `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.show_hidden_at`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.reparent`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.show_all`, `browser.swap_visibility` | 19 | — | — |
 | Camera | `view.front`, `view.back`, `view.left`, `view.right`, `view.top`, `view.bottom`, `view.isometric`, `view.normal_to`, `view.frame`, `view.level`, `view.spin`, `view.navigate`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.perspective`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 22 | — | — |
 | Saved views | `view.save`, `view.list`, `view.rename`, `view.delete`, `view.review` | 5 | — | — |
@@ -1331,35 +1393,64 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Document units, revision, certification | `document.units`, `document.revision`, `document.inspect`, `document.certify_geometry` | 4 | — | — |
 | Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
 
-## P2 — Construction planes: what the 2026-12-22 port left
+## P2 — Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left
 
-- **What:** `construct.plane.offset` and `construct.plane.at_angle` are ported (`src/ops/constructplane.ts`, solidcraft
-  `b01cd951`): each plane is one step that holds references, so it and every sketch on it follow an edit. Refused by
-  name, or not there yet:
-  - **Construction axes and points as inputs:** `axis` as a construction axis, `through` and `pivot` as a construction
-    point or a raw `[x, y, z]`. They come with `construct.axis.*` and `construct.point.*`; the other
-    `construct.plane.*` commands build the same record and join `PLANE_COMMANDS`.
+- **What:** all of upstream's `construct.*` commands are ported (`src/ops/constructplane.ts`, `src/ops/construct.ts`;
+  solidcraft `0b976da3`): each plane, axis and point is one step that holds references, so it and what is made from it
+  follow an edit. Refused by name, or not there yet:
+  - **The commands that take an axis, a point or a plane upstream and do not here yet:** `canvas.*`, `component.mirror`,
+    `sketch.project` of a plane, axis or point, sketch mirrors, trims, an extrude's and a revolve's To Object, and Measure.
+    (`solid.revolve`, `surface.revolve`, `solid.pattern.circular` and `solid.mirror` take them since 2026-12-27. A move's
+    `about` takes an edge or a face only, as upstream's does.)
   - **Faces by a world point** (`{face: [x, y, z]}`, `body`, `index`) and upstream's frozen pick (`fixed`, "Use fixed
-    plane"): a plane names its face by step and role.
-  - **An axis from a cone or a torus face;** a cylinder's is taken.
-  - **Other components:** a plane is measured from geometry of its own component (a sketch may use a plane of any).
-    Upstream's `path` (which placement of a face), component origin planes and axes, and datums are refused with it.
+    plane"): construction geometry names its face by step and role.
+  - **Other components:** construction geometry is made from geometry of its own component (a sketch may use a plane of
+    any). Upstream's `path` (which placement of a face), component origin planes, axes and points are refused with it.
   - **`axis.origin` as expressions:** numbers only.
-  - **The commands that take a plane upstream and here take only an origin plane or a face:** `canvas.*`,
-    `sketch.project` of a plane, trims and mirrors, an extrude's To Object, and Measure.
-  - **In the view:** the distance arrow and the angle handle on the plane; a sketch's 3D wire points as `through`;
-    `view.plane_size` (a plane's own size, dragged by its corners); upstream's list of everything under the pointer, to
-    choose a face behind the plane a click takes (hide the plane by its eye).
+  - **Paste New** (`component.paste_new`) brings no construction geometry from outside the copied component.
+  - **In the dialogs:** Edit Feature cannot change how an axis, point or plane is made (upstream's Type row while
+    editing, #30164): delete it and make another. Changing the Type of a new one starts its typed values afresh.
+  - **In the view:** the distance arrow, the angle handle and the handle that slides along a path;
+    `view.plane_size` (a plane's own size, dragged by its corners); Find in Browser and in Timeline. A face behind
+    the plane a click takes is chosen in Select Other's list (2026-12-27).
   - **A sketch whose face is gone** is answered with another flat face, not with a plane, by a person and an agent alike;
     once it has a face, Redefine Sketch Plane puts it on a plane. A sketch on a plane takes either.
-  - **For agents:** `view.pick` answers a body's faces, edges and corners, never a plane, because its hit names a body. The
-    planes are in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`).
+  - **Plane Through Axis And Point** can use a circular edge in either input. As the axis it gives the line through
+    its centre normal to its plane. As the point it gives its centre, which must lie off the axis. If the centre is
+    on the axis, the command refuses the edge as a point. Use Point Along Path to pick a point
+    on the rim. Upstream takes the spot where the edge was picked, and `construct.plane` there builds from two edges
+    that neither meet nor run side by side.
+  - **The clicked point** a tangent plane touches is known only for a face picked while the dialog is open. For a face
+    selected before, the plane touches where the command puts it by itself.
+  - **What upstream also accepts, refused here:** `null` for a parameter that may be absent, `Top` or `xy` for an origin
+    plane, `{axis: "z"}` in small letters, and `X`, `Y` or `Z` as the name of a construction axis.
+  - **For agents:** `view.pick` answers a body's faces, edges and corners, never construction geometry, because its hit
+    names a body. It is in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`,
+    `{axis: …}`, `{construct_point: …}`).
+- **Where a reference is still taken by its place** (`src/ops/standingEdge.ts` finds an edge by its former midpoint, and
+  where others pass that point too, by the curve it had):
+  - Two walls of a sheet that cross at the middles of both edges: the kernel tools of Extend, Untrim, Ruled Surface, Match,
+    Blend and Patch, which get a point, can take either edge.
+  - An edge a later step cut in two at its middle: an axis or a direction is the same from either half, and a path refuses
+    it, but a projection, Extend and Ruled Surface take one half without saying so.
+  - An Offset Plane whose lost base plane was answered with a flat face before 2026-12-27 keeps starting at the world origin
+    laid onto the face, so that saved designs stay as they are; undo and answer again to start it at the face's centre.
+- **A body's edge projected through a named placement can jump at Finish Sketch without the warning** (older than this
+  work; found 2026-12-27 in review). Sketch S, a box and an extrude of S in component A; `component.move_features` of the box
+  and the extrude to component B; move A and B apart; Edit Sketch on S, project the box's edge with `path: [B]`, Finish
+  Sketch. The move waits for S, so the box is read as it stood before it. Without `path` Finish Sketch warns
+  (`staleOutlines` in `src/ops/replay.ts`); with it that check cannot read the edge again and says nothing.
+  Nor does it warn where the body read before its move keeps a revolve of the sketch from building, and so the move fails:
+  the two failed steps show, without the reason.
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
-  whose `carry` is not ported); and a model edge's or cylinder's line runs in the direction whose largest component is
-  positive, read again on every rebuild, so an edit that turns the body far enough makes a plane at an angle about it
-  lean the other way.
+  whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
+  cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that
+  turns the body far enough makes a plane at an angle about it lean the other way.
+- **Unlike upstream:** the other construction commands take a model edge the way NuoCAD's kernel runs it, which can be the
+  opposite of upstream's. A point or a plane along a path of such edges can then stand at `1 - t`, and an axis or a plane's
+  normal point the other way. `t` and `reverse` correct it.
 - **Why:** a sketch at a distance or an angle follows its parent; these are the ways upstream has beyond that.
-- **Effort:** human M / CC M, most of it the axis and point commands. **Priority:** P2. **Depends on:** nothing.
+- **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
 
@@ -1396,7 +1487,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   computes), and `running` has no `queued` (the relay does not see the tab's line). V8 (UI input: the `ui` tool's clicks,
   drags, keys, text and toolbar starts, behind the "Let the agent use the mouse and keyboard" preference; input steps
   in calls files, replayed in the browser lane) the same day. Left from V8: `ui.move`, `ui.scroll` and upstream's
-  hold, chord and lasso options; a box selection to drag (not ported). V9 (the port range, `bridge-current.port`,
+  chord and lasso options (`ui.click` takes `hold`, and `ui.drag` draws a selection box, since 2026-12-27). V9 (the port range, `bridge-current.port`,
   `--mcp-setup` reading it, the tab's look for the bridge) the same day. Kept from agents on purpose (AGENTS.md's agent parity): the "Let the agent use the mouse and keyboard" checkbox, since an agent that could turn on its own input would undo the switch (the plan's "Who may send UI input", decided 2026-12-20); and Preferences › Compute's Use It for a bridge found on another port, since it sets the address of the very link an agent reaches the tab through: an agent in the tab never needs it, and one could only use it to point the user's tab at another bridge. V10 (headless to tab: the bridge's own headless
   runtime, `/mcp/status`, `nuocad-mcp`'s auto mode) the same day. Left from V10: the bridge's headless runtime has no
   file handlers, so `file` answers `Unavailable` there; `nuocad-mcp` with `--commands` or `--tools` never moves; a call
@@ -1596,8 +1687,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       the kernel); 5bbfa5ea6 with the pattern rows in the browser it needs (`sketch_pattern_tree.rs`, about 100 lines);
       a chain double-click for the Project tool (from ba45ae821, reusing `curveChain`).
     - **Waiting for something NuoCAD lacks:** c58781c7c and 491687d4c's spline half (Trim and On for splines), 2014e60ae
-      (offset `instances`, the scope decision), 1720c5684 (the canvas drag arrows), 878339cac (parameters), a6a55b256
-      (`construct.point`), ba45ae821's box select (a Project dialog and box selection), 718d5a438
+      (offset `instances`, the scope decision), 1720c5684 (the canvas drag arrows), 878339cac (parameters), ba45ae821's box select (a Project dialog; box selection landed 2026-12-27), 718d5a438
       (`sketch.intersection_curve`), 162b3cd4e's Project half (a Project dialog).
   - **With features NuoCAD has not ported:** conics and equation curves (a7048f41a, 5bb3b6717); text (4eaa0adb8, 420785b51, 2e22ff803, 634f0a230); the construction-line toolkit and its X-lines (81cbcef31, 682b547d9, ba341ccd7, 94663f8db, b557f22f9, e0c1b8adb); Centerline and Infinite line types (f87b657c8 keeps the dimension box focused after a line type click); the sketch Transform box (6848c7842, 7b31c0567, 5e4c52a7c); Divide Curve (a2218e8a8); 3D sketches (07b81af7c, 35601da3f, aee57875f, 2863b8057); sketch axes as references (15bf23036, b41c817b1, 1939adba6, abeb232f1, afe7dcd4e; unblocked, the link model landed with #27); snap points (0d7a0c621, 3abae284a, e68c50a21, 2fc2b6eae); a point placed on a midpoint guide held lined up with that midpoint (226a074cf), and the snap onto two guides' meeting (313d2bdb4's sketch_recent_snap, off by default upstream), with Preferences; the two-tangent circle (2cc6615c2); parameters and expressions (236c240ab, f595f38e1, c8c5c882d); design units (9d45fa6b3); the quick menu (4d92af667); tool families that remember their variant (9a7a75788); the tool's icon at the cursor (5dd881028); the docking system and the shell redesign (a30b34707, 90d9c6488, 9c7936498, 58ed90874, d8bf4c9be, 2434640f0, 8e53d5050, 67d505179, 5a477b777); per-sketch view tabs (2790650c2, #18295: cancelling a new sketch closes its view); components, assemblies and joints (31213045a, 280783a7e, 8af20b5e2, dfa9afd39, 2e3448f34); canvases and decals (18ee82f77, 3b3f406c6, 556b1aec6, c688054db, 59faca385); section view (2cc7b6664, f504c8221); construct (e063a7778).
   - **Engine changes found among them, for their command rows:** Move letting go of constraints to fixed geometry with `released` (32528d4dc; M, it needs a check of which constraints still hold), not ported; the drag's reported grab point (1cf7ae8e5) holds in effect, NuoCAD reporting the grabbed entity's own point; the dimension's orientation inputs ported 2026-11-22 (`orientation`, `offset`, `distance_x`, `distance_y`), while its auto orientation from where the text is pulled (278ab40a0, 2841210fb) is `autoOrientation` in `sketchops.ts`. Landed with package 5 (#23): a negative distance dimension (f35909ecb), Concentric with a point and Coincident with `{midpoint}` (24b91bd45, b99d4ddde), point-or-circle to circle dimensions (157c0d68d).
@@ -1612,7 +1702,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Fillet picks:** a tangent join beside the pick is not a second edge (20c15af4e, #12215), and one 2° angle decides a tangent chain (e988252c1, #15445). OCCT decides chains with its own tolerance; compare when the fillet dialog takes chains.
   - **Done 2026-11-18 (package 5), first-dimension scaling:** dimension text positions scale about the pivot too.
   - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`; `ui.baseline` is now `b01cd951`).
-  - **New in-scope ids:** `construct.axis`, `construct.plane`, `construct.plane.axis_point`, `construct.point` (the `construct.` prefix; `not_started`).
+  - **New in-scope ids:** `construct.axis`, `construct.plane`, `construct.plane.axis_point`, `construct.point` (the `construct.` prefix): ported 2026-12-27.
   - **Done 2026-11-16 (#8): the sync tool's report was noisy.** Ported units are now grouped per source file (one entry for the 22 sketch commands), and params keys follow the `key?:` / clause-start `key:` grammar (143 type-level changes at 0.42 became 118 real ones). Filtering a file's commits by the command's spec or `fn` lines was not done.
 - **Why:** The ledger tracks command contracts; behaviour inside them, UI commits and new test data are easy to lose between pin moves.
 - **Context:** Upstream replaced its kernel (truck) with solidcore, its Rust port of NVIDIA's SMLib (Apache-2.0), between the pins; NuoCAD is unaffected (OCCT), and solidcore's face splitting (one cylindrical face per through-hole) is closer to OCCT's than truck's was. `17-loft`'s expected value moved from FreeCAD's 35125.50 mm³ to an analytic ruled loft of 35080.73 mm³: when `solid.loft` is ported, check which ruling OCCT's loft makes before choosing the tolerance.
@@ -1654,7 +1744,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
   when each is ported: `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
-  `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
+  `inspect.section` (all of them landed with it 2026-12-27), `view.save` (`up?`); reworded docs of
   `model.faces`.
 - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
   `ui.baseline` is now `b01cd951`). The sketch-tool commits went to package 7.
@@ -1775,17 +1865,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     A move records where a listed step's bodies stood in components it has not met yet only when the owner of generated
     steps is rebuilt (`recordGrownFrames`, `src/ops/cadops.ts`). To see it otherwise: move a cut by its step, amend the
     cut to take a body of another component too, then turn that component: the body's share of the move turns along.
-    A fault with a move by name that designs without lists of steps have as well (found 2026-12-25; `movesAffecting`,
-    `src/ops/replay.ts`): a thicken can take its sheet from before a move of it: two sheets A and B, a move of A, one of B,
-    a thicken of A, then the moves amended to B and to A, then an edit of an earlier sketch: the wall misses the second
-    move. The fix needs a version in the file or a migration, since it changes what designs saved before build; a move by
-    steps waits (`reads` there).
     A sketch edited after a move to use an edge of a body reads the edge as it stood before the move whenever a shape
     drawn from the sketch stands before the move, also where the move takes another body than the shape's (`openEdited`,
     `src/ops/replay.ts`): a move waits for every solid step before it. To see it: a block with a pocket, another body
     moved 50 mm, then the pocket's sketch edited to project an edge of that body; the edge shows where the body is while
-    the sketch is open and goes back 50 mm at Finish Sketch, without a word. Either a move by name waits only for steps
-    that can change its bodies, which changes the order saved designs build in, or the step says so in a warning.
+    the sketch is open and goes back 50 mm at Finish Sketch, which since 2026-12-27 warns of it (`staleOutlines`). To
+    keep the edge where it shows, a move by name would wait only for steps that can change its bodies, which changes the
+    order saved designs build in.
   - **New functionality worth a plan of its own:** Solid Sweep (#33511), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
@@ -1844,6 +1930,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **See them:** `scripts/solidcraft-capture.py` and the `solidcraft-capture` skill show each in upstream's app.
 - **Priority:** P3 for Helix and Solid Sweep; the constraints follow their plan. **Depends on:** nothing for the first two.
 
+## P3 — Section Analysis: what is left (2026-12-27)
+
+- **What:** the section view is built (`docs/plans/2026-12-27-section-view.md`), with all seven `inspect.section` commands.
+  Left:
+  - **Export Current View as DXF cut by the section** (upstream `801501a34a`) comes with `file.export_view_dxf`.
+  - **Inches in the dialog** come with the design's units (`document.units`).
+- **Why:** neither keeps anybody from cutting a model open.
+- **Effort:** S each. **Depends on:** the export on `file.export_view_dxf`, inches on `document.units`.
+
 ## P3 — Split Body: what the 2026-12-25 port left
 
 - **What:**
@@ -1894,7 +1989,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     of Perpendicular and Tangent, `sketch.insert_dxf` `three_d`/`layers`/`by_layer`/`flatten`, `file.save_mesh`
     `curved_faces`.
   - **New in-scope ids (not_started rows):** `engine.script_types`, `file.export_face_dxf`, `model.select`,
-    `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild` (`parameters.group.*` (4) landed 2026-12-20 in step P1).
+    `solid.living_hinge`, `surface.rebuild` (`parameters.group.*` (4) landed 2026-12-20 in step P1, `select.dimensions_on_click` 2026-12-27).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S each. **Priority:** P2. **Depends on:** the owner questions named above.
 

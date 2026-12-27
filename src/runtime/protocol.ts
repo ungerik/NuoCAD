@@ -5,7 +5,7 @@
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
-import type { BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, PlaneView, SketchEditParams, SketchView, State } from "../ops/cadops.js";
+import type { AxisView, BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, PlaneView, PointView, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { SolidFilletParams } from "../ops/fullRound.js";
 import type { History } from "../ops/player.js";
@@ -88,6 +88,8 @@ export interface BodyView {
   readonly placement?: number;
   /** A mesh body (src/kernel/meshbody.ts): its faces select the body and name nothing a step can take. */
   readonly mesh?: true;
+  /** A surface body, or a mesh that does not close: a section's cut of it encloses nothing, so no face closes it. */
+  readonly open?: true;
 }
 
 /** A step on the path with its current params (amendments applied), for the timeline and edit dialogs. */
@@ -135,6 +137,9 @@ export interface Snapshot {
   /** The construction planes where they are drawn (a component's at its placement, as its sketches); absent when the
    *  design has none. `state.planes` holds them in their component's own coordinates. */
   readonly planes?: readonly PlaneView[];
+  /** The construction axes and points, as `planes`. */
+  readonly axes?: readonly AxisView[];
+  readonly points?: readonly PointView[];
   readonly bodies: readonly BodyView[];
   /** The bodies a step used up (a combine's tool), by name with the step that made each: an edit of a step before it may
    *  still name them. Absent when there is none. */
@@ -173,6 +178,8 @@ export interface PreviewSnapshot {
   readonly mirrorMeets?: boolean;
   readonly sketches: readonly SketchView[];
   readonly planes?: readonly PlaneView[];
+  readonly axes?: readonly AxisView[];
+  readonly points?: readonly PointView[];
   readonly bodies: readonly BodyView[];
   readonly meshes: Readonly<Record<string, DisplayTessellation>>;
 }
@@ -367,8 +374,9 @@ export interface KernelArrival {
 /** What the runtime tells a client unasked: an envelope without an id. */
 export type Pushed =
   /** Another client changed or replaced the document (a mutation, Open, New): `revision` is the log's revision now, and
-   *  `document` counts the documents opened, so a client also notices a replacement at the same revision. */
-  | { readonly kind: "revision"; readonly revision: number; readonly document: number }
+   *  `document` counts the documents opened, so a client also notices a replacement at the same revision. `section` counts
+   *  the changes of the Section Analysis on show, which are no revision of the design. */
+  | { readonly kind: "revision"; readonly revision: number; readonly document: number; readonly section?: number }
   /** A command was registered (extensions, step E2): `registry` is the new count. */
   | { readonly kind: "commands.changed"; readonly registry: number };
 

@@ -116,7 +116,7 @@ const result = object({
   world_plane: object({ origin: point3(), x_dir: point3(), y_dir: point3() }, "the sketch plane in world coordinates (upstream world_plane)"),
   wires: array(wireSchema, {}, "the 3D curves (3D sketches), in their stored order"),
   wire_constraints: array(wireConstraintSchema, {}, "the 3D constraints: the joints of 3D curves' ends"),
-  options: object({ sketch_3d: flag("3D Sketch: drawing may leave the plane"), grid: flag("the grid shows while the sketch is open") }, "the sketch's options (sketch.options)"),
+  options: object({ sketch_3d: flag("3D Sketch: drawing may leave the plane"), grid: flag("the grid shows while the sketch is open"), slice: flag("the model in front of the sketch plane is cut away while the sketch is open") }, "the sketch's options (sketch.options)"),
   open: flag("open for editing (not closed by sketch.finish)"),
   finished: flag("stage 1: closed and solved, so features may build from it"),
   profile_error: optional(string("stage 1: why the sketch has no profiles although it has curves")),
@@ -176,7 +176,7 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
       ...(w.exact?.length ? { exact: w.exact.length } : {}),
     })),
     wire_constraints: wireConstraintsOf(m).map((c) => ({ id: c.id, type: c.kind.type, a: { ...c.kind.a }, b: { ...c.kind.b } })),
-    options: { sketch_3d: m.view?.three_d === true, grid: m.view?.hide_grid !== true },
+    options: { sketch_3d: m.view?.three_d === true, grid: m.view?.hide_grid !== true, slice: m.view?.slice === true },
     ...(found.error ? { profile_error: found.error } : {}),
     loose_ends: {
       open: ends.open.map((e) => ({ point: e.point, curve: e.curve })),

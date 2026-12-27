@@ -4,7 +4,8 @@
 //
 // A port of solidcraft crates/doc/src/eval_more.rs (walls_before_fitting, fitted_rib_tool, RibDraft::wall,
 // trim_rib_to_next_face) and solidcore/crates/cad-geom/src/extrude.rs (WallSection::draft_plane) at
-// 0b976da3bc2406ccde5b057f049805e1a13a8ab6 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+// 0b976da3bc2406ccde5b057f049805e1a13a8ab6 (crates/: MIT OR Apache-2.0, taken under MIT; solidcore/: Apache-2.0 only,
+// rewritten here in TypeScript; see NOTICE and ATTRIBUTION.md).
 
 import { add, cross, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
 import type { Body, Frame, GeometryKernel, Profile, RoledBody, Topology, Vec2, Vec3 } from "../kernel/types.js";

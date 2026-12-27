@@ -2,14 +2,14 @@
 // `nuocad-mcp` and wherever a runtime runs with no tab, and the `view.*` reads of a calls file (tests/sessions/).
 // Pictures come from the software renderer (render.ts); cameras, picks and labels from the same view core the tab
 // answers through, so a label, a pick or a fit lands where it would in the tab. No app is open: there is no user's view to
-// draw or move, and no selection; what an agent lights shows in the live 3D view alone (V11).
+// draw or move; what an agent selects is its own, for the next command, and what it lights shows in the live 3D view alone (V11).
 
-import { moveRequest, pickRequest, renderRequest, renderResult, VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type MoveRequest, type PickAnswer, type PickRequest, type RenderAnswer, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../mcp/view.js";
+import { moveRequest, pickRequest, renderRequest, renderResult, VIEW_NAMES, ViewRefused, MAX_SELECTION_ITEMS, type HighlightAnswer, type MoveAnswer, type MoveRequest, type PickAnswer, type PickRequest, type RenderAnswer, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../mcp/view.js";
 import type { ToolResult } from "../mcp/tool.js";
 import { encodePng } from "../project/png.js";
 import type { ToolContext } from "../mcp/context.js";
 import type { Snapshot } from "../runtime/protocol.js";
-import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "./answers.js";
+import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays, underPicks } from "./answers.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "./cameras.js";
 import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
@@ -19,6 +19,10 @@ import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./sce
 import { marksIn, type Marks } from "./refs.js";
 import { pictureScene } from "./shown.js";
 import { sceneAnswer } from "./scenePayload.js";
+import { SELECT_RULES, type SelectRule } from "./selectNames.js";
+import { runSelect, type SelectContext } from "./selectRules.js";
+import { selectionItem, stillSelected } from "./selection.js";
+import type { Sel } from "./sel.js";
 import type { SceneAnswer } from "../mcp/app/scene.js";
 
 /** The refusal of what needs someone looking at the app. */
@@ -35,6 +39,8 @@ export class HeadlessView {
   private readonly cameras = new AgentCameras(() => turned(DEFAULT_CAMERA, "home", 960 / 600, this.bounds));
   /** What the agent lit, kept as refs so the marks follow the design as it changes (src/ui/agent/marks.ts). */
   private marks: Marks | null = null;
+  /** What the agents selected (select.*), and the design they selected it in: no one looks, so it is theirs. */
+  private selected: { readonly items: readonly Sel[]; readonly on: Snapshot } | null = null;
 
   private scene(snapshot: Snapshot): ViewScene {
     const s = sceneOfSnapshot(snapshot);
@@ -60,13 +66,36 @@ export class HeadlessView {
     return { png: encodePng(img.data, r.width, r.height), width: r.width, height: r.height, source: "model", camera: viewCamera(c), renderer: "software", labelled, unlabelled, ...(more ? { more } : {}), hidden, ...(warning ? { warning } : {}) };
   }
 
+  /** Whether anything may be selected: no snapshot need be taken to say nothing is. */
+  get selects(): boolean {
+    return Boolean(this.selected?.items.length);
+  }
+
+  /** What is selected in `snapshot`: what the agents selected, less what a change since took away. */
+  private selectedNow(snapshot: Snapshot): readonly Sel[] {
+    if (!this.selected || this.selected.on.design !== snapshot.design) return [];
+    if (this.selected.on !== snapshot) this.selected = { items: stillSelected(this.selected.items, this.selected.on, snapshot), on: snapshot };
+    return this.selected.items;
+  }
+
+  selection(snapshot: Snapshot): SelectionAnswer {
+    const items = this.selectedNow(snapshot), s = this.scene(snapshot);
+    return { count: items.length, items: items.slice(0, MAX_SELECTION_ITEMS).map((x) => selectionItem(x, s)), dialog: null };
+  }
+
+  async select(snapshot: Snapshot, id: SelectRule, params: Readonly<Record<string, unknown>>, edges: SelectContext["edges"]): Promise<{ readonly selected: number }> {
+    const { selection, reply } = await runSelect(id, params, { scene: { ...this.scene(snapshot), snapshot }, selection: this.selectedNow(snapshot), edges });
+    this.selected = { items: selection, on: snapshot };
+    return { selected: selection.length, ...reply };
+  }
+
   state(snapshot: Snapshot, session: string | null): Record<string, unknown> {
-    const s = this.scene(snapshot);
+    const s = this.scene(snapshot), { count, items } = this.selection(snapshot);
     return {
       agent: { camera: viewCamera(this.cameras.get(session)), own: this.cameras.has(session) },
       user: null,
       views: VIEW_NAMES,
-      selection: { count: 0, items: [] },
+      selection: { count, items },
       openSketch: s.snapshot?.state.activeSketch ?? null,
       dialog: null,
       hiddenBodies: [],
@@ -84,12 +113,13 @@ export class HeadlessView {
 
   pick(snapshot: Snapshot, r: PickRequest): PickAnswer {
     const s = this.scene(snapshot);
-    if ("rays" in r) return { frame: "rays", hits: pickRays(r.rays, s, this.bounds) };
+    if ("rays" in r) return { frame: "rays", hits: pickRays(r.rays, s, this.bounds), ...underPicks(r, null, s, s, this.bounds) };
     if (r.frame === "viewport") throw noUser("there is no user's view to pick in", "pick in your own last picture: frame \"model\" (the default)");
     const shot = this.cameras.shot(r.session);
     if (!shot) throw noPicture(false);
-    const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), pictureScene(s, shot.shown, true), this.bounds);
-    return { frame: "model", hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
+    const screen = screenFor(shot.camera, shot.width, shot.height);
+    const drawn = pictureScene(s, shot.shown, true), hits = pickPixels(r.pixels, screen, drawn, this.bounds);
+    return { frame: "model", hits, ...underPicks(r, screen, s, drawn, this.bounds), width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
   }
 
   /** Lights entities in the live 3D view, as the tab's endpoint lights them in the app (null `refs`: clears them). */
@@ -144,7 +174,12 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { drawn, u
   return {
     render: async (r) => view.render(await design(), r),
     state: async (session) => view.state(await design(), session),
-    selection: async (): Promise<SelectionAnswer> => ({ count: 0, items: [], dialog: null }),
+    selection: async () => (view.selects ? view.selection(await polled()) : { count: 0, items: [], dialog: null }),
+    select: async (id, params, edges) => {
+      const rule = SELECT_RULES.find((x) => x === id);
+      if (!rule) throw noUser("there is no user whose clicks it would change", "select what you mean with select.set or a rule (select.sharp_edges, select.edge_loop)");
+      return view.select(await design(), rule, params, edges);
+    },
     move: async (r) => view.move(await design(), r),
     pick: async (r) => view.pick(await design(), r),
     highlight: async (refs, note): Promise<HighlightAnswer> => {

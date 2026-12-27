@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { isUnmet } from "../../ops/requirements";
 import { Input } from "../components/ui/index.js";
 import { exportKey, meshBodies, QUALITY_CHOICES, runMeshExport, saveMeshExport, sizeText, unitHint, UNIT_CHOICES, type MeshBodies, type MeshExport, type SaveMeshState } from "../meshExport";
+import { withBodies } from "../picked";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
 
@@ -19,7 +20,8 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
   const listed = useStore((x) => x.snapshot?.bodies);
   // Each body once: a component placed more than once lists each place (BodyView.placement), and the file has them all.
   const all = useMemo(() => (listed ?? []).filter((b) => b.placement === undefined), [listed]);
-  const selection = useStore((x) => x.selection);
+  const picked = useStore((x) => x.selection), snap = useStore((x) => x.snapshot);
+  const selection = useMemo(() => withBodies(picked, snap), [picked, snap]);
   const hidden = useStore((x) => x.hiddenBodies);
   const revision = useStore((x) => x.snapshot?.state.revision);
   const design = useStore((x) => x.doc.name);

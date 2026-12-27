@@ -23,6 +23,7 @@ import { Toolbar } from "../src/ui/shell/Toolbar.js";
 import { useStore } from "../src/ui/store.js";
 import { DEVELOPER_WORDING, setUnportedWording, SHOW_UNPORTED, unported } from "../src/ui/unported.js";
 import { VISITOR_WORDING } from "../src/ui/unportedVisitor.js";
+import { AUTO_COMMANDS, DATUM_COMMANDS } from "../src/ops/construct.js";
 import { NavBar } from "../src/ui/viewport/NavBar.js";
 import { displayMenuItems } from "../src/ui/viewport/navMenus.js";
 import { DEFAULT_VIEW_SETTINGS } from "../src/ui/viewport/viewSettings.js";
@@ -201,11 +202,13 @@ describe("the wording for features not ported yet", () => {
     act(() => spin.click());
     expect(useStore.getState().status?.text).toContain(DEVELOPER_WORDING.control);
 
-    // Unported SELECT panel dash button shows tooltip and reports on click.
-    const dash = el.querySelector(".panel.unported .dash") as HTMLButtonElement;
-    expect(dash.getAttribute("title")).toBe(DEVELOPER_WORDING.selectionFilter);
-    act(() => dash.click());
-    expect(useStore.getState().status?.text).toContain(DEVELOPER_WORDING.selectionFilter);
+    // A panel with no command NuoCAD has shows its dash, whose tooltip and click say so.
+    const dash = el.querySelector(".panel.unported .dash") as HTMLButtonElement | null;
+    if (dash) {
+      expect(dash.getAttribute("title")).toBe(DEVELOPER_WORDING.control);
+      act(() => dash.click());
+      expect(useStore.getState().status?.text).toContain(DEVELOPER_WORDING.control);
+    }
 
     // Unported Menu row reports status on click and never invokes `run`.
     const menuRow = el.querySelector(".menu .row.unported") as HTMLElement;
@@ -284,12 +287,13 @@ describe("the wording for features not ported yet", () => {
         import("../src/ui/store.js"),
       ]);
 
-      // CONSTRUCT is shown for the construction planes that are ported, and only for them.
-      expect(prodCommands.panelCommands("SOLID", "CONSTRUCT").map((c) => c.id)).toEqual(["construct.plane.offset", "construct.plane.at_angle"]);
-      expect(prodCommands.SOLID_PANELS).not.toContain("SELECT");
-      expect(prodCommands.SKETCH_PANELS).not.toContain("SELECT");
+      // CONSTRUCT is ported whole: two planes measured from one, Plane, Axis and Point, and the 20 commands they choose from.
+      expect(prodCommands.panelCommands("SOLID", "CONSTRUCT").map((c) => c.id).sort()).toEqual(["construct.plane.offset", "construct.plane.at_angle", ...AUTO_COMMANDS, ...DATUM_COMMANDS].sort());
+      // SELECT holds the selection mode and the filters, and no command.
+      expect(prodCommands.SOLID_PANELS).toContain("SELECT");
+      expect(prodCommands.SKETCH_PANELS).toContain("SELECT");
       for (const [tab, panels] of [["SOLID", prodCommands.SOLID_PANELS], ["SKETCH", prodCommands.SKETCH_PANELS]] as const) {
-        for (const p of panels) {
+        for (const p of panels.filter((x) => x !== "SELECT")) {
           const all = prodCommands.panelCommands(tab, p);
           const prom = prodCommands.promoted(tab, p);
           expect(all.length, `${tab}/${p}`).toBeGreaterThan(0);
@@ -546,7 +550,7 @@ describe("the wording for features not ported yet", () => {
 
   // Value: protects=SBox highlights unported commands in dev and omits them in prod; AppBar Help menu includes Keyboard
   // Shortcuts in dev and omits it in prod; Timeline context menu includes Rename/Suppress/Roll History in dev and omits
-  // them in prod; Toolbar workspace card and SELECT/CONSTRUCT dropdowns carry .unported feedback in dev;
+  // them in prod; Toolbar workspace card and CONSTRUCT's dropdown carries .unported feedback in dev;
   // fails_when=any shell menu or SBox leaks unported placeholders in prod or loses .unported in dev; why_new=dev-only
   // placeholders across SBox, AppBar Help, Timeline context menu, and Toolbar (2026-12-21); seam=vi.doMock of
   // SHOW_UNPORTED=false; no_claim=Vite DCE.
@@ -579,15 +583,17 @@ describe("the wording for features not ported yet", () => {
     act(() => workspace.click());
     expect(useStore.getState().status?.text).toBe(DEVELOPER_WORDING.workspaces);
 
-    // Dev Toolbar SELECT & CONSTRUCT dropdowns show unported menu rows.
+    // The toolbar's SELECT menu is the selection mode's; CONSTRUCT's has no unported rows left.
     const selectLabel = [...el.querySelectorAll(".panel .plabel")].find((b) => b.textContent?.includes("SELECT")) as HTMLButtonElement;
     act(() => selectLabel.click());
-    expect([...el.querySelectorAll(".menu .row.unported")].some((r) => r.textContent?.includes("Faces"))).toBe(true);
+    expect(el.querySelectorAll(".menu .row.unported")).toHaveLength(0);
+    expect([...el.querySelectorAll('.menu .row[aria-checked="true"]')].some((r) => r.textContent?.includes("Faces & edges"))).toBe(true);
     act(() => selectLabel.click());
 
     const constructLabel = [...el.querySelectorAll(".panel .plabel")].find((b) => b.textContent?.includes("CONSTRUCT")) as HTMLButtonElement;
     act(() => constructLabel.click());
-    expect([...el.querySelectorAll(".menu .row.unported")].length).toBeGreaterThan(0);
+    expect(el.querySelectorAll(".menu .row").length).toBeGreaterThan(20);
+    expect(el.querySelectorAll(".menu .row.unported")).toHaveLength(0);
     act(() => constructLabel.click());
 
     // Dev AppBar Help menu includes Keyboard Shortcuts with .unported.

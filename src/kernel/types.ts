@@ -123,6 +123,26 @@ export interface FaceGeometry {
   readonly loops: readonly (readonly EdgeCurve[])[];
 }
 
+/** One edge of a body as the select-by-rule commands read it. `faces`: the faces it bounds, by index (one for an open edge,
+ *  or a seam its face uses twice). `turn` and `convex` only between two faces: how far their outward normals turn across the
+ *  edge, in degrees, at its sharpest point, and whether the material's corner there points outward (null where the faces
+ *  fold back or run on and it cannot be told). */
+export interface EdgeFacts {
+  readonly faces: readonly number[];
+  /** The ends of an exactly straight edge. */
+  readonly line: readonly [Vec3, Vec3] | null;
+  readonly turn: number | null;
+  readonly convex: boolean | null;
+}
+
+/** How a body's edges and faces hang together, in the body's own order (the order `topology(body)` indexes). A face's
+ *  loops list its edges in the order they run round it, the outer loop first; a seam stands twice in its loop. A point
+ *  (a sphere's pole, a cone's tip) is in none. */
+export interface EdgeTopology {
+  readonly edges: readonly EdgeFacts[];
+  readonly faces: readonly { readonly flat: boolean; readonly loops: readonly (readonly number[])[] }[];
+}
+
 /** A body's measures. A surface body (open edges, or a closed shell that is not a solid: `closed` false) encloses no
  *  volume: its `volume_mm3` and `center_of_mass` are null, as upstream's measure leaves them out for a body that is not
  *  closed (inspect.rs measure_sheet). A stitch that closes makes a solid, so `closed` reads the solid, not the shell. */
@@ -134,6 +154,15 @@ export interface Measures {
   readonly bbox: { readonly min: Vec3; readonly max: Vec3 };
   readonly faces: number;
   readonly edges: number;
+}
+
+/** One region of a body's section: its area with the holes taken away, the length of its outer loop and its holes, its
+ *  centre of area in the body's coordinates, and how many holes it has. */
+export interface SectionRegion {
+  readonly area_mm2: number;
+  readonly perimeter_mm: number;
+  readonly centroid: Vec3;
+  readonly holes: number;
 }
 
 /** What a tessellation is made for (decision 13 of docs/plans/2026-11-18-extensions-mesh-assemblies.md):
@@ -300,6 +329,25 @@ export type SpacePiece =
   | { readonly kind: "line"; readonly from: Vec3; readonly to: Vec3; readonly curveId: string }
   | { readonly kind: "arc"; readonly center: Vec3; readonly x: Vec3; readonly y: Vec3; readonly radius: number; readonly start: number; readonly end: number; readonly curveId: string }
   | { readonly kind: "bezier"; readonly points: readonly Vec3[]; readonly weights?: readonly number[]; readonly curveId: string };
+
+/** An edge through a point: its midpoint, its curve in both forms, whether it ends at the point, and the unit direction it
+ *  runs in there where the point is an end or the midpoint. */
+export interface EdgeAt {
+  readonly mid: Vec3;
+  readonly curve: EdgeCurve;
+  readonly pieces: readonly SpacePiece[];
+  readonly ends: boolean;
+  readonly dir?: Vec3;
+}
+
+/** The two ends of an edge, and the unit direction its curve runs at each. */
+export interface EdgeEnds {
+  readonly mid: Vec3;
+  readonly start: Vec3;
+  readonly startDir: Vec3;
+  readonly end: Vec3;
+  readonly endDir: Vec3;
+}
 
 /** A path in space: pieces end to end, each starting where the one before it ends (within the kernel's tolerance).
  *  Closed when the last piece ends where the first starts. */
@@ -832,6 +880,20 @@ export interface GeometryKernel {
   tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance?: number): TessellationFor<P>;
   /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null;
+  /** The exact curve of the edge of `body` through `at`, as pieces end to end the way the edge's own curve runs: a line, an
+   *  arc or whole circle, or the Bézier pieces of anything else. Null when no edge passes there. */
+  edgePieces(body: Body, at: Vec3): SpacePiece[] | null;
+  /** Every edge of `body` through `at`, each as edgeCurve and edgePieces give one, with its midpoint and whether it ends at
+   *  `at`. */
+  edgesAt(body: Body, at: Vec3): EdgeAt[];
+  /** Both ends of every edge of `body` that has a curve, with the way it runs there (as edgePieces has it) and its
+   *  midpoint, by which edgePieces finds it again. */
+  edgeEnds(body: Body): EdgeEnds[];
+  /** The point of face `index` of `body`, as it is trimmed, nearest `at`, and which way the face faces there, out of a
+   *  solid; null when the body has no such face. */
+  faceNearest(body: Body, index: number, at: Vec3): { readonly at: Vec3; readonly normal: Vec3 } | null;
+  /** Face `index` of `body` and every face joined to it across smooth edges, one after another. */
+  smoothFaces(body: Body, index: number): number[];
   /** A point on face `index` of `body` itself (its centre may lie in a hole), by which faceGeometry and section find
    *  it again; null when the body has no such face. Asked for only where a face is read, never for every face. */
   faceInside(body: Body, index: number): Vec3 | null;
@@ -841,6 +903,8 @@ export interface GeometryKernel {
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
   /** The surface of each face of `body`, in face order (the order its Topology indexes). */
   faceSurfaces(body: Body): FaceSurface[];
+  /** How the body's edges and faces hang together (EdgeTopology). A mesh body has neither: both lists are empty. */
+  edgeTopology(body: Body): EdgeTopology;
   /** Each face of `body`, in face order, as matching faces across two reads of a file needs it (FaceDescriptor). */
   faceDescriptors(body: Body): FaceDescriptor[];
   /** The faces of `body` that hold `at`, within the body's size × 1e-4 (at least 1e-5 mm) of the trimmed face, by index
@@ -931,6 +995,9 @@ export interface GeometryKernel {
   loftSheet(sections: readonly { readonly frame: Frame; readonly chain: SegmentChain }[], options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
   section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[];
+  /** The separate regions where a plane cuts a solid body, from its exact faces: largest first, none where it misses. A
+   *  plane within 1e-6 mm of a flat face, on either side, measures that face. */
+  sectionRegions(body: Body, plane: { readonly origin: Vec3; readonly normal: Vec3 }): SectionRegion[];
   /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the
    *  frame's plane. */
   silhouette(body: Body, frame: Frame): EdgeCurve[];

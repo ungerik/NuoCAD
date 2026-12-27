@@ -172,15 +172,16 @@ describe("read(id, params)", () => {
       const empty = untimed(ops.read(d.id, {}));
       expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
       expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
-      // file.save_mesh, file.export_step and inspect.silhouette need a body, and sketch.drawing_bounds / sketch.sweep /
-      // inspect.gap / inspect.distance_to_body / inspect.parameter_sweep / inspect.parameter_variants / file.stl_to_step, component.metadata (its component, required upstream), occurrence.properties,
+      // file.save_mesh, file.export_step, inspect.silhouette and inspect.center_of_mass need a body, and sketch.drawing_bounds / sketch.sweep /
+      // inspect.gap / inspect.distance_to_body / inspect.section.measure / inspect.parameter_sweep / inspect.parameter_variants / file.stl_to_step, component.metadata (its component, required upstream), occurrence.properties,
       // parameters.users / expr.evaluate, inspect.compare_picture and the appearance reads that take a target or a look
-      // have required params, and inspect.compare needs a design of two bodies to go without: each refuses {} as absent.
+      // (or a material or an engineering card, material.inspect and .properties.*) have required params, and inspect.compare needs a design of two bodies to go without: each refuses {} as absent.
       if (![
         "sketch.drawing_bounds",
         "file.save_mesh",
         "file.export_step",
         "inspect.gap",
+        "inspect.edges",
         "inspect.distance_to_body",
         "inspect.parameter_sweep",
         "inspect.parameter_variants",
@@ -198,6 +199,11 @@ describe("read(id, params)", () => {
         "inspect.compare_picture",
         "inspect.compare",
         "inspect.compare_designs",
+        "inspect.section.measure",
+        "inspect.center_of_mass",
+        "material.inspect",
+        "material.properties.validate",
+        "material.properties.directional",
       ].includes(d.id)) must(empty);
     }
   });

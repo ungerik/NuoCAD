@@ -254,7 +254,7 @@ describe("occurrence.move, .ground and .reparent (plan A1)", () => {
 describe("component.paste_new and component.mirror (plan A1)", () => {
   // Value: protects=Paste New copies the component's history under new ids, so the copy changes on its own;
   // fails_when=a copied step still names the source's steps, or the copy is placed at the source's spot ignoring
-  // translate; why_new=A1; seam=cadops pasteNewComponent; no_claim=materials and styles (not ported).
+  // translate; why_new=A1; seam=cadops pasteNewComponent; no_claim=materials (tests/materials.test.ts) and styles (not ported).
   it("pastes an independent copy that changes on its own", () => {
     const { ops, extrude } = bracket();
     const pasted = must(ops.component.pasteNew({ component: "Bracket", translate: [0, 40, 0] }, meta(ops, "an independent copy")));

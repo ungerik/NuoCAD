@@ -1196,7 +1196,9 @@ edit that would fail) and records what that run made: the points, curves and con
 ids (`sketch`). An extrude's or fillet's append reads its index picks (an extrude's point picks too) from
 the document as it stands and records the `{curves}` (`profiles`, where those name one region each) or roles
 (`edges`) they name; a `resolution` that rebinds by
-index records the role (`decided` on the resolution entry), and one that puts a sketch on a plane or
+index records the role (`decided` on the resolution entry), one that answers an Offset Plane's lost base plane with a flat face
+records that the plane starts at the face's centre (`centred`; an answer without it, from before 2026-12-27, starts at the
+world origin laid onto the face), and one that puts a sketch on a plane or
 face of another component records there where that component stands (`placement`, instead of the one the
 sketch recorded with the reference it lost). Replay applies a recorded decision instead of
 deciding again. This is not the stored snapshot rejected under Bindings: it is the step's own
@@ -1367,6 +1369,29 @@ key (both sides of an undo stay cached) and bounded at 200 entries the latest re
 extension step or a split generate are folded in before the first step that lists their owner in `target_features`,
 `tool_features` or `body_features`, so that step takes their bodies too. The log itself is not changed, and a log without
 such lists folds in its own order (`docs/plans/2026-12-25-step-bodies.md`, decision 6: where added steps are placed).
+
+*Note 2026-12-27 (`src/ops/replay.ts`, `replayPass`):* A step waits for the steps it names, even later ones. An extrude
+waits for its sketch's last Finish Sketch. A fillet waits for the step that made its edge. A step that reads or changes
+bodies also waits for earlier steps still waiting to change bodies or place another copy of a component (`heldBy`).
+That keeps the fillet behind any joins and cuts between it and the extrude. Construction planes, axes and points
+read bodies in this sense, and are listed in log order whatever order they were built in. A body keeps the components it was
+in; a sketch, plane, axis or point does not. So a step that moves features to another component or deletes one also waits for
+the earlier construction steps and sketches still waiting, which read those components (`holdsUp`). A mirrored component's bodies wait for
+the source component's steps, even later sketches, so they hold up no other step under this rule. They read the
+bodies as they stand after the last of those steps. A sketch opened again does not move that place.
+
+If that extra wait would close a cycle, the last step in log order drops the wait. Replay always runs the first
+waiting step in log order that is ready. If only cycles and steps waiting on them remain, replay runs one step in
+a cycle as it stands, then checks again for ready steps.
+
+A step can read a body as it stood before a later step that had to run first. If its result would undo that later
+change, the step fails with a reason (`overtaken`). Chamfers and fillets other than full rounds are exempt because
+they use the body's current shape.
+
+A sketch opened again to project a body follows that body as it was before the first shape drawn from the sketch. While
+the sketch is open, the projection shows the later steps too. After the pass, `staleOutlines` reads each such reference
+again at its own place. If the geometry differs from what the sketch got, the Finish Sketch step carries a warning that
+names the steps in between that changed it.
 
 **`resolved binding refs` is not optional.** Without it: a resolution that rebinds a chamfer
 from hole#1 to hole#2 changes no parameter and no input shape, so the memo returns the
@@ -2293,6 +2318,11 @@ Appearances came in on 2026-12-20 (564 ids at `b01cd951`; extensions plan decisi
 ten `appearance.*` ids, plain looks (a colour and an opacity) on bodies, faces and components, kept apart from the
 timeline as upstream keeps them, carried by the 3MF and STEP exports and read from STEP files. The `library.*`
 namespace (the local look and material libraries) and the PBR finishes stay out of scope.
+
+Physical materials were built on 2026-12-27 (`material.*`, `body.mass`, `inspect.center_of_mass`; "Materials of bodies"
+in the extensions plan). A body's mass is its volume times its material's density. The built-in densities are upstream's,
+whose file names no source for them, so they are estimates; an engineering card keeps a source beside every value, is
+checked for agreement with itself, and changes no mass and no shape: a supplier's figure stays a supplier's figure.
 
 ## Revision note 2026-12-20 (Business Source License 1.1)
 

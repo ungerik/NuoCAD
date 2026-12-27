@@ -19,7 +19,8 @@ filtered by the ledger's `scope` block (582 ids), with the overlay on top. From 
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
   `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
-  `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1; draft
+  `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1; `material` is
+  implemented since 2026-12-27; draft
   `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly` and `appearance`), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
@@ -50,7 +51,7 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 (`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
-now holds 50 definitions (42 `read-only`, 4 `file-io`, and 4 `mutating`, backing 44 `"registry": true` overlay entries);
+now holds 57 definitions (49 `read-only`, 4 `file-io`, and 4 `mutating`, backing 51 `"registry": true` overlay entries);
 the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
@@ -69,7 +70,7 @@ amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts
 new body (2026-12-25), and `component.apply_link_update`, the registry command
 that matches and applies new copies of linked STEP files in one undo step, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
-`describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
+`describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
 `sketch.sweep`, `sketch.picture`, `inspect.compare_designs` and `component.apply_link_update`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
@@ -91,10 +92,10 @@ the schemas.
 interface Meta { intent: string; expected_revision: number; operationId: string }
 ```
 
-- `intent` is the author's sentence. It is stored in the log and is the phrase a conflict is
+- `intent` is the author's sentence. It is stored with each log entry and is the phrase a conflict is
   resolved with. Required, non-empty, at most 1,000 characters (a warning quotes it cut to 120).
 - `expected_revision` is required and compared with `revision`, the counter every append advances
-  (undo and redo included). It is never compared with `head`, which moves backwards on undo. A
+  (including undo and redo of log entries). It is never compared with `head`, which moves backwards on undo. A
   stale value is refused with `Conflict` (before any other check that reads the document) carrying
   `currentRevision` and the changelog since the stale revision (`HistoryEntry` rows, the latest 20, with
   `omitted` counting older ones), so the client re-reads and retries in one round trip.
@@ -105,17 +106,35 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   `BadParams`. `get_operation(operationId)` answers `committed(revision, result?) | unknown` (draft `spec/cad-api.ts`
   also modelled `pending` and `rejected`),
   which is how an unknown transport outcome is reconciled before a resend. The runtime keeps the results
-  of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
-  any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
+  of the latest 1,000 operationIds. An older id in the log answers `committed(revision)` without its result,
+  and any resend of it is `BadParams`. A change to the section on show alone
+  leaves no log entry, so its operationId becomes `unknown` once the runtime drops the result.
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
-`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `requirement.list`, `assembly.intended_contact.list`,
+`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.links`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
+`inspect.section.list`, `inspect.section.measure`, `inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
 and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,
 `appearance.pick_up`, `appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
+
+**[Section Analysis](plans/2026-12-27-section-view.md).** Use `execute` with `inspect.section` to cut the view
+or `inspect.section.show` to show a saved cut. Both take the usual mutation metadata. Changing only the section
+on show, undoing it or redoing it appends nothing and leaves `revision` and `head` unchanged. The design opens uncut.
+
+- `inspect.section` with `save` keeps the plane made or moved under that name. Use `replace` with `save` to move
+  one plane of a saved section and keep its other planes. `inspect.section.save` saves the whole section
+  unless given a single `plane` id. Changes to saved sections, including `inspect.section.rename` and
+  `inspect.section.delete`, are log entries. Deleting a section also removes its planes from the view.
+- These five commands return their result in `OpResult.section_analysis`. `get_state` includes `section` for the
+  current planes and `savedSections` for the named sections when present. Each saved section keeps the `step`
+  of its first save through edits and renames.
+- `read` with `inspect.section.list` returns the saved sections and `shown`, the name of the one on show exactly
+  as saved, or `null`. `inspect.section.measure` measures a plane without changing the view. It reports each
+  region's area, perimeter, centroid and hole count. It includes hidden bodies by default and lists bodies
+  it cannot measure exactly in `unmeasured`.
 
 ## 3. Results and errors are values
 
@@ -125,7 +144,8 @@ nothing; `execute` refuses a read with `BadParams` at `/`.
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
 the `EvaluationFailed` error; for an orphaned binding the `conflict`), link-command results
 (`link_update` with `{report, failed, warnings?}` from `component.apply_link_update` /
-`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), `taken[]` (for a step that
+`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), `material`
+(what a material, `body.mass` or `component.physical_override` call answers beside that), `taken[]` (for a step that
 lists other steps in `target_features`, `tool_features` or `body_features`: each of them as `feature`, with the names of
 the `bodies` taken from it), and `warnings[]` (open
 conflicts and unbuildable steps elsewhere on the path, and every requirement that fails, conflicts or is unknown
@@ -302,8 +322,40 @@ A construction plane (`construct.plane.offset` and `construct.plane.at_angle`, b
 plane or a flat face; `construct.plane.offset` also takes a sketch's plane. Since 2026-12-25 `reverse: true` turns
 either plane to face the other way in the same place, its x axis kept. The step holds those references, so
 `sketch.create`'s and `sketch.redefine`'s `plane: "<step id or name>"` puts a sketch where the plane is now; the plane is recorded by its step id, so a rename leaves it alone. When the plane is gone, what names it
-is a conflict, answered by another construction plane or a flat face. `component.list` names a component's planes
-(`construction`).
+is a conflict, answered by another construction plane or a flat face. `component.list` gives a component's planes, axes
+and points in `construction` (their names, or their count with `compact: true`).
+
+Construction axes (`construct.axis.*`), points (`construct.point.*`) and the planes made from picked geometry (the other
+`construct.plane.*`, all built 2026-12-27, upstream `0b976da3`; `src/ops/construct.ts`) are steps that hold references too.
+They take references to earlier steps of the same component. Use `{face}`, `{edge}` or `{vertex}` with `{step, role}`
+or `{step, index}` (recorded by role). A `{plane}`, `{axis}` or `{construct_point}` takes a step id or name. The origin's
+planes are `XY`, `XZ`, `YZ` and its axes `X`, `Y`, `Z`. A sketch gives `{sketch, point}`, `{sketch, curve}` or `{sketch}`
+(its plane). A fixed point is `{point: [x, y, z]}` and a plane can also be `{plane: {origin, normal}}`. Where a command takes a
+point (`through` and `pivot` of the two older planes too), a round `{edge}`, a sphere's or torus's `{face}` and a
+`{sketch, curve}` that is a circle or an arc stand for their centre. For `construct.plane.axis_point` that centre must
+lie off the axis. To use a point on the rim instead, make one with `construct.point.along_path`.
+The step records each reference by step id, so a rename leaves it alone. If you replace a missing reference with
+`resolve`, an `amend` that keeps the original reference keeps its replacement too, even when you add a point to
+`construct.point.average`.
+
+`construct.plane.at_angle` takes the construction axis's step id or name directly as `axis`. Its `pivot` goes with
+`direction_only: true`, which projects the axis's direction onto the base plane.
+`solid.pattern.circular`, `solid.revolve` and `surface.revolve` take a construction axis as `axis` (recorded as
+`{axis: <step id>}`) and `solid.mirror` a construction plane as `plane` (its step id), of the step's own component.
+A revolve needs the axis in the sketch plane. If a sketch line has the same id as the axis's name, a bare name
+selects the line. Give `axis: {axis: "Spindle"}` to choose the construction axis called Spindle. Reversing the axis
+changes the direction of a circular pattern and leaves a revolve unchanged. A circular pattern, either revolve and
+`solid.move` (with `about`) can also turn about the axis of a cylinder, cone or torus face.
+
+`construct.plane`, `construct.axis` and `construct.point` take one to three `refs` in any order. They record the first
+command that builds and return its id in `method`. If none builds, an unknown reference is reported before a missing
+value. `with` holds the command's other parameters. For example, `construct.plane` with
+`{refs: [{axis: "Z"}], with: {angle: 30}}` records a `construct.plane.at_angle` step. In `construct.plane` alone,
+a `{face}` in `refs` may carry `at: [x, y, z]` to place a tangent plane where the face was picked.
+Call `construct.point.average` directly with 2 to 1,000 entries in `points`. For `construct.point.along_path` and
+`construct.plane.along_path`, `t` is the fraction of the path's length from the start (0) to the end (1). It defaults
+to 0.5 and takes a number or a unitless expression.
+
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -351,11 +403,12 @@ tools rather than one tool per catalogue entry:
 - *(Legacy note: the overlay still keeps a unique `toolName` such as `sketch_rectangle_two_point` per entry from the
   earlier d1a design, used by `scripts/count-tool-tokens.ts` below to measure the counterfactual per-command token floor.)*
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-27 with `--dry-run`
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 211 params schemas (authored, code or registry), 371 of 582 fell
-back to a draft from the params doc (641 params were opaque and carry only a description; every draft
-validates as JSON Schema), 853,671 bytes of serialised tool definitions (849,999 earlier that day with 209 params
++ 6 non-catalogue), 245 params schemas (authored, code or registry), 337 of 582 fell
+back to a draft from the params doc (592 params were opaque and carry only a description; every draft
+validates as JSON Schema), 940,183 bytes of serialised tool definitions (853,671 on 2026-12-25 with 211 params
+schemas, before `material.*` and the rest of `construct.*`; 849,999 earlier that day with 209 params
 schemas, before `solid.rib` and `solid.web`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
 `tool_features` and `body_features`; 828,167 before that with 203 params
 schemas, before Split Body, the full round, `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
@@ -399,7 +452,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 854 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 860 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
@@ -413,20 +466,39 @@ upstream at `b01cd951`):
   camera, the default) or `"viewport"` (what the user sees, upstream's `"window"`); no `path`, the picture travels in
   the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. `isolate`, `hide` and `opacity`
   (upstream #34022, built 2026-12-25) show some bodies alone, leave some out or fade them for that one picture, and
-  `transparent: true` (#33939) leaves the background out; not with `labels`, and none of the four with `source: "viewport"`. Differs: a body's
+  `transparent: true` (#33939) leaves the background out; not with `labels`, and none of the four with `source: "viewport"`. `section`
+  (NuoCAD's own, built 2026-12-27) cuts that one picture open as `inspect.section` would (`{plane, offset?, at?, flip?, slice?,
+  hatch?}`, a list of these, or a saved section's name), or `false` leaves out the section on show; not with
+  `source: "viewport"`. With `labels: "bodies"`, a body entirely outside the cut can appear in `hidden` with
+  `why: "cut away by the section"`. Differs: a body's
   own name means every place its component stands in (upstream: the first), and `hide` takes no sketches, planes or
   origin. In `src/mcp/view.ts`,
   answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp` on a design of its own and in `nuocad-bridge`
   while no tab is linked, drawn in software (`src/view/headless.ts`).
 - `selection.get` (built 2026-12-20, V3; upstream's command in `crates/engine/src/cmd/selection.rs`, a ledger row now
-  ported): a command of the `view` tool, which `read` also answers: the user's selection as upstream's items, 64 at most; also the
-  `nuocad://selection` resource with change events, and a "Selected in NuoCAD right now" block on replies (upstream's
-  `reply_block`). An agent reads the selection and cannot set it.
+  ported). The `view` tool returns the selection, up to 64 items. In the app, `selection.get` also lists the open
+  dialog's picks after the selected items, without duplicates. The app exposes the selection through `read`,
+  the `nuocad://selection` resource with change events and a "Selected in NuoCAD right now" block on replies.
+- `select.*` (built 2026-12-27; upstream's commands in `crates/engine/src/cmd/edit.rs`, ledger rows ported): commands of
+  the `view` tool. `select.set` takes up to 10,000 `items` in the form `selection.get` returns. These include a finished
+  sketch's regions, curves and points, a placement of a component and construction planes, axes and points.
+  Use `add: true` to keep the selection. Rules include `select.all`, `select.clear`, `select.invert`, `select.boundary`,
+  `select.edge_loop`, `select.parallel_edges`, `select.sharp_edges` and `select.same_look`. In the app these commands
+  set the user's selection or fill the open dialog's input. Without the app, the design's agents share one selection.
+  Only the app takes `select.mode` and `select.filter` (what a click picks) and `select.dimensions_on_click` (whether
+  a click shows dimensions). `select.filter` sets the mode (`face`, `body` or `component`, which selects the innermost
+  placement). It leaves filters alone. See the [selection tools plan](plans/2026-12-27-selection-tools.md).
+- `inspect.edges` (NuoCAD's own read) takes a body by name and returns the faces beside each edge, the angle and
+  direction of the turn between them, straight edges' endpoints and each face's edge loops. A mesh has empty lists.
 - `view` (built 2026-12-20, V2 and V3; NuoCAD's own tool, `{id, params}`): `view.state`, `view.render` and
   `view.highlight` (NuoCAD's own), `view.apply`, `view.fit`, `view.home` and `view.pick` (upstream's commands, ledger
   rows ported; a move turns the agent's own camera, with `target: "user"` the user's view), and `selection.get`. They
   are not registry commands, so `list_commands` does not list them; the tool is not read-only, since a move with
-  `target: "user"` changes the user's view.
+  `target: "user"` changes the user's view. Pixel picks in a model picture follow its cut. A `view.pick` hit
+  on a cut face gives the body, `section_cap: true` and the plane id in `section_plane`. It has no `face_ref`.
+  With `through: true`, `view.pick` adds `under`. It lists every body, face, edge and corner under a pixel or along
+  a ray, nearest body first (up to 20 of each kind per body). Hidden bodies count. The picture's cut still applies,
+  and only cut faces of bodies shown in the picture hide faces behind them. Pass items from `under` to `select.set`.
 - `compare_picture` (built 2026-12-20, V5; upstream's tool in `crates/mcp/src/tools.rs`): not a tool of its own but
   `read` of `inspect.compare_picture`, a registry command (ledger row ported) beside `inspect.silhouette`. `reference`
   names a canvas or an image asset; `nuocad-mcp`'s `read` on a design of its own takes a file path there and puts the file in the assets
@@ -440,9 +512,10 @@ upstream at `b01cd951`):
 - `ui` (built 2026-12-20, V8; NuoCAD's own tool after upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and
   `ui.intent` in `docs/control-protocol.md` "UI"): a person's input in the open tab as DOM events, one pointer event a
   frame, at `{x, y}`, `{world}` or `{sketch}` points; `ui.intent {command}` starts a command as its toolbar button does.
-  Off unless development mode or the user's "Let the agent use the mouse and keyboard" (`Disabled` otherwise);
-  `Unavailable` without a tab. Differs: no `ui.move`, `ui.scroll`, hold or chord yet; `ui.intent` takes a command, not
-  a described-UI node.
+  `ui.click` with `hold: true` holds the left button long enough to open Select Other. It cannot be combined with
+  `double: true`. A left-button `ui.drag` from empty space draws a selection box. The tool is off unless development
+  mode or the user's "Let the agent use the mouse and keyboard" is on (`Disabled` otherwise), and `Unavailable`
+  without a tab. Differs: no `ui.move`, `ui.scroll` or chord yet. `ui.intent` takes a command by name.
 - `pending`, `cancel`, `running` (built 2026-12-20, V7; upstream's tools in `docs/mcp.md`, its `control.pending`,
   `control.cancel` and `control.running`): answered by `nuocad-bridge`'s relay itself, after a call past its wait (60
   s, an hour for `batch`) answered the refusal `Running`. `cancel` answers `removed` or `cancellable: false`, never
@@ -457,7 +530,7 @@ upstream at `b01cd951`):
   a design no app shows (`nuocad-mcp`'s own, the bridge's without a tab) has changes no file holds (never for the open
   tab's, which its user saves; the view itself says it there too), and its `_meta.ui.resourceUri` names the page. `design_scene` (`{since?}`,
   read-only) is the page's own, listed to every client with `_meta.ui.visibility: ["app"]`, by which a client keeps it from
-  the model: the meshes, looks, refs, sketches and planes, what `view.highlight` lit, whether changes are unsaved, and
+  the model: the meshes, looks, refs, sketches, planes, axes and points, what `view.highlight` lit, whether changes are unsaved, and
   `replaying: true` while the tab plays a replay. In
   `src/mcp/view.ts`; the scene in `src/view/scenePayload.ts`, the page in `src/mcp/app/viewer/`.
 - A ref given to `view.fit`, `view.highlight` or `show_design` may be older than the last change of its body: it finds the
@@ -467,8 +540,10 @@ upstream at `b01cd951`):
   It goes dark where nothing says any more which piece of a face it was, or whether that piece is still there, and on an
   imported body when its linked file is updated (its faces are named by their numbers in the file). It names a face, not
   a spot on it: of a piece that a cut or a join left, the whole face is lit once that step is deleted, though a later step
-  may have taken away just that piece. A body or
-  a construction plane that `view.highlight` lit by its name stays lit through a rename (`src/view/refs.ts` `heldRefs`).
+  may have taken away just that piece. For construction geometry, give `{plane}`, `{axis}` or `{construct_point}` with
+  the step id or name. `selection.get` gives the step id of selected construction geometry. `view.pick` picks only on
+  bodies. A body, construction plane, axis or point that `view.highlight` lit by name stays lit through a rename
+  (`src/view/refs.ts` `heldRefs`).
   What is lit shows only in the design it was lit in (`Snapshot.design`), as another may have the same step ids.
   `view.highlight` answers `Busy` (call again) when the open tab does not show the caller's last change within 3 s, when a
   newer `view.highlight` came or the app opened another design while it waited for that, and when the tab plays a replay
@@ -478,8 +553,10 @@ upstream at `b01cd951`):
 ## 7. Seams
 
 - `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves; 2026-12-25), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
-  offsetFaces, transform, section, measure, tessellate, topology, lumps, and the reads reference
-  geometry, emboss and face tracking need (edgeCurve, faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
+  offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), measure,
+  tessellate, topology, lumps, and the reads reference
+  geometry, emboss and face tracking need (edgeCurve, edgePieces, edgesAt, edgeEnds, faceNearest, smoothFaces,
+  faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
   facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), holds (whether a point is in a body or on its faces), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
   point on each, optionally with the first body shifted; 2026-12-18), signedDistances (how far points lie from a closed
@@ -570,7 +647,7 @@ constraints), so replay drags again from the sketch as it then stands, its reply
 point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key; a pattern's values stay numbers, decision 49 of the extensions plan, 2026-12-20), a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` of 0; since 2026-12-25 a circular `count` of 1 keeps the original alone, `tests/sessions/sketch-pattern-count-one`), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
 waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
 (2026-11-16, `tests/sketch-edit.test.ts`), `sketch.toggle_driven` with `driven: false` and a `value` (mm, or degrees for
-an angle, or since 2026-12-20 an expression over the design's parameters; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step)
+an angle, or since 2026-12-20 an expression over the design's parameters; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step; since 2026-12-27 `sketch` may name a finished sketch while none is open: it is opened, changed and finished as one undo step, `tests/sessions/finished-sketch-dimension`)
 making a reference drive again at that value in one step, and setting the value of a dimension that already drives,
 refused when the step makes it a reference, for a non-number, or for a size not above zero; a negative distance
 (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude,
@@ -578,9 +655,10 @@ which the dimension keeps, as upstream's `parameters.change` does (2026-11-23), 
 from the side the point is on now (a positive value keeps it, a negative one turns it over), and is refused when both sides are fixed
 (2026-11-18, 2026-11-21 and 2026-11-23, `tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
-(dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
-step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
-earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that refuses
+(a deferred step waits for its producers and, if it reads or changes bodies, for earlier steps still waiting to
+change bodies or place another copy of a component, with the exceptions in [Replay](design.md#replay)),
+dependents of an unbuilt step skipped rather than orphaned, committed evaluation failures (a fillet reference
+to an edge an earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that refuses
 every build after a WebAssembly trap, undo as a head entry over every entry kind, and a symmetric extrude's
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
@@ -700,8 +778,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 373 of 582 commands in the overlay;
-209 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 337 of 582 commands in the overlay;
+245 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

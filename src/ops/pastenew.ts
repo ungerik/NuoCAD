@@ -10,7 +10,9 @@ import { EDGE_BLENDS } from "./edgeRefs.js";
 import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import type { Body, Topology, Vec3 } from "../kernel/types.js";
 import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
-import { isPlaneCommand, PLANE_ROLE, planeRefOf } from "./constructplane.js";
+import { bodyDatum } from "./bodyMotion.js";
+import { constructRefList, datumOfRole, isConstructCommand, refValue, withRefAt } from "./construct.js";
+import { planeRefOf } from "./constructplane.js";
 import { featureIds } from "./featureBodies.js";
 import { commonAncestor, pickedPlacement, placedPick, transformIn } from "./frames.js";
 import type { OccurrenceState } from "./occurrences.js";
@@ -225,6 +227,10 @@ export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
     const r = folded.resolutions.get(conflictKey(s.stepId, ref));
     return r && "rebind" in r ? r.rebind : null;
   };
+  const centred = (ref: EntityRef): boolean => {
+    const r = folded.resolutions.get(conflictKey(s.stepId, ref));
+    return r !== undefined && "rebind" in r && r.centred === true;
+  };
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
     if (v === null || typeof v !== "object") return v;
@@ -240,12 +246,20 @@ export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
     const all = typeof o["all"] === "string" ? answer({ step: o["all"] }) : null;
     return all ? { ...o, all: all.step } : Object.fromEntries(Object.entries(o).map(([k, x]) => [k, walk(x)]));
   };
-  const params = walk(s.params) as Record<string, unknown>;
-  // A construction plane is named by its step id alone, whether a sketch lies on it or another plane is measured from it.
-  const key = s.command === "sketch.create" ? "plane" : isPlaneCommand(s.command) ? "base" : null;
-  const onPlane = key ? planeRefOf(params[key]) : null;
+  let params = walk(s.params) as Record<string, unknown>;
+  // Construction geometry is named by its step id alone, whether a sketch lies on it or another construction uses it.
+  const onPlane = s.command === "sketch.create" ? planeRefOf(params["plane"]) : null;
   const plane = onPlane && answer(onPlane);
-  if (key && plane) params[key] = plane.role === PLANE_ROLE ? plane.step : { face: plane };
+  if (plane) params["plane"] = refValue(plane, true);
+  for (const { at, ref, bare } of isConstructCommand(s.command) ? constructRefList(params) : []) {
+    const to = datumOfRole(ref.role) && answer(ref);
+    if (!to) continue;
+    params = withRefAt(params, at, refValue(to, bare));
+    // An answer from before an Offset Plane was measured from the face's centre (ResolutionChoice.centred) keeps its place.
+    if (s.command === "construct.plane.offset" && at === "/base" && !datumOfRole(to.role) && !centred(ref)) params["centred"] = false;
+  }
+  const datum = bodyDatum(s.command, params), onDatum = datum && answer(datum.ref);
+  if (onDatum) params = { ...params, [datum.key]: refValue(onDatum, datum.key === "plane") };
   // What a sketch edit drew and the files its references were picked on (sources.ts) are kept as recorded.
   const decided: Record<string, unknown> = Object.fromEntries(Object.entries(s.decided ?? {}).map(([k, v]) => [k, k === "sketch" || k === "sources" ? v : walk(v)]));
   const pick = placedPick(s);

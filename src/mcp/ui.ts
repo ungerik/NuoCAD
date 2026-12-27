@@ -31,7 +31,7 @@ export interface UiModifiers {
 
 /** One input, checked. */
 export type UiInput =
-  | ({ readonly id: "ui.click"; readonly at: UiPoint; readonly button: UiButton; readonly double: boolean } & UiModifiers)
+  | ({ readonly id: "ui.click"; readonly at: UiPoint; readonly button: UiButton; readonly double: boolean; readonly hold: boolean } & UiModifiers)
   | ({ readonly id: "ui.drag"; readonly from: UiPoint; readonly to: UiPoint; readonly via: readonly UiPoint[]; readonly button: UiButton; readonly steps: number } & UiModifiers)
   | ({ readonly id: "ui.key"; readonly key: string } & UiModifiers)
   | { readonly id: "ui.text"; readonly text: string }
@@ -97,7 +97,7 @@ export function uiInput(id: unknown, params: unknown): UiInput | ToolResult {
   const p = params ?? {};
   if (!isRecord(p)) return bad(tool, "/params", "an object", p);
   const known: Record<UiInputId, readonly string[]> = {
-    "ui.click": ["at", "button", "double", "shift", "ctrl", "alt", "meta"],
+    "ui.click": ["at", "button", "double", "hold", "shift", "ctrl", "alt", "meta"],
     "ui.drag": ["from", "to", "via", "button", "steps", "shift", "ctrl", "alt", "meta"],
     "ui.key": ["key", "shift", "ctrl", "alt", "meta"],
     "ui.text": ["text"],
@@ -105,7 +105,7 @@ export function uiInput(id: unknown, params: unknown): UiInput | ToolResult {
   };
   const extra = Object.keys(p).find((k) => !known[id as UiInputId].includes(k));
   if (extra !== undefined) return bad(tool, `/params/${extra}`, `${id} takes ${known[id as UiInputId].join(", ")}`, p[extra]);
-  for (const k of ["shift", "ctrl", "alt", "meta", "double"]) if (p[k] !== undefined && typeof p[k] !== "boolean") return bad(tool, `/params/${k}`, "true or false", p[k]);
+  for (const k of ["shift", "ctrl", "alt", "meta", "double", "hold"]) if (p[k] !== undefined && typeof p[k] !== "boolean") return bad(tool, `/params/${k}`, "true or false", p[k]);
   const mods: UiModifiers = { shift: p["shift"] === true, ctrl: p["ctrl"] === true, alt: p["alt"] === true, meta: p["meta"] === true };
   const button = p["button"] ?? "left";
   if (button !== "left" && button !== "right" && button !== "middle") return bad(tool, "/params/button", `"left" (the default), "right" or "middle"`, button);
@@ -113,7 +113,8 @@ export function uiInput(id: unknown, params: unknown): UiInput | ToolResult {
     case "ui.click": {
       const at = point(p["at"]);
       if (typeof at === "string") return bad(tool, "/params/at", at, p["at"]);
-      return { id: "ui.click", at, button, double: p["double"] === true, ...mods };
+      if (p["hold"] === true && p["double"] === true) return bad(tool, "/params/hold", "a press held or a double click, not both", true);
+      return { id: "ui.click", at, button, double: p["double"] === true, hold: p["hold"] === true, ...mods };
     }
     case "ui.drag": {
       const from = point(p["from"]), to = point(p["to"]);
@@ -162,7 +163,7 @@ export function uiTools(endpoint: UiEndpoint | null): Tool[] {
       name: "ui",
       title: "Mouse and keyboard",
       description:
-        "A person's input in the open NuoCAD tab, for tests and debugging: ui.click {at, button?, double?, shift?, ctrl?, alt?, meta?}, ui.drag {from, to, via?, steps?, button?, modifiers}, ui.key {key, modifiers}, ui.text {text} (typed into what has focus), ui.intent {command} (starts a command as its toolbar button does). A point is {x, y} (CSS pixels of the window), {world: [x, y, z]} (mm, through the user's camera) or {sketch: [x, y]} (mm on the open sketch). Off unless the user lets the agent use the mouse and keyboard (Preferences › Compute & MCP › MCP & Agent access) or the app runs in development mode. Prefer execute: input is for checking what a person's clicks and keys do.",
+        "A person's input in the open NuoCAD tab, for tests and debugging: ui.click {at, button?, double?, hold?, shift?, ctrl?, alt?, meta?} (hold: true keeps the button down long enough to open Select Other's list of everything under the pointer), ui.drag {from, to, via?, steps?, button?, modifiers} (from empty space with the left button it draws a selection box: left to right takes what is inside, right to left what it touches), ui.key {key, modifiers}, ui.text {text} (typed into what has focus), ui.intent {command} (starts a command as its toolbar button does). A point is {x, y} (CSS pixels of the window), {world: [x, y, z]} (mm, through the user's camera) or {sketch: [x, y]} (mm on the open sketch). Off unless the user lets the agent use the mouse and keyboard (Preferences › Compute & MCP › MCP & Agent access) or the app runs in development mode. Prefer execute: input is for checking what a person's clicks and keys do.",
       inputSchema: {
         type: "object",
         properties: { id: { type: "string", enum: [...UI_INPUTS], description: "The input" }, params: { type: "object", description: "Its params" } },

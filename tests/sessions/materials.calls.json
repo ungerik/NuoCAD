@@ -1,0 +1,864 @@
+{
+  "description": "Physical materials and mass (upstream material.*, body.mass, component.physical_override and inspect.center_of_mass at 0b976da3): a frame with a plate and a bracket placed twice, all of it weighing as Default until a component gets steel and the cube a walnut of the design's own, by name in any case; the card's density beside the assigned one, the look a material gives, the bill of materials with masses; the cube renamed, its material kept; a pattern whose copies follow the plate's material, then a split whose pieces keep it; the bracket's cube left out of the mass, a mass override, an independent copy that keeps both; the walnut edited, refused to go while bodies use it, deleted for oak, undone and redone; Default and an empty override take back; seven refusals and the engineering card's reads.",
+  "calls": [
+    {
+      "intent": "the Frame component",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Frame",
+          "parent": "root"
+        }
+      }
+    },
+    {
+      "intent": "a plate",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 100,
+          "width": 50,
+          "height": 10,
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "name": "Plate"
+        }
+      }
+    },
+    {
+      "intent": "the Bracket component",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Bracket",
+          "parent": "Frame"
+        }
+      }
+    },
+    {
+      "intent": "a cube",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 10,
+          "width": 10,
+          "height": 10,
+          "corner": [
+            120,
+            0,
+            0
+          ],
+          "operation": "new",
+          "name": "Cube"
+        }
+      }
+    },
+    {
+      "intent": "the bracket placed again, in the design",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.copy",
+        "params": {
+          "component": "Bracket",
+          "parent": "root",
+          "translate": [
+            0,
+            -60,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "intent": "back to the design",
+      "call": {
+        "op": "execute",
+        "id": "component.activate",
+        "params": {
+          "component": "root"
+        }
+      }
+    },
+    {
+      "intent": "nobody gave a material: all of it weighs as Default",
+      "read": "inspect.center_of_mass",
+      "params": {},
+      "expect": {
+        "without_material": [
+          "Plate",
+          "Cube"
+        ],
+        "mass_g": 67.08
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "steel for the frame's own bodies",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "component": "Frame",
+          "material": "steel"
+        }
+      }
+    },
+    {
+      "intent": "a material of the design's own",
+      "call": {
+        "op": "execute",
+        "id": "material.create",
+        "params": {
+          "name": "Walnut",
+          "density_g_cm3": 0.65,
+          "color": "#5c4033",
+          "physical_card": {
+            "schema_version": 1,
+            "designation": "Test walnut",
+            "family": "wood",
+            "sources": [
+              {
+                "id": "s",
+                "title": "Synthetic, not a specification",
+                "kind": "illustrative"
+              }
+            ],
+            "properties": [
+              {
+                "data": {
+                  "kind": "density",
+                  "kg_m3": 700
+                },
+                "source_id": "s"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "walnut for the cube",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "bodies": [
+            "Cube"
+          ],
+          "material": "WALNUT"
+        }
+      }
+    },
+    {
+      "intent": "the card's density beside the assigned one",
+      "read": "material.inspect",
+      "params": {
+        "material": "walnut"
+      },
+      "expect": {
+        "name": "Walnut",
+        "density_g_cm3": 0.65,
+        "density_comparison": {
+          "assigned_density_kg_m3": 650,
+          "card_density_kg_m3": 700
+        }
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the look comes from the material",
+      "read": "appearance.chain",
+      "params": {
+        "target": {
+          "body": "Cube"
+        }
+      },
+      "expect": {
+        "active": "material"
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "two placements of the cube, one plate",
+      "read": "assembly.bom",
+      "params": {
+        "mass": true
+      },
+      "expect": {
+        "rows": [
+          {
+            "definition": "Bracket",
+            "material": "Walnut",
+            "mass_g": 0.65,
+            "count": 2
+          },
+          {
+            "definition": "Frame",
+            "material": "Steel",
+            "mass_g": 392.5,
+            "count": 1
+          }
+        ],
+        "total_mass_g": 393.8
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the cube renamed",
+      "call": {
+        "op": "amend",
+        "stepId": "$3",
+        "params": {
+          "name": "Block"
+        }
+      }
+    },
+    {
+      "intent": "its material stays with it",
+      "read": "inspect.measure",
+      "params": {
+        "body": "Block"
+      },
+      "expect": {
+        "bodies": [
+          {
+            "name": "Block",
+            "material": "Walnut",
+            "mass_g": 0.65
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the plate three times",
+      "call": {
+        "op": "execute",
+        "id": "solid.pattern.rectangular",
+        "params": {
+          "bodies": [
+            "Plate"
+          ],
+          "dir1": [
+            0,
+            0,
+            1
+          ],
+          "count1": 3,
+          "spacing1": 30
+        }
+      }
+    },
+    {
+      "intent": "the copies are of steel too",
+      "read": "assembly.bom",
+      "params": {
+        "mass": true
+      },
+      "expect": {
+        "rows": [
+          {
+            "definition": "Bracket"
+          },
+          {
+            "definition": "Frame",
+            "material": "Steel",
+            "mass_g": 1177.5
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the copies follow the plate's material",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "bodies": [
+            "Plate"
+          ],
+          "material": "Aluminum"
+        }
+      }
+    },
+    {
+      "intent": "all three of aluminium",
+      "read": "assembly.bom",
+      "params": {
+        "mass": true
+      },
+      "expect": {
+        "rows": [
+          {
+            "definition": "Bracket"
+          },
+          {
+            "definition": "Frame",
+            "material": "Aluminum",
+            "mass_g": 405
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "into the frame",
+      "call": {
+        "op": "execute",
+        "id": "component.activate",
+        "params": {
+          "component": "Frame"
+        }
+      }
+    },
+    {
+      "intent": "the plate split",
+      "call": {
+        "op": "execute",
+        "id": "solid.split_body",
+        "params": {
+          "body": "Plate",
+          "plane": {
+            "origin": [
+              50,
+              0,
+              0
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "back to the design",
+      "call": {
+        "op": "execute",
+        "id": "component.activate",
+        "params": {
+          "component": "root"
+        }
+      }
+    },
+    {
+      "intent": "both pieces keep the material",
+      "read": "assembly.bom",
+      "params": {
+        "mass": true
+      },
+      "expect": {
+        "rows": [
+          {
+            "definition": "Bracket"
+          },
+          {
+            "definition": "Frame",
+            "material": "Aluminum",
+            "mass_g": 405
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the block left out of the mass",
+      "call": {
+        "op": "execute",
+        "id": "body.mass",
+        "params": {
+          "body": "Block",
+          "include": false
+        }
+      }
+    },
+    {
+      "intent": "it weighs nothing and is named",
+      "read": "component.properties",
+      "params": {
+        "component": "root"
+      },
+      "expect": {
+        "left_out": [
+          "Block"
+        ],
+        "total": {
+          "mass_g": 405
+        }
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the same again changes nothing",
+      "call": {
+        "op": "execute",
+        "id": "body.mass",
+        "params": {
+          "bodies": [
+            "Block"
+          ],
+          "include": false
+        }
+      }
+    },
+    {
+      "intent": "a measured mass for the bracket",
+      "call": {
+        "op": "execute",
+        "id": "component.physical_override",
+        "params": {
+          "component": "Bracket",
+          "mass": 0.002,
+          "com": [
+            125,
+            5,
+            5
+          ]
+        }
+      }
+    },
+    {
+      "intent": "kept with the bracket",
+      "read": "component.properties",
+      "params": {
+        "component": "Bracket"
+      },
+      "expect": {
+        "physical_override": {
+          "mass": 0.002,
+          "com": [
+            125,
+            5,
+            5
+          ],
+          "inertia": null
+        }
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "an independent copy of the bracket",
+      "call": {
+        "op": "execute",
+        "id": "component.paste_new",
+        "params": {
+          "component": "Bracket",
+          "translate": [
+            0,
+            80,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the block counts again",
+      "call": {
+        "op": "execute",
+        "id": "body.mass",
+        "params": {
+          "component": "Bracket",
+          "include": true
+        }
+      }
+    },
+    {
+      "intent": "a lighter walnut under a new name",
+      "call": {
+        "op": "execute",
+        "id": "material.edit",
+        "params": {
+          "material": "Walnut",
+          "density_g_cm3": 0.6,
+          "name": "Black Walnut",
+          "physical_card": null
+        }
+      }
+    },
+    {
+      "intent": "the copy keeps its material and stays out of the mass",
+      "read": "assembly.bom",
+      "params": {
+        "mass": true
+      },
+      "expect": {
+        "rows": [
+          {
+            "definition": "Bracket",
+            "material": "Black Walnut",
+            "mass_g": 0.6,
+            "count": 2
+          },
+          {
+            "material": "Black Walnut",
+            "mass_g": 0,
+            "count": 1
+          },
+          {
+            "definition": "Frame"
+          }
+        ],
+        "total_mass_g": 406.2
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "deleting a material in use",
+      "call": {
+        "op": "execute",
+        "id": "material.delete",
+        "params": {
+          "material": "Black Walnut"
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "deleted, oak instead",
+      "call": {
+        "op": "execute",
+        "id": "material.delete",
+        "params": {
+          "material": "Black Walnut",
+          "replace": "Oak"
+        }
+      }
+    },
+    {
+      "intent": "oak now",
+      "read": "inspect.measure",
+      "params": {
+        "body": "Block"
+      },
+      "expect": {
+        "bodies": [
+          {
+            "name": "Block",
+            "material": "Oak",
+            "mass_g": 0.75
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "undo the delete",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "walnut again",
+      "read": "inspect.measure",
+      "params": {
+        "body": "Block"
+      },
+      "expect": {
+        "bodies": [
+          {
+            "name": "Block",
+            "material": "Black Walnut"
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "redo it",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "the plate's material taken away",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "bodies": [
+            "Plate"
+          ],
+          "material": "Default"
+        }
+      }
+    },
+    {
+      "intent": "the override taken away",
+      "call": {
+        "op": "execute",
+        "id": "component.physical_override",
+        "params": {
+          "component": "Bracket"
+        }
+      }
+    },
+    {
+      "intent": "a built-in material's name",
+      "call": {
+        "op": "execute",
+        "id": "material.create",
+        "params": {
+          "name": "Steel",
+          "density_g_cm3": 7.8
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "a density of nothing",
+      "call": {
+        "op": "execute",
+        "id": "material.create",
+        "params": {
+          "name": "Air",
+          "density_g_cm3": 0
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "a built-in material edited",
+      "call": {
+        "op": "execute",
+        "id": "material.edit",
+        "params": {
+          "material": "Oak",
+          "density_g_cm3": 0.7
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "a material that is not there",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "bodies": [
+            "Block"
+          ],
+          "material": "Black Walnut"
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "the design has no override",
+      "call": {
+        "op": "execute",
+        "id": "component.physical_override",
+        "params": {
+          "component": "root",
+          "mass": 1
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "a material step is not amended",
+      "call": {
+        "op": "amend",
+        "stepId": "$8",
+        "params": {
+          "name": "Teak",
+          "density_g_cm3": 0.65
+        }
+      },
+      "refused": "Disabled"
+    },
+    {
+      "intent": "a card with a Poisson ratio no material has",
+      "read": "material.properties.validate",
+      "params": {
+        "card": {
+          "schema_version": 1,
+          "designation": "x",
+          "family": "metal",
+          "sources": [
+            {
+              "id": "s",
+              "title": "t",
+              "kind": "illustrative"
+            }
+          ],
+          "properties": [
+            {
+              "data": {
+                "kind": "elasticity",
+                "model": {
+                  "symmetry": "isotropic",
+                  "young_modulus_pa": 70000000000.0,
+                  "poisson_ratio": 0.6
+                }
+              },
+              "source_id": "s"
+            }
+          ]
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "Young's modulus of wood across its grain",
+      "read": "material.properties.directional",
+      "params": {
+        "direction": [
+          0,
+          1,
+          0
+        ],
+        "card": {
+          "schema_version": 1,
+          "designation": "x",
+          "family": "wood",
+          "sources": [
+            {
+              "id": "s",
+              "title": "t",
+              "kind": "illustrative"
+            }
+          ],
+          "properties": [
+            {
+              "data": {
+                "kind": "elasticity",
+                "model": {
+                  "symmetry": "orthotropic",
+                  "axes": "wood_lrt",
+                  "young_moduli_pa": [
+                    12000000000.0,
+                    3000000000.0,
+                    1000000000.0
+                  ],
+                  "shear_moduli_pa": [
+                    2000000000.0,
+                    1000000000.0,
+                    500000000.0
+                  ],
+                  "poisson_ratios": [
+                    0.2,
+                    0.1,
+                    0.02
+                  ]
+                }
+              },
+              "source_id": "s"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "young_modulus_pa": 3000000000
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the list ends with none of the design's own",
+      "read": "material.list",
+      "params": {},
+      "expect": {
+        "materials": [
+          {
+            "name": "Default",
+            "density_g_cm3": 1.29
+          },
+          {
+            "name": "Steel",
+            "density_g_cm3": 7.85
+          },
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {}
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the bracket's second placement",
+      "read": "occurrence.properties",
+      "params": {
+        "occurrence": "$4"
+      },
+      "expect": {
+        "left_out": [],
+        "bodies": [
+          {
+            "name": "Block",
+            "material": "Oak",
+            "mass_g": 0.75
+          }
+        ],
+        "total": {
+          "mass_g": 0.75
+        }
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the looks the materials give",
+      "read": "appearance.list",
+      "params": {},
+      "expect": {
+        "in_design": [
+          {
+            "name": "Oak",
+            "sources": [
+              "material"
+            ]
+          },
+          {}
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the bracket for the other hand",
+      "call": {
+        "op": "execute",
+        "id": "component.mirror",
+        "params": {
+          "components": [
+            "Bracket"
+          ],
+          "plane": "YZ",
+          "as": "opposite_hand"
+        }
+      }
+    },
+    {
+      "intent": "the mirrored block is of oak too",
+      "read": "inspect.measure",
+      "params": {
+        "body": "Block (mirror)"
+      },
+      "expect": {
+        "bodies": [
+          {
+            "material": "Oak",
+            "mass_g": 0.75
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    }
+  ]
+}

@@ -2,21 +2,29 @@
 // the nearest face: src/view/cover.ts, slack 0.02 · scene radius; in Wireframe nothing hides them, viewport.rs:4124),
 // then faces by ray depth, then origin and construction planes, nearest first (a face beats a plane at the same depth). While a dialog waits
 // for a plane the planes are drawn through the model, and one the nearest face hides is picked through it (upstream #5431).
+// Construction points are picked before edges and through the model, as they are drawn, construction axes after edges
+// (viewport.rs at 0b976da3).
 
 import * as THREE from "three";
-import type { DisplayTessellation } from "../../kernel/types";
+import type { DisplayTessellation, Vec3 } from "../../kernel/types";
 import type { BodyView, PickRef } from "../../runtime/protocol";
 import { hiddenBehind } from "../../view/cover";
+import type { Segment } from "../../view/datums";
+import { rayMesh } from "../../view/pick";
 import { rayPlane, type DrawnPlane } from "../../view/planes";
+import { cutAway, type DrawnSection } from "../../view/section";
 import type { PlaneName, Sel } from "../store";
 import type { V3 } from "./camera";
 import { edgesNear, rayFace } from "./pickMesh";
-import { pixelReach, rayAt, toScreen, view } from "./view";
+import { inFront, pixelReach, rayAt, toScreen, view } from "./view";
 import { dot } from "../../geom/vec3";
 
 const EDGE_PX = 6;
 /** How near (px) a click must land to a body's corner to pick it. */
 const VERTEX_PX = 8;
+/** How near (px) to a construction axis, and to a construction point. */
+export const AXIS_PX = 5;
+export const POINT_PX = 8;
 
 /** A face's outward normal when it is flat (every vertex normal of its triangles the same, within 1e-4), else null:
  *  where Insert Canvas draws the image on a face before the core places it there (sketchplane.ts faceFrame). */
@@ -47,14 +55,23 @@ export interface PickInput {
   readonly bodies: readonly BodyView[];
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   readonly hidden: ReadonlySet<string>;
+  /** The Section Analysis the bodies are cut by: `meshes` then holds them cut (section/shown.ts). */
+  readonly section?: DrawnSection | undefined;
   /** The construction planes shown, sized for the camera. */
   readonly planes?: readonly DrawnPlane[];
+  /** The construction axes shown, from end to end as drawn, and the points. */
+  readonly axes?: readonly { readonly id: string; readonly ends: Segment }[];
+  readonly points?: readonly { readonly id: string; readonly at: V3 }[];
   /** Side of the origin plane squares; 0 when the origin is hidden. */
   readonly planeSize: number;
   /** Only these kinds may be picked (a dialog's active input; ui-egui viewport.rs:1722-1727). */
   readonly accept: ReadonlySet<Sel["kind"]>;
   /** Planes drawn and picked through bodies (a dialog waits for a plane). */
   readonly planesXray: boolean;
+  /** Axes drawn and picked through bodies (a dialog waits for one). */
+  readonly axesXray?: boolean;
+  /** Whether a face or an edge may be picked, where a dialog takes some only; one it may not is passed over. */
+  readonly takes?: (body: BodyView, kind: "face" | "edge", index: number) => boolean;
   /** The Wireframe style draws no faces, so no face hides a corner or an edge (they are still picked themselves). */
   readonly wireframe?: boolean;
 }
@@ -65,6 +82,34 @@ export interface Pick {
   /** The further place of its component the body, face, edge or corner was picked in (BodyView.placement), which `sel` does not say;
    *  absent in the first. */
   readonly placement?: number;
+}
+
+/** The face that closes a section's cut, nearest along a ray. */
+export interface CapHit {
+  readonly body: BodyView;
+  readonly plane: number;
+  readonly normal: Vec3;
+  readonly distance: number;
+}
+
+/** `only`: of this body, hidden or not, rather than of those shown. */
+export function nearestCap(origin: Vec3, dir: Vec3, input: PickInput, only?: BodyView): CapHit | null {
+  let best: CapHit | null = null;
+  if (input.section)
+    for (const b of only ? [only] : input.bodies)
+      for (const cap of !only && input.hidden.has(b.name) ? [] : (input.section.bodies.get(b)?.caps ?? [])) {
+        const hit = rayMesh({ origin, dir }, cap);
+        if (hit && (!best || hit.t < best.distance)) best = { body: b, plane: cap.plane, normal: cap.normal, distance: hit.t };
+      }
+  return best;
+}
+
+/** The section plane whose cut face is under the pointer with nothing before it, by its id, or null. */
+export function sectionPlaneAt(x: number, y: number, input: PickInput): number | null {
+  const ray = rayAt(x, y), cap = nearestCap(ray.origin.toArray() as Vec3, ray.direction.toArray() as Vec3, input);
+  if (!cap) return null;
+  const face = pickAt(x, y, { ...input, section: undefined, planeSize: 0, accept: new Set(["face"]) });
+  return face && face.point.distanceTo(ray.origin) < cap.distance ? null : cap.plane;
 }
 
 /** A corner or an edge in reach of the pointer: `px` from it, `point` where it is under it. */
@@ -83,13 +128,19 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   const ray = rayAt(x, y);
   const from = ray.origin.toArray() as V3, along = ray.direction.toArray() as V3;
   // Nearest face.
-  let face: { body: string; index: number; distance: number; point: THREE.Vector3; placement: number | undefined; flat: PickRef["flat"] } | null = null;
+  let face: { view: BodyView; body: string; index: number | null; distance: number; point: THREE.Vector3; placement: number | undefined; flat: PickRef["flat"] } | null = null;
   for (const b of input.bodies) {
     if (input.hidden.has(b.name)) continue;
     const mesh = input.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
     const hit = rayFace(mesh, from, along, face?.distance);
-    if (hit) face = { body: b.name, index: hit.face, distance: hit.distance, point: ray.at(hit.distance, new THREE.Vector3()), placement: b.placement, flat: b.faces[hit.face]?.flat };
+    if (hit) face = { view: b, body: b.name, index: hit.face, distance: hit.distance, point: ray.at(hit.distance, new THREE.Vector3()), placement: b.placement, flat: b.faces[hit.face]?.flat };
+  }
+  // Where a section closes a body, the cut face hides what is behind it as a face does, and is no face of the body.
+  const cap = nearestCap(from as Vec3, along as Vec3, input);
+  if (cap && !(face && face.distance <= cap.distance)) {
+    const point = ray.at(cap.distance, new THREE.Vector3());
+    face = { view: cap.body, body: cap.body.name, index: null, distance: cap.distance, point, placement: cap.body.placement, flat: { origin: point.toArray() as Vec3, normal: cap.normal } };
   }
   const slack = 0.02 * view.pickRadius;
   const hides = face && !input.wireframe ? hiddenBehind({ origin: from, dir: along }, face.distance, face.flat, slack) : () => false;
@@ -102,15 +153,20 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
         const s = toScreen(v.point);
         if (!s) return;
         const px = Math.hypot(s.x - x, s.y - y);
-        if (px > VERTEX_PX || (best && px >= best.px)) return;
-        const world = new THREE.Vector3(...v.point);
-        if (hides(v.point)) return;
-        best = { body: b, index: k, px, point: world };
+        if (px > VERTEX_PX || (best && px >= best.px) || cutAway(input, v.point) || hides(v.point)) return;
+        best = { body: b, index: k, px, point: new THREE.Vector3(...v.point) };
       });
     }
     if (best) {
       return pickOf("vertex", best);
     }
+  }
+  if (input.accept.has("cpoint")) {
+    const best = nearest(input.points ?? [], POINT_PX, (p) => {
+      const s = toScreen(p.at);
+      return s && { px: Math.hypot(s.x - x, s.y - y), point: p.at };
+    });
+    if (best) return { sel: { kind: "cpoint", step: best.id }, point: new THREE.Vector3(...best.point) };
   }
   // Edges in screen space, hidden ones excluded.
   if (input.accept.has("edge")) {
@@ -122,6 +178,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
       if (!mesh) continue;
       for (const k of edgesNear(mesh, from, along, reach)) {
         const e = mesh.edges[k]!;
+        if (input.takes && !input.takes(b, "edge", k)) continue;
         for (let i = e.start; i + 1 < e.start + e.count; i += 2) {
           const a = [mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!] as const;
           const c = [mesh.lines[3 * i + 3]!, mesh.lines[3 * i + 4]!, mesh.lines[3 * i + 5]!] as const;
@@ -142,16 +199,39 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
       return pickOf("edge", best);
     }
   }
+  if (input.accept.has("caxis")) {
+    const best = nearest(input.axes ?? [], AXIS_PX, ({ ends }) => {
+      // An axis runs through the whole model: close up, one of its ends is often behind a perspective eye.
+      const seen = inFront(...ends);
+      if (!seen) return null;
+      const [a, b] = seen, sa = toScreen(a), sb = toScreen(b);
+      const point = raySegmentClosest(ray.origin, ray.direction, a, b);
+      return sa && sb && (input.axesXray || !hides(point)) ? { px: segDist(x, y, sa, sb), point } : null;
+    });
+    if (best) return { sel: { kind: "caxis", step: best.id }, point: new THREE.Vector3(...best.point) };
+  }
   const originPlane = input.planeSize > 0 && input.accept.has("plane") ? pickPlane(ray, input.planeSize) : null;
   const built = input.accept.has("cplane") ? pickConstructionPlane(ray, input.planes ?? []) : null;
   const plane = built && (!originPlane || built.point.distanceTo(ray.origin) < originPlane.point.distanceTo(ray.origin)) ? built : originPlane;
   const depth = plane ? ray.origin.distanceTo(plane.point) : Infinity;
   const through = plane !== null && input.planesXray && face !== null && depth > face.distance + slack;
   if (face && !through && face.distance <= depth + slack) {
-    if (input.accept.has("face")) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
+    // A cut face is picked as its body, never as a face; like a face the dialog does not take, it is then passed over.
+    if (face.index === null && !input.accept.has("body") && !input.takes) return null;
+    if (face.index !== null && input.accept.has("face") && (!input.takes || input.takes(face.view, "face", face.index))) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
     if (input.accept.has("body")) return { sel: { kind: "body", body: face.body }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
   }
   return plane;
+}
+
+/** The item nearest the pointer, within `reach` px of it. */
+function nearest<T extends { readonly id: string }>(items: readonly T[], reach: number, near: (item: T) => { readonly px: number; readonly point: V3 } | null): { readonly id: string; readonly px: number; readonly point: V3 } | null {
+  let best: { id: string; px: number; point: V3 } | null = null;
+  for (const item of items) {
+    const at = near(item);
+    if (at && at.px <= reach && (!best || at.px < best.px)) best = { id: item.id, ...at };
+  }
+  return best;
 }
 
 /** The nearest construction plane the ray meets in its drawn rectangle. */

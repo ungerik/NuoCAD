@@ -10,6 +10,7 @@ import type { SketchSolver } from "../sketch/solver.js";
 import type { AssetStore } from "./assets.js";
 import { PilotCadOps } from "./cadops.js";
 import { Replayer } from "./replay.js";
+import type { SavedSection } from "./section.js";
 
 /** Which entries a replay walks: every entry in the order it was appended (an undo is seen as an undo), or only the
  *  entries the final design is built from, in order. */
@@ -81,6 +82,9 @@ export interface Fingerprint {
   /** Where the components are placed (step A1), when the design has any component: each placement's component, parent,
    *  name, grounding and its row-major 3×4 transform in the parent. */
   readonly occurrences?: readonly { readonly id: string; readonly component: string; readonly parent: string; readonly name: string; readonly grounded: boolean; readonly transform: readonly number[] }[];
+  /** The construction planes, axes and points, when the design has any: `at` is a plane's or axis's origin or where the
+   *  point is, mm; `dir` a plane's normal and x axis, or the way an axis runs. */
+  readonly construction?: readonly { readonly step: string; readonly kind: "plane" | "axis" | "point"; readonly name: string; readonly component?: string; readonly at: readonly number[]; readonly dir?: readonly number[] }[];
   /** How many requirements stand in each status, while the design has any. */
   readonly requirements?: Readonly<Record<string, number>>;
   /** The canvases (reference images), when the design has any: what each shows and where its corners are (bottom-left,
@@ -95,12 +99,21 @@ export interface Fingerprint {
   readonly threads?: readonly { readonly step: string; readonly body: string; readonly designation: string; readonly drill_diameter: number; readonly start: number; readonly end: number; readonly hand: string; readonly class?: string; readonly starts?: number; readonly modeled?: true }[];
   /** Non-root components (C1), when the design has any. Absent when all-root so pre-C1 golden files read as before. */
   readonly components?: readonly { readonly id: string; readonly name: string; readonly parent: string; readonly metadata?: Readonly<Record<string, unknown>>; readonly properties?: Readonly<Record<string, string>> }[];
+  /** The saved Section Analyses (section.ts) in their order, when the design has any: each one's planes as they cut. Absent
+   *  without them. They build no geometry, so nothing else in the fingerprint follows from them. */
+  readonly sections?: readonly SavedSection[];
   /** Root component name when renamed from "Untitled" (C1). Absent otherwise. */
   readonly rootName?: string;
 }
 
 export function fingerprint(ops: PilotCadOps): Fingerprint {
   const s = ops.getState();
+  const of = (x: { readonly component?: string }) => (x.component ? { component: x.component } : {});
+  const construction: NonNullable<Fingerprint["construction"]> = [
+    ...(s.planes ?? []).map((p) => ({ step: p.id, kind: "plane" as const, name: p.name, ...of(p), at: [...p.frame.origin], dir: [...p.frame.normal, ...p.frame.xDir] })),
+    ...(s.axes ?? []).map((a) => ({ step: a.id, kind: "axis" as const, name: a.name, ...of(a), at: [...a.origin], dir: [...a.dir] })),
+    ...(s.points ?? []).map((p) => ({ step: p.id, kind: "point" as const, name: p.name, ...of(p), at: [...p.at] })),
+  ];
   return {
     revision: s.revision,
     head: s.head,
@@ -126,11 +139,13 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     })),
     conflicts: s.conflicts.map((c) => c.conflictKey).sort(),
     ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
+    ...(construction.length ? { construction } : {}),
     ...(s.metadata ? { metadata: s.metadata } : {}),
     ...(s.requirements ? { requirements: s.requirements } : {}),
     ...(s.threads?.length ? { threads: s.threads.map((t) => ({ step: t.step, body: t.body, designation: t.designation, drill_diameter: t.drill_diameter, start: t.start, end: t.end, hand: t.hand, ...(t.class ? { class: t.class } : {}), ...(t.starts ? { starts: t.starts } : {}), ...(t.modeled ? { modeled: true as const } : {}) })) } : {}),
     ...(s.components?.length ? { components: s.components.map((c) => ({ id: c.id, name: c.name, parent: c.parent, ...(c.metadata ? { metadata: c.metadata } : {}), ...(c.properties ? { properties: c.properties } : {}) })) } : {}),
     ...(s.occurrences?.length ? { occurrences: s.occurrences.map((o) => ({ id: o.id, component: o.component, parent: o.parent, name: o.name, grounded: o.grounded, transform: [...o.transform] })) } : {}),
+    ...(s.savedSections?.length ? { sections: s.savedSections.map((x) => ({ name: x.name, planes: x.planes, hatch: x.hatch })) } : {}),
     ...(s.rootName ? { rootName: s.rootName } : {}),
   };
 }
@@ -183,7 +198,17 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
   exact("sketches", want.sketches, got.sketches);
   exact("design properties", want.metadata ?? {}, got.metadata ?? {});
   exact("requirements", want.requirements ?? {}, got.requirements ?? {});
+  exact("saved sections", want.sections ?? [], got.sections ?? []);
   exact("threads", want.threads ?? [], got.threads ?? []);
+  const built = (f: Fingerprint) => (f.construction ?? []).map(({ at: _a, dir: _d, ...rest }) => (void _a, void _d, rest));
+  exact("construction", built(want), built(got));
+  if (JSON.stringify(built(want)) === JSON.stringify(built(got))) {
+    (want.construction ?? []).forEach((c, i) => {
+      const g = got.construction![i]!;
+      const far = (a: readonly number[], b: readonly number[], t: number) => a.length !== b.length || a.some((v, k) => Math.abs(v - b[k]!) > t);
+      if (far(c.at, g.at, tol.mm) || far(c.dir ?? [], g.dir ?? [], tol.relative)) out.push(`construction ${c.kind} ${c.name}: recorded ${JSON.stringify([c.at, c.dir])}, replayed ${JSON.stringify([g.at, g.dir])}`);
+    });
+  }
   const shown = (f: Fingerprint) => (f.canvases ?? []).map(({ corners: _c, ...rest }) => (void _c, rest));
   exact("canvases", shown(want), shown(got));
   for (const w of want.canvases ?? []) {

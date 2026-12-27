@@ -6,7 +6,8 @@
 // A port of solidcraft crates/doc/src/eval_more.rs (sample_chain, rib_tool, exact_rib_outline, extend_rib_ends,
 // rib_tool_normal, ray_entry, point_on_polyline), crates/doc/src/eval.rs (SolvedSketch::chain_order) and
 // solidcore/crates/solidcore-ops/src/measure.rs (leaves_support_edge) at 0b976da3bc2406ccde5b057f049805e1a13a8ab6
-// (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+// (crates/: MIT OR Apache-2.0, taken under MIT; solidcore/: Apache-2.0 only, rewritten here in TypeScript; see NOTICE and
+// ATTRIBUTION.md).
 
 import { insidePolygon } from "../geom/polygon.js";
 import { add, scale, sub, unit } from "../geom/vec3.js";

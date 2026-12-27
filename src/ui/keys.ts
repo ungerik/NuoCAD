@@ -23,14 +23,20 @@ import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
 import { canvasDragCancel } from "./viewport/canvasPick";
+import { boxCancel } from "./viewport/boxSelect";
+import { cancelFeatureDrag, hideFeatureDims } from "./viewport/featureDims";
 import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
-import { deletePlane, planeById, selectedPlanes, usePlaneRename } from "./planeActions";
+import { datumById, deleteDatum, isStepSel, selectedDatums, useDatumRename } from "./planeActions";
+import { renameSectionRow, toggleSectionRow } from "./section/actions";
+import { closeSectionCard } from "./section/SectionStatus";
 import { loadCommand, newDesign, saveAsCommand, saveCommand } from "./file";
 import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
 import { voiceBusy } from "./voice";
 import { camera, pan } from "./viewport/camera";
 import { arrowTurn } from "./viewport/navigation";
+import { pickedPlaces } from "./picked";
+import { removePlacements } from "./shell/itemMenus";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
 import { useNavMode } from "./viewport/NavBar";
@@ -162,6 +168,8 @@ export function installKeys(): () => void {
         if (s.replay && !s.dialog && !s.sbox) return void stopReplay();
         if (dragCancel()) return; // the drag is dropped; the geometry stays where it was
         if (canvasDragCancel()) return; // a canvas being dragged stays where it was
+        if (cancelFeatureDrag()) return; // a value being dragged on the model stays as it was
+        if (boxCancel()) return; // a box being dragged selects nothing
         if (s.sbox) return s.openSBox(null);
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
         // A quick second press in a sketch finishes it; not while a tool is still out (its first Esc only dropped its
@@ -171,6 +179,8 @@ export function installKeys(): () => void {
         if (!e.repeat && escapeTwice(e.timeStamp ?? performance.now()) && prefs().escape_twice_finishes_sketch && !s.tool && !s.dialog && s.snapshot?.state.activeSketch != null) return otherKey(), void escapeSketch();
         if (s.tool) return toolEscape();
         if (s.dialog) return void (s.busy || s.cancelDialog()); // an applied edit in flight is not cancelled
+        if (closeSectionCard()) return;
+        hideFeatureDims();
         return s.select(null);
       case " ":
         // Space stops a replay (a demo) where it is, and plays it on; not on a focused button, which Space clicks, and not
@@ -206,26 +216,33 @@ export function installKeys(): () => void {
         // Canvases picked: canvas.delete, the locked ones left out (upstream delete.rs `canvases`).
         const canvases = selectedCanvases();
         if (canvases.length) return void deleteCanvases(canvases.map((c) => c.id));
-        const f = s.selection.find((x) => x.kind === "feature" || x.kind === "cplane");
-        if (f && (f.kind === "feature" || f.kind === "cplane")) resetToolPending(), void (planeById(f.step) ? deletePlane(f.step) : s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature"));
+        // What belongs to a finished sketch goes with it, a placement alone (upstream delete.rs).
+        const places = pickedPlaces(s.selection, s.snapshot);
+        if (places.length) return resetToolPending(), void removePlacements(places.map((p) => p.occurrence));
+        if (s.selection.some((x) => x.kind === "region")) return s.say("A profile goes with its sketch: edit the sketch to delete a region, or select the body's faces", true);
+        if (s.selection.some((x) => x.kind === "excurve" || x.kind === "expoint")) return s.say("Edit the source sketch to delete its geometry", true);
+        const f = s.selection.find(isStepSel);
+        if (f) resetToolPending(), void (datumById(f.step) ? deleteDatum(f.step) : s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature"));
         return;
       }
       case "F2": {
-        // Rename the canvas or the construction plane picked (upstream's F2), in its browser row.
+        // Rename the canvas, the construction geometry or the saved section picked (upstream's F2), in its browser row.
+        if (renameSectionRow(!e.repeat && !s.dialog)) return e.preventDefault();
         const c = selectedCanvases().at(-1);
-        const plane = c ? undefined : selectedPlanes().at(-1);
-        if ((!c && !plane) || e.repeat || s.dialog) return;
+        const datum = c ? undefined : selectedDatums().at(-1);
+        if ((!c && !datum) || e.repeat || s.dialog) return;
         e.preventDefault();
-        if (!c) return usePlaneRename.setState({ id: plane!.id });
+        if (!c) return useDatumRename.setState({ id: datum!.id });
         return useCanvasRename.setState({ id: c.id });
       }
       case "v":
       case "V": {
         // Show/Hide the canvases picked (upstream's V), and the bodies the picked Features rows made (upstream dd4a40b25c,
-        // #31675): hidden all when any shows, else shown. With neither picked V is no key of NuoCAD's.
+        // #31675): hidden all when any shows, else shown; and the row picked in the Analysis folder. With none picked V is no key of NuoCAD's.
+        if (!e.shiftKey && toggleSectionRow(!e.repeat && !s.dialog)) return e.preventDefault();
         const picked = selectedCanvases();
         const made = s.snapshot ? bodiesMadeBy(s.snapshot, s.selection.flatMap((x) => (x.kind === "feature" ? [x.step] : []))) : [];
-        const planes = selectedPlanes().map((p) => p.id);
+        const planes = selectedDatums().map((p) => p.id);
         if ((!picked.length && !made.length && !planes.length) || e.shiftKey) break;
         e.preventDefault();
         if (e.repeat || s.dialog) return;
@@ -239,8 +256,8 @@ export function installKeys(): () => void {
       case "Enter": {
         // Outside a sketch only: in one, Enter belongs to the tool and its boxes (upstream binds no Edit Feature to it),
         // and Edit Feature would finish the sketch. Held, it opens the dialog once.
-        const f = s.selection.find((x) => x.kind === "feature" || x.kind === "cplane");
-        if (f && (f.kind === "feature" || f.kind === "cplane") && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
+        const f = s.selection.find(isStepSel);
+        if (f && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
         return;
       }
       case "ArrowLeft":

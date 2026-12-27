@@ -60,8 +60,8 @@ function pickMesh(mesh: DisplayTessellation): PickMesh {
 /** The nearest triangle the ray from `o` along the unit vector `d` meets, from either side: its face and how far along the
  *  ray, nearer than `within`; the first of several as near. The test is three's Ray.intersectTriangle (Woop, Benthin, Wald:
  *  "Watertight Ray/Triangle Intersection", JCGT vol. 2 no. 1, 2013), so no ray falls between two triangles that share an
- *  edge; what depends on the ray alone is worked out once. */
-export function rayFace(mesh: DisplayTessellation, o: V3, d: V3, within = Infinity): { face: number; distance: number } | null {
+ *  edge; what depends on the ray alone is worked out once. `only`: that face alone. */
+export function rayFace(mesh: DisplayTessellation, o: V3, d: V3, within = Infinity, only = -1): { face: number; distance: number } | null {
   const { runs, boxes } = pickMesh(mesh);
   const { positions: p, indices } = mesh;
   // The axis the ray runs along most, and the other two; which of them comes first tells nothing here, where a triangle
@@ -73,7 +73,7 @@ export function rayFace(mesh: DisplayTessellation, o: V3, d: V3, within = Infini
   const ox = o[kx]!, oy = o[ky]!, oz = o[kz]!;
   let best = within, face = -1;
   for (let r = 0; r < runs.length; r += 3) {
-    if (!meetsBox(boxes, 2 * r, o, d, best)) continue;
+    if ((only >= 0 && runs[r] !== only) || !meetsBox(boxes, 2 * r, o, d, best)) continue;
     for (let i = runs[r + 1]!, end = runs[r + 2]!; i + 2 < end; i += 3) {
       const a = 3 * indices[i]!, b = 3 * indices[i + 1]!, c = 3 * indices[i + 2]!;
       const az = p[a + kz]! - oz, bz = p[b + kz]! - oz, cz = p[c + kz]! - oz;
@@ -89,6 +89,14 @@ export function rayFace(mesh: DisplayTessellation, o: V3, d: V3, within = Infini
     }
   }
   return face < 0 ? null : { face, distance: best };
+}
+
+/** Every face the ray meets, nearest first, each where it is first met: what lies behind the nearest too. */
+export function rayFaces(mesh: DisplayTessellation, o: V3, d: V3): { face: number; distance: number }[] {
+  const { runs, boxes } = pickMesh(mesh);
+  const near = new Set<number>();
+  for (let r = 0; r < runs.length; r += 3) if (meetsBox(boxes, 2 * r, o, d, Infinity)) near.add(runs[r]!);
+  return [...near].flatMap((face) => rayFace(mesh, o, d, Infinity, face) ?? []).sort((a, b) => a.distance - b.distance);
 }
 
 /** Whether the ray meets the box at `boxes[k…]` nearer than `within`, a little outside it included: roundoff must not

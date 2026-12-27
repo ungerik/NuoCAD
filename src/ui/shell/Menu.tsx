@@ -9,7 +9,7 @@
 // it (`onSide`), and a press on the menu's title dragged to a row picks that row (`pickOnRelease`). The buttons that open
 // a menu say so themselves (aria-haspopup, and aria-expanded while it is open), from their first render on.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Kbd } from "../components/ui/display.js";
 import { Icon } from "../icons/Icon";
 import { keyNames } from "../prefs";
@@ -22,7 +22,8 @@ import { useStorageDialog } from "../dialogs/storageState";
 
 export type MenuItem =
   | "sep"
-  | { readonly heading: string }
+  /** `chips`: buttons in a line under it that change what the rows below list, one of them on; the menu stays open. */
+  | { readonly heading: string; readonly chips?: readonly { readonly label: string; readonly on: boolean; readonly run: () => void }[] }
   | {
       readonly label: string;
       readonly icon?: string;
@@ -36,7 +37,11 @@ export type MenuItem =
       readonly checked?: boolean;
       /** The menu stays open after this row runs (upstream's View menu, close_on_pick false), showing the new state. */
       readonly stay?: boolean;
-      readonly run?: () => void;
+      /** In a tree: how deep the row is, and what folds the rows under it, with their count. */
+      readonly depth?: number;
+      readonly fold?: { readonly open: boolean; readonly count: number; readonly run: () => void };
+      /** `add`: Shift or Ctrl/Cmd was held at the click (Select Other's rows add to the selection then). */
+      readonly run?: (add?: boolean) => void;
     };
 
 /** The keys an open menu takes for itself: nothing behind it (a dialog, the viewport's arrow keys) sees them. */
@@ -71,8 +76,8 @@ const SLIP = 8;
  *  pressed, for a menu that stands beside others in a menu bar. `pickOnRelease`: a mouse button pressed before the menu
  *  opened picks the row it is released over, and closes the menu when released outside it. Released where an anchor
  *  stands, or up to SLIP beside it, it does neither: a plain click ends there, also where a short window has the menu
- *  cover its button. */
-export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pickOnRelease = false }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean; onSide?: ((step: -1 | 1) => void) | undefined; pickOnRelease?: boolean }) {
+ *  cover its button. `onLit`: the row that is lit changed, by the pointer or the keys (-1: none). */
+export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pickOnRelease = false, onLit }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean; onSide?: ((step: -1 | 1) => void) | undefined; pickOnRelease?: boolean; onLit?: (row: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [lit, setLit] = useState(-1);
@@ -83,6 +88,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
   const light = (row: number, byKeys: boolean) => {
     setLit(row);
     setChosen(byKeys);
+    if (row !== lit) onLit?.(row);
   };
   const id = useId();
 
@@ -136,12 +142,13 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
     return () => removeEventListener("pointerup", up, true);
   });
 
-  /** What a click on a row does, or a release over it. */
-  const pick = (it: Exclude<MenuItem, "sep" | { readonly heading: string }>) => {
+  const adds = (e: { readonly shiftKey: boolean; readonly ctrlKey: boolean; readonly metaKey: boolean }) => e.shiftKey || e.ctrlKey || e.metaKey;
+  /** What a click on a row does, or a release over it. `add`: Shift or Ctrl/Cmd was held. */
+  const pick = (it: Exclude<MenuItem, "sep" | { readonly heading: string }>, add: boolean) => {
     if (it.unported) return useStore.getState().say(`${it.label}: ${it.unported}`);
     if (it.disabled) return;
     if (!it.stay) onClose();
-    it.run?.();
+    it.run?.(add);
   };
 
   useEffect(() => {
@@ -198,7 +205,18 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
     >
       {items.map((it, i) => {
         if (it === "sep") return <div key={i} className="sep" role="separator" />;
-        if ("heading" in it) return <div key={i} className="heading" role="presentation">{it.heading}</div>;
+        if ("heading" in it) {
+          return (
+            <Fragment key={i}>
+              <div className="heading" role="presentation">{it.heading}</div>
+              {it.chips && (
+                <div className="chips" role="group" onPointerEnter={() => light(-1, false)}>
+                  {it.chips.map((c) => <button key={c.label} type="button" tabIndex={-1} aria-pressed={c.on} onClick={c.run}>{c.label}</button>)}
+                </div>
+              )}
+            </Fragment>
+          );
+        }
         const why = it.unported ?? it.disabled ?? null;
         return (
           <div
@@ -207,18 +225,25 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
             role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
             aria-checked={it.checked}
             aria-disabled={why ? true : undefined}
+            aria-expanded={it.fold?.open}
             className={`row ${why ? "disabled" : ""} ${it.unported ? "unported" : ""} ${lit === i ? "lit" : ""}`}
             title={it.tip ?? why ?? undefined}
             onPointerEnter={() => light(why ? -1 : i, false)}
             // After a press held for seconds the browser no longer lets the page open a file picker or a tab: the menu
             // stays open then, and a click picks the row.
-            onPointerUp={(e) => void (endsDrag(e) && navigator.userActivation?.isActive !== false && pick(it))}
-            onClick={() => pick(it)}
+            onPointerUp={(e) => void (endsDrag(e) && navigator.userActivation?.isActive !== false && pick(it, adds(e)))}
+            onClick={(e) => pick(it, adds(e))}
           >
+            {it.depth !== undefined && (
+              <span className="fold" style={{ marginLeft: Math.min(it.depth, 6) * 14 }} aria-hidden="true" onClick={(e) => it.fold && (e.stopPropagation(), it.fold.run())}>
+                {it.fold && (it.fold.open ? "▾" : "▸")}
+              </span>
+            )}
             <span className="flex w-4 shrink-0 items-center justify-center text-primary" aria-hidden="true">
               {it.icon ? <Icon id={it.icon} size={16} opacity={why ? 0.5 : 1} /> : it.checked ? "✓" : null}
             </span>
             <span className="truncate">{it.label}</span>
+            {it.fold && <span className="key">{it.fold.count}</span>}
             {it.key && <Kbd className="key">{keyNames(it.key)}</Kbd>}
           </div>
         );

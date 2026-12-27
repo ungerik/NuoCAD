@@ -93,6 +93,24 @@ describe("solid.move in place", () => {
     expect(measures(ops, "Box").volume_mm3).toBeCloseTo(24000, 4);
   });
 
+  // Upstream's `about` takes a cone's or a torus's axis as it does a cylinder's.
+  it("turns about a torus's or a cone's axis", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id))).feature;
+    const roles = (step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!;
+    const ring = run("solid.torus", { center: [0, 60, 0], major: 10, minor: 2, name: "Ring" });
+    const pin = run("solid.cylinder", { base: [80, 0, 0], radius: 3, height: 10, name: "Pin", operation: "new" });
+    const rim = roles(pin).edges.find((e) => e.midpoint[2] > 9.9)!.role;
+    const bevel = run("solid.chamfer", { edges: [{ step: pin, role: rim }], distance: 1 });
+    run("solid.box", { corner: [40, 0, 0], length: 10, width: 10, height: 10, name: "Cube", operation: "new" });
+    const at = () => ops.getState().bodies.find((b) => b.name === "Cube")!.measures.bbox.min;
+    must(move(ops, { bodies: ["Cube"], about: { face: { step: ring, role: roles(ring).faces[0]!.role } }, axis: [0, 0, 1], angle: 180 }));
+    expectClose(at(), [-50, 110, 0]);
+    const cone = roles(bevel).faces.find((f) => f.center[2] > 9.1 && f.center[2] < 9.9)!.role;
+    must(move(ops, { bodies: ["Cube"], about: { face: { step: bevel, role: cone } }, axis: [0, 0, 1], angle: 180 }));
+    expectClose(at(), [200, -120, 0]);
+  });
+
   it("turns about a straight edge, a circular edge or a cylindrical face, the way round `axis` says", () => {
     const ops = fresh();
     const { extrude } = box(ops);

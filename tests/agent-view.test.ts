@@ -10,6 +10,7 @@ import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../s
 import { refsBounds, resolveRef } from "../src/view/refs.js";
 import { pickRay } from "../src/view/pick.js";
 import { screenFor, type Ray } from "../src/view/project.js";
+import type { ViewScene } from "../src/view/scene.js";
 import { labelledSketches, labelTable, pixelCandidates, sketchCandidates, type LabelCandidate } from "../src/view/labels.js";
 import { changedBodies, userViewOf } from "../src/ui/agent/userView.js";
 import { useAgentMarks } from "../src/ui/agent/marks.js";
@@ -141,6 +142,9 @@ describe("the entities an agent names", () => {
     expect(resolveRef({ face: { step: "s4", role: "top|side:l1" } }, s)).toEqual([]);
     expect(resolveRef({ step: "s4", role: "a|b|c" }, s)).toEqual([{ kind: "vertex", body: "Plate", index: 0 }]);
     expect(resolveRef({ sketch: "s9" }, s)).toEqual([{ kind: "sketch", step: "s9" }]);
+    // A curve or a point of it is none of the kinds this names: it is reported missing, not lit as the whole sketch.
+    expect(resolveRef({ sketch: "s9", curve: "l1" }, s)).toEqual([]);
+    expect(resolveRef({ sketch: "s9", point: "p1" }, s)).toEqual([]);
     expect(resolveRef({ step: "s4", role: "bottom" }, s)).toEqual([]);
   });
 
@@ -464,6 +468,15 @@ describe("where a change's bodies lie for the user", () => {
     expect(userViewOf(["A"], s(), screen, bounds)).toEqual({ visible: 0, outside: 0, hidden: 1 });
     expect(userViewOf(["C"], s(), screen, bounds)).toEqual({ visible: 0, outside: 1, hidden: 0 });
     expect(userViewOf(["A", "B"], s(["B"]), screen, bounds)).toEqual({ visible: 1, outside: 0, hidden: 1 });
+  });
+
+  it("looks at what a section leaves of a body: whether the frame holds it, and what a cut away body hid", () => {
+    // B stands before A; cut away, A is in sight. C reaches out of the frame only where it is cut.
+    const all = s() as unknown as ViewScene, long = box(0, 0, 0, 10);
+    const reaching = { ...long, positions: new Float32Array([...long.positions, 500, 0, 0]) };
+    const cut = { ...all, meshes: new Map<string, unknown>([...all.meshes, ["a", reaching], ["b", { ...all.meshes.get("b")!, indices: new Uint32Array() }]]) } as unknown as ViewScene;
+    expect(userViewOf(["A"], cut, screen, bounds)).toEqual({ visible: 1, outside: 0, hidden: 0 });
+    expect(userViewOf(["B"], cut, screen, bounds)).toEqual({ visible: 0, outside: 0, hidden: 1 });
   });
 
   it("are the bodies with a new mesh, or new", () => {

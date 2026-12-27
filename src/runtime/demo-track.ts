@@ -18,6 +18,8 @@ import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
 import { solidPatternFromParams } from "../ui/dialogs/solidPattern.js";
+import { NO_SECTION, sameSection, type SectionState } from "../ops/section.js";
+import { sectionDialogFromParams } from "../ui/section/dialog.js";
 import { isSolidPattern, patternFeatures } from "../ops/bodyPattern.js";
 import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
@@ -28,6 +30,8 @@ import { shellDialogFromParams } from "../ui/dialogs/shellCalls.js";
 import { splitBodyFromParams } from "../ui/dialogs/splitCalls.js";
 import { stepName, stepPicks } from "../ui/dialogs/stepPicks.js";
 import { editPlaneDialog } from "../ui/dialogs/planes.js";
+import { autoDialogOf, editDatumDialog } from "../ui/dialogs/datums.js";
+import { constructionRefs, isAutoCommand, isDatumCommand } from "../ops/construct.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
 import type { BodyView, OpCall, Snapshot } from "./protocol.js";
@@ -56,14 +60,23 @@ const STARTED = "2026-01-01T00:00:00.000Z";
 /** Time between revisions in a generated track (ms): one second a step, as the recording clock reads. */
 const STEP_MS = 1000;
 
-/** The track a replay of the demo follows: its header names `log`, the log the steps wrote. */
-export function demoTrack(steps: readonly DemoStep[], log: string): string {
+/** The track a replay of the demo follows: its header names `log`, the log the steps wrote. `end`: the design they left. */
+export function demoTrack(steps: readonly DemoStep[], log: string, end: Snapshot | null = null): string {
   const id = logIdOf(log);
   const events: TrackEvent[] = [];
   let tool: string | null = null;
   let dialogOpen = false;
+  // The section on show, which no log entry holds: at the revision that has it.
+  let section: SectionState = NO_SECTION;
+  const cut = (at: { rev: number; t: number }, snap: Snapshot | null | undefined) => {
+    const now = snap?.state.section ?? NO_SECTION;
+    if (sameSection(now, section)) return;
+    section = now;
+    events.push({ ...at, kind: "section", section: now.planes.length ? now : null });
+  };
   for (const s of steps) {
     const at = { rev: s.rev, t: s.rev * STEP_MS };
+    cut(at, s.before);
     // The dialog of the step before closes once it landed: at this revision, before this step's own events.
     if (dialogOpen) events.push({ ...at, kind: "dialog", dialog: null });
     dialogOpen = false;
@@ -79,10 +92,17 @@ export function demoTrack(steps: readonly DemoStep[], log: string): string {
     for (const p of s.picks ?? []) events.push({ ...at, kind: "click", at: p });
   }
   const to = id.revision;
+  cut({ rev: to, t: to * STEP_MS }, end);
   if (dialogOpen) events.push({ rev: to, t: to * STEP_MS, kind: "dialog", dialog: null });
   if (tool !== null) events.push({ rev: to, t: to * STEP_MS, kind: "tool", tool: null });
   const header: TrackHeader = { kind: "track", schema: TRACK_SCHEMA, id: DEMO_TRACK_ID, started: STARTED, log: { first: id.first ?? "", from: 0, to } };
   return serializeTrack(header, events);
+}
+
+/** The section on show at the end of a demo's track (demoTrack), for its picture; null: none. */
+export function lastSection(track: string): SectionState | null {
+  const events = track.split("\n").filter((l) => l.trim()).slice(1).map((l) => JSON.parse(l) as TrackEvent);
+  return events.reduce<SectionState | null>((on, e) => (e.kind === "section" ? e.section : on), null);
 }
 
 /** The dialog a call is made in, with the values it sends, or null (a sketch command is a tool, not a dialog). `snap`: the
@@ -127,23 +147,27 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
       if (call.id === "solid.coil") return coilDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>, undefined, undefined, snap);
       if (call.id === "solid.rib" || call.id === "solid.web") return ribDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>);
       if (isPrimitive(call.id)) return primitiveDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["targets"]) ? call.params["targets"].map(String) : undefined);
+      if (call.id === "inspect.section") return sectionDialogFromParams((call.params ?? {}) as Record<string, unknown>, snap);
       if (call.id === "solid.thread") return threadDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.split_body") return splitBodyFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.shell") return shellDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.move" || call.id === "solid.mirror") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const bodies = Array.isArray(p["bodies"]) ? p["bodies"].map(String) : [];
-        const d = call.id === "solid.move" ? moveBodiesFromParams("", p, bodies, snap) : mirrorBodiesFromParams("", p, bodies);
+        const d = call.id === "solid.move" ? moveBodiesFromParams("", p, bodies, snap) : mirrorBodiesFromParams("", p, bodies, snap?.planes);
         if (typeof d === "string") return null;
         const { editing: _new, ...made } = d;
         void _new;
         return made;
       }
-      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: stepName(snap, step) ?? step })));
+      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: stepName(snap, step) ?? step })), snap?.axes);
       if (isPlaneCommand(call.id)) {
         const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
         return card as Dialog;
       }
+      // Names are read from the design the call runs on.
+      if (isDatumCommand(call.id)) return editDatumDialog(undefined, call.id, (call.params ?? {}) as Record<string, unknown>, snap ?? null);
+      if (isAutoCommand(call.id)) return autoDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>, snap ?? null);
       if (call.id === "solid.chamfer") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const picked = parseFilletEdges(p["edges"]);
@@ -298,6 +322,8 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
   const at = (ref: unknown): V3 | null => {
     // A construction plane, by step id or name: the middle of the face it covers, else its origin.
     if (typeof ref === "string") {
+      const axis = (before.axes ?? []).find((q) => q.id === ref || q.name === ref);
+      if (axis) return v3(axis.origin);
       const plane = (before.planes ?? []).find((q) => q.id === ref) ?? (before.planes ?? []).find((q) => q.name === ref);
       if (!plane) return null;
       const [x0, y0, x1, y1] = plane.face ?? [0, 0, 0, 0];
@@ -309,6 +335,12 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
     if ("face" in r) return part("faces", o(r["face"]));
     if ("edge" in r) return part("edges", o(r["edge"]));
     if ("body" in r) return middle(bodyBuiltBy(before, o(r["body"])["step"]));
+    // Construction geometry under its key: an axis and a plane at their points, a point where it is.
+    if (typeof r["plane"] === "string" || typeof r["axis"] === "string") return at(r["plane"] ?? r["axis"]);
+    if (typeof r["construct_point"] === "string") {
+      const point = (before.points ?? []).find((q) => q.id === r["construct_point"] || q.name === r["construct_point"]);
+      return point ? v3(point.at) : null;
+    }
     if ("vertex" in r) {
       const want = o(r["vertex"]);
       const v = before.bodies.flatMap((b) => b.vertices ?? []).find((x) => x.ref?.step === want["step"] && x.ref?.role === want["role"]);
@@ -336,6 +368,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       if (call.id === "sketch.redefine") out.push(at(p["plane"]));
       // A construction plane's inputs, in the order its dialog asks for them.
       if (isPlaneCommand(call.id)) out.push(at(p["base"]), at(p["axis"]), at(p["through"]), at(p["pivot"]));
+      if (isDatumCommand(call.id) || isAutoCommand(call.id)) for (const ref of constructionRefs(call.id, p)) out.push(at(ref));
       if (call.id === "solid.chamfer") for (const e of Array.isArray(p["edges"]) ? p["edges"] : []) out.push(at(e));
       // Thicken's surface body and its targets, picked in the model as Combine's bodies are.
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));

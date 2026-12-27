@@ -3,6 +3,8 @@
 // imports it). The map by id lives here rather than in registry.ts, which the definitions import.
 
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
+import { inspectCenterOfMass } from "./inspect.center_of_mass.js";
+import { materialDirectional, materialInspect, materialList, materialValidate } from "./material.js";
 import { appearanceChain, appearanceCopy, appearanceFavorite, appearanceLibrary, appearanceList, appearancePaint, appearancePickUp } from "./appearance.js";
 import { componentList } from "./component.list.js";
 import { componentApplyLinkUpdate, componentBreakLink, componentLinks, componentRelink, componentUpdateLinks } from "./component.links.js";
@@ -19,6 +21,7 @@ import { fileInsertMesh } from "./file.insert_mesh.js";
 import { fileStlToStep } from "./file.stl_to_step.js";
 import { inspectClearance } from "./inspect.clearance.js";
 import { inspectDistanceToBody } from "./inspect.distance_to_body.js";
+import { inspectEdges } from "./inspect.edges.js";
 import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
 import { requirementList } from "./requirement.list.js";
@@ -29,6 +32,7 @@ import { inspectCompareDesigns } from "./inspect.compare_designs.js";
 import { inspectComparePicture } from "./inspect.compare_picture.js";
 import { inspectMeasure } from "./inspect.measure.js";
 import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
+import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
@@ -54,6 +58,7 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   documentMetadata,
   inspectClearance,
   inspectGap,
+  inspectEdges,
   inspectDistanceToBody,
   inspectInterference,
   requirementList,
@@ -81,7 +86,14 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   appearancePickUp,
   appearancePaint,
   appearanceFavorite,
+  materialList,
+  materialInspect,
+  materialValidate,
+  materialDirectional,
+  inspectCenterOfMass,
   inspectSilhouette,
+  inspectSectionList,
+  inspectSectionMeasure,
   inspectComparePicture,
   inspectCompare,
   inspectCompareDesigns,

@@ -242,7 +242,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
   const log = serializeLog(rt.ops.entries(), SAVED);
   const stored = rt.handle({ kind: "log" });
   const assets = stored.kind === "log" ? stored.assets : {};
-  return demo ? { ok: true, log, assets, track: demoTrack(steps, log) } : { ok: true, log, assets };
+  return demo ? { ok: true, log, assets, track: demoTrack(steps, log, shown) } : { ok: true, log, assets };
 }
 
 /** The sketch a call draws on, as the design stood before it: the one a sketch command names (its step id or name),

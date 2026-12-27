@@ -108,5 +108,5 @@ function callNeedsKernel(call: OpCall | undefined): boolean {
 
 /** Whether a command never reaches the kernel. An extension's may, whatever it is called (`sketch.parts/plate`). */
 function commandWithoutKernel(id: unknown): boolean {
-  return typeof id === "string" && !isExtensionCommand(id) && (id.startsWith("sketch.") || id.startsWith("construct.plane.") || id.startsWith("parameters."));
+  return typeof id === "string" && !isExtensionCommand(id) && (id.startsWith("sketch.") || id.startsWith("construct.") || id.startsWith("parameters."));
 }

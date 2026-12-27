@@ -3,7 +3,7 @@
 // and the agent's marks resolved as the app's AgentMarks.tsx resolves them. No DOM and no three.js, so the tab and a
 // runtime with no tab answer with the same code.
 
-import { arrayToBase64, placeLabel, type SceneAnswer, type SceneBody, type SceneMarks, type SceneMesh, type SceneName, type ScenePayload, type ScenePlace, type ScenePlane, type SceneSketch } from "../mcp/app/scene.js";
+import { arrayToBase64, placeLabel, type SceneAnswer, type SceneAxis, type SceneBody, type SceneCut, type SceneMarks, type SceneMesh, type SceneName, type ScenePayload, type ScenePlace, type ScenePlane, type ScenePoint, type SceneSketch } from "../mcp/app/scene.js";
 import { toWorld } from "../geom/frame.js";
 import { applyPoint } from "../geom/placement.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
@@ -14,10 +14,12 @@ import { curvePolyline } from "../sketch/geom.js";
 import { turned } from "./cameras.js";
 import { digest, namesDigest, type Built, type BuiltBody } from "./names.js";
 import { DEFAULT_CAMERA, originSize } from "./orbit.js";
+import { axisSpan } from "./datums.js";
 import { PALETTE } from "./palette.js";
 import { meshBox, planeQuad, planesInScene } from "./planes.js";
 import { litNow, type Marks } from "./refs.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
+import { cutAway, sceneSection, sectionedScene, type CutBody } from "./section.js";
 
 /** A key that changes whenever what the scene draws does: the revision, every mesh and look, the sketches and planes, what
  *  is hidden, the open sketch. A revision and mesh ids alone do not tell two designs apart (each runtime counts its own
@@ -39,6 +41,9 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
     snap.state.activePath,
     snap.sketches.map((k) => [k.stepId, k.finished, k.frame, k.points.map((p) => [p.id, p.pos]), k.curves, k.wires]),
     snap.planes,
+    snap.axes,
+    snap.points,
+    sceneSection(s),
   ]);
   // A short key, since the view sends it back on every poll.
   return `r${snap.state.revision}-${digest(parts)}`;
@@ -124,6 +129,13 @@ function curveSteps(snap: Pick<Snapshot, "steps" | "state">): Map<string, Map<st
   return out;
 }
 
+/** What closes a body's cuts, as the answer takes it. */
+const sceneCut = (c: CutBody, hatch: number | null): SceneCut => ({
+  caps: c.caps.map((k) => ({ plane: k.plane, normal: k.normal, positions: arrayToBase64(k.positions), indices: arrayToBase64(k.indices) })),
+  lines: arrayToBase64(c.lines),
+  hatch,
+});
+
 const sceneMesh = (m: DisplayTessellation): SceneMesh => ({
   positions: arrayToBase64(m.positions),
   normals: arrayToBase64(m.normals),
@@ -138,10 +150,11 @@ const sceneMesh = (m: DisplayTessellation): SceneMesh => ({
 let sent = new WeakMap<DisplayTessellation, SceneMesh>();
 
 /** The scene `s` draws: its bodies with their looks and refs, their meshes, the sketches the viewport shows and the
- *  construction planes, sized as the Home view of the design shows them. It takes about `max` characters: the bodies and
+ *  construction geometry, sized as the Home view of the design shows them. It takes about `max` characters: the bodies and
  *  sketches that do not fit are named alone, the largest first, and before them the sketches the viewport does not show. */
-export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload {
-  const snap = s.snapshot;
+export function scenePayload(whole: ViewScene, max = MAX_SCENE_CHARS): ScenePayload {
+  // Cut by the section on show; the box of the design stays that of all of it, so the view does not jump with a cut.
+  const s = sectionedScene(whole), snap = s.snapshot;
   if (!snap) return { units: "mm", bounds: null, bodies: [], meshes: {}, sketches: [], usedSketches: [], planes: [], built: {} };
   const open = snap.state.activeSketch ?? null;
   // Those the viewport draws: the open one, and beside it every finished one no feature used up.
@@ -177,7 +190,7 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   };
   const sketches = snap.sketches.filter(isShown).map(drawn), usedSketches = snap.sketches.filter((k) => !isShown(k)).map(drawn);
   // Planes as the Home view of the design sizes them (the viewport sizes them by its zoom; the view keeps one size).
-  const home = turned(DEFAULT_CAMERA, "home", 16 / 10, sceneBounds(s));
+  const home = turned(DEFAULT_CAMERA, "home", 16 / 10, sceneBounds(whole));
   const hiddenPlanes = s.hiddenPlanes ?? new Set<string>();
   const all = snap.planes ?? [];
   const planes: ScenePlane[] = planesInScene(all, originSize(home), s).map((p) => ({
@@ -186,8 +199,11 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     quad: planeQuad(p).map((v) => [...v] as unknown as Vec3) as unknown as ScenePlane["quad"],
     hidden: hiddenPlanes.has(p.id),
   }));
+  const axes: SceneAxis[] = (snap.axes ?? []).map((a) => ({ id: a.id, name: a.name, ends: axisSpan(a, originSize(home), sceneBounds(s)), hidden: hiddenPlanes.has(a.id) }));
+  const points: ScenePoint[] = (snap.points ?? []).map((p) => ({ id: p.id, name: p.name, at: p.at, hidden: hiddenPlanes.has(p.id) }));
   const built = builtWithin(snap.built ?? {}, max / 4), taken = rolesTaken(snap);
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
+    const cut = s.section?.bodies.get(b);
     const look = b.looks?.body ?? null, at = placeOf(b.component, b.placement ?? 0);
     const name = ({ ref, label }: PickRef, kind: "faces" | "edges" | "vertices"): SceneName => {
       const by = ref?.role !== undefined ? taken(ref.step, kind).get(ref.role) : undefined;
@@ -207,12 +223,13 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
       ...(b.mesh ? { mesh: true as const } : {}),
       faces: b.faces.map((p) => name(p, "faces")),
       edges: b.edges.map((p) => name(p, "edges")),
-      vertices: (b.vertices ?? []).map((p) => ({ ...name(p, "vertices"), point: [...p.point] as unknown as Vec3 })),
+      vertices: (b.vertices ?? []).map((p) => ({ ...name(p, "vertices"), point: [...p.point] as unknown as Vec3, ...(cutAway(s, p.point) ? { cut: true as const } : {}) })),
+      ...(cut && s.section ? { section: sceneCut(cut, s.section.state.hatch ? (s.section.hatches.get(b) ?? 0) : null) } : {}),
     };
   });
 
   // The small ones first, so one large scan does not hide the rest.
-  let room = max - JSON.stringify([planes, built]).length;
+  let room = max - JSON.stringify([planes, built, ...(axes.length ? [axes] : []), ...(points.length ? [points] : [])]).length;
   const fit = new Set<SceneBody | SceneSketch>();
   const fits = (x: SceneBody | SceneSketch) => fit.has(x);
   const take = (list: readonly (SceneBody | SceneSketch)[]) => {
@@ -234,13 +251,15 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   return {
     units: "mm",
     ...(snap.design !== undefined ? { design: snap.design } : {}),
-    bounds: drawnBounds(s, [...sketches, ...usedSketches]),
+    bounds: drawnBounds(whole, [...sketches, ...usedSketches]),
     bodies,
     placedIn: Object.fromEntries([...bodies, ...shownSketches].flatMap((x) => x.path ?? []).flatMap((id) => (occurrences.has(id) ? [[id, occurrences.get(id)!.parent]] : []))),
     meshes,
     sketches: shownSketches,
     usedSketches: usedSketches.filter(fits),
     planes,
+    ...(axes.length ? { axes } : {}),
+    ...(points.length ? { points } : {}),
     ...(omitted.length ? { omitted } : {}),
     built,
   };

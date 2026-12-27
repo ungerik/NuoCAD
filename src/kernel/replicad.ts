@@ -33,6 +33,7 @@ import {
   makeBSplineApproximation,
   measureArea,
   measureLength,
+  measureShapeSurfaceProperties,
   measureShapeVolumeProperties,
   setOC,
   Vector,
@@ -75,6 +76,8 @@ import {
   type ShellNames,
   type ShellOptions,
   type EdgeCurve,
+  type EdgeFacts,
+  type EdgeTopology,
   type EdgeInfo,
   type FaceGeometry,
   type FaceAmong,
@@ -107,6 +110,7 @@ import {
   type ExtendLimit,
   type ExtendMode,
   type ExtendOptions,
+  type SectionRegion,
   type StitchOptions,
   type TrimKeep,
   type SplitCut,
@@ -124,6 +128,8 @@ import {
   type SegmentChain,
   type SpacePath,
   type SpacePiece,
+  type EdgeAt,
+  type EdgeEnds,
   type SweepOrientation,
   type SweepSection,
   type Tessellation,
@@ -136,7 +142,7 @@ import {
 } from "./types.js";
 import { hasRoom, measureTriangles, solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
 import { errorText } from "../util/error.js";
-import { add, cross, dot, sub } from "../geom/vec3.js";
+import { add, cross, dist3, dot, len3, sub } from "../geom/vec3.js";
 
 interface ReplicadBody extends Body {
   readonly shape: Shape3D;
@@ -2306,11 +2312,9 @@ export class ReplicadKernel implements GeometryKernel {
       };
       const picks: Pick[] = [];
       for (const p of edges) {
-        let edge: Occ | null = null, bestD = tol;
-        for (const e of free) {
-          const d = pointDistance(e, p);
-          if (d <= bestD) (bestD = d), (edge = e);
-        }
+        // An edge whose middle the point is goes before others that only touch it there (a wall that meets this one in a T).
+        const near = free.map((e) => ({ e, d: pointDistance(e, p) })).filter(({ d }) => d <= tol).sort((x, y) => x.d - y.d).map(({ e }) => e);
+        const edge = (near.length > 1 ? near.find((e) => dist(edgeMid(e), p) <= tol) : undefined) ?? near[0] ?? null;
         if (!edge) {
           const inner = all.some((e) => pointDistance(e, p) <= tol);
           throw new KernelFailure("extend", inner ? `the edge at ${pointText(p)} joins two faces: only an open edge (on the surface's boundary) extends` : `no edge at ${pointText(p)}`, summary);
@@ -2612,6 +2616,17 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  edgeTopology(body: Body): EdgeTopology {
+    refuseIfTrapped("edgeTopology");
+    if (isMeshBody(body)) return { edges: [], faces: [] };
+    const shape = brep(body, "edgeTopology");
+    try {
+      return withTemps((temps) => edgeTopologyOf(shape.wrapped as unknown as Occ, temps));
+    } catch (e) {
+      throw explain("edgeTopology", e, "body edges");
+    }
+  }
+
   faceNormal(body: Body, index: number, at: Vec3): Vec3 | null {
     refuseIfTrapped("faceNormal");
     const shape = brep(body, "faceNormal");
@@ -2635,6 +2650,79 @@ export class ReplicadKernel implements GeometryKernel {
       return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) => (found[0] ? curveOf(found[0]) : null));
     } catch (e) {
       throw explain("edgeCurve", e, `edge at ${JSON.stringify(at)}`);
+    }
+  }
+
+  edgePieces(body: Body, at: Vec3): SpacePiece[] | null {
+    refuseIfTrapped("edgePieces");
+    const shape = brep(body, "edgePieces");
+    try {
+      return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) => (found[0] ? piecesOf(found[0]) : null));
+    } catch (e) {
+      throw explain("edgePieces", e, `edge at ${JSON.stringify(at)}`);
+    }
+  }
+
+  edgesAt(body: Body, at: Vec3): EdgeAt[] {
+    refuseIfTrapped("edgesAt");
+    const shape = brep(body, "edgesAt");
+    try {
+      return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) =>
+        found.map((e) => {
+          const t = [0, 1, 0.5].find((t) => dist3(tuple(e.pointAt(t)), at) <= 1e-6);
+          // A curve has no direction in a cusp.
+          const dir = t === undefined ? null : tuple(e.tangentAt(t));
+          return { mid: tuple(e.pointAt(0.5)), curve: curveOf(e), pieces: piecesOf(e), ends: t === 0 || t === 1, ...(dir && len3(dir) > 1e-9 ? { dir: unit(dir) } : {}) };
+        }),
+      );
+    } catch (e) {
+      throw explain("edgesAt", e, `edges at ${JSON.stringify(at)}`);
+    }
+  }
+
+  edgeEnds(body: Body): EdgeEnds[] {
+    refuseIfTrapped("edgeEnds");
+    const shape = brep(body, "edgeEnds");
+    try {
+      return withTemps((temps) =>
+        uniqueEdges(shape.wrapped as unknown as Occ, temps).flatMap((x): EdgeEnds[] => {
+          // The tip of a cone or the pole of a sphere is an edge without a curve.
+          const edge = occ().TopoDS.Edge(x);
+          temps.push(edge);
+          if (occ().BRep_Tool.Degenerated(edge)) return [];
+          const e = cast(x as never) as unknown as ReplicadEdge;
+          const dir = (t: number) => unit(tuple(e.tangentAt(t)));
+          return [{ mid: tuple(e.pointAt(0.5)), start: tuple(e.pointAt(0)), startDir: dir(0), end: tuple(e.pointAt(1)), endDir: dir(1) }];
+        }),
+      );
+    } catch (e) {
+      throw explain("edgeEnds", e, "the body's edges");
+    }
+  }
+
+  faceNearest(body: Body, index: number, at: Vec3): { readonly at: Vec3; readonly normal: Vec3 } | null {
+    refuseIfTrapped("faceNearest");
+    const shape = brep(body, "faceNearest");
+    const temps: Occ[] = [];
+    try {
+      const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+      temps.push(...faces);
+      const face = faces[index], near = face && nearestOn(face, at);
+      return near ? { at: near, normal: faceNormalNear(face, near) } : null;
+    } catch (e) {
+      throw explain("faceNearest", e, `face ${index}`);
+    } finally {
+      for (const t of temps.reverse()) t.delete();
+    }
+  }
+
+  smoothFaces(body: Body, index: number): number[] {
+    refuseIfTrapped("smoothFaces");
+    const shape = brep(body, "smoothFaces");
+    try {
+      return smoothChain(shape, [], [index]);
+    } catch (e) {
+      throw explain("smoothFaces", e, `face ${index}`);
     }
   }
 
@@ -3738,6 +3826,35 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  sectionRegions(body: Body, plane: { readonly origin: Vec3; readonly normal: Vec3 }): SectionRegion[] {
+    refuseIfTrapped("sectionRegions");
+    const shape = brep(body, "sectionRegions");
+    const normal = unit(plane.normal);
+    try {
+      // On a flat face the boolean below would find the face or miss it by a rounding: the plane is moved onto it.
+      const near = this.faceSurfaces(body).flatMap((f) => (f.kind === "plane" && Math.abs(Math.abs(dot(f.normal, normal)) - 1) < 1e-12 ? [dot(sub(f.origin, plane.origin), normal)] : [])).filter((d) => Math.abs(d) <= MIN_LENGTH_MM);
+      const origin = add(plane.origin, normal, near.length ? near.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) : 0);
+      const o = getOC() as unknown as OcBoolean;
+      return withTemps((temps) => {
+        const cutter = trimCutter({ kind: "plane", origin: footOf(shape, origin, normal), normal }, shape, temps, "a section plane", "sectionRegions");
+        const args = new o.NCollection_List_TopoDS_Shape(), tools = new o.NCollection_List_TopoDS_Shape(), builder = new o.BRepAlgoAPI_Common();
+        temps.push(args as unknown as Occ, tools as unknown as Occ, builder as unknown as Occ);
+        args.Append(cutter), tools.Append(shape.wrapped);
+        builder.SetArguments(args), builder.SetTools(tools);
+        builder.SetRunParallel(false); // the WASM module runs one thread
+        builder.Build();
+        if (builder.HasErrors()) throw new Error("the plane and the body did not intersect (OCCT reported errors)");
+        // Where the plane lies on a face beside more material, the two parts of the cut are one region.
+        builder.SimplifyResult(true, true, 1e-9);
+        const made = castOwned(builder.Shape());
+        temps.push(made as unknown as Occ);
+        return readAndFree(made.faces, (faces) => faces.map(regionOf).sort((a, b) => b.area_mm2 - a.area_mm2));
+      });
+    } catch (e) {
+      throw explain("sectionRegions", e, `plane through ${JSON.stringify(plane.origin)}`);
+    }
+  }
+
   silhouette(body: Body, frame: Frame): EdgeCurve[] {
     refuseIfTrapped("silhouette");
     const shape = brep(body, "silhouette");
@@ -4296,6 +4413,48 @@ function curveOf(e: ReplicadEdge): EdgeCurve {
   return (e.geomType === "BSPLINE_CURVE" && namedCurve(splinePoints(e))) || { kind: "other", type: e.geomType, points: Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES)) };
 }
 
+/** An edge's exact pieces (edgePieces): a line, circle or arc as curveOf reads it, so an edge is one thing to every reader,
+ *  and any other curve as the Bézier pieces of its B-spline between the edge's ends. */
+function piecesOf(e: ReplicadEdge): SpacePiece[] {
+  const c = curveOf(e), curveId = "edge";
+  if (c.kind === "line") return [{ kind: "line", from: c.a, to: c.b, curveId }];
+  if (c.kind === "circle" || c.kind === "arc") {
+    const from = c.kind === "arc" ? c.a : tuple(e.pointAt(0)), radius = dist(from, c.center), x = unit(sub(from, c.center)), y = cross(c.normal, x);
+    const to = c.kind === "arc" ? sub(c.b, c.center) : null;
+    const end = to ? (((Math.atan2(dot(to, y), dot(to, x)) * 180) / Math.PI) + 360) % 360 : 360;
+    return [{ kind: "arc", center: c.center, x, y, radius, start: 0, end, curveId }];
+  }
+  return withTemps((temps) => {
+    const o = getOC() as unknown as OcSplineCurve;
+    const keep = <T>(x: T): T => (temps.push(x as Occ), x);
+    const edge = keep(occ().TopoDS.Edge((e as unknown as { wrapped: Occ }).wrapped));
+    const { returnValue: curve, First, Last } = o.BRep_Tool.Curve(edge, 0, 0);
+    keep(curve);
+    const s = keep(o.GeomConvert.CurveToBSplineCurve(keep(new o.Geom_TrimmedCurve(curve, First, Last))));
+    if (s.IsPeriodic()) s.SetNotPeriodic();
+    // Every knot inside as often as the degree: each span's poles are then a Bézier piece's own points.
+    const degree = s.Degree(), spans = s.NbKnots() - 1;
+    s.IncreaseMultiplicity(1, spans + 1, degree);
+    const pole = (i: number): Vec3 => readAndFree([s.Pole(i)], ([p]) => [p!.X(), p!.Y(), p!.Z()]);
+    return Array.from({ length: spans }, (_, k): SpacePiece => {
+      const own = Array.from({ length: degree + 1 }, (_, i) => k * degree + i + 1);
+      return { kind: "bezier", points: own.map(pole), ...(s.IsRational() ? { weights: own.map((i) => s.Weight(i)) } : {}), curveId };
+    });
+  });
+}
+
+/** The OCCT classes piecesOf reads a curve with. */
+interface OcSplineCurve {
+  BRep_Tool: { Curve(edge: unknown, first: number, last: number): { returnValue: unknown; First: number; Last: number } };
+  Geom_TrimmedCurve: new (curve: unknown, from: number, to: number) => unknown;
+  GeomConvert: {
+    CurveToBSplineCurve(curve: unknown): {
+      IsPeriodic(): boolean; SetNotPeriodic(): void; Degree(): number; NbKnots(): number; IncreaseMultiplicity(from: number, to: number, m: number): void;
+      Pole(i: number): { X(): number; Y(): number; Z(): number; delete(): void }; IsRational(): boolean; Weight(i: number): number;
+    };
+  };
+}
+
 /** Points along a B-spline edge, the way it runs: four times its degree in every span between its knots, which is more
  *  than a piece of that degree can have on a line or a circle without running along it. */
 function splinePoints(e: ReplicadEdge): Vec3[] {
@@ -4438,13 +4597,13 @@ function descriptorOf(f: ReplicadFace): FaceDescriptor {
   });
 }
 
-/** The circle a surface round an axis has at `v`: its centre, on the axis, and its radius. Read from three points a third of
- *  a turn apart: the kernel's build has no cone or torus to ask, and a cut can turn the place its turn starts at. */
-function circleAt(adaptor: SurfaceAdaptor, v: number): { center: Vec3; radius: number } {
+/** The circle a surface round an axis has at `v`: its centre, on the axis, its radius, and the way from the centre to where its
+ *  turn starts. Read from three points a third of a turn apart: the kernel's build has no cone or torus to ask, and a cut can turn the place its turn starts at. */
+function circleAt(adaptor: SurfaceAdaptor, v: number): { center: Vec3; radius: number; arm: Vec3 } {
   const from = adaptor.FirstUParameter();
   const [a, b, c] = [0, 1, 2].map((k) => surfacePoint(adaptor, from + (k * 2 * Math.PI) / 3, v)) as [Vec3, Vec3, Vec3];
   const center: Vec3 = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
-  return { center, radius: dist(a, center) };
+  return { center, radius: dist(a, center), arm: sub(a, center) };
 }
 
 function surfacePoint(adaptor: SurfaceAdaptor, u: number, v: number): Vec3 {
@@ -4458,11 +4617,15 @@ function surfaceMarks(f: ReplicadFace, type: string): { marks: Vec3[]; sizes: nu
   const o = getOC() as unknown as OcSurface;
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, false);
   return readAndFree([adaptor], () => {
-    // A sphere's equator (its centre), a cone's circles at two heights, a torus's outer circle and one off its plane.
+    // A sphere's equator (its centre), a cone's circles at two heights, a torus's outer circle and one off its plane. A
+    // cone's second circle can lie past its tip (a small chamfer): its radius is negative then, so the two still tell which
+    // way the cone opens. Where the first circle is the tip itself, the face tells which side of it counts.
     const heights = type === "SPHERE" ? [0] : type === "CONE" ? [0, 10] : type === "TORUS" ? [0, 1] : null;
     if (heights) {
       const circles = heights.map((v) => circleAt(adaptor, v));
-      return { marks: circles.map((c) => c.center), sizes: circles.map((c) => c.radius) };
+      const [first, second] = circles;
+      const past = type === "CONE" && (first!.radius > 1e-7 ? dot(first!.arm, second!.arm) < 0 : adaptor.FirstVParameter() + adaptor.LastVParameter() < 0);
+      return { marks: circles.map((c) => c.center), sizes: circles.map((c, i) => (i === 1 && past ? -c.radius : c.radius)) };
     }
     // A direction without an end (an extruded curve's length) is read from its own zero, in mm.
     const at = (t: number, first: number, last: number) => (Math.abs(first) < 1e50 && Math.abs(last) < 1e50 ? first + (last - first) * t : t * 10);
@@ -10407,6 +10570,85 @@ function edgeOwners(faces: readonly Occ[], temps: Occ[]): { edge: Occ; faces: nu
   return out;
 }
 
+/** Points along an edge between two faces that are not both flat where their normals are compared (between flat ones they
+ *  are the same all along). */
+const TURN_STATIONS = 9;
+
+/** How the edges and faces of `shape` hang together (EdgeTopology); handles go into `temps`. */
+function edgeTopologyOf(shape: Occ, temps: Occ[]): EdgeTopology {
+  const o = occ(), keep = (x: Occ): Occ => (temps.push(x), x);
+  const edges = distinctEdges(shape), faces = explore(shape, "TopAbs_FACE");
+  temps.push(...edges, ...faces);
+  const buckets = new Map<number, number[]>(), hash = (e: Occ) => Number(o.ReplicadShapeHasher.HashCode(e, HASH_CODE_MAX));
+  edges.forEach((e, k) => {
+    const h = hash(e), at = buckets.get(h);
+    if (at) at.push(k);
+    else buckets.set(h, [k]);
+  });
+  const indexOf = (e: Occ): number => buckets.get(hash(e))?.find((k) => edges[k]!.IsSame(e)) ?? -1;
+  /** Per edge, the faces it bounds, each with whether the edge runs forward along that face's outline. */
+  const uses = edges.map((): { face: number; forward: boolean }[] => []);
+  const planes: (Vec3 | null)[] = [];
+  const outlines = faces.map((f, k) => {
+    planes.push(surfaceKind(f) === "plane" ? unit(tuple((cast(f as never) as unknown as ReplicadFace).normalAt())) : null);
+    const outer = keep(o.BRepTools.OuterWire(keep(o.TopoDS.Face(f)))), wires = explore(f, "TopAbs_WIRE");
+    temps.push(...wires);
+    const loops = wires.map((w) => {
+      const run = explore(w, "TopAbs_EDGE");
+      temps.push(...run);
+      const loop = run.flatMap((e) => {
+        if (isDegenerated(e)) return [];
+        const edge = indexOf(e), forward = e.Orientation() === o.TopAbs_Orientation.TopAbs_FORWARD;
+        uses[edge]!.push({ face: k, forward });
+        const ends = explore(e, "TopAbs_VERTEX");
+        temps.push(...ends);
+        // The explorer turns an edge's corners with the edge: the forward one is where the outline comes in.
+        const from = ends.find((v) => v.Orientation() === o.TopAbs_Orientation.TopAbs_FORWARD), to = ends.find((v) => v !== from);
+        return [{ edge, from: from ?? null, to: to ?? null }];
+      });
+      return { outer: Boolean(w.IsSame(outer)), edges: inOrder(loop) };
+    });
+    return { flat: planes[k] !== null, loops: [...loops.filter((l) => l.outer), ...loops.filter((l) => !l.outer)].map((l) => l.edges).filter((l) => l.length > 0) };
+  });
+  const facts = edges.map((edge, k): EdgeFacts => {
+    const at = uses[k]!, beside = [...new Set(at.map((u) => u.face))];
+    if (!at.length) return { faces: [], line: null, turn: null, convex: null };
+    const e = cast(edge as never) as unknown as ReplicadEdge;
+    const line = e.geomType === "LINE" ? ([tuple(e.startPoint), tuple(e.endPoint)] as const) : null;
+    if (at.length !== 2 || beside.length !== 2) return { faces: beside, line, turn: null, convex: null };
+    const [a, b] = beside as [number, number], forward = at[0]!.forward;
+    const stations = planes[a] && planes[b] ? [0.5] : Array.from({ length: TURN_STATIONS }, (_, i) => (i + 0.5) / TURN_STATIONS);
+    let turn = -1, side = 0;
+    for (const t of stations) {
+      const p = tuple(e.pointAt(t)), na = planes[a] ?? faceNormalNear(faces[a]!, p), nb = planes[b] ?? faceNormalNear(faces[b]!, p);
+      const across = cross(na, nb), angle = (Math.atan2(Math.hypot(...across), dot(na, nb)) * 180) / Math.PI;
+      if (!(angle > turn)) continue;
+      turn = angle;
+      // Seen from outside, a face lies to the left of its outline: `b` facing away from that side is an outer corner.
+      const along = unit(tuple(e.tangentAt(t)));
+      side = dot(nb, cross(na, along)) * (forward ? 1 : -1);
+    }
+    return { faces: beside, line, turn: turn < 0 ? null : turn, convex: turn < 0 || Math.abs(side) < 1e-6 ? null : side < 0 };
+  });
+  return { edges: facts, faces: outlines };
+}
+
+/** The edges of one outline in the order they run round it (the explorer gives them as they were added). Where several
+ *  go on from a corner, a closed one there comes first (a cylinder wall's rim before its seam). */
+function inOrder(run: readonly { readonly edge: number; readonly from: Occ | null; readonly to: Occ | null }[]): number[] {
+  const left = [...run], out: number[] = [];
+  const meets = (a: Occ | null, b: Occ | null) => a !== null && b !== null && Boolean(a.IsSame(b));
+  let end: Occ | null = null;
+  while (left.length) {
+    const on = left.flatMap((e, i) => (meets(end, e.from) ? [i] : []));
+    const next = on.find((i) => meets(left[i]!.from, left[i]!.to)) ?? on.find((i) => left[i]!.edge !== out.at(-1)) ?? on[0] ?? 0;
+    const [e] = left.splice(next, 1);
+    out.push(e!.edge);
+    end = e!.to ?? e!.from;
+  }
+  return out;
+}
+
 /** The unit normal of a face at the point on it nearest `at`, turned the way the face faces. A cone's comes from OCCT with
  *  the length of its radius, so normals compared with each other must be made unit first. */
 function faceNormalNear(face: Occ, at: Vec3): Vec3 {
@@ -13030,6 +13272,29 @@ function nearestFace(faces: readonly Occ[], p: Vec3, tol: number): number {
     if (d <= bestD) (bestD = d), (best = k);
   });
   return best;
+}
+
+/** The point of the plane through `origin` nearest the middle of the body: a plane named by a far point is cut near it. */
+function footOf(shape: Shape3D, origin: Vec3, normal: Vec3): Vec3 {
+  const centre = centreOf(shape);
+  return add(centre, normal, dot(sub(origin, centre), normal));
+}
+
+/** A flat face as a region of a section (SectionRegion). */
+function regionOf(face: ReplicadFace): SectionRegion {
+  const props = measureShapeSurfaceProperties(face as never);
+  try {
+    const c = props.centerOfMass as unknown as [number, number, number];
+    const perimeter = readAndFree(face.edges, (edges) => edges.reduce((sum, e) => sum + measureLength(e as never), 0));
+    const wires = explore(face.wrapped as unknown as Occ, "TopAbs_WIRE");
+    try {
+      return { area_mm2: props.area, perimeter_mm: perimeter, centroid: [c[0], c[1], c[2]], holes: wires.length - 1 };
+    } finally {
+      freeAll(wires);
+    }
+  } finally {
+    props.delete();
+  }
 }
 
 /** How far past a body (and a point it is cut near) a cutting plane or surface has to reach to cross all of it. */

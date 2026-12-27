@@ -27,6 +27,187 @@ This is no port iteration, so it names no solidcraft commit. Decisions D1 to D7 
 - **For embedding apps:** `nuocad` exports the storage backends and the folder format, `nuocad/mcp/server` the local
   folder and Git ones (`docs/library.md`).
 
+## Unreleased: selection tools (2026-12-27)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`select.*`, box selection,
+Select Other, modes and filters). See the [selection tools plan](docs/plans/2026-12-27-selection-tools.md).
+
+- **Box selection.** Drag from an empty spot to the right to select what lies wholly inside the box, or to the left
+  to include what it touches. In a sketch the box selects curves, points, dimensions and constraints. On the model it
+  selects whole bodies and regions of shown sketches. With a dialog open, a box ignores the filters and fills the active
+  input, just like a click. Shift or Ctrl/Cmd adds to the selection. Esc cancels the drag. Choose Lasso in the selection
+  menu to draw around what you want.
+- **Select Other.** Hold the left button for half a second or right-click › Select Other… to see what's under the
+  pointer. The open sketch's points and curves come first, then those of other sketches, then bodies nearest first.
+  By default it includes hidden bodies, far faces and hidden construction geometry. For one component the list is plain.
+  Across components, rows fold and chips filter by kind when several kinds appear. Hover to highlight a row's item.
+  Repeated clicks on the same spot cycle through visible items.
+- **Section Analysis.** Clicks, boxes, Select Other and `view.pick` with `through` skip the parts of bodies cut away.
+  A cut face picks its body and hides faces behind it. Right-click for Select Other… above the section commands.
+  Only cut faces of bodies shown in the picture hide faces from `through`.
+- **Regions, curves and points of a finished sketch** can be selected without opening it: click one, then start Extrude,
+  Pipe, Sweep or another tool with it, or right-click it for its sketch's commands.
+- **One placement of a component** lights up when you select it in Parts or Components mode or in the browser.
+  If its parent appears several times, Delete and **Move to** report the change in every copy of the parent.
+  Move, Mirror, Pattern and Delete Component explain when they cannot use a placement. STEP and mesh exports of the
+  selection include the placement's bodies.
+- **Selection modes and filters**, in the navigation bar and the SELECT panel: a click picks faces and edges, bodies,
+  features, parts, components or only sketch geometry, and each kind can be left out. The mode is kept between visits
+  (Preferences › Sketch › Click selects). **Planes, axes and points** filters construction geometry in every mode
+  except Sketch geometry, which skips it.
+- **Show dimensions on click** is off by default. Turn it on in the selection menu and click a face or edge to see
+  the feature's values and its sketch dimensions over the model. Click a finished sketch to see its dimensions.
+  Change any driving dimension, including a fillet radius, without opening the sketch. Type a number or expression,
+  or drag the arrow for an extrude's distance. Each change is one undo step. With the setting off, right-click and
+  choose Edit Dimensions.
+- **Selecting by rule.** Find Select All, Clear, Invert, Boundary, Edge Loop, Parallel Edges, Sharp Edges and Same Look
+  in command search. The right-click menu offers the rules that apply. With a dialog open they fill its active input.
+- **Agents** can set the selection by item or rule with `select.*` in the `view` tool. `selection.get` includes the
+  open dialog's picks. `view.pick` with `through: true` lists bodies, faces, edges and corners under a pixel.
+  In the app, `ui.drag` draws a box and `ui.click` with `hold: true` opens Select Other. The new `inspect.edges` read
+  gives the faces beside each edge and the edges around each face. `sketch.toggle_driven` with a finished sketch's
+  name sets a dimension in one undo step without opening the sketch.
+- **Changed:** a drag from an empty spot, which did nothing before, now selects, and a Shift or Ctrl click there keeps
+  the selection, as upstream.
+
+## Unreleased: Section Analysis, a cut through the model to see inside (2026-12-27)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`inspect.section` and its `.save`,
+`.show`, `.list`, `.rename`, `.delete` and `.measure`).
+
+- **Section Analysis** (SOLID › INSPECT, or Section View on a plane or flat face) cuts the view open with up to six
+  planes, or keeps only a slice. The bodies stay as they are. The cut faces are closed and hatched, and parts that touch
+  differ in the hatch's colour or direction.
+- **The dialog** sets the plane, Distance, X Angle, Y Angle, the side to keep or a slice's thickness, and Hatch lines.
+  An arrow and two rings in the view set the numbers too, and the view is cut as they change.
+- **What the cut hides can't be clicked.** A click on a cut face selects its body unless you're editing a sketch.
+  Right-click to edit that plane or take it out of the view. Taking out the last plane turns the section off.
+- **The browser's Analysis folder** lists saved sections and any planes in the current section that belong to none
+  of them. Each row has an eye to show or hide it.
+- **Save** keeps a new plane as a named section. **Save as…** keeps all the current planes together. Saved sections
+  stay with the design. The design opens whole. You can undo both changes to the view and edits to saved sections.
+  Older versions cannot open files whose history includes a saved section.
+- **Edit the cut over the view.** A click on the small label opens a card with the plane,
+  Distance, both angles, Flip, Hatch lines and a slice's thickness. Editing a saved plane here updates its saved
+  section and keeps the other planes.
+- **V** shows or hides the selected row in Analysis. **F2** renames a saved section. Both are in its right-click menu.
+- **Slice, in the sketch palette,** cuts the view at the plane of the sketch being edited, so a sketch inside a part lies
+  open while it is drawn. Finish Sketch brings the whole model, or the section on show, back.
+- **A demo** (Help › Demos…, Section Analysis) looks into a bearing housing. A replay shows the section that was on show
+  while the design was made, also in a recording of your own.
+- **A replay without a recorded camera** returns to the previous view when a sketch ends, unless you turned the view.
+- **For agents:** the same commands, and Slice as `sketch.options`' `slice`. Their pictures and the live 3D view in a chat
+  show the section, and `screenshot`'s new `section` cuts one picture open without changing what the user sees.
+  In the app, face highlights and decals follow that picture's cut.
+- **`inspect.section.measure`** gives the area, perimeter, centroid and holes of each region a plane cuts, from the
+  exact faces.
+
+## Construction axes, points and planes, solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-27)
+
+The rest of upstream's construction geometry: axes, points and eight more ways to make a plane, by hand and for agents
+through the same commands. Each is a step that holds what it was made from by reference, so it moves when that is edited,
+and a rename changes nothing.
+
+- **Axes** (`construct.axis.*`): Axis Through Cylinder/Cone/Torus, Axis Perpendicular To Face or Plane, Axis Through Two
+  Planes, Axis Through Two Points and Axis Through Edge.
+- **Points** (`construct.point.*`): Point At Vertex, Point Through Two Edges, Point Through Three Planes, Point At Center Of
+  Circle/Sphere/Torus, Point At Edge And Plane, Point Along Path and Point at Average of Points.
+- **Planes** (`construct.plane.*`): Midplane, Plane Through Two Edges, Plane Through Axis And Point, Plane Through Three
+  Points, Tangent Plane, Plane Along Path, Perpendicular Plane and Plane Through Point, Square To Line, beside Offset Plane
+  and Plane at Angle.
+- **Plane, Axis and Point** (`construct.plane`, `construct.axis`, `construct.point`) find the way from what is picked. A
+  line in their dialogs names the one taken, and the Type row changes it. An agent can say where a face was picked
+  (`{face, at}`), so that a tangent plane touches it there.
+- **Offset Plane** goes through, and **Plane at Angle** pivots on, a construction point, a fixed point or the centre of
+  a round edge, a sphere, a torus or a sketch's circle or arc. Plane at Angle also turns about a construction axis and a
+  cone's or a torus's axis.
+- **Circular Pattern** turns about a construction axis, **Mirror** reflects in a construction plane, and **Revolve** and
+  **Surface Revolve** (agents only, as they have no dialog yet) turn about a construction axis. Each follows the axis or
+  plane when it is edited and stays with it when it is renamed; when it is gone, another one answers the conflict. As
+  upstream, reversing an axis turns a circular pattern the other way and leaves a revolve as it was, and Move/Copy cannot
+  pick a construction axis to turn about, only an edge or a round face.
+- **Circular Pattern, Revolve, Surface Revolve and Move/Copy** also turn about the axis of a cone or a torus.
+- **In the app:** axes are dashed lines and points stars, picked in the view like planes and listed in the browser's
+  Construction folder, each with its eye, its menu and Edit Feature.
+- **Four older faults are gone.** A revolve, Move/Copy, Circular Pattern, Plane at Angle, a projection or a surface tool
+  stays with the edge it was given when a later cut ends that edge at its former middle, or another wall of a surface touches it
+  there; it could take the other edge. Construction geometry keeps its place when a sketch is opened again after what it was
+  made from moved to another component or was deleted with one. An Offset Plane whose base plane is gone starts at the
+  centre of the face you answer with, as one made on that face, so its copy by Paste New no longer shifts what is drawn on it.
+  And a line projected from a sketch that went to another component no longer jumps at Finish Sketch.
+- **For agents:** `component.list` lists the axes and points with the planes, and pictures, `view.fit`, `view.highlight` and the
+  chat's 3D view show them.
+- **Golden files** of recorded sessions now hold where construction geometry stands; the ten recordings with planes were
+  written again for that, and one of them for the answered Offset Plane above.
+- **What is left** is in `TODOS.md`, "Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left".
+
+Two demos show them: Axes and points (a foot for a mast) and Planes from geometry (a desk console).
+
+Existing designs need no changes. One where a step had taken the wrong edge, or a projected line had jumped, as above, is
+built right when it is opened. An Offset Plane answered with a face earlier stays where it is; Paste New now copies it there. To open a design
+saved with one of the new construction steps, use a version of NuoCAD that knows that command.
+
+## Unreleased: materials and mass (2026-12-27)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`material.*`, `body.mass`,
+`component.physical_override`, `inspect.center_of_mass`).
+
+- **A body has a material, and NuoCAD says what it weighs.** Open SOLID › MODIFY › Physical Material or right-click
+  a body or component in the browser. Choose from thirteen materials or create your own with a density and an
+  optional colour. The dialog previews the mass before you press OK. Only the component's own bodies get the material.
+  The commands are `material.assign`, `material.create`, `material.edit`, `material.delete`, `material.list` and
+  `material.inspect`.
+- **Center of Mass** (SOLID › INSPECT) weighs the design or the bodies you pick. It counts every placement of a
+  component and marks the centre with a cross. Measure shows each body's mass. A component's Properties show its
+  mass and centre of mass. The commands are `inspect.center_of_mass`, `inspect.measure`, `component.properties` and
+  `occurrence.properties` (for one placement).
+- **NuoCAD flags estimates and exclusions.** A solid without a material weighs as "Default" (1.29 g/cm³), as in
+  solidcraft. Use Include in Mass on a body's row (`body.mass`) to leave out a body such as a cable drawn only
+  for show. Later copies made by Move or a body pattern stay out too. Mirrored bodies, additional pieces of a split
+  and copies of several bodies joined together count unless you exclude them.
+- **The bill of materials** now shows each part's physical materials, or "Default" where the column used to be empty
+  for an unassigned body. A material typed into the part's properties takes precedence in this column only.
+  With `mass: true`, `assembly.bom` reports the mass of one part per row and the assembly total in grams. It lists
+  bodies weighed as Default and those left out, even when you typed in a material.
+- **Materials survive renames, Split Body and Paste New.** Copies made by a pattern, Mirror or Move follow the
+  original's material until you assign them their own. A material's colour shows wherever the face, body or component
+  has no appearance of its own. The colour carries over to 3MF and STEP files.
+- **Use the built-in densities for estimates.** They come from solidcraft, which lists no source for them.
+  For example, Titanium uses 4.43 g/cm³, the density of the alloy Ti-6Al-4V. When the weight matters, make a
+  material with your supplier's density.
+- **Engineering cards** store strength, stiffness and thermal values with their sources. `material.properties.validate`
+  checks the values for consistency. `material.properties.directional` gives the stiffness along a direction in the
+  card's axes. NuoCAD uses the material's density for mass, even if the card lists a different density.
+- **The design property `material`** (File › Design Properties…) remains free text for the title block.
+- **The "Materials and mass" demo** shows a desk lamp of steel, aluminium, oak and glass.
+- **A failed appearance or material change** no longer makes every design requirement read "unknown".
+- **Older designs open as before.** Keep a copy before saving material or mass changes if you need to go back.
+  Older versions refuse files whose history contains these commands, even after Undo.
+- **Limits.** NuoCAD cannot yet calculate moments of inertia, exchange physical materials in STEP files or use
+  solidcraft's material libraries and physically based rendering settings. `component.physical_override` stores a
+  measured mass for robot files, which NuoCAD does not yet write. Properties shows it beside the calculated mass.
+
+## Unreleased: a sketch opened again keeps the part (2026-12-27)
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **Edit Sketch and Finish Sketch keep later joins, holes and fillets.** Even finishing a sketch unchanged could
+  lose the whole housing of the Solid modeling demo's bearing block while every step reported success. Opening a
+  saved design restores features lost this way.
+- **A thickened wall stays on its surface and a converted mesh stays solid** when two earlier moves swap bodies
+  and you then edit another sketch.
+- **The body list keeps the timeline's order** after a sketch is edited. Bodies built on it used to move to the end.
+- **Finish Sketch warns when a projected edge changes.** Reopen a pocket's sketch to project an edge that a later
+  fillet, cut or move changed: you see the changed edge while the sketch is open, but the pocket comes first, so the
+  finished sketch uses the edge as it was before. The status line and an agent's reply now name the later step.
+- **A part mirrored for the other hand keeps its cuts** when a sketch in the part is opened again. Reopening an unused
+  sketch could add a cut to the mirror or make one fail, and reopening the part's own sketch could remove one. A saved
+  design in which that happened opens with the mirror as it was before the sketch was opened again.
+- **Reopening a sketch no longer moves an edge projected into another sketch** where a loft uses both that sketch and
+  one that projects the reopened one.
+- **A step that can only be built by undoing a later one fails and says so**, instead of dropping the later step's change.
+- Every demo and every recorded session in `tests/sessions/` is tested by reopening and finishing each sketch unchanged.
+
 ## Unreleased: the NuoCAD menu (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit.

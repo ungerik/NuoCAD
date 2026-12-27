@@ -6,8 +6,11 @@ import type { SketchView } from "../ops/cadops";
 import { isDimension, ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
+import type { OccurrenceView } from "../ops/occurrences";
+import { pickedBodies, pickedComponent, pickedCurves, pickedPlace, pickedRegions, sketchOfSel, withBodies } from "./picked";
 import { BY_ID, IMPLEMENTED, label } from "./commands";
 import { consumedSketches } from "../ops/views";
+import { OUTLINE_BEFORE } from "../sketch/link";
 import { unported } from "./unported";
 import { applyGridChoice } from "./sketch/grid";
 import { activeSketch, endTool, preselectionCall, resetToolPending, seedPicks, startTool, TOOLS, useTool, keepsLineChain, rejoinLineChain } from "./sketch/tools";
@@ -18,7 +21,14 @@ import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newCompareDialog } from "./compareBodies";
 import { newCompareDesignsDialog } from "./compareDesigns";
+import { DEFAULT_MATERIAL } from "../ops/materials";
+import type { ComponentPropertiesResult } from "../ops/commands/component.properties";
+import type { OccurrencePropertiesResult } from "../ops/commands/occurrence.properties";
+import { centerText, newCenterOfMassDialog } from "./centerOfMass";
+import type { Vec3 } from "../kernel/types";
 import { newInterferenceDialog } from "./interference";
+import { newDraft, newMaterialDialog } from "./materialDialog";
+import { listed, massText, readWeights } from "./weights";
 import { newHoleDialog } from "./dialogs/calls";
 import { dialogComponent, pickFrames } from "./dialogs/frames";
 import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
@@ -34,9 +44,12 @@ import { selectedFeatures } from "./dialogs/featurePicks";
 import { newSolidPattern } from "./dialogs/solidPattern";
 import { selectedSteps } from "./dialogs/stepPicks";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
-import { planePreselection } from "./dialogs/planePicks";
+import { datumPreselection, planePreselection } from "./dialogs/planePicks";
+import { AUTO_COMMANDS, DATUM_COMMANDS, isAutoCommand, isDatumCommand } from "../ops/construct";
 import { prefs } from "./prefs";
 import { toggleConstruction } from "./sketch/lineType";
+import { startSection } from "./section/actions";
+import type { SelectRule } from "../view/selectNames";
 import { REPLAYING, useStore, type EdgePick, type Sel } from "./store";
 import { linkKey, openUpdateLinks } from "./links";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
@@ -48,7 +61,25 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", ...AUTO_COMMANDS, ...DATUM_COMMANDS, "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "inspect.section", "inspect.center_of_mass", "material.assign", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+
+/** A select command started from a menu, the S box or a key: a rule runs on the selection; the mode and the filters open
+ *  their menu at the pointer; Show Dimensions on Click switches over. */
+async function startSelect(id: string): Promise<void> {
+  if (id === "select.mode" || id === "select.filter") {
+    const { selectionMenuItems } = await import("./viewport/selectMode");
+    const { useChoiceMenu } = await import("./shell/ChoiceMenu");
+    const { pointerAt } = await import("./keys");
+    useChoiceMenu.setState({ at: pointerAt(), items: selectionMenuItems().map((x) => (typeof x === "object" && "label" in x ? { ...x, stay: false } : x)) }, true);
+    return;
+  }
+  if (id === "select.dimensions_on_click") {
+    const { setDimensionsOnClick } = await import("./viewport/featureDims");
+    return useStore.getState().say(setDimensionsOnClick({}).on ? "Show dimensions on click: on" : "Show dimensions on click: off");
+  }
+  const { selectBy } = await import("./select");
+  await selectBy(id as SelectRule);
+}
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -104,14 +135,38 @@ export async function deleteComponent(id: string, label: string): Promise<void> 
   await useStore.getState().mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
 }
 
+/** Include in Mass: leaves `bodies` out of the mass (body.mass), or counts them again when every one is left out. */
+export async function toggleInMass(bodies: readonly string[]): Promise<void> {
+  const s = useStore.getState();
+  const w = await readWeights();
+  if ("error" in w) return s.say(`Include in Mass: ${w.error}`, true);
+  const include = bodies.every((b) => w.bodies.get(b)?.out === true);
+  const names = bodies.join(", ");
+  const r = await s.mutate({ op: "execute", id: "body.mass", params: { bodies: [...bodies], include } }, `${include ? "count" : "leave"} ${[...names].length <= 200 ? names : `${bodies.length} bodies`} ${include ? "in" : "out of"} the mass`);
+  if (r.ok) s.say(`${listed(bodies)}: ${include ? "counted in the mass again" : "left out of the mass"}`);
+}
+
+/** What the properties of a component or a placement say of its mass: how much, where its centre is, which bodies of it are
+ *  a guess or left out, and the mass a robot's file gives it instead. */
+function massLine(v: { total: { mass_g: number; center_of_mass: Vec3 | null }; bodies: readonly { name: string; material: string; mass_g: number | null }[]; left_out: readonly string[]; physical_override?: { mass: number } }): string {
+  const guessed = [...new Set(v.bodies.filter((b) => b.mass_g !== null && b.material === DEFAULT_MATERIAL).map((b) => b.name))];
+  const notes = [
+    ...(guessed.length ? [`no material, weighed as Default: ${listed(guessed, 3)}`] : []),
+    ...(v.left_out.length ? [`left out: ${listed(v.left_out, 3)}`] : []),
+    ...(v.physical_override ? [`a robot's file gives it ${v.physical_override.mass} kg`] : []),
+  ];
+  const center = v.total.center_of_mass ? `, center of mass ${centerText(v.total.center_of_mass)}` : "";
+  return `, mass ${massText(v.total.mass_g)}${center}${notes.length ? ` (${notes.join("; ")})` : ""}`;
+}
+
 /** Reads occurrence.properties and announces the summary in the status bar. */
 export async function showOccurrenceProperties(occurrence: string, path?: readonly string[]): Promise<void> {
   const s = useStore.getState();
   const r = await s.read("occurrence.properties", { occurrence, ...(path ? { path: [...path] } : {}) });
   if (!r.ok) return s.say(`Occurrence Properties: ${r.error.what}`, true);
-  const v = r.value as { name: string; body_count: number; placement: { world: { position: readonly number[] } }; total: { volume_mm3: number; area_mm2: number } };
+  const v = r.value as OccurrencePropertiesResult;
   const [x, y, z] = v.placement.world.position;
-  s.say(`${v.name}: at (${x!.toFixed(1)}, ${y!.toFixed(1)}, ${z!.toFixed(1)}) mm, ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
+  s.say(`${v.name}: at (${x!.toFixed(1)}, ${y!.toFixed(1)}, ${z!.toFixed(1)}) mm, ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²${massLine(v)}`);
 }
 
 /** Reads component.properties and announces the summary in the status bar. */
@@ -119,8 +174,8 @@ export async function showComponentProperties(id: string): Promise<void> {
   const s = useStore.getState();
   const r = await s.read("component.properties", { component: id });
   if (!r.ok) return s.say(`Component Properties: ${r.error.what}`, true);
-  const v = r.value as { name: string; body_count: number; total: { volume_mm3: number; area_mm2: number } };
-  s.say(`${v.name}: ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
+  const v = r.value as ComponentPropertiesResult;
+  s.say(`${v.name}: ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²${massLine(v)}`);
 }
 
 /** The regions an extrude without profiles takes on the sketch, by their picks: every profile of the drawn curves,
@@ -149,7 +204,7 @@ function startsASketch(id: string): boolean {
 function meshToConvert(): string | null {
   const s = useStore.getState();
   const meshes = (s.snapshot?.bodies ?? []).filter((b) => b.mesh);
-  const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))].filter((n) => meshes.some((b) => b.name === n));
+  const picked = pickedBodies(s.selection).filter((n) => meshes.some((b) => b.name === n));
   if (picked.length) return picked.length === 1 ? picked[0]! : null;
   const comp = s.snapshot?.state.activeComponent ?? ROOT_COMPONENT;
   const here = meshes.filter((b) => (b.component ?? ROOT_COMPONENT) === comp);
@@ -230,10 +285,18 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":
       return state.bodies.length >= 2 ? null : "interference needs two bodies";
+    case "inspect.section":
+      return sketching ? "finish the open sketch first" : state.bodies.length ? null : "no body to section yet";
     case "inspect.compare":
       return state.bodies.length >= 2 ? null : "comparing needs two bodies";
     case "inspect.compare_designs":
       return null;
+    case "material.assign":
+      return state.bodies.length ? null : "there is no body to give a material yet";
+    case "body.mass":
+      return pickedBodies(withBodies(s.selection, s.snapshot)).length ? null : "select the bodies to count in the mass or leave out of it";
+    case "inspect.center_of_mass":
+      return state.bodies.length ? null : "no body to weigh yet";
     case "appearance.assign":
       return state.bodies.length ? null : "there is no body to give a look yet";
     case "file.save_mesh":
@@ -249,7 +312,7 @@ export function disabledReason(id: string): string | null {
     case "sketch.auto_constrain":
       return sketching ? null : "no sketch is being edited";
     case "edit.undo":
-      return state.head >= 0 ? null : "nothing to undo";
+      return state.head >= 0 || s.snapshot?.undoRedo?.undo ? null : "nothing to undo";
     case "sketch.redefine":
       return s.snapshot?.sketches.length ? null : "there is no sketch to redefine";
     case "sketch.intersect":
@@ -307,6 +370,8 @@ export async function start(id: string): Promise<void> {
     s.say(`${label(id)}: ${why}`, why !== unported().command);
     return;
   }
+  // A selection rule changes no design: the tool and its pending points stay.
+  if (id.startsWith("select.")) return startSelect(id);
   const state = s.snapshot!.state;
   const sketching = state.activeSketch !== null;
   if (Object.hasOwn(TOOLS, id) || DIALOG_COMMANDS.has(id)) repeatable = id;
@@ -342,6 +407,12 @@ export async function start(id: string): Promise<void> {
     if (seed) useTool.setState({ picks: seed });
     return;
   }
+  if (isDatumCommand(id) || isAutoCommand(id)) {
+    // The other construction planes, the axes and the points: what is selected goes in the inputs it fits.
+    if (sketching && !(await finishSketch())) return;
+    s.openDialog(datumPreselection(id, s.selection), true);
+    return;
+  }
   switch (id) {
     case "sketch.construction":
       // With curves selected they switch; with nothing selected the drawing mode does (sketch/lineType.ts).
@@ -359,7 +430,8 @@ export async function start(id: string): Promise<void> {
           const from = isSketch(x.step) ? x.step : s.snapshot!.steps.find((st) => st.stepId === x.step)?.params["sketch"];
           if (!isSketch(from)) return s.say("Edit Sketch: the selected feature is not built from a sketch (select a sketch or an extrude)", true);
           picked.add(from);
-        } else if ((x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid") && state.activeSketch) picked.add(state.activeSketch);
+        } else if (sketchOfSel(x) !== null) picked.add(sketchOfSel(x)!);
+        else if ((x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid") && state.activeSketch) picked.add(state.activeSketch);
       }
       const { editFeature } = await import("./shell/Browser");
       const only = picked.size === 1 ? [...picked][0] : picked.size === 0 && sketches.length === 1 ? sketches[0]!.stepId : undefined;
@@ -400,8 +472,8 @@ export async function start(id: string): Promise<void> {
       // Extrude goes back to the view it was clicked in, not to where the sketch's end turned it (viewTurns.ts).
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
-      const sketch = defaultProfileSketch(snap);
-      s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
+      const { sketch, profiles } = startProfiles(snap, s.selection);
+      s.openDialog({ kind: "extrude", sketch, profiles, defaults: defaultRegions(snap, sketch), distance: "10 mm", direction: "one", reverse: false }, fromSketch(s.selection));
       return;
     }
     case "solid.fillet": {
@@ -421,8 +493,8 @@ export async function start(id: string): Promise<void> {
       // As Extrude: the last sketch no feature uses yet, its only profile picked (dialogs.rs default_profiles).
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
-      const sketch = defaultProfileSketch(snap);
-      s.openDialog({ kind: "emboss", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), face: null, depth: "1 mm", mode: "emboss", offsetX: "", offsetY: "", angle: "" });
+      const { sketch, profiles } = startProfiles(snap, s.selection);
+      s.openDialog({ kind: "emboss", sketch, profiles, defaults: defaultRegions(snap, sketch), face: null, depth: "1 mm", mode: "emboss", offsetX: "", offsetY: "", angle: "" }, fromSketch(s.selection));
       return;
     }
     case "solid.engrave": {
@@ -430,48 +502,53 @@ export async function start(id: string): Promise<void> {
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
       const active = snap.state.activeComponent ?? ROOT_COMPONENT;
-      const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished && (k.component ?? ROOT_COMPONENT) === active).at(-1)?.stepId ?? null;
-      s.openDialog({ kind: "engrave", sketch, curves: [], face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" });
+      const picked = pickedCurves(s.selection, snap, true), from = picked[0]?.sketch;
+      const sketch = from ?? defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished && (k.component ?? ROOT_COMPONENT) === active).at(-1)?.stepId ?? null;
+      s.openDialog({ kind: "engrave", sketch, curves: picked.filter((p) => p.sketch === from).map((p) => p.curve), face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" }, picked.length > 0);
       return;
     }
     case "solid.pipe": {
-      // Nothing picked (upstream preselects only what is selected); a 5 mm solid pipe, a new body (tool_definitions.rs:22-25).
+      // The curves selected are its path (upstream preselects only what is selected); a 5 mm solid pipe, a new body (tool_definitions.rs:22-25).
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
-      s.openDialog({ kind: "pipe", path: [], diameter: "5 mm", hollow: false, wall: "" });
+      const path = pickedCurves(s.selection, useStore.getState().snapshot!);
+      s.openDialog({ kind: "pipe", path, diameter: "5 mm", hollow: false, wall: "" }, path.length > 0);
       return;
     }
     case "solid.sweep": {
-      // Nothing picked (dialogs.rs:2240: the automatic profile pick is Extrude's and Revolve's); Join while the active
+      // Only what is selected is picked, regions as the profile and curves as the path (dialogs.rs:2240: the automatic
+      // profile pick is Extrude's and Revolve's); Join while the active
       // component has a body, else New Body (dialogs.rs:1809, op_auto.rs).
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
       const comp = snap.state.activeComponent ?? ROOT_COMPONENT;
       const join = snap.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp);
-      s.openDialog({ kind: "sweep", sketch: null, profiles: [], path: [], orientation: "perpendicular", ...(join ? { operation: "join" as const } : {}) });
+      const regions = pickedRegions(s.selection, snap), path = pickedCurves(s.selection, snap).filter((p) => p.sketch !== regions?.sketch.stepId);
+      s.openDialog({ kind: "sweep", sketch: regions?.sketch.stepId ?? null, profiles: regions?.profiles ?? [], ...(regions ? { defaults: defaultRegions(snap, regions.sketch.stepId), pickPath: true } : {}), path, orientation: "perpendicular", ...(join ? { operation: "join" as const } : {}) }, regions !== null || path.length > 0);
       return;
     }
     case "solid.rib":
     case "solid.web": {
-      // The curves selected in the open sketch, if any, are its Curves (upstream preselects only what is selected).
+      // The curves selected, in the open sketch or of a finished one, are its Curves (upstream preselects only what is selected).
       // Not a 3D curve: walls stand along planar ones only, so a click could not take it out again.
       const snap = useStore.getState().snapshot, sketch = snap?.state.activeSketch;
       const planar = new Set(snap?.sketches.find((k) => k.stepId === sketch)?.curves.map((c) => c.id));
-      const path = sketch ? s.selection.flatMap((x) => (x.kind === "skcurve" && planar.has(x.id) ? [{ sketch, curve: x.id }] : [])) : [];
+      const path = sketch ? s.selection.flatMap((x) => (x.kind === "skcurve" && planar.has(x.id) ? [{ sketch, curve: x.id }] : [])) : snap ? pickedCurves(s.selection, snap, true) : [];
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
-      s.openDialog(newRibDialog(id, { path }));
+      s.openDialog(newRibDialog(id, { path }), !sketching && path.length > 0);
       return;
     }
     case "solid.coil": {
       // A new body unless Operation says otherwise (upstream's Coil starts at New Body); a round face selected gives the
       // axis and the diameter. A sketch no feature has used up may hold the profile, so Profile is then the input a click
-      // goes to; none is picked (upstream preselects only what is selected).
+      // goes to; only a region selected is picked (upstream preselects only what is selected).
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const face = s.selection.find((x) => x.kind === "face");
       const snap = useStore.getState().snapshot!;
       const body = face?.kind === "face" ? snap.bodies.find((b) => b.name === face.body) : undefined;
       const wall = face?.kind === "face" ? body?.faces[face.index]?.wall : undefined;
+      const region = pickedRegions(s.selection, snap);
       const used = consumedSketches(snap.steps), drawn = snap.sketches.some((k) => k.finished && k.profiles.length > 0 && !used.has(k.stepId));
-      s.openDialog(newCoilDialog({ ...(body && wall ? coilFromWall(body.name, wall, pickFrames(snap, body, dialogComponent(snap, undefined))) : {}), ...(drawn ? { pickProfile: true } : {}) }));
+      s.openDialog(newCoilDialog({ ...(body && wall ? coilFromWall(body.name, wall, pickFrames(snap, body, dialogComponent(snap, undefined))) : {}), ...(region ? { sketch: region.sketch.stepId, profiles: region.profiles.slice(0, 1), defaults: defaultRegions(snap, region.sketch.stepId) } : {}), ...(drawn ? { pickProfile: true } : {}) }), region !== null);
       return;
     }
     case "solid.box":
@@ -598,7 +675,7 @@ export async function start(id: string): Promise<void> {
     case "solid.combine": {
       if (sketching && !(await finishSketch())) return;
       // The bodies selected fill the inputs (dialogs.rs preselection): the first is the target, the rest are tools.
-      const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      const picked = pickedBodies(s.selection);
       const [target = null, ...tools] = picked;
       const features = selectedSteps(s.selection, s.snapshot);
       s.openDialog({ kind: "combine", target, tools, ...(features.length ? { features } : {}), operation: "join", keepTools: false, active: target ? "tools" : "target" }, true);
@@ -633,29 +710,54 @@ export async function start(id: string): Promise<void> {
       return;
     }
     case "inspect.measure": {
-      const items = s.selection.slice(-2);
+      const items = s.selection.filter((x) => x.kind === "body" || x.kind === "face" || x.kind === "edge").slice(-2);
       s.openDialog({ kind: "measure", items }, true);
       return;
     }
+    case "inspect.section":
+      return startSection();
     case "appearance.assign": {
       // Appearance (dialogs_appearance.rs start): faces when only faces are selected, else the bodies selected; a click
       // in the view adds more. A look lands in no sketch: a sketch being edited is finished first, as Combine does.
       const { newAppearanceDialog } = await import("./appearanceDialog");
       if (sketching && !(await finishSketch())) return;
       const now = useStore.getState();
-      s.openDialog(newAppearanceDialog(now.selection, now.snapshot?.bodies ?? [], (id) => now.meshes.get(id)), true);
+      s.openDialog(newAppearanceDialog(withBodies(now.selection, now.snapshot), now.snapshot?.bodies ?? [], (id) => now.meshes.get(id)), true);
+      return;
+    }
+    case "material.assign":
+    case "material.create":
+    case "material.edit":
+    case "material.delete":
+    case "material.list":
+    case "material.inspect": {
+      // The bodies selected become its Bodies; a click in the view adds more. A sketch being edited is finished first.
+      if (sketching && !(await finishSketch())) return;
+      const d = newMaterialDialog(withBodies(useStore.getState().selection, useStore.getState().snapshot));
+      s.openDialog(id === "material.create" ? { ...d, draft: newDraft() } : d, true);
+      return;
+    }
+    case "body.mass": {
+      const bodies = pickedBodies(withBodies(s.selection, s.snapshot));
+      if (sketching && !(await finishSketch())) return;
+      return toggleInMass(bodies);
+    }
+    case "inspect.center_of_mass": {
+      const d = newCenterOfMassDialog(withBodies(s.selection, s.snapshot));
+      s.select(null);
+      s.openDialog(d);
       return;
     }
     case "inspect.interference": {
       // The bodies selected become its Bodies (upstream SelInput "Bodies (all if none)"); none checks every body.
-      const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      const bodies = pickedBodies(withBodies(s.selection, s.snapshot));
       s.select(null);
       s.openDialog(newInterferenceDialog(bodies));
       return;
     }
     case "inspect.compare": {
       // The two bodies selected, else the design's only two (upstream compare.rs pair).
-      const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      const bodies = pickedBodies(s.selection);
       s.select(null);
       s.openDialog(newCompareDialog(bodies, s.snapshot?.state.bodies.map((b) => b.name) ?? []));
       return;
@@ -676,9 +778,8 @@ export async function start(id: string): Promise<void> {
     }
     case "sketch.redefine": {
       // The selected sketch (its browser row or timeline item), else the open one, else the last (sketch_attachment_ui.rs).
-      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
       const sketches = s.snapshot!.sketches;
-      const target = sel?.step && sketches.some((k) => k.stepId === sel.step) ? sel.step : (state.activeSketch ?? sketches.at(-1)?.stepId);
+      const target = pickedSketch(s.selection, sketches) ?? state.activeSketch ?? sketches.at(-1)?.stepId;
       if (!target) return s.say("Redefine Sketch Plane: there is no sketch to redefine", true);
       openRedefine(target);
       return;
@@ -743,9 +844,8 @@ export async function start(id: string): Promise<void> {
     case "sketch.export_dxf": {
       // The selected sketch (its browser row or timeline item), else the open one, else the only one (the timeline's
       // Export DXF…, context_menu.rs ui.exportDxf).
-      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
       const sketches = s.snapshot!.sketches;
-      const target = sel?.step && sketches.some((k) => k.stepId === sel.step) ? sel.step : (state.activeSketch ?? (sketches.length === 1 ? sketches[0]!.stepId : null));
+      const target = pickedSketch(s.selection, sketches) ?? state.activeSketch ?? (sketches.length === 1 ? sketches[0]!.stepId : null);
       if (!target) return s.say("Save As DXF: select the sketch to save first (its row in the browser or the timeline)", true);
       const { featureList } = await import("./shell/features");
       const { exportSketchDxf } = await import("./dxfExport");
@@ -768,10 +868,11 @@ export async function start(id: string): Promise<void> {
       await s.mutate({ op: "execute", id: "component.activate.parent", params: {} }, "activate parent component");
       return;
     case "component.activate": {
-      const selComp = s.selection.find((x) => x.kind === "component");
-      const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent ? ROOT_COMPONENT : state.components?.[0]?.id;
+      // A placement selected is the one activated, where the component stands there.
+      const place = pickedPlace(s.selection, s.snapshot!);
+      const target = pickedComponent(s.selection, s.snapshot!) ?? (state.activeComponent ? ROOT_COMPONENT : state.components?.[0]?.id);
       if (!target) return s.say("Activate Component: select a component in the browser", true);
-      await s.mutate({ op: "execute", id: "component.activate", params: { component: target } }, "activate component");
+      await s.mutate({ op: "execute", id: "component.activate", params: { component: target, ...(place?.occurrence.component === target ? { occurrence: place.occurrence.id, path: place.path } : {}) } }, "activate component");
       return;
     }
     case "solid.move":
@@ -779,8 +880,15 @@ export async function start(id: string): Promise<void> {
     case "solid.pattern.circular":
     case "solid.mirror": {
       if (sketching && !(await finishSketch())) return;
+      // A placement selected moves as one, in its parent (upstream's Move/Copy on components).
+      const place = id === "solid.move" && s.selection.length === 1 ? pickedPlace(s.selection, useStore.getState().snapshot!) : null;
+      if (place) return openMoveOccurrence(place.occurrence, place.path);
+      // The body a placement shows is the component's: changed by itself it changes in every place.
+      if (pickedPlace(s.selection, useStore.getState().snapshot!)) {
+        return s.say(id === "solid.move" ? "Move/Copy: select one placed component alone, or only bodies" : id === "solid.mirror" ? "Mirror: a placed component is mirrored from its right-click menu; select bodies to mirror those" : `${label(id)}: copies bodies, features or faces, not placed components; Copy Instance in a component's right-click menu places it again`, true);
+      }
       // The bodies selected fill the input (dialogs.rs preselection), a lone body of the design by itself.
-      const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      const picked = pickedBodies(s.selection);
       const own = useStore.getState().snapshot!.bodies.filter((b) => b.placement === undefined);
       // Whole steps selected in the timeline go in too (Move/Copy only: Mirror takes bodies, a pattern the features themselves).
       const features = id === "solid.move" ? selectedSteps(s.selection, s.snapshot) : [];
@@ -789,22 +897,24 @@ export async function start(id: string): Promise<void> {
       return;
     }
     case "component.delete": {
-      const selComp = s.selection.find((x) => x.kind === "component" && x.id !== ROOT_COMPONENT);
-      const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent;
+      const target = pickedComponent(s.selection, s.snapshot!) ?? state.activeComponent;
       if (!target || target === ROOT_COMPONENT) return s.say("Delete Component: select a child component first", true);
+      // One place of several was picked: all of them would go.
+      const place = pickedPlace(s.selection, s.snapshot!), places = state.instances?.[target]?.length ?? 0;
+      if (place?.occurrence.component === target && places > 1) return s.say(`Delete Component: ${state.components?.find((c) => c.id === target)?.name ?? "it"} stands in ${places} places and all would go; press Delete to remove the placement selected, or select the component in the browser`, true);
       await deleteComponent(target, "component");
       return;
     }
     case "solid.remove": {
       // Remove (upstream's SOLID › MODIFY and the body menu): the selected bodies leave the design from here on in the
       // history; Delete of the step brings them back.
-      const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      const bodies = pickedBodies(s.selection);
       if (!bodies.length) return s.say("Remove: select one or more bodies first", true);
       await s.mutate({ op: "execute", id: "solid.remove", params: { bodies } }, `remove ${bodies.join(", ")}`);
       return;
     }
     case "component.from_bodies": {
-      const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      const picked = pickedBodies(s.selection);
       const bodies = picked.length ? picked : state.bodies.length === 1 ? [state.bodies[0]!.name] : [];
       if (!bodies.length) return s.say("Create Components from Bodies: select one or more bodies first", true);
       await s.mutate({ op: "execute", id: "component.from_bodies", params: { bodies } }, "create components from bodies");
@@ -818,8 +928,7 @@ export async function start(id: string): Promise<void> {
       return;
     }
     case "component.properties": {
-      const selComp = s.selection.find((x) => x.kind === "component");
-      const target = selComp && selComp.kind === "component" ? selComp.id : (state.activeComponent ?? ROOT_COMPONENT);
+      const target = pickedComponent(s.selection, s.snapshot!) ?? state.activeComponent ?? ROOT_COMPONENT;
       await showComponentProperties(target);
       return;
     }
@@ -837,13 +946,12 @@ export async function start(id: string): Promise<void> {
     case "component.paste_new": {
       const occs = state.occurrences ?? [];
       const activeId = state.activePath?.at(-1);
-      const selComp = s.selection.find((x) => x.kind === "component");
-      const preferredComp = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent;
-      const o = occs.find((x) => x.id === activeId) ?? occs.find((x) => x.component === preferredComp) ?? occs[0];
+      const place = pickedPlace(s.selection, s.snapshot!), preferredComp = pickedComponent(s.selection, s.snapshot!) ?? state.activeComponent;
+      const o = place?.occurrence ?? occs.find((x) => x.id === activeId) ?? occs.find((x) => x.component === preferredComp) ?? occs[0];
       if (!o) return s.say(`${label(id)}: there are no component placements yet`, true);
-      const activePath = state.activePath?.length && state.activePath.at(-1) === o.id ? state.activePath : undefined;
+      const activePath = place?.path ?? (state.activePath?.length && state.activePath.at(-1) === o.id ? state.activePath : undefined);
       if (id === "occurrence.move") {
-        s.openDialog(newMoveOccurrence(o.id, o.name, [o.transform[3]!, o.transform[7]!, o.transform[11]!], o.grounded, activePath));
+        openMoveOccurrence(o, activePath);
       } else if (id === "occurrence.ground") {
         await s.mutate({ op: "execute", id: "occurrence.ground", params: { occurrence: o.id, grounded: !o.grounded } }, `${o.grounded ? "unground" : "ground"} ${o.name}`);
       } else if (id === "occurrence.copy") {
@@ -860,6 +968,32 @@ export async function start(id: string): Promise<void> {
       s.say(`${label(id)}: right-click a placement under Placements in the browser`);
       return;
   }
+}
+
+/** The sketch and regions Extrude and Emboss start with: the regions selected, the sketch of a curve or point selected,
+ *  else the last sketch no feature uses yet; a sketch's only region by itself (dialogs.rs default_profiles). */
+function startProfiles(snap: Snapshot, selection: readonly Sel[]): { sketch: string | null; profiles: ProfilePick[] } {
+  const regions = pickedRegions(selection, snap);
+  if (regions) return { sketch: regions.sketch.stepId, profiles: regions.profiles };
+  const sketch = selection.map(sketchOfSel).find((id) => id !== null) ?? defaultProfileSketch(snap);
+  return { sketch, profiles: defaultProfiles(snap, sketch) };
+}
+
+/** Whether a dialog started from something of a finished sketch, which it then takes out of the selection. */
+const fromSketch = (selection: readonly Sel[]): boolean => selection.some((x) => sketchOfSel(x) !== null);
+
+/** The sketch selected: its row, its timeline item, or a part of it in the view. */
+function pickedSketch(selection: readonly Sel[], sketches: readonly SketchView[]): string | undefined {
+  for (const x of selection) {
+    const id = x.kind === "sketch" || x.kind === "feature" ? x.step : sketchOfSel(x);
+    if (id !== null && sketches.some((k) => k.stepId === id)) return id;
+  }
+  return undefined;
+}
+
+/** Opens Move for one placement of a component; `path`: which of its places in the world, when its parent has several. */
+export function openMoveOccurrence(o: OccurrenceView, path?: readonly string[]): void {
+  useStore.getState().openDialog(newMoveOccurrence(o.id, o.name, [o.transform[3]!, o.transform[7]!, o.transform[11]!], o.grounded, path && [...path]));
 }
 
 /** Selected edges that carry a reference become the fillet's or chamfer's input (dialogs.rs:740-790). */
@@ -945,6 +1079,9 @@ export async function finishSketch(): Promise<boolean> {
   const r = await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
   // The view goes where Preferences › Sketch › "When a sketch ends" says (viewTurns.ts).
   if (r.ok && id) sketchEnded(id);
+  // This sketch, or one it reads, follows a body as it was before a later step: what it projects changed as it was finished.
+  const before = r.ok ? r.result.warnings.find((w) => w.includes(OUTLINE_BEFORE)) : undefined;
+  if (before) s.say(before, true);
   const now = useStore.getState();
   return now.designs === s.designs && now.snapshot?.state.activeSketch == null;
 }

@@ -75,13 +75,14 @@ const MAX_FADED_PASSES = 24;
 
 /** The visible pixels of a picture some of whose bodies are faded: a faded body covers nothing, so what shows through it
  *  counts as seen, and so does the faded body itself where nothing solid is in front (upstream raster/visibility.rs).
- *  `pass` runs an id pass over the bodies it counts, with others that only cover. Each faded body has a pass of its own.
+ *  `pass` runs an id pass over the bodies it counts, with others that only cover, and with faded ones that cover with
+ *  the solid faces a section closed them with alone. Each faded body has a pass of its own.
  *  Past MAX_FADED_PASSES they share passes, those another faded one covers whole getting a further one, until a pass
  *  shows no more: what one shows only through another may then be missed. */
-export function layeredPixels<B extends { readonly name: string }>(bodies: readonly B[], faded: (b: B) => boolean, pass: (counted: readonly B[], covering: readonly B[]) => EntityPixels[]): EntityPixels[] {
+export function layeredPixels<B extends { readonly name: string }>(bodies: readonly B[], faded: (b: B) => boolean, pass: (counted: readonly B[], covering: readonly B[], capped: readonly B[]) => EntityPixels[]): EntityPixels[] {
   const solid = bodies.filter((b) => !faded(b));
   let rest = bodies.filter(faded);
-  if (!rest.length) return pass(bodies, []);
+  if (!rest.length) return pass(bodies, [], []);
   const out = new Map<string, EntityPixels>();
   const add = (list: readonly EntityPixels[]) => {
     for (const p of list) {
@@ -89,13 +90,14 @@ export function layeredPixels<B extends { readonly name: string }>(bodies: reado
       if ((out.get(id)?.count ?? 0) < p.count) out.set(id, p);
     }
   };
-  add(pass(solid, []));
+  add(pass(solid, [], rest));
   if (rest.length <= MAX_FADED_PASSES) {
-    for (const b of rest) add(pass([b], solid));
+    for (const b of rest) add(pass([b], solid, rest.filter((x) => x !== b)));
     return [...out.values()];
   }
+  const all = rest;
   while (rest.length) {
-    const seen = pass(rest, solid);
+    const now = rest, seen = pass(now, solid, all.filter((b) => !now.includes(b)));
     add(seen);
     const names = new Set(seen.map((p) => p.body));
     const next = rest.filter((b) => !names.has(b.name));

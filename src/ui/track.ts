@@ -2,16 +2,20 @@
 // they built. One JSON line per event, keyed by the log revision it happened at: the camera at each commit and where a
 // move stopped, the viewport size, the selection, the active tool and tab, a dialog and its field values, display
 // settings (hidden bodies, the origin, theme and snap; the sketches whose projected geometry is hidden, the construction
-// drawing mode and the sketch the Sketch Report window shows), and attempts that never landed (a refusal the status line showed). It is a sidecar in the project file
+// drawing mode and the sketch the Sketch Report window shows), the Section Analysis on show, and attempts that never landed (a refusal the status line showed). It is a sidecar in the project file
 // (`sessions/<id>.jsonl`), never log entries: a camera move in the log would advance the revision other writers check
 // and make a regression replay depend on how someone orbited. Its header names the log (the operationId of its first
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
 
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
+import { isSectionState, NO_SECTION, sameSection, type SectionState } from "../ops/section";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
+import { readCard } from "../ops/materialCard";
 import { choiceLabel } from "./compareDesigns";
 import { CHAMFER_CORNERS, CHAMFER_TYPES } from "./dialogs/calls";
+import { datumInputs, datumLabel, datumValues, defaultAngle, DEFAULTS } from "./dialogs/datums";
+import { isAutoCommand, isDatumCommand, MAX_AVERAGE } from "../ops/construct";
 import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
 import { CUT_WITH, moreInput } from "./dialogs/splitCalls";
 import { useStore, type Dialog, type Sel } from "./store";
@@ -48,6 +52,9 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
    *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. `grid`
    *  (sketches whose Sketch Grid is hidden) came with the b01cd951 port; a track recorded before has none. */
   | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly planes?: readonly string[]; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null; readonly grid?: readonly string[] }
+  /** The Section Analysis on show from here on (null: none), which no log entry holds; a track recorded before 2026-12-27
+   *  has none, and its replay shows the design whole (section/replayed.ts). */
+  | { readonly kind: "section"; readonly section: SectionState | null }
   | { readonly kind: "refused"; readonly text: string }
   /** What a demo says about the step it is about to make (its calls file's `say`): a replay shows it while that step
    *  plays. */
@@ -242,8 +249,29 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.directionOnly ? ([["Use axis direction only", "yes"], ["Pivot", d.pivot?.label ?? "the plane's origin"]] as [string, string][]) : d.base && d.throughAxis ? ([["Through the axis", "yes"]] as [string, string][]) : []),
         ...(d.reverse ? ([["Reverse normal", "yes"]] as [string, string][]) : []),
       ];
+    case "datum":
+      return [
+        ...datumInputs(d.command).flatMap((x): [string, string][] => (x.optional && !d.picks[x.key]?.length ? [] : [[x.label, (d.picks[x.key] ?? []).map((p) => p.label).join(", ") || "none"]])),
+        ...datumValues(d).map((v): [string, string] => {
+          switch (v) {
+            case "t": return ["Position", d.t ?? DEFAULTS.t];
+            case "angle": return ["Angle", d.angle ?? defaultAngle(d.method ?? d.command)];
+            case "distance": return ["Distance", d.distance ?? DEFAULTS.distance];
+            case "chain": return ["Tangent chain", d.chain ? "yes" : "no"];
+            case "along": return ["Orientation", d.along ? "Along the path" : "Across the path"];
+            case "otherSide": return ["Other crossing", d.otherSide ? "yes" : "no"];
+          }
+        }),
+        ...(d.reverse ? ([[d.command.startsWith("construct.axis") ? "Reverse direction" : "Reverse normal", "yes"]] as [string, string][]) : []),
+      ];
+    case "section":
+      return [["Plane", d.base?.label ?? "none"], ["Distance", d.distance], ["X Angle", d.xAngle], ["Y Angle", d.yAngle], ["Keep", d.keep === "slice" ? `Slice ${d.thickness}` : d.keep === "other" ? "Other side" : "This side"], ...(d.hatch ? [] : ([["Hatch lines", "no"]] as [string, string][]))];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
+    case "centerOfMass":
+      return [["Bodies", d.bodies.join(", ") || "All bodies"]];
+    case "material":
+      return [[d.component !== null ? "Component" : "Bodies", d.component ?? (d.bodies.join(", ") || "none")], ["Material", d.material ?? "as it is"], ...(d.draft ? [["Name", d.draft.name], ["Density", d.draft.density]] as [string, string][] : [])];
     case "compareBodies":
       return [["First", d.a ?? "none"], ["Second", d.b ?? "none"], ["Tolerance", d.tolerance]];
     case "compareDesigns":
@@ -312,7 +340,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 
 /** The dialog titles a replay names. */
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
-export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : d.kind === "primitive" ? PRIMITIVE_FIELDS[d.command].title : d.kind === "rib" && d.command === "solid.web" ? "Web" : (DIALOG_TITLES[d.kind] ?? d.kind));
+export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : d.kind === "datum" ? datumLabel(d.command) : d.kind === "primitive" ? PRIMITIVE_FIELDS[d.command].title : d.kind === "rib" && d.command === "solid.web" ? "Web" : (DIALOG_TITLES[d.kind] ?? d.kind));
 
 export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   createSketch: "Create Sketch",
@@ -332,6 +360,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   thread: "Thread",
   hole: "Hole",
   measure: "Measure",
+  section: "Section Analysis",
   sketchPattern: "Sketch Pattern",
   sketchMove: "Move/Copy",
   moveBodies: "Move/Copy",
@@ -341,6 +370,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   redefine: "Redefine Sketch Plane",
   offsetPlane: "Offset Plane",
   anglePlane: "Plane at Angle",
+  // Its title says which (dialogTitle).
+  datum: "Construction",
   intersect: "Intersect",
   insertSvg: "Insert SVG",
   insertCanvas: "Insert Canvas",
@@ -355,6 +386,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   compareDesigns: "Compare Designs",
   moveOccurrence: "Move",
   appearance: "Appearance",
+  material: "Physical Material",
+  centerOfMass: "Center of Mass",
   updateLinks: "Update Links",
 };
 
@@ -413,7 +446,10 @@ const stepsOk = (v: unknown): boolean => v === undefined || (list(v) && (v as un
 /** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
 const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
 /** A pick of the plane dialogs: none, or what the command takes with its label. */
-const planePickOk = (v: unknown): boolean => v === null || (obj(v) && (str(v["ref"]) || obj(v["ref"])) && str(v["label"]) && (v["label"] as string).length <= 300);
+const planePickOk = (v: unknown): boolean => v === null || (obj(v) && (str(v["ref"]) || obj(v["ref"])) && str(v["label"]) && (v["label"] as string).length <= 300
+  && (v["at"] === undefined || (Array.isArray(v["at"]) && v["at"].length === 3 && v["at"].every(num))));
+/** Offset Plane and Plane at Angle chosen in Plane's Type row. */
+const planeToolOk = (v: unknown): boolean => v === undefined || v === "construct.plane";
 /** A dialog's Operation and Target Bodies (Extrude's, the Pipe's and the Sweep's). */
 const operationOk = (d: Record<string, unknown>): boolean =>
   (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
@@ -422,7 +458,7 @@ const operationOk = (d: Record<string, unknown>): boolean =>
   && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
-const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "cplane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "cplane", "caxis", "cpoint", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
 export function eventShapeOk(e: TrackEvent): boolean {
@@ -452,6 +488,8 @@ export function eventShapeOk(e: TrackEvent): boolean {
         && (x["construction"] === undefined || typeof x["construction"] === "boolean")
         && (x["report"] === undefined || x["report"] === null || str(x["report"]))
         && (x["grid"] === undefined || (list(x["grid"]) && (x["grid"] as unknown[]).every(str)));
+    case "section":
+      return x["section"] === null || isSectionState(x["section"]);
     case "refused":
     case "caption":
       return str(x["text"]);
@@ -581,6 +619,14 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["editing"] === undefined || str(d["editing"]));
     case "measure":
       return list(d["items"]);
+    case "section": {
+      const b = d["base"], worked = d["worked"];
+      return (b === null || (obj(b) && v3(b["origin"]) && v3(b["x"]) && v3(b["y"]) && str(b["label"]) && (b["label"] as string).length <= 300 && (b["name"] === undefined || ["XY", "XZ", "YZ"].includes(b["name"] as string))))
+        && ["distance", "xAngle", "yAngle", "thickness"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && ["this", "other", "slice"].includes(d["keep"] as string) && ["hatch", "showPlanes"].every((k) => typeof d[k] === "boolean")
+        && (d["editing"] === null || num(d["editing"])) && (d["saved"] === null || (str(d["saved"]) && (d["saved"] as string).length <= 200)) && (d["pivot"] === null || v3(d["pivot"]))
+        && obj(worked) && Object.keys(worked).length <= 8 && Object.values(worked).every((v) => v === null || num(v));
+    }
     case "insertSvg": {
       const f = d["filter"];
       const flags = (v: unknown) => obj(v) && Object.keys(v).length <= 10_000 && Object.values(v).every((x) => typeof x === "boolean");
@@ -606,11 +652,21 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["active"] === null || (Number.isInteger(d["active"]) && (d["active"] as number) >= 0 && (d["active"] as number) < (d["points"] as unknown[]).length));
     case "offsetPlane":
       return planePickOk(d["base"]) && planePickOk(d["through"]) && str(d["distance"]) && (d["distance"] as string).length <= 200
-        && (d["active"] === "base" || d["active"] === "through") && (d["centredOn"] === undefined || str(d["centredOn"])) && (d["reverse"] === undefined || typeof d["reverse"] === "boolean") && (d["editing"] === undefined || str(d["editing"]));
+        && (d["active"] === "base" || d["active"] === "through") && (d["centredOn"] === undefined || str(d["centredOn"])) && (d["reverse"] === undefined || typeof d["reverse"] === "boolean") && (d["editing"] === undefined || str(d["editing"])) && planeToolOk(d["tool"]);
     case "anglePlane":
       return ["base", "axis", "pivot"].every((k) => planePickOk(d[k])) && str(d["angle"]) && (d["angle"] as string).length <= 200
         && typeof d["directionOnly"] === "boolean" && typeof d["throughAxis"] === "boolean" && (d["reverse"] === undefined || typeof d["reverse"] === "boolean")
-        && ["base", "axis", "pivot"].includes(d["active"] as string) && (d["editing"] === undefined || str(d["editing"]));
+        && ["base", "axis", "pivot"].includes(d["active"] as string) && (d["editing"] === undefined || str(d["editing"])) && planeToolOk(d["tool"]);
+    case "datum": {
+      const command = d["command"], picks = d["picks"];
+      if (!str(command) || !(isAutoCommand(command) || isDatumCommand(command)) || !obj(picks)) return false;
+      const inputs = datumInputs(command);
+      const text = (k: string) => d[k] === undefined || (str(d[k]) && (d[k] as string).length <= 200);
+      return Object.entries(picks).every(([k, v]) => inputs.some((x) => x.key === k) && list(v) && (v as unknown[]).length <= MAX_AVERAGE && (v as unknown[]).every((p) => p !== null && planePickOk(p)))
+        && inputs.some((x) => x.key === d["active"]) && ["t", "angle", "distance", "method", "editing"].every(text)
+        && ["chain", "along", "otherSide", "reverse"].every((k) => d[k] === undefined || typeof d[k] === "boolean")
+        && (d["tool"] === undefined || (str(d["tool"]) && isAutoCommand(d["tool"] as string)));
+    }
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":
@@ -648,6 +704,14 @@ function dialogShapeOk(d: unknown): boolean {
     case "compareDesigns": {
       const choice = (v: unknown) => obj(v) && (v["from"] === "now" || v["from"] === "saved" || (v["from"] === "revision" && num(v["revision"])) || (v["from"] === "file" && str(v["asset"]) && str(v["name"]) && (v["name"] as string).length <= 500));
       return choice(d["a"]) && choice(d["b"]) && str(d["tolerance"]) && (d["tolerance"] as string).length <= 500 && (d["body"] === null || str(d["body"]));
+    }
+    case "centerOfMass":
+      return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200);
+    case "material": {
+      const m = d["draft"], name = (v: unknown) => v === null || (str(v) && (v as string).length <= 512);
+      return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200)
+        && ["component", "material", "replace"].every((k) => name(d[k]))
+        && (m === null || (obj(m) && name(m["of"]) && ["name", "density", "color"].every((k) => str(m[k]) && (m[k] as string).length <= 512) && typeof m["shown"] === "boolean" && num(m["opacity"]) && (m["card"] === undefined || !("error" in readCard(m["card"])))));
     }
     case "appearance": {
       const spot = (v: unknown) => obj(v) && ((str(v["step"]) && str(v["role"])) || (str(v["body"]) && v3(v["point"])));
@@ -740,12 +804,16 @@ export class TrackRecorder {
     this.push({ kind: "viewport", width: view.width, height: view.height });
     this.push({ kind: "camera", camera: camera.goal() });
     this.push(displayOf(useStore.getState()));
+    // The sitting before may have left a section on show; a design opens whole.
+    const on = sectionOf(useStore.getState());
+    if (on || this.header.from > 0) this.push({ kind: "section", section: on });
     const offStore = useStore.subscribe((n, p) => {
       // A replay's shown prefix is not this sitting's work: neither its changes nor the step back to the open design.
       if (n.replay || p.replay) return;
       // Another design is open: what was recorded is not its, and must not be saved into its file.
       if (n.snapshot?.document !== this.document) return this.start();
       if (n.snapshot?.state.revision !== p.snapshot?.state.revision) this.push({ kind: "camera", camera: camera.goal() });
+      if (n.snapshot !== p.snapshot && !sameSection(sectionOf(n) ?? NO_SECTION, sectionOf(p) ?? NO_SECTION)) this.push({ kind: "section", section: sectionOf(n) });
       if (n.selection !== p.selection) this.push({ kind: "selection", selection: n.selection });
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
@@ -846,6 +914,9 @@ export class TrackRecorder {
     this.events.push(event);
   }
 }
+
+/** The section on show in the open design; null when it has no plane. */
+const sectionOf = (s: ReturnType<typeof useStore.getState>): SectionState | null => (s.snapshot?.state.section?.planes.length ? s.snapshot.state.section : null);
 
 /** The display settings a track records, as the store and the drawing mode stand. */
 function displayOf(s: ReturnType<typeof useStore.getState>): EventBody {

@@ -1,0 +1,31 @@
+{
+  "description": "A base with a bolt pad and hole, a housing joined to it, a corner rounded and a rib sketched where a plane cuts the part (found 2026-12-14 and 2026-12-27): the base's first sketch opened again and finished unchanged, then with a pin hole added. The fillet, which names only the base's edge, and the rib's sketch, which names only the base's extrude, were built before the steps between, and the pad, the hole and the housing were gone while every step was ok.",
+  "calls": [
+    {"intent": "the base's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Base"}}},
+    {"intent": "its outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-50, -20], "p1": [50, 20]}}},
+    {"intent": "the outline drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the base", "call": {"op": "solid.extrude", "params": {"distance": 14, "name": "Base"}}},
+    {"intent": "a sketch on its top for the bolts", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Bolts"}}},
+    {"intent": "a pad", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [-40, 0], "radius": 9}}},
+    {"intent": "its hole", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [-40, 0], "radius": 5}}},
+    {"intent": "the bolts drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the pad raised", "call": {"op": "solid.extrude", "params": {"distance": 3, "operation": "join", "profiles": [{"point": [-47, 0]}]}}},
+    {"intent": "the hole cut", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 20, "direction": "negative", "operation": "cut", "profiles": [{"point": [-40, 0]}]}}},
+    {"intent": "a housing", "call": {"op": "execute", "id": "solid.box", "params": {"length": 30, "width": 20, "height": 40, "corner": [-15, -10, 0], "name": "Housing"}}},
+    {"intent": "the housing joined to the base", "call": {"op": "solid.combine", "params": {"target": "Base", "tools": ["Housing"], "operation": "join"}}},
+    {"intent": "a corner of the base rounded, named by the base's own edge", "call": {"op": "solid.fillet", "params": {"edges": [{"step": "$3", "role": "side:l1|side:l2"}], "radius": 5}}},
+    {"intent": "a sketch across the housing", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]}, "name": "Rib"}}},
+    {"intent": "where the part is cut by its plane", "call": {"op": "sketch.edit", "command": "sketch.intersect", "params": {"refs": [{"body": {"step": "$3"}}], "construction": true}}},
+    {"intent": "a rib beside the housing", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[10, 14], [18, 14], [10, 34]], "closed": true}}},
+    {"intent": "the rib drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the rib", "call": {"op": "solid.extrude", "params": {"distance": 6, "extent": "symmetric", "operation": "join"}}},
+    {"intent": "the part, for later", "read": "inspect.measure", "params": {"body": "Base"}, "expect": {"bodies": [{"name": "Base", "measures": {"volume_mm3": 71433.11949423577}}]}, "tolerance": 1e-06},
+    {"intent": "the base's sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$0"}}},
+    {"intent": "finished as it was", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the part is what it was", "read": "inspect.measure", "params": {"body": "Base"}, "expect": {"bodies": [{"name": "Base", "measures": {"volume_mm3": 71433.11949423577}}]}, "tolerance": 1e-06},
+    {"intent": "the base's sketch opened once more", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$0"}}},
+    {"intent": "a pin hole", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [32, 14], "radius": 3}}},
+    {"intent": "the pin hole drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the pin hole is through the base, and everything else is there", "read": "inspect.measure", "params": {"body": "Base"}, "expect": {"bodies": [{"name": "Base", "measures": {"volume_mm3": 71037.27881988346}}]}, "tolerance": 1e-06}
+  ]
+}

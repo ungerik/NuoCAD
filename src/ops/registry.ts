@@ -5,6 +5,8 @@
 // The map of definitions is built in src/ops/commands/index.ts, not here: a definition file imports defineCommand
 // from this module, so this module imports no definition (an import cycle would leave the map half built).
 
+import type { SectionState } from "./section.js";
+import type { SectionPlanes } from "./sectionCalls.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT, type Folded } from "../log/document.js";
 import { fail, ok, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import type { LogDates } from "./metadata.js";
@@ -72,10 +74,16 @@ export interface ReadContext {
     | "gapAlong"
     | "faceIndexOn"
     | "faceNormal"
+    | "edgeTopology"
     | "measurePlaced"
     | "stepAssemblyText"
     | "placedBody"
+    | "sectionRegions"
   >;
+  /** The Section Analysis on show (section.ts): the session's, not the design's. */
+  readonly section: SectionState;
+  /** The construction planes a section command names. */
+  readonly sectionPlanes: SectionPlanes;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {

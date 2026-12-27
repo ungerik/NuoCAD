@@ -725,7 +725,7 @@ function circleSpan([centre, x, y]: readonly number[]): [number, number] {
 
 /**
  * The bend of the path at which a section swept along it, turning with it, folds back through itself, the worst of them
- * (upstream cad-geom path.rs folding_bend, #39597, which reads free-form bends only). A point of the section carried at
+ * (upstream cad-geom path.rs folding_bend, #39597, Apache-2.0, see NOTICE and ATTRIBUTION.md, which reads free-form bends only). A point of the section carried at
  * the offsets a along the path's direction T and o across it moves through the section's plane (normal n) as
  * 1 − κ·(o − a·n⊥/n_T): it turns back where κ times its offset towards the inside of the bend exceeds one. The section
  * folds where that holds for part of it and not for the rest; reaching outwards it never does. Along a path in one plane

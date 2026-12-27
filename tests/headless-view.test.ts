@@ -173,7 +173,7 @@ describe("a picture drawn without a browser", () => {
 describe("the colours of a picture without a browser", () => {
   it("are the dark theme's, as the viewport draws them", () => {
     const { THEMES, FIXED } = theme;
-    for (const k of ["viewport_top", "text", "body", "body_edge", "sketch", "sketch_fixed", "grid", "grid_major"] as const) expect(PALETTE[k], k).toBe(THEMES.dark[k]);
+    for (const k of ["viewport_top", "text", "body", "body_edge", "sketch", "sketch_fixed", "grid", "grid_major", "construction_geom"] as const) expect(PALETTE[k], k).toBe(THEMES.dark[k]);
     for (const k of ["axis_x", "axis_y", "axis_z", "origin_plane", "origin_plane_edge", "construction_plane", "agent", "agent_rim"] as const) expect(PALETTE[k], k).toBe(FIXED[k]);
   });
 
@@ -241,6 +241,42 @@ describe("the view tools without a browser", () => {
     const f1 = picture.labelled[0]!;
     const pick = await call("view", { id: "view.pick", params: { pixels: [f1.pixel] } });
     expect((pick.structured as { hits: { body: string; face: number }[] }).hits[0]).toMatchObject({ body: f1.body, face: f1.index });
+  });
+
+  it("list everything under a pixel with through, nearest body first, as select.set takes it", async () => {
+    const { call } = served();
+    await call("screenshot", { view: "top", labels: "faces" });
+    const at = { pixels: [[480, 300]] };
+    const plain = (await call("view", { id: "view.pick", params: at })).structured as { hits: { body: string; face: number }[]; under?: unknown };
+    expect(plain.under).toBeUndefined();
+    const r = (await call("view", { id: "view.pick", params: { ...at, through: true } })).structured as { hits: unknown[]; under: { kind: string; body: string; index?: number; ref?: unknown }[][] };
+    expect(r.hits).toEqual(plain.hits);
+    expect(r.under).toHaveLength(1);
+    const [items] = r.under, hit = plain.hits[0]!;
+    // The body, the face the pixel shows, and the face behind it, which no plain pick from here reaches.
+    const faces = items!.filter((x) => x.kind === "face" && x.body === hit.body);
+    expect(items!.some((x) => x.kind === "body" && x.body === hit.body)).toBe(true);
+    expect(faces[0]!.index).toBe(hit.face);
+    expect(faces.length).toBeGreaterThanOrEqual(2);
+    const behind = faces.at(-1)!;
+    expect((await call("view", { id: "select.set", params: { items: [behind] } })).structured).toMatchObject({ selected: 1 });
+    expect((await call("view", { id: "selection.get" })).structured).toMatchObject({ count: 1, items: [{ kind: "face", body: behind.body, index: behind.index }] });
+    const none = (await call("view", { id: "view.pick", params: { pixels: [[2, 2]], through: true } })).structured as { under: unknown[][] };
+    expect(none.under).toEqual([[]]);
+  });
+
+  it("cover what lies behind with the cut faces of the bodies the picture shows, no others", async () => {
+    const { call } = served();
+    // Seen along X, the plate lies behind the pin, whose cut face at x 60 covers it.
+    const shoot = async (more: object) => (await call("screenshot", { labels: "faces", section: { plane: "YZ", at: 60 }, ...more })).structured as { labelled: { body: string; pixel: [number, number] }[] };
+    const alone = await shoot({ view: "right", hide: ["Pin"] }), pixels = [alone.labelled.find((l) => l.body === "Plate")!.pixel];
+    const under = async () => {
+      const r = (await call("view", { id: "view.pick", params: { pixels, through: true } })).structured as { hits: { body: string }[]; under: { body: string }[][] };
+      return { hit: r.hits[0]!.body, under: [...new Set(r.under[0]!.map((x) => x.body))] };
+    };
+    expect(await under()).toEqual({ hit: "Plate", under: ["Pin", "Plate"] });
+    await shoot({});
+    expect(await under()).toEqual({ hit: "Pin", under: ["Pin"] });
   });
 
   it("keep a camera per session, which view.apply turns", async () => {

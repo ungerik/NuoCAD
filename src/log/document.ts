@@ -90,7 +90,10 @@ export type ResolutionChoice =
   | { readonly rebind: EntityRef; /** In `decided` only: the placement a sketch's face or plane, a mirror's face or an extrude's To face or corner of
        *  another component was picked through (src/ops/frames.ts), as the step's own `decided` holds it for the one the
        *  step was made with. Null, for a sketch: read where the component stands, though the sketch recorded a placement
-       *  with the reference it lost. */ readonly placement?: readonly number[] | null }
+       *  with the reference it lost. */ readonly placement?: readonly number[] | null;
+       /** In `decided` only: an Offset Plane whose base plane is gone starts at the centre of the flat face it was answered
+        *  with, as one made on that face does. Without it, as answers were recorded before, it starts at the world origin
+        *  laid onto the face, so that a saved design stays as it is. */ readonly centred?: true }
   | { readonly retract: true };
 
 export interface LogEntry {
@@ -146,12 +149,20 @@ export function conflictKey(ownerStepId: string, ref: EntityRef): string {
   return `${ownerStepId}:${ref.step}:${ref.role ?? `#${ref.index ?? "?"}`}`;
 }
 
-/** The role a construction plane's step exposes (porting guide §8.3): a conflict about a plane that is gone names it. */
+/** The roles a construction plane's, axis's and point's step exposes (porting guide §8.3): a conflict about one that is gone
+ *  names it. */
 export const PLANE_ROLE = "plane";
+export const AXIS_ROLE = "axis";
+export const POINT_ROLE = "point";
 
-/** Whether a step's params name the construction plane `ref`: by its bare step id, as a sketch's `plane` or another
- *  plane's `base`. */
-const holdsPlane = (params: Readonly<Record<string, unknown>>, ref: EntityRef): boolean => ref.role === PLANE_ROLE && (params["plane"] === ref.step || params["base"] === ref.step);
+/** Whether a step's params name the construction step `ref`: by its bare step id, as a sketch's `plane`, another plane's
+ *  `base` or `axis` or a midplane's `a`, or in an object, as `{plane: id}`, `{axis: id}` or `{construct_point: id}` (src/ops/construct.ts). */
+function holdsDatum(params: Readonly<Record<string, unknown>>, ref: EntityRef): boolean {
+  if (ref.role !== PLANE_ROLE && ref.role !== AXIS_ROLE && ref.role !== POINT_ROLE) return false;
+  const key = ref.role === POINT_ROLE ? "construct_point" : ref.role;
+  const holds = (v: unknown): boolean => (Array.isArray(v) ? v.some(holds) : v === ref.step || (v !== null && typeof v === "object" && (v as Record<string, unknown>)[key] === ref.step));
+  return Object.values(params).some(holds);
+}
 
 /** Whether `params` name `ref` anywhere: an object whose `step` is the ref's and whose `role` (or `index`) is too. */
 function holdsRef(v: unknown, ref: EntityRef, depth: number): boolean {
@@ -237,6 +248,16 @@ export class DocumentLog {
   /** The entry a redo moves the head to, or undefined when nothing was undone since the last edit. */
   redoTarget(): number | undefined {
     return this.undone.at(-1);
+  }
+
+  /** How many undos a redo could still take back. */
+  get undoneCount(): number {
+    return this.undone.length;
+  }
+
+  /** The change of several entries that the entry at `index` is part of (EntryMeta.unit). */
+  unitAt(index: number): string | undefined {
+    return this.entries[index]?.entry.unit;
   }
 
   /** Entries on the ancestor path root→head, in log order, `head` entries excluded (they are cursor moves). `head`: an
@@ -338,7 +359,7 @@ export class DocumentLog {
             // back (a linked file's matching rebinds by the reference's key, step A3a).
             for (const key of [...resolutions.keys()]) {
               const ref = key.startsWith(`${e.stepId}:`) ? refOfConflictKey(key, e.stepId) : null;
-              if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsPlane(steps[i]!.params, ref)) continue;
+              if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsDatum(steps[i]!.params, ref)) continue;
               resolutions.delete(key);
               resolutionSources.delete(key);
               resolutionMatch.delete(key);
@@ -387,11 +408,11 @@ function decidesStep(decided: Decided): boolean {
 }
 
 /** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`
- *  where it has one. */
+ *  or `centred` where it has one. */
 function isRoleRebind(c: unknown): c is ResolutionChoice {
   if (c === null || typeof c !== "object") return false;
-  const { placement, ...choice } = c as { placement?: unknown };
-  return (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
+  const { placement, centred, ...choice } = c as { placement?: unknown; centred?: unknown };
+  return (centred === undefined || centred === true) && (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
 }
 
 /** Exactly `{retract: true}`, or exactly `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index

@@ -52,7 +52,7 @@ describe("appearance.assign", () => {
   // Value: protects=the chain: a body's own look over its component's, a face's own over both, and a clear going back
   // down the chain; a clear by another point on the same face; fails_when=precedence is reversed or a clear takes only
   // the entry at its exact point; why_new=appearances are new; seam=assignLook, applyAppearanceStep, resolveLooks;
-  // no_claim=the material step (material.* is not ported).
+  // no_claim=the material step (tests/materials.test.ts).
   it("resolves face over body over component, and clears back down the chain", () => {
     const ops = new PilotCadOps(kernel, solver);
     box(ops, { name: "Root" });

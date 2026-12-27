@@ -157,6 +157,9 @@ export function linePick(d: SolidPatternState, sel: Sel, snap: Snapshot, meshes:
   if (d.active === "objects") return null;
   if (sel.kind === "axis") return originAxisPick(d, sel.name);
   if (d.active === "axis") {
+    // A construction axis, or its item in the timeline, by its step.
+    const built = sel.kind === "caxis" || sel.kind === "feature" ? snap.axes?.find((a) => a.id === sel.step) : undefined;
+    if (built) return put(d, { value: { axis: built.id }, label: built.name });
     if (sel.kind !== "edge" && sel.kind !== "face") return null;
     const found = modelRefIn(sel, snap);
     return found && !("refused" in found) ? put(d, { value: found.ref, label: found.label }) : found;
@@ -237,7 +240,7 @@ export function solidPatternCall(d: SolidPatternState): OpCall | string {
   if (!hasObjects(d)) return { bodies: "select the bodies to pattern", features: "select the features to pattern", faces: "select the faces of a pocket, hole or boss" }[d.objects];
   const params: Record<string, unknown> = ofFaces ? { faces: d.faces.map((f) => f.ref) } : d.objects === "features" ? { features: d.features.map((f) => f.step) } : { bodies: [...d.bodies] };
   if (d.command === "solid.pattern.circular") {
-    if (!d.axis) return "select an axis: X, Y or Z, or click a straight or circular edge, a round face or a sketch line";
+    if (!d.axis) return "select an axis: X, Y or Z, or click a straight or circular edge, a round face, a sketch line or a construction axis";
     const count = valueOrExpr(d.rows[0].count, WHOLE), angle = valueOrExpr(d.angle, parseAngle);
     if (count === null) return `Quantity must be a whole number${OR_EXPR}`;
     if (angle === null) return `Total angle must be an angle${OR_EXPR}`;
@@ -274,8 +277,8 @@ export function solidPatternIntent(d: SolidPatternState): string {
 }
 
 /** Edit Feature of a pattern step (`bodies`: its bodies by the names they have now; `features`: its features by theirs; `stored`:
- *  how its picked faces are named). */
-export function solidPatternFromParams(command: SolidPatternCommand, step: string | null, p: Readonly<Record<string, unknown>>, bodies: readonly string[], stored: Partial<Pick<StepParams, "picks" | "shelled">> = {}, features: readonly FeaturePick[] = []): SolidPatternState {
+ *  how its picked faces are named; `axes`: the design's construction axes, whose names it shows). */
+export function solidPatternFromParams(command: SolidPatternCommand, step: string | null, p: Readonly<Record<string, unknown>>, bodies: readonly string[], stored: Partial<Pick<StepParams, "picks" | "shelled">> = {}, features: readonly FeaturePick[] = [], axes?: Snapshot["axes"]): SolidPatternState {
   const base = newSolidPattern(command, bodies, storedFaces(p, stored), features), round = command === "solid.pattern.circular";
   const count = (v: unknown, none: string) => (typeof v === "number" ? String(v) : typeof v === "string" ? v : none);
   const row = (k: 1 | 2): PatternRowFields => {
@@ -301,7 +304,7 @@ export function solidPatternFromParams(command: SolidPatternCommand, step: strin
     objects: p["faces"] !== undefined ? "faces" : p["features"] !== undefined ? "features" : "bodies",
     dir1: dir(p["dir1"]),
     dir2: dir(p["dir2"]),
-    axis: round ? { value: p["axis"], label: axisLabel(p["axis"]) } : null,
+    axis: round ? { value: p["axis"], label: axisLabel(p["axis"], axes) } : null,
     rows: round ? [row(1), base.rows[1]] : [row(1), row(2)],
     angle: fieldText(p["angle"], "deg", base.angle),
     join: p["join"] === true,
@@ -311,7 +314,10 @@ export function solidPatternFromParams(command: SolidPatternCommand, step: strin
   };
 }
 
-function axisLabel(v: unknown): string {
+function axisLabel(v: unknown, axes: Snapshot["axes"]): string {
+  // A construction axis: by its step, or in a call by its name.
+  const built = typeof v === "string" ? (v in AXES ? undefined : v) : (v as { axis?: unknown } | null)?.axis;
+  if (typeof built === "string") return axes?.find((a) => a.id === built)?.name ?? built;
   if (typeof v === "string") return `${v} axis`;
   const ref = v as { edge?: { role?: string }; face?: { role?: string } } | null;
   if (ref?.edge) return ref.edge.role ?? "Edge";

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { SketchView } from "../src/ops/cadops.js";
-import { clicksOf, DEMO_TRACK_ID, demoTrack, dialogOf, type DemoStep } from "../src/runtime/demo-track.js";
+import { clicksOf, DEMO_TRACK_ID, demoTrack, dialogOf, lastSection, type DemoStep } from "../src/runtime/demo-track.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { captionFor, dialogFields, parseTrack, picksFor, stateAt, logIdOf } from "../src/ui/track.js";
 import { kernel, solver } from "./support.js";
@@ -243,6 +243,29 @@ describe("a demo's generated track", () => {
     if (!t.ok) throw new Error(t.what);
     const at = t.events.filter((e) => e.kind === "click" && e.rev === 6).map((e) => (e.kind === "click" ? e.at.map((v) => Math.round(v * 100) / 100 + 0) : []));
     expect(at).toEqual([[0, 0, 2.5]]);
+  });
+
+  it("says which section is on show, which no log entry holds, and gives Section Analysis its card", () => {
+    const step = (intent: string, id: string, params: Record<string, unknown>) => ({ intent, say: `${intent}.`, call: { op: "execute", id, params } });
+    const r = recordCalls(kernel, solver, {
+      title: "Cut", group: "Inspect", order: 1, description: "a block cut open",
+      calls: [
+        step("a block", "solid.box", { length: 10, width: 10, height: 10, name: "Block" }),
+        step("a cut", "inspect.section", { plane: "XY", offset: -2, save: "Low" }),
+        step("a pin", "solid.box", { length: 2, width: 2, height: 2, corner: [20, 0, 0], name: "Pin" }),
+        step("another", "inspect.section", { plane: "XZ", slice: 3, flip: true, hatch: false, save: "Side" }),
+      ],
+    } as unknown as CallsFile);
+    if (!r.ok || r.track === undefined) throw new Error(r.ok ? "no track" : r.what);
+    const p = parseTrack(r.track, logIdOf(r.log));
+    if (!p.ok) throw new Error(p.what);
+    // From the revision that has it on: a step that leaves it alone says nothing.
+    expect(p.events.flatMap((e) => (e.kind === "section" ? [[e.rev, e.section?.planes.map((c) => [c.origin[2], c.slice ?? null])]] : []))).toEqual([[2, [[2, null]]], [4, [[0, 3]]]]);
+    expect(lastSection(r.track)).toMatchObject({ hatch: false, planes: [{ slice: 3 }] });
+    const card = p.events.filter((e) => e.kind === "dialog" && e.dialog !== null).at(-1) as { dialog: Parameters<typeof dialogFields>[0] };
+    expect(dialogFields(card.dialog)).toEqual([["Plane", "XZ plane"], ["Distance", "0 mm"], ["X Angle", "0 deg"], ["Y Angle", "0 deg"], ["Keep", "Slice 3 mm"], ["Hatch lines", "no"]]);
+    // One that places no plane was made in no dialog.
+    expect(dialogOf({ op: "execute", id: "inspect.section", params: { clear: true } })).toBeNull();
   });
 
   // Value: protects=recording a demo returns its track, made against the log it wrote, and a session gets none;

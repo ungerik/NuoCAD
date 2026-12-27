@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 import type { DisplayTessellation } from "../kernel/types";
-import { ROOT_COMPONENT, type EntityRef } from "../log/document";
+import { type EntityRef } from "../log/document";
 import type { OpResult, State as DesignState } from "../ops/cadops";
 import type { PrimitiveCommand } from "../ops/primitives";
 import type { WallCommand } from "../ops/rib";
@@ -18,8 +18,11 @@ import { RuntimeClient, type Transport } from "../runtime/client";
 import { followRenames, type NamedBodies } from "./dialogs/followRenames";
 import type { HistoryLine } from "../ops/cadops";
 import type { BodyView, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
+import type { PlaneName, Sel } from "../view/sel";
+import { stillSelected } from "../view/selection";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
+import { withReplayedSection } from "./section/replayed";
 import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, DEFAULT_THEME_ID } from "./theme";
@@ -35,40 +38,18 @@ import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
 import type { AppearanceState } from "./appearanceDialog";
+import type { CenterOfMassState } from "./centerOfMass";
+import type { MaterialState } from "./materialDialog";
 import type { InsertMeshState } from "./meshImport";
 import type { UpdateLinksState } from "./links";
 import type { DesignPropertiesState } from "./designProperties";
 import type { ParametersState } from "./parameters";
 import type { AnglePlaneState, OffsetPlaneState } from "./dialogs/planes";
+import type { DatumDialogState } from "./dialogs/datums";
+import type { SectionDialogState } from "./section/dialog";
 import { overtaking } from "./latest";
 
-export type PlaneName = "XY" | "XZ" | "YZ";
-
-/** What a click selects (ui-egui selection.rs, reduced to what the ported commands use). */
-export type Sel =
-  | { readonly kind: "body"; readonly body: string }
-  | { readonly kind: "face"; readonly body: string; readonly index: number }
-  | { readonly kind: "edge"; readonly body: string; readonly index: number }
-  | { readonly kind: "feature"; readonly step: string }
-  | { readonly kind: "plane"; readonly name: PlaneName }
-  /** A construction plane, by its construct.plane.* step id. */
-  | { readonly kind: "cplane"; readonly step: string }
-  /** A body's corner (Project's model vertices). */
-  | { readonly kind: "vertex"; readonly body: string; readonly index: number }
-  /** The origin point and its axes (browser rows), which Project takes. */
-  | { readonly kind: "origin" }
-  | { readonly kind: "axis"; readonly name: "X" | "Y" | "Z" }
-  | { readonly kind: "sketch"; readonly step: string }
-  /** Entities of the sketch being edited: points, curves, and constraints (glyphs and dimensions). */
-  | { readonly kind: "skpoint"; readonly id: string }
-  | { readonly kind: "skcurve"; readonly id: string }
-  | { readonly kind: "skcons"; readonly id: string }
-  /** The middle of a line of the sketch being edited, `id` the line's (upstream Sel::SketchMidpoint, #5159). */
-  | { readonly kind: "skmid"; readonly id: string }
-  /** A canvas (a reference image: its canvas.insert step id), picked in the browser or the viewport. */
-  | { readonly kind: "canvas"; readonly id: string }
-  /** A component in the browser tree (`"root"` or a component.create step id). */
-  | { readonly kind: "component"; readonly id: string };
+export type { PlaneName, Sel };
 
 export const sameSel = (a: Sel, b: Sel): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -435,9 +416,13 @@ export type Dialog =
       readonly editing?: string;
     }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
+  /** Section Analysis (src/ui/section/dialog.ts). */
+  | SectionDialogState
   /** Offset Plane and Plane at Angle (dialogs/planes.ts). */
   | OffsetPlaneState
   | AnglePlaneState
+  /** The other construction planes, the axes and the points (dialogs/datums.ts). */
+  | DatumDialogState
   /** Interference (ui-egui dialogs_assembly.rs Asm::Interference, src/ui/interference.ts): the bodies picked (all when
    *  none), the clearance as typed, the listed pair chosen (by its "a · b" label), why it is meant as typed, and NuoCAD's
    *  Make requirement fields: the minimum gap as typed and the requirement's prose. */
@@ -449,6 +434,11 @@ export type Dialog =
   /** Appearance (ui-egui dialogs_appearance.rs, src/ui/appearanceDialog.ts): a library look or a colour and opacity, on
    *  the bodies or faces picked. */
   | AppearanceState
+  /** Physical Material (ui-egui dialogs_library.rs, src/ui/materialDialog.ts): the bodies picked or a component, the
+   *  material chosen, and a material being made or changed. */
+  | MaterialState
+  /** Center of Mass (src/ui/centerOfMass.ts): the bodies picked, all when none. */
+  | CenterOfMassState
   /** Intersect (dialogs.rs SketchIntersect): the picked geometry or bodies, as the references the command takes, the
    *  selection filter (Geometry or Bodies) and Projection Link. */
   | { readonly kind: "intersect"; readonly items: readonly { readonly ref: unknown; readonly label: string }[]; readonly bodies: boolean; readonly projectionLink: boolean }
@@ -649,7 +639,7 @@ export interface AppState {
   /** The hidden bodies by the step that made each (BodyView.maker): the eye follows a rename, a new body that takes a
    *  deleted one's name starts shown, and Undo brings the deleted one back hidden (upstream #32615, #34155). */
   readonly hiddenMakers: ReadonlySet<string>;
-  /** Construction planes hidden with their eye, by step id: view state, as a body's eye is. */
+  /** Construction planes, axes and points hidden with their eye, by step id: view state, as a body's eye is. */
   readonly hiddenPlanes: ReadonlySet<string>;
   /** Sketches whose linked reference geometry is hidden (the palette's Projected Geometries, sketch_palette.rs): view
    *  state, kept out of the log as a body's eye is. */
@@ -766,6 +756,20 @@ const clients = new WeakMap<Transport, RuntimeClient>();
 /** The mutation queue: each waits for the one before it to answer. */
 let queue: Promise<unknown> = Promise.resolve();
 let queued = 0;
+/** The last redraw that a change pushed by the runtime (another client's, an agent's) asked for. */
+let pushed: Promise<unknown> = Promise.resolve();
+/** Whether the store shows, within `ms`, every change the runtime has pushed: one of the section on show moves no
+ *  revision to wait for. */
+export async function pushesShown(ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ms)));
+  try {
+    return await Promise.race([pushed.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The selection the open pick dialog took when it opened (dialogs.rs Preselection), with the dialog it belongs to and
  *  the design it named: Cancel puts it back only while the design's revision (which every landed step, Undo and Redo
  *  included, moves) and the open sketch are those, and nothing newer was selected. Any other closing drops it. */
@@ -861,18 +865,6 @@ export const useStore = create<AppState>()((set, get) => {
     // Another client opened another design: a dialog would go on with a design that is gone, on bodies of the same names.
     if (isAnother(snap.document)) leaveDocument();
     const sketching = snap.state.activeSketch !== null;
-    const bodies = new Set(snap.bodies.map((b) => b.name));
-    // A retracted step (deleted, or gone with its sketch) is no longer selectable: Enter would edit it.
-    const steps = new Set(snap.state.steps.flatMap((s) => (s.status === "retracted" ? [] : [s.stepId])));
-    const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
-    const skIds = new Set([...(open?.points ?? []).map((p) => p.id), ...(open?.curves ?? []).map((c) => c.id), ...(open?.constraints ?? []).map((c) => c.id)]);
-    const canvases = new Set((snap.state.canvases ?? []).map((c) => c.id));
-    const components = new Set((snap.state.components ?? []).map((c) => c.id));
-    // A face or edge is an index into its body's mesh: a rebuilt body (a new mesh id: undo, redo, an amend) numbers them
-    // anew, so the old index would light, and preselect for Fillet, another one.
-    // A body's first place stands for it (a component placed more than once lists each place: BodyView.placement).
-    const meshOf = new Map(snap.bodies.flatMap((b) => (b.placement === undefined ? [[b.name, b.meshId] as const] : [])));
-    const before = new Map((get().snapshot?.bodies ?? []).flatMap((b) => (b.placement === undefined ? [[b.name, b.meshId] as const] : [])));
     // A dialog whose command works only in a sketch (Move/Copy, Offset, the patterns, Intersect) has nothing left to work
     // on once its sketch closes or another opens: it is cancelled rather than staying open to act on the next sketch's
     // ids (lib.rs sketch_closed_in, #7424).
@@ -890,16 +882,7 @@ export const useStore = create<AppState>()((set, get) => {
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
-      selection: s.selection.filter((x) =>
-        x.kind === "body" ? bodies.has(x.body)
-        : x.kind === "face" || x.kind === "edge" || x.kind === "vertex" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
-        : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
-        : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid" ? skIds.has(x.id)
-        : x.kind === "cplane" ? (snap.planes ?? []).some((p) => p.id === x.step)
-        : x.kind === "canvas" ? canvases.has(x.id)
-        : x.kind === "component" ? x.id === ROOT_COMPONENT || components.has(x.id)
-        : true,
-      ),
+      selection: stillSelected(s.selection, from, snap),
       ...also?.(s),
     }));
     if (orphaned) get().cancelDialog();
@@ -1012,10 +995,10 @@ export const useStore = create<AppState>()((set, get) => {
         // after the edits queued here have answered. The meshes held stay: only the bodies it changed are sent.
         fresh.onPush((p) => {
           if (p.kind !== "revision" || client !== fresh) return;
-          void enqueue(async () => {
+          pushed = enqueue(async () => {
             const r = await fresh.request({ kind: "snapshot", refresh: true });
             if (client === fresh && r.kind === "snapshot") adopt(r.snapshot);
-          });
+          }).catch(() => undefined);
         });
         c = fresh;
       }
@@ -1401,7 +1384,7 @@ export const useStore = create<AppState>()((set, get) => {
           get().say(`Replay: ${r.kind === "replay.shown" && !r.ok ? r.error.what : r.kind === "failed" ? r.error.what : r.kind}`, true);
           return false;
         }
-        adopt(r.snapshot, (s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo }, preview: null }));
+        adopt(withReplayedSection(r.snapshot, get().replay!, h, upTo), (s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo }, preview: null }));
         return true;
       });
     },
@@ -1440,7 +1423,11 @@ export const useStore = create<AppState>()((set, get) => {
     },
 
     setReplayTrack(track, follow) {
-      set((s) => ({ replay: s.replay && { ...s.replay, track: track ?? s.replay.track, follow } }));
+      set((s) => {
+        if (!s.replay) return {};
+        const replay = { ...s.replay, track: track ?? s.replay.track, follow };
+        return { replay, ...(track && s.snapshot ? { snapshot: withReplayedSection(s.snapshot, replay, replay.history, replay.at) } : {}) };
+      });
     },
 
     endReplay() {

@@ -19,6 +19,8 @@ export const PALETTE = {
   origin_plane: "rgba(249,184,134,0.369)",
   origin_plane_edge: "rgba(214,140,84,0.784)",
   construction_plane: "rgba(249,184,134,0.275)",
+  /** A construction axis or point. */
+  construction_geom: "#a75d00",
   /** What the agent lit, and the rim round it. */
   agent: "#b84cf0",
   agent_rim: "#ffffff",
@@ -29,6 +31,7 @@ export const PALETTE_LIGHT = {
   body_edge: "#282c34",
   sketch: "#1e5ac8",
   sketch_fixed: "#141414",
+  construction_geom: "#9c5600",
   grid: "#c4cad4",
   grid_major: "#aab2be",
 } as const;

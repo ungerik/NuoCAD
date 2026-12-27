@@ -12,6 +12,7 @@ import { SHOW_UNPORTED, unported } from "../unported";
 import { useStore } from "../store";
 import { camera, HOME } from "./camera";
 import { displayMenuItems, PROJECTION_LOCKED, styleMenuItems, styleTip, toggleProjection } from "./navMenus";
+import { MODE_ICON, modeTip, selectionMenuItems, useSelectionMenu } from "./selectMode";
 import { useViewSettings } from "./viewSettings";
 
 export type StickyMode = "orbit" | "pan" | "zoom" | null;
@@ -19,11 +20,12 @@ export type StickyMode = "orbit" | "pan" | "zoom" | null;
 /** The nav bar's sticky mode: Esc ends it before anything else (keys.ts, upstream #4233). */
 export const useNavMode = create<{ mode: StickyMode }>()(() => ({ mode: null }));
 
-type OpenMenu = { readonly which: "style" | "display"; readonly anchor: HTMLElement };
+type OpenMenu = { readonly which: "style" | "display" | "select"; readonly anchor: HTMLElement };
 
 export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: StickyMode) => void }) {
   const s = useStore.getState();
   const settings = useViewSettings();
+  const picks = useSelectionMenu();
   const sketchOpen = useStore((st) => st.snapshot?.state.activeSketch != null);
   useStore((st) => st.hiddenGrid); // the Display menu's Grid shows the open sketch's
   // The projection the view is drawn with (lib.rs perspective_view): the button is lit by it, not by the setting.
@@ -63,16 +65,17 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
         {btn("lookat", "Look At the open sketch", () => s.requestLookAtSketch())}
         {btn("home", "Home view", () => camera.animateTo({ ...camera.get(), ...HOME }))}
         {btn("perspective", "Perspective / orthographic", () => toggleProjection(settings, sketchOpen), { active: drawnPerspective, disabled: sketchOpen ? PROJECTION_LOCKED : null })}
+        {btn(MODE_ICON[picks.mode], modeTip(picks), (el) => toggleMenu("select", el), { active: open?.which === "select" || picks.mode !== "faces" || picks.off.size > 0, opens: "select" })}
         {btn("style", styleTip(settings), (el) => toggleMenu("style", el), { active: open?.which === "style", opens: "style" })}
         {btn("nav_settings", SHOW_UNPORTED ? "Display: graphics, grid, ground shadow, projection" : "Display: grid, projection", (el) => toggleMenu("display", el), { active: open?.which === "display", opens: "display" })}
       </div>
       {/* Beside the bar, not in it: the bar's transform would place a fixed menu against the bar, not the window. */}
       {open && (
         <Menu
-          {...menuAt(open.anchor, open.which === "style" ? 200 : 300)}
+          {...menuAt(open.anchor, open.which === "display" ? 300 : 200)}
           anchors={[open.anchor]}
           above
-          items={open.which === "style" ? styleMenuItems(settings) : displayMenuItems(settings, sketchOpen)}
+          items={open.which === "select" ? selectionMenuItems(picks) : open.which === "style" ? styleMenuItems(settings) : displayMenuItems(settings, sketchOpen)}
           onClose={() => setOpen(null)}
         />
       )}

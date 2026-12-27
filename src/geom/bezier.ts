@@ -49,3 +49,15 @@ export function splitRationalBezier(points: readonly Vec3[], weights: readonly n
   });
   return { left: back(left), right: back(right) };
 }
+
+/** How a (rational, with `weights`) 3D Bézier curve moves at `t` in [0, 1]: its first derivative there. */
+export function bezierVelocity(points: readonly Vec3[], weights: readonly number[] | undefined, t: number): Vec3 {
+  let h = toHomogeneous(points, weights);
+  const degree = h.length - 1;
+  if (degree < 1) return [0, 0, 0];
+  while (h.length > 2) h = step(h, t);
+  const [a, b] = h as [Vec4, Vec4], w = a[3] * (1 - t) + b[3] * t;
+  // d(P/w) of the homogeneous curve, whose own derivative is degree × (b − a).
+  const k = (degree * a[3] * b[3]) / (w * w);
+  return [0, 1, 2].map((i) => k * (b[i]! / b[3] - a[i]! / a[3])) as unknown as Vec3;
+}

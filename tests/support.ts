@@ -95,7 +95,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "faceInside"
   | "facesAmong"
   | "faceGeometry"
-  | "section"
+  | "section" | "sectionRegions"
   | "silhouette"
   | "boolean"
   | "lumps"
@@ -104,11 +104,17 @@ export function kernelReads(k: typeof kernel): Pick<
   | "distance"
   | "faceSurfaces"
   | "faceDescriptors"
+  | "edgeTopology"
   | "facesShare"
   | "signedDistances"
   | "faceStays"
   | "facesAt"
   | "faceNormal"
+  | "edgePieces"
+  | "edgesAt"
+  | "edgeEnds"
+  | "faceNearest"
+  | "smoothFaces"
   | "faceSlab"
   | "wrap"
   | "sweep"
@@ -160,6 +166,7 @@ export function kernelReads(k: typeof kernel): Pick<
     facesAmong: k.facesAmong.bind(k),
     faceGeometry: k.faceGeometry.bind(k),
     section: k.section.bind(k),
+    sectionRegions: k.sectionRegions.bind(k),
     silhouette: k.silhouette.bind(k),
     boolean: k.boolean.bind(k),
     lumps: k.lumps.bind(k),
@@ -171,11 +178,17 @@ export function kernelReads(k: typeof kernel): Pick<
     distance: k.distance.bind(k),
     faceSurfaces: k.faceSurfaces.bind(k),
     faceDescriptors: k.faceDescriptors.bind(k),
+    edgeTopology: k.edgeTopology.bind(k),
     facesShare: k.facesShare.bind(k),
     signedDistances: k.signedDistances.bind(k),
     faceStays: k.faceStays.bind(k),
     facesAt: k.facesAt.bind(k),
     faceNormal: k.faceNormal.bind(k),
+    edgePieces: k.edgePieces.bind(k),
+    edgesAt: k.edgesAt.bind(k),
+    edgeEnds: k.edgeEnds.bind(k),
+    faceNearest: k.faceNearest.bind(k),
+    smoothFaces: k.smoothFaces.bind(k),
     faceSlab: k.faceSlab.bind(k),
     wrap: k.wrap.bind(k),
     sweep: k.sweep.bind(k),

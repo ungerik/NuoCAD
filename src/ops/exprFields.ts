@@ -44,6 +44,9 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "surface.extrude": { distance: "length" },
   "construct.plane.offset": { offset: "length" },
   "construct.plane.at_angle": { angle: "angle" },
+  "construct.plane.tangent": { angle: "angle" },
+  "construct.plane.along_path": { t: "unitless" },
+  "construct.point.along_path": { t: "unitless" },
   "sketch.dimension": { value: (p) => (p["type"] === "angle" ? "angle" : p["type"] === undefined || p["type"] === "auto" ? "auto" : "length") },
   "sketch.toggle_driven": { value: "auto" },
 };

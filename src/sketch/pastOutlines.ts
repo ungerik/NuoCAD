@@ -1,6 +1,6 @@
 // The ends of lines, arcs and open splines that run on past the outlines they help to close, for the joined DXF
 // (upstream crates/engine/src/cmd/sketch_import.rs past_outlines and cad-geom's uncovered_by at a0f1e05e3b2 and
-// 03f6ba69097, #34007 and #34116). A loop holds only the pieces that bound its region, so the rest of such a curve would
+// 03f6ba69097, #34007 and #34116; cad-geom is Apache-2.0, see NOTICE and ATTRIBUTION.md). A loop holds only the pieces that bound its region, so the rest of such a curve would
 // be left out of a file of loops. Upstream cuts a curve at the outline pieces that run along it; here it is cut at every
 // outline end that lies on it and a stretch is kept when no outline runs along its middle, so that a spline that crosses
 // itself, where one place has two parameters, is cut at both.

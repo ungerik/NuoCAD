@@ -7,8 +7,8 @@
 // A look is a name, an sRGB colour and an opacity; NuoCAD takes no PBR response (decision 60). A design's looks are kept
 // by property steps (appearance.assign, .paste, .replace), which build no geometry and have no timeline row: a body's by
 // the step that made it (its maker, so a rename keeps it), a face's by `{step, role}` with the point it was given at, a
-// component's by its id. What a face shows is the first of its own look, its body's, its component's (and, once
-// material.* is ported, its material's); a body never given one is drawn in the theme's colour. Pure: no kernel, no DOM.
+// component's by its id. What a face shows is the first of its own look, its body's, its component's and its physical
+// material's (materials.ts); a body never given one is drawn in the theme's colour. Pure: no kernel, no DOM.
 
 import type { Vec3 } from "../kernel/types.js";
 
@@ -131,7 +131,7 @@ export interface LookRefusal {
 const COLOR_EXPECTED = '`color` must be "#rrggbb" or [r, g, b] with values 0–255';
 
 /** Why an `appearance` name is no look NuoCAD has: a PBR finish or starter recipe (decision 60), or no such name. */
-function unknownAppearance(name: string): LookRefusal {
+export function unknownAppearance(name: string): LookRefusal {
   if (name.startsWith("starter.") || PBR_FINISHES.includes(name)) {
     return { pointer: "/appearance", expected: `a plain look from appearance.library: \`${name}\` is a PBR finish or starter recipe, and NuoCAD draws no PBR (its viewport has no PBR renderer); give its colour instead`, got: name };
   }
@@ -333,11 +333,11 @@ export function sameAppearances(a: Appearances, b: Appearances): boolean {
   });
 }
 
-/** What a body shows: its own look or its component's, else the colour the file it was imported from gives it (`body`,
+/** What a body shows: its own look, its component's or its material's, else the colour the file it was imported from gives it (`body`,
  *  null: the theme's colour), each face's own look by face index, and where the body look came from. */
 export interface BodyLooks {
   readonly body: Look | null;
-  readonly source: "body" | "component" | "imported" | null;
+  readonly source: "body" | "component" | "material" | "imported" | null;
   /** Face index → that face's own look (sparse). */
   readonly faces: ReadonlyMap<number, Look>;
   /** The faces whose look is the file's colour, not one the design gives (none listed: every face look is the design's). */
@@ -372,12 +372,14 @@ export interface ImportedPaint {
   readonly faces: readonly { readonly role: string; readonly point: Vec3; readonly look: Look }[];
 }
 
-/** The look a body shows as a whole: its own, else its component's (the chain without material, which is not ported). */
-export function bodyLookOf(a: Appearances, maker: string, component: string): { look: Look | null; source: BodyLooks["source"] } {
+/** The look a body shows as a whole: its own, else its component's, else its physical material's (`material`; Default has
+ *  none). */
+export function bodyLookOf(a: Appearances, maker: string, component: string, material: Look | null): { look: Look | null; source: BodyLooks["source"] } {
   const own = a.bodies.get(maker)?.look;
   if (own) return { look: own, source: "body" };
   const comp = a.components.get(component);
-  return comp ? { look: comp, source: "component" } : { look: null, source: null };
+  if (comp) return { look: comp, source: "component" };
+  return material ? { look: material, source: "material" } : { look: null, source: null };
 }
 
 /** A component's name now, by id. */

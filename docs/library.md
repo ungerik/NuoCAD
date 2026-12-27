@@ -136,8 +136,8 @@ const app = mountNuoCAD(document.getElementById("root")!, { runtime });
 await app.ready; // the runtime answered its first snapshot, or the app shows why it did not start
 ```
 
-`app.ready` comes with the sketch solver. OpenCascade (23 MB) may still load then: sketches, parameters and planes work
-already, a call that needs a solid is answered once it is there, with every later call of any client behind it, and the
+`app.ready` comes with the sketch solver. OpenCascade (23 MB) may still load then: sketches, parameters and construction geometry that
+needs no body work already, a call that needs a solid is answered once it is there, with every later call of any client behind it, and the
 app says so. A client of your own sees it as `RuntimeClient.kernelLoading`, and `RuntimeClient.kernel` settles when it
 loaded or did not. Create the worker as early as you can, before the code that mounts NuoCAD has loaded: the client asks a
 runtime that was ready first for its hello.
@@ -198,7 +198,9 @@ worker's `onmessage` to the host.
 
 An agent's server (or anything else) beside the page talks to the same runtime over a `MessagePort`. Post one end to
 the worker; the runtime says hello on it and answers it like the page, and a change through either is pushed to the
-other (`RuntimeClient.onPush`, `{kind: "revision", revision, document}`), so the page draws what the agent built:
+other (`RuntimeClient.onPush`, `{kind: "revision", revision, document, section?}`). The optional `section` counts
+changes to the section on show since the design opened. It is absent until the first change. Refresh the view
+when this count changes even if `revision` stays the same.
 
 ```ts
 const { port1, port2 } = new MessageChannel();
@@ -257,25 +259,33 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf` and `file.export_step`) lets the `file` tool write that
   export to a `path`, with an export record kept with the design; the export's read checks its params, and `read`
   refuses a `path` for it, naming the `file` tool.
-- **Pictures:** `viewTools(endpoint)` gives `screenshot` and `view` (`view.state`, `view.render`), answered through a
+- **Pictures:** `viewTools(endpoint)` gives `screenshot` and `view` (including `view.state`, `view.render`,
+  `view.pick`, `selection.get` and `select.*`). The tools send their requests to a
   `ViewEndpoint` the host draws with: `render(request)` answers a PNG and the camera it was taken from, `state(session)`
   the view's state. The open NuoCAD tab is one (`docs/plans/2026-12-18-agent-views.md`, V2); `viewTools(null)` lists
   the tools and answers `Unavailable`. A reply's picture is `ToolResult.images`, written as an MCP image block before
   the text; `ctx.session` is the MCP session a call came from, so each session can keep a camera of its own.
 - **Pointing** (V3): the endpoint also answers `selection()`, `move(request)` (`view.apply`, `view.fit`, `view.home`
-  with `target`), `pick(request)` and `highlight(refs, note, revision)`, and refuses with `ViewRefused` (a code and a recovery).
+  with `target`), `pick(request)` and `highlight(refs, note, revision)`. With `through: true`, `pick` adds an `under`
+  list per pixel or ray of bodies, faces, edges and corners, including hidden bodies, subject to the picture's cut.
+  Implement the optional `select(id, params, edges, revision?)` to let `select.set` and the rules set the selection.
+  The `edges` callback reads `inspect.edges` by body name. Without `select`, `select.*` returns `Unavailable`.
+  An endpoint can refuse a request with `ViewRefused` (a code and a recovery).
   An endpoint with `watch()` lets every change's reply carry `userView`. Two wrappers go around the surface's tools:
-  `withSelection(endpoint)` adds the user's selection to every reply and answers `read`'s `selection.get`, and
+  `withSelection(endpoint)` adds the current selection to replies and answers `read`'s `selection.get`, and
   `withUserView(endpoint)` adds `userView`. `viewResources(endpoint)` gives `nuocad://selection`. `labels` takes
   `LABEL_KINDS`, at most `MAX_LABELS` a picture.
-- **Bodies left out or faded in one picture:** a render request may carry `shown` (`isolate`, `hide`, `opacity`) and
-  `transparent`; an endpoint of your own draws them, or refuses the request with `ViewRefused` rather than draw a
-  picture that ignores them.
+- **Changes for one picture:** a render request may carry `shown` (`isolate`, `hide`, `opacity`, `section`) and
+  `transparent`. Omit `shown.section` to use the current cut, pass `false` for an uncut view, or supply a saved
+  section's name, a plane such as `{plane: "XZ"}` or a list of planes. Pixel picks follow the picture's cut.
+  An endpoint of your own draws the requested view or refuses the request with `ViewRefused`.
 - **Pictures without a browser** (V4): `headlessViewEndpoint(design)` from `nuocad/mcp/server` is an endpoint over a
   runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). It draws in software
   (`renderer: "software"`) from the same cameras, labels and picks as the tab, so a label or a pick lands where the
-  tab's would; what needs a user (the viewport source, `target: "user"`) it refuses as `Unavailable`, and
-  it has no selection. What `highlight` lights shows in the live 3D view alone (next). `HEADLESS_VIEW_INSTRUCTIONS` are
+  tab's would. Each session has its own camera. Agents using the endpoint share a selection for the design, set with
+  `select.set` or a rule and read with `selection.get`. The viewport source, `target: "user"` and the click settings
+  (`select.mode`, `select.filter`, `select.dimensions_on_click`) need the app and return `Unavailable` here.
+  What `highlight` lights shows in the live 3D view alone (next). `HEADLESS_VIEW_INSTRUCTIONS` are
   the view instructions for it. With `{liveView: false}` there is no such view, and `highlight` is refused too. With
   `headlessViewEndpoint(design, {unsaved})`, `unsaved()` answering whether the design
   has changes no file holds, the live 3D view and `show_design`'s reply say so. With `{drawn}`, a key that changes with

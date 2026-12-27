@@ -22,8 +22,10 @@ import { useStore } from "../store";
 import { FIXED } from "../theme";
 import { useCadTokens } from "../theme/hooks";
 import { disposeLine, lineSegments } from "./lines";
-import type { DrawnOn } from "./scene";
+import type { ViewScene } from "../../view/scene";
+import type { DrawnOn, OwnObject } from "./scene";
 import { useViewSettings } from "./viewSettings";
+import { cutDesign } from "../section/shown";
 
 /** Drawn before the other see-through things (profile fills and origin planes are 0). */
 const CANVAS_ORDER = -1;
@@ -103,7 +105,28 @@ interface Item {
   /** A decal's part of its face (decalCover.ts); absent: the whole picture. */
   readonly cover?: Cover;
   /** The bodies a decal's part of a face is on. */
-  readonly on?: DrawnOn;
+  readonly on?: Omit<DrawnOn, "cut">;
+  /** A decal on what a picture of the agent's with its own section leaves of the face. */
+  readonly recover?: (s: ViewScene) => Cover;
+}
+
+const NOTHING: Cover = { positions: [], uvs: [] };
+
+/** A decal's geometry: the face's triangles under it, each point at its place in the picture. */
+function coverGeometry(c: Cover): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute([...c.positions], 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute([...c.uvs], 2));
+  return g;
+}
+
+/** A decal as one picture of the agent's shows it (agentCanvas.ts), in the look the viewport gives it; null where nothing
+ *  of its face is left. */
+export function decalForPicture(cover: Cover, material: THREE.Material): OwnObject | null {
+  if (!cover.positions.length) return null;
+  const geometry = coverGeometry(cover), object = new THREE.Mesh(geometry, material);
+  object.renderOrder = CANVAS_ORDER;
+  return { object, free: () => geometry.dispose() };
 }
 
 export function CanvasImages() {
@@ -114,7 +137,7 @@ export function CanvasImages() {
   const ghost = useCanvasGhost((g) => g.ghost);
   const missing = useMissingAssets((m) => m.names);
   const bodies = useStore((s) => s.snapshot?.bodies);
-  const meshes = useStore((s) => s.meshes);
+  const meshes = useStore((s) => cutDesign(s).meshes), section = useStore((s) => cutDesign(s).section !== undefined);
   const hidden = useStore((s) => s.hiddenBodies);
   const dialog = useStore((s) => s.dialog);
   const wireframe = useViewSettings((v) => v.visualStyle === 2);
@@ -141,16 +164,19 @@ export function CanvasImages() {
       if (!v.visible && !g) continue;
       const opacity = g ? g.opacity : v.opacity;
       const corners = g ? g.corners : followCorners(v, sketches ?? []);
-      let cover: Cover | undefined, on: DrawnOn | undefined;
+      let cover: Cover | undefined, on: Item["on"], recover: Item["recover"];
       if (v.face) {
         const edited = carded?.canvas === v.id && (carded.kind === "editCanvas" || carded.kind === "calibrateCanvas" || carded.kind === "straightenCanvas");
         const picking = edited && carded.kind !== "editCanvas";
         if (wireframe && !edited) continue;
         if (!picking) {
-          const faces = coverFaces(v.face, v.plane, bodies ?? [], meshes, hidden), shown = decalCover(corners, faces);
-          // Off its face (or its body hidden), nothing of it is drawn, unless it is the one being edited.
-          if (shown.positions.length === 0 && !edited) continue;
-          if (shown.positions.length) (cover = shown), (on = { on: faces.map(({ body: b }) => ({ body: b.name, placement: b.placement ?? 0 })) });
+          const { face, plane } = v;
+          const faces = coverFaces(face, plane, bodies ?? [], meshes, hidden), shown = decalCover(corners, faces);
+          // Off its face (or its body hidden), nothing of it is drawn, unless it is the one being edited. Where the section
+          // on show takes the face, a picture cut otherwise may still show it.
+          if (shown.positions.length === 0 && !edited && !section) continue;
+          if (shown.positions.length || !edited) (cover = shown), (on = { on: faces.map(({ body: b }) => ({ body: b.name, placement: b.placement ?? 0 })) });
+          recover = (s) => (s.snapshot ? decalCover(corners, coverFaces(face, plane, s.snapshot.bodies, s.meshes, s.hiddenBodies)) : NOTHING);
         }
       }
       out.push({
@@ -158,14 +184,15 @@ export function CanvasImages() {
         image: v.asset,
         corners,
         opacity,
-        outline: picked.has(v.id) ? "selected" : hover?.kind === "canvas" && hover.id === v.id ? "hover" : null,
+        outline: cover?.positions.length === 0 ? null : picked.has(v.id) ? "selected" : hover?.kind === "canvas" && hover.id === v.id ? "hover" : null,
         ...(cover ? { cover } : {}),
         ...(on ? { on } : {}),
+        ...(on && recover ? { recover } : {}),
       });
     }
     if (ghost?.image) out.push({ key: "ghost", image: ghost.image, corners: ghost.corners, opacity: ghost.opacity, outline: "hover" });
     return out;
-  }, [canvases, sketches, selection, hover, ghost, bodies, meshes, hidden, dialog, wireframe]);
+  }, [canvases, sketches, selection, hover, ghost, bodies, meshes, section, hidden, dialog, wireframe]);
 
   const wanted = [...new Set(items.map((i) => i.image))].sort().join("\n");
   useEffect(() => {
@@ -186,12 +213,8 @@ export function CanvasImages() {
 function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEntry<THREE.Texture> | undefined; placeholder: THREE.Texture | null }) {
   const map = entry?.state === "ready" ? entry.texture : entry?.state === "missing" ? placeholder : null;
   const geometry = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    if (item.cover) {
-      // A decal: the face's triangles under it, each point at its place in the picture.
-      g.setAttribute("position", new THREE.Float32BufferAttribute([...item.cover.positions], 3));
-      g.setAttribute("uv", new THREE.Float32BufferAttribute([...item.cover.uvs], 2));
-    } else {
+    const g = item.cover ? coverGeometry(item.cover) : new THREE.BufferGeometry();
+    if (!item.cover) {
       g.setAttribute("position", new THREE.Float32BufferAttribute(item.corners.flat(), 3));
       // Bottom-left, bottom-right, top-right, top-left of the image: the image's own corners, mirrored or not.
       g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
@@ -234,7 +257,7 @@ function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEn
   useEffect(() => () => void (outline && disposeLine(outline)), [outline]);
   return (
     <>
-      {map && <mesh geometry={geometry} material={material} renderOrder={CANVAS_ORDER} userData={item.on ?? {}} />}
+      {map && <mesh geometry={geometry} material={material} renderOrder={CANVAS_ORDER} userData={item.on ? ({ ...item.on, ...(item.recover ? { cut: (s) => decalForPicture(item.recover!(s), material) } : {}) } satisfies DrawnOn) : {}} />}
       {outline && <primitive object={outline} />}
     </>
   );

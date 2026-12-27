@@ -375,7 +375,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (AP1): face, body, component and material steps, the material always null (no material looks in NuoCAD); 0b976da3bc24: no change: material steps only (#25386, #33942)"
+      "notes": "b01cd9515700: 2026-12-20 (AP1): face, body, component and material steps, the material always null (no material looks in NuoCAD); 0b976da3bc24: no change: material steps only (#25386, #33942); 0b976da3bc24: port: the material step holds the physical material's look (a component's: when all its own bodies share it)"
     },
     {
       "id": "appearance.copy",
@@ -415,7 +415,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (AP1): in_design grouped, bodies, faces, components and inactive bodies; with `body`, its resolved look and its faces'; imported paint (AP3, STEP colours) as source imported with imported_bodies and imported_faces; no material sources yet; 0b976da3bc24: no change: library material sources only (#25386); STEP outside colour is file.insert_step's (#38496)"
+      "notes": "b01cd9515700: 2026-12-20 (AP1): in_design grouped, bodies, faces, components and inactive bodies; with `body`, its resolved look and its faces'; imported paint (AP3, STEP colours) as source imported with imported_bodies and imported_faces; no material sources yet; 0b976da3bc24: no change: library material sources only (#25386); STEP outside colour is file.insert_step's (#38496); 0b976da3bc24: port: source material and material_bodies"
     },
     {
       "id": "appearance.paint",
@@ -465,7 +465,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (L5 bill of materials): a registry read, bom.rs rules: levels flat/top/all, group_by part_number/definition, group_children, show_purchased_contents, bom types, quantities, CSV with the formula guard; one placement per component until A1 (occurrences); mass refused until body materials; no item numbers (numbered false, renumber not ported); path refused, format returns text; show_suppressed_parts does nothing (no configurations); b01cd9515700: A1 (merge, 2026-12-20): a placement is an occurrence, so a part placed several times counts once per placement, as upstream's walk; occurrence.bom_type is not ported; 0b976da3bc24: no change: suppressed linked subassemblies need configurations (#33853, #33186)"
+      "notes": "b01cd9515700: 2026-12-20 (L5 bill of materials): a registry read, bom.rs rules: levels flat/top/all, group_by part_number/definition, group_children, show_purchased_contents, bom types, quantities, CSV with the formula guard; one placement per component until A1 (occurrences); mass refused until body materials; no item numbers (numbered false, renumber not ported); path refused, format returns text; show_suppressed_parts does nothing (no configurations); b01cd9515700: A1 (merge, 2026-12-20): a placement is an occurrence, so a part placed several times counts once per placement, as upstream's walk; occurrence.bom_type is not ported; 0b976da3bc24: no change: suppressed linked subassemblies need configurations (#33853, #33186); 0b976da3bc24: port: mass: mass_g per row, total_mass_g, a CSV column; rows name their bodies' materials, Default for a body without one (before: empty)"
     },
     {
       "id": "assembly.intended_contact.add",
@@ -511,11 +511,11 @@
       "id": "body.mass",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:194",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#body.mass",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): body, bodies or component; a body left out weighs 0 and is left out of the properties' totals as upstream's, which name it here (left_out); the copies of a pattern of bodies and of a move stay out, those of a pattern of features, of several bodies joined, a mirror's and a split's further pieces count, as upstream; NuoCAD's own: a copy added by raising the count of a pattern older than the body.mass counts, where upstream's inherit_new_copy_appearances leaves it out"
     },
     {
       "id": "body.print_face",
@@ -1115,17 +1115,17 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: A1: an independent copy of a component's steps as a new component; b01cd9515700: PN2 of Paste New of moved work (docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 68; component_clone.rs, component_clone_external.rs): each step copied where it stands now (owned_feats, cc 816), no component.move_features copied; a component.move_bodies between two components of the copy copied with both ends in it (transfer_into_copy, cc 2177); a body made in the copy and moved out removed in the copy at the move's place (solid.remove, intent '<body> External Remove', cc 1083) or at its end ('Assigned-out bodies', cc 1507); a copied step changing or removing a body outside the copy refused in upstream's words (cc 2001, 2004), checked before the copy from what each step changed and after it on every original body; result frozen_bodies (empty until PN3) and notices (always present; one retains_external per reference outside, upstream's words, cc 1670-1830; NuoCAD's notice objects with the sentence as what, upstream plain strings). Refused until PN3/PN4: a body made outside and moved in (component.from_bodies), a body that left and came back. Not yet: outside changes to copied bodies (PN4, PN5), the copy's check (PN6).; b01cd9515700: PN3 of Paste New of moved work (freeze_body_snapshot, cc 648; is_external_entry, cc 615; the body's state, cc 981-1034): a body made outside the copy and moved in is copied as frozen geometry, as it stood right after the entering move (else before the first copied step changing it, else as it is), written with the kernel's STEP writer into a design asset and landed as a file.import_body step (intent '<body> Base') first in the copy of the component it came into, the entering move not copied (transfer_into_copy, cc 2177-2186); references to its faces, edges and corners rebound onto the snapshot's f1, f2... by place (upstream rebinds by STEP face ids, cc 1847-1921; NuoCAD's reader keeps none); frozen_bodies names the original bodies as upstream; a mesh body refused in upstream's words (cc 1033). Refused until PN4: a body changed outside after it came in, moved in or out more than once, or gone. No 'other design' naming (BodyImport<n>): no linked designs yet (A3b).; b01cd9515700: PN4 of Paste New of moved work (decision 68): outside changes to a copied body frozen where they happened (solid.remove \"<body> External Update\" then a new snapshot \"<body> Base\"), outside removals and moves out as \"<body> External Remove\", a body that comes back frozen again where it comes back, folding of the copied steps before a body's last outside change with upstream's fold notices (code folded) and the later steps rebound onto the newest snapshot, the mesh refusal for a body modified outside (component_clone_external.rs 477-771, component_clone.rs 1036-1153); every outside change frozen until PN5 brings the classifiable ones in; PN6 the check of the copy; b01cd9515700: PN5 (2026-12-21): outside changes upstream classifies brought into the copy as its own steps (bringPlan: remove, fillet of one body, combine within the tree, hole, join/cut/intersect extrude, pipe, sweep; helper sketches with them), moved by the frame change (refused for a component placed more than once), narrowed to the tree's bodies; frozen retry; copied frames kept as recorded, profile_frame rebased or cleared; reference paths re-rooted (cloned_path). Deviation: an extrude To face or corner is brought only within one frame. Waits: PN6 (the copy checked against the original).; b01cd9515700: PN6 of Paste New of moved work (component_clone.rs cc 1925-2052, 18-73; geom mesh.rs 926-1075): the copy checked against the original after it lands, refused whole in upstream's words: an original step's error state changed, a copied step failed ('copied feature failed: …'), history or parameters before it changed, another number of bodies than the tree, an original body gone or changed, a tree body with no clone identity or not reproduced, or a copy whose volume, area, centre of mass or bounding box differs (upstream's tolerances) or whose material differs at 27 probes (0.2/0.5/0.8 of the box) on the kernel's closed print meshes at chord max(size*1e-3, 1e-3) with upstream's three-ray parity containment and boundary rule; work limit 50,000,000. Kernel has no point-in-solid: the print mesh stands in, as upstream meshes. Surface bodies: measures only. No certified prism (exact OCCT volumes). src/ops/copycheck.ts, also for A3b Break Link. Paste New of moved work PN1-PN6 complete 2026-12-21; left: extrude To face/corner brought only within one frame, solid.move cases (no solid.move).; 0b976da3bc24: port: the copy check's work limit per body, 200 million (#33003, `src/ops/copycheck.ts`); 0b976da3bc24: ported (#33003): the copy check's work limit is 200 million for each body, not 50 million over the copy"
+      "notes": "b01cd9515700: A1: an independent copy of a component's steps as a new component; b01cd9515700: PN2 of Paste New of moved work (docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 68; component_clone.rs, component_clone_external.rs): each step copied where it stands now (owned_feats, cc 816), no component.move_features copied; a component.move_bodies between two components of the copy copied with both ends in it (transfer_into_copy, cc 2177); a body made in the copy and moved out removed in the copy at the move's place (solid.remove, intent '<body> External Remove', cc 1083) or at its end ('Assigned-out bodies', cc 1507); a copied step changing or removing a body outside the copy refused in upstream's words (cc 2001, 2004), checked before the copy from what each step changed and after it on every original body; result frozen_bodies (empty until PN3) and notices (always present; one retains_external per reference outside, upstream's words, cc 1670-1830; NuoCAD's notice objects with the sentence as what, upstream plain strings). Refused until PN3/PN4: a body made outside and moved in (component.from_bodies), a body that left and came back. Not yet: outside changes to copied bodies (PN4, PN5), the copy's check (PN6).; b01cd9515700: PN3 of Paste New of moved work (freeze_body_snapshot, cc 648; is_external_entry, cc 615; the body's state, cc 981-1034): a body made outside the copy and moved in is copied as frozen geometry, as it stood right after the entering move (else before the first copied step changing it, else as it is), written with the kernel's STEP writer into a design asset and landed as a file.import_body step (intent '<body> Base') first in the copy of the component it came into, the entering move not copied (transfer_into_copy, cc 2177-2186); references to its faces, edges and corners rebound onto the snapshot's f1, f2... by place (upstream rebinds by STEP face ids, cc 1847-1921; NuoCAD's reader keeps none); frozen_bodies names the original bodies as upstream; a mesh body refused in upstream's words (cc 1033). Refused until PN4: a body changed outside after it came in, moved in or out more than once, or gone. No 'other design' naming (BodyImport<n>): no linked designs yet (A3b).; b01cd9515700: PN4 of Paste New of moved work (decision 68): outside changes to a copied body frozen where they happened (solid.remove \"<body> External Update\" then a new snapshot \"<body> Base\"), outside removals and moves out as \"<body> External Remove\", a body that comes back frozen again where it comes back, folding of the copied steps before a body's last outside change with upstream's fold notices (code folded) and the later steps rebound onto the newest snapshot, the mesh refusal for a body modified outside (component_clone_external.rs 477-771, component_clone.rs 1036-1153); every outside change frozen until PN5 brings the classifiable ones in; PN6 the check of the copy; b01cd9515700: PN5 (2026-12-21): outside changes upstream classifies brought into the copy as its own steps (bringPlan: remove, fillet of one body, combine within the tree, hole, join/cut/intersect extrude, pipe, sweep; helper sketches with them), moved by the frame change (refused for a component placed more than once), narrowed to the tree's bodies; frozen retry; copied frames kept as recorded, profile_frame rebased or cleared; reference paths re-rooted (cloned_path). Deviation: an extrude To face or corner is brought only within one frame. Waits: PN6 (the copy checked against the original).; b01cd9515700: PN6 of Paste New of moved work (component_clone.rs cc 1925-2052, 18-73; geom mesh.rs 926-1075): the copy checked against the original after it lands, refused whole in upstream's words: an original step's error state changed, a copied step failed ('copied feature failed: …'), history or parameters before it changed, another number of bodies than the tree, an original body gone or changed, a tree body with no clone identity or not reproduced, or a copy whose volume, area, centre of mass or bounding box differs (upstream's tolerances) or whose material differs at 27 probes (0.2/0.5/0.8 of the box) on the kernel's closed print meshes at chord max(size*1e-3, 1e-3) with upstream's three-ray parity containment and boundary rule; work limit 50,000,000. Kernel has no point-in-solid: the print mesh stands in, as upstream meshes. Surface bodies: measures only. No certified prism (exact OCCT volumes). src/ops/copycheck.ts, also for A3b Break Link. Paste New of moved work PN1-PN6 complete 2026-12-21; left: extrude To face/corner brought only within one frame, solid.move cases (no solid.move).; 0b976da3bc24: port: the copy check's work limit per body, 200 million (#33003, `src/ops/copycheck.ts`); 0b976da3bc24: ported (#33003): the copy check's work limit is 200 million for each body, not 50 million over the copy; 0b976da3bc24: port: the copy keeps materials, bodies left out of the mass and mass overrides, as steps of its unit"
     },
     {
       "id": "component.physical_override",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:209",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#component.physicalOverride",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): mass (kg), com, inertia kept with the component and answered by component.properties; upstream's only reader is its robot exports, which NuoCAD does not have, so no mass changes"
     },
     {
       "id": "component.properties",
@@ -1135,7 +1135,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: C1: volume, area, centre of mass, bbox and topology counts with descendants toggle; A1 (2026-12-20): measures every placed copy of each body in world coordinates; about/mass/inertia wait for material.*; 0b976da3bc24: no change: totals over no bodies (#35104) are not summed here"
+      "notes": "b01cd9515700: C1: volume, area, centre of mass, bbox and topology counts with descendants toggle; A1 (2026-12-20): measures every placed copy of each body in world coordinates; about/mass/inertia wait for material.*; 0b976da3bc24: no change: totals over no bodies (#35104) are not summed here; 0b976da3bc24: port: material, density_g_cm3 and mass_g per body, mass_g and first_moment_g_mm in the total, the centre weighted by density; a reference placement below the one measured and a body left out by body.mass add nothing (left_out names those); inertia and about stay refused: occt-wasm gives no inertia; 0b976da3bc24: port: physical_override in the reply"
     },
     {
       "id": "component.relink",
@@ -1251,81 +1251,81 @@
       "id": "construct.axis",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct_auto.rs:27",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Tries the axis commands in upstream's order and lands the step of the one that builds; with passes the rest, and method in the reply names it."
     },
     {
       "id": "construct.axis.edge",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:76",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.edge",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A straight edge, a line of a 2D or 3D sketch, or an axis; reverse. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.axis.normal_to_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:58",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.normal_to_face",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Square to a flat face, plane, cylinder, cone, sphere or torus face through a point; a free-form face is refused, as upstream. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.axis.through_cylinder",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:52",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.through_cylinder",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A cylinder's, cone's or torus's axis; reverse. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.axis.two_planes",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:64",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.two_planes",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Refuses parallel planes; reverse. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.axis.two_points",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:70",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.two_points",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Runs from a to b; reverse. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct_auto.rs:20",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Tries the plane commands, Offset Plane and Plane at Angle first, in upstream's order and lands the step of the one that builds. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.along_path",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:154",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.along_path",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). t, chain, and orientation across or along (out of the wall beside the path). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.at_angle",
@@ -1335,27 +1335,27 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22: base (optional) turned about X/Y/Z, {origin, dir}, a straight or circular edge, a cylinder's axis or a sketch line; through_axis, direction_only with pivot; angle in degrees, a number or an expression. An edge without a base turns the first flat face along it, recorded in decided.base. Refused by name: construction axes and points, a cone's or torus's axis, a sketch as base, and what construct.plane.offset refuses; tests/construct-plane.test.ts; 0b976da3bc24: port: keep the tilt when the sketch line turns past 135° (#38500); adapt `reverse?` (#32606); 0b976da3bc24: At 0b976da3: a plane about a sketch line records which way along it it turns (#38500, `decided.along_line`; a step without it keeps the canonical direction until it is edited), and `reverse` (#32606)."
+      "notes": "b01cd9515700: ported 2026-12-22: base (optional) turned about X/Y/Z, {origin, dir}, a straight or circular edge, a cylinder's axis or a sketch line; through_axis, direction_only with pivot; angle in degrees, a number or an expression. An edge without a base turns the first flat face along it, recorded in decided.base. Refused by name: construction axes and points, a cone's or torus's axis, a sketch as base, and what construct.plane.offset refuses; tests/construct-plane.test.ts; 0b976da3bc24: port: keep the tilt when the sketch line turns past 135° (#38500); adapt `reverse?` (#32606); 0b976da3bc24: At 0b976da3: a plane about a sketch line records which way along it it turns (#38500, `decided.along_line`; a step without it keeps the canonical direction until it is edited), and `reverse` (#32606).; 0b976da3bc24: 2026-12-27: axis takes a construction axis by step id or name and the axis of a cone or torus; pivot takes a construction point or a fixed point"
     },
     {
       "id": "construct.plane.axis_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:136",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.axis_point",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.midplane",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:124",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.midplane",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Halves the angle of two planes that meet. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.offset",
@@ -1365,137 +1365,137 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22: base an origin plane, a construction plane, a flat face (origin at its area's centre, plane_offset; centred: false keeps the world origin laid onto it) or a sketch's plane at the middle of what is drawn (sketch_centre_plane); offset a number or an expression, or through a corner or a sketch point. The step holds references, never a frame; a sketch's plane is the plane's step id. Refused by name: a face by a point or fixed, an occurrence path, datums, flipped and component origin planes, construction points, another component's geometry; tests/construct-plane.test.ts; 0b976da3bc24: adapt `reverse?` (#32606); #33227 not needed, a face is held by step and role; 0b976da3bc24: At 0b976da3: `reverse` (#32606)."
+      "notes": "b01cd9515700: ported 2026-12-22: base an origin plane, a construction plane, a flat face (origin at its area's centre, plane_offset; centred: false keeps the world origin laid onto it) or a sketch's plane at the middle of what is drawn (sketch_centre_plane); offset a number or an expression, or through a corner or a sketch point. The step holds references, never a frame; a sketch's plane is the plane's step id. Refused by name: a face by a point or fixed, an occurrence path, datums, flipped and component origin planes, construction points, another component's geometry; tests/construct-plane.test.ts; 0b976da3bc24: adapt `reverse?` (#32606); #33227 not needed, a face is held by step and role; 0b976da3bc24: At 0b976da3: `reverse` (#32606).; 0b976da3bc24: 2026-12-27: through takes a construction point or a fixed point"
     },
     {
       "id": "construct.plane.perpendicular",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:160",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.perpendicular",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.square_to_line",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:168",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.square_to_line",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.tangent",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:148",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.tangent",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). at (where it is picked), reference with angle on a cylinder, cone, sphere or torus, or point on the face or one joined smoothly to it; free-form faces touch at the point nearest the pick. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.three_points",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:142",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.three_points",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). The origin at a, the x axis towards b. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.two_edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:130",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.two_edges",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct_auto.rs:34",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Tries the point commands in upstream's order; construct.point.average is not among them, as upstream."
     },
     {
       "id": "construct.point.along_path",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:112",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.along_path",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). t by length, 0 to 1 (default 0.5), a number or an expression; chain runs the whole smooth chain and refuses one that branches (src/ops/datumPath.ts). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.average",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:118",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.average",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). 2 to 1000 points. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.center",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:100",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.center",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A circular edge, a sketch circle or arc, a sphere or torus. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.edge_plane",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:106",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.edge_plane",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). other_side takes the other of two crossings; a round edge gives where its axis meets the plane, or its own crossing where the axis is parallel to it. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.three_planes",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:94",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.three_planes",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.two_edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:88",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.two_edges",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Midway where two lines pass closest. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.vertex",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:82",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.vertex",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A corner, a sketch point or a fixed point. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "doc.info",
@@ -1951,11 +1951,11 @@
       "id": "inspect.center_of_mass",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_inspect.rs:68",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.center_of_mass.ts#inspectCenterOfMass",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): every placement, weighted by density; NuoCAD adds mass_g, each body's material and mass, and without_material, the bodies weighed as Default; an unknown body is UnresolvedReference; one row per placement with its path"
     },
     {
       "id": "inspect.classify_points",
@@ -2165,7 +2165,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body; e9b1a077: unchanged (the one inspect.rs commit adds sheet_face to model.faces); 2741cd9a8b0b: re-read; items now take a face or edge by body and point alone (#4099, the catalogue's +edge), obtuse corner angles (#4625), bodies measured once while unchanged (#6412) and the density rule of physical materials (#4783); decision: preserve, NuoCAD measures whole bodies (items stay in rejectedModes); 22aa00d00726: names_only? (#10402) lists world bodies unmeasured; volume and mass only for closed bodies (open_bodies_skipped); face perimeters (#12048), exact face and edge distances (#15809, #16300, #11833), sphere and torus radii (#7159), datums (#10157), index picks without a point (#14011) all concern items, which NuoCAD does not measure; decision: preserve, names_only is refused as an unknown key (overlay rejectedModes), NuoCAD bodies are always closed solids; 578451de9388: params unchanged; the inspect.rs commits count sheet-metal holes after Unfold (680e32b8c, #17774) and from surface sheets (d7f06c5c7, #9245), list 3D-sketch dimensions, and run Measure in any workspace part; NuoCAD measures closed solids only; no change; 54dafd856a4c: within?: {min, max} with mode?: intersects|inside filters bodies by a world box (ab60235b3 #21867); 3-64 round items give hole spacing (41ade7114 #23124); the reply adds unmeasured_bodies and warnings (#24530); decision: preserve, NuoCAD measures one body or all and refuses within, mode and items; a kernel failure is the read's error; 54dafd856a4c: 2026-12-07 (surfaces S1): a body may be open now (surface.extrude): measure answers closed false with volume_mm3 and center_of_mass null for a surface body, as upstream measure_sheet leaves them out; the result schema gains closed and makes both nullable; 0d753a903ace: a body whose feature failed is refused as `body X is not built: feature F failed: <error>` (4312e960f7 #30249): adapt (S); placements (c72c7d8c83): components, out of scope; b01cd9515700: port candidate (TODOS, S): count_only, limit/offset paging of bodies, reply offset+truncated, refused with items (711a833fe1); b01cd9515700: ported 2026-12-18 (711a833fe1): count_only answers {body_count} alone; limit (>= 1) and offset (>= 0) measure one page of the matching bodies, adding offset and truncated; body_count, the number matching, is in every reply now as upstream's (the plain reply gains it); count_only checks but ignores limit and offset; NuoCAD refuses null for them (upstream reads null as absent) and has no items, within or names_only to combine with; document.inspect's paging is not ported (NuoCAD has no document.inspect); 0b976da3bc24: no change: takes one body, so repeated and left-out bodies do not occur (#35359, #34454)"
+      "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body; e9b1a077: unchanged (the one inspect.rs commit adds sheet_face to model.faces); 2741cd9a8b0b: re-read; items now take a face or edge by body and point alone (#4099, the catalogue's +edge), obtuse corner angles (#4625), bodies measured once while unchanged (#6412) and the density rule of physical materials (#4783); decision: preserve, NuoCAD measures whole bodies (items stay in rejectedModes); 22aa00d00726: names_only? (#10402) lists world bodies unmeasured; volume and mass only for closed bodies (open_bodies_skipped); face perimeters (#12048), exact face and edge distances (#15809, #16300, #11833), sphere and torus radii (#7159), datums (#10157), index picks without a point (#14011) all concern items, which NuoCAD does not measure; decision: preserve, names_only is refused as an unknown key (overlay rejectedModes), NuoCAD bodies are always closed solids; 578451de9388: params unchanged; the inspect.rs commits count sheet-metal holes after Unfold (680e32b8c, #17774) and from surface sheets (d7f06c5c7, #9245), list 3D-sketch dimensions, and run Measure in any workspace part; NuoCAD measures closed solids only; no change; 54dafd856a4c: within?: {min, max} with mode?: intersects|inside filters bodies by a world box (ab60235b3 #21867); 3-64 round items give hole spacing (41ade7114 #23124); the reply adds unmeasured_bodies and warnings (#24530); decision: preserve, NuoCAD measures one body or all and refuses within, mode and items; a kernel failure is the read's error; 54dafd856a4c: 2026-12-07 (surfaces S1): a body may be open now (surface.extrude): measure answers closed false with volume_mm3 and center_of_mass null for a surface body, as upstream measure_sheet leaves them out; the result schema gains closed and makes both nullable; 0d753a903ace: a body whose feature failed is refused as `body X is not built: feature F failed: <error>` (4312e960f7 #30249): adapt (S); placements (c72c7d8c83): components, out of scope; b01cd9515700: port candidate (TODOS, S): count_only, limit/offset paging of bodies, reply offset+truncated, refused with items (711a833fe1); b01cd9515700: ported 2026-12-18 (711a833fe1): count_only answers {body_count} alone; limit (>= 1) and offset (>= 0) measure one page of the matching bodies, adding offset and truncated; body_count, the number matching, is in every reply now as upstream's (the plain reply gains it); count_only checks but ignores limit and offset; NuoCAD refuses null for them (upstream reads null as absent) and has no items, within or names_only to combine with; document.inspect's paging is not ported (NuoCAD has no document.inspect); 0b976da3bc24: no change: takes one body, so repeated and left-out bodies do not occur (#35359, #34454); 0b976da3bc24: port: material, density_g_cm3 and mass_g per body"
     },
     {
       "id": "inspect.minimum_radius",
@@ -2215,77 +2215,77 @@
       "status": "ported",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "0b976da3bc24: ported. Left out: mass_g (no materials), joints_lost and joints_flipped (no joints), folded (the solver does not report it). NuoCAD adds `requirements`: those met now and not at the candidate make it not ok. Steps are named by step id with the timeline's name."
+      "notes": "0b976da3bc24: ported. Left out: mass_g (not worked out for a candidate yet), joints_lost and joints_flipped (no joints), folded (the solver does not report it). NuoCAD adds `requirements`: those met now and not at the candidate make it not ok. Steps are named by step id with the timeline's name."
     },
     {
       "id": "inspect.section",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:69",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Upstream's params, plane ids, six-plane limit, refusals, own undo step and values (its own tests). The section on show is view state, not saved. Differs: coordinates to 1e6 mm (upstream 1e9); null refused; a change inside Edit Sketch is its own undo step; the cut is made on the display meshes (upstream per pixel); the app offers it outside a sketch only."
     },
     {
       "id": "inspect.section.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:39",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: As upstream: the planes on show from it leave with it, in one undo step."
     },
     {
       "id": "inspect.section.list",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:44",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.section.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: As upstream."
     },
     {
       "id": "inspect.section.measure",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:55",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.section.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Upstream's regions from the exact faces, with its test's values (#36406). Differs: without bodies, hidden ones count too (the runtime does not know which the tab hides)."
     },
     {
       "id": "inspect.section.rename",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:34",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: As upstream, a step of the log."
     },
     {
       "id": "inspect.section.save",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Upstream's names, limits and replacing; lands as a step of the log, so it is saved and undone with the design."
     },
     {
       "id": "inspect.section.show",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:29",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: As upstream; it changes the section on show only and lands no log entry."
     },
     {
       "id": "inspect.silhouette",
@@ -2371,81 +2371,81 @@
       "id": "material.assign",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:200",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#material.assign",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): bodies bound by the step that made them; Default takes the material away; copies have the material of the body they were made of until given one, split pieces the body's at the split; NuoCAD also takes component (its own bodies); entry refused by name (library.* not ported)"
     },
     {
       "id": "material.create",
       "kind": "command",
       "source": "crates/engine/src/cmd/materials.rs:30",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#material.create",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): one root-scope log step, no timeline row, amend refused; the material is bound by the step that made it; density above 0 and at most 1000 g/cm3, 1000 materials a design; pbr refused (decision 60)"
     },
     {
       "id": "material.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/materials.rs:54",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#material.delete",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): refused while bodies use it unless replace names another material; copies that follow a body are not named"
     },
     {
       "id": "material.edit",
       "kind": "command",
       "source": "crates/engine/src/cmd/materials.rs:37",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#material.edit",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): name, density, look, card; bodies follow a rename as they hold the material's step; opacity alone keeps the look; an edit that changes nothing lands nothing; pbr refused"
     },
     {
       "id": "material.inspect",
       "kind": "command",
       "source": "crates/engine/src/cmd/materials.rs:45",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/material.ts#materialInspect",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): density, look, card, its validation and the comparison of the assigned density with the card's; the card and its report are null for a material without one"
     },
     {
       "id": "material.list",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:256",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/material.ts#materialList",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): the thirteen built-in materials and Default with upstream's densities and looks (its file names no source for them), then the design's own with user true"
     },
     {
       "id": "material.properties.directional",
       "kind": "command",
       "source": "crates/engine/src/cmd/material_properties.rs:19",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/material.ts#materialDirectional",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): Young's modulus along a direction from the card's isotropic or orthotropic stiffness, which has no user in NuoCAD but the reply"
     },
     {
       "id": "material.properties.validate",
       "kind": "command",
       "source": "crates/engine/src/cmd/material_properties.rs:12",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/material.ts#materialValidate",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (Materials and mass): card schemas 1, 2 and 3 whole (src/ops/materialCard.ts), upstream's words; analysis_solver_available stays false: nothing in NuoCAD analyses with a card's values"
     },
     {
       "id": "mesh.convert",
@@ -2625,7 +2625,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: A1: placement in parent and world, body measures at that placement, descendants toggle; about/with wait for material.*; 0b976da3bc24: no change: joints and zeros only (#35104)"
+      "notes": "b01cd9515700: A1: placement in parent and world, body measures at that placement, descendants toggle; about/with wait for material.*; 0b976da3bc24: no change: joints and zeros only (#35104); 0b976da3bc24: port: material, density_g_cm3 and mass_g per body, mass_g and first_moment_g_mm in the total, the centre weighted by density; a reference placement below the one measured and a body left out by body.mass add nothing (left_out names those); inertia and about stay refused: occt-wasm gives no inertia"
     },
     {
       "id": "occurrence.reparent",
@@ -2821,121 +2821,121 @@
       "id": "select.all",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:339",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): every shown body, or in an open sketch its curves and lone points; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.boundary",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:298",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the edges round a set of faces, or a surface body's free edges; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.clear",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:305",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): selects nothing; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.dimensions_on_click",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:362",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ui/viewport/featureDims.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the preference dimensions_on_face_click, and what a click then shows (feature_dims.rs, browser.rs dims_overlay). Differs: a value is a param of the step, changed by an amend, so a default the step does not hold has no row; a drag goes in whole millimetres. Tests: tests/ui-feature-dims.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.edge_loop",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:332",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the loop of a face through the selected edge; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.filter",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:295",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ui/viewport/selectMode.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): body, face or component, set as the mode. Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.invert",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:312",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the other faces or edges of the bodies with one selected, or the other shown bodies; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.mode",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:351",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ui/viewport/selectMode.ts",
+      "status": "reconciled",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the six modes. Differs: parts and components pick the component, not the placement; the mode lasts until the page is reloaded. Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts; 0b976da3bc24: the mode is kept between visits as the preference pick_mode, as upstream; 0b976da3bc24: 2026-12-27: parts and components pick the placement (Sel occurrence), as upstream; 0b976da3bc24: 2026-12-27: construction planes, axes and points are picked in every mode but sketch, with a filter of their own"
     },
     {
       "id": "select.parallel_edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:372",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): a body's straight edges parallel to one; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.same_look",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:318",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): bodies with the look of a body or face; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.set",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:290",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "reconciled",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): items by reference, index or point; agents only, as a person clicks; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts; 0b976da3bc24: 2026-12-27: takes profile, occurrence, external_sketch_curve and external_sketch_point items too; 0b976da3bc24: 2026-12-27: construction planes, axes and points (types plane, axis, construction_point) too; with a dialog open the items go into its active input, and adding none leaves it as it is"
     },
     {
       "id": "select.sharp_edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:325",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): edges that turn by more than an angle, convex, concave or any; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "selection.delete",
@@ -2955,7 +2955,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: Agent views V3: the user's selection as upstream's items (64 at most), also as the nuocad://selection resource with change events, and the Selected in NuoCAD right now block on replies (upstream's reply_block, selection_context.rs). Read-only: an agent cannot set the selection.; 0b976da3bc24: no change: plugin permission only (#34927)"
+      "notes": "b01cd9515700: Agent views V3: the user's selection as upstream's items (64 at most), also as the nuocad://selection resource with change events, and the Selected in NuoCAD right now block on replies (upstream's reply_block, selection_context.rs). Read-only: an agent cannot set the selection.; 0b976da3bc24: no change: plugin permission only (#34927); 0b976da3bc24: 2026-12-27: with a dialog open it lists what stayed selected, then the dialog's picks (src/ui/viewport/dialogPicks.ts); an agent sets the selection with select.*"
     },
     {
       "id": "sketch.arc.center_point",
@@ -4065,7 +4065,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: sketch_3d and grid; the display options and the read form refused; 0b976da3bc24: no change: no behaviour moved"
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: sketch_3d and grid; the display options and the read form refused; 0b976da3bc24: no change: no behaviour moved; 0b976da3bc24: slice too: the view cut at the plane of the sketch being edited, in place of the section on show"
     },
     {
       "id": "sketch.paste",
@@ -4545,7 +4545,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "122f11357011 (toggle_driven): constraint (a dimension id), driven? (default: the other one); a driving dimension becomes a reference, a reference drives again at the value it measures, refused when the sketch already determines it. The step records the value it set (frozenToggle), as the construction switch does, and records no decision. Upstream gives a dimension made driving a parameter; parameters are not ported, so its value lives in the step; decision: adapt, ported; 578451de9388: params unchanged; a 3D dimension toggles too (7385bfebf, #10636); decision: preserve, 3D sketches are not ported. Quick-menu hooks for curvature and polygon only; no change; 578451de9388: 2026-11-18 (package 7): NuoCAD extension value? (mm, or degrees for an angle) with driven false: the dimension drives again at that value in the one step, where upstream's dimension editor follows the switch with parameters.change in the same undo step (dim_view.rs make_driving, ea9ea7bba #10018); parameters are not ported. Refused with driven true, for a non-number, or a length not above zero.; 578451de9388: 2026-11-21 (package 7 review): value? with driven false on a dimension that already drives sets its value instead of being refused, so a replayed step whose earlier switch to a reference was retracted keeps its intent; 578451de9388: 2026-11-22: the inline dimension editor and the S box use it; a negative value does not flip the dimension as upstream parameters.change does; 578451de9388: 2026-11-23: a negative value on a sided distance (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude, as upstream's parameters.change does (normalize_negative_dimension); zero is taken for a sided distance; a negative size and a distance whose two sides are fixed are refused; an amend reads its sign from the side the point is on now. Supersedes 'a length not above zero' and 'a negative value does not flip the dimension as upstream parameters.change does'; 54dafd856a4c: name? exposes a driven dimension as a read-only parameter, reply param (#22891): preserve until parameters.* are ported; a sheet dimension refuses name; 0d753a903ace: an offset distance can be made driven (1bf65d3bf5), a pattern spacing dimension too (d9264764d1): adapt (L, with pattern spacing dimensions); `sketch` now also names a finished sketch with none open (1ecf02aeb3 #25959): adapt later (M); NuoCAD takes it only as the open sketch; b01cd9515700: no change: only toggle_driven namespace-root name refusal (parameter namespaces not ported); b01cd9515700: 2026-12-20 (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 49): value takes a number or an expression over the design's parameters (lengths mm, angles degrees; 1 in converted), kept as text in the step and evaluated on replay, so a parameter change rebuilds the step; name = expression (or #name = expression) defines the user parameter and the field reads it (reply defined, upstream #2916/#4071); a rename of a parameter amends the step's text (an angle or a length by the dimension). Supersedes 'parameters are not ported, so its value lives in the step': the value still lives in the step, as an expression when one is given; the name? key and namespace-root refusal stay as before. Tests: tests/parameters.test.ts; b01cd9515700: 2026-12-20 (correction of the note before): upstream's name? (#22891, a driven dimension exposed as a read-only parameter) is still not ported here; parameters.name_driven names a driven dimension instead; 0b976da3bc24: no change: #33279 only describes the reply; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805)"
+      "notes": "122f11357011 (toggle_driven): constraint (a dimension id), driven? (default: the other one); a driving dimension becomes a reference, a reference drives again at the value it measures, refused when the sketch already determines it. The step records the value it set (frozenToggle), as the construction switch does, and records no decision. Upstream gives a dimension made driving a parameter; parameters are not ported, so its value lives in the step; decision: adapt, ported; 578451de9388: params unchanged; a 3D dimension toggles too (7385bfebf, #10636); decision: preserve, 3D sketches are not ported. Quick-menu hooks for curvature and polygon only; no change; 578451de9388: 2026-11-18 (package 7): NuoCAD extension value? (mm, or degrees for an angle) with driven false: the dimension drives again at that value in the one step, where upstream's dimension editor follows the switch with parameters.change in the same undo step (dim_view.rs make_driving, ea9ea7bba #10018); parameters are not ported. Refused with driven true, for a non-number, or a length not above zero.; 578451de9388: 2026-11-21 (package 7 review): value? with driven false on a dimension that already drives sets its value instead of being refused, so a replayed step whose earlier switch to a reference was retracted keeps its intent; 578451de9388: 2026-11-22: the inline dimension editor and the S box use it; a negative value does not flip the dimension as upstream parameters.change does; 578451de9388: 2026-11-23: a negative value on a sided distance (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude, as upstream's parameters.change does (normalize_negative_dimension); zero is taken for a sided distance; a negative size and a distance whose two sides are fixed are refused; an amend reads its sign from the side the point is on now. Supersedes 'a length not above zero' and 'a negative value does not flip the dimension as upstream parameters.change does'; 54dafd856a4c: name? exposes a driven dimension as a read-only parameter, reply param (#22891): preserve until parameters.* are ported; a sheet dimension refuses name; 0d753a903ace: an offset distance can be made driven (1bf65d3bf5), a pattern spacing dimension too (d9264764d1): adapt (L, with pattern spacing dimensions); `sketch` now also names a finished sketch with none open (1ecf02aeb3 #25959): adapt later (M); NuoCAD takes it only as the open sketch; b01cd9515700: no change: only toggle_driven namespace-root name refusal (parameter namespaces not ported); b01cd9515700: 2026-12-20 (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 49): value takes a number or an expression over the design's parameters (lengths mm, angles degrees; 1 in converted), kept as text in the step and evaluated on replay, so a parameter change rebuilds the step; name = expression (or #name = expression) defines the user parameter and the field reads it (reply defined, upstream #2916/#4071); a rename of a parameter amends the step's text (an angle or a length by the dimension). Supersedes 'parameters are not ported, so its value lives in the step': the value still lives in the step, as an expression when one is given; the name? key and namespace-root refusal stay as before. Tests: tests/parameters.test.ts; b01cd9515700: 2026-12-20 (correction of the note before): upstream's name? (#22891, a driven dimension exposed as a read-only parameter) is still not ported here; parameters.name_driven names a driven dimension instead; 0b976da3bc24: no change: #33279 only describes the reply; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: 2026-12-27: with no sketch open, sketch may name a finished one, changed as one undo step (upstream's parameters.change takes a dimension of any sketch)"
     },
     {
       "id": "sketch.transform",
@@ -4835,7 +4835,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: mirrors bodies in XY/XZ/YZ, a plane by point and normal or by a sketch frame, or a flat face, as new bodies (a step each, one undo) or with combine joined to the body itself; bodies by maker; the image's faces named <mirror step>:<role> when joined; a cosmetic thread's hand turned. Refused by name: features, components (component.mirror), placements, body_name, construction planes; a mesh or surface body with combine. src/ops/bodyMotion.ts; tests/solid-mirror.test.ts, oracle 54-mirror-body-fillets; Mirror dialog with upstream's starting operation (mirror_meets: Join when an image reaches its body); 0b976da3bc24: no change: name_kept_by (#37973) names split pieces, NuoCAD keeps one body; the mirrored-feature fixes (#34152, #37372) touch modes not ported; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805)"
+      "notes": "b01cd9515700: mirrors bodies in XY/XZ/YZ, a plane by point and normal or by a sketch frame, or a flat face, as new bodies (a step each, one undo) or with combine joined to the body itself; bodies by maker; the image's faces named <mirror step>:<role> when joined; a cosmetic thread's hand turned. Refused by name: features, components (component.mirror), placements, body_name, construction planes; a mesh or surface body with combine. src/ops/bodyMotion.ts; tests/solid-mirror.test.ts, oracle 54-mirror-body-fillets; Mirror dialog with upstream's starting operation (mirror_meets: Join when an image reaches its body); 0b976da3bc24: no change: name_kept_by (#37973) names split pieces, NuoCAD keeps one body; the mirrored-feature fixes (#34152, #37372) touch modes not ported; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: 2026-12-27: plane takes a construction plane by step id or name; tests/construct-consumers.test.ts"
     },
     {
       "id": "solid.move",
@@ -4875,7 +4875,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "0b976da3bc24: patterns of bodies: bodies, dir1/dir2 or axis (X|Y|Z, {origin, dir}, a sketch line, a straight or circular edge, a round face, each followed), count, spacing, the distance types count_spacing, count_extent, spacing_extent (copy_at_end), count_list and count_total, alignment, reversed, skip (saved as places), join, body_names, expressions. One step makes every copy; a copy is a body known by its place (<step>~3, ~3.2, a further source ~3~2), so a reference outlives a changed count, spacing or skip. Deviations: at most 1000 instances (upstream 10,000); a reference to a copy that is gone is a conflict. Refused by name: components, occurrences, skip_members, body_name, body_name_template, body_name_start, reference1/2 and offset1/2 (To Object). src/ops/bodyPattern.ts; tests/solid-pattern-bodies.test.ts, tests/ui-solid-pattern.test.ts, session solid-patterns; 0b976da3bc24: faces (#32536, eval_pattern_faces.rs, face_set_tool): the pocket, hole or boss of the picked faces cut from or joined to its body at every place, an imported body too; a copy's faces are <body maker>:<step>~3:<own name>. Deviations: the solid is closed on the neighbours' extended surfaces (no Defeaturing in the WASM build); a pocket's island, the whole hole of a counterbore's wall and a hole's chamfer come along. tests/face-set-tool.test.ts, tests/solid-pattern-faces.test.ts, session solid-pattern-faces; 0b976da3bc24: features: earlier steps done again at every place in the order of the history (cuts, bosses, holes, blends with their feature, features that made a body, a pattern of features), a copied cut opened again where a copied boss filled it; a copy's faces are <body>:<step>~3:<feature step>:<name>. Refused by name: intersect, shell, thread, remove, a move or mirror that keeps its body, patterns of bodies or faces. At most 100 features"
+      "notes": "0b976da3bc24: patterns of bodies: bodies, dir1/dir2 or axis (X|Y|Z, {origin, dir}, a sketch line, a straight or circular edge, a round face, each followed), count, spacing, the distance types count_spacing, count_extent, spacing_extent (copy_at_end), count_list and count_total, alignment, reversed, skip (saved as places), join, body_names, expressions. One step makes every copy; a copy is a body known by its place (<step>~3, ~3.2, a further source ~3~2), so a reference outlives a changed count, spacing or skip. Deviations: at most 1000 instances (upstream 10,000); a reference to a copy that is gone is a conflict. Refused by name: components, occurrences, skip_members, body_name, body_name_template, body_name_start, reference1/2 and offset1/2 (To Object). src/ops/bodyPattern.ts; tests/solid-pattern-bodies.test.ts, tests/ui-solid-pattern.test.ts, session solid-patterns; 0b976da3bc24: faces (#32536, eval_pattern_faces.rs, face_set_tool): the pocket, hole or boss of the picked faces cut from or joined to its body at every place, an imported body too; a copy's faces are <body maker>:<step>~3:<own name>. Deviations: the solid is closed on the neighbours' extended surfaces (no Defeaturing in the WASM build); a pocket's island, the whole hole of a counterbore's wall and a hole's chamfer come along. tests/face-set-tool.test.ts, tests/solid-pattern-faces.test.ts, session solid-pattern-faces; 0b976da3bc24: features: earlier steps done again at every place in the order of the history (cuts, bosses, holes, blends with their feature, features that made a body, a pattern of features), a copied cut opened again where a copied boss filled it; a copy's faces are <body>:<step>~3:<feature step>:<name>. Refused by name: intersect, shell, thread, remove, a move or mirror that keeps its body, patterns of bodies or faces. At most 100 features; 0b976da3bc24: 2026-12-27: axis takes a construction axis by step id or name; tests/construct-consumers.test.ts"
     },
     {
       "id": "solid.pattern.path",
@@ -4945,7 +4945,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): profiles as solid.extrude's; axis a sketch line, x|y, X|Y|Z, {type: world|sketch_axis}, {origin, dir}, {sketch, curve} (by sketch.create step id), {edge} (straight, or circular through its centre) or {face} (cylinder), each read again on replay and required in the sketch plane (upstream line_in_sketch_plane); angle (degrees), angle2, direction symmetric under the sketch_normal convention (canonical_revolve_axis); to a point, a plane through the axis (first half met) or a flat face's plane through it; operation new|join|cut|intersect with targets and touching one_body. Not ported: angle expressions, convention legacy_axis_start, construction axes/planes/points, cone or torus face axes, to a plane not holding the axis (the solid ending in it), a body face as the profile (face, face_body, fixed), new_component, component_name, keep_removed, body_name (name is the body's). Roles side:<curve>, start, end; a full turn's seams seam:<face>.; 0b976da3bc24: adapt: accept direction positive (#35044); say how far and where a profile crosses the axis (#36303); target_features (#23780) refused; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: At 0b976da3: direction positive (#35044) and the crossing refusal's reach and place (#36303).; 0b976da3bc24: ported 2026-12-25: target_features (#23780, 0d8efc643ab; #35016, a04dce878a2): step ids where upstream takes a feature's number or name, every body each step made or changed that stands where this step runs, worked out at each rebuild (src/ops/featureBodies.ts, replay.ts withFeatureBodies); generated steps an edit adds are placed before the first step that takes them (src/log/stepOrder.ts); the reply's taken lists the bodies; tests/feature-bodies.test.ts, session step-bodies"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): profiles as solid.extrude's; axis a sketch line, x|y, X|Y|Z, {type: world|sketch_axis}, {origin, dir}, {sketch, curve} (by sketch.create step id), {edge} (straight, or circular through its centre) or {face} (cylinder), each read again on replay and required in the sketch plane (upstream line_in_sketch_plane); angle (degrees), angle2, direction symmetric under the sketch_normal convention (canonical_revolve_axis); to a point, a plane through the axis (first half met) or a flat face's plane through it; operation new|join|cut|intersect with targets and touching one_body. Not ported: angle expressions, convention legacy_axis_start, construction axes/planes/points, cone or torus face axes, to a plane not holding the axis (the solid ending in it), a body face as the profile (face, face_body, fixed), new_component, component_name, keep_removed, body_name (name is the body's). Roles side:<curve>, start, end; a full turn's seams seam:<face>.; 0b976da3bc24: adapt: accept direction positive (#35044); say how far and where a profile crosses the axis (#36303); target_features (#23780) refused; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: At 0b976da3: direction positive (#35044) and the crossing refusal's reach and place (#36303).; 0b976da3bc24: ported 2026-12-25: target_features (#23780, 0d8efc643ab; #35016, a04dce878a2): step ids where upstream takes a feature's number or name, every body each step made or changed that stands where this step runs, worked out at each rebuild (src/ops/featureBodies.ts, replay.ts withFeatureBodies); generated steps an edit adds are placed before the first step that takes them (src/log/stepOrder.ts); the reply's taken lists the bodies; tests/feature-bodies.test.ts, session step-bodies; 0b976da3bc24: 2026-12-27: axis takes a construction axis by step id or name; tests/construct-consumers.test.ts"
     },
     {
       "id": "solid.rib",
@@ -5315,7 +5315,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): curves and/or profiles as surface.extrude's (Break/Trim splits followed); axis and angles as solid.revolve's; faced (default true: each face faces as Surface Extrude's would) and stays_surface (default true; false makes a closed turn a solid). Each chain turns from its point farthest from the axis; a chain crossing the axis is refused. Not ported: angle expressions, whole_curves false (a face per span), construction axes, cone or torus face axes, a closed curve touching the axis, body_name. Open edges <face>|start, |end, |rim.; 0b976da3bc24: No change: bad angles are refused already (#35240); #35044 is about `direction`, which NuoCAD has not. The open-sketch hint (#36838) applies.; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: At 0b976da3: `direction` (#35044) and the crossing refusal's reach and place (#36303).; 0b976da3bc24: ported (#36838): the refusal for a sketch with no profile says its open curves can be listed"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): curves and/or profiles as surface.extrude's (Break/Trim splits followed); axis and angles as solid.revolve's; faced (default true: each face faces as Surface Extrude's would) and stays_surface (default true; false makes a closed turn a solid). Each chain turns from its point farthest from the axis; a chain crossing the axis is refused. Not ported: angle expressions, whole_curves false (a face per span), construction axes, cone or torus face axes, a closed curve touching the axis, body_name. Open edges <face>|start, |end, |rim.; 0b976da3bc24: No change: bad angles are refused already (#35240); #35044 is about `direction`, which NuoCAD has not. The open-sketch hint (#36838) applies.; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: At 0b976da3: `direction` (#35044) and the crossing refusal's reach and place (#36303).; 0b976da3bc24: ported (#36838): the refusal for a sketch with no profile says its open curves can be listed; 0b976da3bc24: 2026-12-27: axis takes a construction axis by step id or name; tests/construct-consumers.test.ts"
     },
     {
       "id": "surface.ruled",
@@ -6291,11 +6291,11 @@
       "id": "ConstructionAxis",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1543",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#DATUM_COMMANDS",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27 for the five construct.axis.* commands: one step per axis with its references, found again at every rebuild, exposing the role axis; reverse is kept on the step."
     },
     {
       "id": "ConstructionPlane",
@@ -6305,17 +6305,17 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22 for construct.plane.offset and construct.plane.at_angle: one step per plane with its references, resolved at replay (resolve_plane_in), exposing the role plane; the other construct.plane.* ways of placing one join the same record; 0b976da3bc24: adapt: record along_line for a plane at an angle about a sketch line (#38500); add reverse (#32606); 0b976da3bc24: At 0b976da3: along_line (#38500) and the reversed normal (#32606); upstream keeps the latter as PlaneRef::Reversed, NuoCAD as the step's `reverse`."
+      "notes": "b01cd9515700: ported 2026-12-22 for construct.plane.offset and construct.plane.at_angle: one step per plane with its references, resolved at replay (resolve_plane_in), exposing the role plane; the other construct.plane.* ways of placing one join the same record; 0b976da3bc24: adapt: record along_line for a plane at an angle about a sketch line (#38500); add reverse (#32606); 0b976da3bc24: At 0b976da3: along_line (#38500) and the reversed normal (#32606); upstream keeps the latter as PlaneRef::Reversed, NuoCAD as the step's `reverse`.; 0b976da3bc24: 2026-12-27: the eight other construct.plane.* commands build the same record (src/ops/construct.ts)"
     },
     {
       "id": "ConstructionPoint",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1543",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#DATUM_COMMANDS",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27 for the seven construct.point.* commands: one step per point with its references, found again at every rebuild, exposing the role point."
     },
     {
       "id": "Cylinder",

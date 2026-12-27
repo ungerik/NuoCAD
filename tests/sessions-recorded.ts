@@ -10,6 +10,7 @@
 //   path         the entries the final design is built from, alone, build the same design (a log that never went back is
 //                its own path, which cold builds)
 //   undo/redo    undoing every step empties the design and redoing them all brings it back
+//   reopen       opening any one of its sketches again and finishing it unchanged leaves the design as it was
 //   runtime      the app's Open of the log shows the recorded design
 //   re-record    a session written from a calls file (<name>.calls.json) records the same log again: what the app
 //                decides when a step lands (snaps, ids, picked regions) has not changed; a demo, the same track too
@@ -24,6 +25,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, inject, it } from "vitest";
+import type { Entry } from "../src/log/document.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, historyOf, LogPlayer, type Fingerprint, type Golden } from "../src/ops/player.js";
@@ -74,6 +76,8 @@ export function designDiff(want: Fingerprint, got: Fingerprint): string[] {
 export interface Check {
   readonly title: string;
   readonly when?: (file: string) => boolean;
+  /** Milliseconds, where vitest.config.ts's limit is too short. */
+  readonly timeout?: number;
   readonly run: (file: string) => void;
 }
 
@@ -149,6 +153,34 @@ export const CHECKS = {
       expect(designDiff(golden.entries.at(-1)!.fingerprint, fingerprint(ops))).toEqual([]);
     },
   },
+  reopen: {
+    title: "stays the same when a sketch is opened again and finished unchanged, each sketch in turn",
+    // It builds a threaded part once per sketch: 18 s of computing for coil-and-thread (2026-12-27).
+    timeout: 180_000,
+    run: (file) => {
+      const { entries, assets } = load(file);
+      const player = new LogPlayer(kernel, solver, assets);
+      const op = (command: string, sketch: string): Entry => ({ kind: "op", stepId: `reopened-${command}`, intent: "opened again", operationId: `reopened-${command}`, at: "2026-12-27T00:00:00.000Z", command, params: { sketch } });
+      const recorded = player.at(entries, entries.length);
+      // A recording that ends in an open sketch: only one can be open, so that one is finished first.
+      const open = recorded.getState().activeSketch;
+      const base = open ? [...entries, { ...op("sketch.finish", open), stepId: "finished-first" }] : entries;
+      const ops = open ? player.at(base, base.length) : recorded;
+      const steps = ops.getState().steps;
+      // Sketches are listed as they are built: one that waits for nothing comes before one that does.
+      const built = (o: PilotCadOps) => {
+        const f = fingerprint(o);
+        return { ...f, steps: f.steps.slice(0, steps.length), sketches: [...f.sketches].sort((a, b) => (a.step < b.step ? -1 : 1)) };
+      };
+      const before = built(ops);
+      for (const { stepId } of steps.filter((s) => s.command === "sketch.create" && s.status === "ok")) {
+        const again = player.at([...base, op("sketch.edit", stepId), op("sketch.finish", stepId)], base.length + 2);
+        const why = `sketch ${stepId} (step ${steps.findIndex((s) => s.stepId === stepId)}) opened again and finished`;
+        expect(again.getState().steps.slice(steps.length).map((s) => [s.command, s.status, s.error]), why).toEqual([["sketch.edit", "ok", undefined], ["sketch.finish", "ok", undefined]]);
+        expect(designDiff(before, built(again)), why).toEqual([]);
+      }
+    },
+  },
   runtime: {
     title: "opens in the app's runtime as the recorded design",
     run: (file) => {
@@ -192,6 +224,7 @@ export const PARTS = {
   golden: ["golden", "file", "path"],
   backwards: ["backwards"],
   "undo-runtime": ["undo", "runtime"],
+  reopen: ["reopen"],
   rerecord: ["rerecord"],
 } as const satisfies Record<string, readonly CheckKind[]>;
 
@@ -201,7 +234,7 @@ export function describeRecordings(part: keyof typeof PARTS): void {
   const kinds: readonly CheckKind[] = PARTS[part];
   describe(`recorded sessions (${kinds.join(", ")})`, () => {
     // Value: protects=every recorded session, hand-made or scripted, against every change: the golden, file, backwards,
-    // cold, path, undo/redo, runtime and re-record checks in the header; fails_when=a change moves what any recorded entry
+    // cold, path, undo/redo, reopen, runtime and re-record checks in the header; fails_when=a change moves what any recorded entry
     // builds, breaks reading or writing a log, lets the memo carry state between prefixes, makes the path or redo build
     // something else, or changes what a scripted call decides when it lands; why_new=the corpus is new (owner request
     // 2026-11-18: generic tests from replay for every change); seam=the project file → parseLog → LogPlayer, PilotCadOps,
@@ -212,7 +245,7 @@ export function describeRecordings(part: keyof typeof PARTS): void {
       const checks = kinds.map((kind): Check => CHECKS[kind]).filter((c) => !c.when || c.when(file));
       if (checks.length === 0) continue;
       describe(nameOf(file), () => {
-        for (const check of checks) it(check.title, () => check.run(file));
+        for (const check of checks) it(check.title, () => check.run(file), check.timeout);
       });
     }
   });

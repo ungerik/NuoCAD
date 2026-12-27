@@ -1,6 +1,7 @@
 // What the import of a STEP file guessed or left out, read from its text, as OCCT's reader says none of it (upstream
-// crates/kernel-solidcore/src/step_in/mod.rs and free_curves.rs, solidcore-step's units.rs length_unit_note and
-// angle_unit_note, at 0b976da3bc24, MIT OR Apache-2.0; #34933, #37899, #37884, #35951). Where OCCT reads a file otherwise
+// crates/kernel-solidcore/src/step_in/mod.rs and free_curves.rs, MIT OR Apache-2.0, taken under MIT, and solidcore-step's
+// units.rs length_unit_note and angle_unit_note, Apache-2.0 only, rewritten here in TypeScript, at 0b976da3bc24; #34933,
+// #37899, #37884, #35951; see NOTICE and ATTRIBUTION.md). Where OCCT reads a file otherwise
 // than upstream does, the words say what OCCT does: a length unit that names another quantity is read as a metre, a
 // missing angle unit as degrees, and the bodies of a product no top-level product reaches are not brought in.
 

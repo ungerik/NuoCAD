@@ -7,7 +7,8 @@
 import type { ChangeWatch, UserView } from "../../mcp/view.js";
 import { camera } from "../viewport/camera.js";
 import { view } from "../viewport/view.js";
-import { useStore } from "../store.js";
+import { useStore, type AppState } from "../store.js";
+import { cutDesign } from "../section/shown.js";
 import { pickRay } from "../../view/pick.js";
 import { screenFor, type Screen } from "../../view/project.js";
 import type { Bounds, ViewScene } from "../../view/scene.js";
@@ -34,8 +35,8 @@ function whereIs(name: string, s: Store, screen: Screen, bounds: Bounds | null):
   if (!mesh || mesh.indices.length === 0) return "hidden";
   const P = mesh.positions;
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < P.length; i += 3)
-    for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k]!, P[i + k]!)), (hi[k] = Math.max(hi[k]!, P[i + k]!));
+  // The corners its triangles use: a cut mesh keeps those cut away.
+  for (const i of mesh.indices) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k]!, P[3 * i + k]!)), (hi[k] = Math.max(hi[k]!, P[3 * i + k]!));
   for (let c = 0; c < 8; c++) {
     const q = screen.toPixel([c & 1 ? hi[0]! : lo[0]!, c & 2 ? hi[1]! : lo[1]!, c & 4 ? hi[2]! : lo[2]!]);
     if (!q || q.x < 0 || q.y < 0 || q.x > width || q.y > height) return "outside";
@@ -58,7 +59,7 @@ export function changedBodies(before: ReadonlyMap<string, string>, s: Store): st
 }
 
 /** The tab's store at `revision` or later, or null when it does not get there within `ms`. */
-export function storeAt(revision: number, ms: number): Promise<Store | null> {
+export function storeAt(revision: number, ms: number): Promise<AppState | null> {
   const now = useStore.getState();
   if ((now.snapshot?.state.revision ?? -1) >= revision) return Promise.resolve(now);
   return new Promise((resolve) => {
@@ -82,7 +83,7 @@ export function watchChange(): ChangeWatch {
       const bodies = changedBodies(before, s);
       if (!bodies.length) return { visible: 0, outside: 0, hidden: 0 };
       const w = Math.max(1, view.width), h = Math.max(1, view.height);
-      return userViewOf(bodies, s, screenFor(camera.goal(), w, h), view.bounds);
+      return userViewOf(bodies, { ...s, ...cutDesign(s) }, screenFor(camera.goal(), w, h), view.bounds);
     },
   };
 }

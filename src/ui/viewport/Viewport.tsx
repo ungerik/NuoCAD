@@ -11,15 +11,22 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
-import { alignmentMenuItems, breakLinks, cancelSketch, createSketchOn, defaultRegions, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
+import { alignmentMenuItems, breakLinks, cancelSketch, createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
 import { coilFromWall, threadClick } from "../dialogs/helixCalls";
 import { facePlane, onMesh, placedOn } from "../dialogs/primitiveCalls";
-import { faceMadeSince, litFaces, picksFace, toggledFace } from "../dialogs/facePicks";
-import { featureOfFace, litFeatures, pickFeature, takesFeatures } from "../dialogs/featurePicks";
+import { faceMadeSince, picksFace, toggledFace } from "../dialogs/facePicks";
+import { featureOfFace, pickFeature, takesFeatures } from "../dialogs/featurePicks";
 import { shellFacePick } from "../dialogs/shellCalls";
+import { cutBodies, sectionedScene } from "../../view/section";
+import { cutDesign, shownSection } from "../section/shown";
+import { pickSectionBase, rememberPlace, SECTION_PICKS } from "../section/picks";
+import { sectionViewItem } from "../section/actions";
+import { SectionHandles } from "../section/SectionHandles";
+import { SectionStatus } from "../section/SectionStatus";
+import { SectionCaps } from "./SectionCaps";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -34,10 +41,10 @@ import { ORIGIN } from "../../sketch/model";
 import { lookAtSketch } from "./lookAtSketch.js";
 import { pickSketch, profileAt } from "../../sketch/geom";
 import { isWireId, wireBounds } from "../sketch/wires";
-import { pathCurveAt, pathDialogSketches, sweepRegionAt, coilRegionPatch, sweepRegionPatch, togglePath, usedUpSketches } from "../dialogs/pathPicks";
+import { pathCurveAt, pathDialogSketches, sweepRegionAt, usedUpSketches } from "../dialogs/pathPicks";
 import { gridShownIn } from "../sketch/grid";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
-import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
+import { editPatternOf, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { sketchMoveClick, sketchMoveHover } from "../sketch/moveDialog";
 import { moveDialogPicks } from "../dialogs/sketchMove";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
@@ -55,16 +62,17 @@ import { rayOnPlane } from "../canvases";
 import { DECAL_HINT, PLACE_HINT, placeOnFace, placeOnPlane, placeOnSketch, useCanvasPlacement, type PlacementTarget } from "../dialogs/canvas";
 import type { Vec3 } from "../../kernel/types";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
-import { ACCEPTS } from "../dialogs/planePicks";
+import { choosesPlane as dialogChoosesPlane, dialogAccepts, dialogTakes } from "../dialogs/planePicks";
+import { pickedCurves } from "../dialogs/datums";
 import { isPlaneDialog } from "../dialogs/planes";
-import { resolveRef } from "../../view/refs";
 import type { PlaneView } from "../../ops/cadops";
+import { axisSpan, shownDatums } from "../../view/datums";
 import { planeQuad, planesInScene, shownPlanes } from "../../view/planes";
+import { ConstructionLines } from "./ConstructionLines";
 import { ConstructionPlanes } from "./ConstructionPlanes";
-import { planeDialogClick, planeDialogHover } from "./planePick";
-import { choosesPiece, splitAccepts, splitDialogClick, splitDialogHover } from "./splitPick";
-import { holdsFace } from "../dialogs/splitCalls";
-import { planeMenuItems } from "../planeActions";
+import { mirrorPlanePick, planeDialogClick, planeDialogHover, takePlanePick } from "./planePick";
+import { choosesPiece, splitAccepts, splitDialogClick, splitDialogHover, splitPick } from "./splitPick";
+import { cutFaceItems, datumMenuItems } from "../planeActions";
 import { editFeature } from "../shell/Browser";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, pickedModel, referenceAt } from "../sketch/reference";
@@ -87,20 +95,34 @@ import { feedWheelHint, sampleOf } from "./wheelHint";
 import { WheelHintNotice } from "./WheelHintNotice";
 import { LinksNotice } from "./LinksNotice";
 import { setLineResolution } from "./lines";
+import { sketchOfSel } from "../picked";
 import { AgentViewHost } from "./agentCanvas";
 import { AgentMarks3D, AgentNote } from "./AgentMarks";
 import { clearAgentMarks } from "../agent/marks";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
-import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
-import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, type SketchLit } from "./scene";
+import { boxCancel, boxMove, boxPress, boxRelease, ownPress, useBox } from "./boxSelect";
+import { modelKinds, objectOf, shownAs } from "./selectMode";
+import { selectMenuItems } from "./selectMenu";
+import { FeatureDimsOverlay } from "./FeatureDimsOverlay";
+import { editDimensionsItem, showFeatureDims } from "./featureDims";
+import { shownPartOver } from "./shownPick";
+import { drawnIn, occurrenceAt, placeLabel } from "../../view/places";
+import { stillSelected } from "../../view/selection";
+import { occurrenceMenuItems, sketchPartMenuItems } from "../shell/itemMenus";
+import { cycleClick, holdCancel, holdPress, noteClick, openSelectOther, useSelectOther } from "./selectOther";
+import { BoxOverlay, CornerMarks, SelectOther } from "./SelectOverlay";
+import { pickedOn } from "./dialogPicks";
+import { takeCurve, takeRegion, takeSketch } from "./take";
+import { flatFaceNormal, pickAt, sectionPlaneAt, type Pick, type PickInput } from "./pick";
+import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, ThroughFaces, type SketchLit } from "./scene";
 import { previewLooks, type BodyLook } from "./previewLook";
 import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
 import type { MirrorBodiesState, MoveBodiesState } from "../dialogs/bodyMotion";
 import { picksLine } from "../dialogs/solidPattern";
-import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
+import { pickBody, takesBodies } from "../dialogs/bodyPicks";
 import { EvidenceOverlay } from "./EvidenceOverlay";
 import { convertMesh, meshFaceRefusal } from "../meshPick";
 import { SHOW_UNPORTED, unported } from "../unported";
@@ -169,16 +191,16 @@ function canvasPlacementAt(x: number, y: number): { target: PlacementTarget | nu
   return { target: sk && on && on.t >= 0 ? placeOnSketch(sk.frame, on.at) : null, hover: null };
 }
 
-/** Offset Plane or Plane at Angle waiting for the plane to measure from: it shows the origin planes, as Create Sketch. */
+/** A dialog of a construction plane, axis or point waiting for a plane: it shows the origin planes, as Create Sketch. */
 function planeDialogChoosesPlane(d: Dialog | null): boolean {
-  return isPlaneDialog(d) && d.active === "base";
+  return isPlaneDialog(d) && dialogChoosesPlane(d);
 }
 
 /** A dialog waits for a plane, origin or construction: planes are drawn and picked through the bodies (upstream
  *  picking_plane). */
 function waitsForPlane(s: AppState): boolean {
   const d = s.dialog;
-  return d?.kind === "createSketch" || d?.kind === "redefine" || (d?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || planeDialogChoosesPlane(d) || (d?.kind === "splitBody" && d.active === "tool" && !choosesPiece(d));
+  return d?.kind === "createSketch" || d?.kind === "redefine" || d?.kind === "section" || (d?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || planeDialogChoosesPlane(d) || (d?.kind === "splitBody" && d.active === "tool" && !choosesPiece(d));
 }
 
 /** A construction plane picked for a sketch: as the command takes it (its step id), and its name. */
@@ -187,12 +209,14 @@ function builtPlane(sel: Sel | undefined): { plane: string; planeLabel: string }
   return { plane: sel.step, planeLabel: useStore.getState().snapshot?.planes?.find((p) => p.id === sel.step)?.name ?? "a construction plane" };
 }
 
-function pickInput(): PickInput | null {
+/** What a pick looks through now. `hiddenPlanes`: the construction planes switched off too (Select Other's list). */
+export function pickInput(hiddenPlanes = false): PickInput | null {
   const s = useStore.getState();
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "cplane", "face"]
-    : isPlaneDialog(s.dialog) ? [...ACCEPTS[s.dialog.active]]
+    : s.dialog?.kind === "section" ? [...SECTION_PICKS]
+    : isPlaneDialog(s.dialog) ? [...dialogAccepts(s.dialog)]
     : s.dialog?.kind === "splitBody" ? [...splitAccepts(s.dialog)]
     : canvasChoosesPlane() ? (s.dialog?.kind === "insertCanvas" && s.dialog.decal ? ["face"] : ["plane", "face"])
     : s.dialog?.kind === "fillet" || s.dialog?.kind === "chamfer" ? [s.dialog.kind === "fillet" && s.dialog.type === "full_round" ? "face" : "edge"]
@@ -205,23 +229,33 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
     : s.dialog?.kind === "moveBodies" && s.dialog.active === "about" ? ["edge", "face"]
-    : s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? ["face"]
-    : picksLine(s.dialog) ? (s.dialog.active === "axis" ? ["edge", "face"] : ["edge"])
+    : s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? ["plane", "cplane", "face"]
+    : picksLine(s.dialog) ? (s.dialog.active === "axis" ? ["edge", "face", "caxis"] : ["edge"])
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
-    : ["edge", "face", "plane", "cplane"];
+    : modelKinds();
   const choosesPlane = waitsForPlane(s) || canvasChoosesPlane();
   const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
   const showPlanes = s.showOrigin || (choosesPlane && !decal);
   // The piece to keep is clicked where the preview draws it.
   const pieces = choosesPiece(s.dialog) ? s.preview : null;
+  const constructing = isPlaneDialog(s.dialog) ? s.dialog : null;
+  // What is being edited is nothing to build it from.
+  const others = (x: { readonly id: string }) => x.id !== constructing?.editing;
+  const size = originSize(camera.get());
+  const drawn = pieces ? sectionedScene({ snapshot: { ...s.snapshot, bodies: pieces.snapshot.bodies }, meshes: new Map([...s.meshes, ...pieces.meshes]), hiddenBodies: s.hiddenBodies }, shownSection(s)) : cutDesign(s);
+  const hidden = hiddenPlanes ? undefined : s.hiddenPlanes;
   return {
     bodies: pieces ? pieces.snapshot.bodies : s.snapshot.bodies,
-    meshes: pieces ? new Map([...s.meshes, ...pieces.meshes]) : s.meshes,
+    meshes: drawn.meshes,
+    section: drawn.section,
     hidden: s.hiddenBodies,
-    // The plane being edited is no plane to measure it from.
-    planes: planesInScene(shownPlanes(s.snapshot.planes, s.hiddenPlanes).filter((p) => !isPlaneDialog(s.dialog) || p.id !== s.dialog.editing), originSize(camera.get()), s),
-    planeSize: showPlanes ? originSize(camera.get()) : 0,
+    planes: planesInScene(shownPlanes(s.snapshot.planes, hidden).filter(others), size, s),
+    axes: shownDatums(s.snapshot.axes, hidden).filter(others).map((a) => ({ id: a.id, ends: axisSpan(a, size, view.bounds) })),
+    points: shownDatums(s.snapshot.points, hidden).filter(others),
+    axesXray: constructing !== null || (picksLine(s.dialog) && s.dialog.active === "axis"),
+    ...(constructing ? { takes: (body, kind, index) => dialogTakes(constructing, body, kind, index) } : {}),
+    planeSize: showPlanes ? size : 0,
     accept: new Set(kinds),
     planesXray: choosesPlane,
     wireframe: useViewSettings.getState().visualStyle === 2,
@@ -324,10 +358,11 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     return;
   }
   if ((d?.kind === "moveBodies" && d.active === "about") || (d?.kind === "mirrorBodies" && d.active === "plane")) {
+    if (p && mirrorPlanePick(p.sel)) return;
     if (p?.sel.kind === "face" || p?.sel.kind === "edge") pickMotionRef(d, p.sel);
     return;
   }
-  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "solidPattern" || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces)) {
+  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "solidPattern" || d?.kind === "interference" || d?.kind === "compareBodies" || d?.kind === "centerOfMass" || d?.kind === "material" || (d?.kind === "appearance" && !d.faces)) {
     if (p?.sel.kind === "body") pickBody(p.sel.body, p.placement);
     return;
   }
@@ -340,6 +375,10 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (pick) s.patchDialog(toggleFace(d, pick));
     return;
   }
+  if (d?.kind === "section") {
+    if (p) pickSectionBase(p.sel, p.placement);
+    return;
+  }
   if (d?.kind === "measure") {
     if (!p) return;
     const items = d.items.length >= 2 ? [p.sel] : [...d.items, p.sel]; // a third pick starts over (dialogs.rs:1069-1072)
@@ -347,8 +386,132 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     return;
   }
   if (d) return;
-  if (!p) return s.select(null);
-  s.select(p.sel, toggle ? "toggle" : "replace");
+  if (!p) return toggle ? undefined : s.select(null);
+  s.select(pickedObject(p), toggle ? "toggle" : "replace");
+}
+
+/** What a pick selects by the mode, its component's place remembered with it (Section Analysis starts there). */
+function pickedObject(p: Pick): Sel {
+  const sel = objectOf(p, useStore.getState().snapshot);
+  rememberPlace(sel, p.placement);
+  return sel;
+}
+
+/** What a click at (x, y) selects with no dialog or tool out, and where on the model it lies: the open sketch's things
+ *  first, then a canvas in front of the rest, then a finished sketch's part (shownPick.ts), then the model by the mode. */
+function freePick(x: number, y: number): { readonly sel: Sel; readonly at: V3 | null } | null {
+  const own = activeSketch(), hit = own ? sketchSelAt(own, x, y) : null;
+  if (hit) return { sel: hit, at: null };
+  const input = pickInput(), p = input ? pickAt(x, y, input) : null, part = input ? shownPartOver(x, y, input, p) : null;
+  const c = canvasAt(x, y);
+  if (c && (part ? canvasInFront(x, y, c, new THREE.Vector3(...part.point)) : !p || p.sel.kind === "plane" || p.sel.kind === "cplane" || canvasInFront(x, y, c, p.point))) return { sel: { kind: "canvas", id: c.id }, at: null };
+  if (part) return { sel: part.sel, at: part.point };
+  return p && { sel: pickedObject(p), at: p.point.toArray() as V3 };
+}
+
+/** What pick.ts finds under (x, y) for the open dialog's active input, or for a selection. */
+export function modelAt(x: number, y: number): Pick | null {
+  const input = pickInput();
+  return input ? pickAt(x, y, input) : null;
+}
+
+/** The dialogs whose active input takes a body, face or corner where it was picked (takeModel's first part). */
+function takesPlacedPick(d: Dialog): boolean {
+  return (
+    ((d.kind === "extrude" || d.kind === "pipe" || d.kind === "sweep" || d.kind === "coil" || d.kind === "primitive") && d.pickTargets === true) ||
+    ((d.kind === "extrude" || d.kind === "hole") && d.pickTo === true) ||
+    d.kind === "primitive" || d.kind === "thread" || d.kind === "hole" || (d.kind === "coil" && !d.pickProfile) || ((d.kind === "emboss" || d.kind === "engrave") && d.pickFace === true)
+  );
+}
+
+/** An item of the model into the open dialog's active input, or into the selection: from a click, a box (boxSelect.ts) or
+ *  Select Other's list (selectOther.ts). `toggle`: Ctrl/Cmd or Shift held. */
+export function takeModel(p: Pick | null, toggle: boolean): void {
+  const s = useStore.getState();
+  const dlg = s.dialog;
+  if (!dlg || !takesPlacedPick(dlg)) {
+    if (takePlanePick(p)) return;
+    if (dlg?.kind === "splitBody") return void (p && splitPick(dlg, p.sel, toggle));
+    return clickPick(p, toggle);
+  }
+  if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep" || dlg?.kind === "coil" || dlg?.kind === "primitive") && dlg.pickTargets) {
+    // Target Bodies is the active input: a click picks a body (dialogs.rs EXTRUDE_TARGETS).
+    if (p?.sel.kind === "body") pickBody(p.sel.body);
+    return;
+  }
+  if ((dlg?.kind === "extrude" || dlg?.kind === "hole") && dlg.pickTo) {
+    // To Object is the active input: a click picks a face or a corner by its step and role (dialogs.rs EXTRUDE_TO).
+    const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
+    const label = dlg.kind === "hole" ? "Hole" : "Extrude";
+    if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(meshFaceRefusal(label, p.sel.body) ?? `${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
+    if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
+    return;
+  }
+  if (dlg?.kind === "primitive") {
+    // Point is the active input: a click on a face or a corner places the solid, standing on a flat face.
+    const sel = p?.sel;
+    if (!p || (sel?.kind !== "face" && sel?.kind !== "vertex")) return;
+    // The place it was clicked at: a component's body is listed once per placement.
+    const snap = s.snapshot, view = snap?.bodies.find((b) => b.name === sel.body && b.placement === p.placement);
+    if (!snap || !view) return;
+    const mesh = s.meshes.get(view.meshId), label = (sel.kind === "face" ? view.faces : view.vertices)?.[sel.index]?.label ?? view.name;
+    const at = [p.point.x, p.point.y, p.point.z] as const;
+    s.patchDialog(placedOn(dlg, snap, view, sel.kind === "face" ? onMesh(at) : at, sel.kind === "face" && mesh ? facePlane(view, mesh, sel.index) : null, label));
+    return;
+  }
+  if (dlg?.kind === "thread" || dlg?.kind === "coil") {
+    // A round wall: the face a thread runs on, near the end it starts from; the axis and the diameter of a coil.
+    const sel = p?.sel;
+    if (!p || sel?.kind !== "face") return;
+    // The place it was clicked at: a component's body is listed once per placement.
+    const view = s.snapshot?.bodies.find((b) => b.name === sel.body && b.placement === p.placement);
+    const wall = view?.faces[sel.index]?.wall;
+    const snap = s.snapshot;
+    if (!snap || !view) return;
+    if (dlg.kind === "coil") return wall ? s.patchDialog(coilFromWall(view.name, wall, pickFrames(snap, view, dialogComponent(snap, dlg.editing)))) : s.say("Coil: this face is not round; pick the wall of a shaft or a hole, or choose an axis", true);
+    const face = faceRef(sel.body, sel.index);
+    if (!wall) return s.say(meshFaceRefusal("Thread", sel.body) ?? "Thread needs the round wall of a hole or shaft; for a threaded hole in this face, use Hole with a thread.", true);
+    if (!face) return s.say("Thread: this face has no stable reference yet (its step does not name it by a role)", true);
+    const picked = threadClick(dlg, snap, view, sel.index, face, s.meshes.get(view.meshId), [p.point.x, p.point.y, p.point.z]);
+    if (typeof picked === "string") s.say(picked, true);
+    else s.patchDialog(picked);
+    return;
+  }
+  if (dlg?.kind === "hole") {
+    if (dlg.placement === "point" && p?.sel.kind === "face") {
+      const sel = p.sel;
+      let pos: [number, number, number] = [p.point.x, p.point.y, p.point.z];
+      // Display-mesh triangles on cylindrical walls sag inward by up to displayTolerance (0.01 mm, more on a
+      // body over 200 mm: src/ops/replay.ts), which can exceed facesAt's B-rep
+      // tolerance; project onto the exact cylinder carried on the face ref.
+      const wall = s.snapshot?.bodies.find((b) => b.name === sel.body)?.faces[sel.index]?.wall;
+      if (wall) {
+        const vx = pos[0] - wall.origin[0], vy = pos[1] - wall.origin[1], vz = pos[2] - wall.origin[2];
+        const h = vx * wall.axis[0] + vy * wall.axis[1] + vz * wall.axis[2];
+        const rx = vx - h * wall.axis[0], ry = vy - h * wall.axis[1], rz = vz - h * wall.axis[2];
+        const rLen = Math.hypot(rx, ry, rz);
+        if (rLen > 1e-12) {
+          pos = [
+            wall.origin[0] + h * wall.axis[0] + (rx / rLen) * wall.radius,
+            wall.origin[1] + h * wall.axis[1] + (ry / rLen) * wall.radius,
+            wall.origin[2] + h * wall.axis[2] + (rz / rLen) * wall.radius,
+          ];
+        }
+      }
+      const label = pos.map((v) => Number(v.toFixed(2))).join(", ");
+      s.patchDialog({ position: pos, positionLabel: `${sel.body} (${label})`, fromPosition: undefined, direction: undefined });
+    }
+    return;
+  }
+  if ((dlg?.kind === "emboss" || dlg?.kind === "engrave") && dlg.pickFace) {
+    // Target Face is the active input: a click picks a flat face by its step and role.
+    if (p?.sel.kind === "face") {
+      const face = faceRef(p.sel.body, p.sel.index);
+      if (!face) return s.say(meshFaceRefusal(dlg.kind === "emboss" ? "Emboss" : "Engrave", p.sel.body) ?? `${dlg.kind === "emboss" ? "Emboss" : "Engrave"}: this face has no stable reference yet (its step does not name it by a role)`, true);
+      s.patchDialog({ face, pickFace: false });
+    }
+    return;
+  }
 }
 
 /** A move's axis line or a mirror's plane, picked: an edge or face by its step and role. An edge or face of the wrong shape
@@ -364,7 +527,7 @@ export function pickMotionRef(d: MoveBodiesState | MirrorBodiesState, sel: { rea
 }
 
 /** An item picked into the Intersect dialog, or taken out when it is there (dialogs.rs selection inputs toggle). */
-function toggleIntersectItem(found: { ref: unknown; label: string }): void {
+export function toggleIntersectItem(found: { ref: unknown; label: string }): void {
   const s = useStore.getState();
   const d = s.dialog;
   if (d?.kind !== "intersect") return;
@@ -386,7 +549,7 @@ function vertexRef(body: string, index: number): { ref: { step: string; role: st
 }
 
 /** The sketch the Extrude or Emboss dialog takes its profiles from. */
-function extrudeSketch(): SketchView | null {
+export function extrudeSketch(): SketchView | null {
   const s = useStore.getState();
   const d = s.dialog;
   if ((d?.kind !== "extrude" && d?.kind !== "emboss") || !s.snapshot) return null;
@@ -394,7 +557,7 @@ function extrudeSketch(): SketchView | null {
 }
 
 /** The Engrave dialog's sketch, as the preview shows it, and the drawn curve of it under (x, y). */
-function engraveSketch(): SketchView | null {
+export function engraveSketch(): SketchView | null {
   const s = useStore.getState();
   const d = s.dialog;
   if (d?.kind !== "engrave" || !d.sketch || !s.snapshot) return null;
@@ -407,7 +570,7 @@ function engraveCurveUnder(x: number, y: number): string | null {
 }
 
 /** The Pipe's, the Sweep's, the Coil's or the Rib's dialog sketches as the view shows them (pathPicks.ts), and what is under (x, y) there. */
-function pathSketchesNow(): SketchView[] {
+export function pathSketchesNow(): SketchView[] {
   const s = useStore.getState();
   const d = s.dialog;
   if ((d?.kind !== "pipe" && d?.kind !== "sweep" && d?.kind !== "coil" && d?.kind !== "rib") || !s.snapshot) return [];
@@ -474,7 +637,7 @@ export async function toggleDrivenDimension(id: string): Promise<void> {
 /** Turns the view onto the named bodies, keeping its direction (a replay showing a new feature). */
 export function fitBodies(names: readonly string[]): void {
   const b = sceneBounds(new Set(names));
-  if (b) camera.animateTo(fit(camera.get(), b.min, b.max, view.width / Math.max(1, view.height)));
+  if (b) camera.animateTo(fit(camera.goal(), b.min, b.max, view.width / Math.max(1, view.height)));
 }
 
 /** Frames the whole design when a corner of its bounds lies outside the view (a replayed sketch growing past it, at the
@@ -523,8 +686,8 @@ function emptyAt(x: number, y: number): boolean {
   if (canvasAt(x, y)) return false;
   const sk = activeSketch();
   if (sk && sketchSelAt(sk, x, y)) return false;
-  const input = pickInput();
-  return !(input && pickAt(x, y, input));
+  const input = pickInput(), p = input && pickAt(x, y, input);
+  return !p && !(input && shownPartOver(x, y, input, p));
 }
 
 /** One step of an orbit drag (navigation.rs orbit_drag_styled): the pointer moved (dx, dy) to (x, y); `shift` is held
@@ -550,6 +713,7 @@ export function Viewport() {
   useEffect(() => onDesignLeft(() => {
     drag.current = null;
     view.dragging = false;
+    holdCancel();
     setMenu(null);
   }), []);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
@@ -601,12 +765,12 @@ export function Viewport() {
   }, []);
 
   // Near/far follow what is drawn (camera.rs clip_bounds), and so does the perspective eye's least distance.
-  const draftPlanes = preview?.snapshot.planes;
+  const draftPlanes = preview?.snapshot.planes, draftAxes = preview?.snapshot.axes, draftPoints = preview?.snapshot.points;
   useEffect(() => {
     view.bounds = sceneBounds();
-    view.guides = planePoints(draftPlanes ?? snap?.planes ?? []);
+    view.guides = [...planePoints(draftPlanes ?? snap?.planes ?? []), ...(draftAxes ?? snap?.axes ?? []).map((a) => a.origin), ...(draftPoints ?? snap?.points ?? []).map((p) => p.at)];
     camera.reproject();
-  }, [snap, draftPlanes]);
+  }, [snap, draftPlanes, draftAxes, draftPoints]);
 
   const activeFrame = useMemo(() => snap?.sketches.find((k) => k.stepId === snap.state.activeSketch)?.frame ?? null, [snap]);
 
@@ -638,56 +802,33 @@ export function Viewport() {
     [snap, preview, combinePreview],
   );
   const meshOf = (id: string) => preview?.meshes.get(id) ?? meshes.get(id);
+  // Section Analysis: the bodies drawn, cut, with the faces that close the cuts (upstream scene_with_section).
+  const section = useStore(shownSection);
+  const drawn = useMemo(() => (section ? cutBodies(bodies.map((b) => b.view), meshOf, hidden, section) : null), [bodies, section, hidden, meshes, preview]);
+  // The Save dialog's picture is drawn from this scene (PreviewViewport.tsx): nothing in it is lit while that is open.
+  const savePreviewOpen = useStorageDialog((s) => s.dialog === "save");
   // The hover names a committed body's item (pickInput): lit on the drawn body that is that body, else over the preview
   // from the committed mesh, so the face or edge lit is the one a click picks (hover.ts).
-  const hovered = useMemo(() => hoverLit(hover, snap?.bodies ?? [], bodies.map((b) => b.view)), [hover, snap, bodies]);
-  const hoverOverMesh = hovered.over ? meshes.get(hovered.over.meshId) : undefined;
+  const hovered = useMemo(() => hoverLit(savePreviewOpen ? null : hover, snap?.bodies ?? [], bodies.map((b) => b.view)), [savePreviewOpen, hover, snap, bodies]);
+  const hoverOverMesh = hovered.over ? cutDesign(useStore.getState()).meshes.get(hovered.over.meshId) : undefined;
   const hoverOverTint = bodies.find((b) => b.view.name === hovered.over?.body)?.tint ?? "normal";
-  // A dialog's picked items are highlighted like a selection (ui-egui lib.rs:1030-1038); a picked edge is found again
-  // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
+  // A dialog's picked items are highlighted like a selection, on the bodies drawn (dialogPicks.ts).
   const lit: Sel[] = useMemo(() => {
-    if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
-    if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "primitive" || dialog?.kind === "interference" || dialog?.kind === "compareBodies") return pickedBodies(dialog);
-    if (dialog?.kind === "emboss" || dialog?.kind === "engrave" || dialog?.kind === "thread") {
-      // The Target Face, or a thread's, found again on its body by its reference.
-      const f = dialog.face?.ref;
-      if (!f) return [];
-      return bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref?.step === f.step && x.ref.role === f.role ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
-    }
-    if (isPlaneDialog(dialog)) {
-      // The face, edge or corner of each input, found again on its body by its reference.
-      const scene = { snapshot: snap, meshes, hiddenBodies: hidden };
-      return [dialog.base, ...(dialog.kind === "offsetPlane" ? [dialog.through] : [dialog.axis, dialog.pivot])].flatMap((p) => (p && typeof p.ref === "object" ? resolveRef(p.ref, scene).filter((f) => f.kind !== "sketch") : []));
-    }
-    if (dialog?.kind === "splitBody") {
-      // The faces it cuts with, and its bodies: the one split only while it is being picked, so the pieces show as they are.
-      const faces = bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref && holdsFace(dialog, b, x.ref) ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
-      return [...pickedBodies(dialog).filter((x) => x.kind === "body" && (x.body !== dialog.body || dialog.active === "body")), ...faces];
-    }
-    if (dialog?.kind === "solidPattern") {
-      const axis = dialog.axis?.value;
-      const objects = dialog.objects === "faces" ? litFaces(dialog, snap, bodies.map((b) => b.view)) : dialog.objects === "features" ? litFeatures(dialog, snap, bodies.map((b) => b.view)) : pickedBodies(dialog);
-      return [...(dialog.active === "objects" ? objects : []), ...(axis && typeof axis === "object" ? resolveRef(axis, { snapshot: snap, meshes, hiddenBodies: hidden }).filter((f) => f.kind !== "sketch") : [])];
-    }
-    if (dialog?.kind === "shell") return [...pickedBodies(dialog), ...litFaces(dialog, snap, bodies.map((b) => b.view))];
-    if (dialog?.kind !== "fillet" && dialog?.kind !== "chamfer") return [];
-    const out: Sel[] = [];
-    if (dialog.kind === "fillet" && dialog.type === "full_round") {
-      for (const { view: b } of bodies) b.faces.forEach((x, k) => {
-        if (dialog.faces?.some((f) => picksFace(f, b.name, x.ref, b.maker))) out.push({ kind: "face", body: b.name, index: k });
-      });
-      return out;
-    }
-    for (const { view: b } of bodies) {
-      b.edges.forEach((e, k) => {
-        if (e.ref && dialog.edges.some((p) => picksEdge(p, e.ref!))) out.push({ kind: "edge", body: b.name, index: k });
-      });
-    }
-    return out;
+    const drawn = bodies.map((b) => b.view);
+    return dialog ? pickedOn(dialog, drawn, { snapshot: snap, meshes, hiddenBodies: hidden }) : pickedModel(toolPicks, drawn).edges; // a constraint tool's
   }, [dialog, bodies, snap, meshes, hidden, toolPicks]);
   // One list until it changes: every body is drawn again when it does (scene.tsx Body).
-  const litSelection = useMemo(() => (lit.length ? [...selection, ...lit] : selection), [selection, lit]);
+  const litSelection = useMemo(() => {
+    if (savePreviewOpen) return NOTHING_SELECTED;
+    // A selected feature lights its faces, a component its bodies.
+    const shown = selection.some((x) => x.kind === "feature" || x.kind === "component") ? selection.flatMap((x) => shownAs(x, snap)) : selection;
+    return lit.length ? [...shown, ...lit] : shown;
+  }, [savePreviewOpen, selection, lit, snap]);
+  const hoverParts = useMemo(() => (!savePreviewOpen && (hover?.kind === "feature" || hover?.kind === "component") ? shownAs(hover, snap) : []), [savePreviewOpen, hover, snap]);
+  // A placement selected or hovered lights what is drawn in that place alone.
+  const litPlaces = useMemo(() => selection.flatMap((x) => (x.kind === "occurrence" ? [x.path] : [])), [selection]);
+  const wholeLook = (b: BodyView): "selected" | "hover" | undefined =>
+    !snap || savePreviewOpen ? undefined : litPlaces.some((path) => drawnIn(b, path, snap)) ? "selected" : hover?.kind === "occurrence" && drawnIn(b, hover.path, snap) ? "hover" : undefined;
   const ribOpen = dialog?.kind === "rib", editedRib = ribOpen ? dialog.editing : undefined;
   const consumed = useMemo(() => usedUpSketches(snap?.steps ?? [], ribOpen ? { editing: editedRib } : undefined), [snap, ribOpen, editedRib]);
   const dialogSketch =
@@ -701,11 +842,12 @@ export function Viewport() {
   // Memoised: profileLit below depends on it, and a fresh list each render rebuilt the dialog sketch's geometry.
   const splitCurve = dialog?.kind === "splitBody" && dialog.tools[0]?.kind === "curve" ? dialog.tools[0] : undefined;
   const pathSketchIds = dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "rib" ? dialog.path.map((p) => p.sketch).join(",") : (splitCurve?.sketch ?? "");
-  const savePreviewOpen = useStorageDialog((s) => s.dialog === "save");
+  // A hidden sketch shows while one of its parts is selected or hovered in Select Other's list.
+  const partSketchIds = [...selection, ...(hover ? [hover] : [])].flatMap((x) => sketchOfSel(x) ?? []).join(",");
   const sketches = useMemo(() => {
-    const onPath = new Set(pathSketchIds.split(","));
+    const onPath = new Set([...pathSketchIds.split(","), ...partSketchIds.split(",")]);
     return (shownSketches ?? []).filter((k) => k.stepId === activeSketchId || k.stepId === dialogSketch || onPath.has(k.stepId) || (k.finished && !consumed.has(k.stepId)));
-  }, [shownSketches, activeSketchId, dialogSketch, consumed, pathSketchIds]);
+  }, [shownSketches, activeSketchId, dialogSketch, consumed, pathSketchIds, partSketchIds]);
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   // The hovered curve's id, not the hover itself: hovering a face or a plane must not rebuild the open sketch's lines.
   const litCurve = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
@@ -731,6 +873,8 @@ export function Viewport() {
     const out = new Map<string, SketchLit>();
     // Split Body's curves are lit as a path is.
     if (splitCurve) out.set(splitCurve.sketch, { hover: null, selected: new Set(splitCurve.curves ?? [splitCurve.curve]) });
+    // So are those a construction plane, axis or point is built from.
+    if (isPlaneDialog(dialog)) for (const p of pickedCurves(dialog)) out.set(p.sketch, { hover: null, selected: new Set([...(out.get(p.sketch)?.selected ?? []), p.curve]) });
     if (dialog?.kind !== "pipe" && dialog?.kind !== "sweep" && dialog?.kind !== "rib") return out;
     for (const p of dialog.path) {
       const lit = out.get(p.sketch) ?? { hover: null, selected: new Set<string>() };
@@ -740,6 +884,26 @@ export function Viewport() {
     if (pathHover && (dialog.kind === "rib" || (!dialog.pickTargets && (dialog.kind === "pipe" || dialog.pickPath)))) out.set(pathHover.sketch, { ...(out.get(pathHover.sketch) ?? { selected: new Set<string>() }), hover: pathHover.curve });
     return out;
   }, [dialog, pathHover]);
+
+  // The regions and curves of finished sketches selected, and the one under the pointer.
+  const partHover = hover?.kind === "region" || hover?.kind === "excurve" ? hover : null;
+  const listing = useSelectOther((o) => o.list !== null);
+  // What a row of Select Other's list names, seen through what covers it: the body as it is placed there.
+  const listed = useSelectOther((o) => (typeof o.list?.lit === "number" ? (o.list.rows[o.list.lit]?.item ?? null) : null));
+  const seenThrough = listed?.kind === "model" && prefs().select_other_hidden && "body" in listed.pick.sel ? { sel: listed.pick.sel, placement: listed.pick.placement } : null;
+  const throughBody = seenThrough && snap?.bodies.find((b) => b.name === seenThrough.sel.body && b.placement === seenThrough.placement);
+  const throughMesh = throughBody ? cutDesign(useStore.getState()).meshes.get(throughBody.meshId) : undefined;
+  const partLit = useMemo((): ReadonlyMap<string, SketchLit> => {
+    const out = new Map<string, { hover: string | null; selected: Set<string>; profileHover: number | null; profiles: Set<number> }>();
+    const of = (sketch: string) => out.get(sketch) ?? out.set(sketch, { hover: null, selected: new Set(), profileHover: null, profiles: new Set() }).get(sketch)!;
+    for (const x of selection) {
+      if (x.kind === "excurve") of(x.sketch).selected.add(x.id);
+      if (x.kind === "region") of(x.sketch).profiles.add(x.index);
+    }
+    if (partHover?.kind === "excurve") of(partHover.sketch).hover = partHover.id;
+    if (partHover?.kind === "region") Object.assign(of(partHover.sketch), { profileHover: partHover.index, through: listing });
+    return out;
+  }, [selection, partHover, listing]);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = ref.current!.getBoundingClientRect();
@@ -755,6 +919,8 @@ export function Viewport() {
     if ((e.target as Element | null)?.closest?.(".extrude-grip, .place-grip, .canvas-value")) return;
     const { x, y } = local(e);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    boxCancel();
+    holdCancel();
     const s = useStore.getState();
     const ctrl = e.ctrlKey || e.metaKey;
     // Ctrl/Cmd + left drag orbits from empty space only (navigation.rs ctrl_orbit); in Trace Region a Ctrl/Cmd+click adds
@@ -770,8 +936,18 @@ export function Viewport() {
     if (kind === "click" && e.button === 0) recorder.pressAt(x, y);
     if (kind === "click" && s.tool) toolPress(x, y);
     // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
-    // Else a press on a selected canvas grabs it (canvasPick.ts).
-    else if (kind === "click" && e.button === 0 && !e.shiftKey && !dragPress(x, y)) canvasDragPress(x, y);
+    // Else a press on a selected canvas grabs it (canvasPick.ts), and one that grabbed nothing draws a box (boxSelect.ts).
+    else if (kind === "click" && e.button === 0 && (e.shiftKey || !(dragPress(x, y) || canvasDragPress(x, y)))) boxPress(x, y);
+    // Held still, the press lists everything under it, and is no click or drag any more (selectOther.ts).
+    if (kind === "click" && e.button === 0) {
+      holdPress(x, y, e.shiftKey || ctrl, () => {
+        drag.current = null;
+        view.dragging = false;
+        dragCancel();
+        canvasDragCancel();
+        boxCancel();
+      });
+    }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -785,7 +961,10 @@ export function Viewport() {
     // Alignment guides from hovered centres, midpoints and (drawing) points; a drag hides them (tracking.ts).
     trackPointer(x, y, mods, Boolean(d && d.moved && d.kind === "click" && !s.tool));
     if (d) {
-      if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
+      if (Math.hypot(x - d.x0, y - d.y0) > 4) {
+        d.moved = true;
+        holdCancel();
+      }
       if (d.kind === "click" && d.button === 0 && d.moved) recorder.moveTo(x, y);
       const dx = x - d.lastX, dy = y - d.lastY;
       d.lastX = x;
@@ -805,9 +984,14 @@ export function Viewport() {
       else if (d.kind === "click" && s.tool === "sketch.trim" && d.button === 0 && d.moved) trimDragTo(x, y);
       else if (d.kind === "click" && s.tool) toolMove(x, y, mods);
       else if (d.kind === "click" && d.moved && canvasDragging()) canvasDragMove(x, y);
-      else if (d.kind === "click" && d.moved) dragMove(x, y, mods);
+      else if (d.kind === "click" && d.moved) {
+        dragMove(x, y, mods);
+        if (d.button === 0) boxMove(x, y);
+      }
       return;
     }
+    // Select Other's list lights the item of its row, not what lies under the list.
+    if (useSelectOther.getState().list) return;
     if (s.tool) return toolMove(x, y, mods);
     // Insert Canvas draws its image where a click would place it.
     if (s.dialog?.kind === "insertCanvas") {
@@ -815,6 +999,8 @@ export function Viewport() {
       useCanvasPlacement.setState({ target: at.target });
       return s.setHover(at.hover);
     }
+    // Over a section's handles nothing under them is hovered.
+    if (s.dialog?.kind === "section" && (e.target as Element).closest?.(".extrude-grip, .move-grip, .canvas-value")) return s.setHover(null);
     if (planeDialogHover(x, y) || splitDialogHover(x, y)) return s.setHover(null);
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
@@ -856,16 +1042,14 @@ export function Viewport() {
     const sk = activeSketch();
     // Over Move/Copy's handles or its value box (SketchMoveHandles.tsx), nothing under them is hovered.
     if (sk && s.dialog?.kind === "sketchMove") return s.setHover((e.target as Element).closest?.(".move-grip, .canvas-value") ? null : sketchMoveHover(sk, x, y));
-    if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
+    if (!s.dialog) return s.setHover(freePick(x, y)?.sel ?? null);
+    if (sk && (s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
       // The Offset and Pattern dialogs take curves: a line's middle is the line there, not its midpoint.
-      const hit = sketchSelAt(sk, x, y, { midpoints: !s.dialog });
-      if (hit && (!s.dialog || hit.kind === "skcurve")) return s.setHover(hit);
+      const hit = sketchSelAt(sk, x, y, { midpoints: false });
+      if (hit?.kind === "skcurve") return s.setHover(hit);
     }
     const input = pickInput();
-    const p = input ? pickAt(x, y, input) : null;
-    // With no dialog out, a canvas in front of what else is there lights.
-    const c = s.dialog ? null : canvasAt(x, y);
-    s.setHover(c && (!p || p.sel.kind === "plane" || p.sel.kind === "cplane" || canvasInFront(x, y, c, p.point)) ? { kind: "canvas", id: c.id } : (p?.sel ?? null));
+    s.setHover((input ? pickAt(x, y, input) : null)?.sel ?? null);
   };
 
   // A cancelled pointer (the browser took the gesture, the pen left) ends the drag without committing it.
@@ -875,6 +1059,8 @@ export function Viewport() {
     view.dragging = false;
     dragCancel();
     canvasDragCancel();
+    boxCancel();
+    holdCancel();
     trimDragCancel();
   };
 
@@ -889,6 +1075,7 @@ export function Viewport() {
     if (d && d.pointerId !== e.pointerId) return; // another pointer than the gesture's
     drag.current = null;
     view.dragging = false;
+    holdCancel();
     if (!d) return;
     const { x, y } = local(e);
     const s = useStore.getState();
@@ -898,7 +1085,13 @@ export function Viewport() {
     if ((d.kind === "click" || ctrlClick) && d.button === 0) {
       recorder.releaseAt(x, y, d.moved);
       if (s.tool) return void toolClick(x, y, d.moved, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+      const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
+      if (d.moved && useBox.getState().box) {
+        boxMove(x, y); // the release may come somewhere no move did
+        return boxRelease(toggle);
+      }
       if (d.moved) return void (canvasDragging() ? canvasDragRelease() : dragRelease());
+      boxCancel();
       dragCancel(); // a press that did not move is a click: it selects below
       canvasDragCancel();
       // Insert Canvas: the click places the image (or says why it cannot go there).
@@ -910,7 +1103,6 @@ export function Viewport() {
       // region as they add to or take from a selection.
       if (canvasPointsClick(x, y, e.ctrlKey || e.metaKey || e.shiftKey)) return;
       if (planeDialogClick(x, y, () => { const input = pickInput(); return input ? pickAt(x, y, input) : null; })) return;
-      const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       if (splitDialogClick(x, y, toggle, () => { const input = pickInput(); return input ? pickAt(x, y, input) : null; })) return;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;
@@ -919,130 +1111,37 @@ export function Viewport() {
           // Profile is the active input: a click on a region adds or removes it; one of another sketch starts over there
           // (upstream keeps one sketch's regions, dialogs.rs:4015-4042).
           const r = sweepRegionAt(pathSketchesNow(), x, y);
-          if (r) s.patchDialog(sweepRegionPatch(dlg, r.sketch, r.index, defaultRegions(s.snapshot!, r.sketch.stepId)));
+          if (r) takeRegion(r.sketch, r.index);
           return;
         }
         // Path is the active input: a click on a curve or a 3D wire adds it at the end, or takes it out (selection.rs:306-333).
         const p = pathCurveUnder(x, y);
-        if (p) s.patchDialog({ path: togglePath(dlg.path, p) });
+        if (p) takeCurve(p);
         return;
       }
       if (dlg?.kind === "rib") {
         // Curves is the only input: a click on a curve adds it, or takes it out.
         const p = pathCurveUnder(x, y);
-        if (p) s.patchDialog({ path: togglePath(dlg.path, p) });
-        return;
-      }
-      if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep" || dlg?.kind === "coil" || dlg?.kind === "primitive") && dlg.pickTargets) {
-        // Target Bodies is the active input: a click picks a body (dialogs.rs EXTRUDE_TARGETS).
-        const input = pickInput();
-        const p = input ? pickAt(x, y, input) : null;
-        if (p?.sel.kind === "body") pickBody(p.sel.body);
-        return;
-      }
-      if ((dlg?.kind === "extrude" || dlg?.kind === "hole") && dlg.pickTo) {
-        // To Object is the active input: a click picks a face or a corner by its step and role (dialogs.rs EXTRUDE_TO).
-        const input = pickInput();
-        const p = input ? pickAt(x, y, input) : null;
-        const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
-        const label = dlg.kind === "hole" ? "Hole" : "Extrude";
-        if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(meshFaceRefusal(label, p.sel.body) ?? `${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
-        if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
-        return;
-      }
-      if (dlg?.kind === "primitive") {
-        // Point is the active input: a click on a face or a corner places the solid, standing on a flat face.
-        const input = pickInput();
-        const p = input ? pickAt(x, y, input) : null, sel = p?.sel;
-        if (!p || (sel?.kind !== "face" && sel?.kind !== "vertex")) return;
-        // The place it was clicked at: a component's body is listed once per placement.
-        const snap = s.snapshot, view = snap?.bodies.find((b) => b.name === sel.body && b.placement === p.placement);
-        if (!snap || !view) return;
-        const mesh = s.meshes.get(view.meshId), label = (sel.kind === "face" ? view.faces : view.vertices)?.[sel.index]?.label ?? view.name;
-        const at = [p.point.x, p.point.y, p.point.z] as const;
-        s.patchDialog(placedOn(dlg, snap, view, sel.kind === "face" ? onMesh(at) : at, sel.kind === "face" && mesh ? facePlane(view, mesh, sel.index) : null, label));
+        if (p) takeCurve(p);
         return;
       }
       if (dlg?.kind === "coil" && dlg.pickProfile) {
         // Profile is the active input: a click on a region takes it; one beside every region does nothing (a round wall is
         // picked with Round Face active).
         const r = sweepRegionAt(pathSketchesNow(), x, y);
-        if (r) s.patchDialog(coilRegionPatch(r.sketch, r.index, defaultRegions(s.snapshot!, r.sketch.stepId)));
+        if (r) takeRegion(r.sketch, r.index);
         return;
       }
-      if (dlg?.kind === "thread" || dlg?.kind === "coil") {
-        // A round wall: the face a thread runs on, near the end it starts from; the axis and the diameter of a coil.
-        const input = pickInput();
-        const p = input ? pickAt(x, y, input) : null;
-        const sel = p?.sel;
-        if (!p || sel?.kind !== "face") return;
-        // The place it was clicked at: a component's body is listed once per placement.
-        const view = s.snapshot?.bodies.find((b) => b.name === sel.body && b.placement === p.placement);
-        const wall = view?.faces[sel.index]?.wall;
-        const snap = s.snapshot;
-        if (!snap || !view) return;
-        if (dlg.kind === "coil") return wall ? s.patchDialog(coilFromWall(view.name, wall, pickFrames(snap, view, dialogComponent(snap, dlg.editing)))) : s.say("Coil: this face is not round; pick the wall of a shaft or a hole, or choose an axis", true);
-        const face = faceRef(sel.body, sel.index);
-        if (!wall) return s.say(meshFaceRefusal("Thread", sel.body) ?? "Thread needs the round wall of a hole or shaft; for a threaded hole in this face, use Hole with a thread.", true);
-        if (!face) return s.say("Thread: this face has no stable reference yet (its step does not name it by a role)", true);
-        const picked = threadClick(dlg, snap, view, sel.index, face, s.meshes.get(view.meshId), [p.point.x, p.point.y, p.point.z]);
-        if (typeof picked === "string") s.say(picked, true);
-        else s.patchDialog(picked);
-        return;
-      }
-      if (dlg?.kind === "hole") {
-        const input = pickInput();
-        const p = input ? pickAt(x, y, input) : null;
-        if (dlg.placement === "point" && p?.sel.kind === "face") {
-          const sel = p.sel;
-          let pos: [number, number, number] = [p.point.x, p.point.y, p.point.z];
-          // Display-mesh triangles on cylindrical walls sag inward by up to displayTolerance (0.01 mm, more on a
-          // body over 200 mm: src/ops/replay.ts), which can exceed facesAt's B-rep
-          // tolerance; project onto the exact cylinder carried on the face ref.
-          const wall = s.snapshot?.bodies.find((b) => b.name === sel.body)?.faces[sel.index]?.wall;
-          if (wall) {
-            const vx = pos[0] - wall.origin[0], vy = pos[1] - wall.origin[1], vz = pos[2] - wall.origin[2];
-            const h = vx * wall.axis[0] + vy * wall.axis[1] + vz * wall.axis[2];
-            const rx = vx - h * wall.axis[0], ry = vy - h * wall.axis[1], rz = vz - h * wall.axis[2];
-            const rLen = Math.hypot(rx, ry, rz);
-            if (rLen > 1e-12) {
-              pos = [
-                wall.origin[0] + h * wall.axis[0] + (rx / rLen) * wall.radius,
-                wall.origin[1] + h * wall.axis[1] + (ry / rLen) * wall.radius,
-                wall.origin[2] + h * wall.axis[2] + (rz / rLen) * wall.radius,
-              ];
-            }
-          }
-          const label = pos.map((v) => Number(v.toFixed(2))).join(", ");
-          s.patchDialog({ position: pos, positionLabel: `${sel.body} (${label})`, fromPosition: undefined, direction: undefined });
-        }
-        return;
-      }
-      if ((dlg?.kind === "emboss" || dlg?.kind === "engrave") && dlg.pickFace) {
-        // Target Face is the active input: a click picks a flat face by its step and role.
-        const input = pickInput();
-        const p = input ? pickAt(x, y, input) : null;
-        if (p?.sel.kind === "face") {
-          const face = faceRef(p.sel.body, p.sel.index);
-          if (!face) return s.say(meshFaceRefusal(dlg.kind === "emboss" ? "Emboss" : "Engrave", p.sel.body) ?? `${dlg.kind === "emboss" ? "Emboss" : "Engrave"}: this face has no stable reference yet (its step does not name it by a role)`, true);
-          s.patchDialog({ face, pickFace: false });
-        }
-        return;
-      }
+      if (dlg && takesPlacedPick(dlg)) return takeModel(modelAt(x, y), toggle);
       if (dlg?.kind === "engrave") {
         // Curves is the active input: a click on a drawn curve of the sketch adds or removes it.
         const id = engraveCurveUnder(x, y);
-        if (id) s.patchDialog({ curves: dlg.curves.includes(id) ? dlg.curves.filter((c) => c !== id) : [...dlg.curves, id] });
+        if (id) takeCurve({ sketch: dlg.sketch!, curve: id });
         return;
       }
       if (dlg?.kind === "extrude" || dlg?.kind === "emboss") {
         const p = profileUnder(x, y);
-        if (p) {
-          const pick = p.sketch.profiles[p.index]!.pick;
-          const key = pickKey(pick);
-          const has = dlg.profiles.some((c) => pickKey(c) === key);
-          s.patchDialog({ profiles: has ? dlg.profiles.filter((c) => pickKey(c) !== key) : [...dlg.profiles, pick] });
-        }
+        if (p) takeRegion(p.sketch, p.index);
         return;
       }
       // Intersect's Geometry takes other sketches' curves too (dialogs.rs INTERSECT_GEOMETRY, #10484).
@@ -1054,27 +1153,26 @@ export function Viewport() {
       }
       const sk = activeSketch();
       // A pattern dialog takes clicks in the sketch into its active input.
-      if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y, { midpoints: false }));
+      if (sk && dlg?.kind === "sketchPattern") return takeSketch(sk, sketchSelAt(sk, x, y, { midpoints: false }), toggle);
       // So does Move/Copy (sketch/moveDialog.ts).
       if (sk && dlg?.kind === "sketchMove") return sketchMoveClick(sk, x, y, e.altKey || e.ctrlKey || e.metaKey);
       // The Offset dialog takes sketch curves: a click on one adds or removes it.
       if (sk && dlg?.kind === "offset") {
-        const hit = sketchSelAt(sk, x, y, { midpoints: false });
-        if (hit?.kind === "skcurve") s.patchDialog({ curves: dlg.curves.includes(hit.id) ? dlg.curves.filter((c) => c !== hit.id) : [...dlg.curves, hit.id] });
-        return;
+        return takeSketch(sk, sketchSelAt(sk, x, y, { midpoints: false }), toggle);
       }
-      if (sk && !dlg) {
-        const hit = sketchSelAt(sk, x, y);
-        if (hit) return s.select(hit, toggle ? "toggle" : "replace");
+      // A plain click repeated on one spot takes the next thing there (selectOther.ts).
+      if (!dlg && !toggle && cycleClick(x, y, e.timeStamp)) return showFeatureDims(useStore.getState().selection[0] ?? null);
+      const clicked = (sel: Sel | null, at: V3 | null = null) => {
+        if (sel || !toggle) s.select(sel, toggle ? "toggle" : "replace");
+        noteClick(x, y, toggle ? null : sel, e.timeStamp);
+        if (!toggle) showFeatureDims(sel, at);
+      };
+      if (!dlg) {
+        const found = freePick(x, y);
+        return clicked(found?.sel ?? null, found?.at ?? null);
       }
       const input = pickInput();
-      const p = input ? pickAt(x, y, input) : null;
-      // A canvas in front of what else is under the pointer selects (with no dialog out).
-      if (!dlg) {
-        const c = canvasAt(x, y);
-        if (c && (!p || p.sel.kind === "plane" || p.sel.kind === "cplane" || canvasInFront(x, y, c, p.point))) return s.select({ kind: "canvas", id: c.id }, toggle ? "toggle" : "replace");
-      }
-      clickPick(p, toggle);
+      clickPick(input ? pickAt(x, y, input) : null, toggle);
       return;
     }
     if (d.button === 2 && !d.moved) {
@@ -1083,11 +1181,26 @@ export function Viewport() {
     }
   };
 
+  /** Edit Dimensions of the feature that made a face; none for one with nothing to change (context_menu.rs, #28162). */
+  const dimensionsOfFace = (sel: { readonly body: string; readonly index: number }, at: V3): MenuItem[] => {
+    const now = useStore.getState().snapshot, view = now?.bodies.find((b) => b.name === sel.body && b.placement === undefined);
+    const step = now && view ? featureOfFace(view, sel.index, now) : null, item = step ? editDimensionsItem(step, at) : null;
+    return item && typeof item === "object" && "label" in item && !item.disabled ? [item] : [];
+  };
+
+  /** The menu of a picked corner, body or feature. */
+  const pickedItems = (sel: Sel): MenuItem[] => [
+    ...(sel.kind === "feature" ? [{ label: "Edit Feature", icon: "edit", run: () => void editFeature(sel.step) }, editDimensionsItem(sel.step), "sep" as const] : []),
+    ...(sel.kind === "body" ? [{ label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") }, "sep" as const] : []),
+    { label: "Clear Selection", key: "Esc", run: () => useStore.getState().select(null) },
+  ];
+
   const openContextMenu = (cx: number, cy: number, x: number, y: number) => {
     const s = useStore.getState();
     const input = pickInput();
-    const p = input ? pickAt(x, y, input) : null;
-    const sketching = s.snapshot?.state.activeSketch != null;
+    const under = input ? pickAt(x, y, input) : null, part = input && !s.dialog ? shownPartOver(x, y, input, under) : null;
+    const p = part ? { sel: part.sel, point: new THREE.Vector3(...part.point) } : under && !s.dialog ? { ...under, sel: pickedObject(under) } : under;
+    const sketching = s.snapshot?.state.activeSketch != null, before = s.selection;
     // In a sketch its own geometry is picked first (viewport.rs): a body edge under a sketch curve does not take the menu.
     const own = sketching ? activeSketch() : null;
     const ownHit = own ? sketchSelAt(own, x, y) : null;
@@ -1098,6 +1211,19 @@ export function Viewport() {
       if (!s.selection.some((q) => q.kind === "canvas" && q.id === canvasView.id)) s.select({ kind: "canvas", id: canvasView.id });
       setMenu({ x: cx, y: cy, items: [{ heading: canvasView.name }, ...canvasMenuItems(canvasView)] });
       return;
+    }
+    // Lists what is under the pointer; a choice there replaces what this right-click selected.
+    const other: MenuItem = { label: "Select Other…", icon: "select", key: "Hold click", run: () => {
+      const now = useStore.getState().snapshot;
+      // An agent may have changed the design while the menu was open: an index of then names another edge now.
+      if (!s.dialog && now) useStore.setState({ selection: now === s.snapshot ? before : stillSelected(before, s.snapshot, now) });
+      openSelectOther(x, y);
+    } };
+    // A cut face takes the menu of the plane that made it, with that of the construction geometry or sketch part picked over it.
+    const cut = input && !ownHit && !s.dialog ? sectionPlaneAt(x, y, input) : null;
+    if (cut !== null && !sketching) {
+      if (p && (part || p.sel.kind === "cplane" || p.sel.kind === "caxis" || p.sel.kind === "cpoint") && !s.selection.some((q) => sameSel(q, p.sel))) s.select(p.sel);
+      return setMenu({ x: cx, y: cy, items: [other, "sep", ...cutFaceItems(cut, p?.sel ?? null), ...(part ? ["sep" as const, ...sketchPartMenuItems(part.sel.sketch)] : [])] });
     }
     if (p && !ownHit && !s.selection.some((q) => sameSel(q, p.sel)) && p.sel.kind !== "plane") s.select(p.sel);
     let items: MenuItem[];
@@ -1156,18 +1282,33 @@ export function Viewport() {
         { label: "Offset Plane", icon: "plane", run: () => void start("construct.plane.offset") },
         { label: "Shell", icon: "shell", run: () => void start("solid.shell") },
         { label: "Split Body", icon: "split_body", run: () => void start("solid.split_body") },
+        sectionViewItem(p.sel, p.placement),
+        ...dimensionsOfFace(p.sel, p.point.toArray() as V3),
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",
         { label: "Clear Selection", key: "Esc", run: () => s.select(null) },
       ];
-    } else if (p?.sel.kind === "cplane") {
-      items = planeMenuItems(p.sel.step);
+    } else if (p?.sel.kind === "region" || p?.sel.kind === "excurve" || p?.sel.kind === "expoint") {
+      items = [...sketchPartMenuItems(p.sel.sketch), "sep", { label: "Clear Selection", key: "Esc", run: () => s.select(null) }];
+    } else if (p?.sel.kind === "occurrence" && s.snapshot && occurrenceAt(p.sel.path, s.snapshot)) {
+      const { path } = p.sel;
+      items = [{ heading: placeLabel(path, s.snapshot) }, ...occurrenceMenuItems(occurrenceAt(path, s.snapshot)!, path), "sep", { label: "Clear Selection", key: "Esc", run: () => s.select(null) }];
+    } else if (p?.sel.kind === "cplane" || p?.sel.kind === "caxis" || p?.sel.kind === "cpoint") {
+      items = datumMenuItems(p.sel.step);
     } else if (p?.sel.kind === "plane") {
       const name = p.sel.name;
-      items = [{ label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(name) }];
+      items = [{ label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(name) }, sectionViewItem(p.sel)];
     } else {
-      items = emptySpaceItems({ fit: fitView, home: () => camera.animateTo({ ...camera.get(), ...HOME }), showOrigin: s.showOrigin, setShowOrigin: s.setShowOrigin });
+      items = p?.sel.kind === "vertex" || p?.sel.kind === "body" || p?.sel.kind === "feature" ? pickedItems(p.sel) : emptySpaceItems({ fit: fitView, home: () => camera.animateTo({ ...camera.get(), ...HOME }), showOrigin: s.showOrigin, setShowOrigin: s.setShowOrigin });
+    }
+    // The rules that start from what is selected now, before the last group (Clear Selection).
+    if (!sketching && !s.dialog) {
+      const rules = selectMenuItems(useStore.getState().selection);
+      if (rules.length) items = [...items.slice(0, -1), ...rules, ...items.slice(-1)];
+    }
+    if ((p || ownHit) && !ownPress(s.dialog)) {
+      items = [other, "sep", ...items];
     }
     // Repeat the last tool or dialog first (context_menu.rs viewport_items, upstream #3045).
     const last = lastCommand();
@@ -1191,9 +1332,9 @@ export function Viewport() {
       const [dx, dy] = [-e.deltaX, -e.deltaY];
       return camera.set(p.arcball_orbit ? arcballStep(c, x, y, dx, dy, view.width, view.height, p.arcball_sensitivity) : orbitStep(c, dx, dy, p, p.free_orbit));
     }
-    // Anchor: the face under the cursor, else the cursor ray on the plane through the target (navigation.rs:132-145).
+    // Anchor: the face under the cursor (a section's cut face too, which picks its body), else the cursor ray on the plane through the target (navigation.rs:132-145).
     const input = pickInput();
-    const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face"]), planeSize: 0 }) : null;
+    const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face", "body"]), planeSize: 0 }) : null;
     const anchor: V3 = hit ? (hit.point.toArray() as unknown as V3) : (onPlane(x, y, c.target, back(c)) ?? c.target);
     const steps = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
     const factor = Math.exp(steps * (e.ctrlKey ? 0.01 : 0.0015)); // pinch arrives as a wheel with Ctrl
@@ -1227,11 +1368,10 @@ export function Viewport() {
         // A double-click on a dimension edits its value (dim_view.rs).
         const sk = activeSketch();
         const { x, y } = local(e);
-        // On a construction plane it edits the plane (viewport.rs double-click edits a feature).
+        // On construction geometry it edits that (viewport.rs double-click edits a feature).
         if (!sk && !useStore.getState().dialog) {
-          const input = pickInput();
-          const p = input ? pickAt(x, y, input) : null;
-          if (p?.sel.kind === "cplane") void editFeature(p.sel.step);
+          const sel = freePick(x, y)?.sel;
+          if (sel?.kind === "cplane" || sel?.kind === "caxis" || sel?.kind === "cpoint") void editFeature(sel.step);
         }
         if (!sk || useStore.getState().tool) return;
         const hit = sketchSelAt(sk, x, y);
@@ -1256,19 +1396,33 @@ export function Viewport() {
         <group userData={{ previewChrome: true }}>
           {(showOrigin || planesXray || canvasPlane) && <Origin xray={planesXray} hover={hover} />}
           <ConstructionPlanes xray={planesXray} />
+          <ConstructionLines xray={isPlaneDialog(dialog) || (picksLine(dialog) && dialog.active === "axis")} />
           <CanvasImages />
         </group>
         {bodies.map(({ view: b, tint, added }) => {
-          const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={!savePreviewOpen && hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : null} selection={savePreviewOpen ? NOTHING_SELECTED : litSelection} style={visualStyle} /> : null;
+          const m = drawn?.bodies.get(b)?.mesh ?? meshOf(b.meshId);
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : (hoverParts.find((x) => x.kind === "body" && x.body === b.name) ?? null)} selection={litSelection} whole={wholeLook(b)} style={visualStyle} /> : null;
+        })}
+        {drawn && bodies.map(({ view: b, tint }) => {
+          const cut = drawn.bodies.get(b);
+          if (!cut?.caps.length || hidden.has(b.name)) return null;
+          const lit = wholeLook(b) ?? (litSelection.some((x) => x.kind === "body" && x.body === b.name) ? "selected" : (hovered.body?.kind === "body" && hovered.body.body === b.name) || hoverParts.some((x) => x.kind === "body" && x.body === b.name) ? "hover" : null);
+          return <SectionCaps key={`${b.name}-${b.placement ?? 0}`} view={b} cut={cut} hatch={drawn.state.hatch ? (drawn.hatches.get(b) ?? 0) : null} tint={tint} lit={lit} style={visualStyle} />;
         })}
         <group userData={{ previewChrome: true }}>
           {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
             ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
             : <FaceHover mesh={hoverOverMesh} index={hovered.over.index} tint={hoverOverTint} />)}
+          {hoverParts.map((x) => {
+            const b = x.kind === "face" ? snap?.bodies.find((q) => q.name === x.body && q.placement === undefined) : undefined, m = b && cutDesign(useStore.getState()).meshes.get(b.meshId);
+            return m && x.kind === "face" && !hidden.has(x.body) ? <FaceHover key={`${x.body}-${x.index}`} mesh={m} index={x.index} tint="normal" /> : null;
+          })}
+          {throughMesh && seenThrough?.sel.kind === "face" && <ThroughFaces mesh={throughMesh} index={seenThrough.sel.index} />}
+          {throughMesh && seenThrough?.sel.kind === "body" && hidden.has(seenThrough.sel.body) && <ThroughFaces mesh={throughMesh} index={null} />}
+          {throughMesh && seenThrough?.sel.kind === "edge" && hidden.has(seenThrough.sel.body) && <EdgeHighlight mesh={throughMesh} index={seenThrough.sel.index} kind="hover" />}
           {sketches.map((k) => {
             const active = k.stepId === snap?.state.activeSketch;
-            const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : pathLit.get(k.stepId);
+            const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : (pathLit.get(k.stepId) ?? partLit.get(k.stepId));
             return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(lit ? { lit } : {})} />;
           })}
           <ToolPreview />
@@ -1280,12 +1434,16 @@ export function Viewport() {
       <Compass />
       <NavBar mode={mode} setMode={setMode} />
 
+      <SectionStatus />
       {statusVisible && (
         <div className={`overlay-chip ${status.error ? "error" : ""}`} title="Click for all messages of this session" onPointerDown={(e) => e.stopPropagation()} onClick={() => console.table(useStore.getState().messages)}>
           {status.text}
         </div>
       )}
       <SketchOverlay />
+      <FeatureDimsOverlay />
+      <CornerMarks />
+      <BoxOverlay />
       <ToolOverlay />
       <IdleReadout />
       <TrackingOverlay />
@@ -1296,6 +1454,7 @@ export function Viewport() {
       <TraceRegionOverlay />
       <AgentNote />
       <ExtrudeArrow />
+      <SectionHandles />
       <EmbossHandles />
       <SketchMoveHandles />
       <SketchPalette />
@@ -1308,6 +1467,7 @@ export function Viewport() {
       <DemoBanner />
       <WheelHintNotice />
       <LinksNotice />
+      <SelectOther />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime…"}</div>}
       {kernelLoading && <div className="kernel-loading" role="status">Sketching is ready. Solid modelling is still loading (OpenCascade)…</div>}

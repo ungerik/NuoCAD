@@ -13,6 +13,8 @@ import { ANCHORED_TIP, canvasHit, canvasUnder, draggedCenter, LOCKED_TIP, PICK_M
 import { dropTracePicks, traceRegionPick } from "../canvasTracePreview";
 import { editCardCenter, editCardMoved, editPreview, placementOpen, replaceTraceRegion, takePoint, type EditCanvasState } from "../dialogs/canvas";
 import { onDesignLeft, useStore } from "../store";
+import { cutDesign } from "../section/shown";
+import { cutAway } from "../../view/section";
 import { camera } from "./camera";
 import { pixelSize, rayAt, toScreen } from "./view";
 import { reloadOnHotUpdate } from "../hot";
@@ -28,7 +30,9 @@ function rayOf(x: number, y: number): Ray3 {
 export function canvasAt(x: number, y: number): CanvasHit | null {
   const ghost = useCanvasGhost.getState().ghost;
   const list = canvasList().map((v) => (ghost?.id === v.id ? { ...v, corners: ghost.corners } : v));
-  return canvasUnder(list, rayOf(x, y));
+  // A decal goes with the face the section on show cuts away.
+  const cut = cutDesign(useStore.getState());
+  return canvasUnder(list, rayOf(x, y), (v, at) => v.face !== undefined && ghost?.id !== v.id && cutAway(cut, at));
 }
 
 /** Whether a canvas hit at pixel (x, y) is in front of what a model pick found there (its point), or there is none. */

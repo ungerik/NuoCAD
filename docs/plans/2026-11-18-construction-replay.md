@@ -278,6 +278,9 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   requests, redo from the log, `OpsOptions` (clock, randomness, a shared replayer).
 - Step 2: `src/ops/player.ts` (`LogPlayer`, `historyOf`, `fingerprint`, golden files), `scripts/project.ts`
   (`check`, `golden`, `replay`, `record`), the corpus under `tests/sessions/` with `tests/sessions.test.ts`.
+  Since 2026-12-27 the fingerprint also records construction geometry when present (`construction`). Replay compares
+  positions and origins to 1e-4 mm. It compares each component of the axis direction, plane normal and plane x
+  direction to 1e-6.
   Beyond the plan, at the owner's request (generic tests for every change): every recording also gets file,
   backwards, cold, path, undo/redo, runtime and re-record checks; scripted sessions are written from calls files
   (`src/runtime/record.ts`); a coverage gate fails when an implemented command is in no recording; AGENTS.md asks
@@ -292,10 +295,11 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   go when the person moves the view, and Follow recording takes it again. The recorder also keeps each click and
   drag in model coordinates (on the open sketch's plane, else on the plane through the camera's target), and the
   replay draws a pointer gliding to each pick and tracing each drag (`src/ui/viewport/ReplayOverlay.tsx`), with a card
-  naming the dialog a step was made with and its field values.
+  naming the dialog a step was made with and its field values. Since 2026-12-27 a track also holds the Section Analysis on
+  show, and the replay cuts the view with it (`2026-12-27-section-view.md`).
 - Step 4's follow-ups: an extrude or fillet grows to its size before it lands (the runtime's `replay.grow`, a preview
   at a fraction of its distance or radius over the design before it); with no camera recorded the view turns onto a
-  sketch that opens and onto the bodies a step makes or changes; Export Video plays the replay from the start and
+  sketch that opens, back when it ends (2026-12-27) and onto the bodies a step makes or changes; Export Video plays the replay from the start and
   records the viewport, the pointer and the captions as WebM, or MP4 where the browser records no WebM (`src/ui/video.ts`,
   MediaRecorder, at most 1920 px wide and 30 minutes long).
 - After review: Open and Watch Recording read the file in a worker (`src/project/worker.ts`), and on the page
@@ -403,8 +407,8 @@ and a later entry may need what was undone. "Branch from a replay point" stays o
 
 #### The checks
 
-- `tests/sessions.test.ts` takes its recordings from `tests/sessions/` and `demos/`, so every demo gets the golden,
-  file, backwards, cold, path, undo/redo, runtime and re-record checks.
+- `tests/sessions-recorded.ts` takes its recordings from `tests/sessions/` and `demos/`, so every demo gets the golden,
+  file, backwards, cold, path, undo/redo, reopen (finish each sketch again unchanged), runtime and re-record checks.
 - Demo-only checks: no `refused` call and no failed step; the generated track re-generates the same; for a few
   positions (first step, middle, last) the hand-over's truncated log opens to the fingerprint the replay showed there.
 - A demo coverage gate beside the sessions' one: every command the toolbar offers appears in some demo, less a listed

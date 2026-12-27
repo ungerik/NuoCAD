@@ -7,18 +7,25 @@ import { toWorld } from "../geom/frame.js";
 import type { SketchView } from "../ops/cadops.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { BodyView, Snapshot } from "../runtime/protocol.js";
+import type { SectionState } from "../ops/section.js";
+import type { DrawnSection } from "./section.js";
 
 export interface ViewScene {
-  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes" | "built" | "design" | "placements"> | null;
+  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes" | "axes" | "points" | "built" | "design" | "placements"> | null;
   /** The display meshes by id. */
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   /** Bodies the user hid: not drawn, not picked. */
   readonly hiddenBodies: ReadonlySet<string>;
-  /** Construction planes the user hid, by step id. */
+  /** Construction planes, axes and points the user hid, by step id. */
   readonly hiddenPlanes?: ReadonlySet<string>;
   /** One picture's own `isolate`, `hide` and `opacity` (shown.ts pictureScene): `snapshot.bodies` then holds what it
    *  draws alone. */
   readonly picture?: PictureLooks;
+  /** What it is cut by in place of the design's own section (section.ts sceneSection): a picture's `section`, or an open
+   *  dialog's preview. Null: by nothing. */
+  readonly cut?: SectionState | null;
+  /** The Section Analysis its bodies are cut by (section.ts sectionedScene): `meshes` then holds them cut. */
+  readonly section?: DrawnSection;
 }
 
 /** What one picture shows differently from the design. */
@@ -44,7 +51,7 @@ export function sceneOfSnapshot(snapshot: Snapshot, hiddenBodies: ReadonlySet<st
 }
 
 /** The box of what is drawn: the shown bodies (or only those of `only`), and the points of every sketch
- *  unless `only` is given; null for an empty design. The viewport frames and clips with it. Construction planes are not in
+ *  unless `only` is given; null for an empty design. The viewport frames and clips with it. Construction geometry is not in
  *  it, as upstream's view_bounds: the camera sizes them. Pass the visible sketches for a full fit including
  *  curve extents. Per-frame clipping uses the cheaper point bounds. */
 export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>, visibleSketches?: readonly SketchView[]): Bounds | null {

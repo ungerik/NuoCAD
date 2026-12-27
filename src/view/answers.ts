@@ -2,13 +2,15 @@
 // views.md, V3 and V4): the label table of a picture, picks through a picture's pixels or along rays, and the entities
 // a highlight lights. The tab (ui/agent/view.ts) and the headless endpoint (headless.ts) answer through them alike.
 
-import { ViewRefused, type LabelKind, type PickHit, type PictureEntity, type PictureLabel, type RenderAnswer } from "../mcp/view.js";
+import { ViewRefused, type LabelKind, type PickHit, type PickRequest, type PictureEntity, type PictureLabel, type RenderAnswer, type SelectionItem } from "../mcp/view.js";
 import { labelledSketches, labelTable, MIN_PIXELS, pixelCandidates, sketchCandidates, type EntityPixels } from "./labels.js";
-import { pickRay } from "./pick.js";
+import { pickRay, pickThrough, shownBodies } from "./pick.js";
 import type { Screen } from "./project.js";
 import { heldRefs, resolveRef } from "./refs.js";
 import type { Bounds, ViewScene } from "./scene.js";
+import { sectionedScene } from "./section.js";
 import type { Vec3 } from "../kernel/types.js";
+import { selectionItem } from "./selection.js";
 
 export interface LabelAnswer {
   readonly labelled: PictureLabel[];
@@ -30,19 +32,37 @@ export function labelAnswer(kind: LabelKind | "none", s: ViewScene, pixels: read
     // What the picture was asked to leave out is no news to who asked (upstream omits it too).
     if (s.picture?.leftOut.has(b.name)) continue;
     if (s.hiddenBodies.has(b.name)) hidden.push({ body: b.name, why: "hidden by the user" });
-    else if (kind === "bodies" && (seen.get(b.name) ?? 0) < MIN_PIXELS) hidden.push({ body: b.name, why: "covered" });
+    else if (kind === "bodies" && (seen.get(b.name) ?? 0) < MIN_PIXELS) hidden.push({ body: b.name, why: cutWhole(s, b.name) ? "cut away by the section" : "covered" });
   }
   return { ...table, hidden };
 }
 
-/** What each pixel of a picture meets. */
-export function pickPixels(pixels: readonly (readonly [number, number])[], screen: Screen, s: ViewScene, bounds: Bounds | null): (PickHit | null)[] {
+/** Whether the section on show leaves nothing of a body, wherever it stands. */
+function cutWhole(s: ViewScene, body: string): boolean {
+  const cut = sectionedScene(s), at = cut.snapshot!.bodies.filter((b) => b.name === body);
+  return !!cut.section && at.length > 0 && at.every((b) => cut.meshes.get(b.meshId)?.indices.length === 0);
+}
+
+/** What each pixel of a picture meets, under the design's section on show. */
+export function pickPixels(pixels: readonly (readonly [number, number])[], screen: Screen, whole: ViewScene, bounds: Bounds | null): (PickHit | null)[] {
+  const s = sectionedScene(whole);
   return pixels.map(([x, y]) => pickRay(screen.rayAt(x, y), s, bounds, { screen, x, y }));
 }
 
-/** What each world ray meets. */
-export function pickRays(rays: readonly { readonly origin: Vec3; readonly dir: Vec3 }[], s: ViewScene, bounds: Bounds | null): (PickHit | null)[] {
+/** What each world ray meets, under the design's section on show. */
+export function pickRays(rays: readonly { readonly origin: Vec3; readonly dir: Vec3 }[], whole: ViewScene, bounds: Bounds | null): (PickHit | null)[] {
+  const s = sectionedScene(whole);
   return rays.map((r) => pickRay(r, s, bounds));
+}
+
+/** Everything each pixel or ray passes, hidden bodies too, as selection.get lists an item (view.pick's `through`), but
+ *  nothing the section of the picture picked in, or of the view, cuts away. `whole`: the design; `drawn`: what that picture
+ *  or view shows of it. */
+export function underPicks(r: PickRequest, screen: Screen | null, whole: ViewScene, drawn: ViewScene, bounds: Bounds | null): { readonly under?: readonly (readonly SelectionItem[])[] } {
+  if (!r.through) return {};
+  const s = sectionedScene(drawn.cut === undefined ? whole : { ...whole, cut: drawn.cut }), shown = shownBodies(drawn);
+  const found = "rays" in r ? r.rays.map((ray) => pickThrough(ray, s, bounds, null, shown)) : r.pixels.map(([x, y]) => pickThrough(screen!.rayAt(x, y), s, bounds, { screen: screen!, x, y }, shown));
+  return { under: found.map((items) => items.map((x) => selectionItem(x, s))) };
 }
 
 /** The refusal of a pixels pick before the session took a picture (`userView`: the user's view can be picked in). */

@@ -10,10 +10,10 @@ import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
 import { loadableCommands, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Golden } from "../src/ops/player.js";
-import { assetsOf } from "../src/project/container.js";
+import { assetsOf, sessionsOf } from "../src/project/container.js";
 import { decodeOwnPng } from "../src/project/png.js";
 import { logIdOf } from "../src/project/track-file.js";
-import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
+import { DEMO_TRACK_ID, lastSection } from "../src/runtime/demo-track.js";
 import { demoThumbnail, THUMB_HEIGHT, THUMB_WIDTH } from "../src/runtime/thumbnail.js";
 import { demoProblem, isDemo, recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { box, kernel, meta, must, solver } from "./support.js";
@@ -61,7 +61,7 @@ describe("demos", () => {
       expect(fs.existsSync(picture), "a demo's picture is recorded beside it: record it again").toBe(true);
       const stored = decodeOwnPng(new Uint8Array(fs.readFileSync(picture)));
       const { project } = load(file);
-      const fresh = decodeOwnPng(demoThumbnail(kernel, solver, project.log, assetsOf(project)));
+      const fresh = decodeOwnPng(demoThumbnail(kernel, solver, project.log, assetsOf(project), lastSection(sessionsOf(project).get(DEMO_TRACK_ID)!)));
       expect([stored.width, stored.height]).toEqual([THUMB_WIDTH, THUMB_HEIGHT]);
       let moved = 0, drawn = 0;
       for (let i = 0; i < fresh.rgba.length; i += 4) {
@@ -172,7 +172,10 @@ describe("demo coverage", () => {
 // 2026-12-20: a move is no step); component.paste_new lands a copy of the component's steps in one unit;
 // component.mirror lands occurrence.copy (as instance) or component.create and component.mirror.body steps (as
 // opposite_hand). occurrences.calls.json calls all five.
-const NOT_LOGGED: ReadonlySet<string> = new Set(["sketch.create3d", "inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror"]);
+// construct.plane, construct.axis and construct.point land the step of the command they find (construct.ts AUTO_COMMANDS);
+// construction-axes-points.calls.json and construction-planes-picked.calls.json call them.
+// inspect.section.show changes only the section on show, which is view state; section.calls.json calls it.
+const NOT_LOGGED: ReadonlySet<string> = new Set(["sketch.create3d", "inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror", "construct.plane", "construct.axis", "construct.point", "inspect.section.show"]);
 /** Commands and entry kinds no recording covers yet. The list may only shrink: a recording that covers one fails this
  *  test until its name goes, and a new command fails it until a recording covers it (tests/sessions/README.md). */
 const UNCOVERED: ReadonlySet<string> = new Set([]);

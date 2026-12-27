@@ -14,6 +14,7 @@ import { start } from "../actions.js";
 import { BY_ID } from "../commands.js";
 import { useCompute } from "../compute.js";
 import { useStore } from "../store.js";
+import { HOLD_MS, isHeld, holdCancel } from "../viewport/selectOther.js";
 import { toScreen } from "../viewport/view.js";
 
 const BUTTON: Record<UiButton, { button: number; buttons: number }> = { left: { button: 0, buttons: 1 }, middle: { button: 1, buttons: 4 }, right: { button: 2, buttons: 2 } };
@@ -174,6 +175,9 @@ export function tabUiEndpoint(o: TabUiOptions = {}): UiEndpoint {
           await frame();
           for (let n = 0; n < (i.double ? 2 : 1); n++) {
             fire(el, "down", at, i.button, true, i);
+            // Until the hold is over: a stalled page answers it later than its time.
+            if (i.hold) for (let ms = 0; ms < HOLD_MS + 100 || (isHeld() && ms < 4 * HOLD_MS); ms += 50) await new Promise((r) => setTimeout(r, 50));
+            else holdCancel();
             await frame();
             fire(el, "up", at, i.button, false, i);
             if (i.button === "left") el.dispatchEvent(new MouseEvent("click", { ...pointerInit(at, i.button, false, i), detail: n + 1 }));
@@ -192,6 +196,8 @@ export function tabUiEndpoint(o: TabUiOptions = {}): UiEndpoint {
           fire(el, "move", from, i.button, false, i);
           await frame();
           fire(el, "down", from, i.button, true, i);
+          // A frame may take longer than a hold does: only `hold` holds.
+          holdCancel();
           await frame();
           let last = from;
           for (const stop of stops.slice(1)) {

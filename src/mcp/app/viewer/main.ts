@@ -269,7 +269,7 @@ class ViewerApp {
       if (framed === null) this.frameInput();
       if (a.scene.bounds) this.framed = a.scene;
       this.renderBodies();
-      const shows = a.scene.bodies.length || a.scene.sketches.length || a.scene.planes.some((p) => !p.hidden);
+      const shows = a.scene.bodies.length || a.scene.sketches.length || [...a.scene.planes, ...(a.scene.axes ?? []), ...(a.scene.points ?? [])].some((p) => !p.hidden);
       this.message(shows ? null : a.scene.omitted ? "The design is too large to show here: ask for a screenshot of it." : "The design is empty: nothing to show yet.");
     }
     const replaying = a.replaying === true;

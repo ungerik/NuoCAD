@@ -133,7 +133,7 @@ export function canvasParamsError(id: CanvasCommand | "canvas.decal", p: Record<
       const plane = p["plane"];
       if (given(plane) && !originPlaneName(plane) && !parseFacePlane(plane) && !facePoint(plane)) {
         if (plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane) return badParams(id, "/plane", "{face: {step, role}} (or {step, index}): a flat face of a body by the step that made it, as sketch.create takes it, or {face: [x, y, z]}: a point on a flat face (recorded as the face's step and role)", plane);
-        if (typeof plane === "string") return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), {face: {step, role}}, {face: [x, y, z]} or {origin?, x_dir, y_dir}: construction planes are not ported yet", plane);
+        if (typeof plane === "string") return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), {face: {step, role}}, {face: [x, y, z]} or {origin?, x_dir, y_dir}: a construction plane is not taken here yet", plane);
         const bad = plane === null || typeof plane !== "object" || Array.isArray(plane) || Object.keys(plane).some((k) => !["origin", "x_dir", "y_dir"].includes(k)) || (plane as Record<string, unknown>)["origin"] === null || !resolveFrame(plane);
         if (bad) return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), {face: {step, role}}, or {origin?, x_dir, y_dir}: two perpendicular directions [x, y, z] and an origin in mm", plane);
       }

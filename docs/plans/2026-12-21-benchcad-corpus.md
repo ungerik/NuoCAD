@@ -116,9 +116,13 @@ scripts/benchcad-lift.py     downloads the edit records, lists and shows them, w
 scripts/project-node.mjs     scripts/project.ts on Node, which the tests run on, for recording (see "What B1 found")
 ```
 
-The calls file lives with the other recordings, so each case also gets every recorded-session check (cold replay,
-stepping back, undo all and redo, the file reads back unchanged) and its golden file. `case.json`'s `edit_from` is
-the index of the first call of the edit; the test reads the design after the call before it as "the original".
+Each case has a calls file and a golden file. `scripts/test.sh --bench` runs all the recorded-session checks except
+opening each sketch again and finishing it unchanged. Rebuilding the part once per sketch can exceed the time limit.
+The regular suite runs that check on the core cases in `tests/sessions/`. The 11 optional cases in
+`tests/bench/sessions/` were checked by hand on 2026-12-27.
+
+`case.json`'s `edit_from` is the index of the first call of the edit. The test reads the design after the call before
+it as "the original".
 
 **Choosing records.** A record is kept when NuoCAD's ported commands can build both parts (today: sketches with
 constraints, dimensions and sketch patterns; extrude with its extents, revolve, sweep, loft, pipe, fillet, hole with

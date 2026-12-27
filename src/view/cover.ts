@@ -1,5 +1,5 @@
-// Whether the face a pick meets first hides a point behind it (upstream solidcore/crates/cad-geom/src/cover.rs, #38023):
-// the one rule of the viewport's picks (src/ui/viewport/pick.ts) and an agent's (pick.ts).
+// Whether the face a pick meets first hides a point behind it (upstream solidcore/crates/cad-geom/src/cover.rs, #38023;
+// Apache-2.0, see NOTICE and ATTRIBUTION.md): the one rule of the viewport's picks (src/ui/viewport/pick.ts) and an agent's (pick.ts).
 
 import type { Vec3 } from "../kernel/types.js";
 import type { PickRef } from "../runtime/protocol.js";

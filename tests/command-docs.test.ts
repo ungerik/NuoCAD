@@ -260,9 +260,36 @@ const CASES: readonly Case[] = [
       return {
         ops,
         takes: [{ bodies, axis: "Z", count: 4 }, { bodies, axis: { edge: edge("side:l1") }, count: "2 + 1", angle: "90 deg", alignment: "left" }, { bodies, axis: { origin: [100, 0, 0], dir: [0, 0, 1] }, count: 5, reversed: true, skip: [3] }],
-        refuses: [{ bodies, count: 4 }, { bodies, axis: "Z" }, { bodies, axis: "W", count: 4 }, { bodies, axis: "Z", count: 1001 }, { bodies, axis: "Z", count: 4, skip_members: [] }],
+        refuses: [{ bodies, count: 4 }, { bodies, axis: "Z" }, { bodies, axis: { step: "Nowhere" }, count: 4 }, { bodies, axis: "Z", count: 1001 }, { bodies, axis: "Z", count: 4, skip_members: [] }],
       };
     },
+  },
+  {
+    id: "construct.plane",
+    design: () => ({
+      ops: boxed().ops,
+      takes: [{ refs: [{ plane: "XY" }], with: { offset: 5 } }, { refs: [{ plane: "XY" }, { plane: "XZ" }] }, { refs: [{ point: [0, 0, 0] }, { point: [10, 0, 0] }, { point: [0, 10, 0] }], with: { name: "Tilted" } }],
+      refuses: [{}, { refs: [] }, { refs: [{ plane: "XY" }, { plane: "XY" }, { plane: "XY" }, { plane: "XY" }] }, { refs: ["XY"] }, { refs: [{ corner: 1 }] }, { refs: [{ point: [0, 0] }] }, { refs: [{ plane: "XY" }], with: [] }, { refs: [{ plane: "XY" }], name: "Beside" }],
+    }),
+  },
+  {
+    id: "construct.axis",
+    design: () => {
+      const { ops, edge } = boxed();
+      return {
+        ops,
+        takes: [{ refs: [{ edge: edge("side:l1") }] }, { refs: [{ plane: "XY" }, { plane: "XZ" }] }, { refs: [{ point: [0, 0, 0] }, { point: [10, 0, 5] }], with: { name: "Slant", reverse: true } }],
+        refuses: [{}, { refs: [] }, { refs: ["Z"] }, { refs: [{ edge: { step: "Box" } }] }, { refs: [{ point: ["a", 0, 0] }] }, { refs: [{ axis: "Z" }], with: "Name" }, { refs: [{ axis: "Z" }], reverse: true }],
+      };
+    },
+  },
+  {
+    id: "construct.point",
+    design: () => ({
+      ops: boxed().ops,
+      takes: [{ refs: [{ point: [1, 2, 3] }] }, { refs: [{ axis: "Z" }, { plane: "XY" }] }, { refs: [{ plane: "XY" }, { plane: "XZ" }, { plane: "YZ" }], with: { name: "Zero" } }],
+      refuses: [{}, { refs: [] }, { refs: [[1, 2, 3]] }, { refs: [{ point: [1, 2, 3], plane: "XY" }] }, { refs: [{ point: [1, 2, 3] }], with: 1 }, { refs: [{ point: [1, 2, 3] }], name: "Beside" }],
+    }),
   },
   {
     id: "solid.split_body",
@@ -471,6 +498,14 @@ const CASES: readonly Case[] = [
       return { ops, takes: [{}], refuses: [{ component: "Part" }] };
     },
   },
+  {
+    id: "inspect.section.show",
+    design: () => {
+      const { ops } = boxed();
+      must(ops.execute("inspect.section", { plane: "XY", at: 1, save: "Low" }, meta(ops, "a saved section")));
+      return { ops, takes: [{ section: "Low" }, { section: "Low", add: true }], refuses: [{}, { section: 5 }, { section: "Low", add: "yes" }, { section: "Low", plane: "XY" }] };
+    },
+  },
   { id: "component.from_bodies", design: () => ({ ops: boxed().ops, takes: [{ bodies: ["Box"] }], refuses: [{}, { bodies: [] }, { bodies: "Box" }, { bodies: ["Box"], name: "Part" }] }) },
   { id: "component.paste_new", design: () => ({ ops: placed().ops, takes: [{ component: "Part", translate: [60, 0, 0] }, { occurrence: "Part:1", in_place: true }], refuses: [{ translate: [60, 0, 0] }, { component: "Part", translate: [60, 0] }, { component: "Part", in_place: "yes" }] }) },
   { id: "component.mirror", design: () => ({ ops: placed().ops, takes: [{ components: ["Part"], plane: "YZ", as: "opposite_hand" }, { components: ["Part"], plane: { origin: [60, 0, 0], normal: [1, 0, 0] }, as: "instance", symmetry: "X", follow: true }], refuses: [{ components: ["Part"] }, { components: ["Part"], plane: "YZ", follow: false }, { components: ["Part"], plane: "YZ", as: "copy" }, { components: ["Part"], plane: { origin: [60, 0, 0] } }] }) },
@@ -496,6 +531,7 @@ describe("a command's description and what it takes", () => {
       "sketch.redefine": [{ sketch: "Plan", plane: "XZ" }],
       "sketch.solve": [{ sketch: "Plan" }],
       "sketch.sweep": [{ sketch: "Plan", dimension: "HEIGHT", from: 4, to: 5 }],
+      "sketch.toggle_driven": [{ sketch: "Plan", constraint: "HEIGHT", driven: false, value: 5 }],
       "solid.coil": [{ sketch: "Plan", axis: "Y", pitch: 10, revolutions: 2 }],
       "solid.engrave": [{ sketch: "Plan", tool: { shape: "ball", diameter: 1, depth: 0.5 } }],
       "solid.hole": [{ sketch: "Plan", diameter: 2 }],

@@ -192,7 +192,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.arc3d": ["start", "through", "end", "sketch"],
   "sketch.spline3d": ["points", "sketch"],
   "sketch.spline3d.control_point": ["points", "sketch"],
-  "sketch.options": ["sketch_3d", "grid", "sketch"],
+  "sketch.options": ["sketch_3d", "grid", "slice", "sketch"],
   "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "if_redundant", "sketch"],
   "sketch.constraint.coincident": ["a", "b", "if_redundant", "sketch"],
   "sketch.constraint.tangent": ["a", "b", "if_redundant", "sketch"],
@@ -1177,8 +1177,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.spline3d.control_point":
       return draw3d(command, p, m, created, owner);
     case "sketch.options": {
-      const view: { three_d?: true; hide_grid?: true } = { ...m.view };
-      for (const [key, field, on] of [["sketch_3d", "three_d", true], ["grid", "hide_grid", false]] as const) {
+      const view: { three_d?: true; hide_grid?: true; slice?: true } = { ...m.view };
+      for (const [key, field, on] of [["sketch_3d", "three_d", true], ["grid", "hide_grid", false], ["slice", "slice", true]] as const) {
         const v = p[key];
         if (v === undefined) continue;
         if (typeof v !== "boolean") throw new RangeError(`\`${key}\` must be true or false`);
