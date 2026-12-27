@@ -249,11 +249,16 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   analyse}})`. A handler gets the params the runtime checked against the command's schema and the context, and answers
   `{structured, text?, revision?}` (the revision of the design it read or wrote) or `{error}`. The `file` and `external`
   tools are listed only with handlers, and a file-io or external command without one is hidden from `list_commands`
-  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile, onUnsavedRecord})` from
+  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile, onUnsavedRecord, fetch})` from
   `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root` (`onFile(file, revision)` reports each
   `doc.open` and `file.save`: the path, so `nodeStepReader` and `nodeLinkFiles` can take a dynamic `projectDir` getter, and
   the revision the file holds, for `unsaved` below; `onUnsavedRecord()` reports each export evidence record added
-  before a `.nuocad` save, and also fires after saving a bare `.jsonl` log when evidence remains unsaved; `FILE_INSTRUCTIONS` tell an agent to save). Pass
+  before a `.nuocad` save, and also fires after saving a bare `.jsonl` log when evidence remains unsaved; `FILE_INSTRUCTIONS` tell an agent to save).
+  These handlers also serve [design links](design-links.md). `doc.link` returns a short link as text. For a design
+  link over 500 characters it writes a page beside the design (`<design>.link.html`, or `design.link.html` in
+  `root` without a file). An explicit `path` must end in `.html` and can never replace the design's own file.
+  `doc.open_link` opens an editable copy and calls `onFile(null, revision)`. It fetches files from public HTTPS
+  addresses by default. Pass `fetch: null` to disable those requests. Pass
   `linkFiles: nodeLinkFiles({root, projectDir})` and merge `linkHandlers(linkFiles, stepFiles)` into `files` on
   `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. A handler in `files` for a
   read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf` and `file.export_step`) lets the `file` tool write that
@@ -411,8 +416,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
-  [--tools read,execute,…] [--headless] [--version]`. It opens the file in a headless runtime (without one it starts an empty
-  design; with neither a file nor a flag it runs in auto mode, below) and
+  [--tools read,execute,…] [--headless] [--no-fetch] [--version]`. It opens the file in a headless runtime
+  (without one it starts an empty design, subject to auto mode below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
   another `.nuocad` or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad`) with its Also save
   as files (`also_export`) beside it, `doc.open` opens another,
@@ -424,13 +429,19 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   `designFiles`): it is read for that one comparison and never kept in the design. STEP
   files read by path default to linked (`link: false` opts out, and amending an unlinked import keeps it unlinked
   unless `link` is enabled), recording a path relative to the open design file's folder (updated via `onFile` on
-  `doc.open` and `file.save`), with `component.links`, `component.update_links`, `component.relink` and
+  `doc.open`, `doc.open_link` and `file.save`), with `component.links`, `component.update_links`, `component.relink` and
   `component.break_link` served through the `read`, `file` and `execute` tools (`nodeLinkFiles`, `linkHandlers`). The
   read `file.stl_to_step` takes its `input` STL the same way, for the read only (the asset goes again after it, but an
   STL the design held before stays), and names the STEP product after the file. With `screenshot`, `view` and
   `show_design`, pictures are drawn in software ("Pictures without a
   browser" above); `--tools` names those three as well (`design_scene` goes with `show_design`). It needs the optional peer `@modelcontextprotocol/sdk` too: without it, it prints the
   `npm install` line and exits 1. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp design.nuocad`.
+
+  The `file` tool also serves `doc.link` and `doc.open_link` as described above. Save any work you want to keep
+  before opening a link. If the open design changes while the server fetches a file, it returns `Conflict` and
+  keeps the changed design. `--no-fetch` disables the server's own downloads. In auto mode a linked browser tab
+  can still fetch a file itself. Use `nuocad-mcp --headless --no-fetch` to prevent both.
+
   With no design file, `--commands`, `--tools` or `--headless` it runs in **auto mode** (`src/mcp/auto.ts`): when a
   NuoCAD tab is linked to the running `nuocad-bridge` (its port in `bridge-current.port` and the client credential in
   `bridge-mcp-token`, beside the bridge's state file), it relays to that tab; otherwise it starts on an empty design of

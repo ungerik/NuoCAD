@@ -183,6 +183,8 @@ const config: Configuration = {
   npmRebuild: false,
   nodeGypRebuild: false,
   fileAssociations: [{ ext: "nuocad", name: "NuoCAD Design", description: "NuoCAD design", role: "Editor", mimeType: "application/x-nuocad" }],
+  // nuocad:// design links (docs/plans/2026-12-27-design-links.md, L5).
+  protocols: [{ name: "NuoCAD design link", schemes: ["nuocad"] }],
   // Where installed apps look for updates (EL5); this script never publishes, the release workflow uploads.
   publish: [{ provider: "github", owner: "ungerik", repo: "NuoCAD", releaseType: "release" }],
   mac: {

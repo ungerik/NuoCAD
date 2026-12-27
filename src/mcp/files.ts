@@ -19,6 +19,11 @@ import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFil
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
+import { builtOtherwise, designLink, fileNameIn, fromBase64Url, LINKED_FILE_EXPANDED, LINKED_URL_BYTES, LINKED_URL_EXPANDED, linkProject, linkResult, MAX_FILE_TEXT, MAX_MADE_LINK, readLinkText, toBase64Url, type LinkOptions } from "../project/link.js";
+import { projectUpTo } from "../project/handover.js";
+import { version } from "../version.js";
+import { differsText, linkAdvice, linkOptions, MAX_TYPED_LINK, tooLongLink, type Fetched } from "./designLinks.js";
+import { fetchDesignFile } from "./fetchDesign.js";
 import { exportedBytes, PATH_EXPORTS, stemName, withoutFile } from "../ops/exportPath.js";
 import { isUnmet } from "../ops/requirements.js";
 import type { State } from "../ops/cadops.js";
@@ -38,6 +43,8 @@ export interface FileHandlersOptions {
   /** Called whenever file.save wrote the design to a file or doc.open opened one: the design's file from then on, and the
    *  revision it holds. */
   readonly onFile?: (file: string | null, revision: number) => void;
+  /** Fetches the design file a link names (fetchDesign.ts); null: this host opens no address (nuocad-mcp --no-fetch). */
+  readonly fetch?: ((url: string) => Promise<Fetched>) | null;
   /** Called when the design got an export record its file does not hold: after an export, whose record makes no new
    *  revision, and after onFile when a bare log (.jsonl), which holds none, was saved. */
   readonly onUnsavedRecord?: () => void;
@@ -135,10 +142,11 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       return false;
     }
   };
-  const refuse = (what: string, pointer: string, got: unknown): { structured: null; error: ErrorBase } => ({
+  const refuse = (what: string, pointer: string, got: unknown, recovery = `name a file inside ${root}`): { structured: null; error: ErrorBase } => ({
     structured: null,
-    error: { code: "BadParams", what, recovery: `name a file inside ${root}`, sideEffects: "none", context: { pointer, got } },
+    error: { code: "BadParams", what, recovery, sideEffects: "none", context: { pointer, got } },
   });
+  const conflict = (what: string, recovery: string): { structured: null; error: ErrorBase } => ({ structured: null, error: { code: "Conflict", what, recovery, sideEffects: "none", context: {} } });
   const refuseReadOnly = (given: string) => refuse(`${given}: the file is read-only on disk, so it is not replaced; name another \`path\``, "/path", given);
   /** The path resolved inside root, or why not. `exists`: the file itself must exist (its links followed). */
   const inside = (given: string, pointer: string, exists: boolean): string | { structured: null; error: ErrorBase } => {
@@ -371,7 +379,119 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     return { structured: { path: path.relative(root, target), revision, warnings: [...r.warnings] }, revision };
   };
 
-  return { "file.save": save, "doc.open": open, ...Object.fromEntries(Object.keys(PATH_EXPORTS).map((id) => [id, exportTo(id)])) };
+  const link: CommandHandler = async (params, ctx) => {
+    const o = linkOptions(params);
+    if ("error" in o) return { structured: null, error: o.error };
+    if (params["demo"] !== undefined) {
+      // The demos are the app's: their names are not known here, and a link to one that is none says so when opened.
+      const text = designLink({ kind: "demo", name: params["demo"] as string }, o.options);
+      const back = readLinkText(text);
+      return back.ok ? { structured: { link: text, characters: text.length, left_out: [] } } : refuse(back.what, "/demo", params["demo"], "name a built-in demo, as sketch-basics");
+    }
+    const design = opened;
+    const r = await ctx.request({ kind: "log" });
+    if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
+    if (r.revision === 0) return refuse("the design is empty: nothing was built yet", "", undefined, "build something first");
+    const files = new Map(current.project?.files ?? []);
+    for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
+    const state = await ctx.state();
+    if (design !== opened) return conflict("another design was opened before the link was made; no link was made", "make the link again");
+    const { project, left } = linkProject({ ...(current.project ?? newProject(r.log)), log: r.log, files }, state.ok && state.value.revision === r.revision ? linkResult(state.value, version) : null);
+    const own = current.file ? path.basename(current.file, path.extname(current.file)) : null;
+    const name = o.options.name ?? own;
+    let text: string;
+    try {
+      text = designLink({ kind: "file", data: toBase64Url(writeProject(project)) }, { ...o.options, ...(name ? { name } : {}) });
+    } catch (e) {
+      if (e instanceof ProjectBoundsError) return refuse(e.message, "", undefined, "the design is too large for a link: save it as a .nuocad file for the user to send");
+      throw e;
+    }
+    if (text.length > MAX_MADE_LINK) return { structured: null, error: tooLongLink(text.length).error };
+    const advice = linkAdvice(text.length);
+    const said = { characters: text.length, left_out: [...left], ...(advice ? { advice } : {}) };
+    if (text.length <= MAX_TYPED_LINK) return { structured: { link: text, ...said }, revision: r.revision };
+    // A page with the link, as the agent must not type it out.
+    const given = typeof params["path"] === "string" ? params["path"] : path.join(current.file ? path.dirname(current.file) : root, `${own ?? "design"}.link.html`);
+    if (path.extname(given).toLowerCase() !== ".html") return refuse(`${given}: the page with the link is an .html file`, "/path", given);
+    const target = inside(given, "/path", false);
+    if (typeof target !== "string") return target;
+    if (fs.existsSync(target) && fs.statSync(target).isDirectory()) return refuse(`${given}: a folder has that name`, "/path", given);
+    if (isOwnFile(target)) return refuse(`${given} is the design's own file: the page with a link never takes its place`, "/path", given);
+    if (readOnlyOnDisk(target)) return refuseReadOnly(given);
+    writeAtomic(target, new TextEncoder().encode(linkPage(name ?? "Design", text)));
+    return { structured: { page: path.relative(root, target), ...said }, revision: r.revision };
+  };
+
+  const openLink: CommandHandler = async (params, ctx) => {
+    const given = params["link"] as string;
+    const shown = given.length > 200 ? `${given.slice(0, 200)}…` : given;
+    const refuseLink = (what: string) => refuse(what, "/link", shown, "open another link; the design that was open stays as it was");
+    const read = readLinkText(given);
+    if (!read.ok) return refuseLink(read.what);
+    const { source, options: o, ignored } = read.link!;
+    // A design still loading may be overtaken by a change or another opening: those are not dropped unasked.
+    const design = opened;
+    const before = await ctx.state();
+    let bytes: Uint8Array;
+    let name = o.name;
+    if (source.kind === "demo") return refuseLink(`the demo "${source.name}" plays in the NuoCAD app only`);
+    if (source.kind === "file") {
+      const data = fromBase64Url(source.data);
+      if (!data) return refuseLink("the design in the link is damaged");
+      bytes = data;
+    } else {
+      const fetcher = options.fetch === undefined ? fetchDesignFile : options.fetch;
+      if (!fetcher) return refuseLink("this server opens no design from another address");
+      const got = await fetcher(source.url);
+      if ("error" in got) return refuseLink(got.error);
+      bytes = got.bytes;
+      name ??= fileNameIn(new URL(source.url)).replace(/\.(nuocad|jsonl)$/i, "");
+    }
+    const file = readDesignFile(bytes, source.kind === "file" ? { file: MAX_FILE_TEXT, total: LINKED_FILE_EXPANDED } : { file: LINKED_URL_BYTES, total: LINKED_URL_EXPANDED });
+    if (file.ok && !file.zip && source.kind === "file") return refuseLink("the link is incomplete, probably cut by the app it was sent with");
+    if (!file.ok) return refuseLink(source.kind === "file" ? `the link is incomplete or damaged, probably cut by the app it was sent with (${file.code}: ${file.what})` : `${file.code}: ${file.what}`);
+    const project = o.at !== undefined ? projectUpTo(file.project, o.at) : file.project;
+    if (source.kind === "url") {
+      const now = await ctx.state();
+      if (design !== opened || !before.ok || !now.ok || now.value.revision !== before.value.revision) return conflict("the open design changed while the linked one loaded; it was not replaced", "read the design (get_state), save it if it is to be kept, and open the link again");
+    }
+    const r = await ctx.request({ kind: "open", log: project.log, assets: assetsOf(project) });
+    if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
+    if (!r.ok) return { structured: null, error: r.error };
+    // A copy without a file: file.save asks for a path.
+    current = { file: null, project };
+    opened++;
+    const revision = r.snapshot.state.revision;
+    options.onFile?.(null, revision);
+    const made = builtOtherwise(project, r.snapshot.state, version);
+    const leftOut = [...ignored, ...appOnly(o)];
+    return { structured: { name: name || "Linked design", revision, ...(leftOut.length ? { left_out: leftOut } : {}), ...(made ? { differs: differsText(made) } : {}), warnings: [...r.warnings] }, revision };
+  };
+
+  return { "file.save": save, "doc.open": open, "doc.link": link, "doc.open_link": openLink, ...Object.fromEntries(Object.keys(PATH_EXPORTS).map((id) => [id, exportTo(id)])) };
+}
+
+/** The options of a link that only the app follows, as the link writes them: playing, viewing and how it looks. */
+function appOnly(o: LinkOptions): string[] {
+  const { name: _name, at: _at, mode, ...rest } = o;
+  return Object.entries({ ...(mode !== undefined && mode !== "edit" ? { mode } : {}), ...rest }).map(([key, value]) => (value === true ? key : `${key}=${value}`));
+}
+
+/** The page a long link is handed to the user in. */
+function linkPage(name: string, link: string): string {
+  const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  return `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>${safe(name)} in NuoCAD</title>
+<body style="font: 16px system-ui; margin: 15vh auto; max-width: 30em; padding: 0 1em; text-align: center">
+<h1 style="font-size: 1.4em; overflow-wrap: anywhere">${safe(name)}</h1>
+<p><a href="${safe(link)}" style="display: inline-block; padding: 0.7em 1.4em; border-radius: 0.5em; background: #2678da; color: #fff; text-decoration: none">Open in NuoCAD</a></p>
+<p style="color: #777; font-size: 0.85em">The link holds the design itself. NuoCAD opens it as your own copy.</p>
+</body>
+</html>
+`;
 }
 
 /** True for a file nobody may write (upstream's is_read_only_on_disk). A rename needs only the folder's permission, so

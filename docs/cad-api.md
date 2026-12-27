@@ -51,7 +51,7 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 (`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
-now holds 57 definitions (49 `read-only`, 4 `file-io`, and 4 `mutating`, backing 51 `"registry": true` overlay entries);
+now holds 60 definitions (50 `read-only`, 6 `file-io`, and 4 `mutating`, backing 51 `"registry": true` overlay entries);
 the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
@@ -72,7 +72,8 @@ that matches and applies new copies of linked STEP files in one undo step, 2026-
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`sketch.sweep`, `sketch.picture`, `inspect.compare_designs` and `component.apply_link_update`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
+`inspect.edges`, `sketch.sweep`, `sketch.picture`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
+`doc.link` and `doc.open_link`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
 sketch's constraints only and does not detect bodies colliding or 3D motion.
@@ -396,7 +397,7 @@ tools rather than one tool per catalogue entry:
   `readOnlyHint: true` for `read`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
   `screenshot`, `show_design` and `design_scene`; `destructiveHint: false` for reversible in-document mutations
   (`execute`, `batch`, `amend`, `retract`, `resolve`); `destructiveHint: true` for `file` (host file I/O);
-  `openWorldHint: true` for `external`.
+  `openWorldHint: true` for `external` and for `file` when the host serves `doc.open_link`.
 - **Registry schemas:** a registry command's schemas (§1, `src/ops/commands/`) are generated into the overlay from its
   definition, and hand-implemented commands carry authored schemas compiled into `src/runtime/generated/command-docs.json`,
   so the schema `describe_command` returns and the check the runtime applies are kept in sync.
@@ -522,6 +523,20 @@ upstream at `b01cd951`):
   `stopped` yet; while a call is pending its session's design changes are refused `Busy`. In `src/mcp/longCalls.ts`
   and `src/bridge/relay.ts`. `nuocad-mcp` has no waits: it lists them only in auto mode, where a move to the tab
   must not change the names, and there they answer that nothing is pending (`localLongCallTools`).
+- `doc.link` and `doc.open_link` (built 2026-12-27) make and open [design links](design-links.md) through the `file` tool.
+  `doc.link` takes the open design without the user's session, or a demo name, and the link options. It returns
+  `characters` and `left_out` (what the file omits). It returns short links as `link`. For design links over 500
+  characters the app shows Copy Link (`shown`) or the server writes a page (`page`, normally `<design>.link.html`).
+  Even an explicit `path` cannot overwrite the design's own file.
+  `doc.open_link` returns `name`, `revision`, `warnings` and, when the same log builds differently, `differs`.
+  The app reports the mode in `opened` and asks about unsaved changes. Declining or opening something else
+  while the link loads returns `Conflict`. Headless `nuocad-mcp` refuses demos and opens an editable copy,
+  honouring `name` and `at`. Save first. If the design changes during a download, the server returns `Conflict`
+  and leaves it in place. Both hosts report unknown options in `left_out`. The headless server also lists
+  `mode=view`, `mode=play`, `pace`, `step`, `speed`, `loop`, `paused`, `ui` and `cam` there when supplied.
+  The desktop app and headless server fetch only from public HTTPS addresses. The browser tab fetches the
+  file itself, even when `nuocad-mcp --no-fetch` relays to it in auto mode. Use `--headless --no-fetch` to
+  disable both the relay and the server's own downloads.
 - `show_design` and `design_scene` (built 2026-12-23, V11; NuoCAD's own, upstream has none): the live 3D view a client that
   shows MCP Apps draws in the chat. `show_design` (`{view?, refs?}`, read-only) is the agent's: its reply is a few lines
   of text, with the refs the view cannot frame named in it and in `structured.missing`, the bodies too large for one

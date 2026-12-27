@@ -192,6 +192,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   [docs/themes.md](docs/themes.md)), live previews, [selection tools](docs/plans/2026-12-27-selection-tools.md)
   (box, lasso, Select Other, filters and rules), feature timeline, browser tree, preferences, command search and
   construction replay bar.
+- **[Design links](docs/design-links.md)** open a design in the browser or desktop app. Share an editable copy,
+  show the finished part or play its construction. Try [the ribs demo](https://nuocad.com/#demo=ribs).
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
   [docs/library.md](docs/library.md)): headless runtime (`nuocad`), Web Worker host with
   multi-client `MessagePort` push so an agent and the live viewport share one design
@@ -301,6 +303,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | Path | What it covers |
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
+| [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |

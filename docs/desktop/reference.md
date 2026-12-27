@@ -17,6 +17,7 @@ The release workflow (`.github/workflows/release.yml`) builds one installer per 
 - **App ID:** `com.nuocad.app` (`scripts/electron-package.ts`)
 - **Electron version:** pinned exactly in `package.json` `devDependencies.electron` (`45.8.2`)
 - **File association:** `.nuocad` (`application/x-nuocad`, role `Editor`)
+- **Design links** use `nuocad://open#…` in the packaged app, with the same [sources and options](../design-links.md) as the web address.
 - **ASAR packaging:** `asar: true` with `asarUnpack: ["app/assets/*.wasm"]` so OCCT and PlaneGCS WebAssembly binaries stay unpacked beside `app.asar`
 - **Maximum opened file size:** `MAX_OPEN_BYTES = 536870912` (512 MiB, `src/electron/api.ts`), matching `src/project/container.ts` `MAX_TOTAL_BYTES`
 
@@ -58,7 +59,8 @@ Exit codes: `0` success, `1` check failed or trust cancelled, `2` usage error, `
 
 | Argument | Effect |
 |---|---|
-| `<file>.nuocad ...` | Opens the given `.nuocad` file paths in the window (Windows and Linux; on macOS the OS delivers paths via the `open-file` event). Non-`.nuocad` arguments and flags starting with `-` are ignored (`designPaths` in `src/electron/appFiles.ts`). |
+| `<file>.nuocad ...` | Opens the given file paths in the window. macOS also delivers paths via `open-file`. `designPaths` ignores flags and `nuocad://` links, even links ending in `.nuocad`. |
+| `nuocad://open#…` | `designLinks` in `src/electron/appFiles.ts` takes `nuocad://` arguments up to 2,097,152 characters at startup or from a second instance. macOS also delivers links via `open-url`. The app queues files first, then links from the same argument list. |
 | `--smoke` | Runs the smoke driver (`src/electron/smoke.ts`): uses a fresh temporary `userData` directory, skips single-instance locking and update checks, waits up to 60 s for the CAD runtime to load, OpenCascade included, prints `smoke: apis {...}` and `smoke: ready`, and exits `0` (or `1` on failure/timeout). |
 
 ## Environment Variables
@@ -146,10 +148,12 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 | `edition` | `"desktop"` | Constant marker checked by `src/ui/desktop.ts` |
 | `version` | `string` | App version, compiled in from the `VERSION` file (`src/version.ts`) |
 | `platform` | `string` | `process.platform` (`"darwin"`, `"win32"`, or `"linux"`) |
-| `ready(problem)` | `(problem: string \| null) => void` | Sent once, when the CAD runtime has loaded, OpenCascade included, or did not start (`problem` says why, truncated to 2000 chars). Releases queued `open-file` designs. |
+| `ready(problem)` | `(problem: string \| null) => void` | Sent once, when the CAD runtime has loaded, OpenCascade included, or did not start (`problem` says why, truncated to 2000 chars). Releases queued files and design links. |
 | `document(name, edited)` | `(name: string, edited: boolean) => void` | Updates window title (`name` truncated to `MAX_TITLE = 200` chars) and macOS document-edited dot (or `• ` prefix on Windows/Linux). |
 | `quit()` | `() => void` | Quits the app (the page's `NuoCAD › Quit NuoCAD`), as the native menu's Quit does; a design with unsaved changes asks first. |
 | `onOpenFile(open)` | `(open: (file: GivenFile) => void) => void` | Registers callback for `{ name: string, bytes: Uint8Array }` designs opened from the OS. |
+| `onOpenLink(open)` | `(open: (link: string) => void) => void` | Registers the callback for `nuocad://` links before the page calls `ready`. |
+| `fetchDesign(url)` | `(url: string) => Promise<{ bytes: Uint8Array } \| { error: string }>` | The main process loads a file from a public HTTPS address on port 443. It allows up to 64 MiB, 30 seconds and five redirects within the same host. |
 | `compute` | `DesktopCompute` | Main-process compute host interface |
 | `updates` | `DesktopUpdates` | Main-process updater interface |
 | `agent` | `DesktopAgent` | Main-process MCP listener & relay link interface |
@@ -196,6 +200,8 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 | `nuocad:document` | renderer → main | Design name and unsaved flag for window title |
 | `nuocad:quit` | renderer → main | Quit the app; unsaved changes ask first |
 | `nuocad:open-file` | main → renderer | Deliver `.nuocad` file opened by OS |
+| `nuocad:open-link` | main → renderer | Deliver a `nuocad://` design link from the OS |
+| `nuocad:fetch-design` | renderer ⇄ main | Request a design by HTTPS address and return its bytes or an error |
 | `nuocad:compute.config` | renderer → main | Provider settings (excluding tokens) |
 | `nuocad:compute.token` | renderer ⇄ main | Store or delete HF token |
 | `nuocad:compute.token-state` | renderer ⇄ main | Query token presence and encryption backend |

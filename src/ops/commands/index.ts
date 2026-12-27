@@ -14,6 +14,7 @@ import { assemblyBom } from "./assembly.bom.js";
 import { occurrenceProperties } from "./occurrence.properties.js";
 import { documentMetadata } from "./document.metadata.js";
 import { docOpen, fileSave } from "./file.js";
+import { docLink, docOpenLink } from "./link.js";
 import { fileSaveMesh } from "./file.save_mesh.js";
 import { fileExportStep } from "./file.export_step.js";
 import { fileInsertStep } from "./file.insert_step.js";
@@ -50,6 +51,8 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchDrawingBounds,
   fileSave,
   docOpen,
+  docLink,
+  docOpenLink,
   fileSaveMesh,
   fileExportStep,
   fileInsertStep,

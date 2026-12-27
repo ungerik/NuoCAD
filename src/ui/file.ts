@@ -4,13 +4,13 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { assetsOf, newProject, PROJECT_EXTENSION, ProjectBoundsError, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
+import { assetsOf, newProject, PROJECT_EXTENSION, ProjectBoundsError, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project, type ReadBounds } from "../project/container";
 import type { WorkerWrite } from "../project/worker";
 import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
-import { onDesignLeft, REPLAYING, UNTITLED, unsaved, useStore } from "./store";
+import { onDesignLeft, openRevision, REPLAYING, UNTITLED, unsaved, useStore, type DocFile } from "./store";
 import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
@@ -49,7 +49,7 @@ export interface FileIO extends FolderIO {
   ask?(text: string): string | null | Promise<string | null>;
   /** Reads a picked file's design (readDesignFile) somewhere that does not freeze the page; without it, Open reads on
    *  the page itself. */
-  read?(bytes: Uint8Array): Promise<DesignRead>;
+  read?(bytes: Uint8Array, bounds?: ReadBounds): Promise<DesignRead>;
   /** Writes a project file's bytes (writeProject, the same bytes) somewhere that does not freeze the page, throwing its
    *  ProjectBoundsError; without it, Save writes on the page itself. */
   write?(project: Project): Promise<Uint8Array>;
@@ -88,14 +88,14 @@ function fileIO(): FileIO {
 }
 
 /** A picked file's design, read where the IO reads it (the browser's: a worker). */
-function readPicked(bytes: Uint8Array): Promise<DesignRead> {
+export function readPicked(bytes: Uint8Array, bounds?: ReadBounds): Promise<DesignRead> {
   const io = fileIO();
-  return io.read ? io.read(bytes) : Promise.resolve(readDesignFile(bytes));
+  return io.read ? io.read(bytes, bounds) : Promise.resolve(readDesignFile(bytes, bounds));
 }
 
 /** A design's project file, written where the IO writes it (the browser's: a worker, as a STEP file deflates for
  *  seconds). Throws writeProject's ProjectBoundsError. */
-function writeOff(project: Project): Promise<Uint8Array> {
+export function writeOff(project: Project): Promise<Uint8Array> {
   const io = fileIO();
   return io.write ? io.write(project) : Promise.resolve().then(() => writeProject(project));
 }
@@ -315,6 +315,25 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   return true;
 }
 
+/** Opens a project read from a design link (src/ui/openLink.ts) as an unsaved copy `name` with no file to write back to,
+ *  so Save asks where; it counts as saved as it opens, so leaving it untouched asks nothing. The caller asked about
+ *  unsaved changes: `asked` is what it asked about, and an edit, a voice note or an export record since is asked about here. The answer:
+ *  the warnings of opening it, null when the person kept their changes, or why it was refused. */
+export async function openLinked(project: Project, name: string, asked: { readonly design: number; readonly revision: number; readonly doc: DocFile }): Promise<{ readonly warnings: readonly string[] } | { readonly error: string } | null> {
+  await useStore.getState().settled();
+  const s = useStore.getState();
+  if (s.replay) return { error: REPLAYING };
+  if ((s.designs !== asked.design || openRevision(s) !== asked.revision || s.doc !== asked.doc || voiceBusy()) && !(await dropChanges("Open"))) return null;
+  endTool();
+  const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
+  if (!r.ok) return { error: r.error.what };
+  useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
+  recorder.start();
+  useStore.getState().requestFit();
+  linksReplaced(project.log);
+  return { warnings: r.warnings };
+}
+
 /** Another design in place of the open one (Open, Take over, New Design): its linked files looked at (src/ui/links.ts),
  *  a notice naming those changed, gone or not checked (none for a design without links); nothing is read in. The
  *  handles kept for the design that closed and never saved go (pruning's rules 3 and 4). */
@@ -487,9 +506,9 @@ function browserIO(): FileIO {
     },
     // In a window of the page's own: the desktop edition has no prompt() (Electron does not offer it).
     ask: askInPage,
-    read(bytes) {
+    read(bytes, bounds) {
       // The bytes are copied, not transferred: a worker that fails to load leaves them here to read on the page.
-      return inWorker(bytes, (r) => r as DesignRead, () => readDesignFile(bytes));
+      return inWorker({ read: bytes, bounds }, (r) => r as DesignRead, () => readDesignFile(bytes, bounds));
     },
     async write(project) {
       // The project is copied too, for the same reason; the bytes written come back handed over.
