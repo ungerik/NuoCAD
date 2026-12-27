@@ -115,14 +115,16 @@ frame-src 'none';
 frame-ancestors 'none'
 ```
 
-`STORAGE_HOSTS` are GitHub's API, Dropbox's two, Google's, Microsoft Graph with OneDrive's file hosts, and the hosts of Amazon S3, Cloudflare R2, Backblaze B2, DigitalOcean Spaces and Wasabi.
+### Storage hosts
+
+`STORAGE_HOSTS` are GitHub's API, Dropbox's two, Google's, Microsoft Graph with OneDrive's file hosts, and the hosts of Amazon S3, Cloudflare R2, Backblaze B2, DigitalOcean Spaces and Wasabi. The desktop app cannot connect to a custom S3 endpoint outside that list.
 
 ### Storage Sign-In (`src/electron/cloudSignIn.ts`)
 
 - **Port:** `47615` on `127.0.0.1` and `::1`, open only while a Dropbox, OneDrive or Google Drive sign-in waits (at most 10 minutes). The port is registered at the services, so it is fixed: while another program holds it, signing in says so.
 - **Answers:** `GET /oauth/callback` with the `state` of the sign-in that waits; anything else gets `400` or `404` and changes nothing.
 - **Google Drive** needs a build with `NUOCAD_GOOGLE_DESKTOP_SECRET`, from the environment or `.env.local` in the repository's root (`vite.electron.config.ts`): Google wants the desktop client's secret with each request for tokens. It is compiled into `main.js`; the page learns only whether there is one (`cloud.googleDrive`). Without it the dialogs ask for an access token.
-- **GitHub:** no port; the app shows a code and asks GitHub for the answer.
+- **GitHub** uses a code shown in the app and needs no port. With sign-in, create repositories on GitHub and grant access there. Creating one in the Save dialog requires a personal access token.
 
 ### Window Guards and Permissions (`src/electron/main.ts`)
 
@@ -164,9 +166,27 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 | `onOpenFile(open)` | `(open: (file: GivenFile) => void) => void` | Registers callback for `{ name: string, bytes: Uint8Array }` designs opened from the OS. |
 | `onOpenLink(open)` | `(open: (link: string) => void) => void` | Registers the callback for `nuocad://` links before the page calls `ready`. |
 | `fetchDesign(url)` | `(url: string) => Promise<{ bytes: Uint8Array } \| { error: string }>` | The main process loads a file from a public HTTPS address on port 443. It allows up to 64 MiB, 30 seconds and five redirects within the same host. |
+| `secrets?` | `DesktopSecrets` | Read or replace remembered storage credentials |
+| `cloud?` | `DesktopCloud` | Sign in to storage services and renew tokens |
 | `compute` | `DesktopCompute` | Main-process compute host interface |
 | `updates` | `DesktopUpdates` | Main-process updater interface |
 | `agent` | `DesktopAgent` | Main-process MCP listener & relay link interface |
+
+### Storage credentials and sign-in
+
+Both properties are optional for older preloads. The renderer uses the credentials to call the storage services.
+
+| Property / Method | Type / Signature | Behavior |
+|---|---|---|
+| `secrets.load()` | `Promise<SecretsRead>` | Returns `{ text, encrypted?, problem? }`. Check `problem` when `text` is null. |
+| `secrets.save(text)` | `(text: string \| null) => Promise<SecretsState>` | Keeps up to 64 KiB. Pass null to forget everything including credentials set aside. Returns `{ kept, encrypted, problem? }`. |
+| `cloud.googleDrive` | `boolean` | Whether this build supports Google Drive sign-in |
+| `cloud.signIn(provider, onCode?)` | `(provider: SignInProvider, onCode?: (userCode: string) => void) => Promise<SignInAnswer>` | Opens the user's browser. The callback receives GitHub's code. |
+| `cloud.cancel()` | `void` | Stops the pending sign-in |
+| `cloud.refresh(provider, refreshToken)` | `(provider: SignInProvider, refreshToken: string) => Promise<SignInAnswer>` | Renews a sign-in |
+
+`SignInProvider` is `dropbox`, `onedrive`, `gdrive` or `github`.
+`SignInAnswer` carries `{ ok: true, tokens }` or `{ ok: false, code, message }`.
 
 ### `DesktopCompute` (`window.nuocadDesktop.compute`)
 
@@ -212,6 +232,12 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 | `nuocad:open-file` | main → renderer | Deliver `.nuocad` file opened by OS |
 | `nuocad:open-link` | main → renderer | Deliver a `nuocad://` design link from the OS |
 | `nuocad:fetch-design` | renderer ⇄ main | Request a design by HTTPS address and return its bytes or an error |
+| `nuocad:secrets.load` | renderer ⇄ main | Read remembered storage credentials |
+| `nuocad:secrets.save` | renderer ⇄ main | Keep or forget storage credentials |
+| `nuocad:cloud.sign-in` | renderer ⇄ main | Start sign-in and return tokens or an error |
+| `nuocad:cloud.code` | main → renderer | Show the GitHub device code |
+| `nuocad:cloud.cancel` | renderer → main | Cancel sign-in |
+| `nuocad:cloud.refresh` | renderer ⇄ main | Renew tokens |
 | `nuocad:compute.config` | renderer → main | Provider settings (excluding tokens) |
 | `nuocad:compute.token` | renderer ⇄ main | Store or delete HF token |
 | `nuocad:compute.token-state` | renderer ⇄ main | Query token presence and encryption backend |
@@ -249,7 +275,8 @@ Listens on `127.0.0.1:<port>` only (default `8765`, port probe range `BRIDGE_POR
 | File | Default Location | Mode | Purpose |
 |---|---|---|---|
 | `compute-token.json` | `<userData>/compute-token.json` | `0600` | Stores `{ encrypted, data, for? }`: HF token encrypted via `safeStorage` (or plaintext owner-only when no OS keychain is available) and optional pinned origin. |
-| `storage-secrets.json` | `<userData>/storage-secrets.json` | `0600` | Stores `{ encrypted, data }`: the remembered storage sign-ins, tokens and S3 keys, encrypted via `safeStorage` (or plaintext owner-only when no OS keychain is available). One that cannot be read at a start is left as it is. |
+| `storage-secrets.json` | `<userData>/storage-secrets.json` | `0600` | Holds remembered sign-ins, tokens and S3 keys as `{ encrypted, data }`. Remember defaults to on. Without a usable keychain the app warns and keeps them unencrypted. |
+| `storage-secrets-unread.json` | `<userData>/storage-secrets-unread.json` | `0600` | Holds credentials that could not be decrypted when new ones had to be saved. A later successful read restores missing services, skipping those disconnected since (`without`). |
 | `mcp-tools.json` | `<userData>/mcp-tools.json` | default | Cached MCP tool list from the last linked window, served to `tools/list` while no window is linked, with the app's own tools that the cached list lacks. |
 | `electron/build.json` | Inside packaged app (`dist/desktop-app/electron/build.json`) | default | `{ "updates": "install" \| "notify" \| "off" }` written by `scripts/electron-package.ts`. |
 | `bridge-mcp-token` | `~/.config/nuocad/bridge-mcp-token` (or `$XDG_CONFIG_HOME/nuocad/`) | `0600` | Shared MCP client bearer credential used by both `nuocad-desktop` and `nuocad-bridge`. |

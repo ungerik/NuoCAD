@@ -55,15 +55,18 @@ The `deploy` workflow ([deploy.md](deploy.md)) runs once for each push to `main`
 4. the site, after the version: its MCP tutorial links the tarball of the version it was built with
    (`releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz`), which must be there by then.
 
-A push that leaves `VERSION` at a published version deploys the site only, and the run warns about it. All of it runs
-only while the repository variable `NUOCAD_DEPLOY` is `true`.
+The checks and site build also run when `NUOCAD_DEPLOY` is off. Publishing and deployment require it to be
+`true`. If `VERSION` is already published, the run warns and deploys only the site.
 
 **When a step fails,** nuocad.com stays as it was. For a fault outside the commit, re-run the failed jobs. Otherwise merge
 a fix, with the next version: a number whose release was not published is skipped, and a draft it left goes with
 `gh release delete v0.2.0`.
 
-**A published version is never replaced:** the plugin's lockfile pins its tarball's hash, and installed apps have updated
-to it. Release the next patch version instead.
+**A draft takes the current build.** If an earlier attempt left a draft for this version, the workflow targets
+the current commit and replaces the draft's package and desktop files. An existing tag must point at that commit.
+
+**A published package is never replaced.** A repeat upload must match the published bytes. The plugin's lockfile
+pins the tarball's hash. Release a new patch for changes.
 
 **By hand,** a tag `v` and the file's version, pushed to a commit, publishes that commit the same way, after the full
 checks. It is for repairs only, such as publishing a version while deploys are off.

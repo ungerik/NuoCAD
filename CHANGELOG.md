@@ -6,33 +6,46 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: designs saved as folders, to Git and GitHub, or to cloud storage (2026-12-27)
 
-This is no port iteration, so it names no solidcraft commit. Decisions D1 to D7 of
-`docs/plans/2026-12-21-file-storage.md`.
+This is no port iteration, so it names no solidcraft commit. See the [file storage plan](docs/plans/2026-12-21-file-storage.md).
 
-- **Save As… and Open… ask where.** A design can be kept in the browser's own storage (the web app's default), a local
-  `.nuocad` file or project folder, a GitHub repository, Dropbox, Google Drive, OneDrive, or an S3-compatible bucket.
-  Save writes back to the place the design came from, and a new design is not put over another of the same name in the
-  browser's storage, Dropbox, OneDrive or S3 unless you choose Force Overwrite.
-- **Connect to Dropbox, OneDrive and Google Drive** by signing in on the service's own page, with a personal or a work account.
-  NuoCAD gets a folder of its own there, in Google Drive the files it made, and sees nothing else. In the browser Google
-  ends the connection after an hour. In the desktop app you can connect to GitHub too, and choose which repositories
-  NuoCAD may use. GitHub in the browser and S3 still take a token or keys.
-- **A design can be a folder** instead of one zip, so Git can compare its files; `.nuocad-ignore` names what the folder
-  keeps to itself. GitHub gets one commit per save, and can start a new repository with a README.
-- **Save As… shows a live 3D view** to frame the design's preview picture, and keeps screenshots with the design. PNGs
-  are compressed as far as they go.
-- **The desktop app remembers sign-ins and tokens** in the system's keychain, unless you untick Remember. If the
-  keychain can't be read at one start, NuoCAD says so and has them again at the next. The web app forgets them when the
-  page closes, unless you tick Remember: it then keeps them in the browser's storage.
+- **File › Save As… and Open… ask where.** Choose the Browser Workspace (the web app's default), a local `.nuocad`
+  file or folder, GitHub, Dropbox, Google Drive, OneDrive or S3. Local folders need a Chromium-based browser or the
+  desktop app. Open reads long lists to the end and finds designs in Dropbox and OneDrive app subfolders.
+- **Save (Ctrl+S) writes back to the same place**, including a folder. NuoCAD asks before replacing a design
+  it finds changed in that folder. At a taken name, confirm the replacement or choose Force Overwrite.
+  Google Drive adds a second file instead. You can cancel a save. NuoCAD stops waiting after a minute without
+  an answer from a service, allowing extra time for uploads.
+- **Save a folder to see changes in Git.** NuoCAD leaves your own files in place, even in `assets/` and `sessions/`.
+  It asks before replacing another program's `manifest.json`. It skips hidden files and extra files you list in
+  `.nuocad-ignore`. Names that differ only in case count as the same.
+- **Save to GitHub** at the root of a repository or in a subfolder. Force Overwrite makes a commit without
+  rewriting branch history. Tick Include session tracks to add this sitting's track on this and later saves
+  to the same design. Earlier tracks stay. Creating a repository in NuoCAD takes a personal access token.
+  With desktop sign-in, create it on GitHub first. If the first save fails after creation, choose Existing repository.
+- **Connect to Dropbox, OneDrive and Google Drive** on the service's own page. NuoCAD sees its own app folder
+  in Dropbox and OneDrive and the files it made in Drive. In the browser, reconnect to Drive after an hour
+  and use a personal access token for GitHub. On the desktop, choose which repositories NuoCAD may use.
+- **Google Drive** keeps a name you changed there. Restore a file from the trash before saving to it.
+  A change made during the upload is replaced but stays in Drive's version history.
+- **S3** saves go back to the original bucket and server. NuoCAD warns if it cannot tell whether the file
+  changes there. The desktop app can reach only [supported storage hosts](docs/desktop/reference.md#storage-hosts).
+- **Save As… shows a live 3D view** to frame the preview. Save updates it from your current view when the design
+  changes, unless you pin a screenshot. NuoCAD uses maximum PNG compression for previews and screenshots.
+  Open shows thumbnails in the Browser Workspace and for unpacked GitHub designs.
+- **The desktop app remembers sign-ins and keys** unless you untick Remember. If the keychain cannot decrypt
+  them, NuoCAD can recover them later, except for services you disconnected. Without a usable keychain it
+  warns you and keeps them unencrypted in a file only your account can read. The web app keeps them in memory
+  unless you tick Remember to keep them in browser storage.
 - **File › Open Demo Design…** opens a demo's finished design without playing its construction.
-- **"Also save as" is now called "Export on save".**
-- **For agents:** `file.save` takes `format: "directory"`, and `doc.open` and `nuocad-mcp` take a project folder. A
-  folder whose log or manifest is read-only is not saved over, as for a file. The cloud services, Git history and
-  screenshots are not offered to agents yet; `TODOS.md` says why.
-- **For embedding apps:** `nuocad` exports the storage backends and the folder format, `nuocad/mcp/server` the local
-  folder and Git ones (`docs/library.md`).
-- **For contributors:** every merged pull request is now a version, which the merge publishes and deploys
-  (`docs/release.md`).
+- **"Also save as" is now called "Export on save".** The app writes exports only beside a local `.nuocad` file.
+  It tells you when it skips them.
+- **For agents**, `file.save` takes `format: "directory"`. Both `doc.open` and `nuocad-mcp` take a project folder.
+  A save refuses a read-only log or manifest and files such as another program's manifest. It can replace an
+  existing design without asking. Cloud services, Git history and screenshot management are still in `TODOS.md`.
+- **For embedding apps**, `nuocad` exports the storage backends and folder format. The local filesystem and
+  Git backends are in `nuocad/mcp/server` ([library guide](docs/library.md)).
+- **For contributors**, each merge publishes a [version](docs/release.md) before updating the site.
+  A draft takes the package built from that commit. Published packages stay unchanged.
 
 ## Unreleased: design links (2026-12-27)
 

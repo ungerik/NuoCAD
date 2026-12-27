@@ -6,6 +6,22 @@ For exact flags, IPC APIs, and file paths, see the [Desktop Reference](reference
 
 ---
 
+## How to Connect a Storage Account
+
+1. Choose **File › Save As…** or **File › Open…** and select Dropbox, OneDrive, Google Drive or GitHub.
+2. Click **Connect** for that service and complete sign-in in your browser. For GitHub, click **Copy Code
+   and Open GitHub**, enter the code and use **Choose Repositories…** to grant access. If Google Drive
+   shows a token field, this build lacks the [Google sign-in setting](reference.md#storage-sign-in-srcelectroncloudsignints).
+3. Leave **Remember** on to reconnect after restarting. If NuoCAD warns that the computer has no usable
+   keychain, turn it off to avoid keeping credentials unencrypted.
+4. Save the design or choose one to open. **Save** returns to the same place. To create a GitHub repository
+   with desktop sign-in, create it on GitHub first and select **Existing repository** in NuoCAD.
+
+If the keychain could not decrypt saved sign-ins, restart with the keychain available. **Disconnect** forgets
+one service. Turning off **Remember** clears all saved credentials, including any set aside for recovery.
+
+---
+
 ## How to Open a Design Link
 
 1. Choose **File › Open Link…**. Paste a NuoCAD link or the HTTPS address of a design file and press **Enter**.

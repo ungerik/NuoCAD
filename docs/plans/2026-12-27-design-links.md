@@ -2,7 +2,8 @@
 
 Written 2026-12-27 from the code at `2798bbd6`. **Status: decided by the owner and L1 to L5 built,
 2026-12-27** (demos, designs in the link, other addresses, viewing and presenting, the desktop app; what they leave is
-under "What was built"). L6 (GitHub) and L7 (Dropbox) wait for pull request #89, L8 (accounts) for sign-in. A link's
+under "What was built"). L6 (GitHub links) and L7 (Dropbox links) remain open now that the storage backends
+exist. L8 (account links) needs NuoCAD accounts. A link's
 shape is a promise: once links are out, it can grow but not change.
 
 See [Design links](../design-links.md) for examples, options and limits in the app today.
@@ -10,8 +11,7 @@ See [Design links](../design-links.md) for examples, options and limits in the a
 A plan of its own rather than a part of [the construction replay](2026-11-18-construction-replay.md): playback is one of
 its options, but it also covers sources, safety, storage and accounts, which that plan does not. It builds on that
 plan's project file, demos, replay and Take over; on [the electron edition](2026-12-20-electron-edition.md) and
-[agent views](2026-12-18-agent-views.md); and on the storage plan of pull request #89
-(`2026-12-21-file-storage.md`, not on `main` yet).
+[agent views](2026-12-18-agent-views.md) and [file storage](2026-12-21-file-storage.md).
 
 ## What was asked (owner, 2026-12-27)
 
@@ -32,7 +32,7 @@ Everything stands after the `#`, as `key=value` pairs joined by `&`: one source,
 | `https://nuocad.com/#demo=ribs` | plays the built-in demo "ribs" |
 | `https://nuocad.com/#name=Bracket&file=UEsDBBQ…` | opens the design carried in the link itself |
 | `https://nuocad.com/#url=https://example.com/bracket.nuocad` | fetches a design file and opens it |
-| `https://nuocad.com/#gh=ungerik/NuoCAD:demos/ribs.nuocad` | opens it from a GitHub repository (after the storage work) |
+| `https://nuocad.com/#gh=ungerik/NuoCAD:demos/ribs.nuocad` | proposed GitHub shorthand, still unavailable |
 | `https://nuocad.com/u/erik/bracket` | opens a design of an account (after accounts; `/u/` or a domain of its own, decision 8) |
 | any of them with `mode=play` | plays its construction |
 | any of them with `mode=view` | shows the finished design read-only. Add `ui=none` to hide the interface. |
@@ -62,7 +62,8 @@ Everything stands after the `#`, as `key=value` pairs joined by `&`: one source,
   (it redirects with an empty allow header).
 - **Nothing stops a design that hangs the kernel.** The runtime is one worker and `RuntimeClient` (`src/runtime/client.ts`)
   has no time limit; the page stays up but every later command waits. Only a reload helps.
-- **The desktop app's page may not fetch from other sites** (`connect-src 'self'`, `src/electron/appFiles.ts`).
+- **The desktop page can contact named storage services** (`STORAGE_HOSTS`, `src/electron/appFiles.ts`).
+  The main process fetches files named by design links.
 - **Saved designs have already changed what they build.** `docs/cad-api.md` §9 lists breaks after which a saved design
   builds differently, two of them on 2026-12-18. That is tolerable for a file its owner opens and repairs; it breaks a
   link someone else follows. See decision 3 (the promise about old links).
@@ -193,10 +194,10 @@ was sent with" instead of a file error.
   to the very address it checked, and repeats all checks for each redirect (at most five). The desktop app stays
   on the host the person agreed to. Headless `nuocad-mcp` can follow a redirect to another public host.
   Neither reads a `file:` address.
-  The page's `connect-src` in the desktop app stays as it is.
+  Design links add no hosts to the desktop page's `connect-src` list.
 - `site/privacy/index.html` changes in the same pull request (docs/deploy.md, "Legal pages").
 
-### GitHub (point 3, after pull request #89)
+### GitHub (point 3, proposed short links)
 
 `gh=<owner>/<repo>[@<branch, tag or commit>][:<path>]`
 
@@ -211,14 +212,14 @@ was sent with" instead of a file error.
 - `:` separates the path because a git branch name may contain `/` but never `:`, so nothing has to be guessed; git
   itself writes `<ref>:<path>`.
 - For `ribs.nuocad` the whole link is 55 characters, against 95 with `url=` and the raw address. More important than the
-  length: `url=` cannot open an unpacked project directory (several files, the storage plan's default), `gh=` can.
-- Without a branch it means the repository's default branch, so such a link follows later changes. Copy Link offers
+  length: `url=` cannot open an unpacked project directory (several files, the storage plan's default), `gh=` would.
+- Without a branch it means the repository's default branch, so such a link follows later changes. Copy Link would offer
   "Always the newest" and "Exactly this version" (the commit).
-- The storage branch's `GitHubBackend` loads public repositories without a token; its `parseParams` falls back to `main`,
-  so the link code asks for the default branch first. GitHub allows few API requests without a token, so read the tree
-  once by its API and the files from `raw.githubusercontent.com`.
+- `GitHubBackend` reads public repositories without a token. Use `inspectRepo` to resolve the default branch
+  before building a locator. The proposed link reader could limit API calls by reading the tree once and
+  downloading files from `raw.githubusercontent.com`.
 - A private repository uses the reader's own connection to GitHub; without one, the page says it is private or missing.
-- A repository with several projects shows the storage plan's chooser.
+- For a repository with several projects, reuse the chooser in File › Open….
 
 ### The other storage options (point 4)
 
@@ -228,10 +229,10 @@ A link needs a place the *receiver* can read. Never include a token, a key or a 
 |---|---|---|
 | Browser's private storage | no | exists only in the author's browser |
 | Local file or folder | no | a path on one computer; a link reaching into someone's disk is also a risk |
-| Local git repository | no | same; push it and use `gh=` |
+| Local git repository | no | paths are local. A public `.nuocad` file can use `url=` after a push |
 | S3-compatible store | with `url=` | the bucket's owner must allow nuocad.com to read the public object. Avoid signed addresses (`X-Amz-Signature`), which carry a temporary key. |
-| Dropbox | perhaps, later | its shared links refuse cross-origin reads. Reading from `dl.dropboxusercontent.com` works by users' reports but is undocumented; the supported way needs an app sign-in. Test once the backend is there, then `dropbox=` |
-| Google Drive | no | the permission the storage plan chose (`drive.file`) opens only files the reader picked; the wider one needs a yearly paid audit |
+| Dropbox | perhaps, later | the app folder works through sign-in. Test cross-origin reads of shared links before adding `dropbox=` |
+| Google Drive | no | NuoCAD's `drive.file` access covers files it made. The app has no Google Picker for files shared by others |
 | OneDrive | no | its backend works through the reader's own Microsoft sign-in, and another person's file needs a wider permission |
 | Other git hosts | with `url=` | where the host allows cross-origin reads; a short form like `gh=` when a backend exists |
 
@@ -263,7 +264,7 @@ Bracket" rather than "Demo playing").
   playback option is ignored with a notice.
 - **Tighter bounds than a file's:** a small zip can expand to the 512 MiB a file may hold. From `file=` at most 2 MiB of
   text and 64 MiB expanded. From `url=` the limits are 64 MiB and 256 MiB expanded.
-- **An editable copy has no file handle.** Save asks where to keep it. The app shortens a name supplied in
+- **An editable copy has no file handle.** Save and File › Save As… both ask where to keep it. The app shortens a name supplied in
   the link to 200 characters.
 - **A way out when it hangs.** While a linked design opens or plays, the page counts from its own thread: after 10 seconds
   without an answer it shows "Still building…" with **Stop**, which reloads the page without the link. A link asks about
@@ -308,10 +309,10 @@ Each lands with its tests, a changelog section and, for a new command, a recorde
   Tests: a local server for size, time and redirects; the address check against a table of private addresses.
 - **L4. Viewing and presenting (point 6).** `mode=view`, `ui=none`, `cam=`; the replay's lock reused for a design at rest.
 - **L5. The desktop app.** Open Link…, `nuocad://`, and links queued like files until the page is ready.
-- **L6. GitHub (point 3)** and **L7. Dropbox, if the test passes (point 4):** after pull request #89.
-- **L8. Accounts (point 5):** after sign-in and the server exist.
+- **L6 (GitHub links)** can use the existing repository reader. **L7 (Dropbox links)** needs the shared-link test.
+- **L8 (account links)** needs sign-in and the account server.
 
-New code goes into files of its own where it can, because pull request #89 changes `src/ui/file.ts` too.
+The link code shares `src/ui/file.ts` with Open… and Save As….
 
 ## Not in this plan
 

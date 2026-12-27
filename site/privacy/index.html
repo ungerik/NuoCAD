@@ -63,12 +63,15 @@ GDPR), and for GitHub's file server our legitimate interest in opening the desig
 <p><strong>In your browser.</strong> NuoCAD keeps your preferences, such as its settings and the keyboard key and mouse
 button that record voice notes, in your browser's local storage, because you set them. Voice notes are recorded only
 while you record one, with your browser's permission for the microphone, and are saved in your design.</p>
-<p><strong>Cloud and GitHub storage.</strong> If you choose to load or save a design with GitHub, Dropbox, Google
-Drive, OneDrive, or an S3-compatible service (none is used unless you choose it in Load or Save), your design files,
-preview image, IP address, and the token or access keys you enter are sent directly from your browser to that service.
+<p><strong>Cloud and GitHub storage.</strong> If you choose to open or save a design with GitHub, Dropbox, Google
+Drive, OneDrive, or an S3-compatible service (none is used unless you choose it in Open or Save As), your IP address and
+the token or access keys you enter are sent directly from your browser to that service. When you save, it also gets your
+design files with the preview image, the screenshots and voice notes in the design, and the recording of your session
+(your view, clicks and dialogs). A save to GitHub leaves out that recording unless you tick "Include session tracks".
 If you sign in to Dropbox, OneDrive or Google Drive, you do so on that service's own page: NuoCAD never sees your password.
 The service gives NuoCAD a token that opens NuoCAD's own folder there, or in Google Drive the files NuoCAD made, and none
-of your other files, until you choose Disconnect or end the access in your account at the service.
+of your other files. Disconnect makes NuoCAD forget the sign-in, and only Dropbox is also told to end it. The access you
+gave NuoCAD at Google, Microsoft or GitHub lasts until you remove it in your account there.
 GitHub (GitHub, Inc.), Dropbox (Dropbox, Inc.), Google Drive (Google LLC), and OneDrive (Microsoft Corporation) are
 operated in the USA and their own privacy policies apply; an S3-compatible endpoint is run by whoever operates that
 server. We do not see your designs, sign-ins or credentials. The legal basis is your consent by choosing the service

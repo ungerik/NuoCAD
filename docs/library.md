@@ -174,8 +174,14 @@ mountNuoCAD(el, {
 });
 ```
 
-The user's settings (Preferences, custom themes, voice note keys, browser compute/MCP settings, and the storage
-configuration without its credentials) are kept in the page's `localStorage` under keys that start with `nuocad.`
+The mounted editor includes File › Open… and Save As…, with the Browser Workspace, local files and folders,
+GitHub, Dropbox, Google Drive, OneDrive and S3. Folder access needs a Chromium-based browser or the desktop app.
+Browser sign-in for Dropbox, Google Drive and OneDrive needs the registered `/oauth-callback.html` page at
+`https://nuocad.com`, `http://localhost:5173` or `http://localhost:5174`. Other origins show access token
+fields. The browser always uses a personal access token to write to GitHub.
+
+The user's settings (Preferences, custom themes, voice note keys, browser compute/MCP settings and the storage
+configuration) are kept in the page's `localStorage` under keys that start with `nuocad.`
 (`nuocad.prefs`, `nuocad.themes`, `nuocad.voice`, `nuocad.compute`, `nuocad.storage.v1`), so they sit beside the host's
 own keys. A host may keep them elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with
 `PrefsStorage` and `Prefs`): `storage`, an object with the Web Storage shape (`getItem`, `setItem`, and an optional
@@ -185,6 +191,11 @@ memory when `storage` is `null`); and `defaults`, a partial `Prefs` for the sett
 written at once, and only the settings the user chose are written, so defaults you change in a later release still reach
 every setting a user left alone. NuoCAD's own storage hears other tabs through the browser's `storage` event;
 `unmount()` stops listening, to that and to your storage's `subscribe`.
+
+In the browser, storage credentials stay in memory unless the user ticks Remember. Then `nuocad.storage.v1`
+also holds the tokens and S3 keys in plain text in the configured preferences storage. With `storage: null`
+they last only for the page's lifetime. This option controls settings. Designs in the Browser Workspace use
+the origin's private file system (OPFS) separately.
 
 ```ts
 mountNuoCAD(el, { runtime, preferences: { key: "myapp:nuocad", defaults: { length_decimals: 3 } } });
@@ -418,10 +429,14 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | project-dir | log.jsonl] [--commands sketch.*,inspect.*]
   [--tools read,execute,…] [--headless] [--no-fetch] [--version]`. It opens the file or unpacked project directory in a
   headless runtime (without one it starts an empty design, subject to auto mode below) and
-  serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
-  another `.nuocad`, unpacked project directory with `format: "directory"`, or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad` or a project directory) with its Export on save
-  files (`also_export`) beside it, `doc.open` opens another,
-  and `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
+  serves NuoCAD's tools and resources over stdio, with the `file` tool. `file.save` writes back or takes another
+  path. A bare `.jsonl` log cannot hold assets. Use a `.nuocad` file or a project directory for those.
+  Use `format: "directory"` to create a folder or save into a nonempty folder without a project. Empty folders
+  and existing project folders are recognized automatically. A file such as another program's `manifest.json`
+  blocks the save even with that option. **An existing design at the path can be replaced without a prompt,
+  even if it changed on disk.** Choose a fresh path to keep both. The server can write sibling exports
+  (`also_export`) alongside the design. `doc.open` opens another design.
+  The commands `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
   (else the working directory). A `canvas.insert`, `file.insert_step` or `file.insert_mesh` may name an image, a STEP
   file or a mesh file by its path in that directory too (`nodeImageReader`, `nodeStepReader`, `nodeMeshReader`): the
   server puts its bytes in the design's assets, and names an import after its file when the call gives no `name`. A side

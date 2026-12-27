@@ -1,6 +1,9 @@
 # Plan: abstract file storage, Git/GitHub integration, cloud backends and project previews
 
-**Status:** decided 2026-12-21 (owner decisions D1–D7 below); implementation in progress.
+**Status:** built 2026-12-27. File › Open… and Save As… cover local files and folders, Browser Workspace,
+GitHub, Dropbox, Google Drive, OneDrive and S3. Local Git is a library API. The desktop edition is built.
+[What remains](../../TODOS.md#p2--file-storage) includes Git history in the app, cloud thumbnails, autosave,
+more hosts, agent tools, native thumbnails and a user guide. Part 4 (implementation slices) records the original scope.
 
 Written from the codebase at `72d2051b`. Builds on:
 - `docs/design.md` *"The Document Specification"* (`*(Storage clarification 2026-10-15)*`: the entry stream is independent of storage) and *"Local MCP in browser and Electron"*.
@@ -13,13 +16,18 @@ Written from the codebase at `72d2051b`. Builds on:
 - **D1 — Thin `StorageBackend` interface & compression *(Decided 2026-12-21)*:** Build NuoCAD's own thin `StorageBackend` interface (no third-party TS storage abstraction library). `.nuocad` ZIP archives use **maximum compression (`level: 9`)** for compressible parts (`manifest.json`, `log.jsonl`, `*.jsonl`, STEP/STL/OBJ/PLY/glTF assets) and **no ZIP compression (`level: 0`)** for `preview.png` (and already-compressed media assets). When saving PNG screenshots (including `preview.png`) outside of a zip file (directories, Git, GitHub, OPFS), use **maximum PNG compression** (`encodeMaxPng` / `recompressPngMax`: strip alpha to 8-bit RGB when opaque, adaptive per-row PNG filtering across None/Sub/Up/Average/Paeth, and zlib level 9).
 - **D2 — `load` / `save` verbs & ignore rules *(Decided 2026-12-21)*:** Use **`load`** and **`save`** (instead of `open` and `save`) on `StorageBackend`. The File menu still says **Open…** (Ctrl+O), **Open Demo Design…**, Save and Save As… (owner, 2026-12-21: one verb in the menu, and Open is what desktop apps say); `load` is the API's word, not the menu's. When loading from directories or shared filesystems, **always ignore system hidden files and dotfiles** (`.git`, `.DS_Store`, `.github`, `.gitignore`, `.nuocad-ignore`, `.directory`, `Icon\r`, `desktop.ini`, `Thumbs.db`), and support a gitignore-style **`.nuocad-ignore`** file with a built-in default ignore set (active even when no `.nuocad-ignore` file is present) that auto-ignores GitHub template files (`README.md`, `LICENSE`, `LICENSE.*`, `CONTRIBUTING.md`, etc.) and dotfiles. Ignored files are never read into `Project.files` and never modified or deleted on save.
 - **D3 — GitHub workflow & repository templates *(Decided 2026-12-21)*:**
-  - **Save to GitHub** supports creating a **new repository** for a newly saved project, asking whether to save in the **repo root** or a **subdirectory path**, defaulting to unpacked directory (with `.nuocad` ZIP as an option).
-  - Creating a new GitHub repo commits **template files** alongside the project: the default template includes a `README.md` (with preview image and project summary) plus sensible GitHub repo defaults (`.gitignore`, `.gitattributes`, `.nuocad-ignore`).
-  - **Load from GitHub** lists the authenticated user's repositories **plus** an input field for any other user's public repository (`owner/repo`). Repositories with project data in the root load directly; repositories with projects in subdirectories show a selector (with `preview.png` thumbnails) to choose which directory to load.
+  - **Save to GitHub** supports creating a **new repository** with a personal access token, asking whether to save in the **repo root** or a **subdirectory path**, defaulting to unpacked directory (with `.nuocad` ZIP as an option).
+  - The optional template adds a `README.md` with the project summary and a preview for an unpacked design
+    that has one, plus `.gitignore`, `.gitattributes` and `.nuocad-ignore`.
+  - **Open… › GitHub** lists accessible repositories and accepts a public `owner/repo`. A single root project
+    opens directly. A chooser lists projects in subfolders with previews for unpacked designs.
 - **D4 — Cloud & browser backends via direct APIs *(Decided 2026-12-21)*:** Implement **Dropbox**, **Google Drive**, **OneDrive**, and **S3-compatible** backends directly via their APIs using **`.nuocad` ZIP format**, and make **Browser OPFS** the **default storage backend for the web app**.
-- **D5 — Live 3D viewport preview on Save *(Decided 2026-12-21)*:** Auto-generate `preview.png` from the **current viewport state** during Save (unless pinned to a saved screenshot; headless `nuocad-mcp` renders via `src/view/headless.ts`). The Save dialog shows a **live 3D viewport** initialized to the current camera/state with the usual viewport manipulation widgets, keyboard and mouse bindings, and **no construction chrome**, letting the user frame the shot before pressing Save. Unlimited screenshots can be saved (`screenshots.jsonl` + `assets/<sha256>.png`) with one designated as `preview.png`.
+- **D5 — Live 3D viewport preview on Save *(Decided 2026-12-21)*:** Auto-generate `preview.png` from the **current viewport state** during Save (unless pinned to a saved screenshot; headless `nuocad-mcp` renders via `src/view/headless.ts`). The Save dialog shows a **live 3D viewport** initialized to the current camera/state with the usual viewport manipulation widgets, keyboard and mouse bindings, and **no construction chrome**, letting the user frame the shot before pressing Save. Up to 1,000 screenshots can be saved within the project limits (`screenshots.jsonl` + `assets/<sha256>.png`) with one designated as `preview.png`.
 - **D6 — OS file/folder icons *(Decided 2026-12-21)*:** Adopt native OS thumbnail providers for `.nuocad` ZIPs (`QLThumbnailProvider` macOS, `IThumbnailProvider` Windows, `.thumbnailer` Linux — reading uncompressed `preview.png`) plus opt-in Git-safe folder icons (`.git/info/exclude` on macOS/Windows/KDE; GVfs metadata on GNOME).
-- **D7 — Session tracks in Git *(Decided 2026-12-21)*:** Exclude `sessions/` by default in Git/GitHub commits (opt-in toggle per save/project), included in `.gitignore` of the default GitHub repo template.
+- **D7 — Session tracks in Git *(Decided 2026-12-21)*:** Git and GitHub omit new tracks by default.
+  Tick **Include session tracks** in Save As… to add this sitting's track on GitHub. Later saves of that design
+  to the same place in this sitting continue to include it. Leaving the box clear keeps tracks saved there
+  earlier for that design. The GitHub template lists `sessions/` in `.gitignore`.
 
 ## Where this came from (owner, 2026-12-21)
 
@@ -33,7 +41,7 @@ Two requests in one design:
    - Store any number of screenshots together with the project data.
    - Designate **one special representative screenshot as the preview/thumbnail** so Open dialogs and project browsers can display a preview image without loading or replaying the full design.
 
-## What exists today
+## Starting point before the storage change
 
 - **Logical project model** (`src/project/container.ts`): `Project` already separates the in-memory contents (`manifest`, `log`, `files: ReadonlyMap<string, Uint8Array>`), holding `manifest.json`, `log.jsonl`, content-addressed `assets/<sha256>.<ext>`, `sessions/<id>.jsonl`, `audio.jsonl`, `evidence.jsonl`, and any unknown files preserved verbatim.
 - **Tight coupling to single-blob ZIP I/O**:
@@ -43,7 +51,8 @@ Two requests in one design:
   - `src/project/png.ts` encodes/decodes deterministic RGBA PNGs with zero extra dependencies.
   - `src/runtime/thumbnail.ts` renders a 640×400 home-view PNG for `demos/*.png` (currently theme-coloured only).
   - `src/view/headless.ts` / `src/view/render.ts` renders headless screenshots with body and face appearances (used by the MCP `screenshot` view tool).
-- **Electron edition**: not yet built (`docs/plans/README.md` V6); the app currently runs in the browser (`nuocad.com` as a static SPA with no server), with Node hosts in `nuocad-mcp`, `nuocad-bridge`, and `scripts/project.ts`. Designing the storage abstraction cleanly now lets the browser app, Node/MCP hosts, and the upcoming Electron app share one storage core.
+- **Electron edition**: the desktop app shares the browser UI. The storage layer also serves Node hosts
+  such as `nuocad-mcp` and `scripts/project.ts`.
 
 ---
 
@@ -58,18 +67,20 @@ Two requests in one design:
 | **ZenFS** (`@zenfs/core`) | POSIX `node:fs` emulation in browser (IDB, OPFS, memory, HTTP) | Yes | Yes | No built-in drivers | No | **Skip as top-level abstraction.** Emulating POSIX `fs` (inodes/fds) is the wrong seam for GitHub/Dropbox/Drive APIs. (Only relevant if feeding `isomorphic-git` a browser virtual FS.) |
 | **remoteStorage.js** | Local-first browser sync protocol + optional Dropbox & Google Drive adapters | Yes | Partial (OAuth redirects need work) | Dropbox & Drive only (no OneDrive, WebDAV, S3) | No | **Skip.** Pulls in an opinionated IndexedDB sync engine and widget; Dropbox adapter has 150 MB limits; does not cover Git/GitHub, local Electron directories, or NuoCAD's explicit Save/revision conflict model. |
 | **rclone** (sidecar binary) | 70+ cloud backends via local HTTP `rc` API or VFS mount | **No** | Electron only (~50+ MB binary) | Nearly all of them | No | **Optional future Electron power-user backend only.** Too heavy for core; unusable in browser; no Git commits. |
-| **NuoCAD's own `ProjectStorage` interface (~200 LOC) + direct APIs / narrow helpers** | Exact `Project` tree + ZIP + fast preview + incremental diff saves + optimistic concurrency + sibling exports | Yes | Yes | Yes, each via clean native REST/PKCE | Yes (Git Data API + local `git`) | **Recommended.** |
+| **NuoCAD's own `StorageBackend` interface + direct APIs / narrow helpers** | Exact `Project` tree + ZIP + fast preview + incremental diff saves + optimistic concurrency + sibling exports | Yes | Yes | Yes, each via clean native REST/PKCE | Yes (Git Data API + local `git`) | **Recommended.** |
 
 **Why building our own thin abstraction + calling native APIs directly is better here:**
 
 1. **The seam is genuinely small and NuoCAD-specific.** NuoCAD does not need a generic POSIX filesystem or generic KV store; it needs:
    - Load/save a validated `Project` (as a logical entry map or `.nuocad` zip).
-   - Diff-aware saves: because `assets/<sha256>.<ext>` are immutable and content-addressed, backends skip re-writing/re-uploading unchanged assets automatically.
-   - Fast-path `readPreview(locator)` to fetch *only* `preview.png` for Open-dialog thumbnails without downloading 50 MB of STEP/mesh assets.
-   - Atomic multi-file writes/commits with optimistic concurrency (`etag` / `commitSha` / `rev`).
-   - Sibling file writes (`Also save as` STL/3MF/STEP) and future relative linked files (A3).
-2. **Consumer clouds differ fundamentally in auth, CORS, and atomicity.** No TS library cleanly unifies OAuth PKCE user auth, browser CORS rules, GitHub's Git Data API, Dropbox's `upload_session/finish_batch`, Google Drive's `drive.file` + Google Picker, and local atomic directory writes. Wrapping them in a third-party abstraction hides the exact semantics (concurrency, batch atomicity, scope limits) we must control.
-3. **Zero dependency bloat & clean licensing.** `package.json` currently has only two runtime dependencies (`fflate`, `zustand`). Calling GitHub REST, Dropbox HTTP, Google Drive v3, and Microsoft Graph directly with `fetch` matches `src/compute/` (`hfSpace.ts`, `openaiChat.ts`), keeps the `nuocad` library tarball tiny, and avoids pulling Node-only SDKs (`googleapis`, `@aws-sdk/client-s3`) into the browser bundle. Small focused helpers (`aws4fetch` ~5 KB for S3 SigV4, `isomorphic-git` only if pure-JS Git fallback is chosen) can be added strictly per backend as optional/lazy dependencies.
+   - Folder saves can skip unchanged assets. GitHub reuses matching blobs.
+   - Hosts can check `canFastPreview` before requesting thumbnails.
+   - Each service can use its own revision checks, such as a commit ID, Dropbox revision or ETag.
+   - Library callers can supply sibling exports where supported.
+2. **The services differ in sign-in, permissions and how they handle concurrent edits.** GitHub can commit
+   a tree at once. Dropbox, Drive, OneDrive and S3 store one zip per design.
+3. **Dependencies.** Direct HTTP requests keep provider SDKs out of the browser bundle. Local Git runs the
+   system `git` executable in Node.
 
 ### 1.2 Git and GitHub integration research
 
@@ -97,16 +108,19 @@ Two requests in one design:
 
 ### 1.3 Other cloud storage & file backup options
 
+This table compares options considered during planning. For the services and permissions in the app, see
+section 2.5a (signing in).
+
 | Backend | Browser SPA (static, no server) | Electron / Node | Auth | Atomic multi-file? | Recommended project format | Notes & Gotchas |
 |---|---|---|---|---|---|---|
 | **OS Sync Folders** (Dropbox / iCloud Drive / OneDrive / Google Drive Desktop / Nextcloud / Syncthing) | Chromium (`showDirectoryPicker`) | **Yes (native FS)** | OS client handles it | Single-file atomic rename for ZIP; ordered writes for directory | **`.nuocad` ZIP** for plain sync folders (avoids half-synced reads); **directory** for Git-managed folders | **Zero-code universal backup.** Users immediately get every sync provider + offline support once local ZIP + directory storage works. |
-| **Dropbox API** | **Yes (full CORS + PKCE)** | **Yes** | OAuth 2.0 PKCE (`App folder` `/Apps/NuoCAD/` or full) | **Yes** (`upload_session/start` + `append_v2` + `finish_batch` up to 1,000 files); optimistic concurrency via `rev` | Both (ZIP or directory; `content_hash` skips unchanged assets) | **Strongest direct browser cloud backend.** `App folder` avoids heavy compliance review; upload sessions support up to 350 GB; direct `fetch` or `dropbox` SDK. |
-| **Google Drive API v3** | **Yes (full CORS + GIS/PKCE)** | **Yes** | OAuth 2.0 PKCE (`drive.file` scope + Google Picker) | **No** (ID-based, no multi-file transaction) | **`.nuocad` ZIP** (single resumable upload; Drive auto-versions revisions) | **Critical:** stay on non-sensitive **`drive.file`** scope + Google Picker. Full `drive` scope triggers restricted verification and annual paid CASA security audits. |
-| **Microsoft OneDrive (Graph API)** | **Yes (full CORS + PKCE)** | **Yes** | OAuth 2.0 PKCE (`Files.ReadWrite.AppFolder` or `Files.ReadWrite`) | **No** (ETag `If-Match` per file) | **`.nuocad` ZIP** (OneDrive auto-versions single files) | Graph returns temporary `@microsoft.graph.downloadUrl`; SPA app registration in Entra ID handles PKCE without a client secret. |
+| **Dropbox API** | Yes | Yes | OAuth with PKCE, app folder | One file per design | ZIP | Checks Dropbox revisions |
+| **Google Drive API v3** | Yes | Yes | `drive.file` | Separate check and upload | ZIP | Tracks a file by ID even after a rename |
+| **Microsoft OneDrive (Graph API)** | Yes | Yes | OAuth with PKCE, `Files.ReadWrite.AppFolder` | One file per design | ZIP | Checks the ETag |
 | **WebDAV** (Nextcloud, ownCloud, Synology, Hetzner Storage Box, Koofr) | **Usually blocked by CORS** (custom verbs `PROPFIND`/`MKCOL` require server CORS config) | **Yes** | Basic / App Password / OAuth2 | No (single-file `PUT` + `MOVE` atomic for ZIP) | **`.nuocad` ZIP** (or directory in Electron) | High value for European / privacy-focused / self-hosted users; best served via Electron / `nuocad-bridge` (or CORS-configured Nextcloud). |
-| **S3-compatible** (AWS S3, Cloudflare R2, Backblaze B2, MinIO, Garage) | Yes (if user configures bucket CORS) | **Yes** | Access key / SigV4 (`aws4fetch`, ~5 KB) or presigned URLs | No multi-key transaction (write `assets/*` first, then `manifest.json`/`log.jsonl`) | **Directory** (key prefix; immutable `assets/*` never re-uploaded) or ZIP | Great for teams, automated backups, and future NuoCAD server storage. |
+| **S3-compatible** | Yes with [bucket CORS](../deploy.md#s3-bucket-settings) | Desktop limited to [listed hosts](../desktop/reference.md#storage-hosts) | Access keys and SigV4 | Conditional writes with ETag checks where supported | ZIP | One object per design |
 | **Apple iCloud Drive** | **No public Drive API** | **Local folder on macOS** (`~/Library/Mobile Documents/com~apple~CloudDocs/`) | OS / CloudKit | Local FS semantics | Local FS backend (`.nuocad` ZIP) | Apple exposes no REST API for arbitrary iCloud Drive folders. CloudKit JS only writes to an app-private structured DB (`CKAsset`), requires a paid Apple Developer account, and doesn't show as normal files in Finder. **Use local FS on macOS instead of CloudKit JS.** |
-| **Browser OPFS** (Origin Private File System) | **Yes (all modern browsers)** | Yes | None (local origin) | Ordered writes / sync access handles in worker | **Directory** | Ideal for **autosave / crash recovery / in-browser workspace** on `nuocad.com` so closing a tab never loses work. |
+| **Browser OPFS** (Origin Private File System) | Yes where available | Yes | Local origin | Explicit saves | Directory or ZIP | Browser Workspace is the default in the web app. Autosave remains open. |
 
 ---
 
@@ -115,21 +129,17 @@ Two requests in one design:
 ### 2.1 Layering: separate Logical Project, Format Codec, and Storage Backend
 
 ```
-  UI (File menu, Open/Save dialogs, Also save as)     MCP / CLI (nuocad-mcp, nuocad-bridge, scripts/project.ts)
-                        │                                                       │
-                        └───────────────────────────┬───────────────────────────┘
-                                                    ▼
-                                     ProjectSession / StorageRegistry
-                                                    │
-                    ┌───────────────────────────────┼───────────────────────────────┐
-                    ▼                               ▼                               ▼
-          ProjectTree (pure)                Format Codecs                   StorageBackend(s)
-   - Project <-> Map<path, Uint8Array>      - ZipCodec (.nuocad)            - BrowserFileBackend (FSA / download)
-   - manifest.json / log.jsonl checks       - BareLogCodec (.jsonl)         - LocalFsBackend (Node / Electron: zip + dir)
-   - pathError, asset SHA-256 checks        - DirectoryCodec (entry map)    - LocalGitBackend (system git / isomorphic-git)
-   - MAX_ENTRIES / MAX_PART / MAX_TOTAL     - FastPreviewReader (preview    - GitHubBackend (Git Data API)
-   - preview.png + screenshots.jsonl          only, without full unpack)    - OpfsBackend (browser workspace/autosave)
-   - unknown files preserved verbatim                                       - CloudBackends (Dropbox, Drive, OneDrive, WebDAV, S3)
+  File › Open… / Save / Save As…              nuocad-mcp / scripts/project.ts
+    ├─ Local file (picker or download)           ├─ Local file
+    ├─ Local folder (directory picker)           └─ Local folder (Node)
+    └─ StorageRegistry
+         ├─ Browser Workspace (OPFS)          Library hosts can also use
+         ├─ GitHub                              ├─ LocalFsBackend
+         └─ Dropbox / Drive / OneDrive / S3     └─ LocalGitBackend (system Git)
+
+  .nuocad zip (container.ts) or unpacked entries
+                        ↕
+  Project validation (tree.ts) ↔ Project (manifest, log, files)
 ```
 
 #### 1. Pure Project Tree (`src/project/tree.ts`, extracted from `src/project/container.ts`)
@@ -138,17 +148,19 @@ Every storage backend — ZIP, local directory, Git, GitHub, Dropbox, OPFS — p
 
 - `projectToEntries(project, bounds?) -> Map<string, Uint8Array>`: produces canonical relative paths (`manifest.json`, `log.jsonl`, `preview.png`, `screenshots.jsonl`, `audio.jsonl`, `evidence.jsonl`, `sessions/<id>.jsonl`, `assets/<sha256>.<ext>`, plus preserved unknown files), checks `MAX_ENTRIES`, `MAX_PART_BYTES`, `MAX_TOTAL_BYTES`, and rejects invalid paths (`pathError`).
 - `entriesToProject(entries) -> ProjectRead`: validates `manifest.json` (`nuocad-project/1`, refuses newer container versions with `E_PROJECT_NEWER`), `log.jsonl` (valid UTF-8), path hygiene (`E_PROJECT_PATH`), asset hash integrity (`E_PROJECT_ASSET`), and bounds (`E_PROJECT_BOUNDS`).
-- `diffEntries(prev, next) -> { added, modified, removed, unchanged }`: compares entry byte hashes (SHA-256 or Git blob SHA-1) so directory, Git, GitHub, and cloud backends only write/upload changed files! Because `assets/<sha256>.<ext>` are immutable, a typical save after editing a sketch only touches `log.jsonl` (and `preview.png` if auto-preview updated).
-- `src/project/container.ts` keeps `readProject`, `writeProject`, `readDesignFile` exported with identical signatures (full backward compatibility for `nuocad` library consumers), delegating validation to `tree.ts`, plus adds `readZipPreview(bytes)` to extract *only* `preview.png` from a `.nuocad` zip by scanning its central directory without inflating any other part.
+- `diffEntries(prev, next)` compares entry digests (SHA-256) for incremental folder writes. GitHub compares Git blob IDs before uploading. Dropbox, Drive, OneDrive and S3 receive a whole zip.
+- `src/project/container.ts` keeps `readProject`, `writeProject`, `readDesignFile` exported for existing `nuocad` library consumers, delegating validation to `tree.ts`, plus adds `readZipPreview(bytes)` to extract *only* `preview.png` from a `.nuocad` zip by scanning its central directory without inflating any other part.
 
 #### 2. The `StorageBackend` & `ProjectLocator` interfaces (`src/storage/types.ts`)
+
+The following excerpts show the contract in use. See [types.ts](../../src/storage/types.ts) for the full types.
 
 ```ts
 export type ProjectEncoding = "zip" | "directory" | "bare-log";
 
 /** Opaque, JSON-serializable address of a project on a backend (safe to persist in Recent Files). */
 export interface ProjectLocator {
-  readonly backend: string;             // "local-fs" | "browser-fs" | "local-git" | "github" | "dropbox" | "opfs" | ...
+  readonly backend: string;             // "local-fs" | "opfs" | "local-git" | "github" | "dropbox" | ...
   readonly encoding: ProjectEncoding;   // decided by the backend (or user override where backend supports both)
   readonly displayName: string;         // human-readable design title
   readonly displayPath: string;         // e.g. "owner/repo/brackets/servo-mount (main)" or "/Users/.../bracket.nuocad"
@@ -160,8 +172,8 @@ export interface StorageCapabilities {
   readonly defaultEncoding: ProjectEncoding;
   readonly canList: boolean;            // supports browsing projects in a custom Open dialog
   readonly canFastPreview: boolean;     // supports reading preview.png without full project load
-  readonly canWriteSiblings: boolean;   // supports Also save as beside the project
-  readonly canReadSiblings: boolean;    // supports relative linked files (A3)
+  readonly canWriteSiblings: boolean;   // can write files alongside the design
+  readonly canReadSiblings: boolean;    // can read relative linked files
   readonly versioned: boolean;          // supports commit messages, history, branches
 }
 
@@ -183,12 +195,13 @@ export interface LoadedProject {
 export interface ProjectSummary {
   readonly locator: ProjectLocator;
   readonly name: string;
+  readonly encoding: ProjectEncoding;
   readonly modifiedAt?: string;
   readonly hasPreview?: boolean;
 }
 
 export interface SaveOptions {
-  readonly previous?: SavedState;       // enables diff-only writes + optimistic concurrency check
+  readonly previous?: Pick<SavedState, "revisionToken" | "entryDigests">;
   readonly commitMessage?: string;      // used by Git / GitHub backends
   readonly includeSessions?: boolean;   // backend default: true for local/zip, false for Git/GitHub
   readonly alsoExports?: readonly { readonly name: string; readonly bytes: Uint8Array }[];
@@ -203,15 +216,15 @@ export interface StorageBackend {
   load(locator: ProjectLocator, signal?: AbortSignal): Promise<LoadedProject>;
   save(locator: ProjectLocator, project: Project, options?: SaveOptions, signal?: AbortSignal): Promise<SavedState>;
 
-  /** Fast path for Load dialogs: returns preview.png bytes (or null if none) without loading assets/log. */
+  /** Returns preview.png bytes or null. Check canFastPreview before listing thumbnails. */
   readPreview?(locator: ProjectLocator, signal?: AbortSignal): Promise<Uint8Array | null>;
 
-  /** Browse projects within a folder, repo, or cloud account (for the NuoCAD Load/Save browser). */
+  /** Browse projects within a folder, repo, or cloud account (for the Open dialog). */
   list?(scope?: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<readonly ProjectSummary[]>;
 
-  /** Write/read sibling files (Also save as exports; future linked STEP/design files). */
-  writeSibling?(locator: ProjectLocator, name: string, bytes: Uint8Array): Promise<void>;
-  readSibling?(locator: ProjectLocator, name: string): Promise<Uint8Array | null>;
+  /** Write/read sibling files (exports and linked files). */
+  writeSibling?(locator: ProjectLocator, name: string, bytes: Uint8Array, signal?: AbortSignal): Promise<void>;
+  readSibling?(locator: ProjectLocator, name: string, signal?: AbortSignal): Promise<Uint8Array | null>;
 }
 ```
 
@@ -226,15 +239,25 @@ export interface CommitSummary {
 }
 
 export interface VersionedStorageBackend extends StorageBackend {
-  listBranches(scope: Readonly<Record<string, unknown>>): Promise<readonly string[]>;
-  history(locator: ProjectLocator, limit?: number): Promise<readonly CommitSummary[]>;
+  listBranches(scope: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<readonly string[]>;
+  history(locator: ProjectLocator, limit?: number, signal?: AbortSignal): Promise<readonly CommitSummary[]>;
   loadAt(locator: ProjectLocator, ref: string, signal?: AbortSignal): Promise<LoadedProject>;
-  createBranch?(scope: Readonly<Record<string, unknown>>, name: string, fromRef: string): Promise<void>;
+  createBranch?(scope: Readonly<Record<string, unknown>>, name: string, fromRef: string, signal?: AbortSignal): Promise<void>;
 }
 ```
 
-**Conflict handling (every remote/versioned backend):**
-- When `options.previous?.revisionToken` differs from the current remote/disk state (e.g., another collaborator pushed a commit, or Dropbox synced a newer revision), `save()` refuses with a typed `StorageError` (`code: "Conflict"`, carrying remote ref/rev) rather than silently overwriting. The UI offers: *Save to a new branch / Save As*, *Reload latest*, or *Force overwrite*.
+**Conflicts and cancellation**
+
+- Pass the last load or save as `previous`. A revision mismatch raises `StorageError` with code `Conflict`.
+  The Save dialog offers **Force Overwrite** for that destination and **Reload Latest** for the current design.
+  A new design at a taken name requires confirmation. Google Drive creates another file with that name.
+- Google Drive checks the file ID, trash status and content revision before uploading. A rename in Drive survives.
+  The check and upload are separate, so an edit during upload survives only in Drive's version history.
+- S3 keeps the bucket and endpoint in the locator. Restore the original endpoint and credentials if the settings
+  change, or use Save As… for another destination. The [bucket's CORS settings](../deploy.md#s3-bucket-settings) affect revision checks.
+- Cancel in the dialog stops a pending storage request. The network timeout allows a minute without a response,
+  plus time to send the request body. Open follows pages of results and finds designs inside subfolders of
+  Dropbox's and OneDrive's app folders.
 
 ---
 
@@ -258,19 +281,23 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
     <id>.jsonl                session tracks (optional / omitted in Git by default)
 ```
 
-**Crash safety & sync-folder safety when writing a directory:**
-1. **Confinement & symlink safety**: reuse `readConfined` / `isBelow` discipline from `src/mcp/files.ts`; refuse symlinks pointing outside the project directory on read and write.
-2. **Write order**:
-   - First, write new `assets/<sha256>.<ext>` files (skip any already existing with matching size — content-addressed!). Write each via `.tmp` + atomic `rename`.
-   - Next, write `preview.png`, `screenshots.jsonl`, `audio.jsonl`, `evidence.jsonl`, `sessions/*` (only changed entries, via `.tmp` + `rename`).
-   - Last, atomically replace `log.jsonl` and `manifest.json`.
-   - Finally, remove deleted entries that are no longer in `project` — **crucially, NEVER delete files outside the known NuoCAD project surface or unknown user files in a repo root** (see §2.3 below!).
-3. **Preserving non-project files in a shared directory (especially a Git repo root!)**:
-   - Think carefully: if a project lives directly at a **Git repo root**, that directory ALSO contains `.git/`, `.gitignore`, `README.md`, `LICENSE`, `.github/`, and maybe `Also save as` outputs (`part.stl`, `part.step`)!
-   - Therefore, a directory/Git backend MUST distinguish:
-     - **Project-managed paths**: `manifest.json`, `log.jsonl`, `preview.png`, `screenshots.jsonl`, `audio.jsonl`, `evidence.jsonl`, `assets/**`, `sessions/**` (plus any path recorded in `manifest.json`'s optional `"managed"` list if needed later).
-     - **Foreign repo/folder files** (`.git/**`, `.github/**`, `.gitignore`, `README.md`, `LICENSE`, `*.stl`, `*.3mf`, `*.step`, other sibling project directories): **NEVER read into `Project.files`, NEVER validated as project parts, and NEVER deleted on Save!**
-   - Wait — contrast this with `.nuocad` ZIPs, where unknown entries inside the archive ARE preserved verbatim (`Project.files`). For directory/Git backends, scoping read/write to the project's managed entries + ignoring `.git/` and foreign repo files prevents accidentally slurping a 100 MB `.git/objects` folder or sibling projects into `Project.files`! (This is a critical architectural rule — called out in Open Decisions.)
+**Shared folder rules** (`folderUse` and `planFolderSave` in `src/project/tree.ts`)
+
+- The app needs a Chromium-based browser or the desktop app for local folders. Save (Ctrl+S) returns to the
+  folder it opened or saved. It compares times and sizes of the log, manifest, screenshot index, audio index
+  and export evidence and asks before replacing a changed design.
+- Folders, local Git and GitHub distinguish a NuoCAD manifest with a log from another program's files.
+  A conflicting name such as another program's `manifest.json` requires confirmation or blocks the save.
+  Names that differ only in case count as the same when checking for collisions.
+- NuoCAD manages the six root files above, assets named by hash and recorder tracks (`sessions/s<digits>.jsonl`).
+  Only stale managed files of an existing project are removed. Other files stay, including personal files
+  in `assets/` and `sessions/`. Unknown files carried by a design cannot displace a user's file at the destination.
+  Hidden files and ignored extras are skipped. The default rules cover repository files such as `README.md`.
+  `.nuocad-ignore` adds gitignore-style patterns. They cannot hide a design's hashed assets.
+- Write changed assets first, then sidecars and preview, then the log and manifest, then remove stale entries.
+  Node uses temporary files and renames. A missing or differently sized asset is written again. A same-size
+  edit can escape this check and fail hash validation at the next open (see [TODOS.md](../../TODOS.md#p2--file-storage)).
+- The app's **Export on save** writes only beside a local `.nuocad` file. Other destinations report skipped exports.
 
 ---
 
@@ -282,7 +309,7 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
 |---|---|---|---|
 | **Single-project repo, unpacked** *(default)* | `directory` at repo root (`subpath: ""`) | `/manifest.json`, `/log.jsonl`, `/preview.png`, `/assets/...`, `/README.md` | One GitHub repo dedicated to one CAD project; PRs show clean diffs on `log.jsonl` and rendered `preview.png`. |
 | **Multi-project repo, unpacked** *(default for subdirs)* | `directory` at `subpath: "parts/servo-mount"` | `/parts/servo-mount/manifest.json`, `/parts/servo-mount/log.jsonl`, `/parts/servo-mount/preview.png`, `/parts/wing-rib/...` | A whole assembly, product line, or personal CAD library in one repo, each project in its own directory. |
-| **Single-project or multi-project repo, ZIP** *(optional)* | `zip` at `subpath: "bracket.nuocad"` or `"parts/bracket.nuocad"` | `/parts/bracket.nuocad` (and optionally `/parts/bracket.preview.png` or read from ZIP) | Compact single-file download from GitHub releases/UI; simpler when someone wants one opaque artifact. |
+| **Single-project or multi-project repo, ZIP** *(optional)* | `zip` at `subpath: "bracket.nuocad"` or `"parts/bracket.nuocad"` | `/parts/bracket.nuocad` | Compact single-file download from GitHub releases/UI; simpler when someone wants one opaque artifact. |
 
 #### Project discovery inside a repository
 
@@ -291,7 +318,7 @@ When opening a repo (local Git or GitHub):
   - Any directory containing both `manifest.json` and `log.jsonl` is listed as an unpacked NuoCAD project (including repo root `""`).
   - Any `*.nuocad` file is listed as a ZIP NuoCAD project.
   - For each unpacked project, if `<prefix>/preview.png` exists in the tree, lazy-load its thumbnail for the Open dialog card!
-  - For a ZIP project in GitHub, optionally fetch the thumbnail on demand (or store a sibling `<name>.preview.png` only if requested — see Open Decisions).
+  - Open skips thumbnails for GitHub ZIPs to avoid fetching the whole design.
 
 #### Atomic multi-file commit flow (GitHub Git Data API)
 
@@ -303,25 +330,26 @@ When opening a repo (local Git or GitHub):
 4. Build `tree[]` against `base_tree`:
    - Added/modified project-managed entries with their blob SHAs.
    - Deleted project-managed entries (within `subpath` and within NuoCAD's managed set only!) with `sha: null`.
-   - Optionally include `Also save as` exports (`*.stl`, `*.3mf`, `*.step`) in the **exact same atomic commit**!
-5. Create tree (`POST /git/trees`), create commit (`POST /git/commits` with user's commit message or sensible default like `"Save <name> (rev <n>)"` + summary of recent step intents!), update branch ref (`PATCH /git/refs/heads/{branch}`, `force: false`).
-6. On HTTP 422 (non-fast-forward conflict), return typed `Conflict` error; never lose local state.
+   - A library caller can supply sibling exports in `alsoExports`.
+5. Create the tree and commit with the supplied message or `Save <name>`. Advance the branch with `force: false`,
+   even after Force Overwrite. A concurrent push can still stop the update.
+6. A rejected non-fast-forward update returns `Conflict`.
 
-#### Local Git backend (Electron / Node / `nuocad-bridge`)
+Creating a repository in the dialog requires a personal access token. With desktop sign-in, create it on
+GitHub and grant access first. If creation succeeded but the first save failed, retry under **Existing repository**.
 
-- Operates on a local Git working tree:
-  1. Writes project files (directory or `.nuocad` zip) into `<repoRoot>/<subpath>`.
-  2. Stages ONLY the project's managed paths (`git add -- <paths>`) — never stages unrelated dirty files the user has in the repo!
-  3. Commits with the user's message (or auto-generated summary from new log entry intents since last commit).
-  4. Optional **Push** / **Pull** / **Branch switch** / **History viewer** (open any past commit read-only, or Watch Construction Replay of it!).
-- Supports **two workflows** smoothly:
-  - *Manual Git*: save as unpacked local directory inside a Git repo; user runs `git` themselves (already works in slice S2!).
-  - *Integrated Git*: NuoCAD creates commits, shows branch/dirty/ahead-behind status, browses commit history, and pushes/pulls to remotes including GitHub (slice S3!).
+#### Local Git backend (Node library)
+
+`LocalGitBackend` from `nuocad/mcp/server` uses system Git. It writes the unpacked project or zip, stages
+the paths for that save and commits with the supplied message or `Save <name>`. It supports listing and creating
+branches, reading history, opening a past commit, pushing and pulling. In the app, save to a local folder and
+use Git separately. History for both Git and GitHub remains a library feature.
 
 #### Session tracks (`sessions/<id>.jsonl`) in Git
 
 - Session tracks record every camera orbit, click, and hesitation on every sitting. Committing them by default causes noisy diffs and leaks editing habits into public repos.
-- **Recommendation**: `includeSessions` defaults to **`false`** for Git/GitHub backends (and local directory saves inside a Git repo can offer a `.gitignore` entry for `sessions/`), while staying **`true`** for local `.nuocad` ZIPs (preserving existing behavior). Users can toggle "Include session tracks" per project/save.
+- **D7 (session tracks in Git)** sets `includeSessions` to false by default for Git and GitHub. Pass true
+  to include tracks. Local saves include them by default. See the GitHub checkbox behavior at the top.
 
 ---
 
@@ -336,7 +364,7 @@ assets/<sha256>.png           full-resolution PNG (or WebP/JPEG) bytes of each s
 ```
 
 - **Why `screenshots.jsonl` + `assets/<sha256>.<ext>`** (same sidecar pattern as `audio.jsonl` and `evidence.jsonl`):
-  - Unlimited screenshots (bounded only by container limits, e.g. `MAX_SCREENSHOTS = 1_000`, per-image cap e.g. 16 MiB).
+  - Up to 1,000 screenshots, at most 16 MiB per image, within the project limits.
   - Adding, renaming, deleting, or changing the preview screenshot does **not** append to `log.jsonl` and does **not** advance the construction revision.
   - Each `screenshots.jsonl` line records:
     ```ts
@@ -350,26 +378,26 @@ assets/<sha256>.png           full-resolution PNG (or WebP/JPEG) bytes of each s
       readonly height: number;
       readonly title?: string;          // e.g. "Isometric view", "Mounting flange detail"
       readonly caption?: string;
-      readonly camera?: { readonly pos: [number, number, number]; readonly target: [number, number, number]; readonly up: [number, number, number]; readonly fov?: number; readonly ortho?: boolean };
+      readonly camera?: ScreenshotCamera; // target, yaw, pitch, distance and optional roll, perspective and fov
       readonly source: "viewport" | "headless" | "agent" | "imported";
     }
     ```
-  - Header line also carries optional preview metadata (or in `manifest.json` under `"preview"`):
-    - `preview`: `{ "mode": "auto" }` (default: regenerated on Save from the current design) OR `{ "mode": "pinned", "screenshotId": "<id>" }` (user/agent explicitly designated a saved screenshot as the preview, so Save keeps it as `preview.png` until unpinned or replaced).
+  - The header's `preview` is `{ "mode": "auto" }` or `{ "mode": "pinned", "screenshotId": "<id>" }`.
 - **Why ALSO write the chosen preview directly to top-level `preview.png`:**
-  1. **Single-read thumbnail fast path across every backend**:
+  1. **Reading a preview without replaying the design**
      - Directory backend: `fs.readFile(dir + "/preview.png")`.
      - ZIP backend: scan central directory → inflate only `preview.png` (milliseconds, no full archive unpack).
      - GitHub backend: `GET /repos/{owner}/{repo}/git/blobs/{previewSha}` (one small request, no asset downloads).
-     - Dropbox/S3/OPFS: fetch `<prefix>/preview.png` directly.
+     - OPFS reads the folder's preview or the ZIP entry. Cloud ZIPs require downloading the file.
   2. **Human-visible in Finder, Explorer, and GitHub**: browsing an unpacked project folder or GitHub repo immediately shows `preview.png` without needing NuoCAD to parse `screenshots.jsonl`.
-  3. **Fixed thumbnail sizing for `preview.png`**: e.g. max 640×400 PNG (matching `THUMB_WIDTH` × `THUMB_HEIGHT` in `src/runtime/thumbnail.ts`, typically 15–60 KB), while the full-resolution screenshot in `assets/<sha256>.png` keeps its original resolution!
-- **How auto-preview is captured on Save**:
-  - In the **browser / Electron UI**: if `preview.mode === "auto"` and the design has geometry (bodies or sketches), render a clean thumbnail from the home view (using `src/view/headless.ts` with body/face appearances — fixing `TODOS.md`'s note that `thumbnail.ts` lacks appearances — or capture the WebGL canvas from home view / current camera; see Open Decision Q4).
-  - In **headless `nuocad-mcp` / CLI**: render automatically via `src/view/headless.ts` on `file.save` when `preview.mode === "auto"`, so agent-built designs also get crisp thumbnails!
-  - If the design is empty (no bodies/sketches), omit `preview.png` (and remove stale `preview.png` if all bodies were deleted under `mode: "auto"`).
-- **Preview in Open dialogs**:
-  - In NuoCAD's **Project Browser / Open dialog** (for local folders, Git/GitHub repos, Dropbox, OPFS, Recent Files): display cards/rows with `preview.png` thumbnail, project name, format badge (ZIP / Directory / Git), branch/commit info, and last-modified timestamp.
+  3. **Two sizes.** The Save dialog captures a 640×400 preview and 1280×800 screenshots. PNG compression
+     applies to these pictures. Re-encoding arbitrary PNG assets would invalidate their content hashes.
+- **Automatic preview**. Save As… uses the live 3D view in the dialog. Save uses the current camera when the
+  design revision changes or the preview is missing. Turning the view alone keeps the existing preview.
+  A pinned screenshot stays until unpinned or replaced. With no bodies an automatic preview can be absent.
+  Headless `nuocad-mcp` uses the software renderer on `file.save`.
+- **Open** shows thumbnails for the Browser Workspace and unpacked GitHub designs. The other cloud services
+  have no fast preview in the dialog yet.
 
 #### OS file-manager icons & thumbnails (Electron / desktop)
 
@@ -394,15 +422,16 @@ Using `preview.png` as the actual file or folder icon in macOS Finder, Windows E
 
 ### 2.5 Agent parity (`AGENTS.md`)
 
-Every storage and screenshot feature is designed to work through MCP as well as the UI:
+The local file tools are built. Remote operations need a host-approved set of destinations. Screenshot edits
+need commands for data kept outside the log. Both are tracked in [TODOS.md](../../TODOS.md#p2--file-storage).
 
 | Capability | UI surface | MCP / Agent surface |
 |---|---|---|
-| Save / Open ZIP or directory | File › Save / Open / Open Folder… / Save as Folder… | `file.save` (`path`, `format?: "zip" | "directory"`, `commit_message?`) and `doc.open` (`path` — auto-detects `.nuocad`, directory with `manifest.json`, or `.jsonl`) in `src/ops/commands/file.ts` & `src/mcp/files.ts` |
-| List projects & previews | Project Browser / Open dialog | `storage.list` / `storage.preview` (or extended `file` tool) |
-| Screenshots & preview | Screenshot toolbar/panel ("Save Screenshot", "Set as Preview", gallery) | `project.screenshot.add` (from view renderer or image), `project.screenshot.list`, `project.screenshot.remove`, `project.screenshot.set_preview` (all in `src/ops/commands/` + `nuocad/mcp`) |
-| Git / GitHub commit, branch, history | Git status bar, Commit dialog, GitHub repo browser | `git.status`, `git.commit`, `git.history`, `git.open_at`, `git.branches` via host handlers in `nuocad-mcp` / `nuocad-bridge` / Electron MCP |
-| Interactive OAuth sign-in (GitHub / Dropbox / Drive) | Preferences › Storage / Connect account button | **UI-only (human auth)** — noted explicitly here and in `TODOS.md` when built; agents use the already-connected account or host-configured token, never handle raw credentials. |
+| Save / Open ZIP or directory | File › Save, Save As… and Open… | `file.save` and `doc.open` in `src/mcp/files.ts`. Use `format: "directory"` to create a folder or write into a nonempty one without a project. Another program's manifest blocks the save. An existing design can be replaced without a prompt or revision check. |
+| List projects & previews | Open… | Proposed `storage.list` and `storage.preview` |
+| Screenshots & preview | Save As… | Proposed `project.screenshot.*` |
+| Git / GitHub | Open… and Save As… support GitHub. Local Git and history are library features. | Proposed Git commands |
+| Interactive sign-in | Account controls in both dialogs | UI only. A person grants access. |
 
 ### 2.5a Signing in *(built 2026-12-27)*
 
@@ -434,18 +463,22 @@ in `src/storage/signIn.ts`; no secret is in the code. Only Google's desktop clie
   "Testing".
 - **GitHub can't create a repository** for a signed-in user: that takes the permission "Administration", which would
   also let NuoCAD delete repositories. The dialog points to GitHub's own page; a personal access token still can.
-- **Remembered** by default in the desktop edition, in the keychain; forgotten by default in the browser, which could only
-  keep it unencrypted in its storage (owner, 2026-12-27). A keychain that can't be read at a start (macOS asks again after
-  a new build, and a person may say no) loses nothing: the kept credentials stay as they are, the user is told, and a new
-  sign-in has them read once more, to keep both. In the browser, a tab takes up what another one stored before it writes.
+- **Remember** defaults to off in the browser. Turning it on stores credentials unencrypted in the configured
+  preferences storage. Tabs pick up changes made in other tabs.
+- **Remember** defaults to on in the desktop app. The main process encrypts `storage-secrets.json` with the
+  system keychain. Without a usable keychain it warns and writes an unencrypted owner-only file. If decryption
+  fails, it retries before saving new credentials and can set the old ones aside in `storage-secrets-unread.json`.
+  A later successful read restores missing credentials except for services disconnected since. Turning off
+  Remember clears both files. A file that cannot be opened at all is a separate [open case](../../TODOS.md#p2--file-storage).
 - **Disconnect** forgets the sign-in, and ends it at Dropbox, or says that it could not. Microsoft, Google and GitHub end it in the account's settings; Google's
   own way would also cut off NuoCAD on the user's other computers.
 - **UI only**, for want of an agent that could sign in as a person (`TODOS.md`).
 
 ### 2.6 Privacy & `nuocad.com` deployment contract (`docs/deploy.md`)
 
-- Local storage (ZIP, directory, OPFS, local Git via Electron/`nuocad-bridge`) sends nothing off the user's machine.
-- Connecting a remote backend (GitHub, Dropbox, Google Drive, OneDrive, WebDAV, S3) only talks to that provider when the user explicitly signs in / configures it — matching `docs/deploy.md`'s rule for Vectorize and `nuocad-bridge`.
+- Saving locally (ZIP, directory, OPFS or a local Git commit) needs no remote service.
+- The app contacts a storage provider when the user chooses one or returns to a design stored there.
+  See [deployment](../deploy.md) for callbacks and the [desktop host list](../desktop/reference.md#storage-hosts).
 - Before shipping any remote backend on `nuocad.com`, update `site/privacy/index.html` in the same PR.
 
 ---
@@ -461,7 +494,7 @@ not yet exposed through MCP — `project.screenshot.*`, `storage.list`/`storage.
    - *Recommendation:* **(a)** Plain directory (and recognize `*.nuocad/` too). A Git repo root is always a plain directory, and plain folders work cleanly on Windows, Linux, and macOS without Finder hiding their contents when debugging.
 
 2. **Q2 — Foreign files in a shared directory (especially Git repo root).**
-   - *Options:* (a) Directory and Git backends manage ONLY NuoCAD's project paths (`manifest.json`, `log.jsonl`, `preview.png`, `screenshots.jsonl`, `audio.jsonl`, `evidence.jsonl`, `assets/**`, `sessions/**`) and leave all other files (`.git/`, `README.md`, `LICENSE`, `*.stl`, sibling project dirs) untouched; (b) Slurp all non-`.git` files into `Project.files`.
+   - *Options:* (a) Directory and Git backends manage ONLY NuoCAD's project paths (`manifest.json`, `log.jsonl`, `preview.png`, `screenshots.jsonl`, `audio.jsonl`, `evidence.jsonl`, `assets/<sha256>.<ext>`, `sessions/s<digits>.jsonl`) and leave all other files (`.git/`, `README.md`, `LICENSE`, `*.stl`, sibling project dirs) untouched; (b) Slurp all non-`.git` files into `Project.files`.
    - *Recommendation:* **(a)**. Slurping a repo root would pull unrelated docs, CI configs, and sibling projects into `Project.files` and blow past `MAX_TOTAL_BYTES`. (ZIP archives keep preserving unknown entries verbatim as today.)
 
 3. **Q3 — Session tracks (`sessions/<id>.jsonl`) in Git/GitHub commits.**
@@ -488,7 +521,8 @@ not yet exposed through MCP — `project.screenshot.*`, `storage.list`/`storage.
 
 ## Part 4: Implementation slices, in order
 
-Each slice lands with unit/integration tests, recorded session coverage where commands change, and passes `scripts/test.sh --all`.
+The table and completion criteria below record the intended scope. For the built subset see the status above,
+the API in section 2.1 (storage interfaces) and section 2.5 (agent access). Each slice lands with unit/integration tests, recorded session coverage where commands change, and passes `scripts/test.sh --all`.
 
 | Slice | Scope | Effort | Depends on |
 |---|---|---|---|
