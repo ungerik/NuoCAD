@@ -8,6 +8,7 @@ import { pickRay } from "./pick.js";
 import type { Screen } from "./project.js";
 import { heldRefs, resolveRef } from "./refs.js";
 import type { Bounds, ViewScene } from "./scene.js";
+import { sectionedScene } from "./section.js";
 import type { Vec3 } from "../kernel/types.js";
 
 export interface LabelAnswer {
@@ -30,18 +31,26 @@ export function labelAnswer(kind: LabelKind | "none", s: ViewScene, pixels: read
     // What the picture was asked to leave out is no news to who asked (upstream omits it too).
     if (s.picture?.leftOut.has(b.name)) continue;
     if (s.hiddenBodies.has(b.name)) hidden.push({ body: b.name, why: "hidden by the user" });
-    else if (kind === "bodies" && (seen.get(b.name) ?? 0) < MIN_PIXELS) hidden.push({ body: b.name, why: "covered" });
+    else if (kind === "bodies" && (seen.get(b.name) ?? 0) < MIN_PIXELS) hidden.push({ body: b.name, why: cutWhole(s, b.name) ? "cut away by the section" : "covered" });
   }
   return { ...table, hidden };
 }
 
-/** What each pixel of a picture meets. */
-export function pickPixels(pixels: readonly (readonly [number, number])[], screen: Screen, s: ViewScene, bounds: Bounds | null): (PickHit | null)[] {
+/** Whether the section on show leaves nothing of a body, wherever it stands. */
+function cutWhole(s: ViewScene, body: string): boolean {
+  const cut = sectionedScene(s), at = cut.snapshot!.bodies.filter((b) => b.name === body);
+  return !!cut.section && at.length > 0 && at.every((b) => cut.meshes.get(b.meshId)?.indices.length === 0);
+}
+
+/** What each pixel of a picture meets, under the design's section on show. */
+export function pickPixels(pixels: readonly (readonly [number, number])[], screen: Screen, whole: ViewScene, bounds: Bounds | null): (PickHit | null)[] {
+  const s = sectionedScene(whole);
   return pixels.map(([x, y]) => pickRay(screen.rayAt(x, y), s, bounds, { screen, x, y }));
 }
 
-/** What each world ray meets. */
-export function pickRays(rays: readonly { readonly origin: Vec3; readonly dir: Vec3 }[], s: ViewScene, bounds: Bounds | null): (PickHit | null)[] {
+/** What each world ray meets, under the design's section on show. */
+export function pickRays(rays: readonly { readonly origin: Vec3; readonly dir: Vec3 }[], whole: ViewScene, bounds: Bounds | null): (PickHit | null)[] {
+  const s = sectionedScene(whole);
   return rays.map((r) => pickRay(r, s, bounds));
 }
 

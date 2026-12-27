@@ -33,6 +33,7 @@ import {
   makeBSplineApproximation,
   measureArea,
   measureLength,
+  measureShapeSurfaceProperties,
   measureShapeVolumeProperties,
   setOC,
   Vector,
@@ -107,6 +108,7 @@ import {
   type ExtendLimit,
   type ExtendMode,
   type ExtendOptions,
+  type SectionRegion,
   type StitchOptions,
   type TrimKeep,
   type SplitCut,
@@ -3808,6 +3810,35 @@ export class ReplicadKernel implements GeometryKernel {
       }
     } catch (e) {
       throw explain("section", e, `plane through ${JSON.stringify(frame.origin)}`);
+    }
+  }
+
+  sectionRegions(body: Body, plane: { readonly origin: Vec3; readonly normal: Vec3 }): SectionRegion[] {
+    refuseIfTrapped("sectionRegions");
+    const shape = brep(body, "sectionRegions");
+    const normal = unit(plane.normal);
+    try {
+      // On a flat face the boolean below would find the face or miss it by a rounding: the plane is moved onto it.
+      const near = this.faceSurfaces(body).flatMap((f) => (f.kind === "plane" && Math.abs(Math.abs(dot(f.normal, normal)) - 1) < 1e-12 ? [dot(sub(f.origin, plane.origin), normal)] : [])).filter((d) => Math.abs(d) <= MIN_LENGTH_MM);
+      const origin = add(plane.origin, normal, near.length ? near.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) : 0);
+      const o = getOC() as unknown as OcBoolean;
+      return withTemps((temps) => {
+        const cutter = trimCutter({ kind: "plane", origin: footOf(shape, origin, normal), normal }, shape, temps, "a section plane", "sectionRegions");
+        const args = new o.NCollection_List_TopoDS_Shape(), tools = new o.NCollection_List_TopoDS_Shape(), builder = new o.BRepAlgoAPI_Common();
+        temps.push(args as unknown as Occ, tools as unknown as Occ, builder as unknown as Occ);
+        args.Append(cutter), tools.Append(shape.wrapped);
+        builder.SetArguments(args), builder.SetTools(tools);
+        builder.SetRunParallel(false); // the WASM module runs one thread
+        builder.Build();
+        if (builder.HasErrors()) throw new Error("the plane and the body did not intersect (OCCT reported errors)");
+        // Where the plane lies on a face beside more material, the two parts of the cut are one region.
+        builder.SimplifyResult(true, true, 1e-9);
+        const made = castOwned(builder.Shape());
+        temps.push(made as unknown as Occ);
+        return readAndFree(made.faces, (faces) => faces.map(regionOf).sort((a, b) => b.area_mm2 - a.area_mm2));
+      });
+    } catch (e) {
+      throw explain("sectionRegions", e, `plane through ${JSON.stringify(plane.origin)}`);
     }
   }
 
@@ -13149,6 +13180,29 @@ function nearestFace(faces: readonly Occ[], p: Vec3, tol: number): number {
     if (d <= bestD) (bestD = d), (best = k);
   });
   return best;
+}
+
+/** The point of the plane through `origin` nearest the middle of the body: a plane named by a far point is cut near it. */
+function footOf(shape: Shape3D, origin: Vec3, normal: Vec3): Vec3 {
+  const centre = centreOf(shape);
+  return add(centre, normal, dot(sub(origin, centre), normal));
+}
+
+/** A flat face as a region of a section (SectionRegion). */
+function regionOf(face: ReplicadFace): SectionRegion {
+  const props = measureShapeSurfaceProperties(face as never);
+  try {
+    const c = props.centerOfMass as unknown as [number, number, number];
+    const perimeter = readAndFree(face.edges, (edges) => edges.reduce((sum, e) => sum + measureLength(e as never), 0));
+    const wires = explore(face.wrapped as unknown as Occ, "TopAbs_WIRE");
+    try {
+      return { area_mm2: props.area, perimeter_mm: perimeter, centroid: [c[0], c[1], c[2]], holes: wires.length - 1 };
+    } finally {
+      freeAll(wires);
+    }
+  } finally {
+    props.delete();
+  }
 }
 
 /** How far past a body (and a point it is cut near) a cutting plane or surface has to reach to cross all of it. */

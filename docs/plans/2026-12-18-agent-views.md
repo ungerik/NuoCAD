@@ -745,6 +745,9 @@ no sketches, planes or origin; `axes: false` leaves the origin out, and `grid: f
 first: hide it to pick what is behind. `source: "viewport"` refuses all four, since it is what the user sees. The debug
 window's Look offers none of them.
 
+**A picture cut open, built 2026-12-27:** every picture and pick shows the Section Analysis on show, and `section` cuts one
+picture alone or leaves the section out of it (`src/view/pictureSection.ts`; `2026-12-27-section-view.md`).
+
 ## V11: the live 3D view in the chat (added 2026-12-23)
 
 Asked by the owner on 2026-12-23 (the threads "MCP Apps for agent integration" and "Live previews in chat"): build the

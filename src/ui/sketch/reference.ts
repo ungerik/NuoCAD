@@ -25,6 +25,7 @@ import { project } from "../viewport/view";
 import { curvePolyline } from "../../sketch/geom";
 import { drawingLineType } from "./lineType";
 import { modelRefIn } from "./modelRef";
+import { cutDesign } from "../section/shown";
 import { sketchName as sketchNameOf } from "../shell/features";
 
 /** The click tools that take model references (Intersect is a dialog: actions.ts DIALOG_COMMANDS). */
@@ -67,9 +68,11 @@ function accepts(cmd: string): Sel["kind"][] {
 function modelInput(kinds: readonly Sel["kind"][]): PickInput | null {
   const s = useStore.getState();
   if (!s.snapshot) return null;
+  const { meshes, section } = cutDesign(s);
   return {
     bodies: s.snapshot.bodies,
-    meshes: s.meshes,
+    meshes,
+    section,
     hidden: s.hiddenBodies,
     planeSize: s.showOrigin ? 0.15 * 0.4 * camera.get().distance : 0,
     accept: new Set(kinds),

@@ -20,6 +20,7 @@ import type { HistoryLine } from "../ops/cadops";
 import type { BodyView, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
+import { withReplayedSection } from "./section/replayed";
 import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, DEFAULT_THEME_ID } from "./theme";
@@ -43,6 +44,7 @@ import type { DesignPropertiesState } from "./designProperties";
 import type { ParametersState } from "./parameters";
 import type { AnglePlaneState, OffsetPlaneState } from "./dialogs/planes";
 import type { DatumDialogState } from "./dialogs/datums";
+import type { SectionDialogState } from "./section/dialog";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -440,6 +442,8 @@ export type Dialog =
       readonly editing?: string;
     }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
+  /** Section Analysis (src/ui/section/dialog.ts). */
+  | SectionDialogState
   /** Offset Plane and Plane at Angle (dialogs/planes.ts). */
   | OffsetPlaneState
   | AnglePlaneState
@@ -778,6 +782,26 @@ const clients = new WeakMap<Transport, RuntimeClient>();
 /** The mutation queue: each waits for the one before it to answer. */
 let queue: Promise<unknown> = Promise.resolve();
 let queued = 0;
+/** The last redraw that a change pushed by the runtime (another client's, an agent's) asked for. */
+let pushed: Promise<unknown> = Promise.resolve();
+/** Whether the store shows, within `ms`, every change the runtime has pushed: one of the section on show moves no
+ *  revision to wait for. */
+export async function pushesShown(ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ms)));
+  try {
+    return await Promise.race([pushed.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `list` without what `keep` refuses; the list itself when that is nothing, so who reads it sees no change. */
+function allOrLeft<T>(list: readonly T[], keep: (x: T) => boolean): readonly T[] {
+  const left = list.filter(keep);
+  return left.length === list.length ? list : left;
+}
+
 /** The selection the open pick dialog took when it opened (dialogs.rs Preselection), with the dialog it belongs to and
  *  the design it named: Cancel puts it back only while the design's revision (which every landed step, Undo and Redo
  *  included, moves) and the open sketch are those, and nothing newer was selected. Any other closing drops it. */
@@ -902,7 +926,7 @@ export const useStore = create<AppState>()((set, get) => {
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
-      selection: s.selection.filter((x) =>
+      selection: allOrLeft(s.selection, (x) =>
         x.kind === "body" ? bodies.has(x.body)
         : x.kind === "face" || x.kind === "edge" || x.kind === "vertex" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
@@ -1026,10 +1050,10 @@ export const useStore = create<AppState>()((set, get) => {
         // after the edits queued here have answered. The meshes held stay: only the bodies it changed are sent.
         fresh.onPush((p) => {
           if (p.kind !== "revision" || client !== fresh) return;
-          void enqueue(async () => {
+          pushed = enqueue(async () => {
             const r = await fresh.request({ kind: "snapshot", refresh: true });
             if (client === fresh && r.kind === "snapshot") adopt(r.snapshot);
-          });
+          }).catch(() => undefined);
         });
         c = fresh;
       }
@@ -1415,7 +1439,7 @@ export const useStore = create<AppState>()((set, get) => {
           get().say(`Replay: ${r.kind === "replay.shown" && !r.ok ? r.error.what : r.kind === "failed" ? r.error.what : r.kind}`, true);
           return false;
         }
-        adopt(r.snapshot, (s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo }, preview: null }));
+        adopt(withReplayedSection(r.snapshot, get().replay!, h, upTo), (s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo }, preview: null }));
         return true;
       });
     },
@@ -1454,7 +1478,11 @@ export const useStore = create<AppState>()((set, get) => {
     },
 
     setReplayTrack(track, follow) {
-      set((s) => ({ replay: s.replay && { ...s.replay, track: track ?? s.replay.track, follow } }));
+      set((s) => {
+        if (!s.replay) return {};
+        const replay = { ...s.replay, track: track ?? s.replay.track, follow };
+        return { replay, ...(track && s.snapshot ? { snapshot: withReplayedSection(s.snapshot, replay, replay.history, replay.at) } : {}) };
+      });
     },
 
     endReplay() {

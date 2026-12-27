@@ -115,13 +115,14 @@ export function canvasHit(v: Pick<CanvasView, "id" | "frame" | "plane" | "corner
   return { id: v.id, world: on.at, local: toLocal(v.plane, on.at), uv, t: on.t };
 }
 
-/** The nearest visible canvas a ray hits (the front one where they overlap), or null. */
-export function canvasUnder(canvases: readonly CanvasView[], ray: Ray3, hidden: (v: CanvasView) => boolean = () => false): CanvasHit | null {
+/** The nearest visible canvas a ray hits (the front one where they overlap), or null. `hidden` says which don't count where
+ *  the ray hits them. */
+export function canvasUnder(canvases: readonly CanvasView[], ray: Ray3, hidden: (v: CanvasView, at: Vec3) => boolean = () => false): CanvasHit | null {
   let best: CanvasHit | null = null;
   for (const v of canvases) {
-    if (!v.visible || hidden(v)) continue;
+    if (!v.visible) continue;
     const h = canvasHit(v, ray);
-    if (h && (!best || h.t < best.t)) best = h;
+    if (h && (!best || h.t < best.t) && !hidden(v, h.world)) best = h;
   }
   return best;
 }

@@ -62,6 +62,8 @@ describe("the command definitions", () => {
       "material.properties.directional",
       "inspect.center_of_mass",
       "inspect.silhouette",
+      "inspect.section.list",
+      "inspect.section.measure",
       "inspect.compare_picture",
       "inspect.compare",
       "inspect.compare_designs",

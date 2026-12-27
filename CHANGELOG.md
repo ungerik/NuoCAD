@@ -4,6 +4,38 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Section Analysis, a cut through the model to see inside (2026-12-27)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`inspect.section` and its `.save`,
+`.show`, `.list`, `.rename`, `.delete` and `.measure`).
+
+- **Section Analysis** (SOLID › INSPECT, or Section View on a plane or flat face) cuts the view open with up to six
+  planes, or keeps only a slice. The bodies stay as they are. The cut faces are closed and hatched, and parts that touch
+  differ in the hatch's colour or direction.
+- **The dialog** sets the plane, Distance, X Angle, Y Angle, the side to keep or a slice's thickness, and Hatch lines.
+  An arrow and two rings in the view set the numbers too, and the view is cut as they change.
+- **What the cut hides can't be clicked.** A click on a cut face selects its body unless you're editing a sketch.
+  Right-click to edit that plane or take it out of the view. Taking out the last plane turns the section off.
+- **The browser's Analysis folder** lists saved sections and any planes in the current section that belong to none
+  of them. Each row has an eye to show or hide it.
+- **Save** keeps a new plane as a named section. **Save as…** keeps all the current planes together. Saved sections
+  stay with the design. The design opens whole. You can undo both changes to the view and edits to saved sections.
+  Older versions cannot open files whose history includes a saved section.
+- **Edit the cut over the view.** A click on the small label opens a card with the plane,
+  Distance, both angles, Flip, Hatch lines and a slice's thickness. Editing a saved plane here updates its saved
+  section and keeps the other planes.
+- **V** shows or hides the selected row in Analysis. **F2** renames a saved section. Both are in its right-click menu.
+- **Slice, in the sketch palette,** cuts the view at the plane of the sketch being edited, so a sketch inside a part lies
+  open while it is drawn. Finish Sketch brings the whole model, or the section on show, back.
+- **A demo** (Help › Demos…, Section Analysis) looks into a bearing housing. A replay shows the section that was on show
+  while the design was made, also in a recording of your own.
+- **A replay without a recorded camera** returns to the previous view when a sketch ends, unless you turned the view.
+- **For agents:** the same commands, and Slice as `sketch.options`' `slice`. Their pictures and the live 3D view in a chat
+  show the section, and `screenshot`'s new `section` cuts one picture open without changing what the user sees.
+  In the app, face highlights and decals follow that picture's cut.
+- **`inspect.section.measure`** gives the area, perimeter, centroid and holes of each region a plane cuts, from the
+  exact faces.
+
 ## Construction axes, points and planes, solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-27)
 
 The rest of upstream's construction geometry: axes, points and eight more ways to make a plane, by hand and for agents

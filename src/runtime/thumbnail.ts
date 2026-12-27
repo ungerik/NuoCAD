@@ -11,6 +11,9 @@ import { encodePng } from "../project/png.js";
 import { CadRuntime } from "./runtime.js";
 import { cross, dot, normalize as norm } from "../geom/vec3.js";
 import { type Vec3 } from "../geom/types.js";
+import type { SectionState } from "../ops/section.js";
+import { sceneOfSnapshot } from "../view/scene.js";
+import { capColour, hatchAcross, HATCH_LINE, HATCH_SHADE, sectionedScene, type CutBody } from "../view/section.js";
 
 /** The gallery picture's size in pixels (16:10; shown at half that, so it stays sharp on a high-density screen). */
 export const THUMB_WIDTH = 640;
@@ -24,17 +27,23 @@ type V3 = Vec3;
 const rgb = (hex: string): V3 => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 
 /** The design `log` builds, drawn as the gallery shows it: PNG bytes. `assets`: the images its canvases name, opened with
- *  the log as the app opens a project. Throws when the log does not open. */
-export function demoThumbnail(kernel: GeometryKernel, solver: SketchSolver, log: string, assets?: Readonly<Record<string, Uint8Array>>): Uint8Array {
+ *  the log as the app opens a project; `section`: the Section Analysis on show, which no log holds. Throws when the log
+ *  does not open. */
+export function demoThumbnail(kernel: GeometryKernel, solver: SketchSolver, log: string, assets?: Readonly<Record<string, Uint8Array>>, section: SectionState | null = null): Uint8Array {
   const rt = new CadRuntime(kernel, solver);
   const r = rt.handle({ kind: "open", log, ...(assets ? { assets } : {}) });
   if (r.kind !== "opened" || !r.ok) throw new Error(`the log does not open: ${r.kind === "opened" && !r.ok ? r.error.what : r.kind}`);
-  const meshes = r.snapshot.bodies.map((b) => r.snapshot.meshes[b.meshId]).filter((m): m is DisplayTessellation => m !== undefined);
-  return encodePng(renderMeshes(meshes, THUMB_WIDTH, THUMB_HEIGHT), THUMB_WIDTH, THUMB_HEIGHT);
+  const scene = sectionedScene(sceneOfSnapshot(r.snapshot), section);
+  const meshes = r.snapshot.bodies.map((b) => scene.meshes.get(b.meshId)).filter((m): m is DisplayTessellation => m !== undefined);
+  const cuts = [...(scene.section?.bodies ?? [])].map(([b, { caps, lines }]) => ({ caps, lines, hatch: section!.hatch ? (scene.section!.hatches.get(b) ?? 0) : null }));
+  return encodePng(renderMeshes(meshes, THUMB_WIDTH, THUMB_HEIGHT, cuts), THUMB_WIDTH, THUMB_HEIGHT);
 }
 
-/** RGBA pixels of `meshes` from the home view, fitted to the picture with a margin. Nothing to draw: all transparent. */
-export function renderMeshes(meshes: readonly DisplayTessellation[], width: number, height: number): Uint8Array {
+/** The faces that close one body where a section cuts it, and the lines round them. */
+type Cut = Pick<CutBody, "caps" | "lines"> & { readonly hatch: number | null };
+
+/** RGBA pixels of `meshes`, and of the cut faces of `cuts`, from the home view, fitted to the picture with a margin. Nothing to draw: all transparent. */
+export function renderMeshes(meshes: readonly DisplayTessellation[], width: number, height: number, cuts: readonly Cut[] = []): Uint8Array {
   const t = tokens.dark;
   const body = rgb(t.body), edge = rgb(t.body_edge);
   const cp = Math.cos(HOME.pitch);
@@ -66,15 +75,25 @@ export function renderMeshes(meshes: readonly DisplayTessellation[], width: numb
       const k = 0.45 + 0.55 * Math.max(0, dot(n, key)) + 0.2 * Math.max(0, dot(n, fill));
       return [Math.min(255, body[0] * k), Math.min(255, body[1] * k), Math.min(255, body[2] * k)];
     });
+    // Cut faces as the view draws them: unshaded, their hatch as wide apart as in the view at the size the gallery shows.
+    for (const { caps, hatch } of cuts)
+      for (const cap of caps) {
+        const plain = hatch === null ? body : (capColour(body, hatch) as V3), line = plain.map((v) => v * HATCH_SHADE) as unknown as V3;
+        const [ax, ay] = hatch === null ? [0, 0] : hatchAcross(cap, hatch, right, up);
+        drawTriangles(cap, toScreen, W, H, depth, color, cover, (_, x, y) => {
+          const phase = (x * ax + y * ay) / (2 * SS);
+          return hatch !== null && phase - Math.floor(phase) < HATCH_LINE ? line : plain;
+        });
+      }
     // Edges over the faces they bound, hidden ones not: a pixel of an edge draws where it is no deeper than the face
     // there by a little (the faces' own triangles are not exactly on their edges).
     const bias = Math.max(maxD - minD, maxR - minR, maxU - minU) * 0.004;
-    for (const m of meshes) drawLines(m, toScreen, W, H, depth, color, cover, edge, bias, 0.62 * SS);
+    for (const m of [...meshes, ...cuts]) drawLines(m, toScreen, W, H, depth, color, cover, edge, bias, 0.62 * SS);
   }
   return downsample(color, cover, W, H, SS);
 }
 
-function drawTriangles(m: DisplayTessellation, toScreen: (p: V3) => V3, W: number, H: number, depth: Float32Array, color: Float32Array, cover: Uint8Array, shade: (n: V3) => V3): void {
+function drawTriangles(m: Pick<DisplayTessellation, "positions" | "normals" | "indices">, toScreen: (p: V3) => V3, W: number, H: number, depth: Float32Array, color: Float32Array, cover: Uint8Array, shade: (n: V3, x: number, y: number) => V3): void {
   const P = m.positions, N = m.normals, I = m.indices;
   const at = (i: number): V3 => [P[3 * i]!, P[3 * i + 1]!, P[3 * i + 2]!];
   const normal = (i: number): V3 => [N[3 * i]!, N[3 * i + 1]!, N[3 * i + 2]!];
@@ -97,7 +116,7 @@ function drawTriangles(m: DisplayTessellation, toScreen: (p: V3) => V3, W: numbe
         const k = y * W + x;
         if (z <= depth[k]!) continue;
         depth[k] = z;
-        const s = shade(norm([w0 * na[0] + w1 * nb[0] + w2 * nc[0], w0 * na[1] + w1 * nb[1] + w2 * nc[1], w0 * na[2] + w1 * nb[2] + w2 * nc[2]]));
+        const s = shade(norm([w0 * na[0] + w1 * nb[0] + w2 * nc[0], w0 * na[1] + w1 * nb[1] + w2 * nc[1], w0 * na[2] + w1 * nb[2] + w2 * nc[2]]), px, py);
         color.set(s, 3 * k);
         cover[k] = 1;
       }
@@ -105,7 +124,7 @@ function drawTriangles(m: DisplayTessellation, toScreen: (p: V3) => V3, W: numbe
   }
 }
 
-function drawLines(m: DisplayTessellation, toScreen: (p: V3) => V3, W: number, H: number, depth: Float32Array, color: Float32Array, cover: Uint8Array, ink: V3, bias: number, radius: number): void {
+function drawLines(m: { readonly lines: Float32Array }, toScreen: (p: V3) => V3, W: number, H: number, depth: Float32Array, color: Float32Array, cover: Uint8Array, ink: V3, bias: number, radius: number): void {
   const L = m.lines;
   const r = Math.ceil(radius);
   for (let i = 0; i + 5 < L.length; i += 6) {

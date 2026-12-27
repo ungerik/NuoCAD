@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
+import { type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -89,6 +89,7 @@ import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat,
 import { capturedProfileRel, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, placementChains, recordedFrame, sourceWorld, transformIn } from "./frames.js";
 import { add, cross, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
+import { applySectionStep, isSectionStep, type KeptSection } from "./section.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
 import { compareBodies, type BodyComparison, type CompareBodiesOptions } from "./compareBodies.js";
@@ -288,6 +289,8 @@ export interface ReplayState {
   /** The pairs saved as touching or overlapping by design (requirements.ts, assembly.intended_contact.*), in the order
    *  saved. They build no geometry. */
   readonly contacts: readonly IntendedContact[];
+  /** The saved Section Analyses (section.ts), in the order they were made. */
+  readonly savedSections: readonly KeptSection[];
   /** Each requirement on the path as this pass found it (requirements.ts), evaluated against the end of the path. */
   readonly requirements: readonly RequirementVerdict[];
   /** Threads recorded by tapped holes and solid.thread on live bodies (body name updated on rename, removed if body is
@@ -573,6 +576,8 @@ interface Ctx {
   paramValues: { readonly known: string; readonly ev: Evaluated } | null;
   /** ReplayState.contacts. */
   contacts: IntendedContact[];
+  /** ReplayState.savedSections. */
+  savedSections: KeptSection[];
   /** ReplayState.appearances. */
   appearances: Appearances;
   /** ReplayState.materials. */
@@ -867,7 +872,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined, certain: ReadonlySet<string>, failing: ReadonlySet<string>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null; needed: string[]; failed: string[] } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [], countedMoves: new Set(), failingMoves: failing };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [], countedMoves: new Set(), failingMoves: failing };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -1215,7 +1220,7 @@ export class Replayer {
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
     for (const c of ctx.materialChanges.sort((a, b) => a.at - b.at)) c.apply(ctx.materials);
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, materials: ctx.materials, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, appearances: ctx.appearances, materials: ctx.materials, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved, needed, failed };
@@ -3272,7 +3277,7 @@ export class Replayer {
     // Every step belongs to one component (left out for root) and runs chronologically;
     // component.move_features transfers ownership at its own place in the log.
     // Design-wide metadata and intended-contact steps always run in root scope.
-    const ownComp = isContactCommand(step.command) || isMetadataCommand(step.command) || isAppearanceStep(step.command) || isMaterialStep(step.command) ? ROOT_COMPONENT : (step.component ?? ROOT_COMPONENT);
+    const ownComp = isContactCommand(step.command) || isMetadataCommand(step.command) || isAppearanceStep(step.command) || isMaterialStep(step.command) || isSectionStep(step.command) ? ROOT_COMPONENT : (step.component ?? ROOT_COMPONENT);
     if (step.command !== "component.create" && ownComp !== ROOT_COMPONENT && !ctx.components.has(ownComp)) {
       if (folded.retracted.has(ownComp) || ctx.deletedSteps.has(ownComp) || ctx.componentsOff.has(ownComp)) {
         ctx.onPath.delete(step.stepId);
@@ -3325,6 +3330,11 @@ export class Replayer {
     if (isContactCommand(step.command)) {
       applyContactStep(step, ctx.contacts, (name) => ctx.bodies.get(name)?.maker);
       return { result: { ...base, status: "ok", memoHit: false } };
+    }
+    // A Section Analysis saved, renamed or deleted (section.ts): it builds no geometry and has no row in the timeline.
+    if (isSectionStep(step.command)) {
+      const malformed = applySectionStep(step.stepId, step.command, p, step.decided, ctx.savedSections);
+      return malformed === null ? { result: { ...base, status: "ok", memoHit: false } } : stepFailed(base, malformed);
     }
     // A look given, cleared or replaced (appearance.ts) changes the design's looks: it builds no geometry, waits for nothing
     // and never fails on replay, as it has no row in the timeline. What it bound when it landed is its `decided`; a target
@@ -8681,6 +8691,11 @@ export class Replayer {
    *  of bodies, as bodies are immutable. A KernelFailure when the kernel cannot measure it. */
   distanceBetween(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
     return this.pairRead(a, b, `distance\u0000${JSON.stringify([aFaces ?? null, bFaces ?? null])}`, () => this.kernel.distance(a, b, aFaces, bFaces));
+  }
+
+  /** The regions where a plane cuts a solid body (inspect.section.measure), on its exact faces. */
+  sectionRegions(body: Body, plane: { readonly origin: Vec3; readonly normal: Vec3 }): SectionRegion[] {
+    return this.kernel.sectionRegions(body, plane);
   }
 
   /** Where points lie to a closed solid's skin (inspect.distance_to_body), negative inside. A KernelFailure when the kernel

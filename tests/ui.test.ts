@@ -5196,6 +5196,25 @@ describe("the replay's presentation", () => {
     expect(camera.goal().target[1]).toBeCloseTo(115, 3);
     const snap = useStore.getState().snapshot!;
     expect(newFeature(snap, snap)).toBeNull();
+    // The view that turned to a sketch goes back when the sketch ends, unless the person turned it meanwhile. No Viewport
+    // is mounted here, so the test does the Look At it would do.
+    const { facedSketch } = await import("../src/ui/viewTurns.js");
+    const { near } = await import("../src/ui/replay.js");
+    const facing = { ...DEFAULT_CAMERA, yaw: 0, pitch: Math.PI / 2 };
+    for (const turnedByPerson of [false, true]) {
+      await seek(0);
+      camera.set(DEFAULT_CAMERA);
+      const before = camera.goal();
+      await seek(1);
+      camera.set(facing);
+      facedSketch(snap.sketches[0]!.stepId, camera.goal());
+      await seek(2);
+      const turned = { ...camera.goal(), pitch: 0.3 };
+      if (turnedByPerson) camera.set(turned);
+      await seek(3);
+      expect([camera.goal().yaw, camera.goal().pitch], String(turnedByPerson)).toEqual(turnedByPerson ? [turned.yaw, turned.pitch] : [before.yaw, before.pitch]);
+      if (!turnedByPerson) expect(near(camera.goal(), before)).toBe(true);
+    }
     await stopReplay();
   });
 

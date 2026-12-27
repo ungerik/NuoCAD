@@ -12,6 +12,7 @@ import { ViewRefused, type BodyTargets, type PictureShown } from "../mcp/view.js
 import { furtherNames } from "../ops/worldBodies.js";
 import { clip } from "../ops/errors.js";
 import type { BodyView } from "../runtime/protocol.js";
+import { pictureSection } from "./pictureSection.js";
 import type { ViewScene } from "./scene.js";
 
 /** A body where it is drawn: one of its component's places. */
@@ -47,8 +48,13 @@ function among(t: BodyTargets): (d: Drawn) => boolean {
 /** `s` as one picture shows it: `isolate` first, then `hide`, then each `opacity`. A name or path that names nothing is
  *  refused; with `lenient` it is passed over (a pick in a picture of a design that changed since). */
 export function pictureScene(s: ViewScene, shown: PictureShown | undefined, lenient = false): ViewScene {
-  const snap = s.snapshot;
-  if (!shown || !snap) return s;
+  if (!shown || !s.snapshot) return s;
+  // The planes that cut this picture alone, in place of the section on show.
+  if (shown.section !== undefined) {
+    s = { ...s, cut: pictureSection(s, shown.section, lenient) };
+    if (!shown.isolate && !shown.hide && !shown.opacity) return s;
+  }
+  const snap = s.snapshot!;
   const all = drawnBodies(snap);
   const names = new Set(all.flatMap((d) => [d.view.name, d.world]));
   const places = new Set(Object.values(snap.state.instances ?? {}).flatMap((list) => list.map((i) => pathKey(i.path))));

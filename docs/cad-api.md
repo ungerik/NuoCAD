@@ -51,7 +51,7 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 (`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
-now holds 55 definitions (47 `read-only`, 4 `file-io`, and 4 `mutating`, backing 49 `"registry": true` overlay entries);
+now holds 57 definitions (49 `read-only`, 4 `file-io`, and 4 `mutating`, backing 51 `"registry": true` overlay entries);
 the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
@@ -92,10 +92,10 @@ the schemas.
 interface Meta { intent: string; expected_revision: number; operationId: string }
 ```
 
-- `intent` is the author's sentence. It is stored in the log and is the phrase a conflict is
+- `intent` is the author's sentence. It is stored with each log entry and is the phrase a conflict is
   resolved with. Required, non-empty, at most 1,000 characters (a warning quotes it cut to 120).
 - `expected_revision` is required and compared with `revision`, the counter every append advances
-  (undo and redo included). It is never compared with `head`, which moves backwards on undo. A
+  (including undo and redo of log entries). It is never compared with `head`, which moves backwards on undo. A
   stale value is refused with `Conflict` (before any other check that reads the document) carrying
   `currentRevision` and the changelog since the stale revision (`HistoryEntry` rows, the latest 20, with
   `omitted` counting older ones), so the client re-reads and retries in one round trip.
@@ -106,18 +106,35 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   `BadParams`. `get_operation(operationId)` answers `committed(revision, result?) | unknown` (draft `spec/cad-api.ts`
   also modelled `pending` and `rejected`),
   which is how an unknown transport outcome is reconciled before a resend. The runtime keeps the results
-  of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
-  any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
+  of the latest 1,000 operationIds. An older id in the log answers `committed(revision)` without its result,
+  and any resend of it is `BadParams`. A change to the section on show alone
+  leaves no log entry, so its operationId becomes `unknown` once the runtime drops the result.
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.links`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
-`inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
+`inspect.section.list`, `inspect.section.measure`, `inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
 and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,
 `appearance.pick_up`, `appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
+
+**[Section Analysis](plans/2026-12-27-section-view.md).** Use `execute` with `inspect.section` to cut the view
+or `inspect.section.show` to show a saved cut. Both take the usual mutation metadata. Changing only the section
+on show, undoing it or redoing it appends nothing and leaves `revision` and `head` unchanged. The design opens uncut.
+
+- `inspect.section` with `save` keeps the plane made or moved under that name. Use `replace` with `save` to move
+  one plane of a saved section and keep its other planes. `inspect.section.save` saves the whole section
+  unless given a single `plane` id. Changes to saved sections, including `inspect.section.rename` and
+  `inspect.section.delete`, are log entries. Deleting a section also removes its planes from the view.
+- These five commands return their result in `OpResult.section_analysis`. `get_state` includes `section` for the
+  current planes and `savedSections` for the named sections when present. Each saved section keeps the `step`
+  of its first save through edits and renames.
+- `read` with `inspect.section.list` returns the saved sections and `shown`, the name of the one on show exactly
+  as saved, or `null`. `inspect.section.measure` measures a plane without changing the view. It reports each
+  region's area, perimeter, centroid and hole count. It includes hidden bodies by default and lists bodies
+  it cannot measure exactly in `unmeasured`.
 
 ## 3. Results and errors are values
 
@@ -449,7 +466,11 @@ upstream at `b01cd951`):
   camera, the default) or `"viewport"` (what the user sees, upstream's `"window"`); no `path`, the picture travels in
   the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. `isolate`, `hide` and `opacity`
   (upstream #34022, built 2026-12-25) show some bodies alone, leave some out or fade them for that one picture, and
-  `transparent: true` (#33939) leaves the background out; not with `labels`, and none of the four with `source: "viewport"`. Differs: a body's
+  `transparent: true` (#33939) leaves the background out; not with `labels`, and none of the four with `source: "viewport"`. `section`
+  (NuoCAD's own, built 2026-12-27) cuts that one picture open as `inspect.section` would (`{plane, offset?, at?, flip?, slice?,
+  hatch?}`, a list of these, or a saved section's name), or `false` leaves out the section on show; not with
+  `source: "viewport"`. With `labels: "bodies"`, a body entirely outside the cut can appear in `hidden` with
+  `why: "cut away by the section"`. Differs: a body's
   own name means every place its component stands in (upstream: the first), and `hide` takes no sketches, planes or
   origin. In `src/mcp/view.ts`,
   answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp` on a design of its own and in `nuocad-bridge`
@@ -462,7 +483,8 @@ upstream at `b01cd951`):
   `view.highlight` (NuoCAD's own), `view.apply`, `view.fit`, `view.home` and `view.pick` (upstream's commands, ledger
   rows ported; a move turns the agent's own camera, with `target: "user"` the user's view), and `selection.get`. They
   are not registry commands, so `list_commands` does not list them; the tool is not read-only, since a move with
-  `target: "user"` changes the user's view.
+  `target: "user"` changes the user's view. Pixel picks in a model picture follow its cut. A `view.pick` hit
+  on a cut face gives the body, `section_cap: true` and the plane id in `section_plane`. It has no `face_ref`.
 - `compare_picture` (built 2026-12-20, V5; upstream's tool in `crates/mcp/src/tools.rs`): not a tool of its own but
   `read` of `inspect.compare_picture`, a registry command (ledger row ported) beside `inspect.silhouette`. `reference`
   names a canvas or an image asset; `nuocad-mcp`'s `read` on a design of its own takes a file path there and puts the file in the assets
@@ -516,7 +538,8 @@ upstream at `b01cd951`):
 ## 7. Seams
 
 - `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves; 2026-12-25), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
-  offsetFaces, transform, section, measure, tessellate, topology, lumps, and the reads reference
+  offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), measure,
+  tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, edgePieces, edgesAt, edgeEnds, faceNearest, smoothFaces,
   faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
   facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), holds (whether a point is in a body or on its faces), and meets (whether two bodies touch

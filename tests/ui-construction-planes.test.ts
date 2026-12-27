@@ -275,7 +275,7 @@ describe("a construction plane in the view and the lists", () => {
     expect(featureFolder(snap()).map((f) => f.step)).not.toContain(p);
     state().select({ kind: "cplane", step: p });
     expect(selectedDatums().map((x) => x.id)).toEqual([p]);
-    expect(datumMenuItems(p).flatMap((x) => (x === "sep" ? [] : [(x as { label: string }).label]))).toEqual(["Create Sketch", "Offset Plane", "Plane at Angle", "Edit Feature", "Rename", "Show/Hide", "Delete"]);
+    expect(datumMenuItems(p).flatMap((x) => (x === "sep" ? [] : [(x as { label: string }).label]))).toEqual(["Create Sketch", "Offset Plane", "Plane at Angle", "Section View", "Edit Feature", "Rename", "Show/Hide", "Delete"]);
     const key = await standInKeys();
     key("F2");
     expect(useDatumRename.getState().id).toBe(p);

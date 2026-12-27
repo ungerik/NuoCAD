@@ -17,7 +17,7 @@ import { camera, type OrbitCamera } from "./viewport/camera";
 import { fitBodies, fitViewIfOutside } from "./viewport/Viewport";
 import type { Snapshot } from "../runtime/protocol";
 import { reloadOnHotUpdate } from "./hot";
-import { lastLookAt } from "./viewTurns";
+import { lastLookAt, viewAfterSketch } from "./viewTurns";
 
 /** How the player paces its steps; kept between replays. */
 export const usePace = create<Pace>()(() => DEFAULT_PACE);
@@ -214,6 +214,9 @@ export function newFeature(before: Snapshot | null, after: Snapshot | null): { s
 let framed: OrbitCamera | null = null;
 let turned = false;
 let looking: number | null = null;
+/** The view from before the player turned to the open sketch: it goes back there when the sketch ends, unless the person
+ *  turned it meanwhile, so what the sketch is used for next is not seen flat from the sketch's front. */
+let beforeSketch: OrbitCamera | null = null;
 
 // The view follows the shown entry; a camera the player did not place lets go of the recording. With no camera recorded,
 // it turns to each new feature instead. The store moves the position in the same update that adopts the prefix's
@@ -221,20 +224,26 @@ let looking: number | null = null;
 useStore.subscribe((n, p) => {
   const a = n.replay, b = p.replay;
   // A replay that begins or ends forgets the camera the last one placed: it is not this replay's to compare against.
-  if (!a !== !b) (placed = null), (framed = null), (turned = false), (looking = null);
+  if (!a !== !b) (placed = null), (framed = null), (turned = false), (looking = null), (beforeSketch = null);
   if (a && (a.at !== b?.at || a.history !== b?.history || (a.follow && !b?.follow) || a.track !== b?.track)) applyTrack();
   if (!a || !b || a.at === b.at) return;
   if (a.track.some((e) => e.kind === "camera")) return;
-  const goal = camera.goal();
+  let goal = camera.goal();
   // The Look At asked for at the step before has landed: the view it turned to is the one the player framed, so an orbit
   // since then counts as the person's turn.
   const look = lastLookAt();
   if (looking !== null && look.count !== looking && look.view) framed = look.view;
   looking = null;
+  if (beforeSketch && !n.snapshot?.state.activeSketch) {
+    const to = look.view && viewAfterSketch("unless_rotated", beforeSketch, look.view, goal);
+    if (to) camera.animateTo(to), (framed = goal = camera.goal());
+    beforeSketch = null;
+  }
   if (framed && !near(goal, framed) && !near(goal, camera.projected(framed))) turned = true;
   const f = newFeature(p.snapshot, n.snapshot);
   if (f && "sketch" in f) {
     looking = lastLookAt().count;
+    beforeSketch ??= goal;
     n.requestLookAtSketch();
     framed = null; // the Look At lands in a later frame: its view is taken as the player's at the next step
   } else if (f) {

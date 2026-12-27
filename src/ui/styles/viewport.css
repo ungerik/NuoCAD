@@ -54,6 +54,104 @@
     background: var(--color-error-surface);
   }
 
+  .section-status {
+    position: absolute;
+    left: 50%;
+    bottom: 50px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 4px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    background: color-mix(in oklch, var(--color-popover) 92%, transparent);
+    color: var(--color-popover-foreground);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+  }
+
+  .section-status button {
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    padding: 2px 6px;
+    cursor: pointer;
+  }
+
+  .section-status button:hover:not(:disabled) {
+    background: var(--color-accent);
+  }
+
+  .section-status button:disabled {
+    cursor: default;
+  }
+
+  .section-card {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 6px);
+    transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: auto 104px;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 10px 12px;
+    background: var(--color-popover);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 20%);
+  }
+
+  .section-card .caption,
+  .section-card .edit {
+    grid-column: 1 / -1;
+  }
+
+  .section-card .caption {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 600;
+  }
+
+  .section-card .seg {
+    display: flex;
+    gap: 3px;
+  }
+
+  .section-card .seg button {
+    flex: 1;
+  }
+
+  .section-card .seg button,
+  .section-card .edit,
+  .section-card input:not([type="checkbox"]) {
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+  }
+
+  .section-card .seg button[aria-pressed="true"] {
+    background: var(--color-accent);
+  }
+
+  .section-card input:not([type="checkbox"]) {
+    width: 100%;
+    min-width: 0;
+    padding: 2px 6px;
+    background: var(--color-card);
+    color: inherit;
+    text-align: right;
+  }
+
+  .section-card input[type="checkbox"] {
+    justify-self: start;
+    margin: 0;
+  }
+
   .dof {
     position: absolute;
     left: 12px;

@@ -498,6 +498,14 @@ const CASES: readonly Case[] = [
       return { ops, takes: [{}], refuses: [{ component: "Part" }] };
     },
   },
+  {
+    id: "inspect.section.show",
+    design: () => {
+      const { ops } = boxed();
+      must(ops.execute("inspect.section", { plane: "XY", at: 1, save: "Low" }, meta(ops, "a saved section")));
+      return { ops, takes: [{ section: "Low" }, { section: "Low", add: true }], refuses: [{}, { section: 5 }, { section: "Low", add: "yes" }, { section: "Low", plane: "XY" }] };
+    },
+  },
   { id: "component.from_bodies", design: () => ({ ops: boxed().ops, takes: [{ bodies: ["Box"] }], refuses: [{}, { bodies: [] }, { bodies: "Box" }, { bodies: ["Box"], name: "Part" }] }) },
   { id: "component.paste_new", design: () => ({ ops: placed().ops, takes: [{ component: "Part", translate: [60, 0, 0] }, { occurrence: "Part:1", in_place: true }], refuses: [{ translate: [60, 0, 0] }, { component: "Part", translate: [60, 0] }, { component: "Part", in_place: "yes" }] }) },
   { id: "component.mirror", design: () => ({ ops: placed().ops, takes: [{ components: ["Part"], plane: "YZ", as: "opposite_hand" }, { components: ["Part"], plane: { origin: [60, 0, 0], normal: [1, 0, 0] }, as: "instance", symmetry: "X", follow: true }], refuses: [{ components: ["Part"] }, { components: ["Part"], plane: "YZ", follow: false }, { components: ["Part"], plane: "YZ", as: "copy" }, { components: ["Part"], plane: { origin: [60, 0, 0] } }] }) },

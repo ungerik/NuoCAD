@@ -20,6 +20,13 @@ import { facePlane, onMesh, placedOn } from "../dialogs/primitiveCalls";
 import { faceMadeSince, litFaces, picksFace, toggledFace } from "../dialogs/facePicks";
 import { featureOfFace, litFeatures, pickFeature, takesFeatures } from "../dialogs/featurePicks";
 import { shellFacePick } from "../dialogs/shellCalls";
+import { cutBodies, sectionedScene } from "../../view/section";
+import { cutDesign, shownSection } from "../section/shown";
+import { pickSectionBase, rememberPlace, SECTION_PICKS } from "../section/picks";
+import { sectionViewItem } from "../section/actions";
+import { SectionHandles } from "../section/SectionHandles";
+import { SectionStatus } from "../section/SectionStatus";
+import { SectionCaps } from "./SectionCaps";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -67,7 +74,7 @@ import { ConstructionPlanes } from "./ConstructionPlanes";
 import { mirrorPlanePick, planeDialogClick, planeDialogHover } from "./planePick";
 import { choosesPiece, splitAccepts, splitDialogClick, splitDialogHover } from "./splitPick";
 import { holdsFace } from "../dialogs/splitCalls";
-import { datumMenuItems } from "../planeActions";
+import { cutFaceItems, datumMenuItems } from "../planeActions";
 import { editFeature } from "../shell/Browser";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, pickedModel, referenceAt } from "../sketch/reference";
@@ -94,7 +101,7 @@ import { AgentMarks3D, AgentNote } from "./AgentMarks";
 import { clearAgentMarks } from "../agent/marks";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
-import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
+import { flatFaceNormal, pickAt, sectionPlaneAt, selects, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, type SketchLit } from "./scene";
 import { previewLooks, type BodyLook } from "./previewLook";
 import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./view";
@@ -180,7 +187,7 @@ function planeDialogChoosesPlane(d: Dialog | null): boolean {
  *  picking_plane). */
 function waitsForPlane(s: AppState): boolean {
   const d = s.dialog;
-  return d?.kind === "createSketch" || d?.kind === "redefine" || (d?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || planeDialogChoosesPlane(d) || (d?.kind === "splitBody" && d.active === "tool" && !choosesPiece(d));
+  return d?.kind === "createSketch" || d?.kind === "redefine" || d?.kind === "section" || (d?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || planeDialogChoosesPlane(d) || (d?.kind === "splitBody" && d.active === "tool" && !choosesPiece(d));
 }
 
 /** A construction plane picked for a sketch: as the command takes it (its step id), and its name. */
@@ -194,6 +201,7 @@ function pickInput(): PickInput | null {
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "cplane", "face"]
+    : s.dialog?.kind === "section" ? [...SECTION_PICKS]
     : isPlaneDialog(s.dialog) ? [...dialogAccepts(s.dialog)]
     : s.dialog?.kind === "splitBody" ? [...splitAccepts(s.dialog)]
     : canvasChoosesPlane() ? (s.dialog?.kind === "insertCanvas" && s.dialog.decal ? ["face"] : ["plane", "face"])
@@ -211,7 +219,7 @@ function pickInput(): PickInput | null {
     : picksLine(s.dialog) ? (s.dialog.active === "axis" ? ["edge", "face", "caxis"] : ["edge"])
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
-    : ["edge", "face", "plane", "cplane", "caxis", "cpoint"];
+    : [...selects(s.snapshot.state.activeSketch != null)];
   const choosesPlane = waitsForPlane(s) || canvasChoosesPlane();
   const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
   const showPlanes = s.showOrigin || (choosesPlane && !decal);
@@ -221,9 +229,11 @@ function pickInput(): PickInput | null {
   // What is being edited is nothing to build it from.
   const others = (x: { readonly id: string }) => x.id !== constructing?.editing;
   const size = originSize(camera.get());
+  const drawn = pieces ? sectionedScene({ snapshot: { ...s.snapshot, bodies: pieces.snapshot.bodies }, meshes: new Map([...s.meshes, ...pieces.meshes]), hiddenBodies: s.hiddenBodies }, shownSection(s)) : cutDesign(s);
   return {
     bodies: pieces ? pieces.snapshot.bodies : s.snapshot.bodies,
-    meshes: pieces ? new Map([...s.meshes, ...pieces.meshes]) : s.meshes,
+    meshes: drawn.meshes,
+    section: drawn.section,
     hidden: s.hiddenBodies,
     planes: planesInScene(shownPlanes(s.snapshot.planes, s.hiddenPlanes).filter(others), size, s),
     axes: shownDatums(s.snapshot.axes, s.hiddenPlanes).filter(others).map((a) => ({ id: a.id, ends: axisSpan(a, size, view.bounds) })),
@@ -350,6 +360,10 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (pick) s.patchDialog(toggleFace(d, pick));
     return;
   }
+  if (d?.kind === "section") {
+    if (p) pickSectionBase(p.sel, p.placement);
+    return;
+  }
   if (d?.kind === "measure") {
     if (!p) return;
     const items = d.items.length >= 2 ? [p.sel] : [...d.items, p.sel]; // a third pick starts over (dialogs.rs:1069-1072)
@@ -358,6 +372,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   }
   if (d) return;
   if (!p) return s.select(null);
+  rememberPlace(p.sel, p.placement);
   s.select(p.sel, toggle ? "toggle" : "replace");
 }
 
@@ -484,7 +499,7 @@ export async function toggleDrivenDimension(id: string): Promise<void> {
 /** Turns the view onto the named bodies, keeping its direction (a replay showing a new feature). */
 export function fitBodies(names: readonly string[]): void {
   const b = sceneBounds(new Set(names));
-  if (b) camera.animateTo(fit(camera.get(), b.min, b.max, view.width / Math.max(1, view.height)));
+  if (b) camera.animateTo(fit(camera.goal(), b.min, b.max, view.width / Math.max(1, view.height)));
 }
 
 /** Frames the whole design when a corner of its bounds lies outside the view (a replayed sketch growing past it, at the
@@ -645,10 +660,13 @@ export function Viewport() {
     [snap, preview, combinePreview],
   );
   const meshOf = (id: string) => preview?.meshes.get(id) ?? meshes.get(id);
+  // Section Analysis: the bodies drawn, cut, with the faces that close the cuts (upstream scene_with_section).
+  const section = useStore(shownSection);
+  const drawn = useMemo(() => (section ? cutBodies(bodies.map((b) => b.view), meshOf, hidden, section) : null), [bodies, section, hidden, meshes, preview]);
   // The hover names a committed body's item (pickInput): lit on the drawn body that is that body, else over the preview
   // from the committed mesh, so the face or edge lit is the one a click picks (hover.ts).
   const hovered = useMemo(() => hoverLit(hover, snap?.bodies ?? [], bodies.map((b) => b.view)), [hover, snap, bodies]);
-  const hoverOverMesh = hovered.over ? meshes.get(hovered.over.meshId) : undefined;
+  const hoverOverMesh = hovered.over ? cutDesign(useStore.getState()).meshes.get(hovered.over.meshId) : undefined;
   const hoverOverTint = bodies.find((b) => b.view.name === hovered.over?.body)?.tint ?? "normal";
   // A dialog's picked items are highlighted like a selection (ui-egui lib.rs:1030-1038); a picked edge is found again
   // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
@@ -823,6 +841,8 @@ export function Viewport() {
       useCanvasPlacement.setState({ target: at.target });
       return s.setHover(at.hover);
     }
+    // Over a section's handles nothing under them is hovered.
+    if (s.dialog?.kind === "section" && (e.target as Element).closest?.(".extrude-grip, .move-grip, .canvas-value")) return s.setHover(null);
     if (planeDialogHover(x, y) || splitDialogHover(x, y)) return s.setHover(null);
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
@@ -1107,6 +1127,12 @@ export function Viewport() {
       setMenu({ x: cx, y: cy, items: [{ heading: canvasView.name }, ...canvasMenuItems(canvasView)] });
       return;
     }
+    // A cut face takes the menu of the plane that made it, with that of the construction geometry picked over it.
+    const cut = input && !ownHit && !s.dialog ? sectionPlaneAt(x, y, input) : null;
+    if (cut !== null && !sketching) {
+      if (p && (p.sel.kind === "cplane" || p.sel.kind === "caxis" || p.sel.kind === "cpoint") && !s.selection.some((q) => sameSel(q, p.sel))) s.select(p.sel);
+      return setMenu({ x: cx, y: cy, items: cutFaceItems(cut, p?.sel ?? null) });
+    }
     if (p && !ownHit && !s.selection.some((q) => sameSel(q, p.sel)) && p.sel.kind !== "plane") s.select(p.sel);
     let items: MenuItem[];
     if (sketching) {
@@ -1164,6 +1190,7 @@ export function Viewport() {
         { label: "Offset Plane", icon: "plane", run: () => void start("construct.plane.offset") },
         { label: "Shell", icon: "shell", run: () => void start("solid.shell") },
         { label: "Split Body", icon: "split_body", run: () => void start("solid.split_body") },
+        sectionViewItem(p.sel, p.placement),
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",
@@ -1173,7 +1200,7 @@ export function Viewport() {
       items = datumMenuItems(p.sel.step);
     } else if (p?.sel.kind === "plane") {
       const name = p.sel.name;
-      items = [{ label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(name) }];
+      items = [{ label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(name) }, sectionViewItem(p.sel)];
     } else {
       items = emptySpaceItems({ fit: fitView, home: () => camera.animateTo({ ...camera.get(), ...HOME }), showOrigin: s.showOrigin, setShowOrigin: s.setShowOrigin });
     }
@@ -1199,9 +1226,9 @@ export function Viewport() {
       const [dx, dy] = [-e.deltaX, -e.deltaY];
       return camera.set(p.arcball_orbit ? arcballStep(c, x, y, dx, dy, view.width, view.height, p.arcball_sensitivity) : orbitStep(c, dx, dy, p, p.free_orbit));
     }
-    // Anchor: the face under the cursor, else the cursor ray on the plane through the target (navigation.rs:132-145).
+    // Anchor: the face under the cursor (a section's cut face too, which picks its body), else the cursor ray on the plane through the target (navigation.rs:132-145).
     const input = pickInput();
-    const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face"]), planeSize: 0 }) : null;
+    const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face", "body"]), planeSize: 0 }) : null;
     const anchor: V3 = hit ? (hit.point.toArray() as unknown as V3) : (onPlane(x, y, c.target, back(c)) ?? c.target);
     const steps = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
     const factor = Math.exp(steps * (e.ctrlKey ? 0.01 : 0.0015)); // pinch arrives as a wheel with Ctrl
@@ -1266,8 +1293,14 @@ export function Viewport() {
         <ConstructionLines xray={isPlaneDialog(dialog) || (picksLine(dialog) && dialog.active === "axis")} />
         <CanvasImages />
         {bodies.map(({ view: b, tint, added }) => {
-          const m = meshOf(b.meshId);
+          const m = drawn?.bodies.get(b)?.mesh ?? meshOf(b.meshId);
           return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : null} selection={litSelection} style={visualStyle} /> : null;
+        })}
+        {drawn && bodies.map(({ view: b, tint }) => {
+          const cut = drawn.bodies.get(b);
+          if (!cut?.caps.length || hidden.has(b.name)) return null;
+          const lit = litSelection.some((x) => x.kind === "body" && x.body === b.name) ? "selected" : hovered.body?.kind === "body" && hovered.body.body === b.name ? "hover" : null;
+          return <SectionCaps key={`${b.name}-${b.placement ?? 0}`} view={b} cut={cut} hatch={drawn.state.hatch ? (drawn.hatches.get(b) ?? 0) : null} tint={tint} lit={lit} style={visualStyle} />;
         })}
         {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
           ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
@@ -1285,6 +1318,7 @@ export function Viewport() {
       <Compass />
       <NavBar mode={mode} setMode={setMode} />
 
+      <SectionStatus />
       {statusVisible && (
         <div className={`overlay-chip ${status.error ? "error" : ""}`} title="Click for all messages of this session" onPointerDown={(e) => e.stopPropagation()} onClick={() => console.table(useStore.getState().messages)}>
           {status.text}
@@ -1301,6 +1335,7 @@ export function Viewport() {
       <TraceRegionOverlay />
       <AgentNote />
       <ExtrudeArrow />
+      <SectionHandles />
       <EmbossHandles />
       <SketchMoveHandles />
       <SketchPalette />

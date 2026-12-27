@@ -136,6 +136,15 @@ export interface Measures {
   readonly edges: number;
 }
 
+/** One region of a body's section: its area with the holes taken away, the length of its outer loop and its holes, its
+ *  centre of area in the body's coordinates, and how many holes it has. */
+export interface SectionRegion {
+  readonly area_mm2: number;
+  readonly perimeter_mm: number;
+  readonly centroid: Vec3;
+  readonly holes: number;
+}
+
 /** What a tessellation is made for (decision 13 of docs/plans/2026-11-18-extensions-mesh-assemblies.md):
  *  - `display`: triangles with normals per vertex, edge lines and per-face ranges, for drawing and picking. Each face
  *    has vertices of its own, so a sharp edge stays sharp in the shading.
@@ -964,6 +973,9 @@ export interface GeometryKernel {
   loftSheet(sections: readonly { readonly frame: Frame; readonly chain: SegmentChain }[], options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
   section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[];
+  /** The separate regions where a plane cuts a solid body, from its exact faces: largest first, none where it misses. A
+   *  plane within 1e-6 mm of a flat face, on either side, measures that face. */
+  sectionRegions(body: Body, plane: { readonly origin: Vec3; readonly normal: Vec3 }): SectionRegion[];
   /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the
    *  frame's plane. */
   silhouette(body: Body, frame: Frame): EdgeCurve[];

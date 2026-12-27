@@ -25,6 +25,7 @@ import { REGISTRY } from "../src/ops/commands/index.js";
 import { MATERIAL_PARAMS } from "../src/ops/material-params.js";
 import { OWN_BY_ID } from "../src/ops/own-commands.js";
 import { CONTACT_PARAMS } from "../src/ops/requirement-params.js";
+import { isSectionCommand, SECTION_PARAMS } from "../src/ops/section-params.js";
 import { toJsonSchema, type Schema } from "../src/ops/schema.js";
 import { registryTakesExpressions, withExpressionsJson } from "../src/ops/exprFields.js";
 import { inScope, type LedgerScope } from "./lib/ledger-model.js";
@@ -67,7 +68,7 @@ const overlayPath = path.join(ROOT, "docs/cad-catalogue.overlay.json");
 const existing: Record<string, OverlayEntry> = fs.existsSync(overlayPath) ? (JSON.parse(fs.readFileSync(overlayPath, "utf8")) as { entries: Record<string, OverlayEntry> }).entries : {};
 
 /** The params of commands implemented by hand that src/ops already checks with a schema of the builder. */
-const CODE_SCHEMAS = new Map<string, Schema<unknown>>(Object.entries({ ...APPEARANCE_PARAMS, ...MATERIAL_PARAMS, ...CONTACT_PARAMS }));
+const CODE_SCHEMAS = new Map<string, Schema<unknown>>(Object.entries({ ...APPEARANCE_PARAMS, ...MATERIAL_PARAMS, ...CONTACT_PARAMS, ...SECTION_PARAMS }));
 
 const covered = inScope(registry.commands, ledger.scope).sort((a, b) => (a.id < b.id ? -1 : 1));
 
@@ -85,6 +86,7 @@ function batchableOf(id: string, effects: OverlayEntry["effects"]): boolean {
 
 function effectsOf(id: string): OverlayEntry["effects"] {
   if (FILE_IO.has(id)) return "file-io";
+  if (isSectionCommand(id)) return "mutating";
   if (READ_ONLY.has(id) || id.startsWith("inspect.")) return "read-only";
   return "mutating";
 }
@@ -126,7 +128,8 @@ for (const c of covered) {
     delete e.summary;
   } else delete e.registry;
   const held = CODE_SCHEMAS.get(c.id);
-  if (held) e.paramsSchema = toJsonSchema(held);
+  // A section's numbers take an expression, as a registry command's do.
+  if (held) e.paramsSchema = isSectionCommand(c.id) ? withExpressionsJson(toJsonSchema(held)) : toJsonSchema(held);
   e.batchable = batchableOf(c.id, e.effects); // always derived, authored or not
   if (e.note === undefined) delete e.note;
   entries[c.id] = e;

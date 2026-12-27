@@ -102,12 +102,14 @@ const key = (h: TriadHandle) => (h.kind === "ball" ? "ball" : `${h.kind}${h.i}`)
  * move past the threshold with the change since the press. `snap` is the distances' step; null frees distances and
  * turns alike (upstream's show_with_snap without a step).
  */
-export function Triad<S>({ spec, snap, tip, start, onChange }: {
+export function Triad<S>({ spec, snap, tip, start, onChange, onDragging }: {
   spec: TriadSpec;
   snap: number | null;
   tip: (h: TriadHandle) => string;
   start: () => S | null;
   onChange: (start: S, h: TriadHandle, change: TriadChange, p: P, free: boolean) => void;
+  /** Hears a handle's drag start, before its first change, and end. */
+  onDragging?: (now: boolean, h: TriadHandle) => void;
 }) {
   const [working, setWorking] = useState<string | null>(null);
   const perPx = mmPerPx(spec.center);
@@ -117,7 +119,7 @@ export function Triad<S>({ spec, snap, tip, start, onChange }: {
   const ball = project(c);
   const at = (v: V3) => project(v);
   const hotColour = (h: TriadHandle, colour: string, hot: boolean) => (hot || working === key(h) ? "var(--accent)" : colour);
-  const dragging = (h: TriadHandle) => (now: boolean) => setWorking((w) => (now ? key(h) : w === key(h) ? null : w));
+  const dragging = (h: TriadHandle) => (now: boolean) => (onDragging?.(now, h), setWorking((w) => (now ? key(h) : w === key(h) ? null : w)));
   const camAxes = axes(camera.get());
   const shown = spec.axes.filter(Boolean).length;
   const missing = spec.axes.findIndex((on) => !on);

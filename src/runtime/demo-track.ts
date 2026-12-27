@@ -18,6 +18,8 @@ import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
 import { solidPatternFromParams } from "../ui/dialogs/solidPattern.js";
+import { NO_SECTION, sameSection, type SectionState } from "../ops/section.js";
+import { sectionDialogFromParams } from "../ui/section/dialog.js";
 import { isSolidPattern, patternFeatures } from "../ops/bodyPattern.js";
 import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
@@ -58,14 +60,23 @@ const STARTED = "2026-01-01T00:00:00.000Z";
 /** Time between revisions in a generated track (ms): one second a step, as the recording clock reads. */
 const STEP_MS = 1000;
 
-/** The track a replay of the demo follows: its header names `log`, the log the steps wrote. */
-export function demoTrack(steps: readonly DemoStep[], log: string): string {
+/** The track a replay of the demo follows: its header names `log`, the log the steps wrote. `end`: the design they left. */
+export function demoTrack(steps: readonly DemoStep[], log: string, end: Snapshot | null = null): string {
   const id = logIdOf(log);
   const events: TrackEvent[] = [];
   let tool: string | null = null;
   let dialogOpen = false;
+  // The section on show, which no log entry holds: at the revision that has it.
+  let section: SectionState = NO_SECTION;
+  const cut = (at: { rev: number; t: number }, snap: Snapshot | null | undefined) => {
+    const now = snap?.state.section ?? NO_SECTION;
+    if (sameSection(now, section)) return;
+    section = now;
+    events.push({ ...at, kind: "section", section: now.planes.length ? now : null });
+  };
   for (const s of steps) {
     const at = { rev: s.rev, t: s.rev * STEP_MS };
+    cut(at, s.before);
     // The dialog of the step before closes once it landed: at this revision, before this step's own events.
     if (dialogOpen) events.push({ ...at, kind: "dialog", dialog: null });
     dialogOpen = false;
@@ -81,10 +92,17 @@ export function demoTrack(steps: readonly DemoStep[], log: string): string {
     for (const p of s.picks ?? []) events.push({ ...at, kind: "click", at: p });
   }
   const to = id.revision;
+  cut({ rev: to, t: to * STEP_MS }, end);
   if (dialogOpen) events.push({ rev: to, t: to * STEP_MS, kind: "dialog", dialog: null });
   if (tool !== null) events.push({ rev: to, t: to * STEP_MS, kind: "tool", tool: null });
   const header: TrackHeader = { kind: "track", schema: TRACK_SCHEMA, id: DEMO_TRACK_ID, started: STARTED, log: { first: id.first ?? "", from: 0, to } };
   return serializeTrack(header, events);
+}
+
+/** The section on show at the end of a demo's track (demoTrack), for its picture; null: none. */
+export function lastSection(track: string): SectionState | null {
+  const events = track.split("\n").filter((l) => l.trim()).slice(1).map((l) => JSON.parse(l) as TrackEvent);
+  return events.reduce<SectionState | null>((on, e) => (e.kind === "section" ? e.section : on), null);
 }
 
 /** The dialog a call is made in, with the values it sends, or null (a sketch command is a tool, not a dialog). `snap`: the
@@ -129,6 +147,7 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
       if (call.id === "solid.coil") return coilDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>, undefined, undefined, snap);
       if (call.id === "solid.rib" || call.id === "solid.web") return ribDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>);
       if (isPrimitive(call.id)) return primitiveDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["targets"]) ? call.params["targets"].map(String) : undefined);
+      if (call.id === "inspect.section") return sectionDialogFromParams((call.params ?? {}) as Record<string, unknown>, snap);
       if (call.id === "solid.thread") return threadDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.split_body") return splitBodyFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.shell") return shellDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
