@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { AUTO_COMMANDS, DATUM_COMMANDS } from "../src/ops/construct.js";
 import { COMMITTED_LIMIT, MAX_FILLET_REFS, MAX_ID_CHARS, MAX_INTENT_CHARS, MAX_LIST, PilotCadOps, WARNINGS_LIMIT, type Meta, type OpResult } from "../src/ops/cadops.js";
 import { KernelFailure, type GeometryKernel } from "../src/kernel/types.js";
 import { unresolvedReference, type Result } from "../src/ops/errors.js";
@@ -235,6 +236,8 @@ describe("execute as the generic entry", () => {
       "sketch.redefine",
       "construct.plane.offset",
       "construct.plane.at_angle",
+      ...DATUM_COMMANDS,
+      ...AUTO_COMMANDS,
       "sketch.finish",
       "sketch.cancel",
       "sketch.edit",

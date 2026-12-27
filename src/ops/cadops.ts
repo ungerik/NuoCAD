@@ -72,7 +72,7 @@ import { bodyDatum, changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT
 import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand, withNamedAxis } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefOf, sketchAxis, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
-import { autoParamsError, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
+import { autoParamsError, constructMethods, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type ConstructMethods, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
 import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimDecision, trimTool } from "./surfacetools.js";
@@ -985,9 +985,7 @@ export interface CadOps {
   };
   /** Construction planes (constructplane.ts): upstream construct.plane.offset and construct.plane.at_angle; and the axes,
    *  points and other planes of construct.ts. */
-  readonly construct: {
-    make(id: DatumCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
-    auto(id: AutoCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  readonly construct: ConstructMethods<(params: Record<string, unknown>, meta: Meta) => Result<OpResult>> & {
     planeOffset(params: PlaneOffsetParams, meta: Meta): Result<OpResult>;
     planeAtAngle(params: PlaneAtAngleParams, meta: Meta): Result<OpResult>;
   };
@@ -1718,12 +1716,11 @@ export class PilotCadOps implements CadOps {
     /** Upstream construct.plane.at_angle: `base` turned `angle` degrees about `axis`, by the right-hand rule; without a
      *  base, a plane through the axis itself. */
     planeAtAngle: (params: PlaneAtAngleParams, meta: Meta): Result<OpResult> => this.mutate("construct.plane.at_angle", params, meta, () => this.expressed("construct.plane.at_angle", params, meta, (p, m) => this.constructOp("construct.plane.at_angle", p, m))),
-    /** The commands of construct.ts: an axis, a point or a plane made from the faces, edges, corners, sketches and other
-     *  construction geometry its params name. */
-    make: (id: DatumCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate(id, params, meta, () => this.expressed(id, params, meta, (p, m) => this.constructOp(id, p, m))),
-    /** Upstream construct.plane, construct.axis and construct.point: the first command of the family that builds from `refs`,
-     *  tried in the catalogue's order with the references in every order. The step is that command's; the reply names it. */
-    auto: (id: AutoCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate(id, params, meta, () => this.constructAuto(id, params, meta)),
+    /** The commands of construct.ts, each under its name (`axisTwoPoints`): an axis, a point or a plane made from the faces,
+     *  edges, corners, sketches and other construction geometry its params name. `plane`, `axis` and `point` land the first
+     *  command of the family that builds from `refs`, tried in the catalogue's order with the references in every order: the
+     *  step is that command's, and the reply names it. */
+    ...constructMethods((id) => (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.constructCall(id, params, meta)),
   };
 
   readonly solid = {
@@ -5835,7 +5832,7 @@ export class PilotCadOps implements CadOps {
 
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
     if (typeof id !== "string" || !id) return fail(badParams("execute", "/id", "a command id from list_commands", id));
-    if (isDatumCommand(id)) return this.construct.make(id, params, meta);
+    if (isDatumCommand(id)) return this.constructCall(id, params, meta);
     switch (id) {
       case "sketch.create": return this.sketch.create(params as { plane: unknown; name?: string }, meta);
       case "sketch.create3d": return this.sketch.create3d(params as { name?: string }, meta);
@@ -5847,7 +5844,7 @@ export class PilotCadOps implements CadOps {
       case "construct.plane.at_angle": return this.construct.planeAtAngle(params as unknown as PlaneAtAngleParams, meta);
       case "construct.plane":
       case "construct.axis":
-      case "construct.point": return this.construct.auto(id, params, meta);
+      case "construct.point": return this.constructCall(id, params, meta);
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as unknown as SolidFilletParams, meta);
       case "solid.chamfer": return this.solid.chamfer(params as unknown as SolidChamferParams, meta);
@@ -9427,6 +9424,11 @@ export class PilotCadOps implements CadOps {
     return r.ok ? ok({ ...r.value, name: String(p.name) }) : r;
   }
 
+  /** A command of construct.ts, as `execute` and its own method run it. */
+  private constructCall(id: DatumCommand | AutoCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    return this.mutate(id, params, meta, () => (isAutoCommand(id) ? this.constructAuto(id, params, meta) : this.expressed(id, params, meta, (p, m) => this.constructOp(id, p, m))));
+  }
+
   /** construct.plane, .axis and .point (construct.ts methodCalls): the first call that builds. The refusal, when none does,
    *  is the first a command gave whose params fitted, else a list of the commands. */
   private constructAuto(id: AutoCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -10744,7 +10746,7 @@ export class PilotCadOps implements CadOps {
   /** solid.pattern.rectangular and solid.pattern.circular (bodyPattern.ts): checked, tried, and landed as one step that makes
    *  every copy. */
   private patternOp(id: SolidPatternCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
-    params = withNamedAxis(id, params);
+    if (params !== null && typeof params === "object") params = withNamedAxis(id, params);
     const bad = paramsError(id, params);
     if (bad) return fail(bad);
     if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));

@@ -214,6 +214,16 @@ export function refValue(to: EntityRef, bare: boolean): unknown {
   return !kind ? { face: to } : bare ? to.step : { [DATUM_KEY[kind]]: to.step };
 }
 
+type Camel<S extends string> = S extends `${infer A}_${infer B}` ? `${A}${Capitalize<Camel<B>>}` : S;
+/** The method of `ops.construct` a command is, as the catalogue names it: `construct.axis.two_points` is `axisTwoPoints`. */
+type MethodOf<Id extends string> = Id extends `construct.${infer K}.${infer Way}` ? `${K}${Capitalize<Camel<Way>>}` : Id extends `construct.${infer K}` ? K : never;
+/** The methods of `ops.construct` for the commands of this file, each `call` with its command. */
+export type ConstructMethods<F> = { readonly [Id in DatumCommand | AutoCommand as MethodOf<Id>]: F };
+export function constructMethods<F>(call: (id: DatumCommand | AutoCommand) => F): ConstructMethods<F> {
+  const name = (id: string) => id.slice("construct.".length).replace(/[._](\w)/g, (_, c: string) => c.toUpperCase());
+  return Object.fromEntries([...DATUM_COMMANDS, ...AUTO_COMMANDS].map((id) => [name(id), call(id)])) as unknown as ConstructMethods<F>;
+}
+
 /** What is wrong with a construction command's params, by the checks that need no document: [pointer, expected, got]. */
 export function datumParamsError(id: DatumCommand, p: Readonly<Record<string, unknown>>, range: number): [string, string, unknown] | null {
   const name = p["name"] === undefined ? null : datumNameError(datumKind(id)!, p["name"]);
