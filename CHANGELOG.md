@@ -8,17 +8,16 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 This is no port iteration, so it names no solidcraft commit.
 
-- **Edit Sketch and Finish Sketch no longer take material off the part.** Opening a finished sketch again, even without
-  changing it, could drop later joins, holes and fillets while every step still said it was fine: the Solid modeling
-  demo's bearing block lost its whole housing. It happened with a fillet or chamfer on an edge of an early extrude, with a
-  sketch that uses where its plane cuts a body, and in a few rarer cases. Such steps were built before the ones listed
-  ahead of them; now each keeps its place in the timeline. A design saved with parts missing for this reason shows them
-  again when it is opened.
-- **A thickened wall stays on its surface** where the moves before it were given other bodies and another sketch was then
-  edited; it missed the surface's last move.
-- **The body list keeps the timeline's order** after a sketch is edited; the bodies built on it went to the end of the list.
+- **Edit Sketch and Finish Sketch keep later joins, holes and fillets.** Even finishing a sketch unchanged could
+  lose the whole housing of the Solid modeling demo's bearing block while every step reported success. Opening a
+  saved design restores features lost this way.
+- **A thickened wall stays on its surface and a converted mesh stays solid** when two earlier moves swap bodies
+  and you then edit another sketch.
+- **The body list keeps the timeline's order** after a sketch is edited. Bodies built on it used to move to the end.
+- **A reopened sketch can change at Finish Sketch without warning.** If you project or intersect a body the sketch
+  did not use before, you see any later fillet while editing. Finish Sketch uses the body before that fillet.
 - **A step that can only be built by undoing a later one fails and says so**, instead of dropping the later step's change.
-- Every demo and recorded session is now tested by opening each of its sketches again.
+- Every demo and every recorded session in `tests/sessions/` is tested by reopening and finishing each sketch unchanged.
 
 ## Unreleased: the NuoCAD menu (2026-12-26)
 

@@ -578,9 +578,10 @@ which the dimension keeps, as upstream's `parameters.change` does (2026-11-23), 
 from the side the point is on now (a positive value keeps it, a negative one turns it over), and is refused when both sides are fixed
 (2026-11-18, 2026-11-21 and 2026-11-23, `tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
-(dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
-step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
-earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that refuses
+(a deferred step waits for its producers and, if it reads or changes bodies, for earlier steps still waiting to
+change bodies or place another copy of a component, with the exceptions in [Replay](design.md#replay)),
+dependents of an unbuilt step skipped rather than orphaned, committed evaluation failures (a fillet reference
+to an edge an earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that refuses
 every build after a WebAssembly trap, undo as a head entry over every entry kind, and a symmetric extrude's
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 

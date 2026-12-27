@@ -1368,12 +1368,19 @@ extension step or a split generate are folded in before the first step that list
 `tool_features` or `body_features`, so that step takes their bodies too. The log itself is not changed, and a log without
 such lists folds in its own order (`docs/plans/2026-12-25-step-bodies.md`, decision 6: where added steps are placed).
 
-*Note 2026-12-27 (`src/ops/replay.ts`, `replayPass`):* the order steps are built in. A step waits for the steps it names,
-which may stand later in the log: an extrude waits for its sketch's last Finish Sketch, a fillet for the step a resolution
-gave its edge to. A step that reads or changes bodies also waits for every earlier step that changes or places bodies and
-is itself still waiting (`heldBy`), named or not, so steps on one body are built in log order. Only where the earlier step
-waits for this one in turn is that second wait dropped. A step that would then write over a later step's change to a body
-it did not read fails (`overtaken`).
+*Note 2026-12-27 (`src/ops/replay.ts`, `replayPass`):* A step waits for the steps it names, even later ones. An extrude
+waits for its sketch's last Finish Sketch. A fillet waits for the step that made its edge. A step that reads or changes
+bodies also waits for earlier steps still waiting to change bodies or place another copy of a component (`heldBy`).
+That keeps the fillet behind any joins and cuts between it and the extrude. A mirrored component's bodies wait for
+the source component's steps, even later sketches, so they hold up no other step under this rule.
+
+If that extra wait would close a cycle, the last step in log order drops the wait. Replay always runs the first
+waiting step in log order that is ready. If only cycles and steps waiting on them remain, replay runs one step in
+a cycle as it stands, then checks again for ready steps.
+
+A step can read a body as it stood before a later step that had to run first. If its result would undo that later
+change, the step fails with a reason (`overtaken`). Chamfers and fillets other than full rounds are exempt because
+they use the body's current shape.
 
 **`resolved binding refs` is not optional.** Without it: a resolution that rebinds a chamfer
 from hole#1 to hole#2 changes no parameter and no input shape, so the memo returns the
