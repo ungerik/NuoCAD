@@ -166,9 +166,9 @@ impl Ask<'_> {
     }
 
     fn attempt(&self, edges: &[Shape]) -> Result<Attempt> {
-        trace::stage("round", trace::in_time)?;
         let what = format!("a round of {} mm on {} edge(s)", number(self.radius), edges.len());
-        let plain = trace::stage("round", || self.rounded(self.body, edges, self.names)).inspect_err(|_| trace::tried(&*what, "not built"))?;
+        let build = || trace::in_time().and_then(|()| self.rounded(self.body, edges, self.names));
+        let plain = trace::stage("round", build).inspect_err(|_| trace::tried(&*what, "not built"))?;
         let flaw = trace::stage("check", || round_flaw(self.body, &plain))?;
         trace::tried(
             &*what,
