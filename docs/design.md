@@ -1425,7 +1425,8 @@ Consequences, stated rather than glossed:
 
 *Note 2026-12-27:* `plans/2026-12-27-occt-kernel-module.md` ("Crashes and recovery", step KM6) proposes an answer:
 bodies kept as records outside the kernel, and a fresh instance inside the same worker after a trap. It is not
-built, and it does not end an operation that hangs.
+built, and it does not end an operation that hangs. The owner decided the same day not to build it for now (the
+plan's decision 8); `TODOS.md` keeps it to observe.
 
 **Open, and cheaper to settle than to argue.** An earlier draft asserted that
 replicad-opencascadejs aborts fatally on degenerate input and therefore *must* be isolated.

@@ -1,7 +1,10 @@
 # Findings: a Rust kernel for NuoCAD, by porting OpenCascade or by wrapping it
 
 Written 2026-12-27 from `main` at `931f6cd2`, at the owner's request. Status: **findings**. The counts under
-"Where NuoCAD stands" were taken again at `ad968896`.
+"Where NuoCAD stands" were taken again at `c7d1004c`. The plan built on these findings is on record and not
+started: the owner answered its decisions the same day
+([`plans/2026-12-27-occt-kernel-module.md`](plans/2026-12-27-occt-kernel-module.md), "What the owner answered on
+the open decisions").
 
 The owner's question was hypothetical: if OpenCascade (OCCT) were ported to Rust, with WebAssembly and derived
 TypeScript interfaces as first-class targets, what could be fixed or enabled for NuoCAD and similar projects, what
@@ -84,14 +87,14 @@ of them with a measurement of upstream's Rust solver as WebAssembly.
 
 ## Where NuoCAD stands
 
-Measured in this repository at `ad968896` (first at `931f6cd2`; the construction axes and points, #138, came
-between and added five methods to the seam):
+Measured in this repository at `c7d1004c` (first at `931f6cd2`, when the seam had 67 methods; `main` added
+seven on the same day):
 
 | What | Figure |
 |---|---|
-| The adapter, `src/kernel/replicad.ts`, the only file under `src/` that imports replicad (nine test files import it too, and seven call OCCT directly through `getOC()`) | 14,290 lines |
-| Manual frees in it (`.delete()`) | 177 calls on 159 lines |
-| The seam it implements, `GeometryKernel` in `src/kernel/types.ts` | 72 methods, and the optional `memoryBytes` |
+| The adapter, `src/kernel/replicad.ts`, the only file under `src/` that imports replicad (nine test files import it too, and seven call OCCT directly through `getOC()`) | 14,436 lines |
+| Manual frees in it (`.delete()`) | 178 calls on 160 lines |
+| The seam it implements, `GeometryKernel` in `src/kernel/types.ts` | 74 methods, and the optional `memoryBytes` |
 | Functions and classes it imports from replicad | 21 |
 | Distinct OCCT class names it calls directly, found by a pattern search (a lower bound) | about 90, in 39 OCCT packages |
 | NuoCAD's own geometry beside it, written because OCCT could not do the job | 11 files in `src/kernel/` |
@@ -471,8 +474,9 @@ agreement that gives OPEN CASCADE SAS joint ownership, so the company can grant 
   a bundle with the libraries' JavaScript bindings. New is NuoCAD's own compiled code, under the Business Source
   License, inside the same WebAssembly file as OCCT. Section 6 allows that under terms that permit
   modification for the user's own use and reverse engineering to debug it. Whether NuoCAD's licence, with the
-  permission `NOTICE` already gives, meets that for every recipient is a question for a lawyer; it is the plan's
-  first open decision.
+  permission `NOTICE` already gives, meets that for every recipient is a question for a lawyer. It was the plan's
+  decision 1, and the owner answered it on 2026-12-27 with a permissive licence for the kernel code (MIT or
+  Apache-2.0), which permits both and so does not raise the question.
 - NuoCAD's other obligations (`deploy.md`, `licenses/sources.txt`) carry over unchanged in kind: the sources named
   change from replicad's build to NuoCAD's own.
 
@@ -815,7 +819,8 @@ repositories, and nothing in upstream's checkout was changed.
   edit with what they take.
 - **A solver change can move what users saved.** Opening a design solves its sketches again, and a sketch that is
   not fully constrained can come out differently under another solver, or after a move of upstream's pin. The plan
-  asks what to do about it (decision 11).
+  asked what to do about it (decision 11), and the owner accepted it on 2026-12-27: nobody has used NuoCAD for real
+  work yet.
 - **One API for sketches and solids is worth having:** the same requests, results, failures and debug records,
   generated TypeScript types, one build and test lane. A solved sketch's curves are the profiles an extrude takes.
 - **One WebAssembly file for both is not.** Sketching would wait for 23 MB where half a megabyte is enough, and a
@@ -834,7 +839,7 @@ repository.
 - **Wrap now.** The gains that need only a wrapper are the ones NuoCAD feels daily: three hand-written layers,
   manual frees, classes that are not bound, errors without data, a kernel that cannot be stopped.
 - **Make the API NuoCAD's, not OCCT's.** `GeometryKernel` already says what NuoCAD needs: profiles on frames,
-  roles for faces and edges, refusals by name. Its 72 methods and the logic behind them are the starting point of the
+  roles for faces and edges, refusals by name. Its 74 methods and the logic behind them are the starting point of the
   Rust API. The geometry NuoCAD wrote because OCCT has a gap (11 files, most of them ported from solidcraft's Rust)
   belongs in Rust beside it.
 - **Put the seam where a port can take over.** All use of OCCT sits in one crate behind functions that carry no
@@ -842,7 +847,8 @@ repository.
   C++ one. It may be a port of OCCT's code (others have begun one), solidcore, or another Rust kernel behind the
   same API.
 - **Recover from traps in the wrapper.** Bodies kept as records outside the instance make a restart cheap and a
-  retry of the same change possible. Hangs need more than the wrapper.
+  retry of the same change possible. Hangs need more than the wrapper. *(2026-12-27: the owner decided against
+  building this for now, the plan's decision 8; `TODOS.md` keeps it to observe.)*
 - **Send fixes upstream, and keep OCCT pinned with as few patches as possible,** so that a new upstream release is
   a version bump and a test run. A fix NuoCAD needs before upstream has it is a numbered patch. Today's build is
   not unmodified: opencascade.js applies nine patch scripts (`src/patches/patch_*.py` at its
@@ -882,7 +888,7 @@ repository.
 
 ## Sources
 
-NuoCAD, at `931f6cd2` and again at `ad968896`: `src/kernel/` (the adapter, the seam and the helpers),
+NuoCAD, at `931f6cd2` and again at `c7d1004c`: `src/kernel/` (the adapter, the seam and the helpers),
 `src/ops/step.ts`, `src/ops/stepAssembly.ts`, `src/mesh/step.ts`, `src/runtime/load.ts`, `TODOS.md`, `design.md`,
 `cad-landscape.md`, `plans/2026-11-21-remote-runtime-findings.md`, `solidcraft-investigation.md`, `licenses/`,
 `NOTICE`, `deploy.md`.

@@ -20,17 +20,27 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   - upstream solidcraft's own experimental OCCT backend behind a C interface;
   - the sketch solver PlaneGCS and how NuoCAD uses it, and a measurement of upstream solidcraft's Rust sketch
     solver: it compiles to WebAssembly unchanged and solved a test sketch.
-- **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), proposed and not built: one WebAssembly module built in
-  this repository from OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated from the
-  Rust API, in place of replicad. It lists what the Rust layer fills in that OCCT lacks, the changes to today's
-  `GeometryKernel` interface worth making, how a fresh kernel takes over after a crash and retries the same change,
-  and the debug information a failure carries: which OCCT call failed, what was tried, readable stacks, and a file
-  that reproduces it. Ten decisions are open for the owner; the first step is a gate that measures one slice against
-  today's adapter. The sketch solver comes under the same API, as the owner decided: upstream's Rust solver is used
-  directly, in a file of its own, and a second, smaller gate runs it on NuoCAD's sketch tests before it takes
-  PlaneGCS's place. One open decision asks what happens to saved designs when the solver changes. The plan was revised
-  after a review: recovery covers a crash and not an operation that hangs, a body's record holds NuoCAD's names beside
-  its shape, and the licence is decided before the first built module is published.
+- **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), on record and not started: one WebAssembly module
+  built in this repository from OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated
+  from the Rust API, in place of replicad. It lists what the Rust layer fills in that OCCT lacks, the changes to
+  today's `GeometryKernel` interface worth making, and the debug information a failure carries: which OCCT call
+  failed, what was tried, readable stacks, and a file that reproduces it. Its first step is a gate that measures
+  one slice against today's adapter. The sketch solver comes under the same API, as the owner decided: upstream's
+  Rust solver is used directly, in a file of its own, and a second, smaller gate runs it on NuoCAD's sketch tests
+  before it takes PlaneGCS's place.
+- **The owner's answers to the plan's decisions,** given the same day:
+  - the work does not start now, and the plan stays as a record;
+  - what the first gate must show is confirmed;
+  - NuoCAD's kernel code will be MIT or Apache-2.0, compatible with OCCT's licence;
+  - built modules will be assets of GitHub releases;
+  - no app embeds NuoCAD today, so nothing has to change over;
+  - OCCT's vendor is not asked about CascadeGeometryLight;
+  - the kernel does not recover from a crash by itself, and that design stays in `TODOS.md` to observe;
+  - a solver change may move sketches that are not fully constrained, because nobody has used NuoCAD for real work
+    yet.
+
+  Two decisions are open: whether upstream's Rust is taken where the kernel fills a gap, and whether a Rust kernel
+  is measured on NuoCAD's own parts.
 - `docs/plans/README.md` and `TODOS.md` list both, and the README's document map lists the research.
   `docs/design.md`, `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated
   note that points at them.

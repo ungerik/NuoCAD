@@ -4,10 +4,11 @@ Written 2026-12-27 from `main` at `931f6cd2`, at the owner's request ("plan the 
 be implemented in this repo with the option to later replace the C++ version with a Rust port. But for now we want
 the best possible Rust and TypeScript API with the original C++ to benefit from bugfixes there"; and, the same
 day, "I meant no third part wrapper. the api should actually not tightly represent OCCT, but be more high level and
-represent what NuoCAD needs and fill in the gaps to the C++ with Rust code"). Status: **proposed**. Nothing is
-built. Ten decisions are open for the owner ("Open decisions": 1 to 9 and 11); decision 10, on the sketch solver,
-was answered on the day the plan was written. The counts of NuoCAD's own code were taken again at `ad968896`,
-after the construction axes and points (#138) added five methods to `GeometryKernel`.
+represent what NuoCAD needs and fill in the gaps to the C++ with Rust code"). Status: **on record, not
+started**. Nothing is built. The owner answered the open decisions on the day the plan was written ("What the
+owner answered on the open decisions"): the work does not start now, and the plan stays as the record of what was
+researched and decided. Two decisions are still open, 5 and 9. The counts of NuoCAD's own code were taken again
+at `c7d1004c`; they move with `main`, which added seven methods to `GeometryKernel` on that one day.
 
 Revised the same day, four times: after a review found gaps in crash recovery, in the gate and in the licence's
 timing; after an earlier research session on OCCT itself (2026-12-23), whose notes are not on `main`, was read;
@@ -40,23 +41,48 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
 10. **The kernel and the sketch solver may stay separate files** behind the one API ("having occt kernel and sketch
     solver separated is ok").
 
+## What the owner answered on the open decisions (2026-12-27)
+
+The numbers are those of "Open decisions", where each question stands with its options.
+
+- **7, when this starts: not now.** The research and this plan stay as a record. No step starts until the owner
+  says so, and the answers below hold for that day. What the solver gate (step KS0) must show was not confirmed
+  and is asked again then.
+- **4, what the gate (step KM0) must show for a go: confirmed** as proposed.
+- **1, the licence of NuoCAD's kernel code: MIT or Apache-2.0,** "compatible with OCCT upstream license". OCCT is
+  under the LGPL 2.1 with Open CASCADE's exception. The plan reads the answer as both licences at the recipient's
+  choice, the way upstream solidcraft licenses its own crates. The archive that lets a recipient build the file
+  again with a changed OCCT stays.
+- **2, where built modules are kept: assets of GitHub releases** of this repository, named by a hash of what they
+  were built from.
+- **3, how embedding apps change over: nothing changes over.** "No app embeds nuocad today."
+- **6, asking OCCT's vendor about CascadeGeometryLight: no.** Its repository is watched (`TODOS.md`).
+- **8, recovery from a crash by itself: no.** A crash keeps needing a reload, as today. Step KM6 is not planned.
+  It and the two additions (trying another way after a crash, ending an operation that hangs) are kept in
+  `TODOS.md` as things to observe.
+- **11, saved designs when the sketch solver changes: accepted,** because "nobody used the product for real work
+  yet", so there are no designs to protect.
+- **Still open: 5** (whether upstream solidcraft's Rust is taken where the kernel fills a gap) **and 9** (whether
+  a Rust kernel is measured on NuoCAD's own parts). The owner asked for both to be explained first. Neither is
+  needed while nothing starts.
+
 ## Summary
 
 - **What gets built.** One WebAssembly module, built in this repository from four things: OCCT, a thin C++ shim,
   NuoCAD's kernel in Rust, and generated TypeScript types. It replaces replicad and its OCCT build.
-- **What the Rust kernel is.** Today's `GeometryKernel` (72 methods and the optional `memoryBytes`, in
+- **What the Rust kernel is.** Today's `GeometryKernel` (74 methods and the optional `memoryBytes`, in
   `src/kernel/types.ts`) already says what NuoCAD needs: profiles on frames, roles for faces and edges, refusals by
   name. The Rust API starts from it and changes it where both sides gain. The logic behind it moves from TypeScript
-  to Rust: the adapter (`src/kernel/replicad.ts`, 14,290 lines) and the geometry NuoCAD wrote because OCCT has a gap
+  to Rust: the adapter (`src/kernel/replicad.ts`, 14,436 lines) and the geometry NuoCAD wrote because OCCT has a gap
   (11 files in `src/kernel/`, 3,167 lines).
 - **What it fixes.** Three hand-written layers become one. TypeScript frees nothing by hand. Any OCCT class is
   reachable, not only the 302 classes today's build binds. Failures carry data, with a debug record that says which
   OCCT call failed, what was tried and which build ran. Operations that OCCT lets a caller stop can be given a time
-  limit. A crash inside the C++ no longer needs a reload: a fresh instance takes over and
-  the same change is retried (step KM6). The same crates also build natively.
+  limit. The same crates also build natively.
 - **What it does not fix.** The download does not shrink much, a crash inside the C++ still ends the instance it
-  happens in, and results are not guaranteed to be the same bits on every platform. Those need a Rust kernel. An
-  operation that hangs is not ended by this plan either; that needs the kernel in a worker of its own.
+  happens in, and results are not guaranteed to be the same bits on every platform. Those need a Rust kernel. A
+  crash keeps needing a reload, as today: the owner decided against recovery by itself (decision 8). An operation
+  that hangs is not ended by this plan either; that needs the kernel in a worker of its own.
 - **How a Rust kernel stays possible.** Every use of OCCT sits in one crate, behind Rust functions that carry no
   OCCT type. A Rust implementation can later replace one family of those functions at a time and be checked against
   the C++ one. It may be a port of OCCT's code (a third party published one in December 2026), upstream
@@ -65,11 +91,12 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
   licence (`licenses/sources.txt`). NuoCAD's own fixes go upstream first; one it needs sooner is carried as a
   numbered patch until upstream has it. A bump is a script, a rebuild and the test suites, and CI builds the newest
   release beside the pinned one from step KM1 on.
-- **Steps.** KM0 is a gate: one slice end to end, measured, with a go or no-go by the owner. KM1 writes the API
-  and the changes to today's interface. KM2 moves the operations in six families, each checked against today's
-  adapter call by call. KM3 switches. KM4 removes replicad. KM5 follows OCCT's releases. KM6 recovers from crashes.
-  KM7 moves the app's own code onto the new API. KS0, KS1 and KS3 bring the sketch solver under the same API.
-  What the module makes possible afterwards is listed and not planned.
+- **Steps.** None starts now (decision 7). KM0 is a gate: one slice end to end, measured, with a go or no-go by
+  the owner. KM1 writes the API and the changes to today's interface. KM2 moves the operations in six families,
+  each checked against today's adapter call by call. KM3 switches. KM4 removes replicad. KM5 follows OCCT's
+  releases. KM7 moves the app's own code onto the new API. KM6, recovery from a crash, is described and not
+  planned (decision 8). KS0, KS1 and KS3 bring the sketch solver under the same API. What the module makes
+  possible afterwards is listed and not planned.
 - **The sketch solver comes under the same API, and it is upstream's Rust solver.** Solving a sketch becomes a
   request like any other, served by a small file of its own that loads first, as PlaneGCS does today. Upstream
   solidcraft's Rust solver compiles to WebAssembly unchanged and solved a test sketch (measured 2026-12-27), and
@@ -82,18 +109,18 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
 | Source | What it settled | Here |
 |---|---|---|
 | `design.md`, "Constraints" | No AGPL dependencies. LGPL peers are fine as a separately loaded WebAssembly module; the browser distribution includes notices and sources | followed: the module stays a separately loaded, replaceable file. Decision 1 asks about NuoCAD's own code inside that file |
-| `design.md`, "Premises", premise 1 | "The CAD runtime is table stakes." replicad already has the operations, and "If NuoCAD's geometry layer ends up a thin wrapper, that is success" | **departs in one respect:** no modelling is added, but replicad goes and the layer over OCCT becomes NuoCAD's own Rust and C++. The owner's request asks for it; decision 7 confirms it |
+| `design.md`, "Premises", premise 1 | "The CAD runtime is table stakes." replicad already has the operations, and "If NuoCAD's geometry layer ends up a thin wrapper, that is success" | **departs in one respect:** no modelling is added, but replicad goes and the layer over OCCT becomes NuoCAD's own Rust and C++. The owner's request asks for it; decision 7 was answered with "not now", so it is confirmed on the day the work starts |
 | `design.md`, "The 2026-10-14 landscape": "Do not write a kernel" (after Fornjot's shutdown) | NuoCAD does not write a kernel | followed: the C++ stays. A Rust implementation of a family ("Later") needs its own decision |
 | `design.md`, "usd-brep: researched, not used for now" (2026-10-13) | NVIDIA's SMLib as the kernel: no. No WebAssembly build, "an Emscripten port of ~970k lines and giving up replicad", and measured errors of up to about 1.4% on faces trimmed by circles | followed for now. solidcore, a Rust port of that kernel that builds for WebAssembly, lifts the first reason; decision 9 asks whether to measure it |
 | `solidcraft-investigation.md` §8, "Kernel boundary" | Upstream's kernel crate offers functions over an opaque body, with no kernel type in its API and panics caught into a typed error; "the seam NuoCAD's `GeometryKernel` interface mirrors" | the same shape, one level down: bodies as ids, no OCCT type in the API, a typed failure. Upstream's later contract crate (`crates/kernel-api`) is read in KM1 |
 | `solidcraft-investigation.md` §17, "Build versus wrap" | NuoCAD ports upstream's vocabulary; it does not wrap upstream's engine | unchanged: this plan wraps a kernel under NuoCAD's own operations, log and replay |
 | `solidcraft-porting-guide.md` §1 and `README.md`, "Tracking SolidCraft's CAD Vocabulary" | "Port behaviour and data, not Rust" | followed by default; decision 5 asks whether upstream's Rust may be taken where a gap is filled |
-| `design.md`, "Where the memo lives" | The replay memo lives with the kernel, volatile: "A kernel crash empties the memo. Replay after a crash is a full rebuild" | **departs** in step KM6, which keeps each body's bytes outside the kernel; decision 8 |
-| `design.md`, "Whether the kernel needs its own process at all" (open; measured 2026-10-14) | An OCCT exception is catchable and the next build works; a trap ends the instance | KM0 repeats the measurement on the new module; KM6 answers it for traps, with a fresh instance inside the same worker; an operation that hangs stays open |
+| `design.md`, "Where the memo lives" | The replay memo lives with the kernel, volatile: "A kernel crash empties the memo. Replay after a crash is a full rebuild" | followed: step KM6, which would keep each body's bytes outside the kernel, is not planned (decision 8, answered 2026-12-27) |
+| `design.md`, "Whether the kernel needs its own process at all" (open; measured 2026-10-14) | An OCCT exception is catchable and the next build works; a trap ends the instance | KM0 repeats the measurement on the new module. A trap keeps needing a reload, because step KM6 is not planned (decision 8); an operation that hangs stays open |
 | `design.md`, "Assertion failure, and kernel failure, during replay" (proposed) | A step that throws is marked unbuildable; the entry lands | unchanged: a typed failure still marks the step unbuildable |
 | `2026-11-21-remote-runtime-findings.md`, "A native kernel" | Two adapters "must then replay every log identically"; "The recorded sessions are the gate"; a native adapter is "written again in C++ against OCCT" | the same gate for KM2 and KM3. The adapter is written once more, in Rust, in a form that serves WebAssembly now and a native build later |
 | `2026-11-21-remote-runtime-findings.md`, "Why the kernel seam is not the boundary" | `GeometryKernel` is synchronous and a body is a pointer | the seam stays synchronous inside the worker. Bodies become ids and requests become data, which removes the two obstacles named there; moving the boundary is not part of this plan |
-| `2026-11-18-extensions-mesh-assemblies.md` and `library.md` | "Host and NuoCAD share one OCCT instance": both install the same replicad peers, so OCCT loads once | **departs** once replicad is gone from NuoCAD: a host that keeps replicad for its own geometry loads two OCCT builds; decision 3 |
+| `2026-11-18-extensions-mesh-assemblies.md` and `library.md` | "Host and NuoCAD share one OCCT instance": both install the same replicad peers, so OCCT loads once | **departs** once replicad is gone from NuoCAD: a host then takes its geometry from NuoCAD's kernel API, not from the replicad peers. No app embeds NuoCAD today, so nothing changes over (decision 3, answered 2026-12-27) |
 | `cad-api.md` §7, "Seams" | Documents `GeometryKernel` as the kernel seam | updated with every change KM1 makes to the interface, and at KM3 and KM7 |
 | `AGENTS.md`, "Testing" | `scripts/test.sh --all`: "no cargo, no network". "a faster way must give the same answers (the golden sessions, and the old code beside the new one on recorded sketches)" | followed: the built module is fetched once like the packages; the old adapter runs beside the new one until KM4 |
 | `CONTRIBUTING.md`, "Working on the code" | Adapted code gets a row in `ATTRIBUTION.md` and a header comment | followed for every unit translated from replicad or taken from upstream |
@@ -105,9 +132,11 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
 | Upstream solidcraft, `docs/kernel-support.md` and `vendor/occt-capi` | Upstream wrapped OCCT itself, natively, as an experiment behind its kernel interface: of its corpus of 185 designs, 182 pass on solidcore and 179 with OCCT taking the operations it covers | read in KM0 before the shim is written; decision 5 asks whether its code may be adapted |
 | `rust-kernel-research.md` | What a wrapper gives and what needs a port; the toolchain; existing wrappers; OCCT upstream; solidcore; crashes and retries | the basis of this plan |
 
-Three steps depart from an earlier section, and each is an open decision: replicad goes (premise 1; decision 7),
-bodies are kept outside the kernel ("Where the memo lives"; decision 8), and a host no longer shares one OCCT load
-with NuoCAD through the replicad peers (the extensions plan; decision 3).
+Two steps depart from an earlier section. Replicad goes (premise 1), which the owner takes up again on the day
+the work starts (decision 7 was answered with "not now"). And a host no longer shares one OCCT load with NuoCAD
+through the replicad peers (the extensions plan); no app embeds NuoCAD today, so nothing has to change over
+(decision 3). A third departure fell away: bodies stay inside the kernel, because recovery from a crash is not
+planned (decision 8).
 
 ## Architecture
 
@@ -203,8 +232,8 @@ today, one operation at a time, inside the adapter.
    against each other, and a body that crosses itself. Each is a refusal by name before OCCT is called. Seven
    BenchCAD pairs gave wrong booleans because one input crossed itself; the check NuoCAD runs on a body
    (`BRepCheck_Analyzer`) does not look for that.
-6. **Time limits where OCCT can be stopped, and recovery from a crash** (step KM6). An operation OCCT will not
-   stop stays without a limit ("Crashes and recovery").
+6. **Time limits where OCCT can be stopped.** An operation OCCT will not stop stays without a limit. Recovery
+   from a crash (step KM6) is described and not planned ("Crashes and recovery"; decision 8).
 7. **One accuracy policy:** one tolerance for a design, and one fixed ladder of fuzzy values for booleans, where
    the adapter chooses per call today.
 8. **Exact surfaces recognised.** A result that is exactly a plane or a cone and comes back as a free-form surface
@@ -269,7 +298,7 @@ pub enum FailureKind {
     Refused(Refusal),                        // NuoCAD's own refusals, by name
     NotBuilt(Vec<Alert>),                    // the kernel gave up; OCCT's alerts with the faces and edges at fault
     Stopped { stage: Stage, after_ms: u32 }, // the budget ran out and OCCT stopped
-    Crashed { retried: bool },               // the instance trapped and was replaced (step KM6)
+    Crashed { retried: bool },               // the instance trapped; a retry only with step KM6 (not planned)
     OutOfMemory,                             // the C++ reported it; the instance is still usable
     Internal,                                // a Rust panic, caught
 }
@@ -294,11 +323,11 @@ The rules behind it:
   `{ ok: true, value, history, notices, spent }` or `{ ok: false, failure }`, and a failure's kind is a tagged
   union. The same value is a Rust call, an item of a batch, a message to a worker and a line in a test file. KM0
   passes one request and one response of each form through the generated types, end to end.
-- **Bodies are ids in a session.** A session holds one design's bodies. TypeScript holds ids, not objects. An id
-  is a number its session gives out once and never again, so a late release can never free another body. The
-  session keeps the table from id to the instance's shape. When an instance is replaced (step KM6), the table is
-  filled again from the recovery records, so callers keep the ids they hold; an id whose body could not be
-  brought back is refused.
+- **Bodies are ids in a session.** A session holds one design's bodies. TypeScript holds ids, not objects. An id is a
+  number its session gives out once and never again, so a late release can never free another body. The session keeps
+  the table from id to the instance's shape. When an instance is replaced (step KM6, which is not planned), the table
+  is filled again from the recovery records, so callers keep the ids they hold; an id whose body could not be brought
+  back is refused.
 - **A body never changes once made, and the kernel enforces it.** OCCT's booleans run in a mode that may change
   their inputs unless told otherwise, and meshing attaches triangles to a shape; today's adapter makes copies for
   that reason (`copyOfShape`). The kernel sets the non-destructive mode or copies, and the checked build compares
@@ -377,7 +406,7 @@ session.close();                                     // frees every body of the 
 
 - **Types:** `ts-rs` writes one TypeScript type per Rust type; enums with data become discriminated unions.
   `schemars` writes a JSON Schema per request, used to check requests in tests and development builds.
-- **`src/kernel/types.ts` keeps its names.** At `ad968896`, 200 files under `src/` and `tests/` import it by path,
+- **`src/kernel/types.ts` keeps its names.** At `c7d1004c`, 209 files under `src/` and `tests/` import it by path,
   and nine more beside it in `src/kernel/`. The generated data types go to `src/kernel/generated/` and `types.ts`
   re-exports them. What cannot be generated stays hand-written there: the `GeometryKernel` interface, the
   `KernelFailure` class and six constants. Until KM4 a type-level test proves the generated types and the
@@ -412,14 +441,19 @@ session.close();                                     // frees every body of the 
   replicad is MIT, so its code may be translated with attribution). Four classes of today's build are C++ of
   `replicad-opencascadejs` itself, which is LGPL 2.1 only: `ReplicadShapeHasher`, `ReplicadShapeCaster` and the two
   mesh extractors behind `.mesh()`. The shim does not translate them; it does their jobs anew from OCCT's API, so
-  that decision 1 stays open.
+  that the shim can carry the licence of decision 1 (MIT or Apache-2.0).
 - **Attribution.** Every translated unit gets its row in `ATTRIBUTION.md` and its header comment
   (`CONTRIBUTING.md`).
 
 ## Crashes and recovery
 
 The owner asked on 2026-12-27 whether crashes of the C++ are handled gracefully, and whether a change can be
-retried. Nothing below is verified by a build; KM0 measures the first part.
+retried. Nothing below is verified by a build.
+
+**Answered the same day (decision 8): recovery is not built.** A trap keeps needing a reload, as today. What
+follows is the design that was considered, step KM6. It is kept for the day crashes show that it is needed, and
+`TODOS.md` lists it with its two additions as things to observe. The gate still measures how a body crosses as
+bytes, because KM2's harness carries bodies between the two adapters that way ("KM2 in more detail").
 
 **Today.** A C++ exception is caught and the next build works. A WebAssembly trap makes the adapter refuse every
 later build until the app is reloaded (`refuseIfTrapped`). Nothing ends an operation that hangs. In the browser the
@@ -432,7 +466,7 @@ same process as everything else.
 
 | Failure | What is lost | What this plan does |
 |---|---|---|
-| A trap inside the kernel | The WebAssembly instance: its memory can no longer be trusted. The worker's JavaScript is intact, with the runtime, the document and the log | Step KM6: a fresh instance replaces the dead one inside the same worker, or the same process |
+| A trap inside the kernel | The WebAssembly instance: its memory can no longer be trusted. The worker's JavaScript is intact, with the runtime, the document and the log | Nothing new: a reload, as today. Step KM6, which is not planned, would let a fresh instance replace the dead one inside the same worker, or the same process |
 | An operation that hangs | Nothing, until someone ends the worker. Ending it ends the runtime with it | Not in KM6. It needs the kernel in a worker of its own under the runtime, and kernel calls that can wait across that boundary, which `GeometryKernel`'s synchronous calls cannot (the remote-runtime findings, "Why the kernel seam is not the boundary"). Decision 8 names it as an addition with a plan of its own |
 
 **The recovery record.** For a fresh instance to carry on, every body is written once, when it is made, as a
@@ -484,8 +518,9 @@ that failed with `Crashed` is kept the same way.
 **A copy of the whole WebAssembly memory,** put back after a trap, is not part of this plan. It returns to exactly
 the state that crashed, and it costs time and memory on every change.
 
-**It answers part of two open items:** `design.md`, "Whether the kernel needs its own process at all", and
-`TODOS.md`, "One document's WebAssembly trap stops every document". Hangs stay open in both.
+**It would answer part of two open items:** `design.md`, "Whether the kernel needs its own process at all", and
+`TODOS.md`, "One document's WebAssembly trap stops every document". Both stay open while step KM6 is not built,
+and hangs stay open in both either way.
 
 ## Debug information
 
@@ -549,8 +584,8 @@ identity. Two kinds of failure differ:
   retry can work. It needs the session's requests in order, which tracing keeps (below).
 
 After a C++ exception the instance is still usable and writes the bodies at that moment. After a trap it is not:
-before KM6 the file then holds the design's log and its files, which rebuild the bodies, and from KM6 on the bytes
-already exist outside the instance.
+the file then holds the design's log and its files, which rebuild the bodies. Only with step KM6, which is not
+planned, would the bytes already exist outside the instance.
 
 **A report to OCCT's maintainers.** Their contribution guide asks for a minimal example in C++ or as a script for
 their test tool. A shim function is a short C++ recipe, so the failing recipe with its bodies as shape files is
@@ -586,8 +621,8 @@ agents made, is a candidate place to show a session's trace.
 - **The first build matches what `main` ships then,** in OCCT's commit and in the flags
   (`-O3 -msimd128 -fwasm-exceptions`), so that the old and the new adapter are compared on the same OCCT. Today
   that is 8.0.1 (`b8f597c6`). The owner said on 2026-12-23 to move to 8.0.2; a build of today's package on 8.0.2
-  exists on the owner's machine and waits for a place to be hosted, which decision 2 also answers. Other flags
-  (`-Oz`, link-time optimisation) are tried after KM3, as changes of their own.
+  exists on the owner's machine and waits to be hosted; decision 2 gives it its place, an asset of a GitHub release.
+  Other flags (`-Oz`, link-time optimisation) are tried after KM3, as changes of their own.
 - **Today's build is patched.** opencascade.js applies nine patch scripts (`src/patches/patch_*.py` at its pinned
   commit `341fa789`). The research session of 2026-12-23 read them while building 8.0.2: two of the patched files
   changed in 8.0.2, and four patches answer real faults of OCCT: a crash when a meshed shape is converted to
@@ -627,12 +662,14 @@ agents made, is a candidate place to show a session's trace.
 - **A lane of its own.** `scripts/test.sh --kernel` builds the module and runs the Rust tests; it needs cargo and
   Emscripten, or the container. CI runs it when `kernel/` or the OCCT pin changes, and hands the built module to the
   other jobs of the same run.
-- **Three rules for built modules,** whatever decision 2 chooses: a pull request that changes `kernel/` is tested
-  against the module built from that change; what ships is what was tested; nothing needs cargo to run the regular
-  lane.
-- **The licence side starts with the first published module,** which is KM1 if decision 2 stores modules as
-  release assets. A published module is a distribution of OCCT, linked with NuoCAD's own code. From then on:
-  - decision 1 is answered;
+- **Three rules for built modules,** which are kept as assets of GitHub releases (decision 2): a pull request that
+  changes `kernel/` is tested against the module built from that change; what ships is what was tested; nothing needs
+  cargo to run the regular lane.
+- **The licence side starts with the first published module,** which is KM1, because modules are stored as
+  release assets (decision 2). A published module is a distribution of OCCT, linked with NuoCAD's own code. From
+  then on:
+  - NuoCAD's kernel code carries its own licence, MIT or Apache-2.0 (decision 1), with both texts in `kernel/`,
+    apart from the Business Source License of the rest of the repository;
   - each published module has an archive beside it with what a recipient needs to build the module again with a
     changed OCCT (LGPL 2.1, section 6): OCCT's source at the pin, the patches, NuoCAD's kernel sources or their
     object files, the build scripts and the toolchain versions. `scripts/lgpl-sources.sh` grows to make and check
@@ -653,7 +690,8 @@ agents made, is a candidate place to show a session's trace.
 - **How upstream reads the same licence.** Its OCCT experiment keeps OCCT in a library of its own, linked
   dynamically, "so it stays a separate, replaceable library", and says that OCCT "is never linked statically into a
   SolidCraft binary, and there is no wasm build of it" (`vendor/occt-capi/README.md`). This plan links statically
-  into one file and answers section 6 with the archive above. Decision 1 has upstream's shape as its last option.
+  into one file and answers section 6 with the archive above. Decision 1 had upstream's shape as its last option;
+  the owner chose a permissive licence for NuoCAD's kernel code, in one file.
 
 ## The sketch solver
 
@@ -667,13 +705,13 @@ sketch solver separated is ok".
 
 | | OCCT today | PlaneGCS today |
 |---|---|---|
-| The interface NuoCAD's code calls | `GeometryKernel`, 72 methods | `SketchSolver`, three methods (`src/sketch/solver.ts`) |
+| The interface NuoCAD's code calls | `GeometryKernel`, 74 methods | `SketchSolver`, three methods (`src/sketch/solver.ts`) |
 | What crosses | Objects that live in the kernel's memory and must be freed | Plain data: a sketch model in, a report out |
 | State kept between calls | Every body | None: each solve builds its system and destroys it |
 | After a crash | Every later build is refused until a reload | The module is replaced and the next solve works (`tests/planegcs-restart.test.ts`) |
 | Size | 22.9 MB | 0.48 MB (0.14 MB with brotli) |
 | When it loads | Late; solids wait for it | First; a design without bodies starts on it alone (`src/runtime/lateKernel.ts`) |
-| The code that talks to it | One file of 14,290 lines | One file of 1,084 lines and six helpers of 961 |
+| The code that talks to it | One file of 14,436 lines | One file of 1,084 lines and six helpers of 961 |
 | Who builds it | A third party (`replicad-opencascadejs`) | A third party (`@salusoft89/planegcs` 1.3.0: FreeCAD's solver, with about a dozen text replacements in its C++ and generated bindings) |
 
 **What is wrong with it today** (`TODOS.md`):
@@ -783,8 +821,10 @@ protects the tests. It does not protect a user's file. The same holds for every 
 because upstream changes its solver almost daily.
 
 So step KS3 needs a rule for designs made before it, and pin moves need the same rule afterwards (decision 11).
-Step KS0 reports how many of the recorded sessions and demo designs come out with other positions or other
-bodies, so that the rule is chosen with numbers.
+The owner's rule, given on 2026-12-27, is to accept it: a design whose sketches are not fully constrained may
+open with points elsewhere, and the release notes of step KS3 say so. Nobody has used NuoCAD for real work yet,
+so there are no designs to protect. Step KS0 still reports how many of the recorded sessions and demo designs
+come out with other positions or other bodies, as a measure of how much a move of the pin can change.
 
 ### Why PlaneGCS's C++ is not built here
 
@@ -804,18 +844,21 @@ stays as it is, and the question comes back to the owner with KS0's numbers.
 
 ## Steps
 
+No step starts now: the owner answered decision 7 with "not now" on 2026-12-27. The steps are what is built on
+the day the work starts.
+
 Sizes are relative agent effort, as in the remote-runtime findings: S, M, L, XL. KM0's last measurement (what it
 took) turns them into hours.
 
 | Step | Builds | Needs | Size |
 |---|---|---|---|
-| **KM0 The gate** | The toolchain, proved in CI by the kernel lane's first job. One slice through every layer, with its names and refusals in Rust, its generated TypeScript types and the first form of the harness that runs both adapters. A fresh instance taking over after a trap, inside one worker. The measurements below. A report for the owner's go or no-go. Its module is not published | decisions 4 and 7; decision 5 if the shim starts from upstream's | L |
-| **KM1 The API** | `kernel/api` complete, as types, the debug record among them. How bodies are released, and how exact and mesh bodies sit side by side. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods, with paired bodies. The build and fetch scripts, which also write each module's symbols file, the checked builds and the source archive. The second build at OCCT's newest release, as a report | KM0 go; decisions 1 and 2 | L |
+| **KM0 The gate** | The toolchain, proved in CI by the kernel lane's first job. One slice through every layer, with its names and refusals in Rust, its generated TypeScript types and the first form of the harness that runs both adapters. The measurements below. A report for the owner's go or no-go. Its module is not published | the owner's word to start (decision 7); decision 5 if the shim starts from upstream's | L |
+| **KM1 The API** | `kernel/api` complete, as types, the debug record among them. How bodies are released, and how exact and mesh bodies sit side by side. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods, with paired bodies. The build and fetch scripts, which also write each module's symbols file, the checked builds and the source archive. The second build at OCCT's newest release, as a report | KM0 go | L |
 | **KM2 The operations,** in six families | Per family: the shim's functions with their part of the debug record, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family | KM1; decision 5 before family c | XL |
-| **KM3 The switch** | The new adapter is the default. The old one stays selectable (decision 3 says how long). The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages: `src/runtime/worker.ts`, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2; decision 3 | M |
-| **KM4 Remove replicad** | The old adapter, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The nine test files that use replicad or OCCT directly as an oracle move onto a test-only entry of the module, which keeps their measures apart from the kernel's own. The TypeScript copies of geometry that nothing outside the kernel uses go | KM3, and the wait decision 3 chooses | S |
+| **KM3 The switch** | The new adapter is the default. The old one stays selectable until KM4. The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages: `src/runtime/worker.ts`, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2 | M |
+| **KM4 Remove replicad** | The old adapter, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The nine test files that use replicad or OCCT directly as an oracle move onto a test-only entry of the module, which keeps their measures apart from the kernel's own. The TypeScript copies of geometry that nothing outside the kernel uses go | KM3 | S |
 | **KM5 Following OCCT** | `scripts/occt-bump.sh` and its report; the first move of the pin | KM3 | S |
-| **KM6 Crash recovery** | After a trap: recovery records outside the instance, a fresh instance inside the same worker or process, the same change retried once, a notice in the command's result for the UI and for MCP alike, and a reproduction file that holds the bodies' bytes ("Crashes and recovery"). Hangs are not part of it | all of KM2; decision 8; KM0's ninth measurement | L |
+| **KM6 Crash recovery,** not planned (decision 8) | Kept as a design, and in `TODOS.md` to observe. After a trap: recovery records outside the instance, a fresh instance inside the same worker or process, the same change retried once, a notice in the command's result for the UI and for MCP alike, and a reproduction file that holds the bodies' bytes ("Crashes and recovery"). Hangs are not part of it | the owner's yes, asked again; all of KM2; KM0's ninth measurement | L |
 | **KM7 The app on the new API** | `src/ops` and `src/runtime` call sessions and requests. Failures as data, time limits, debug records and reproduction files reach commands, the UI and MCP tools; crash notices too where KM6 is built. The geometry kept twice ends for callers that run beside the kernel | KM4 | L |
 
 The sketch solver's steps ("The sketch solver"). KS0 needs no C++ and no Emscripten, so it can run beside KM0.
@@ -823,9 +866,9 @@ There is no KS2: it was the step that built PlaneGCS's C++ in this repository, d
 
 | Step | Builds | Needs | Size |
 |---|---|---|---|
-| **KS0 The solver gate** | Upstream's solver at the pin as a test-only module, fetched by commit, with nothing of it copied into this repository; an adapter that hands it NuoCAD's sketches through `SketchSolver`. The measurements of "KS0 in more detail", and a report for the owner's go or no-go. Its module is not published | decision 7 | M |
+| **KS0 The solver gate** | Upstream's solver at the pin as a test-only module, fetched by commit, with nothing of it copied into this repository; an adapter that hands it NuoCAD's sketches through `SketchSolver`. The measurements of "KS0 in more detail", and a report for the owner's go or no-go. Its module is not published | the owner's word to start (decision 7), and on what it must show | M |
 | **KS1 Sketches in the API** | The solve request, its report and the sketch's types in `kernel/api`, with the generated TypeScript. `SketchSolver` becomes an adapter over the request, as `src/kernel/module.ts` is for solids. The debug record and the reproduction file of a solve | KM1, as a part of it. If KM0 ends in a no-go, KS1 builds the sketch part of `kernel/api` by itself and the sketch steps go on | S |
-| **KS3 The Rust solver** | Upstream's solver behind the same request. Both solvers run side by side in tests until they agree or a difference is explained. Then the Rust one is the default, recorded sessions whose positions moved are recorded again with the reason, and PlaneGCS goes with its translation and with everything that names its package: the peer dependency an embedding app installs today, `NOTICE`, its line in `licenses/sources.txt`, `scripts/lgpl-sources.sh`, `scripts/package-check.sh` the plugin's lock (`scripts/plugin-runtime-lock.sh`, which installs PlaneGCS by name) and the runtime's option for its file. NuoCAD's size guards for sketches, the solver's and the drawing import's, change to upstream's limits and are tested. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start | KS0's go; KS1; decisions 1, 2 and 11 | L |
+| **KS3 The Rust solver** | Upstream's solver behind the same request. Both solvers run side by side in tests until they agree or a difference is explained. Then the Rust one is the default, recorded sessions whose positions moved are recorded again with the reason, and PlaneGCS goes with its translation and with everything that names its package: the peer dependency an embedding app installs today, `NOTICE`, its line in `licenses/sources.txt`, `scripts/lgpl-sources.sh`, `scripts/package-check.sh` the plugin's lock (`scripts/plugin-runtime-lock.sh`, which installs PlaneGCS by name) and the runtime's option for its file. NuoCAD's size guards for sketches, the solver's and the drawing import's, change to upstream's limits and are tested. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start | KS0's go; KS1 | L |
 
 ### KS0 in more detail: what the solver gate measures
 
@@ -853,7 +896,8 @@ There is no KS2: it was the step that built PlaneGCS's C++ in this repository, d
    many with other bodies (decision 11).
 10. **What it took.**
 
-Proposed as required for a go, for the owner to confirm or change with decision 7:
+Proposed as required for a go. The owner has not confirmed them: decision 7 was answered with "not now", and
+they are asked again on the day the solver gate starts:
 
 - Every test that does not depend on the solver passes, or its difference is explained by upstream's behaviour.
 - No difference in status, degrees of freedom or conflicts stays unexplained.
@@ -894,47 +938,48 @@ toolkits the modelling core does not, and the size projection needs them.
    each call.
 7. **A deadline.** A boolean that runs longer than its deadline (two plates with some hundred holes each) is asked
    to stop. Reported: how long after the deadline it stopped, over ten runs, and whether the session builds again
-   afterwards. If the session is not usable after a stop, a stop is handled as a trap is: the instance is replaced,
-   which needs step KM6, and until KM6 no budget is offered for that family. The
-   pairs of twisted bodies whose boolean hung for minutes (`TODOS.md`, "3D sketches") need the sweeps and are tried
-   in KM2's family c.
+   afterwards. If the session is not usable after a stop, a stop would have to be handled as a trap is, with a
+   fresh instance, which needs step KM6. KM6 is not planned (decision 8), so no budget is offered for that family.
+   The pairs of twisted bodies whose boolean hung for minutes (`TODOS.md`, "3D sketches") need the sweeps and are
+   tried in KM2's family c.
 8. **Today's patches.** What each of opencascade.js's nine patch scripts changes, and which the build carries.
-9. **Recovery records, on a real design:** a session with at least three bodies, a boolean between two of them and a
+9. **Bodies as bytes, on a real design:** a session with at least three bodies, a boolean between two of them and a
    fillet that names an edge of an earlier body; if no recorded session the slice can replay has that, one is recorded
    for the gate. The slice takes in `facesShare` and `faceStays` for this measurement. Bodies are written with OCCT's
    binary writer (`BinTools`, which today's build binds as well) with the same format version on both sides, and
    compared directly: geometry, topology and roles. Reported: the time and the size per body; the peak memory inside
    and outside the instance; whether a body read back has its faces, edges and corners in the same order with the same
    roles; whether any answer of the slice changes when two bodies no longer share parts; whether an operation changes
-   the bytes of its inputs. Then a deliberate trap in the middle of the session: a fresh instance in the same worker
-   reads the bodies back, and the session ends at its golden file.
+   the bytes of its inputs. KM2's harness carries bodies between the adapters this way. A deliberate trap in the
+   middle of the session, with a fresh instance that reads the bodies back, belonged to step KM6 and is not
+   measured (decision 8).
 10. **What it took:** hours of agent work and of build time, as the basis for KM2's estimate.
 
-**What a result changes.** Decision 4 holds the results that are needed for a go. The others change the plan as
-follows:
+**What a result changes.** Decision 4 holds the results that are needed for a go, which the owner confirmed on
+2026-12-27. The others change the plan as follows:
 
 | Result | What follows |
 |---|---|
 | No stable pair of toolchains, or the match cannot be shown | No go, unless the owner accepts a nightly compiler to build Rust's standard library |
-| A body read back loses its order or its roles, answers change without shared parts, or the cost is too high | KM6 is not built as described, and decision 8 is asked again with the numbers. KM2's harness then carries bodies between the adapters another way |
+| A body read back loses its order or its roles, answers change without shared parts, or the cost is too high | KM2's harness carries bodies between the adapters another way. Step KM6, were it taken up, could not be built as described |
 | A stop comes far too late | No budget for that family of operations. Guards before the call stay |
-| A stop leaves the session unusable | A stop is handled as a trap: a fresh instance, which needs KM6. Until then no budget for that family |
+| A stop leaves the session unusable | No budget for that family: a fresh instance after a stop needs step KM6, which is not planned |
 | The checked builds do not build or run | The crates and the shim are checked in a native build instead |
 | The debug record is not readable from a dead instance | After a trap the record holds only what the caller knew, as after a hang |
 | Function names cost much | They stay in the symbols file only |
 
 ### KM2 in more detail: the six families
 
-The methods of `GeometryKernel` at `ad968896`. KM1 may merge or split some ("Changes to today's interface").
+The methods of `GeometryKernel` at `c7d1004c`. KM1 may merge or split some ("Changes to today's interface").
 
 | Family | Methods of `GeometryKernel` | Count |
 |---|---|---|
-| a. Solids and reads | `primitive`, `extrude`, `boolean`, `lumps`, `transform`, `faceSetTool`, `faceSlab`, `measure`, `topology`, `tessellate`, `triangles`, `edgeCurve`, `edgePieces`, `edgesAt`, `edgeEnds`, `faceGeometry`, `faceSurfaces`, `faceDescriptors`, `facesAt`, `facesAmong`, `faceInside`, `faceNormal`, `faceNearest`, `smoothFaces`, `holds`, `where`, `meets`, `distance`, `signedDistances`, `facesShare`, `faceStays`, `openEdges` | 32 |
+| a. Solids and reads | `primitive`, `extrude`, `boolean`, `lumps`, `transform`, `faceSetTool`, `faceSlab`, `measure`, `topology`, `tessellate`, `triangles`, `edgeCurve`, `edgePieces`, `edgesAt`, `edgeEnds`, `edgeTopology`, `faceGeometry`, `faceSurfaces`, `faceDescriptors`, `facesAt`, `facesAmong`, `faceInside`, `faceNormal`, `faceNearest`, `smoothFaces`, `holds`, `where`, `meets`, `distance`, `signedDistances`, `facesShare`, `faceStays`, `openEdges` | 33 |
 | b. Rounds and walls | `fillet`, `fullRound`, `chamfer`, `shell`, `draftFaces`, `offsetFaces`, `thicken` | 7 |
 | c. Sweeps | `sweep`, `sweepPath`, `screwSweep`, `revolve`, `revolveProfiles`, `loftProfiles`, `wrap` | 7 |
 | d. Surfaces | `extrudeSheet`, `revolveSheet`, `sweepSheet`, `loftSheet`, `stitch`, `unstitch`, `reverseFaces`, `patchRegions`, `patchEdges`, `trim`, `split`, `untrim`, `extend`, `ruled`, `blend`, `boundaryLoop`, `boundaryNetwork`, `surfaceCorner`, `matchSurface`, `fairFaces` | 20 |
 | e. Exchange | `readStep`, `writeStep`, `writeStepAssembly`, `meshToSolid` | 4 |
-| f. Sections and outlines | `section`, `silhouette` | 2 |
+| f. Sections and outlines | `section`, `sectionRegions`, `silhouette` | 3 |
 
 The optional `memoryBytes` belongs to no family: it is the session's `memory_bytes`, in KM1.
 
@@ -976,18 +1021,21 @@ Each needs its own decision, and most need a plan of their own.
 | What | What it gives | Depends on |
 |---|---|---|
 | What today's build could not bind | Reading a STEP assembly's structure and writing product data through OCCT, not through its text; IGES; normal projection; the modifier `surface.morph` needs | KM3 |
-| The replay memo kept across reloads | The bodies' bytes of KM6 stored on disk, so that opening a design does not rebuild it | KM6 |
+| The replay memo kept across reloads | The bodies' bytes of KM6 stored on disk, so that opening a design does not rebuild it | KM6, which is not planned |
 | Names from history | Roles that follow lineage where OCCT's history is complete | KM3 |
 | Records for a second kernel | Every call into `kernel/occt` during the recorded sessions, saved with its inputs and outputs: the test set a Rust implementation of a family is held to | KM3 |
 | Threads | OCCT's parallel booleans and meshing. Needs cross-origin isolation; unconfirmed with Rust on this target | KM3 |
 | A native build | The same crates for `nuocad-mcp` and a server, with threads. Results may differ from WebAssembly in the last bits | KM3 |
 | Further gaps filled in Rust | The new geometry listed under "What the Rust layer adds over OCCT", in its order | KM4 |
+| Recovery from a crash by itself (step KM6) | A fresh instance after a trap, the bodies read back from records kept outside it, and the same change retried once ("Crashes and recovery"). The owner decided against it on 2026-12-27 (decision 8); `TODOS.md` keeps it to observe | all of KM2; the owner's yes |
+| Trying another way after a crash | Another tolerance or algorithm for a step whose build crashed, recorded in the step so that every replay takes the same way | KM6; a plan of its own |
 | Ending an operation that hangs | The kernel in a worker of its own under the runtime, and kernel calls that can wait for it. The recovery records of KM6 let another instance carry on | KM6; decision 8's second addition |
 | A Rust implementation of a family | The C++ replaced, one family at a time, by a port of OCCT's code (OCCT-Rust is one), by solidcore or by another Rust kernel. Departs from `design.md`, "Do not write a kernel" or "usd-brep: researched, not used for now", and its source decides its licence (the research, "What the LGPL 2.1 allows") | its own plan; decision 9 gives it numbers |
 
 ## Open decisions
 
-Each is written to be read without the rest of this plan. The step that needs the answer is named.
+Each is written to be read without the rest of this plan. The step that needs the answer is named. The owner
+answered eight of them on 2026-12-27, and each answer stands under its question. Decisions 5 and 9 are open.
 
 1. **Which licence does NuoCAD's kernel code get, and how is the built file shipped?** The kernel code is the Rust
    crates and the C++ shim in `kernel/`. The crate over the sketch solver (`kernel/sketch`) is part of the
@@ -1013,6 +1061,14 @@ Each is written to be read without the rest of this plan. The step that needs th
      solidcraft reads the licence for its own OCCT experiment. Every call from Rust into OCCT then crosses between
      two files, at a cost nobody has measured; KM0 measures it only if the owner wants this option kept open. It
      is a way to build, not a licence: each of the two files still needs one of the licences above.
+
+   **Answered 2026-12-27: (b),** "keep it compatible with OCCT upstream license". The plan reads that as "MIT OR
+   Apache-2.0" at the recipient's choice, the way upstream solidcraft licenses its own crates. Both permit what
+   the LGPL 2.1 asks of a work combined with the library (section 6: modification for the recipient's own use,
+   and reverse engineering to debug it), and the MIT option combines with any terms OCCT is used under. `kernel/`
+   holds both texts, apart from the Business Source License of the rest of the repository. The crate over the
+   sketch solver takes the same licence; the solver's own crates keep theirs. The lawyer's check that (a) needed
+   is no condition any more; the archive stays.
 2. **Where are built kernel modules kept?** The module is a file of several megabytes built from `kernel/` with
    cargo and Emscripten, and the regular tests must run without either (`AGENTS.md`). Needed before KM1 (the first
    step whose tests use the module in the regular lane; step KM0, the gate, keeps its module inside CI). The same
@@ -1027,8 +1083,10 @@ Each is written to be read without the rest of this plan. The step that needs th
      repository for good.
    - **(c) As a package on npm.** Easier for people who use NuoCAD as a library; one more thing to publish with
      every kernel change.
+
+   **Answered 2026-12-27: (a).** The OpenCascade 8.0.2 build of today's package gets its place the same way.
 3. **How do apps that embed NuoCAD change over?** The `nuocad` package names `replicad` and
-   `replicad-opencascadejs` as peer dependencies; an embedding app (Wingwright Studio) installs them, and host and
+   `replicad-opencascadejs` as peer dependencies; an embedding app installs them, and host and
    NuoCAD share one OCCT load that way (the extensions plan, `docs/library.md`). With the module they are replaced
    by NuoCAD's kernel. A host that keeps replicad for its own geometry then loads two OCCT builds, about 5 MB
    compressed more, until it moves that geometry onto NuoCAD's kernel API, which step KM3 (the switch) exports from
@@ -1038,6 +1096,11 @@ Each is written to be read without the rest of this plan. The step that needs th
      drops replicad (step KM4). *Recommended:* one release of overlap, then one kernel to maintain.
    - **(b) Both stay selectable until the embedding apps have moved** onto NuoCAD's kernel API, and KM4 waits for
      that. No host ever loads two OCCT builds; every kernel change is made twice until then.
+
+   **Answered 2026-12-27: "no app embeds nuocad today",** so nothing has to change over. Step KM3 keeps the old
+   adapter selectable until KM4 and no host is waited for. Wingwright Studio, which the extensions plan names as
+   the first embedding app, does not embed NuoCAD yet. Should an app embed it on the replicad peers before KM3,
+   the question comes back.
 4. **What must the gate (step KM0) show for a go?** KM0 builds one slice of about ten methods and measures it
    against today's adapter ("KM0 in more detail" lists ten measurements and what each bad result changes). Needed
    before KM0 ends. Proposed as required for a go, each to confirm or change:
@@ -1051,6 +1114,8 @@ Each is written to be read without the rest of this plan. The step that needs th
    - The compressed size projected for all families is at most 10% above today's 4.85 MB (brotli).
 
    Missing one of the last two is the owner's call, not an automatic no.
+
+   **Answered 2026-12-27: confirmed as proposed.**
 5. **May upstream solidcraft's Rust be taken where the kernel fills a gap?** NuoCAD's own geometry (coils, twisted
    sweeps, mitres, fairing, the height-field fill) was ported from solidcraft's Rust into TypeScript as "the rules,
    not the Rust", and adapted to OCCT on the way. It now goes back into Rust. The originals lie in two places with
@@ -1067,6 +1132,12 @@ Each is written to be read without the rest of this plan. The step that needs th
      upstream gets cheaper for those files, but they sit on solidcore's types, results change where NuoCAD's port
      departed from upstream, and the README's "porting behaviour and data, not Rust" no longer holds for the
      kernel.
+
+   **Open.** The owner asked on 2026-12-27 for the options to be explained first. In short: (a) keeps NuoCAD's
+   own code and changes only its language, so today's code can check the new one call by call. (b) replaces
+   NuoCAD's code by upstream's, which saves writing and makes later syncing a copy, but gives other results where
+   the two differ and brings solidcore's data types with it. The question has two parts that can be answered
+   apart: the C++ shim (begun from upstream's C interface, or written anew) and the geometry.
 6. **Should OCCT's vendor be asked about CascadeGeometryLight?** In December 2026 the vendor published the
    interface, without the implementation, of its own C interface over a new kernel, with Rust and WebAssembly
    bindings, for non-commercial preview. Not needed by any step. Three answers would change this plan: whether the
@@ -1074,6 +1145,8 @@ Each is written to be read without the rest of this plan. The step that needs th
    licence costs.
    - **(a) Ask now,** beside the work. *Recommended.*
    - **(b) Do not ask,** and only watch the repository.
+
+   **Answered 2026-12-27: (b).** The repository is watched (`TODOS.md`).
 7. **When does this start?** Step KM0 (the gate) is large and decides everything after it. Step KS0 (the solver
    gate, which runs upstream's Rust sketch solver on NuoCAD's sketch tests) is smaller, needs no C++ toolchain and
    can run beside it or before it. Step KM2 (moving the
@@ -1090,6 +1163,10 @@ Each is written to be read without the rest of this plan. The step that needs th
 
    The owner also confirms or changes what KS0 must show for a go ("KS0 in more detail"), as decision 4 does for
    KM0.
+
+   **Answered 2026-12-27: (d), not now.** The research and this plan stay as a record, and no step starts until
+   the owner says so. The answers to the other decisions hold for that day. What KS0 must show was not confirmed,
+   and it is asked again then, as is the departure from premise 1.
 8. **Should the kernel recover from crashes by itself?** Today a crash inside OCCT (a WebAssembly trap) makes
    NuoCAD refuse every later build until the app is reloaded, for every open design. Step KM6 keeps a record of
    each body outside the kernel (its shape as bytes, with NuoCAD's names for its faces and edges), starts a fresh
@@ -1105,6 +1182,10 @@ Each is written to be read without the rest of this plan. The step that needs th
      way built it, so that reopening the design builds the same body. That changes what a step records.
    - **Ending an operation that hangs.** Today nothing does. It needs the kernel in a worker of its own under the
      runtime, and kernel calls that can wait for it, which is a large change through `src/ops`.
+
+   **Answered 2026-12-27: (b), no,** "but keep the other options as to observe in the todos". A crash keeps
+   needing a reload. `TODOS.md` keeps three things in view: recovery by itself (step KM6), trying another way
+   after a crash, and ending an operation that hangs.
 9. **Should a Rust kernel be measured on NuoCAD's own parts?** Three exist beside OCCT: solidcore (upstream
    solidcraft's kernel, a Rust port of NVIDIA's SMLib, Apache-2.0), springrep (written from scratch, MIT or
    Apache-2.0) and OCCT-Rust (a direct port of OCCT 8.0.2, LGPL). Others have measured them: of upstream's corpus of
@@ -1123,6 +1204,11 @@ Each is written to be read without the rest of this plan. The step that needs th
    - **(b) Later, when the work on OCCT shows a reason:** a family OCCT cannot be made to do, or fixes that stop
      arriving.
    - **(c) No.** OCCT only, as the request says.
+
+   **Open.** The owner asked on 2026-12-27 what this means, since the plan embeds OCCT. It does, whatever the
+   answer here. The question is only whether a separate piece of work finds out how well a Rust kernel does on
+   NuoCAD's own parts: a number to have on the day the C++ side asks for more investment. No step uses the
+   answer. While nothing starts (decision 7), (a) cannot happen, and (b) and (c) cost nothing.
 10. **Answered on 2026-12-27, no longer open: how the sketch solver comes under the API.** The owner decided that
     upstream solidcraft's Rust sketch solver is used directly, in a file of its own beside the kernel's, and that
     PlaneGCS's C++ is not built in this repository ("The sketch solver"). The number is kept so that earlier
@@ -1145,13 +1231,17 @@ Each is written to be read without the rest of this plan. The step that needs th
     *Recommended:* decide with KS0's count. If few designs change, (a) for the switch, and (c) as the lasting
     answer before NuoCAD has many users.
 
+    **Answered 2026-12-27: (a), accept it:** "we don't have old designs because nobody used the product for real
+    work yet". A note of the plan's, not the owner's: the answer rests on that, and (c) is the way to take on the
+    day designs exist that must not move.
+
 ## Risks
 
 - **The toolchain pair.** Rust's standard library for this target is built against one Emscripten version, and
   which one is not documented per release; flags can change the binary interface inside one version. A mismatch is
   undefined behaviour. KM0 pins a pair and shows the match; the fallback is building the standard library, which
   needs a nightly compiler.
-- **Size of the work.** About 17,600 lines of TypeScript become Rust: the adapter's 14,290 and 3,339 of geometry
+- **Size of the work.** About 17,800 lines of TypeScript become Rust: the adapter's 14,436 and 3,339 of geometry
   (the eleven gap-filling files and the two small helpers). About 90 OCCT classes get shim functions. The old
   adapter as an oracle, call by call, is what keeps this from being a rewrite on faith.
 - **An interface that changes while it is ported.** Each change to `GeometryKernel` lands on `main` first, with
@@ -1173,9 +1263,11 @@ Each is written to be read without the rest of this plan. The step that needs th
   is building a new kernel and a product over it (decision 6; the research, "Earlier research on OCCT itself"). If
   fixes stop reaching the open-source OCCT, the reason for keeping the C++ weakens and a Rust kernel's turn comes
   sooner.
-- **A crash still ends its instance.** KM6 makes the restart cheap; it does not prevent the crash, and none of it
-  is verified before KM0's measurement. Reading a body back may change the order of its faces, and bodies no longer
-  share parts. Every body is held twice.
+- **A crash still ends its instance, and needs a reload.** Recovery by itself (step KM6) is not planned
+  (decision 8), so one design's trap stops every open design, as today (`TODOS.md`, "One document's WebAssembly
+  trap stops every document").
+- **The plan ages while it waits.** `GeometryKernel` grew from 67 to 74 methods on the day this plan was written.
+  The counts, the family table and the gate's slice are read again on the day the work starts.
 - **A hang stays a hang.** Nothing in this plan ends an operation OCCT will not stop.
 - **Bodies that change after all.** If an operation alters its inputs, a body's record no longer matches the body,
   and a restore gives other results. The checked build looks for it; the shipped module does not.
@@ -1185,7 +1277,8 @@ Each is written to be read without the rest of this plan. The step that needs th
   it is ties NuoCAD's sketches to the pin's behaviour: a pin move can move positions, and the recorded sessions are
   the check. Its spline constraints need upstream's kernel or a small change to the copy, which every pin move
   must carry.
-- **A solver change can move what users saved.** See decision 11.
+- **A solver change can move what users saved.** The owner accepted it (decision 11): no designs made for real
+  work exist yet.
 - **PlaneGCS's limits stay until KS3.** The fixed memory size and the different movement of points are not worked
   on in between.
 - **The download may grow.** Rust's standard library and NuoCAD's kernel are added to OCCT, and OCCT's STEP toolkit
@@ -1207,12 +1300,13 @@ Each is written to be read without the rest of this plan. The step that needs th
   it built, failed or was stopped.
 - **A session after a failure:** a failure injected after the first allocation, just before the bodies are
   published, and while the failure itself is built leaves the session with the bodies it had.
-- **Recovery** (KM6): a test-only operation traps on request. The session's bodies are read back in a fresh
-  instance and used by a boolean, by a fillet that names an edge of an earlier body, by a linked STEP import and by
-  a tessellation; the recorded session it interrupted ends at the same golden file. After a recovery the design is
-  saved, opened again, undone, redone and replayed from nothing, to the same golden file. Two designs are open
-  during the trap, and the second carries on with the ids it held. A body released before the trap stays released.
-  A retry that traps again, and a restore that traps, each end as described under "Crashes and recovery".
+- **Recovery** (KM6, not planned; the tests it would bring): a test-only operation traps on request. The session's
+  bodies are read back in a fresh instance and used by a boolean, by a fillet that names an edge of an earlier body,
+  by a linked STEP import and by a tessellation; the recorded session it interrupted ends at the same golden file.
+  After a recovery the design is saved, opened again, undone, redone and replayed from nothing, to the same golden
+  file. Two designs are open during the trap, and the second carries on with the ids it held. A body released before
+  the trap stays released. A retry that traps again, and a restore that traps, each end as described under "Crashes
+  and recovery".
 - **Long sessions:** a long editing session ends with the memory it began with, with finalizers switched off.
 - **Debug records:** a failed fillet's record names the shim function and OCCT's exception; the test-only trap
   gives a record read from the dead instance and a stack that the symbols file reads back to source lines; a saved
@@ -1230,10 +1324,10 @@ Each is written to be read without the rest of this plan. The step that needs th
 
 ## Agents
 
-No step before KM6 adds or changes a command or a view tool, and the sketch solver's steps change no command
-either, so nothing there is missing for agents (`AGENTS.md`, "Agent parity"). KM6 adds a notice to the result of a
-command that was built after a kernel restart; the UI and the MCP tools get it in the same change, because both
-read the command's result. KM7 changes what a failed command
+No step before KM7 adds or changes a command or a view tool, and the sketch solver's steps change no command
+either, so nothing there is missing for agents (`AGENTS.md`, "Agent parity"). KM6, were it built, would add a
+notice to the result of a command that was built after a kernel restart, for the UI and the MCP tools in the same
+change, because both read the command's result. KM7 changes what a failed command
 reports (the faces at fault, a time limit that ran out, the debug record), again for both in one change, through
 the command registry. Saving a failure's reproduction file is offered to agents in that change too.
 
@@ -1247,5 +1341,7 @@ the command registry. Saving a failure's reproduction file is offered to agents 
 - A kernel for meshes.
 - A runtime on a server, a move of the process boundary, and with it ending an operation that hangs.
 - A third-party wrapper, and CascadeGeometryLight.
+- Recovery from a crash by itself (step KM6) and trying another way after a crash (decided against on 2026-12-27;
+  `TODOS.md` keeps both to observe).
 - Reports and fixes sent to OCCT's maintainers.
 - Sending failure reports to anyone automatically.
