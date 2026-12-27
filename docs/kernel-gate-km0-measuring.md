@@ -207,7 +207,10 @@ with the second one alone, whatever that is.
 before every call. The second copy runs on an OCCT instance of its own, and its bodies are objects that say nothing of
 what is behind them. Every number was the same bit for bit.
 
-@@RUNS@@
+Each run passed all 2,406 tests of the set: 25,640 calls, 138 of them refused by both with the same sentence, 10,134
+bodies and 3.3 million numbers compared, and 2,692 meshes with the same triangles.
+
+**The second copy alone**, in today's place, passes the set but for the one test named above.
 
 **Adapters that are wrong on purpose** are each caught (`tests/kernel-gate.test.ts`): two roles swapped between like faces
 of a symmetric part, a number moved between two faces that share a role, a changed failure sentence, a measure outside the
@@ -255,7 +258,8 @@ Today's adapter, and the same adapter given as a second one, on an Apple M5 Pro 
 
 **These are no baseline for the gate.** Other work ran on the machine, as the script said. They
 show how much of a difference is noise: up to 4% here, against the 10% the gate allows. The extrude takes under 6 ms, so
-it needs a quiet machine most; `--runs 50` makes it steadier.
+it needs a quiet machine most; `--runs 50` makes it steadier. Half an hour later the same script gave times about 30%
+lower for every step, on both sides alike: only numbers of one run can be compared.
 
 The script prints each step altogether and the part of it inside the adapter. The gate's bound ("no step more than 10%
 slower") applies to the step altogether, because that is what the table of November leads with. The TypeScript around the
@@ -312,4 +316,7 @@ The plan was not changed. These are the points where it needed a reading:
 
 ## What it took
 
-@@HOURS@@
+About one hour and ten minutes by the clock, on 2026-12-27 from 21:51 to about 23:00, by one agent working without a break,
+and four minutes of a second one that reviewed the harness. That includes waiting for test runs, of which the full suite
+takes 4 to 7 minutes and the frozen set beside itself under 2. The plan's tenth measurement (what the gate took) needs
+this beside the hours of the slice. There was no build time.
