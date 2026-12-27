@@ -1,6 +1,6 @@
 // doc.link and doc.open_link (docs/plans/2026-12-27-design-links.md, "Agents"): what File › Copy Link… and Open Link… do,
 // for an agent. NuoCAD's own, no port. The host runs them, as it does file.save and doc.open: nuocad-mcp in
-// src/mcp/designLinks.ts, the app's tab in src/ui/agent/designLinks.ts.
+// src/mcp/files.ts, the app's tab in src/ui/agent/designLinks.ts.
 
 import { LINK_CAMERAS, LINK_MODES, LINK_PACES, MAX_FILE_TEXT, MAX_LINK_NAME } from "../../project/link.js";
 import { defineCommand } from "../registry.js";
@@ -8,6 +8,7 @@ import { array, count, flag, integer, number, object, oneOf, optional, string, t
 
 export const docLink = defineCommand({
   id: "doc.link",
+  own: true,
   effects: "file-io",
   summary: "Make a NuoCAD link that holds the design as it is now, for the user to open or pass on: anyone with it can open the design in a browser.",
   params: object({
@@ -19,7 +20,7 @@ export const docLink = defineCommand({
     at: optional(count(0, 9_999_999, "start at this step, or show the design as it was there; 0 is the empty design")),
     loop: optional(flag("play again from the start, for good; default false")),
     paused: optional(flag("wait for a click before playing; default false")),
-    ui: optional(oneOf(["none"] as const, "none: only the 3D view, for presenting (with mode view or play); default the whole app")),
+    ui: optional(oneOf(["none"] as const, "none: only the 3D view, for presenting; needs mode view or play. Default the whole app")),
     cam: optional(oneOf(LINK_CAMERAS, "the view it starts from; default the recorded one, else isometric")),
     name: optional(text(MAX_LINK_NAME, "the design's name; default the open design's")),
     path: optional(text(1000, "where to write the page with a long link, an .html file; default beside the design. The host decides which paths it writes")),
@@ -39,6 +40,7 @@ export const docLink = defineCommand({
 
 export const docOpenLink = defineCommand({
   id: "doc.open_link",
+  own: true,
   effects: "file-io",
   summary: "Open the design of a NuoCAD link, or of the https address of a .nuocad file, replacing the one open. It opens as a copy without a file.",
   params: object({ link: text(MAX_FILE_TEXT, "the link, or the https:// address of a design file") }),
@@ -46,10 +48,10 @@ export const docOpenLink = defineCommand({
     name: string("the design's name"),
     opened: optional(oneOf(["edit", "view", "play"] as const, "what the app did with it, as the link's mode says")),
     revision: integer("the revision of the design opened"),
-    left_out: optional(array(string(), {}, "the link's options this version does not know")),
+    left_out: optional(array(string(), {}, "the link's options that were not followed: this version does not know them, or no app is there to follow them (playback, the view)")),
     differs: optional(string("the design builds differently in this version than when the link was made: tell the user")),
     warnings: array(text(1000)),
   }),
   supported: ["a link that holds its design", "the https address of a design file", "in the app: a built-in demo's link, and modes view and play"],
-  rejected: ["an address inside the user's network, or not https", "a design on GitHub by its short form"],
+  rejected: ["an address that is not https, or (outside a browser tab, which fetches it itself) one inside the user's network", "a design on GitHub by its short form"],
 });

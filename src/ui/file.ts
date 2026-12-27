@@ -10,7 +10,7 @@ import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
-import { onDesignLeft, openRevision, REPLAYING, UNTITLED, unsaved, useStore } from "./store";
+import { onDesignLeft, openRevision, REPLAYING, UNTITLED, unsaved, useStore, type DocFile } from "./store";
 import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
@@ -317,12 +317,13 @@ export async function openFile(file: PickedFile): Promise<boolean> {
 
 /** Opens a project read from a design link (src/ui/openLink.ts) as an unsaved copy `name` with no file to write back to,
  *  so Save asks where; it counts as saved as it opens, so leaving it untouched asks nothing. The caller asked about
- *  unsaved changes: `design` and `revision` are what it asked about, and an edit since is asked about here. The answer:
+ *  unsaved changes: `asked` is what it asked about, and an edit, a voice note or an export record since is asked about here. The answer:
  *  the warnings of opening it, null when the person kept their changes, or why it was refused. */
-export async function openLinked(project: Project, name: string, asked: { readonly design: number; readonly revision: number }): Promise<{ readonly warnings: readonly string[] } | { readonly error: string } | null> {
+export async function openLinked(project: Project, name: string, asked: { readonly design: number; readonly revision: number; readonly doc: DocFile }): Promise<{ readonly warnings: readonly string[] } | { readonly error: string } | null> {
   await useStore.getState().settled();
   const s = useStore.getState();
-  if ((s.designs !== asked.design || openRevision(s) !== asked.revision || voiceBusy()) && !(await dropChanges("Open"))) return null;
+  if (s.replay) return { error: REPLAYING };
+  if ((s.designs !== asked.design || openRevision(s) !== asked.revision || s.doc !== asked.doc || voiceBusy()) && !(await dropChanges("Open"))) return null;
   endTool();
   const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
   if (!r.ok) return { error: r.error.what };

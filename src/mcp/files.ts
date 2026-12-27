@@ -19,10 +19,10 @@ import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFil
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
-import { designLink, fromBase64Url, LINKED_FILE_EXPANDED, LINKED_URL_BYTES, LINKED_URL_EXPANDED, linkProject, linkResult, linkResultOf, MAX_FILE_TEXT, MAX_MADE_LINK, readLinkText, resultsDiffer, toBase64Url } from "../project/link.js";
+import { builtOtherwise, designLink, fromBase64Url, LINKED_FILE_EXPANDED, LINKED_URL_BYTES, LINKED_URL_EXPANDED, linkProject, linkResult, MAX_FILE_TEXT, MAX_MADE_LINK, readLinkText, toBase64Url, type LinkOptions } from "../project/link.js";
 import { projectUpTo } from "../project/handover.js";
 import { version } from "../version.js";
-import { linkAdvice, linkOptions, MAX_TYPED_LINK, tooLongLink, type Fetched } from "./designLinks.js";
+import { differsText, linkAdvice, linkOptions, MAX_TYPED_LINK, tooLongLink, type Fetched } from "./designLinks.js";
 import { fetchDesignFile } from "./fetchDesign.js";
 import { exportedBytes, PATH_EXPORTS, stemName, withoutFile } from "../ops/exportPath.js";
 import { isUnmet } from "../ops/requirements.js";
@@ -146,6 +146,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     structured: null,
     error: { code: "BadParams", what, recovery: `name a file inside ${root}`, sideEffects: "none", context: { pointer, got } },
   });
+  const conflict = (what: string, recovery: string): { structured: null; error: ErrorBase } => ({ structured: null, error: { code: "Conflict", what, recovery, sideEffects: "none", context: {} } });
   const refuseReadOnly = (given: string) => refuse(`${given}: the file is read-only on disk, so it is not replaced; name another \`path\``, "/path", given);
   /** The path resolved inside root, or why not. `exists`: the file itself must exist (its links followed). */
   const inside = (given: string, pointer: string, exists: boolean): string | { structured: null; error: ErrorBase } => {
@@ -387,12 +388,14 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       const back = readLinkText(text);
       return back.ok ? { structured: { link: text, characters: text.length, left_out: [] } } : refuse(back.what, "/demo", params["demo"]);
     }
+    const design = opened;
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
     if (r.revision === 0) return refuse("the design is empty: nothing was built yet", "", undefined);
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
     const state = await ctx.state();
+    if (design !== opened) return conflict("another design was opened before the link was made; no link was made", "make the link again");
     const { project, left } = linkProject({ ...(current.project ?? newProject(r.log)), log: r.log, files }, state.ok && state.value.revision === r.revision ? linkResult(state.value, version) : null);
     const own = current.file ? path.basename(current.file, path.extname(current.file)) : null;
     const name = o.options.name ?? own;
@@ -413,6 +416,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
     if (fs.existsSync(target) && fs.statSync(target).isDirectory()) return refuse(`${given}: a folder has that name`, "/path", given);
+    if (isOwnFile(target)) return refuse(`${given} is the design's own file: the page with a link never takes its place`, "/path", given);
     if (readOnlyOnDisk(target)) return refuseReadOnly(given);
     writeAtomic(target, new TextEncoder().encode(linkPage(name ?? "Design", text)));
     return { structured: { page: path.relative(root, target), ...said }, revision: r.revision };
@@ -424,6 +428,9 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const read = readLinkText(given);
     if (!read.ok) return refuse(read.what, "/link", shown);
     const { source, options: o, ignored } = read.link!;
+    // A design still loading may be overtaken by a change or another opening: those are not dropped unasked.
+    const design = opened;
+    const before = await ctx.state();
     let bytes: Uint8Array;
     let name = o.name;
     if (source.kind === "demo") return refuse(`the demo "${source.name}" plays in the NuoCAD app only`, "/link", shown);
@@ -439,10 +446,14 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       bytes = got.bytes;
       name ??= path.posix.basename(new URL(source.url).pathname).replace(/\.(nuocad|jsonl)$/i, "");
     }
-    const design = readDesignFile(bytes, source.kind === "file" ? { file: MAX_FILE_TEXT, total: LINKED_FILE_EXPANDED } : { file: LINKED_URL_BYTES, total: LINKED_URL_EXPANDED });
-    if (design.ok && !design.zip && source.kind === "file") return refuse("the link is incomplete, probably cut by the app it was sent with", "/link", shown);
-    if (!design.ok) return refuse(source.kind === "file" ? `the link is incomplete or damaged, probably cut by the app it was sent with (${design.code}: ${design.what})` : `${design.code}: ${design.what}`, "/link", shown);
-    const project = o.at !== undefined ? projectUpTo(design.project, o.at) : design.project;
+    const file = readDesignFile(bytes, source.kind === "file" ? { file: MAX_FILE_TEXT, total: LINKED_FILE_EXPANDED } : { file: LINKED_URL_BYTES, total: LINKED_URL_EXPANDED });
+    if (file.ok && !file.zip && source.kind === "file") return refuse("the link is incomplete, probably cut by the app it was sent with", "/link", shown);
+    if (!file.ok) return refuse(source.kind === "file" ? `the link is incomplete or damaged, probably cut by the app it was sent with (${file.code}: ${file.what})` : `${file.code}: ${file.what}`, "/link", shown);
+    const project = o.at !== undefined ? projectUpTo(file.project, o.at) : file.project;
+    if (source.kind === "url") {
+      const now = await ctx.state();
+      if (design !== opened || !before.ok || !now.ok || now.value.revision !== before.value.revision) return conflict("the open design changed while the linked one loaded; it was not replaced", "read the design (get_state), save it if it is to be kept, and open the link again");
+    }
     const r = await ctx.request({ kind: "open", log: project.log, assets: assetsOf(project) });
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
     if (!r.ok) return { structured: null, error: r.error };
@@ -451,12 +462,18 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     opened++;
     const revision = r.snapshot.state.revision;
     options.onFile?.(null, revision);
-    const made = o.at === undefined ? linkResultOf(project) : null;
-    const differs = made && resultsDiffer(made, linkResult(r.snapshot.state, version)) ? `made with NuoCAD ${made.version}; this version builds something else from the same steps` : null;
-    return { structured: { name: name || "Linked design", revision, ...(ignored.length ? { left_out: [...ignored] } : {}), ...(differs ? { differs } : {}), warnings: [...r.warnings] }, revision };
+    const made = builtOtherwise(project, r.snapshot.state, version);
+    const leftOut = [...ignored, ...appOnly(o)];
+    return { structured: { name: name || "Linked design", revision, ...(leftOut.length ? { left_out: leftOut } : {}), ...(made ? { differs: differsText(made) } : {}), warnings: [...r.warnings] }, revision };
   };
 
   return { "file.save": save, "doc.open": open, "doc.link": link, "doc.open_link": openLink, ...Object.fromEntries(Object.keys(PATH_EXPORTS).map((id) => [id, exportTo(id)])) };
+}
+
+/** The options of a link that only the app follows, as the link writes them: playing, viewing and how it looks. */
+function appOnly(o: LinkOptions): string[] {
+  const { name: _name, at: _at, mode, ...rest } = o;
+  return Object.entries({ ...(mode !== undefined && mode !== "edit" ? { mode } : {}), ...rest }).map(([key, value]) => (value === true ? key : `${key}=${value}`));
 }
 
 /** The page a long link is handed to the user in. */

@@ -38,6 +38,11 @@ export function tooLongLink(characters: number): { error: ErrorBase } {
   return { error: { code: "BadParams", what: `the link would be ${characters} characters long, more than the ${MAX_MADE_LINK} NuoCAD makes`, recovery: "save the design as a .nuocad file for the user to send, or link to that file's https address", sideEffects: "none", context: { characters } } };
 }
 
+/** What an agent is told of a design made with version `made` that this one builds otherwise. */
+export function differsText(made: string): string {
+  return `made with NuoCAD ${made}; this version builds something else from the same steps`;
+}
+
 /** What to tell the user about a link's length, when something may cut it. */
 export function linkAdvice(characters: number): string | null {
   return characters > LONG_LINK ? `the link is ${characters} characters long: some chat apps cut it (Discord takes 2000); email keeps it` : null;

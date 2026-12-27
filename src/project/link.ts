@@ -8,6 +8,7 @@
 
 import type { State } from "../ops/cadops.js";
 import { fromBase64, toBase64 } from "../util/base64.js";
+import { crc32 } from "../util/crc32.js";
 import type { Project } from "./container.js";
 
 /** The address links are made with, whatever host the app runs on (the desktop app has none of its own). */
@@ -292,14 +293,21 @@ export function linkProject(project: Project, result: LinkResult | null, session
       return false;
     }),
   );
-  return { project: { manifest: { ...project.manifest, ...(result ? { link: result } : {}) }, log: project.log, files }, left: [...left] };
+  // A record from the link this design itself came from is not this one's.
+  const { link: _before, ...manifest } = project.manifest;
+  return { project: { manifest: { ...manifest, ...(result ? { link: { ...result, log: logSum(project.log) } } : {}) }, log: project.log, files }, left: [...left] };
 }
 
-/** The result a linked file's manifest records, or null (a file not made for a link, or a damaged record). */
+/** The checksum tying a recorded result to the log it was built from. */
+const logSum = (log: string) => crc32(new TextEncoder().encode(log));
+
+/** The result a linked file's manifest records, or null (a file not made for a link, a damaged record, or one of the
+ *  design as it was before it was edited or cut at a step). */
 export function linkResultOf(project: Project): LinkResult | null {
   const r = project.manifest["link"];
   if (r === null || typeof r !== "object" || Array.isArray(r)) return null;
-  const { version, bodies, volume, bounds } = r as Record<string, unknown>;
+  const { version, bodies, volume, bounds, log } = r as Record<string, unknown>;
+  if (log !== logSum(project.log)) return null;
   const finite = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
   if (typeof version !== "string" || !finite(bodies) || !finite(volume)) return null;
   if (bounds !== null && !(Array.isArray(bounds) && bounds.length === 6 && bounds.every(finite))) return null;
@@ -313,4 +321,11 @@ export function resultsDiffer(a: LinkResult, b: LinkResult): boolean {
   if (Math.abs(a.volume - b.volume) > Math.max(1e-3, 1e-6 * Math.abs(a.volume))) return true;
   const size = Math.max(1, ...(a.bounds ?? []).map(Math.abs));
   return (a.bounds ?? []).some((v, i) => Math.abs(v - b.bounds![i]!) > 1e-3 + 1e-6 * size);
+}
+
+/** The version a linked design was made with, when this one (`version`) builds something else from the same steps:
+ *  `state` is what it built of all of them. */
+export function builtOtherwise(project: Project, state: Pick<State, "bodies">, version: string): string | null {
+  const made = linkResultOf(project);
+  return made && resultsDiffer(made, linkResult(state, version)) ? made.version : null;
 }

@@ -70,6 +70,15 @@ describe("fetching a design", () => {
     expect(await fetchDesignFile("https://example.com/a", parts())).toEqual({ error: expect.stringMatching(/more than 5 times/) });
   });
 
+  it("stays on the site the person agreed to, when asked to", async () => {
+    answer = (q, r) => (q.url === "/a" ? r.writeHead(302, { location: "/b" }).end() : r.end("there"));
+    expect(await fetchDesignFile("https://example.com/a", parts({ sameHost: true }))).toMatchObject({ url: "https://example.com/b" });
+    answer = (_q, r) => void r.writeHead(302, { location: "https://other.example/b" }).end();
+    const before = seen.length;
+    expect(await fetchDesignFile("https://example.com/a", parts({ sameHost: true }))).toEqual({ error: expect.stringContaining("example.com sent on to another site, other.example") });
+    expect(seen.length, "the other site is not asked").toBe(before + 1);
+  });
+
   it("stops at the size and time bounds, declared or not", async () => {
     answer = (_q, r) => void r.writeHead(200, { "content-length": "5000" }).end(Buffer.alloc(5000));
     expect(await fetchDesignFile("https://example.com/a", parts({ maxBytes: 1024 }))).toEqual({ error: expect.stringMatching(/larger than/) });

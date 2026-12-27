@@ -315,7 +315,7 @@ ipcMain.on(CHANNELS.quit, (e) => fromApp(e) && app.quit());
 
 // The design file a link names (src/ui/fetchDesign.ts asks the person first): fetched here, guarded, as the page's
 // content security policy lets it reach no site.
-ipcMain.handle(CHANNELS.fetchDesign, (e, url: unknown) => (fromApp(e) && typeof url === "string" ? fetchDesignFile(url) : { error: "refused" }));
+ipcMain.handle(CHANNELS.fetchDesign, (e, url: unknown) => (fromApp(e) && typeof url === "string" ? fetchDesignFile(url, { sameHost: true }) : { error: "refused" }));
 
 // Compute in the main process (EL3): the page sends tasks; the HF token stays here, encrypted by the system's keychain
 // where there is one.

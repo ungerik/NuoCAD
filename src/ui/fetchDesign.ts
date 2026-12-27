@@ -38,14 +38,15 @@ export async function fetchDesign(address: string): Promise<FetchedDesign | { re
   }
   try {
     const late = AbortSignal.timeout(TIMEOUT_MS);
-    const r = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: late });
+    // A redirect could lead to a site the person was not asked about, and a page is not told where to.
+    const r = await fetch(url, { redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", signal: late });
     if (!r.ok) return { error: [`${url.hostname} answered ${r.status}${r.status === 404 ? ": there is no such file" : ""}.`] };
     const bytes = await bounded(r, LINKED_URL_BYTES);
     return bytes ? { bytes, name, bounds } : { error: [`The design is larger than the ${LINKED_URL_BYTES / 2 ** 20} MiB a link may load.`] };
   } catch (e) {
     if (e instanceof Error && e.name === "TimeoutError") return { error: [`${url.hostname} did not send the design within ${TIMEOUT_MS / 1000} seconds.`] };
     // A browser says no more than "failed" for a site that is down and one that refuses other sites' pages.
-    return { error: [`The design could not be loaded from ${url.hostname} (${errorText(e)}). The site is not reachable, or it does not let other sites read its files.`, `You can download ${url.href} yourself and open it with File › Open….`] };
+    return { error: [`The design could not be loaded from ${url.hostname} (${errorText(e)}). The site is not reachable, it does not let other sites read its files, or it sends on to another address.`, `You can download ${url.href} yourself and open it with File › Open….`] };
   }
 }
 

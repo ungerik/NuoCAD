@@ -5,23 +5,26 @@
 
 import { type DesignRead, type Project, type ReadBounds } from "../project/container";
 import { projectUpTo } from "../project/handover";
-import { designLink, fromBase64Url, LINKED_FILE_EXPANDED, linkHash, linkResult, linkResultOf, MAX_FILE_TEXT, readLinkHash, readLinkText, resultsDiffer, type DesignLink, type LinkOptions } from "../project/link";
+import { builtOtherwise, designLink, fromBase64Url, LINKED_FILE_EXPANDED, linkHash, MAX_FILE_TEXT, readLinkHash, readLinkText, type DesignLink, type LinkMode, type LinkOptions } from "../project/link";
 import { crc32 } from "../util/crc32";
 import { errorText } from "../util/error";
 import { version } from "../version";
-import { playDemo, useDemos, watchDesign, type Watch } from "./demos";
+import { dropPicks, lookFrom, playDemo, useDemos, watchDesign, type Watch } from "./demos";
 import { desktop } from "./desktop";
 import { designName, openLinked, readPicked } from "./file";
 import { fetchDesign } from "./fetchDesign";
 import { reloadOnHotUpdate } from "./hot";
-import { askLink, tellLink, useLinkWindow } from "./linkWindow";
+import { answerLink, askLink, tellLink, useLinkWindow } from "./linkWindow";
 import type { Pace } from "./pacing";
-import { stopReplay } from "./replay";
+import { shownRevision } from "./replay";
 import { kernelSettled, openRevision, unsaved, useStore } from "./store";
 import { voiceBusy } from "./voice";
 
 /** How long a linked design may keep the runtime busy before the page offers Stop. */
 export const BUILD_PATIENCE_MS = 10_000;
+
+/** How long a built-in demo's file may take to load. */
+const DEMO_TIMEOUT_MS = 30_000;
 
 /** The session's note of the link being opened, by its checksum: one found as the page loads did not finish. */
 const NOTE = "nuocad.link";
@@ -33,8 +36,10 @@ let unfinished: string | null = null;
 
 /** The link under way, counted: a later one replaces it. */
 let newest = 0;
-/** A link's design is taking its place: what changes meanwhile is the link's own doing. */
-let opening = false;
+/** How many links' designs are taking their place: what changes meanwhile is their own doing. */
+let opening = 0;
+/** The opening the page's address asked for, while it is under way: its number once it has one. */
+let addressed: { link: number | null } | null = null;
 
 /** Follows the page's address: the link it holds now, and each one pasted into the tab later. `ready` settles once the
  *  app runs and the demos are listed. */
@@ -59,54 +64,94 @@ async function openAddress(hash: string): Promise<void> {
   // Another address since: its own event opens it.
   if (hash !== location.hash) return;
   const r = readLinkHash(hash);
+  // Another address, so the person went on from the link before: it opens nothing any more.
+  leaveAddressed();
   if (!r.ok) return tellLink(FAILED, `${capital(r.what)}.`);
   if (!r.link) return;
-  if (unfinished === noteOf(r.link)) {
-    unfinished = null;
-    forget();
-    if ((await askLink("This link did not finish last time", ["NuoCAD stopped answering while it built this design."], [{ id: "no", label: "Don't open it", primary: true }, { id: "yes", label: "Try again" }])) !== "yes") return dropAddress();
-  }
-  const done = await openLink(r.link);
-  if (typeof done === "object") return tellLink(FAILED, ...done.error);
-  // Refused by the person: the address must not go on naming a design that is not shown.
-  if (done === "kept" && hash === location.hash) dropAddress();
+  const own: NonNullable<typeof addressed> = (addressed = { link: null });
+  const done = await openAddressed(r.link, hash, own);
+  if (addressed === own) addressed = null;
+  if (done === null) return;
+  if ("error" in done) return tellLink(FAILED, ...done.error);
 }
 
-/** What became of a link: its design is open or plays, the person kept what they had, another link took its place, or why
- *  it did not open. */
-export type LinkOutcome = "opened" | "kept" | "replaced" | { readonly error: readonly string[] };
+/** Gives up the link the address held, with its question. */
+function leaveAddressed(): void {
+  if (!addressed) return;
+  const { link } = addressed;
+  addressed = null;
+  if (link !== null && link !== newest) return;
+  if (link !== null) newest++;
+  answerLink(null);
+}
+
+async function openAddressed(link: DesignLink, hash: string, own: { link: number | null }): Promise<{ readonly error: readonly string[] } | null> {
+  if (unfinished === noteOf(link)) {
+    unfinished = null;
+    forget();
+    if ((await askLink("This link did not finish last time", ["NuoCAD stopped answering while it built this design."], [{ id: "no", label: "Don't open it", primary: true }, { id: "yes", label: "Try again" }])) !== "yes") {
+      if (hash === location.hash) dropAddress();
+      return null;
+    }
+    if (hash !== location.hash) return null;
+  }
+  const opened = openLink(link);
+  own.link = newest;
+  const done = await opened;
+  // Refused by the person: the address must not go on naming a design that is not shown.
+  if (done === "kept" && hash === location.hash) dropAddress();
+  return typeof done === "object" && "error" in done ? done : null;
+}
+
+export interface OpenedLink {
+  readonly mode: LinkMode;
+  readonly name: string;
+  /** The revision of the linked design: as shown, or (playing) as it ends. */
+  readonly revision: number;
+  readonly warnings: readonly string[];
+  /** The version it was made with, when this one builds something else; playing tells the person at its end. */
+  readonly differs: string | null;
+}
+
+/** What became of a link: its design is open or plays, the person kept what they had, another link (or leaving its
+ *  address) took its place, or why it did not open. */
+export type LinkOutcome = { readonly opened: OpenedLink } | "kept" | "replaced" | { readonly error: readonly string[] };
 
 /** Opens a link given as text (File › Open Link…, a nuocad:// address the system hands the desktop app), and says why
  *  in a window when it does not open. */
 export async function openLinkText(text: string): Promise<void> {
   const r = await openTextLink(text);
-  if (typeof r === "object") await tellLink(FAILED, ...r.error);
+  if (typeof r === "object" && "error" in r) await tellLink(FAILED, ...r.error);
 }
 
 /** As openLinkText, for a caller that says itself what went wrong (an agent's doc.open_link). */
 export async function openTextLink(text: string): Promise<LinkOutcome> {
   const r = readLinkText(text);
-  return r.ok ? openLink(r.link!) : { error: [`${capital(r.what)}.`] };
+  if (!r.ok) return { error: [`${capital(r.what)}.`] };
+  const done = await openLink(r.link!);
+  // The address may hold an earlier link, whose design is not the one shown any more.
+  if (typeof done === "object" && "opened" in done && !addressed && linkInAddress()) dropAddress();
+  return done;
 }
 
 /** Opens a link's design. */
 export async function openLink(link: DesignLink): Promise<LinkOutcome> {
-  const mine = ++newest;
   const { source, options } = link;
   const demo = source.kind === "demo" ? useDemos.getState().list.find((d) => d.name === source.name) : undefined;
   if (source.kind === "demo" && !demo) return { error: [`This version of NuoCAD has no demo "${source.name}".`] };
+  const mine = ++newest;
   const mode = options.mode ?? (demo ? "play" : "edit");
   const may = await mayStart(link, mode === "edit");
   if (mine !== newest) return "replaced";
   if (!may) return "kept";
   const s = useStore.getState();
-  const asked = { design: s.designs, revision: openRevision(s) };
+  const asked = { design: s.designs, revision: openRevision(s), doc: s.doc };
 
   let load: () => Promise<Uint8Array>;
   let bounds: ReadBounds | undefined;
   let name = options.name ?? "";
   if (demo) {
-    load = () => demo.load();
+    load = () => within(DEMO_TIMEOUT_MS, demo.load());
     name ||= demo.title;
   } else if (source.kind === "url") {
     const got = await fetchDesign(source.url);
@@ -125,19 +170,21 @@ export async function openLink(link: DesignLink): Promise<LinkOutcome> {
   } else return { error: ["This version of NuoCAD cannot open such a link."] };
 
   remember(link);
-  opening = true;
+  opening++;
   const done = watchRuntime(name);
   try {
     // Solids wait for the kernel anyway: until it is there, nothing says how long this design takes.
     await kernelSettled();
     if (mine !== newest) return "replaced";
-    if (useStore.getState().replay) await stopReplay();
+    await dropPicks();
+    if (mine !== newest) return "replaced";
     let bytes: Uint8Array;
     let read: DesignRead;
     try {
       bytes = await load();
       read = await readPicked(bytes, bounds);
     } catch (e) {
+      if (mine !== newest) return "replaced";
       return { error: [`${name}: ${errorText(e)}`] };
     }
     if (mine !== newest) return "replaced";
@@ -153,18 +200,28 @@ export async function openLink(link: DesignLink): Promise<LinkOutcome> {
       if (opened === null) return "kept";
       if ("error" in opened) return { error: [`${name}: ${opened.error}`] };
       useStore.getState().say(`Opened ${name} from a link, as your own copy: Save asks where to keep it${opened.warnings.length ? ` (${opened.warnings.join("; ")})` : ""}${said}`);
-      if (options.at === undefined) sayDifference(project, name);
-      return "opened";
+      if (options.cam) {
+        lookFrom(options.cam);
+        useStore.getState().requestFit();
+      }
+      const differs = differsNow(cut);
+      if (differs) sayDifference(name, differs);
+      return { opened: { mode, name, revision: openRevision(useStore.getState()), warnings: opened.warnings, differs } };
     }
     const watch: Watch = { ...watchOf(options), kind: demo ? "demo" : "design", view: mode === "view" };
-    const began = demo ? await playDemo(demo, async () => read, watch) : await watchDesign({ name, title: name, load: async () => bytes }, async () => read, watch);
+    const loaded = async () => bytes;
+    const began = demo ? await playDemo({ ...demo, load: loaded }, async () => read, watch) : await watchDesign({ name, title: name, load: loaded }, async () => read, watch);
     if (began === false) return { error: [useStore.getState().status?.text ?? `${name} did not play.`] };
     if (began === null) return "replaced";
     if (said) useStore.getState().say(`${name}${said}`);
-    if (mode === "view" && options.at === undefined) sayDifference(project, name);
-    return "opened";
+    const rp = useStore.getState().replay;
+    if (!rp) return "replaced";
+    const differs = atEnd(rp) ? differsNow(project) : null;
+    atItsEnd = { project, name };
+    tellAtEnd();
+    return { opened: { mode, name, revision: mode === "view" ? shownRevision(rp) : (rp.histories.everything.at(-1)?.index ?? -1) + 1, warnings: [], differs } };
   } finally {
-    if (mine === newest) opening = false;
+    opening--;
     // A replay goes on asking the runtime for steps: it is watched until it ends.
     done(mode !== "edit" && useDemos.getState().playing !== null);
   }
@@ -199,12 +256,36 @@ async function mayStart(link: DesignLink, replaces: boolean): Promise<boolean> {
   return answer === "here";
 }
 
-/** Says when this version builds something else than the design was when its link was made. */
-function sayDifference(project: Project, name: string): void {
-  const made = linkResultOf(project);
+/** The version a design was made with, when what is shown (all its steps) is not what that version built. */
+function differsNow(project: Project): string | null {
   const state = useStore.getState().snapshot?.state;
-  if (!made || !state || !resultsDiffer(made, linkResult(state, version))) return;
-  void tellLink("This design builds differently now", `${name} was made with NuoCAD ${made.version}. This version (${version}) builds something else from the same steps, so check it before you use it.`);
+  return state ? builtOtherwise(project, state, version) : null;
+}
+
+function sayDifference(name: string, made: string): void {
+  void tellLink("This design builds differently now", `${name} was made with NuoCAD ${made}. This version (${version}) builds something else from the same steps, so check it before you use it.`);
+}
+
+/** The linked design playing or viewed, until its last step was shown: only then can the results be compared. */
+let atItsEnd: { readonly project: Project; readonly name: string } | null = null;
+
+const atEnd = (rp: NonNullable<ReturnType<typeof useStore.getState>["replay"]>) => !rp.playing && rp.at >= rp.histories[rp.history].length;
+
+function tellAtEnd(): void {
+  const rp = useStore.getState().replay;
+  if (!atItsEnd || !rp || !atEnd(rp)) return;
+  const { project, name } = atItsEnd;
+  atItsEnd = null;
+  const made = differsNow(project);
+  if (made) sayDifference(name, made);
+}
+
+/** A promise's answer, or an error once `ms` have passed. */
+function within<T>(ms: number, answer: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const late = setTimeout(() => reject(new Error(`it did not load within ${ms / 1000} seconds`)), ms);
+    void answer.then(resolve, reject).finally(() => clearTimeout(late));
+  });
 }
 
 // ---- A design that does not finish building ------------------------------------------------------------------------
@@ -276,13 +357,28 @@ function dropAddress(): void {
   if (location.hash.length > 1) history.replaceState(null, "", location.pathname + location.search);
 }
 
-// The address names the linked design until the first edit, or until another takes its place: passed on after that, it
-// would not show what the person sees.
+/** The link the address holds, if any. */
+function linkInAddress(): DesignLink | null {
+  if (typeof location === "undefined" || location.hash.length < 2) return null;
+  const r = readLinkHash(location.hash);
+  return r.ok ? r.link : null;
+}
+
+const plays = (link: DesignLink) => (link.options.mode ?? (link.source.kind === "demo" ? "play" : "edit")) !== "edit";
+
+// The address names the linked design until the first edit, until another takes its place, or until its playing ends:
+// passed on after that, it would not show what the person sees. A link still opening keeps its address.
 useStore.subscribe((n, p) => {
-  if (!opening && (p.designs !== n.designs || (unsaved(n) && !unsaved(p))) && typeof location !== "undefined" && location.hash.length > 1) {
-    const r = readLinkHash(location.hash);
-    if (r.ok && r.link) dropAddress();
+  if (n.replay !== p.replay) {
+    // Another replay in its place, or none.
+    if (!n.replay) atItsEnd = null;
+    else if (atItsEnd) tellAtEnd();
   }
+  if (opening || addressed) return;
+  const ended = p.replay !== null && n.replay === null;
+  if (!ended && p.designs === n.designs && !(unsaved(n) && !unsaved(p))) return;
+  const link = linkInAddress();
+  if (link && (!ended || plays(link) || p.designs !== n.designs)) dropAddress();
 });
 
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);

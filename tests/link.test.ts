@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { newProject, readDesignFile, writeProject } from "../src/project/container.js";
-import { designLink, fromBase64Url, linkHash, linkProject, linkResult, linkResultOf, LINKED_FILE_EXPANDED, MAX_FILE_TEXT, readLinkHash, readLinkText, resultsDiffer, toBase64Url, type LinkResult } from "../src/project/link.js";
+import { builtOtherwise, designLink, fromBase64Url, linkHash, linkProject, linkResult, linkResultOf, LINKED_FILE_EXPANDED, MAX_FILE_TEXT, readLinkHash, readLinkText, resultsDiffer, toBase64Url, type LinkResult } from "../src/project/link.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { kernel, solver } from "./support.js";
 
@@ -121,6 +121,16 @@ describe("making a link", () => {
     expect(resultsDiffer(made, { ...made, bodies: 2 })).toBe(true);
     expect(resultsDiffer(made, { ...made, bounds: [0, 0, 0, 40, 30, 21] })).toBe(true);
     expect(linkResultOf({ ...project, manifest: { ...project.manifest, link: { version: 1 } } })).toBeNull();
+  });
+
+  it("holds a recorded result against the design it was made of only", () => {
+    const made: LinkResult = { version: "0.12.0", bodies: 1, volume: 24000, bounds: [0, 0, 0, 40, 30, 20] };
+    const { project } = linkProject(newProject('{"kind":"header"}\n'), made);
+    expect(builtOtherwise(project, { bodies: [] }, "0.13.0")).toBe("0.12.0");
+    // Edited since, or cut at a step: what it builds now says nothing of the version.
+    const edited = { ...project, log: `${project.log}{"kind":"entry"}\n` };
+    expect([linkResultOf(edited), builtOtherwise(edited, { bodies: [] }, "0.13.0")]).toEqual([null, null]);
+    expect(linkProject(edited, null).project.manifest["link"], "an old record does not go into the next link").toBeUndefined();
   });
 
   it("holds a linked file to tighter bounds than a file's own", () => {

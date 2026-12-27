@@ -56,8 +56,11 @@ export function isPublicAddress(address: string): boolean {
 
 export type Resolve = (host: string) => Promise<readonly { readonly address: string; readonly family: number }[]>;
 
-/** Replaceable in tests. */
 export interface FetchParts {
+  /** Follows a redirect only within the address's own host: the desktop app's person agreed to that one (they are asked
+   *  by its name). */
+  readonly sameHost?: boolean;
+  // Replaceable in tests:
   readonly resolve?: Resolve;
   /** Makes the request; the default is https.request. */
   readonly request?: (url: URL, options: https.RequestOptions, answer: (r: IncomingMessage) => void) => ReturnType<typeof https.request>;
@@ -72,6 +75,7 @@ export async function fetchDesignFile(address: string, parts: FetchParts = {}): 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const url = checkedDesignUrl(next);
     if (typeof url === "string") return { error: url };
+    if (parts.sameHost && url.hostname !== new URL(address).hostname) return { error: `${new URL(address).hostname} sent on to another site, ${url.hostname}. To load the design from there, open its address there` };
     let r: Awaited<ReturnType<typeof once>>;
     try {
       r = await once(url, late, parts);

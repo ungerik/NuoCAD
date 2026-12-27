@@ -2,9 +2,8 @@
 // Open Link… with the person at the page, who is asked about unsaved changes and gets a long link in the Copy Link window.
 
 import type { CommandHandler, HandlerResult } from "../../mcp/tools.js";
-import { linkAdvice, linkOptions, MAX_TYPED_LINK, tooLongLink } from "../../mcp/designLinks.js";
-import { linkResult, linkResultOf, MAX_MADE_LINK, readLinkText, resultsDiffer } from "../../project/link.js";
-import { version } from "../../version.js";
+import { differsText, linkAdvice, linkOptions, MAX_TYPED_LINK, tooLongLink } from "../../mcp/designLinks.js";
+import { MAX_MADE_LINK, readLinkText } from "../../project/link.js";
 import { copyableLink, linkedDesign } from "../copyLink.js";
 import { useDemos } from "../dialogs/demosState.js";
 import { openCopyLink } from "../linkWindow.js";
@@ -35,17 +34,13 @@ const openLink: CommandHandler = async (params) => {
   const text = params["link"] as string;
   const read = readLinkText(text);
   const done = await openTextLink(text);
-  if (typeof done === "object") return refuse("BadParams", done.error.join(" "), "open another link; the design that was open stays as it was");
-  if (done === "replaced") return refuse("Conflict", "another link was opened meanwhile", "read the design before going on");
+  if (typeof done === "object" && "error" in done) return refuse("BadParams", done.error.join(" "), "open another link; the design that was open stays as it was");
+  if (done === "replaced") return refuse("Conflict", "the user opened another link or design meanwhile", "read the design before going on");
   if (done === "kept") return refuse("Conflict", "the user kept the design that is open", "ask the user before trying again");
-  const s = useStore.getState();
-  const playing = useDemos.getState().playing;
-  const made = !playing && s.doc.project ? linkResultOf(s.doc.project) : null;
-  const differs = made && s.snapshot && resultsDiffer(made, linkResult(s.snapshot.state, version)) ? `made with NuoCAD ${made.version}; this version builds something else from the same steps` : null;
+  const { mode, name, revision, warnings, differs } = done.opened;
   const ignored = read.ok && read.link ? read.link.ignored : [];
   return {
-    structured: { name: playing?.demo.title ?? s.doc.name, opened: playing ? (playing.watch.view ? "view" : "play") : "edit", ...(ignored.length ? { left_out: [...ignored] } : {}), ...(differs ? { differs } : {}), warnings: [] },
-    revision: openRevision(s),
+    structured: { name, opened: mode, revision, ...(ignored.length ? { left_out: [...ignored] } : {}), ...(differs ? { differs: differsText(differs) } : {}), warnings: [...warnings] },
   };
 };
 

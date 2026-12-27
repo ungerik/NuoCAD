@@ -32,7 +32,8 @@ async function served(over: Partial<FileHandlersOptions> = {}, open = true) {
   const tools = nuocadTools({ files: nodeFileHandlers({ root: dir, file: open ? file : null, project: project?.ok ? project.project : null, onFile: (f) => files.push(f), ...over }) });
   const call = async (id: string, params: Record<string, unknown>) => (await callTool(tools, "file", { id, params }, ctx)).structured as Record<string, any>;
   const steps = async () => ((await callTool(tools, "get_state", {}, ctx)).structured as { steps: { intent: string }[] }).steps.map((s) => s.intent);
-  return { dir, call, steps, files };
+  const change = async () => runtime.handle({ kind: "mutate", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "meanwhile", expectedRevision: runtime.ops.revision } });
+  return { dir, call, steps, files, change };
 }
 
 describe("doc.link", () => {
@@ -48,7 +49,7 @@ describe("doc.link", () => {
     expect(link.length).toBe(r["characters"]);
     expect(readLinkText(link)).toMatchObject({ ok: true, link: { options: { mode: "play", loop: true, name: "plate" }, ignored: [] } });
 
-    expect(await call("doc.open_link", { link })).toEqual({ name: "plate", revision: expect.any(Number), warnings: [] });
+    expect(await call("doc.open_link", { link })).toEqual({ name: "plate", revision: expect.any(Number), left_out: ["mode=play", "loop"], warnings: [] });
     expect(await steps()).toEqual(built);
     expect(files.at(-1), "a copy without a file: a save asks for a path").toBeNull();
     expect(await call("file.save", {})).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("no file yet") } });
@@ -74,6 +75,26 @@ describe("doc.open_link", () => {
     expect(asked).toEqual(["https://example.com/lid.nuocad"]);
     const off = await served({ fetch: null });
     expect(await off.call("doc.open_link", { link: "https://example.com/lid.nuocad" })).toMatchObject({ error: { what: expect.stringContaining("no design from another address") } });
+  });
+
+  it("keeps a design that changed while the linked one loaded", async () => {
+    let during = async (): Promise<unknown> => undefined;
+    const s = await served({ fetch: async (url) => (await during(), { bytes: new Uint8Array(fs.readFileSync(PLATE)), url }) });
+    const before = await s.steps();
+    during = () => s.change();
+    expect(await s.call("doc.open_link", { link: "https://example.com/lid.nuocad" })).toMatchObject({ error: { code: "Conflict", what: expect.stringContaining("changed while") } });
+    expect(await s.steps()).toEqual([...before, "meanwhile"]);
+    // Another design opened meanwhile, of the same revision or not.
+    during = () => s.call("doc.open", { path: "plate.nuocad" });
+    expect(await s.call("doc.open_link", { link: "https://example.com/lid.nuocad" })).toMatchObject({ error: { code: "Conflict" } });
+    expect(s.files).toEqual([path.join(fs.realpathSync(s.dir), "plate.nuocad")]);
+  });
+
+  it("names the options only the app follows, and says it may reach other sites", async () => {
+    const { call } = await served({ fetch: async (url) => ({ bytes: new Uint8Array(fs.readFileSync(PLATE)), url }) });
+    expect(await call("doc.open_link", { link: "https://nuocad.com/#url=https://example.com/lid.nuocad&mode=play&loop&cam=top&at=2&vr=1" })).toMatchObject({ revision: 2, left_out: ["vr=1", "mode=play", "loop", "cam=top"] });
+    const file = (files: Record<string, never>) => nuocadTools({ files }).find((t) => t.name.endsWith("file"))!.annotations.openWorldHint;
+    expect([file({ "doc.open_link": (async () => ({ structured: null })) as never }), file({ "file.save": (async () => ({ structured: null })) as never })]).toEqual([true, false]);
   });
 
   it("refuses a cut link, a local address and a demo, and leaves the design as it was", async () => {

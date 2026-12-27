@@ -125,6 +125,14 @@ async function pickFailed(mine: number, why: string): Promise<false | null> {
   return false;
 }
 
+/** Ends whatever plays and drops a pick still loading or beginning: a design about to open takes their place. */
+export async function dropPicks(): Promise<void> {
+  picked++;
+  await beginning;
+  stray = false;
+  if (useStore.getState().replay) await stopReplay();
+}
+
 /** What a link may ask of a replay besides WatchOptions. */
 export interface Watch extends WatchOptions {
   /** Over the demo pace. */
@@ -187,7 +195,7 @@ export async function watchDesign(demo: Watched, read: (bytes: Uint8Array) => Pr
     if (view || watch.at !== undefined) await seek(view ? (watch.at ?? total) : Math.min(watch.at!, total));
     if (mine !== picked || !useStore.getState().replay) return null;
     const cameras = useStore.getState().replay!.track.some((e) => e.kind === "camera");
-    if (watch.cam || (view && !cameras)) camera.set(standardView(camera.goal(), CAMERA_VIEWS[watch.cam ?? "iso"]));
+    if (watch.cam || (view && !cameras)) lookFrom(watch.cam ?? "iso");
     if (view || watch.cam) s.requestFit();
     if (view) {
       s.say(`Viewing ${demo.title}, read-only: Edit a copy makes it your own design (Esc goes back to yours)`);
@@ -205,6 +213,11 @@ export async function watchDesign(demo: Watched, read: (bytes: Uint8Array) => Pr
 
 /** Each camera of a link by its place in STANDARD_VIEWS. */
 const CAMERA_VIEWS: Readonly<Record<(typeof LINK_CAMERAS)[number], number>> = { front: 0, back: 1, left: 2, right: 3, top: 4, bottom: 5, iso: 6 };
+
+/** Turns to the view a link names; the caller fits the design in it. */
+export function lookFrom(cam: LinkCamera): void {
+  camera.set(standardView(camera.goal(), CAMERA_VIEWS[cam]));
+}
 
 /** How long a looped replay rests at its end (ms). */
 export const LOOP_REST_MS = 3000;

@@ -70,6 +70,8 @@ function CopyLink({ demo, given }: { demo: Demo | null; given: LinkOptions }) {
   useEffect(() => {
     if (demo) return;
     let live = true;
+    // The link of the other choice is not to be copied while this one is made.
+    setDesign(null);
     void linkedDesign(sessions).then((d) => live && setDesign(d));
     return () => void (live = false);
   }, [demo, sessions]);

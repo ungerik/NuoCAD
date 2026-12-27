@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "../src/electron/appFiles.js";
+import { appFile, CONTENT_SECURITY_POLICY, contentType, designLinks, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "../src/electron/appFiles.js";
 import { electronNotice, lgplSources } from "../vite.config.js";
 import { desktop, desktopDownload, downloadUrl, visitorSystem } from "../src/ui/desktop.js";
 import type { DesktopApi } from "../src/electron/api.js";
@@ -103,6 +103,12 @@ describe("app files", () => {
       path.join(cwd, "bracket.nuocad"),
       path.resolve("/tmp/Plate.NUOCAD"),
     ]);
+  });
+
+  it("takes nuocad:// links among the arguments, and none as a file", () => {
+    const args = ["dist/electron/main.js", "nuocad://open#demo=ribs", "NuoCAD://open#url=https://example.com/a.nuocad", "https://nuocad.com/#demo=ribs", "plate.nuocad", `nuocad://open#file=${"A".repeat(3 * 2 ** 20)}`];
+    expect(designLinks(args)).toEqual(args.slice(1, 3));
+    expect(designPaths(args, root)).toEqual([path.join(root, "plate.nuocad")]);
   });
 
   it("lets scripts come from the app only, and compiles WASM without eval", () => {

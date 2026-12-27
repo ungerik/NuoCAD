@@ -223,6 +223,8 @@ describe("a design that never finishes building", () => {
     expect(ui.win.useLinkWindow.getState().building).toBe("Trap");
     vi.useRealTimers();
     await until(() => document.querySelector(".link-building") !== null);
+    const button = document.querySelector<HTMLButtonElement>(".link-building button")!;
+    expect(button.textContent).toBe("Stop");
     expect(sessionStorage.length, "the note stands while it is stuck").toBe(1);
 
     // The tab was reloaded meanwhile: the note is there, and the link asks first.
@@ -233,7 +235,41 @@ describe("a design that never finishes building", () => {
   });
 });
 
+describe("Stop", () => {
+  it("loads the page again without the link and its note", async () => {
+    await visit(`#name=Trap&mode=view&file=${BASICS}`);
+    await until(() => state().replay !== null && state().replay!.at > 0);
+    const reload = vi.spyOn(location, "reload").mockImplementation(() => undefined);
+    sessionStorage.setItem("nuocad.link", "1");
+    ui.win.useLinkWindow.setState({ building: "Trap" });
+    await until(() => document.querySelector(".link-building button") !== null);
+    document.querySelector<HTMLButtonElement>(".link-building button")!.click();
+    expect(reload).toHaveBeenCalledOnce();
+    expect([location.hash, sessionStorage.length]).toEqual(["", 0]);
+  });
+});
+
 describe("Copy Link", () => {
+  it("never offers the link with the session while the one without is made", async () => {
+    await visit(`#name=Bracket&file=${BASICS}`);
+    await until(() => state().doc.name === "Bracket");
+    ui.win.openCopyLink();
+    const field = () => document.querySelector<HTMLTextAreaElement>(".prefs.link textarea");
+    const include = () => document.querySelector<HTMLInputElement>('.prefs.link .full input[type="checkbox"]')!;
+    await until(() => field() !== null);
+    include().click();
+    await until(() => include().checked && field() !== null);
+    const log = state().fetchLog;
+    let go!: () => void;
+    const held = new Promise<void>((r) => (go = r));
+    ui.store.useStore.setState({ fetchLog: async () => (await held, log()) });
+    include().click();
+    await until(() => field() === null);
+    expect(document.querySelector<HTMLButtonElement>(".link-buttons .primary")!.disabled).toBe(true);
+    go();
+    await until(() => field() !== null);
+  });
+
   it("makes a link that opens to the same design, without the session", async () => {
     await visit(`#name=Bracket&file=${BASICS}`);
     await until(() => state().doc.name === "Bracket");
@@ -279,9 +315,9 @@ describe("a design on another site", () => {
     await press("Load it");
     await until(() => state().doc.name === "lid");
     expect(asked[0]![0]).toBe("https://example.com/parts/lid.nuocad");
-    expect(asked[0]![1]).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
-    expect(await ui.open.openTextLink("https://example.com/parts/base.nuocad")).toBe("opened");
-    expect(await ui.open.openTextLink("https://github.com/a/b/blob/main/c.nuocad")).toBe("opened");
+    expect(asked[0]![1]).toMatchObject({ redirect: "error", credentials: "omit", referrerPolicy: "no-referrer" });
+    expect(await ui.open.openTextLink("https://example.com/parts/base.nuocad")).toHaveProperty("opened");
+    expect(await ui.open.openTextLink("https://github.com/a/b/blob/main/c.nuocad")).toHaveProperty("opened");
     expect(asked.at(-1)![0]).toBe("https://raw.githubusercontent.com/a/b/main/c.nuocad");
   });
 
@@ -290,6 +326,152 @@ describe("a design on another site", () => {
       throw new TypeError("Failed to fetch");
     });
     const r = await ui.open.openTextLink("https://raw.githubusercontent.com/a/b/main/c.nuocad");
-    expect(r).toEqual({ error: [expect.stringMatching(/not reachable, or it does not let other sites read/), expect.stringMatching(/File › Open/)] });
+    expect(r).toEqual({ error: [expect.stringMatching(/not reachable, it does not let other sites read/), expect.stringMatching(/File › Open/)] });
+  });
+});
+
+describe("a link still loading", () => {
+  const SLOW = "https://raw.githubusercontent.com/a/b/main/slow.nuocad";
+  /** GitHub's file server, answering when told to. */
+  const slowly = () => {
+    let send!: () => void;
+    const sent = new Promise<void>((r) => (send = r));
+    const asked = vi.fn(async () => (await sent, new Response(bytesOf("sketch-basics") as BodyInit)));
+    vi.stubGlobal("fetch", asked);
+    return { send, asked };
+  };
+
+  it("does not drop a voice note or an export record made meanwhile unasked", async () => {
+    const { send, asked } = slowly();
+    const confirmed = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirmed);
+    const done = ui.open.openTextLink(SLOW);
+    await until(() => asked.mock.calls.length === 1);
+    state().setDoc({ ...state().doc, changed: true });
+    send();
+    expect(await done).toBe("kept");
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(state().doc.name).toBe("Untitled");
+  });
+
+  it("is given up when the person goes back to an address without a link", async () => {
+    const { send, asked } = slowly();
+    await visit(`#url=${SLOW}`);
+    await until(() => asked.mock.calls.length === 1);
+    await visit("");
+    await new Promise((r) => setTimeout(r, 20));
+    send();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(state().doc.name).toBe("Untitled");
+  });
+
+  it("takes its question along when the person goes back", async () => {
+    await visit("#url=https://elsewhere.example/a.nuocad");
+    await until(() => question() !== null);
+    await visit("");
+    await until(() => question() === null);
+    expect(state().doc.name).toBe("Untitled");
+  });
+
+  it("does not take over a design opened after it: a slow demo", async () => {
+    let send!: () => void;
+    const sent = new Promise<void>((r) => (send = r));
+    const load = vi.fn(async () => (await sent, bytesOf("ribs")));
+    ui.demos.useDemos.setState({ list: ui.demos.useDemos.getState().list.map((d) => (d.name === "ribs" ? { ...d, load } : d)) });
+    const first = ui.open.openTextLink("#demo=ribs");
+    const gallery = ui.demos.playDemo(ui.demos.useDemos.getState().list.find((d) => d.name === "ribs")!);
+    await until(() => load.mock.calls.length >= 1);
+    expect(await ui.open.openTextLink(`#name=Bracket&file=${BASICS}`)).toHaveProperty("opened");
+    send();
+    expect([await first, await gallery]).toEqual(["replaced", null]);
+    expect(state().replay).toBeNull();
+    expect(state().doc.name).toBe("Bracket");
+  });
+
+  it("loads a demo's file once", async () => {
+    const load = vi.fn(async () => bytesOf("ribs"));
+    ui.demos.useDemos.setState({ list: ui.demos.useDemos.getState().list.map((d) => (d.name === "ribs" ? { ...d, load } : d)) });
+    expect(await ui.open.openTextLink("#demo=ribs&paused")).toMatchObject({ opened: { mode: "play", name: "Ribs", differs: null } });
+    expect(load).toHaveBeenCalledOnce();
+  });
+});
+
+describe("what an opened link answers and leaves", () => {
+  it("names the linked design's revision, not the open one's, while it is only shown", async () => {
+    const r = readDesignFile(bytesOf("sketch-basics"));
+    if (!r.ok) throw new Error(r.what);
+    const total = new CadRuntime(kernel, solver).handle({ kind: "open", log: r.project.log });
+    if (total.kind !== "opened" || !total.ok) throw new Error("not opened");
+    await draw();
+    state().setDoc({ ...state().doc, savedRevision: ui.store.openRevision(state()) });
+    expect(await ui.open.openTextLink(`#name=Plate&mode=view&at=3&file=${BASICS}`)).toMatchObject({ opened: { mode: "view", name: "Plate", revision: 3 } });
+    expect(await ui.open.openTextLink(`#name=Plate&mode=play&paused&file=${BASICS}`)).toMatchObject({ opened: { mode: "play", revision: total.snapshot.state.revision } });
+  });
+
+  it("forgets the address once the design it played is left", async () => {
+    await visit(`#name=Plate&mode=view&file=${BASICS}`);
+    await until(() => state().replay !== null && state().replay!.at > 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(location.hash).toContain("mode=view");
+    await ui.replay.stopReplay();
+    expect(location.hash).toBe("");
+  });
+
+  it("forgets the address when File › Open Link… opens another design", async () => {
+    await visit(`#name=Plate&file=${BASICS}`);
+    await until(() => state().doc.name === "Plate");
+    await new Promise((r) => setTimeout(r, 20));
+    await ui.open.openTextLink(`#name=Other&file=${BASICS}`);
+    expect(state().doc.name).toBe("Other");
+    expect(location.hash).toBe("");
+  });
+
+  it("keeps the address of a link to a demo there is not, and the link under way", async () => {
+    vi.stubGlobal("fetch", async () => (await new Promise((r) => setTimeout(r, 30)), new Response(bytesOf("sketch-basics") as BodyInit)));
+    const first = ui.open.openTextLink("https://raw.githubusercontent.com/a/b/main/first.nuocad");
+    expect(await ui.open.openTextLink("#demo=no-such-demo")).toHaveProperty("error");
+    expect(await first).toHaveProperty("opened");
+  });
+
+  it("starts an editable copy from the view the link names", async () => {
+    const { camera } = await import("../src/ui/viewport/camera.js");
+    const { standardView } = await import("../src/ui/viewport/gestures.js");
+    await ui.open.openTextLink(`#cam=top&file=${BASICS}`);
+    const goal = camera.goal();
+    expect(goal).toMatchObject({ yaw: standardView(goal, 4).yaw, pitch: standardView(goal, 4).pitch });
+    expect(state().replay).toBeNull();
+  });
+
+  it("says of a design that plays that it builds differently, once it is all there", async () => {
+    const { linkProject, toBase64Url: enc } = await import("../src/project/link.js");
+    const { writeProject } = await import("../src/project/container.js");
+    const read = readDesignFile(bytesOf("ribs"));
+    if (!read.ok) throw new Error(read.what);
+    const old = enc(writeProject(linkProject(read.project, { version: "0.1.0", bodies: 7, volume: 1, bounds: null }).project));
+    expect(await ui.open.openTextLink(`#name=Old&mode=play&paused&file=${old}`)).toMatchObject({ opened: { differs: null } });
+    expect(question()).toBeNull();
+    await ui.replay.seek(9999);
+    await until(() => question() !== null);
+    expect(question()!.text[0]).toContain("Old was made with NuoCAD 0.1.0");
+    await press("OK");
+    await ui.replay.seek(1);
+    await ui.replay.seek(9999);
+    expect(question(), "said once").toBeNull();
+  });
+});
+
+describe("an agent in the app", () => {
+  it("opens and makes links as the person does, and hears what was not followed", async () => {
+    const { appDesignLinkHandlers } = await import("../src/ui/agent/designLinks.js");
+    const h = appDesignLinkHandlers();
+    const run = (id: string, params: Record<string, unknown>) => h[id]!(params, null as never);
+    expect(await run("doc.open_link", { link: `#name=Plate&mode=view&at=3&vr=1&file=${BASICS}` })).toEqual({ structured: { name: "Plate", opened: "view", revision: 3, left_out: ["vr=1"], warnings: [] } });
+    await ui.replay.stopReplay();
+    expect(await run("doc.link", {})).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("empty") } });
+    const r = await run("doc.open_link", { link: `#name=Plate&file=${BASICS}` });
+    expect(r).toMatchObject({ structured: { opened: "edit", revision: ui.store.openRevision(state()) } });
+    expect(await run("doc.link", { mode: "view" })).toMatchObject({ structured: { shown: true }, revision: ui.store.openRevision(state()) });
+    expect(ui.win.useCopyLink.getState()).toMatchObject({ open: "copy", options: { mode: "view" } });
+    expect(await run("doc.open_link", { link: "#demo=no-such-demo" })).toMatchObject({ error: { code: "BadParams" } });
   });
 });
