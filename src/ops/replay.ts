@@ -863,7 +863,7 @@ export class Replayer {
    *  them at its end, only when a step of the pass read across components (else null: nothing it built can depend on
    *  them). `certain`: the waits for a move that may not matter (waitKey) which do; `needed`, the ones this pass did
    *  without and should not have. `failing`: the component moves known to fail (moveTakes); `failed`, those this pass
-   *  counted on that did too. */
+   *  counted on that did too, as far as it can tell. */
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined, certain: ReadonlySet<string>, failing: ReadonlySet<string>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null; needed: string[]; failed: string[] } {
     this.gen++;
     const conflicts: Conflict[] = [];
@@ -1148,7 +1148,11 @@ export class Replayer {
     // The bodies such a move took are known now: a step waits for it as for a move of those bodies by name.
     const needed = guessed.filter(({ move, reads }) => ctx.taken?.get(move)?.some((m) => reads.has(makerStep(m)))).map(({ step, move }) => waitKey(step, move));
     // A feature or a body such a move lists can be gone only once the steps before it have run (an answer that retracts it).
-    const failed = [...ctx.countedMoves].filter((id) => results.get(id)?.status !== "ok");
+    // A move of bodies may have failed only for what was read wrongly here (a body that did not build from it), so it is
+    // told after the waits and the moves of features, which fail for what is off the path, and one at a time.
+    const broken = [...ctx.countedMoves].filter((id) => results.get(id)?.status !== "ok").sort((a, b) => ctx.order.get(a)! - ctx.order.get(b)!);
+    const offPath = broken.filter((id) => folded.steps[ctx.order.get(id)!]!.command === "component.move_features");
+    const failed = needed.length ? [] : offPath.length ? offPath : broken.slice(0, 1);
     // Planes, axes and points in the log's order too: one that waited for a sketch opened again was built after later ones.
     inLogOrder(ctx.planes, ctx.order);
     inLogOrder(ctx.axes, ctx.order);
