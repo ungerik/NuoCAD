@@ -16,7 +16,7 @@ must ship their notices and corresponding source (`NOTICE`, `licenses/`).
 
 ## Install
 
-Each release tag `vX.Y.Z` attaches `nuocad-X.Y.Z.tgz` to its GitHub release (`.github/workflows/release.yml`); the
+Each version `vX.Y.Z` has `nuocad-X.Y.Z.tgz` on its GitHub release (`.github/workflows/release.yml`); the
 first was `v0.1.0` (2026-12-20):
 
 ```
@@ -478,7 +478,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
 
 ## Versions
 
-The `VERSION` file at the repository's root holds the version, `package.json` repeats it, and a release tag `vX.Y.Z` must
-name it (the workflow refuses otherwise); `docs/release.md` in the repository says how a release is made. The package
+The `VERSION` file at the repository's root holds the version, `package.json` repeats it, and its release's tag is `vX.Y.Z`;
+every merged pull request is a version (`docs/release.md` in the repository). The package
 is `private`, so `npm publish` refuses: releases are tarballs, and a registry (GitHub Packages)
 follows when one is wanted. Until 1.0 a minor version may break the surface above; the CHANGELOG says how.

@@ -66,7 +66,7 @@ Moving `ComputeHost` into the main process (`src/electron/compute.ts`) achieves 
 
 ### Why Signing In Runs in the Main Process
 
-Dropbox and OneDrive send the user back to an address when they signed in. For the desktop app that is `http://localhost:47615/oauth/callback`: `src/electron/cloudSignIn.ts` opens the service's page in the user's own browser (where they can see whose page it is) and listens on that port only while a sign-in waits. The main process also trades the code for tokens and renews them, since Microsoft gives a desktop app tokens only for requests without a web origin, and GitHub's token endpoint answers no page at all. GitHub needs no listener: the user types a code the app shows into GitHub's page. The tokens go to the page, which calls the storage services, and are kept as every storage credential is (`src/electron/secrets.ts`).
+Dropbox, OneDrive and Google Drive send the user back to an address when they signed in. For the desktop app that is `http://localhost:47615/oauth/callback`: `src/electron/cloudSignIn.ts` opens the service's page in the user's own browser (where they can see whose page it is) and listens on that port only while a sign-in waits. The main process also trades the code for tokens and renews them, since Microsoft gives a desktop app tokens only for requests without a web origin, and GitHub's token endpoint answers no page at all. GitHub needs no listener: the user types a code the app shows into GitHub's page. The tokens go to the page, which calls the storage services, and are kept as every storage credential is (`src/electron/secrets.ts`).
 
 ### Why Electron Fuses Are Locked Down
 

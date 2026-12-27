@@ -29,17 +29,18 @@ Access API in Chromium, a download and a file input elsewhere), or to an externa
   than counting as missing. It holds `contents: write` and runs no repository code; it publishes only the archives the
   commit's own `licenses/sources.txt` names (read from the commit, not taken from the build job), each checked against
   the hash pinned there, and ends only once the release is public and complete.
-- **deploy**, a separate job that holds the deploy key and runs no repository code:
+- **version** and **release**: when `VERSION` names a version not published yet, `.github/workflows/release.yml` builds the
+  package and the desktop apps and publishes them as its GitHub release ([release.md](release.md)).
+- **deploy**, after them, a separate job that holds the deploy key and runs no repository code:
   `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA < release.tar.gz`, with host key checking on against
   `DEPLOY_KNOWN_HOSTS`. A re-run of a run (attempt 2 or later) uploads only while its commit is still the head of
   `main`, so re-running an old failed run does not put an older commit back; going back is `rollback` (below).
 
-One run at a time (`concurrency: deploy-nuocad` on the workflow), so releases go up in push order: a push waits for the
-run before it, a newer push replaces one still waiting (GitHub shows that one as cancelled, and its commit gets no
-checks of its own: the newer one's run checks both), and an upload in progress is never cancelled. A re-run joins the same queue: re-running an old run while a newer one waits cancels the newer one,
-and the re-run uploads nothing (its commit is not the head of `main`), so re-run the head's run afterwards.
+One run at a time (`concurrency: deploy-nuocad` on the workflow), so releases go up in push order. Each push waits for
+its turn (`queue: max`, up to 100 of them) and none replaces another, as each may bring a version of its own; an upload in
+progress is never cancelled. A re-run joins the same queue.
 
-**sources** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
+**version**, **sources**, **release** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
 `main` builds the release and stops there. The deploy secrets live in the GitHub environment `production`:
 
 | Secret | What |

@@ -189,20 +189,15 @@ Publish macOS (signed & notarized), Windows, and Linux desktop installers alongs
   - `APPLE_API_KEY_P8` — Contents of the App Store Connect API `.p8` key
   - `APPLE_API_KEY_ID` — App Store Connect API Key ID
   - `APPLE_API_ISSUER` — App Store Connect Issuer UUID
-- The `lgpl-sources-<hash>` release for the commit's `licenses/sources.txt` already published (created by `deploy.yml` on push to `main`).
-- The release's pull request open and green, with the `VERSION` file bumped, and not merged yet: [release.md](../release.md) has every step of a release and why the tag comes before the merge.
+- One more secret for the Google Drive sign-in, on every system (without it the app asks for an access token there, and the workflow warns):
+  - `NUOCAD_GOOGLE_DESKTOP_SECRET` — The client secret of the "Desktop app" client in NuoCAD's Google Cloud project
 
 ### Steps
 
-1. On the pull request's branch, tag its last commit with the version in `VERSION` and push the tag:
+1. Merge a pull request with its version bumped ([release.md](../release.md)). There is no tag to push: publishing makes it.
 
-   ```bash
-   git tag "v$(cat VERSION)"
-   git push origin "v$(cat VERSION)"
-   ```
-
-2. Monitor the `release` workflow on GitHub Actions. It runs:
-   - `package` (`scripts/test.sh --all`, `scripts/package-check.sh`, `npm pack`)
+2. Monitor the `deploy` workflow on GitHub Actions. After the checks and the `lgpl-sources-<hash>` release it calls `release.yml`, which runs:
+   - `package` (`scripts/package-check.sh`, `npm pack`)
    - `desktop` matrix (`macos-15`, `windows-latest`, `ubuntu-latest` running `bun run package:desktop --<system> --release`)
    - `publish` (verifies the `lgpl-sources-<hash>` release is public, uploads all assets to a draft release, then publishes it and marks it **Latest** only if it is the highest `vX.Y.Z` tag).
 
@@ -216,7 +211,7 @@ curl -sI https://github.com/ungerik/NuoCAD/releases/latest/download/NuoCAD-mac-a
 
 ### Troubleshooting
 
-- **`publish` fails with "the source archives' release `lgpl-sources-...` is not published":** If `deploy.yml` on `main` is still publishing the LGPL archives release, wait for it to finish, then re-run the `publish` job. If the release's branch changed `licenses/sources.txt` itself, waiting does not help: that change belongs on `main`, deployed, before the branch is cut. Do not merge the release for it ([release.md](../release.md), step 1).
+- **`publish` fails with "the source archives' release `lgpl-sources-...` is not published":** `deploy.yml` publishes them before it calls `release.yml`, so this happens only for a tag pushed by hand. Let the `deploy` run for the commit on `main` finish, then re-run the `publish` job.
 - **`publish` refuses to upload missing desktop files to an already-published release:** Because desktop installers are not byte-reproducible and `latest*.yml` pins exact hashes, delete the partial desktop assets from the release manually and re-run `publish`.
 - **Testing the build without publishing:** Trigger the `release` workflow manually via **Actions › release › Run workflow** (`workflow_dispatch`); it builds unsigned artifacts and skips `publish`.
 

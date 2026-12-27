@@ -521,10 +521,7 @@ export function SaveDialog() {
 
             {tab === GDRIVE_BACKEND_ID && (
               <div className="storage-group">
-                <label className="storage-field">
-                  <span>Google Drive Access Token (drive.file)</span>
-                  <input type="password" value={settings.gdriveToken} onChange={(e) => updateSettings({ gdriveToken: e.target.value })} />
-                </label>
+                <CloudAccount key={tab} provider="gdrive" />
                 <p className="storage-note">Saves as {name || "Untitled"}.nuocad in Google Drive.</p>
               </div>
             )}

@@ -181,9 +181,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
        Save/Load dialogs, while MCP `file.save` / `doc.open` covers local `.nuocad` ZIPs and unpacked directories. Reason:
        remote-backend credentials live in the host/browser, and multi-backend MCP scoping requires a host-configured
        backend allowlist so agents cannot exfiltrate designs to arbitrary endpoints.
-  2. **Signing in, what is left** (Dropbox, OneDrive and, in the desktop app, GitHub are built: the plan's 2.5a):
-     - Google Drive takes a pasted access token until NuoCAD has client IDs there (a web and a desktop one, and the
-       Google Picker's key).
+  2. **Signing in, what is left** (Dropbox, OneDrive, Google Drive and, in the desktop app, GitHub are built: the
+     plan's 2.5a):
+     - Google Drive shows only the designs NuoCAD saved there. Opening one that got there another way (shared by someone,
+       uploaded by hand) needs the Google Picker, whose API the owner's project has on (project number 507501471954); it
+       wants an API key restricted to that API and NuoCAD's addresses, and a script from Google the desktop app's policy
+       would have to allow.
+     - Google Drive in the browser asks to connect again each hour: renewing needs a client secret, so a server.
      - GitHub in the browser takes a personal access token: its token endpoint answers no web page, so a sign-in there
        needs a server.
      - Signing in is UI-only: an agent can't sign in as a person, and gets no tool that would show it a token.

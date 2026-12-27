@@ -6,11 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import { GITHUB_DEVICE_PAGE, GITHUB_INSTALL_PAGE, SIGN_IN_PROVIDERS, type SignInProvider } from "../../storage/signIn";
 import { errorText } from "../../util/error";
 import { canSignIn } from "../cloudSignIn";
+import { desktop } from "../desktop";
 import { connectCloud, disconnectCloud, SIGN_IN_KEYS, TOKEN_KEYS, useStorageUI } from "../storage";
 
 const TOKEN_LABELS: Readonly<Record<SignInProvider, string>> = {
   dropbox: "Dropbox access token",
   onedrive: "OneDrive access token",
+  gdrive: "Google Drive access token (drive.file)",
   github: "GitHub personal access token",
 };
 
@@ -89,6 +91,8 @@ export function CloudAccount({ provider, onChange, action = "Refresh", busy = fa
       <p className="storage-note">
         {provider === "github"
           ? "NuoCAD can only use the repositories you choose for it on GitHub, and only the files in them."
+          : provider === "gdrive"
+          ? `NuoCAD can only use the files it made in your Google Drive. It can't see your other files.${desktop() ? "" : " In the browser, Google ends the connection after an hour; then connect again."}`
           : `NuoCAD can only use its own folder in your ${label}, inside Apps. It can't see your other files.`}
       </p>
       {error && <div className="storage-error" role="alert">{error}</div>}

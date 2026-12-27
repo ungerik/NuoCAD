@@ -1,4 +1,4 @@
-// The desktop edition's sign-in to Dropbox, OneDrive and GitHub (docs/plans/2026-12-21-file-storage.md, "Signing in"): the
+// The desktop edition's sign-in to Dropbox, OneDrive, Google Drive and GitHub (docs/plans/2026-12-21-file-storage.md, "Signing in"): the
 // service's page opens in the user's own browser, where they may be signed in already and can see whose page it is, and
 // comes back to a listener on this computer that is open only while a sign-in waits. The main process trades the code for
 // tokens and renews them, not the page: Microsoft gives tokens for a desktop app only to requests without a web origin.
@@ -8,7 +8,7 @@
 
 import http from "node:http";
 import type { FetchLike } from "../storage/http.js";
-import { awaitDeviceSignIn, beginDeviceSignIn, beginSignIn, codeFromAnswer, DESKTOP_REDIRECT_PATH, DESKTOP_REDIRECT_URI, DESKTOP_SIGN_IN_PORT, isSignInProvider, redeemCode, refreshTokens, SIGN_IN_PROVIDERS, type CloudTokens, type PendingSignIn } from "../storage/signIn.js";
+import { awaitDeviceSignIn, beginDeviceSignIn, beginSignIn, codeFromAnswer, DESKTOP_REDIRECT_PATH, DESKTOP_REDIRECT_URI, DESKTOP_SIGN_IN_PORT, isSignInProvider, redeemCode, refreshTokens, SIGN_IN_PROVIDERS, type CloudTokens, type PendingSignIn, type SignInProvider } from "../storage/signIn.js";
 import { StorageError } from "../storage/types.js";
 import { errorText } from "../util/error.js";
 import type { SignInAnswer } from "./api.js";
@@ -61,7 +61,10 @@ function listen(server: http.Server, port: number, host: string): Promise<void> 
   });
 }
 
-export function createCloudSignIn(o: { readonly fetch: FetchLike; readonly openExternal: (url: string) => Promise<void>; readonly port?: number; readonly waitMs?: number; readonly pollMs?: number }): CloudSignIn {
+/** `googleSecret`: the desktop app's client secret at Google, in a build that has one; without it Google Drive has no sign-in. */
+export function createCloudSignIn(o: { readonly fetch: FetchLike; readonly openExternal: (url: string) => Promise<void>; readonly googleSecret?: string; readonly port?: number; readonly waitMs?: number; readonly pollMs?: number }): CloudSignIn {
+  const secretFor = (provider: SignInProvider) => (provider === "gdrive" ? o.googleSecret : undefined);
+  const offered = (provider: unknown): provider is SignInProvider => isSignInProvider(provider) && (provider !== "gdrive" || Boolean(o.googleSecret));
   const port = o.port ?? DESKTOP_SIGN_IN_PORT;
   /** The sign-in that waits, and its end: its listeners are closed by then, so the next one can take the same port. */
   let current: { readonly cancel: () => void; readonly ended: Promise<unknown> } | null = null;
@@ -84,7 +87,7 @@ export function createCloudSignIn(o: { readonly fetch: FetchLike; readonly openE
       // Not this sign-in's answer (an old tab reloaded, another program's request): the one that is may still come.
       if (code === null || taken) return answer(res, 400, "Not this sign-in", "This page belongs to a sign-in that has ended. Start again in NuoCAD.");
       taken = true;
-      redeemCode(pending, code, o.fetch).then(
+      redeemCode(pending, code, o.fetch, Date.now(), secretFor(pending.provider)).then(
         (tokens) => {
           whenSent(res, () => settle.resolve(tokens));
           answer(res, 200, `NuoCAD is connected to ${SIGN_IN_PROVIDERS[pending.provider].label}`, "You can close this page and return to NuoCAD.");
@@ -136,7 +139,7 @@ export function createCloudSignIn(o: { readonly fetch: FetchLike; readonly openE
 
   return {
     signIn(provider, onCode = () => undefined) {
-      if (!isSignInProvider(provider)) return Promise.resolve(failed(new StorageError("BadFormat", "unknown storage service")));
+      if (!offered(provider)) return Promise.resolve(failed(new StorageError("Unsupported", "this build has no sign-in for that service")));
       const before = current;
       before?.cancel();
       const abort = new AbortController();
@@ -156,9 +159,9 @@ export function createCloudSignIn(o: { readonly fetch: FetchLike; readonly openE
       current?.cancel();
     },
     async refresh(provider, refreshToken) {
-      if (!isSignInProvider(provider) || typeof refreshToken !== "string" || !refreshToken || refreshToken.length > 16 * 1024) return failed(new StorageError("BadFormat", "unknown storage service or sign-in"));
+      if (!offered(provider) || typeof refreshToken !== "string" || !refreshToken || refreshToken.length > 16 * 1024) return failed(new StorageError("BadFormat", "unknown storage service or sign-in"));
       try {
-        return { ok: true, tokens: await refreshTokens(provider, refreshToken, o.fetch) };
+        return { ok: true, tokens: await refreshTokens(provider, refreshToken, o.fetch, Date.now(), secretFor(provider)) };
       } catch (e) {
         return failed(e);
       }

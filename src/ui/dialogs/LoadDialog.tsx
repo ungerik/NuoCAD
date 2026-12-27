@@ -65,7 +65,7 @@ function locatorKey(locator: ProjectLocator): string {
 function cloudConfigured(tab: LoadTab): boolean {
   const s = useStorageUI.getState().settings;
   if (tab === DROPBOX_BACKEND_ID) return cloudConnected(s, "dropbox");
-  if (tab === GDRIVE_BACKEND_ID) return Boolean(s.gdriveToken);
+  if (tab === GDRIVE_BACKEND_ID) return cloudConnected(s, "gdrive");
   if (tab === ONEDRIVE_BACKEND_ID) return cloudConnected(s, "onedrive");
   if (tab === S3_BACKEND_ID) return Boolean(s.s3.endpoint && s.s3.bucket && s.s3.accessKeyId && s.s3.secretAccessKey);
   return true;
@@ -377,10 +377,7 @@ export function LoadDialog() {
                 <CloudAccount key={tab} provider="dropbox" onChange={() => void refreshList(tab)} />
               )}
               {tab === GDRIVE_BACKEND_ID && (
-                <div className="storage-row">
-                  <input type="password" placeholder="Google Drive access token (drive.file)" value={settings.gdriveToken} onChange={(e) => updateSettings({ gdriveToken: e.target.value })} />
-                  <button type="button" className="btn" onClick={() => void refreshList(tab, true)}>Refresh</button>
-                </div>
+                <CloudAccount key={tab} provider="gdrive" onChange={() => void refreshList(tab)} />
               )}
               {tab === ONEDRIVE_BACKEND_ID && (
                 <CloudAccount key={tab} provider="onedrive" onChange={() => void refreshList(tab)} />
@@ -414,7 +411,7 @@ export function LoadDialog() {
             loading ? (
               <p className="storage-note">Loading…</p>
             ) : isCloudTab && !configured ? (
-              <p className="storage-note">{(tab === DROPBOX_BACKEND_ID || tab === ONEDRIVE_BACKEND_ID) && canSignIn(tab) ? "Connect above to list your saved designs." : "Enter your credentials above and click Refresh to list saved designs."}</p>
+              <p className="storage-note">{(tab === DROPBOX_BACKEND_ID || tab === ONEDRIVE_BACKEND_ID || tab === GDRIVE_BACKEND_ID) && canSignIn(tab) ? "Connect above to list your saved designs." : "Enter your credentials above and click Refresh to list saved designs."}</p>
             ) : projects.length === 0 ? (
               <p className="storage-note">No saved designs found here yet.</p>
             ) : (

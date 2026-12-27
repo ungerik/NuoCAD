@@ -1,4 +1,4 @@
-// Signing in to Dropbox, OneDrive and GitHub (docs/plans/2026-12-21-file-storage.md, "Signing in"): the shared OAuth
+// Signing in to Dropbox, OneDrive, Google Drive and GitHub (docs/plans/2026-12-21-file-storage.md, "Signing in"): the shared OAuth
 // steps (src/storage/signIn.ts), the desktop listener on a real port (src/electron/cloudSignIn.ts), the browser's window
 // and callback page (src/ui/cloudSignIn.ts, src/ui/public/oauth-callback.html), and keeping and renewing the tokens
 // (src/ui/storage.ts). The services are stand-ins; nothing here reaches the network.
@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCloudSignIn } from "../src/electron/cloudSignIn.js";
 import { GitHubBackend } from "../src/storage/github.js";
 import type { FetchLike } from "../src/storage/http.js";
-import { awaitDeviceSignIn, beginDeviceSignIn, beginSignIn, cloudTokensOf, codeFromAnswer, DESKTOP_REDIRECT_URI, redeemCode, refreshTokens, type CloudTokens } from "../src/storage/signIn.js";
+import { awaitDeviceSignIn, beginDeviceSignIn, beginGooglePageSignIn, beginSignIn, cloudTokensOf, codeFromAnswer, DESKTOP_REDIRECT_URI, redeemCode, refreshTokens, tokensFromAnswer, type CloudTokens } from "../src/storage/signIn.js";
 import { StorageError } from "../src/storage/types.js";
 import { canSignIn, signInTo } from "../src/ui/cloudSignIn.js";
 import { configurePrefsStorage } from "../src/ui/prefs.js";
@@ -65,6 +65,19 @@ describe("the OAuth steps", () => {
     expect(await code(refreshTokens("github", "R", async () => json({ error: "bad_refresh_token" })))).toBe("Unauthorized"); // HTTP 200
     expect(await code(refreshTokens("dropbox", "R", async () => new Response("oops", { status: 500 })))).toBe("Network");
     expect(await code(refreshTokens("dropbox", "R", async () => json({}, 200)))).toBe("Network");
+  });
+
+  it("asks Google for the files NuoCAD made only: a page for the token itself, the app for one it can renew", async () => {
+    const app = new URL((await beginSignIn("gdrive", DESKTOP_REDIRECT_URI)).url).searchParams;
+    expect(Object.fromEntries(app)).toMatchObject({ response_type: "code", scope: "https://www.googleapis.com/auth/drive.file", access_type: "offline", prompt: "consent", code_challenge_method: "S256" });
+    const p = await beginGooglePageSignIn("https://nuocad.com/oauth-callback.html");
+    const page = new URL(p.url).searchParams;
+    expect(Object.fromEntries(page)).toEqual({ client_id: expect.stringMatching(/^507501471954-.*\.apps\.googleusercontent\.com$/), response_type: "token", redirect_uri: "https://nuocad.com/oauth-callback.html", state: p.state, scope: "https://www.googleapis.com/auth/drive.file" });
+    expect(page.get("client_id")).not.toBe(app.get("client_id"));
+    expect(tokensFromAnswer(p, `?access_token=A&token_type=Bearer&expires_in=3599&state=${p.state}`, 1000)).toEqual({ accessToken: "A", expiresAt: 1000 + 3599_000 });
+    expect(tokensFromAnswer(p, "?access_token=A&state=another")).toBeNull();
+    expect(() => tokensFromAnswer(p, `?error=access_denied&state=${p.state}`)).toThrow("NuoCAD was not given access to Google Drive.");
+    expect(() => tokensFromAnswer(p, `?state=${p.state}`)).toThrow("it sent no token");
   });
 
   it("asks GitHub until the code was entered, as slowly as GitHub says", async () => {
@@ -144,6 +157,25 @@ describe("the desktop edition's sign-in", () => {
     expect(await s.signIn("dropbox")).toMatchObject({ ok: false, message: "The sign-in was not finished in time. Try again." });
   });
 
+  it("sends Google the app's secret with each request, and to nobody else; a build without one has no sign-in", async () => {
+    const port = await freePort();
+    const seen: Record<string, string>[] = [];
+    const o = {
+      port,
+      fetch: (async (_u, init) => (seen.push(form(init)), json({ access_token: "A", refresh_token: "R", expires_in: 3599 }))) as FetchLike,
+      openExternal: async (url: string) => void (await fetch(`http://127.0.0.1:${port}/oauth/callback?code=good&state=${new URL(url).searchParams.get("state")}`)),
+    };
+    const s = createCloudSignIn({ ...o, googleSecret: "shh" });
+    expect(await s.signIn("gdrive")).toMatchObject({ ok: true, tokens: { accessToken: "A", refreshToken: "R" } });
+    expect(await s.refresh("gdrive", "R")).toMatchObject({ ok: true });
+    expect(await s.signIn("dropbox")).toMatchObject({ ok: true });
+    expect(seen.map((f) => [f["grant_type"], f["client_secret"]])).toEqual([["authorization_code", "shh"], ["refresh_token", "shh"], ["authorization_code", undefined]]);
+    const without = createCloudSignIn({ ...o, googleSecret: "" });
+    expect(await without.signIn("gdrive")).toMatchObject({ ok: false, code: "Unsupported" });
+    expect(await without.refresh("gdrive", "R")).toMatchObject({ ok: false });
+    expect(seen).toHaveLength(3);
+  });
+
   it("names the port when another program holds it", async () => {
     const other = http.createServer().listen(0, "127.0.0.1");
     await new Promise((r) => other.once("listening", r));
@@ -184,12 +216,12 @@ describe("the browser's sign-in", () => {
     }
   });
 
-  /** Runs the callback page's script as the browser would at `search`. */
-  function callbackPage(search: string): { readonly address: string; readonly closed: boolean } {
+  /** Runs the callback page's script as the browser would at `search` or `hash`. */
+  function callbackPage(search: string, hash = ""): { readonly address: string; readonly closed: boolean } {
     const html = fs.readFileSync(new URL("../src/ui/public/oauth-callback.html", import.meta.url), "utf8");
     const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
     const out = { address: "", closed: false };
-    vm.runInNewContext(script, { location: { search, pathname: "/oauth-callback.html" }, BroadcastChannel, history: { replaceState: (_s: unknown, _t: string, url: string) => (out.address = url) }, window: { close: () => (out.closed = true) } });
+    vm.runInNewContext(script, { location: { search, hash, pathname: "/oauth-callback.html" }, BroadcastChannel, history: { replaceState: (_s: unknown, _t: string, url: string) => (out.address = url) }, window: { close: () => (out.closed = true) } });
     return out;
   }
 
@@ -207,6 +239,24 @@ describe("the browser's sign-in", () => {
     expect(callbackPage(`?code=mine&state=${q.get("state")}`)).toEqual({ address: "/oauth-callback.html", closed: true });
     expect((await done).accessToken).toBe("for mine");
     expect(popup.close).toHaveBeenCalled();
+  });
+
+  it("takes Google's token from the callback page, asking for nothing more", async () => {
+    vi.stubGlobal("location", { origin: "https://nuocad.com" });
+    const popup = { opener: {} as unknown, close: vi.fn(), location: { href: "about:blank" } };
+    vi.stubGlobal("window", { open: () => popup });
+    const fetched = vi.fn();
+    vi.stubGlobal("fetch", fetched);
+    const done = signInTo("gdrive", new AbortController().signal);
+    await vi.waitFor(() => expect(popup.location.href).toContain("accounts.google.com"));
+    const state = new URL(popup.location.href).searchParams.get("state");
+    callbackPage("", "#access_token=other&state=another");
+    expect(callbackPage("", `#state=${state}&access_token=mine&expires_in=3599`)).toEqual({ address: "/oauth-callback.html", closed: true });
+    const tokens = await done;
+    expect(tokens.accessToken).toBe("mine");
+    expect(tokens.refreshToken).toBeUndefined();
+    expect(fetched).not.toHaveBeenCalled();
+    expect(callbackPage("", "")).toEqual({ address: "", closed: false }); // opened by hand
   });
 
   it("says when the browser blocked the window, and stops on cancel", async () => {
@@ -230,7 +280,7 @@ describe("keeping a sign-in", () => {
   beforeEach(() => {
     kept.clear();
     configurePrefsStorage({ storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) } });
-    ui().updateSettings({ rememberCredentials: false, dropboxToken: "", dropboxSignIn: null, onedriveSignIn: null, githubSignIn: null });
+    ui().updateSettings({ rememberCredentials: false, dropboxToken: "", dropboxSignIn: null, onedriveSignIn: null, gdriveSignIn: null, githubSignIn: null });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -251,7 +301,7 @@ describe("keeping a sign-in", () => {
   it("forgets one that ended, and keeps one that only could not be renewed now", async () => {
     vi.stubGlobal("fetch", async () => json({ error: "invalid_grant" }, 400));
     ui().updateSettings({ dropboxSignIn: old() });
-    await expect(cloudToken("dropbox")).rejects.toThrow("Your Dropbox sign-in has ended. Connect to Dropbox again.");
+    await expect(cloudToken("dropbox")).rejects.toThrow("Your Dropbox sign-in has ended. Connect to Dropbox again under File › Save As… or Open….");
     expect(ui().settings.dropboxSignIn).toBeNull();
     vi.stubGlobal("fetch", async () => { throw new TypeError("offline"); });
     ui().updateSettings({ dropboxSignIn: old() });
@@ -259,6 +309,16 @@ describe("keeping a sign-in", () => {
     expect(ui().settings.dropboxSignIn).not.toBeNull();
     ui().updateSettings({ dropboxSignIn: old({ expiresAt: Date.now() + 60_000 }) });
     expect(await cloudToken("dropbox")).toBe("old"); // a minute left
+  });
+
+  it("uses Google's in the browser until its hour is over, then asks to connect again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("nothing renews it"); }));
+    ui().updateSettings({ gdriveSignIn: { accessToken: "G", expiresAt: Date.now() + 60_000 } });
+    expect(await cloudToken("gdrive")).toBe("G");
+    ui().updateSettings({ gdriveSignIn: { accessToken: "G", expiresAt: Date.now() - 1 } });
+    await expect(cloudToken("gdrive")).rejects.toThrow("Your Google Drive sign-in has ended.");
+    expect(ui().settings.gdriveSignIn).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("does not bring back one disconnected while it was renewed", async () => {
@@ -292,6 +352,7 @@ describe("keeping a sign-in", () => {
     };
     vi.stubGlobal("nuocadDesktop", { edition: "desktop", cloud, secrets: { load: async () => null, save: async (t: string | null) => (saved.push(t), { kept: t !== null, encrypted: true }) } });
     expect(canSignIn("github")).toBe(true);
+    expect(canSignIn("gdrive")).toBe(false); // a build without Google's secret
     ui().updateSettings({ rememberCredentials: true });
     const codes: string[] = [];
     await connectCloud("github", new AbortController().signal, (c) => codes.push(c));

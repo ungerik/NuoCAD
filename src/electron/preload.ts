@@ -89,6 +89,7 @@ const api: DesktopApi = {
     },
   },
   cloud: {
+    googleDrive: __GOOGLE_DRIVE_SIGN_IN__,
     signIn(provider, onCode) {
       codeListener = typeof onCode === "function" ? onCode : null;
       return ipcRenderer.invoke(CHANNELS.cloudSignIn, String(provider)) as Promise<SignInAnswer>;

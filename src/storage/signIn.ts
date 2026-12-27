@@ -1,9 +1,13 @@
-// Signing in to Dropbox, OneDrive and GitHub (docs/plans/2026-12-21-file-storage.md, "Signing in"): OAuth 2.0 for
-// NuoCAD's own app at each service, without a server and without a secret. The page (src/ui/cloudSignIn.ts) and the
+// Signing in to Dropbox, OneDrive, Google Drive and GitHub (docs/plans/2026-12-21-file-storage.md, "Signing in"): OAuth 2.0 for
+// NuoCAD's own app at each service, without a server. The page (src/ui/cloudSignIn.ts) and the
 // desktop edition's main process (src/electron/cloudSignIn.ts) share this file.
 //
 // - Dropbox and OneDrive: PKCE. Each edition opens the service's page in its own way and gets the answer back at its own
 //   address; the rest is the same.
+// - Google Drive: the same in the desktop edition, but Google wants the desktop app's client secret with each request for
+//   tokens. Google does not count it as secret (every copy of the app holds it); the repository is public, so the builds
+//   get it (vite.electron.config.ts) and it is not in the code. The web app can't have its client's secret, so a page asks
+//   for the access token itself: Google sends it back in the address, it lasts an hour, and nothing renews it.
 // - GitHub: the device flow, where the user types a code shown here into GitHub's page. The desktop edition only: GitHub's
 //   token endpoint answers no web page (it sends no CORS headers).
 //
@@ -11,12 +15,13 @@
 // NuoCAD at nuocad.com, its dev server and its desktop app, whose return addresses are registered at each service; an app
 // that embeds NuoCAD registers its own, so this file is not part of the library's exports.
 
+import { GDRIVE_SCOPE } from "./gdrive.js";
 import { createPkcePair, safeFetch, type FetchLike } from "./http.js";
 import { StorageError } from "./types.js";
 
-/** The services whose page sends the browser back with a code. */
-export type PkceProvider = "dropbox" | "onedrive";
-export type SignInProvider = PkceProvider | "github";
+/** The services whose page sends the browser back with the answer. */
+export type RedirectProvider = "dropbox" | "onedrive" | "gdrive";
+export type SignInProvider = RedirectProvider | "github";
 
 interface ProviderFacts {
   readonly label: string;
@@ -43,6 +48,12 @@ export const SIGN_IN_PROVIDERS: Readonly<Record<SignInProvider, ProviderFacts>> 
     tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     tokenParams: { scope: ONEDRIVE_SCOPE },
   },
+  gdrive: {
+    label: "Google Drive",
+    clientId: "507501471954-mgtvuprt2o83p4lubvlviv3hep1t0eid.apps.googleusercontent.com",
+    tokenUrl: "https://oauth2.googleapis.com/token",
+    tokenParams: {},
+  },
   // A GitHub App, not an OAuth App: it reaches only the repositories its user installed it on, and only their contents.
   github: {
     label: "GitHub",
@@ -52,14 +63,19 @@ export const SIGN_IN_PROVIDERS: Readonly<Record<SignInProvider, ProviderFacts>> 
   },
 };
 
+/** The browser edition's client at Google: a site is one of its own there, beside the desktop app's above. */
+const GOOGLE_WEB_CLIENT_ID = "507501471954-lv5n0sh6994cr1itjb9k6oqov8mi9u7v.apps.googleusercontent.com";
+
 /** The page a sign-in opens, and what is sent with its address beside what every service takes. */
-const AUTHORIZE: Readonly<Record<PkceProvider, { readonly url: string; readonly params: Readonly<Record<string, string>> }>> = {
+const AUTHORIZE: Readonly<Record<RedirectProvider, { readonly url: string; readonly params: Readonly<Record<string, string>> }>> = {
   // No scope: Dropbox then asks for the ones the app is registered with.
   dropbox: { url: "https://www.dropbox.com/oauth2/authorize", params: { token_access_type: "offline" } },
   onedrive: {
     url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     params: { scope: ONEDRIVE_SCOPE, response_mode: "query", prompt: "select_account" },
   },
+  // "consent": Google gives a refresh token only when it asks for access, which it otherwise does once per account.
+  gdrive: { url: "https://accounts.google.com/o/oauth2/v2/auth", params: { scope: GDRIVE_SCOPE, access_type: "offline", prompt: "consent" } },
 };
 
 /** Where the user types the code of a GitHub sign-in. */
@@ -68,7 +84,7 @@ export const GITHUB_DEVICE_PAGE = "https://github.com/login/device";
 export const GITHUB_INSTALL_PAGE = "https://github.com/apps/nuocad/installations/new";
 
 export function isSignInProvider(v: unknown): v is SignInProvider {
-  return v === "dropbox" || v === "onedrive" || v === "github";
+  return v === "dropbox" || v === "onedrive" || v === "gdrive" || v === "github";
 }
 
 /** What a sign-in gives: the access token, when it ends (ms since 1970), and the token that gets the next one. */
@@ -92,14 +108,14 @@ export function cloudTokensOf(v: unknown): CloudTokens | null {
 
 /** A sign-in under way: the page to open, and what its answer is checked against. The verifier never leaves the app. */
 export interface PendingSignIn {
-  readonly provider: PkceProvider;
+  readonly provider: RedirectProvider;
   readonly url: string;
   readonly state: string;
   readonly redirectUri: string;
   readonly codeVerifier: string;
 }
 
-export async function beginSignIn(provider: PkceProvider, redirectUri: string): Promise<PendingSignIn> {
+export async function beginSignIn(provider: RedirectProvider, redirectUri: string): Promise<PendingSignIn> {
   const page = AUTHORIZE[provider];
   const { verifier, challenge } = await createPkcePair();
   const state = (await createPkcePair()).verifier; // 256 random bits, as the verifier is
@@ -115,20 +131,45 @@ export async function beginSignIn(provider: PkceProvider, redirectUri: string): 
   return { provider, url: `${page.url}?${qs.toString()}`, state, redirectUri, codeVerifier: verifier };
 }
 
+/** A Google Drive sign-in in the browser edition, whose answer holds the access token (tokensFromAnswer), not a code. */
+export async function beginGooglePageSignIn(redirectUri: string): Promise<PendingSignIn> {
+  const state = (await createPkcePair()).verifier;
+  const qs = new URLSearchParams({ client_id: GOOGLE_WEB_CLIENT_ID, response_type: "token", redirect_uri: redirectUri, state, scope: GDRIVE_SCOPE });
+  return { provider: "gdrive", url: `${AUTHORIZE.gdrive.url}?${qs.toString()}`, state, redirectUri, codeVerifier: "" };
+}
+
 /** The code in the query the service sent the browser back with: null when the query answers another sign-in (its state
  *  is not this one's); throws when the service, or the person there, said no. */
 export function codeFromAnswer(pending: PendingSignIn, search: string): string | null {
+  return fromAnswer(pending, new URLSearchParams(search), "code");
+}
+
+/** The tokens in the answer to beginGooglePageSignIn, as codeFromAnswer has the code. */
+export function tokensFromAnswer(pending: PendingSignIn, search: string, now = Date.now()): CloudTokens | null {
   const q = new URLSearchParams(search);
+  const accessToken = fromAnswer(pending, q, "access_token");
+  if (accessToken === null) return null;
+  if (!isToken(accessToken)) throw new StorageError("BadFormat", `${SIGN_IN_PROVIDERS[pending.provider].label} sent a token NuoCAD can't use.`);
+  return { accessToken, expiresAt: now + lifetime(q.get("expires_in")) };
+}
+
+function fromAnswer(pending: PendingSignIn, q: URLSearchParams, field: "code" | "access_token"): string | null {
   if (q.get("state") !== pending.state) return null;
   const { label } = SIGN_IN_PROVIDERS[pending.provider];
   const error = q.get("error");
   if (error === "access_denied") throw new StorageError("Cancelled", `NuoCAD was not given access to ${label}.`);
-  const code = q.get("code");
-  if (error || !code) {
-    const why = (q.get("error_description") ?? error ?? "it sent no code").slice(0, 300);
+  const value = q.get(field);
+  if (error || !value) {
+    const why = (q.get("error_description") ?? error ?? (field === "code" ? "it sent no code" : "it sent no token")).slice(0, 300);
     throw new StorageError("Unauthorized", `${label} did not sign you in: ${why}`);
   }
-  return code;
+  return value;
+}
+
+/** How long a token lasts (ms), from the seconds a service names; an hour where it names none. */
+function lifetime(seconds: unknown): number {
+  const s = Number(seconds);
+  return Number.isFinite(s) && s > 0 ? s * 1000 : 3600_000;
 }
 
 /** Errors that say the credentials sent no longer hold; anything else (a 500, a 429) may pass. */
@@ -164,25 +205,25 @@ async function requestTokens(provider: SignInProvider, grant: Readonly<Record<st
 
 function tokensIn(provider: SignInProvider, res: Response, data: Record<string, unknown>, now: number): CloudTokens {
   if (!res.ok || !isToken(data["access_token"])) throw refused(provider, res, data);
-  const seconds = Number(data["expires_in"]);
-  const lasts = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : provider === "github" ? null : 3600_000;
   return {
     accessToken: data["access_token"],
     // GitHub names no end for a token that has none (the app's setting "Expire user authorization tokens" off).
-    expiresAt: lasts === null ? Number.MAX_SAFE_INTEGER : now + lasts,
+    expiresAt: provider === "github" && !(Number(data["expires_in"]) > 0) ? Number.MAX_SAFE_INTEGER : now + lifetime(data["expires_in"]),
     ...(isToken(data["refresh_token"]) ? { refreshToken: data["refresh_token"] } : {}),
   };
 }
 
-/** Trades the code of a finished sign-in for tokens. */
-export function redeemCode(pending: PendingSignIn, code: string, fetchFn: FetchLike, now = Date.now()): Promise<CloudTokens> {
-  return requestTokens(pending.provider, { grant_type: "authorization_code", code, redirect_uri: pending.redirectUri, code_verifier: pending.codeVerifier }, fetchFn, now);
+const withSecret = (clientSecret: string | undefined): Readonly<Record<string, string>> => (clientSecret ? { client_secret: clientSecret } : {});
+
+/** Trades the code of a finished sign-in for tokens. `clientSecret`: the desktop app's at Google. */
+export function redeemCode(pending: PendingSignIn, code: string, fetchFn: FetchLike, now = Date.now(), clientSecret?: string): Promise<CloudTokens> {
+  return requestTokens(pending.provider, { grant_type: "authorization_code", code, redirect_uri: pending.redirectUri, code_verifier: pending.codeVerifier, ...withSecret(clientSecret) }, fetchFn, now);
 }
 
-/** New tokens for a refresh token. Microsoft sends a new refresh token with them, Dropbox keeps the one there is. A
+/** New tokens for a refresh token. Microsoft sends a new refresh token with them, Dropbox and Google keep the one there is. A
  *  StorageError "Unauthorized" means the sign-in has ended; any other failure may pass. */
-export async function refreshTokens(provider: SignInProvider, refreshToken: string, fetchFn: FetchLike, now = Date.now()): Promise<CloudTokens> {
-  return { refreshToken, ...(await requestTokens(provider, { grant_type: "refresh_token", refresh_token: refreshToken }, fetchFn, now)) };
+export async function refreshTokens(provider: SignInProvider, refreshToken: string, fetchFn: FetchLike, now = Date.now(), clientSecret?: string): Promise<CloudTokens> {
+  return { refreshToken, ...(await requestTokens(provider, { grant_type: "refresh_token", refresh_token: refreshToken, ...withSecret(clientSecret) }, fetchFn, now)) };
 }
 
 /** A GitHub sign-in under way: the code the user types into GITHUB_DEVICE_PAGE, and the one that asks for its answer. */

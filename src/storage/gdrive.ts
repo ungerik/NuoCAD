@@ -6,7 +6,7 @@
 
 import { readProject, readZipPreview, writeProject } from "../project/container.js";
 import { entryDigests, MAX_PART_BYTES, PROJECT_EXTENSION, ProjectBoundsError, projectToEntries, type Project } from "../project/tree.js";
-import { bytesToBase64, createPkcePair, safeFetch, throwHttpError, type FetchLike } from "./http.js";
+import { bytesToBase64, safeFetch, throwHttpError, type FetchLike } from "./http.js";
 import {
   StorageError,
   type LoadedProject,
@@ -27,26 +27,6 @@ export interface GoogleDriveBackendOptions {
   readonly apiBase?: string;
   readonly uploadBase?: string;
   readonly fetch?: FetchLike;
-}
-
-/** Builds a Google OAuth 2.0 PKCE authorization URL scoped strictly to `drive.file`. */
-export async function createGoogleDriveAuthUrl(options: {
-  readonly clientId: string;
-  readonly redirectUri: string;
-  readonly state?: string;
-}): Promise<{ readonly url: string; readonly codeVerifier: string }> {
-  const { verifier, challenge } = await createPkcePair();
-  const qs = new URLSearchParams({
-    client_id: options.clientId,
-    redirect_uri: options.redirectUri,
-    response_type: "code",
-    scope: GDRIVE_SCOPE,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    access_type: "offline",
-    ...(options.state ? { state: options.state } : {}),
-  });
-  return { url: `https://accounts.google.com/o/oauth2/v2/auth?${qs.toString()}`, codeVerifier: verifier };
 }
 
 /** Creates a `ProjectLocator` for a `.nuocad` zip file in Google Drive. `fileId` is omitted for a brand-new file. */

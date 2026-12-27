@@ -406,25 +406,34 @@ Every storage and screenshot feature is designed to work through MCP as well as 
 
 ### 2.5a Signing in *(built 2026-12-27)*
 
-NuoCAD has an app of its own at Dropbox, Microsoft and GitHub (owner, 2026-12-27). Their client IDs are public and in
-`src/storage/signIn.ts`; no app has a secret in the code, and none needs one.
+NuoCAD has an app of its own at Dropbox, Microsoft, Google and GitHub (owner, 2026-12-27). Their client IDs are public and
+in `src/storage/signIn.ts`; no secret is in the code. Only Google's desktop client needs one (below).
 
 | Service | How | Browser edition | Desktop edition | Reaches |
 |---|---|---|---|---|
 | Dropbox | OAuth 2.0 with PKCE | a window, back to `/oauth-callback.html` | the user's browser, back to `http://localhost:47615/oauth/callback` | the app's own folder |
 | OneDrive | the same, personal and work or school accounts (`common`), scope `Files.ReadWrite.AppFolder` | the same | the same | the app's own folder |
 | GitHub | GitHub App, device flow: a code typed into GitHub's page | not possible: github.com's token endpoint sends no CORS headers; a personal access token instead | yes | the files of the repositories the user chose for the app |
-| Google Drive | not yet: no client ID | access token | access token | |
+| Google Drive | OAuth 2.0, scope `drive.file` | a window, back to `/oauth-callback.html` with an access token for an hour | the user's browser with PKCE, back to the same address as Dropbox | the files NuoCAD made |
 
 - **Addresses.** Each service sends people back only to registered addresses: `https://nuocad.com`, the dev server on
   ports 5173 and 5174, and the desktop app's. Anywhere else (an embedding app, another port) the dialogs show the field
   for an access token.
+- **Google wants a client secret for every trade of a code for tokens**, PKCE or not (tried 2026-12-27: "client_secret is
+  missing" for the web and the desktop client). A web page can't keep one, so the browser edition takes the access token in
+  the address it comes back to, which Google ends after an hour with nothing to renew it. Google does not count a desktop
+  client's secret as secret, but the repository is public, so it is not committed: a build takes it from
+  `NUOCAD_GOOGLE_DESKTOP_SECRET` (`vite.electron.config.ts`; a repository secret for releases, `.env.local` on a
+  developer's computer), and one without it shows the field for an access token. `tests/secrets.test.ts` fails on any
+  provider's secret in the repository.
 - **The answer in the browser** crosses a `BroadcastChannel`, not `window.opener`: the services' pages cut that link.
 - **How long it lasts.** Access tokens are renewed five minutes before they end. Microsoft lets a browser app renew for
-  24 hours, after which the user connects again; a desktop sign-in and Dropbox have no such end.
+  24 hours, and Google not at all (above), after which the user connects again; a desktop sign-in and Dropbox have no such
+  end.
 - **GitHub can't create a repository** for a signed-in user: that takes the permission "Administration", which would
   also let NuoCAD delete repositories. The dialog points to GitHub's own page; a personal access token still can.
-- **Disconnect** forgets the sign-in, and ends it at Dropbox. Microsoft and GitHub end it in the account's settings.
+- **Disconnect** forgets the sign-in, and ends it at Dropbox. Microsoft, Google and GitHub end it in the account's settings; Google's
+  own way would also cut off NuoCAD on the user's other computers.
 - **UI only**, for want of an agent that could sign in as a person (`TODOS.md`).
 
 ### 2.6 Privacy & `nuocad.com` deployment contract (`docs/deploy.md`)

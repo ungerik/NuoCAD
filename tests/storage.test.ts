@@ -42,7 +42,7 @@ import { LocalGitBackend, localGitLocator } from "../src/storage/git.js";
 import { OpfsBackend, opfsLocator, type OpfsDirHandle, type OpfsFileHandle } from "../src/storage/opfs.js";
 import { GitHubBackend, githubLocator, parseGitHubRepoInput } from "../src/storage/github.js";
 import { DropboxBackend, dropboxLocator } from "../src/storage/dropbox.js";
-import { createGoogleDriveAuthUrl, GDRIVE_SCOPE, gdriveLocator, GoogleDriveBackend } from "../src/storage/gdrive.js";
+import { gdriveLocator, GoogleDriveBackend } from "../src/storage/gdrive.js";
 import { OneDriveBackend, onedriveLocator } from "../src/storage/onedrive.js";
 import { parseListObjectsXml, S3Backend, s3Locator, signS3Request } from "../src/storage/s3.js";
 import { StorageError, StorageRegistry } from "../src/storage/types.js";
@@ -691,10 +691,7 @@ describe("Cloud API backends (Dropbox, Google Drive, OneDrive, S3) as .nuocad zi
     expect(urls).toEqual(["?@microsoft.graph.conflictBehavior=fail", "", ""]);
   });
 
-  it("GoogleDriveBackend uses drive.file scope and saves/lists/loads/previews via REST v3", async () => {
-    const auth = await createGoogleDriveAuthUrl({ clientId: "g_id", redirectUri: "https://nuocad.com/cb" });
-    expect(auth.url).toContain(encodeURIComponent(GDRIVE_SCOPE));
-
+  it("GoogleDriveBackend saves/lists/loads/previews via REST v3", async () => {
     const files = new Map<string, { id: string; name: string; bytes: Uint8Array; version: string }>();
     const gdrive = new GoogleDriveBackend({
       getToken: () => "g_tok",

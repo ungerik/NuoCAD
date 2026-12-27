@@ -77,13 +77,14 @@ export interface StorageSettings {
   /** Signed in to a service (cloudSignIn.ts): used before a pasted token, and kept as the tokens are. */
   readonly dropboxSignIn: CloudTokens | null;
   readonly onedriveSignIn: CloudTokens | null;
+  readonly gdriveSignIn: CloudTokens | null;
   readonly githubSignIn: CloudTokens | null;
   readonly s3: S3Credentials;
 }
 
 /** Where the settings hold each service's sign-in, and its pasted token. */
-export const SIGN_IN_KEYS = { dropbox: "dropboxSignIn", onedrive: "onedriveSignIn", github: "githubSignIn" } as const satisfies Record<SignInProvider, keyof StorageSettings>;
-export const TOKEN_KEYS = { dropbox: "dropboxToken", onedrive: "onedriveToken", github: "githubToken" } as const satisfies Record<SignInProvider, keyof StorageSettings>;
+export const SIGN_IN_KEYS = { dropbox: "dropboxSignIn", onedrive: "onedriveSignIn", gdrive: "gdriveSignIn", github: "githubSignIn" } as const satisfies Record<SignInProvider, keyof StorageSettings>;
+export const TOKEN_KEYS = { dropbox: "dropboxToken", onedrive: "onedriveToken", gdrive: "gdriveToken", github: "githubToken" } as const satisfies Record<SignInProvider, keyof StorageSettings>;
 
 const DEFAULT_SETTINGS: StorageSettings = {
   rememberCredentials: false,
@@ -93,6 +94,7 @@ const DEFAULT_SETTINGS: StorageSettings = {
   onedriveToken: "",
   dropboxSignIn: null,
   onedriveSignIn: null,
+  gdriveSignIn: null,
   githubSignIn: null,
   s3: { endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", prefix: "" },
 };
@@ -112,6 +114,7 @@ function readSettings(): StorageSettings {
       onedriveToken: remember && typeof p.onedriveToken === "string" ? p.onedriveToken : "",
       dropboxSignIn: remember ? cloudTokensOf(p.dropboxSignIn) : null,
       onedriveSignIn: remember ? cloudTokensOf(p.onedriveSignIn) : null,
+      gdriveSignIn: remember ? cloudTokensOf(p.gdriveSignIn) : null,
       githubSignIn: remember ? cloudTokensOf(p.githubSignIn) : null,
       s3: {
         endpoint: typeof s3Raw.endpoint === "string" ? s3Raw.endpoint : "",
@@ -139,7 +142,7 @@ export function rememberLabel(): string {
 
 /** The credentials of `s` as the keychain keeps them, or null when there are none. */
 function secretsText(s: StorageSettings): string | null {
-  const v = { githubToken: s.githubToken, dropboxToken: s.dropboxToken, gdriveToken: s.gdriveToken, onedriveToken: s.onedriveToken, dropboxSignIn: s.dropboxSignIn, onedriveSignIn: s.onedriveSignIn, githubSignIn: s.githubSignIn, s3AccessKeyId: s.s3.accessKeyId, s3SecretAccessKey: s.s3.secretAccessKey };
+  const v = { githubToken: s.githubToken, dropboxToken: s.dropboxToken, gdriveToken: s.gdriveToken, onedriveToken: s.onedriveToken, dropboxSignIn: s.dropboxSignIn, onedriveSignIn: s.onedriveSignIn, gdriveSignIn: s.gdriveSignIn, githubSignIn: s.githubSignIn, s3AccessKeyId: s.s3.accessKeyId, s3SecretAccessKey: s.s3.secretAccessKey };
   return Object.values(v).some(Boolean) ? JSON.stringify(v) : null;
 }
 
@@ -160,6 +163,7 @@ function withSecrets(s: StorageSettings, text: string): StorageSettings {
     onedriveToken: pick(s.onedriveToken, "onedriveToken"),
     dropboxSignIn: s.dropboxSignIn ?? cloudTokensOf(p["dropboxSignIn"]),
     onedriveSignIn: s.onedriveSignIn ?? cloudTokensOf(p["onedriveSignIn"]),
+    gdriveSignIn: s.gdriveSignIn ?? cloudTokensOf(p["gdriveSignIn"]),
     githubSignIn: s.githubSignIn ?? cloudTokensOf(p["githubSignIn"]),
     s3: { ...s.s3, accessKeyId: pick(s.s3.accessKeyId, "s3AccessKeyId"), secretAccessKey: pick(s.s3.secretAccessKey, "s3SecretAccessKey") },
   };
@@ -216,6 +220,7 @@ function persistSettings(s: StorageSettings): void {
             onedriveToken: "",
             dropboxSignIn: null,
             onedriveSignIn: null,
+            gdriveSignIn: null,
             githubSignIn: null,
             s3: {
               endpoint: s.s3.endpoint,
@@ -324,7 +329,7 @@ export async function cloudToken(provider: SignInProvider): Promise<string | nul
   /** The sign-in is over: forgotten, unless it was replaced meanwhile. */
   const ended = (cause?: unknown): StorageError => {
     if (useStorageUI.getState().settings[key] === signIn) useStorageUI.getState().updateSettings({ [key]: null });
-    return new StorageError("Unauthorized", `Your ${label} sign-in has ended. Connect to ${label} again.`, { cause });
+    return new StorageError("Unauthorized", `Your ${label} sign-in has ended. Connect to ${label} again under File › Save As… or Open….`, { cause });
   };
   if (!signIn.refreshToken) {
     if (signIn.expiresAt > Date.now()) return signIn.accessToken;
@@ -363,8 +368,8 @@ export function cloudConnected(s: StorageSettings, provider: SignInProvider): bo
   return s[SIGN_IN_KEYS[provider]] !== null || s[TOKEN_KEYS[provider]] !== "";
 }
 
-/** Forgets a service's sign-in here. Dropbox is also told to end it; Microsoft offers
- *  apps no way to, and GitHub only ones with a secret. */
+/** Forgets a service's sign-in here. Dropbox is also told to end it. Microsoft offers apps no way to, GitHub only
+ *  ones with a secret, and Google would end NuoCAD's access for the person's other computers too. */
 export function disconnectCloud(provider: SignInProvider): void {
   const signIn = useStorageUI.getState().settings[SIGN_IN_KEYS[provider]];
   useStorageUI.getState().updateSettings({ [SIGN_IN_KEYS[provider]]: null, [TOKEN_KEYS[provider]]: "" });
@@ -384,7 +389,7 @@ export function getStorageRegistry(): StorageRegistry {
   githubSingleton = new GitHubBackend({ getToken: () => cloudToken("github") });
   r.register(githubSingleton);
   r.register(new DropboxBackend({ getToken: () => cloudToken("dropbox") }));
-  r.register(new GoogleDriveBackend({ getToken: () => useStorageUI.getState().settings.gdriveToken || null }));
+  r.register(new GoogleDriveBackend({ getToken: () => cloudToken("gdrive") }));
   r.register(new OneDriveBackend({ getToken: () => cloudToken("onedrive") }));
   r.register(new S3Backend({ getConfig: () => useStorageUI.getState().settings.s3 }));
   registry = r;

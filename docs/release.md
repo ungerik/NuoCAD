@@ -11,73 +11,71 @@ app's updater read it so). The git tag and the GitHub release carry the `v`: `vX
   on a file that holds no plain version. `scripts/electron-package.ts` gives the packaged desktop app the same version.
 - **`package.json` repeats it**, because npm needs the field to pack the tarball. `tests/version.test.ts` fails while the
   two differ.
-- **The release workflow** (`.github/workflows/release.yml`) refuses a tag that is not `v` and the file's version.
+- **The release workflow** (`.github/workflows/release.yml`) refuses to publish any version but the file's.
 - **The agent plugin has a version of its own** (`plugins/nuocad/`): the published release it installs, so it stays
-  behind until step 7 below.
+  behind until it is moved (below).
 
-Only a release changes the version. A pull request for a feature or a fix leaves `VERSION` and `package.json` alone and
-adds its section at the top of `CHANGELOG.md`: the sections above the last release's heading are what came after it.
+## Every merged pull request is a version
 
-## Why the tag comes before the merge
+*(Owner, 2026-12-27.)* Each pull request merged into `main` gets a version of its own, and the merge publishes it: the
+GitHub release with the package and the desktop apps, then nuocad.com. Nobody pushes a tag.
 
-Every push to `main` deploys nuocad.com, and the MCP tutorial there links the tarball of the version it was built with
-(`releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz`). A new version merged before its release is published makes that link a 404
-until it is. So the release is tagged and published from its pull request's branch, and merged afterwards.
+**While a pull request is open** it leaves `VERSION` and `package.json` alone, since several open ones would all take the
+same number, and adds its section at the top of `CHANGELOG.md`, headed `## Unreleased: <what it brings> (<date>)`.
 
-## Making a release
+**The merge gives it the number**, as the last commit on its branch:
 
-1. **Check `main`.** The release workflow publishes nothing until the LGPL source archives' release for the commit's
-   `licenses/sources.txt` is public. The `deploy` workflow makes it on a push to `main`, while the repository variable
-   `NUOCAD_DEPLOY` is `true` ([deploy.md](deploy.md)). On an up-to-date `main`, this prints its tag:
-
-   ```bash
-   gh release view "$(scripts/lgpl-sources.sh tag)" --json tagName,isDraft --jq 'select(.isDraft | not) | .tagName'
-   ```
-
-   So a change to `licenses/sources.txt` is merged and deployed before the release's branch is cut, never on that branch.
-2. **Bump on a branch.** With `0.2.0` as the example:
+1. Take in `main`.
+2. Raise the version: the next minor one for something new, the next patch for fixes and internal changes. With `0.2.0`
+   as the example:
 
    ```bash
-   git fetch origin && git switch -c release-0.2.0 origin/main
    echo 0.2.0 > VERSION
    npm version "$(cat VERSION)" --no-git-tag-version   # package.json's copy
    ```
 
-3. **File the changelog.** Above its first section, add `## v0.2.0 (<date>): <what it brings>`. Each section from there
-   down to the last release's heading goes from `##` to `###`, as under `v0.1.0`.
-4. **Open the pull request and wait for its checks. Do not merge it yet.** They leave out the package check and the desktop
-   builds, so also run the release workflow on the branch by hand, which builds and checks everything and never publishes:
-   `gh workflow run release.yml --ref release-0.2.0`.
-5. **Tag the pull request's last commit** and push the tag:
+3. Head the changelog's new sections: above the first, `## v0.2.0 (<date>): <what it brings>`. When there are several
+   (pull requests merged without a version), each goes from `##` to `###`, as under `v0.1.0`.
+4. Wait for the checks, then merge. A change to the desktop app's build is worth a run of the release workflow on the
+   branch before: `gh workflow run release.yml --ref <branch>` builds and checks everything and never publishes.
 
-   ```bash
-   git tag "v$(cat VERSION)" && git push origin "v$(cat VERSION)"
-   ```
+The `merge-pr` skill does this by the settings in `.ship-request.json`: a version per pull request, no tag and no release
+of its own, as the merge makes both, and the merged branch deleted.
 
-   The `release` workflow checks that commit again, builds the package and the desktop apps, and publishes the GitHub
-   release once every file is on it. The desktop app's signing secrets are in
-   [desktop/howto.md](desktop/howto.md#how-to-cut-a-signed-desktop-release-on-github).
-6. **Check the link, then merge** with "Create a merge commit": squashing would leave the tagged commit out of `main`'s
-   history.
+## What the merge does
 
-   ```bash
-   curl -fsIL "https://github.com/ungerik/NuoCAD/releases/download/v$(cat VERSION)/nuocad-$(cat VERSION).tgz" -o /dev/null && echo published
-   ```
+The `deploy` workflow ([deploy.md](deploy.md)) runs once for each push to `main`, one after the other, none left out:
 
-   When `main` moved meanwhile, merge it into the branch first; its new changelog sections go above the
-   release's heading. The tag stays where it is.
-7. **Move the agent plugin to the release**, in a pull request of its own: run `scripts/plugin-runtime-lock.sh 0.2.0` with
-   Node 20 first on `PATH`, and update the released version named in `README.md`, `plugins/nuocad/README.md` and
-   `plugins/nuocad/PRIVACY.md`. Node 20 is the oldest the plugin supports: under a newer one npm may lock a package that
-   no longer runs on it.
+1. the full checks, and the site's build;
+2. the LGPL source archives' release, when `licenses/sources.txt` changed;
+3. **the version**, when `VERSION` names one that is not published: `.github/workflows/release.yml` checks the package,
+   builds the desktop apps, and publishes the GitHub release once every file is on it, which also makes the tag on the
+   merged commit. The desktop app's signing secrets are in
+   [desktop/howto.md](desktop/howto.md#how-to-cut-a-signed-desktop-release-on-github);
+4. the site, after the version: its MCP tutorial links the tarball of the version it was built with
+   (`releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz`), which must be there by then.
 
-   When the MCP SDK, `replicad`, `replicad-opencascadejs` or `planegcs` changes between releases, rerun the script with
-   the version in `plugins/nuocad/package.json` and Node 20 first on `PATH` (see `tests/agent-plugin.test.ts`), and
-   update the SDK version in `plugins/nuocad/README.md`.
+A push that leaves `VERSION` at a published version deploys the site only, and the run warns about it. All of it runs
+only while the repository variable `NUOCAD_DEPLOY` is `true`.
 
-**When the workflow fails before it publishes,** `main` and nuocad.com are as they were. For a fault outside the commit,
-re-run the failed jobs. Otherwise delete the tag (`git push --delete origin v0.2.0 && git tag -d v0.2.0`) and the draft
-release if there is one (`gh release delete v0.2.0`), fix the branch and go on from step 5.
+**When a step fails,** nuocad.com stays as it was. For a fault outside the commit, re-run the failed jobs. Otherwise merge
+a fix, with the next version: a number whose release was not published is skipped, and a draft it left goes with
+`gh release delete v0.2.0`.
 
 **A published version is never replaced:** the plugin's lockfile pins its tarball's hash, and installed apps have updated
 to it. Release the next patch version instead.
+
+**By hand,** a tag `v` and the file's version, pushed to a commit, publishes that commit the same way, after the full
+checks. It is for repairs only, such as publishing a version while deploys are off.
+
+## Moving the agent plugin to a version
+
+The plugin installs a published version, so it moves in a later pull request, which has a version of its own like any
+other: when the plugin should get what a version brings, not after each. Run `scripts/plugin-runtime-lock.sh 0.2.0` with
+Node 20 first on `PATH`, and update the released version named in `README.md`, `plugins/nuocad/README.md` and
+`plugins/nuocad/PRIVACY.md`. Node 20 is the oldest the plugin supports: under a newer one npm may lock a package that
+no longer runs on it.
+
+When the MCP SDK, `replicad`, `replicad-opencascadejs` or `planegcs` changes between versions, rerun the script with
+the version in `plugins/nuocad/package.json` and Node 20 first on `PATH` (see `tests/agent-plugin.test.ts`), and
+update the SDK version in `plugins/nuocad/README.md`.

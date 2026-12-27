@@ -13,9 +13,10 @@ This is no port iteration, so it names no solidcraft commit. Decisions D1 to D7 
   `.nuocad` file or project folder, a GitHub repository, Dropbox, Google Drive, OneDrive, or an S3-compatible bucket.
   Save writes back to the place the design came from, and a new design is not put over another of the same name in the
   browser's storage, Dropbox, OneDrive or S3 unless you choose Force Overwrite.
-- **Connect to Dropbox and OneDrive** by signing in on the service's own page, with a personal or a work account.
-  NuoCAD gets a folder of its own there and sees nothing else. In the desktop app you can connect to GitHub too, and
-  choose which repositories NuoCAD may use. GitHub in the browser, Google Drive and S3 still take a token or keys.
+- **Connect to Dropbox, OneDrive and Google Drive** by signing in on the service's own page, with a personal or a work account.
+  NuoCAD gets a folder of its own there, in Google Drive the files it made, and sees nothing else. In the browser Google
+  ends the connection after an hour. In the desktop app you can connect to GitHub too, and choose which repositories
+  NuoCAD may use. GitHub in the browser and S3 still take a token or keys.
 - **A design can be a folder** instead of one zip, so Git can compare its files; `.nuocad-ignore` names what the folder
   keeps to itself. GitHub gets one commit per save, and can start a new repository with a README.
 - **Save As… shows a live 3D view** to frame the design's preview picture, and keeps screenshots with the design. PNGs
@@ -29,6 +30,8 @@ This is no port iteration, so it names no solidcraft commit. Decisions D1 to D7 
   screenshots are not offered to agents yet; `TODOS.md` says why.
 - **For embedding apps:** `nuocad` exports the storage backends and the folder format, `nuocad/mcp/server` the local
   folder and Git ones (`docs/library.md`).
+- **For contributors:** every merged pull request is now a version, which the merge publishes and deploys
+  (`docs/release.md`).
 
 ## Unreleased: design links (2026-12-27)
 

@@ -12,14 +12,16 @@
     </style>
   </head>
   <body>
-    <!-- Where Dropbox and OneDrive send the browser after a sign-in (src/ui/cloudSignIn.ts). It hands the answer to the
+    <!-- Where Dropbox, OneDrive and Google Drive send the browser after a sign-in (src/ui/cloudSignIn.ts). It hands the answer to the
          NuoCAD page that waits for it, on this site's own channel, and takes it out of the address bar and the history.
-         The answer is a code only that page can use: it holds the secret the code was asked with. -->
+         Dropbox's and OneDrive's answer, after the ?, is a code only that page can use: it holds the secret the code was
+         asked with. Google's, after the #, is an access token for an hour, which only pages of this site can hear. -->
     <p id="text">You can close this window and return to NuoCAD.</p>
     <script>
-      if (location.search) {
+      const answer = location.search || (location.hash.length > 1 ? "?" + location.hash.slice(1) : "");
+      if (answer) {
         const channel = new BroadcastChannel("nuocad-oauth");
-        channel.postMessage({ search: location.search });
+        channel.postMessage({ search: answer });
         channel.close();
         history.replaceState(null, "", location.pathname);
         window.close();

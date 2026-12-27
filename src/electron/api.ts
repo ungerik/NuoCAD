@@ -156,9 +156,11 @@ export interface DesktopSecrets {
 /** What a sign-in or its renewal came to. "Unauthorized" for a renewal: the sign-in has ended. */
 export type SignInAnswer = { readonly ok: true; readonly tokens: CloudTokens } | { readonly ok: false; readonly code: StorageErrorCode; readonly message: string };
 
-/** Signing in to Dropbox, OneDrive and GitHub through the user's own browser. The page keeps the tokens (it calls the services)
+/** Signing in to Dropbox, OneDrive, Google Drive and GitHub through the user's own browser. The page keeps the tokens (it calls the services)
  *  and has the main process renew them. */
 export interface DesktopCloud {
+  /** Whether this build can sign in to Google Drive: it needs the client secret (vite.electron.config.ts). */
+  readonly googleDrive: boolean;
   /** `onCode` gets a GitHub sign-in's code, for the user to type into GitHub's page. */
   signIn(provider: SignInProvider, onCode?: (userCode: string) => void): Promise<SignInAnswer>;
   cancel(): void;

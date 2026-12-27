@@ -351,8 +351,8 @@ const storageSecrets = createStorageSecrets({ userData: app.getPath("userData"),
 ipcMain.handle(CHANNELS.secretsLoad, (e) => (fromApp(e) ? storageSecrets.load() : null));
 ipcMain.handle(CHANNELS.secretsSave, (e, text: unknown) => (fromApp(e) ? storageSecrets.save(text) : { kept: false, encrypted: false }));
 
-// Signing in to Dropbox, OneDrive and GitHub: in the user's browser, back to a listener open only meanwhile.
-const cloudSignIn = createCloudSignIn({ fetch: (input, init) => net.fetch(String(input), init), openExternal: (url) => shell.openExternal(url) });
+// Signing in to Dropbox, OneDrive, Google Drive and GitHub: in the user's browser, back to a listener open only meanwhile.
+const cloudSignIn = createCloudSignIn({ fetch: (input, init) => net.fetch(String(input), init), openExternal: (url) => shell.openExternal(url), googleSecret: __GOOGLE_DESKTOP_SECRET__ });
 const notOurs = { ok: false, code: "Forbidden", message: "not the app's own page" } as const;
 ipcMain.handle(CHANNELS.cloudSignIn, async (e, provider: unknown) => {
   if (!fromApp(e)) return notOurs;

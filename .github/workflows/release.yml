@@ -1,9 +1,10 @@
 name: release
 
-# On a version tag (vX.Y.Z, equal to the VERSION file; docs/release.md): the full check lane, the package check (the tarball
-# installed into a fresh npm project with only Node, docs/library.md), and the tarball attached to the tag's GitHub
-# release, which an embedding app installs by URL (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
-# The first tag was v0.1.0 (2026-12-20).
+# One version (vX.Y.Z, equal to the VERSION file; docs/release.md): the package check (the tarball installed into a fresh
+# npm project with only Node, docs/library.md), and the tarball attached to the version's GitHub release, which an embedding
+# app installs by URL (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22). deploy.yml calls it with `tag` for
+# each merged pull request that brings a version, and publishing the release makes the tag. A version tag pushed by hand
+# does the same for its commit, after the full check lane, which deploy.yml ran already.
 #
 # The same release carries the desktop app (docs/plans/2026-12-20-electron-edition.md, step EL4), built on a runner of
 # each system by scripts/electron-package.ts: NuoCAD-mac-arm64.dmg and .zip, NuoCAD-win-x64.exe, NuoCAD-linux-x64.AppImage,
@@ -15,6 +16,12 @@ name: release
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: The version to publish for the caller's commit, vX.Y.Z
+        required: true
+        type: string
   workflow_dispatch:
 
 permissions:
@@ -35,13 +42,16 @@ jobs:
         with:
           node-version: "26"
       - name: The tag names the VERSION file's version
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        if: inputs.tag || startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           version=$(cat VERSION)
-          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME, VERSION $version" >&2; exit 1; }
+          [ "$TAG" = "v$version" ] || { echo "tag $TAG, VERSION $version" >&2; exit 1; }
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
       - name: Type check, vitest, doc checks, fixtures
+        if: ${{ !inputs.tag }}
         run: scripts/test.sh --all
       - name: Package check (fresh npm project, Node only)
         run: scripts/package-check.sh
@@ -55,7 +65,7 @@ jobs:
           path: nuocad-*.tgz
           if-no-files-found: error
 
-  # The desktop app, on each system's own runner. Read-only like the package job; on a tag push the macOS job also
+  # The desktop app, on each system's own runner. Read-only like the package job; for a version the macOS job also
   # holds the signing and notarization secrets, which electron-builder needs while it runs (decision 2). Without them
   # it signs ad hoc and says so.
   desktop:
@@ -102,10 +112,13 @@ jobs:
           CSC_LINK: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.MAC_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
           APPLE_API_KEY_ID: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.APPLE_API_KEY_ID || '' }}
+          # Google Drive's sign-in (vite.electron.config.ts): without it the app asks for an access token there.
+          NUOCAD_GOOGLE_DESKTOP_SECRET: ${{ github.event_name == 'push' && secrets.NUOCAD_GOOGLE_DESKTOP_SECRET || '' }}
           APPLE_API_ISSUER: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.APPLE_API_ISSUER || '' }}
         run: |
           # Only a release warns: a manual run never gets the secrets, so its app is always signed ad hoc.
           [ "${{ matrix.system }}" != mac ] || [ "$GITHUB_EVENT_NAME" != push ] || [ -n "$CSC_LINK" ] || echo "::warning::the macOS app is signed ad hoc: the repository has no MAC_CSC_LINK secret (docs/plans/2026-12-20-electron-edition.md, decision 2)"
+          [ "$GITHUB_EVENT_NAME" != push ] || [ -n "$NUOCAD_GOOGLE_DESKTOP_SECRET" ] || echo "::warning::the desktop app has no Google Drive sign-in: the repository has no NUOCAD_GOOGLE_DESKTOP_SECRET secret (docs/plans/2026-12-21-file-storage.md, 2.5a)"
           # Never look for a certificate in the runner's keychain unless CSC_LINK was provided (electron-builder imports
           # CSC_LINK into a temporary keychain and needs auto-discovery enabled to find the identity inside it).
           [ -n "$CSC_LINK" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
@@ -120,7 +133,7 @@ jobs:
 
   # Only this job can write: it runs no dependency code, it attaches the files the checked jobs built.
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && (inputs.tag || startsWith(github.ref, 'refs/tags/'))
     needs: [package, desktop]
     # One release published at a time: two tags pushed together would each see the other still a draft and both take
     # Latest, the older one last. Queued, never cancelled: each release still gets published.
@@ -147,7 +160,7 @@ jobs:
           path: desktop
           merge-multiple: true
       # The desktop app's licences.txt links the archives' release for the commit's licenses/sources.txt (LGPL 2.1
-      # §6(d)); deploy.yml publishes it on a push to main, before the release's branch is cut (docs/release.md, step 1).
+      # §6(d)); deploy.yml publishes it before it calls this workflow.
       # Until it is public with every file, the version is not published.
       - name: The source archives' release is public
         env:
@@ -160,23 +173,32 @@ jobs:
           want=$(awk 'NF { print $1 ".tar.gz sha256:" $2 }' licenses/sources.txt; echo "sources.txt sha256:$(sha256sum licenses/sources.txt | cut -c1-64)")
           # releases/tags/<tag> finds published releases only, never a draft.
           have=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"') ||
-            { echo "::error::the source archives' release $tag is not published: deploy.yml publishes it on a push to main. Do not merge the release for it (docs/release.md, step 1); re-run this job after"; exit 1; }
+            { echo "::error::the source archives' release $tag is not published: deploy.yml publishes it on a push to main (docs/release.md); re-run this job after"; exit 1; }
           missing=$(printf '%s\n' "$want" | grep -vxF -e "$have" || true)
           [ -z "$missing" ] || { echo "::error::release $tag lacks files as pinned:"; echo "$missing"; exit 1; }
       - name: Attach the files to the tag's release, then publish it
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          tag: ${{ inputs.tag || github.ref_name }}
         run: |
           set -eu
-          tag=$GITHUB_REF_NAME
           desktop=$(cd desktop && ls NuoCAD-mac-arm64.dmg NuoCAD-mac-arm64.zip NuoCAD-mac-arm64.zip.blockmap NuoCAD-mac-arm64.dmg.blockmap NuoCAD-win-x64.exe NuoCAD-win-x64.exe.blockmap NuoCAD-linux-x64.AppImage latest-mac.yml latest.yml latest-linux.yml 2>/dev/null || true)
           for f in NuoCAD-mac-arm64.dmg NuoCAD-mac-arm64.zip NuoCAD-win-x64.exe NuoCAD-linux-x64.AppImage latest-mac.yml latest.yml latest-linux.yml; do
             [ -f "desktop/$f" ] || { echo "::error::the desktop build made no $f"; exit 1; }
           done
           # A new release starts as a draft: the web app's releases/latest/download links and installed apps see it
           # only once every file is on it.
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --verify-tag --draft --title "$tag" --notes "See CHANGELOG.md."
+          # A tag there already must be this commit's: a release goes to its tag, wherever that is. Without a tag,
+          # publishing the release puts it on this commit.
+          if at=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2> err.txt); then
+            [ "$at" = "$GITHUB_SHA" ] || { echo "::error::$tag is the tag of $at already, not of $GITHUB_SHA: give this commit the next version"; exit 1; }
+          elif ! grep -qE "HTTP (404|422)" err.txt; then
+            cat err.txt >&2; exit 1
+          fi
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --draft --title "$tag" --notes "See [CHANGELOG.md](https://github.com/$GH_REPO/blob/$tag/CHANGELOG.md)."
+          # A draft an earlier commit left (its run failed before publishing) is made this commit's.
+          [ "$(gh release view "$tag" --json isDraft -q .isDraft)" = false ] || gh release edit "$tag" --target "$GITHUB_SHA"
           draft=$(gh release view "$tag" --json isDraft -q .isDraft)
           assets=$(gh release view "$tag" --json assets -q '.assets[].name')
           # Never replace a published tarball: the agent plugin's lockfile pins its sha512 (plugins/nuocad/package-lock.json),

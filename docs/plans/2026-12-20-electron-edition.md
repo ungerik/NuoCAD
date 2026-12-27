@@ -123,7 +123,8 @@ No step here departs from a decided section.
   one archives' release, and a library update starts a new one. Every release whose files can still be downloaded
   keeps its archives' release up, not only the latest. The desktop build never uses `build:distribution`, which would
   put the archives beside the app (§6(a)) and make each download far bigger.
-- **The release workflow** (`.github/workflows/release.yml`): on a version tag, the package check and one desktop job
+- **The release workflow** (`.github/workflows/release.yml`): for each version, called by `deploy.yml` when
+  a pull request is merged (`docs/release.md`), or on a version tag, the package check and one desktop job
   per system (`macos-15`, `windows-latest`, `ubuntu-latest`, each running `bun run package:desktop --<system>
   --release`); the publish job, which runs no dependency code, checks that the archives' release is public with every
   pinned file, uploads the tarball and the desktop files to a draft, and then publishes it, one release at a time

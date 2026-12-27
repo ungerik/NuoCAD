@@ -83,7 +83,8 @@ Exit codes: `0` success, `1` check failed or trust cancelled, `2` usage error, `
 | `CSC_LINK`, `CSC_KEY_PASSWORD` | `scripts/electron-package.ts` (macOS) | Base64-encoded Developer ID `.p12` certificate and password. When set, enables `hardenedRuntime: true`, `forceCodeSigning: true`, notarization, and `"install"` update mode. Empty strings are stripped. |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | `scripts/electron-package.ts` (macOS) | App Store Connect API `.p8` key file path, Key ID, and Issuer ID for notarization. |
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | `scripts/electron-package.ts` (macOS) | Alternative Apple ID notarization credentials. |
-| `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | `.github/workflows/release.yml` | GitHub repository secrets mapped onto the macOS packaging job on tag pushes (`v*.*.*`). |
+| `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | `.github/workflows/release.yml` | GitHub repository secrets mapped onto the macOS packaging job when a version is published. |
+| `NUOCAD_GOOGLE_DESKTOP_SECRET` | `vite.electron.config.ts` | Client secret of NuoCAD's "Desktop app" client at Google, compiled into `main.js`; without it the app has no Google Drive sign-in. From the environment, `.env.local`, or for a published version the repository secret of the same name. |
 
 ## Origin, Security Policy, Permissions, and Fuses
 
@@ -118,8 +119,9 @@ frame-ancestors 'none'
 
 ### Storage Sign-In (`src/electron/cloudSignIn.ts`)
 
-- **Port:** `47615` on `127.0.0.1` and `::1`, open only while a Dropbox or OneDrive sign-in waits (at most 10 minutes). The port is registered at both services, so it is fixed: while another program holds it, signing in says so.
+- **Port:** `47615` on `127.0.0.1` and `::1`, open only while a Dropbox, OneDrive or Google Drive sign-in waits (at most 10 minutes). The port is registered at the services, so it is fixed: while another program holds it, signing in says so.
 - **Answers:** `GET /oauth/callback` with the `state` of the sign-in that waits; anything else gets `400` or `404` and changes nothing.
+- **Google Drive** needs a build with `NUOCAD_GOOGLE_DESKTOP_SECRET`, from the environment or `.env.local` in the repository's root (`vite.electron.config.ts`): Google wants the desktop client's secret with each request for tokens. It is compiled into `main.js`; the page learns only whether there is one (`cloud.googleDrive`). Without it the dialogs ask for an access token.
 - **GitHub:** no port; the app shows a code and asks GitHub for the answer.
 
 ### Window Guards and Permissions (`src/electron/main.ts`)
