@@ -7,7 +7,7 @@ import type { CallsFile, RecordedCall } from "../runtime/record";
 import type { DesignRead } from "../project/container";
 import { readDesignFile, sessionsOf } from "../project/container";
 import { label } from "./commands";
-import { pause, play, replaysStarted, seek, shownRevision, startReplay, stopReplay, usePace } from "./replay";
+import { pause, play, seek, shownRevision, startReplay, stopReplay, unpickedReplays, usePace } from "./replay";
 import { projectUpTo } from "../project/handover";
 import { openHandedOver } from "./file";
 import type { Pace } from "./pacing";
@@ -127,7 +127,7 @@ async function pickFailed(mine: number, why: string): Promise<false | null> {
 
 /** Counts the picks and the replays begun without one (Watch Recording…, Replay Construction): a different number later
  *  says that something else was put on, or dropped, meanwhile. */
-export const picks = (): number => picked + replaysStarted();
+export const picks = (): number => picked + unpickedReplays();
 
 /** Ends whatever plays and drops a pick still loading or beginning: a design about to open takes their place. */
 export async function dropPicks(): Promise<void> {
@@ -184,7 +184,7 @@ export async function watchDesign(demo: Watched, read: (bytes: Uint8Array) => Pr
     // Set once the replay began: startReplay ends a replay already running, whose end must not put this pace back.
     ownPace = null;
     stray = false;
-    const began = await startReplay({ text: r.project.log, source: watch.kind === "demo" ? `the demo "${demo.title}"` : demo.title, tracks: [...sessionsOf(r.project).values()], project: r.project });
+    const began = await startReplay({ text: r.project.log, source: watch.kind === "demo" ? `the demo "${demo.title}"` : demo.title, tracks: [...sessionsOf(r.project).values()], project: r.project, picked: true });
     if (!began) {
       usePace.setState(own);
       return false;

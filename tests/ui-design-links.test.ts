@@ -448,6 +448,23 @@ describe("a link still loading", () => {
     expect(state().doc.name).toBe("mine");
   });
 
+  it("takes the place of a demo picked before it, though that one begins later", async () => {
+    let load!: () => void;
+    const loaded = new Promise<void>((r) => (load = r));
+    const ribs = ui.demos.useDemos.getState().list.find((d) => d.name === "ribs")!;
+    const picked = ui.demos.playDemo({ ...ribs, load: async () => (await loaded, bytesOf("ribs")) });
+    const { send, asked } = slowly();
+    const link = ui.open.openTextLink(SLOW);
+    await until(() => asked.mock.calls.length === 1);
+    load();
+    await picked;
+    // One the runtime refuses opened nothing either.
+    expect(await ui.replay.startReplay({ text: "no log", source: "broken.jsonl" })).toBe(false);
+    send();
+    expect(await link).toHaveProperty("opened");
+    expect([state().doc.name, state().replay]).toEqual(["slow", null]);
+  });
+
   it("leaves the address to what the person opened instead: a file, a demo, a recording", async () => {
     const { openFile } = await import("../src/ui/file.js");
     const log = readDesignFile(bytesOf("ribs"));
