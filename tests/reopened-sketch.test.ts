@@ -616,30 +616,37 @@ describe("a step that a later one has to be built before", () => {
       expect(ops.getState().steps.filter((s) => s.status === "failed").map((s) => s.command)).toEqual([how === "a body retracted" ? "component.move_bodies" : "component.move_features"]);
     });
 
-    // The second move fails (its extrude went with its component). Counted on, it puts the sketch where the revolve's
-    // profile crosses its axis: the third then fails too, for want of that body, and only for that.
-    it.each([false, true])("keeps a move that failed only because another one was counted on (the moves swapped: %s)", (swapped) => {
+    // One move fails for what was retracted (an extrude with its component, or a body). Counted on, it puts the sketch or the
+    // box where the revolve's profile crosses its axis: the other fails too, for want of that body, and only for that.
+    it.each([
+      ["component.move_features", false],
+      ["component.move_features", true],
+      ["component.move_bodies", false],
+      ["component.move_bodies", true],
+    ] as const)("keeps a move that failed only because another one was counted on (%s, the moves swapped: %s)", (failing, swapped) => {
       const ops = fresh();
       const create = (name: string) => run(ops, "component.create", { name, parent: "root", grounded: false }).feature;
       const part = create("Part"), other = create("Other"), third = create("Third");
       run(ops, "component.activate", { component: "root" });
       const box = run(ops, "solid.box", { corner: [60, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
+      const second = run(ops, "solid.box", { corner: [0, 60, 0], length: 5, width: 5, height: 5, name: "Second" }).feature;
       const sketch = rectangle(ops, "XY", [30, 0], [40, 10]);
       const pad = run(ops, "solid.extrude", { sketch, distance: 4, name: "Pad", operation: "new" }).feature;
       run(ops, "component.activate", { component: other });
       const lost = run(ops, "solid.extrude", { sketch, distance: 4, name: "Lost", operation: "new" }).feature;
       run(ops, "component.activate", { component: "root" });
       run(ops, "solid.revolve", { sketch, axis: "Y", angle: 90, operation: "new", name: "Turned" });
-      const moves = [
-        () => run(ops, "component.move_features", { features: [sketch, lost], component: third }),
-        () => run(ops, "component.move_bodies", { bodies: ["Box", "Turned"], component: part }),
-      ];
       run(ops, "component.move_features", { features: [sketch, pad], component: part });
+      const features = failing === "component.move_features";
+      const moves = [
+        () => run(ops, "component.move_bodies", { bodies: ["Box", "Turned"], component: part }),
+        () => (features ? run(ops, failing, { features: [sketch, lost], component: third }) : run(ops, failing, { bodies: ["Box", "Second"], component: third })),
+      ];
       for (const move of swapped ? moves.reverse() : moves) move();
       const placed = (component: string) => ops.getState().occurrences!.find((o) => o.component === component)!.id;
       run(ops, "occurrence.move", { occurrence: placed(part), translate: [100, 50, 0] });
-      run(ops, "occurrence.move", { occurrence: placed(third), translate: [200, 50, 0] });
-      must(ops.retract(other, meta(ops, "no other component")));
+      run(ops, "occurrence.move", { occurrence: placed(third), translate: features ? [200, 50, 0] : [0, 50, 0] });
+      must(ops.retract(features ? other : second, meta(ops, "gone")));
       const corners = () => ops.sketches().find((s) => s.stepId === sketch)!.points.map((p) => p.pos);
       run(ops, "sketch.edit", { sketch });
       run(ops, "sketch.constraint.fix", { entities: ["l1.start"] });
@@ -649,7 +656,7 @@ describe("a step that a later one has to be built before", () => {
       run(ops, "sketch.finish", {});
       expectClose(corners().flat(), open.flat());
       expect(names(ops)).toContain("Turned");
-      expect(ops.getState().steps.filter((s) => s.status === "failed").map((s) => s.command)).toEqual(["component.move_features"]);
+      expect(ops.getState().steps.filter((s) => s.status === "failed").map((s) => s.command)).toEqual([failing]);
     });
 
     it("keeps a plane made through an axis that was deleted with the component", () => {

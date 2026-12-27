@@ -1408,6 +1408,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   and the extrude to component B; move A and B apart; Edit Sketch on S, project the box's edge with `path: [B]`, Finish
   Sketch. The move waits for S, so the box is read as it stood before it. Without `path` Finish Sketch warns
   (`staleOutlines` in `src/ops/replay.ts`); with it that check cannot read the edge again and says nothing.
+  Nor does it warn where the body read before its move keeps a revolve of the sketch from building, and so the move fails:
+  the two failed steps show, without the reason.
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that

@@ -1149,9 +1149,12 @@ export class Replayer {
     const needed = guessed.filter(({ move, reads }) => ctx.taken?.get(move)?.some((m) => reads.has(makerStep(m)))).map(({ step, move }) => waitKey(step, move));
     // A feature or a body such a move lists can be gone only once the steps before it have run (an answer that retracts it).
     // A move of bodies may have failed only for what was read wrongly here (a body that did not build from it), so it is
-    // told after the waits and the moves of features, which fail for what is off the path, and one at a time.
+    // told after the waits and the moves that list something off the path, which fail whatever was read, and one at a time.
     const broken = [...ctx.countedMoves].filter((id) => results.get(id)?.status !== "ok").sort((a, b) => ctx.order.get(a)! - ctx.order.get(b)!);
-    const offPath = broken.filter((id) => folded.steps[ctx.order.get(id)!]!.command === "component.move_features");
+    const offPath = broken.filter((id) => {
+      const move = folded.steps[ctx.order.get(id)!]!, bodies = move.decided?.["bodies"];
+      return move.command === "component.move_features" || (Array.isArray(bodies) && bodies.some((m) => typeof m === "string" && !ctx.onPath.has(makerStep(m))));
+    });
     const failed = needed.length ? [] : offPath.length ? offPath : broken.slice(0, 1);
     // Planes, axes and points in the log's order too: one that waited for a sketch opened again was built after later ones.
     inLogOrder(ctx.planes, ctx.order);
