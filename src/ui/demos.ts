@@ -125,7 +125,7 @@ async function pickFailed(mine: number, why: string): Promise<false | null> {
   return false;
 }
 
-/** Counts the picks and the replays begun without one (Watch Recording…, Replay Construction): a different number later
+/** Counts the picks and the replays begun without one (Watch Recording…, Replay Construction): a higher number later
  *  says that something else was put on, or dropped, meanwhile. */
 export const picks = (): number => picked + unpickedReplays();
 

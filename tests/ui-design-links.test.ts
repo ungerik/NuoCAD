@@ -458,11 +458,28 @@ describe("a link still loading", () => {
     await until(() => asked.mock.calls.length === 1);
     load();
     await picked;
-    // One the runtime refuses opened nothing either.
+    // A recording the runtime refuses opened nothing either.
     expect(await ui.replay.startReplay({ text: "no log", source: "broken.jsonl" })).toBe(false);
     send();
     expect(await link).toHaveProperty("opened");
     expect([state().doc.name, state().replay]).toEqual(["slow", null]);
+  });
+
+  it("gives way to a recording started after it that begins later still", async () => {
+    const begin = state().beginReplay;
+    let go!: () => void;
+    const held = new Promise<void>((r) => (go = r));
+    ui.store.useStore.setState({ beginReplay: async (...of) => (await held, begin(...of)) });
+    const { send, asked } = slowly();
+    const link = ui.open.openTextLink(SLOW);
+    await until(() => asked.mock.calls.length === 1);
+    const r = readDesignFile(bytesOf("ribs"));
+    if (!r.ok) throw new Error(r.what);
+    const recording = ui.replay.startReplay({ text: r.project.log, source: "ribs.nuocad" });
+    send();
+    expect(await link).toBe("replaced");
+    go();
+    expect(await recording).toBe(true);
   });
 
   it("leaves the address to what the person opened instead: a file, a demo, a recording", async () => {

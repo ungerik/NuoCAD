@@ -156,7 +156,7 @@ export async function openLink(link: DesignLink): Promise<LinkOutcome> {
   /** Whether something newer took the link's place while it loaded: another link, or a design or demo the person opened. */
   const overtaken = (): boolean => {
     if (mine !== newest) return true;
-    if (useStore.getState().designs === asked.design && picks() === pickedThen) return false;
+    if (useStore.getState().designs === asked.design && picks() <= pickedThen) return false;
     useStore.getState().say("The link was not opened, as you opened something else while it loaded");
     return true;
   };
