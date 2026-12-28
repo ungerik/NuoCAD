@@ -2805,3 +2805,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   voice notes and export history with anyone who gets the link. Headless `nuocad-mcp` has no interactive view,
   so it cannot play demos or follow `mode=view` or `mode=play`. An agent can make those links for the app to open.
 - **Priority:** P2. **Depends on:** account sign-in for L8 (account links).
+
+## P2 — Opening solidcraft designs: what is left (2026-12-28)
+
+- **What:** [The plan](docs/plans/2026-12-28-solidcraft-files.md) covers SF1 (File › Open… and `doc.open` convert a `.sc`
+  file), built. Still open:
+  - **A converter with each ported feature.** A port of a feature in the plan's "Left out of SF1" adds its converter to
+    `src/solidcraft/features.ts` in the same change. Offset face, sheet metal, split face, delete face and variable fillets
+    are missing most often in solidcraft's own files.
+  - **Bodies NuoCAD cannot build.** Reading the shapes solidcraft cached (`cache/bodies.bin`) would keep them as fixed bodies
+    and let the report compare volumes. Today a shape that differs is not noticed when the bodies' names and number agree.
+  - **Hidden bodies and sketches** come out shown.
+  - **A `.sc` file on GitHub, Dropbox, Google Drive, OneDrive or S3** is not offered in Open, and Compare Designs takes none.
+  - **Long histories.** The time grows with the square of the number of features (about 13 s for 400), and a conversion cannot
+    be stopped. Depends on "Incremental replay".
+- **Agent access.** Agents in the open app cannot open a file, a `.sc` as little as a `.nuocad`: a browser lets only the person
+  pick one. `nuocad-mcp` can.
+- **Priority:** P2. **Depends on:** the ports of the missing features.

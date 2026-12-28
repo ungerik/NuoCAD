@@ -72,6 +72,8 @@ export class CadRuntime {
   /** The replay running, if any: the session that began it (the only one shown its prefix), its histories, the player
    *  whose memo serves every prefix, the prefix shown, and which file it plays (null: the open document's own log). */
   private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps; file: number | null } | null = null;
+  /** The design last converted (design.convert) and its log: opening that log takes the design as it was built. */
+  private converted: { readonly log: string; readonly ops: PilotCadOps } | null = null;
   /** Counts the files watched in replays. */
   private watched = 0;
 
@@ -147,7 +149,8 @@ export class CadRuntime {
   /** The answer to a request that touches no design and waits for something (a decompressor that loads, a foreign file's
    *  reader): it takes no turn among the others, which are answered while it waits and wait while it works. Null for
    *  every other request, which handle() answers. */
-  aside(req: Request): Promise<Response> | null {
+  aside(req: Request, session: RuntimeSession = this.primary): Promise<Response> | null {
+    if (req?.kind === "design.convert") return this.convertDesign(req, session);
     return req?.kind === "file.convert" ? convertFile(req, registeredImporters()).then((c) => ({ kind: "file.converted", ...c })) : null;
   }
 
@@ -172,6 +175,33 @@ export class CadRuntime {
     const after = this.changeKey;
     if (after.revision !== before.revision || after.document !== before.document || after.section !== before.section) this.pushExcept(session, { kind: "revision", ...after });
     return res;
+  }
+
+  /** Puts another document in place of the open one, for `session`. */
+  private replaceWith(ops: PilotCadOps, session: RuntimeSession): void {
+    this._ops = ops;
+    this.documents++;
+    this.built.clear();
+    this.primary.activeComponent = ROOT_COMPONENT;
+    for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
+    session.held.clear();
+  }
+
+  /** Answers a `design.convert` request: the design in a solidcraft file as a NuoCAD log, with what was left out or came out
+   *  different. The open document is neither read nor changed. The converter is loaded only here, for few files need it. */
+  private async convertDesign(req: Extract<Request, { kind: "design.convert" }>, session: RuntimeSession): Promise<Response> {
+    try {
+      const [{ readSolidcraftFile }, { convertSolidcraft }] = await Promise.all([import("../solidcraft/file.js"), import("../solidcraft/convert.js")]);
+      const read = readSolidcraftFile(req.bytes);
+      if (!read.ok) return { kind: "design.converted", ok: false, error: fileRefused("E_SOLIDCRAFT", read.what) };
+      const ops = new PilotCadOps(this.kernel, this.solver, this.options);
+      const report = await convertSolidcraft(read.file, ops, this.kernel, (done, features) => session.push?.({ kind: "design.converting", done, features }));
+      const log = serializeLog(ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString());
+      this.converted = { log, ops };
+      return { kind: "design.converted", ok: true, log, assets: Object.fromEntries(ops.assets.pick(ops.assetNames())), report };
+    } catch (e) {
+      return { kind: "failed", error: internal(errorText(e)) };
+    }
   }
 
   private pushExcept(from: RuntimeSession, p: Pushed): void {
@@ -274,8 +304,9 @@ export class CadRuntime {
       case "formats":
         return { kind: "formats", formats: registeredImporters().map(({ importer: x, by }) => ({ format: x.format, title: x.title, extensions: x.extensions, by })) };
       case "file.convert":
+      case "design.convert":
         // Whoever serves this runtime answers it (CadRuntime.aside), as it takes no turn among the design's requests.
-        return { kind: "failed", error: badParams("runtime", "/kind", "a request answered in its turn: file.convert is answered by the runtime's server (CadRuntime.aside)", req.kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", `a request answered in its turn: ${req.kind} is answered by the runtime's server (CadRuntime.aside)`, req.kind) };
       case "asset.image": {
         const bytes = typeof req.name === "string" ? this.viewFor(session).assets.meshBytes(req.name) : undefined;
         const image = bytes && Number.isInteger(req.image) ? gltfImage(bytes, req.image) : null;
@@ -283,26 +314,21 @@ export class CadRuntime {
         return { kind: "asset.image", ok: true, bytes: image.bytes, mime: image.mime };
       }
       case "open": {
+        const converted = this.converted;
+        this.converted = null;
+        if (converted?.log === req.log) {
+          this.replaceWith(converted.ops, session);
+          return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings: [] };
+        }
         const parsed = parseLog(req.log, loadableCommands(), loadedParamsError);
         if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
         const { assets, warnings } = loadAssets(req.assets, parsed.log.entries.map((r) => r.entry), parsed.log.warnings);
         // A fresh document on the same kernel and solver, adopted only once it has replayed.
-        const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets });
-        this._ops = ops;
-        this.documents++;
-        this.built.clear();
-        this.primary.activeComponent = ROOT_COMPONENT;
-        for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
-        session.held.clear();
+        this.replaceWith(PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets }), session);
         return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings };
       }
       case "new":
-        this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
-        this.documents++;
-        this.built.clear();
-        this.primary.activeComponent = ROOT_COMPONENT;
-        for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
-        session.held.clear();
+        this.replaceWith(new PilotCadOps(this.kernel, this.solver, this.options), session);
         return { kind: "snapshot", snapshot: this.snapshot(session) };
       case "replay.begin": {
         let entries = this._ops.entries();

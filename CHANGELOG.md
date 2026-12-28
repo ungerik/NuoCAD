@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: open solidcraft designs (2026-12-28)
+
+This is no port iteration: no solidcraft code is copied. The files are read as solidcraft writes them at the ledger pin
+(`0b976da3bc2406ccde5b057f049805e1a13a8ab6`). The plan is
+[docs/plans/2026-12-28-solidcraft-files.md](docs/plans/2026-12-28-solidcraft-files.md).
+
+- **File › Open… takes solidcraft's design files** (`.sc`, `.solidcraft`). Sketches with their constraints and dimensions,
+  parameters, features, components and looks become steps of a new NuoCAD design, which you can edit. The solidcraft file is
+  never written.
+- **A window says what did not come over.** NuoCAD does not have every solidcraft feature yet (joints, drawings, sheet metal and
+  offset face are among the missing). Each one left out is listed with its reason, and so is each one that came out different.
+- **A shape can still differ without a note,** because the two programs compute some lofts and rounds differently and the file
+  holds no volumes to check against. Compare the parts that matter. Designs with a thousand features or more take minutes.
+- **For agents:** `doc.open` in `nuocad-mcp` opens a `.sc` file and answers what was left out in `converted`;
+  `nuocad-mcp design.sc` starts on one.
+- **New command `sketch.insert_geometry`:** many points, curves and geometric constraints in one step, under ids of your choice.
 ## v0.14.0 (2026-12-28): Blender files, and imported models in their own materials
 
 The `.blend` reader ports parts of upstream's at solidcraft `0b976da3bc24`, the ledger pin, which stays where it is:

@@ -68,7 +68,8 @@ amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts
 `file.import_mesh`, the step `file.insert_mesh` makes per mesh, `component.mirror.body`, the step
 `component.mirror` makes per body of an opposite-hand mirror, `solid.split_piece`, the step `solid.split_body` makes per
 new body (2026-12-25), and `component.apply_link_update`, the registry command
-that matches and applies new copies of linked STEP files in one undo step, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
+that matches and applies new copies of linked STEP files in one undo step, 2026-12-20, and
+`sketch.insert_geometry`, many points, curves and geometric constraints under given ids in one step, 2026-12-28): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for

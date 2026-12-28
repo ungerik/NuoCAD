@@ -303,7 +303,7 @@ export function LoadDialog() {
         <div className="load-body">
           {tab === "local-file" && (
             <div className="load-local-box">
-              <p>Open a .nuocad zip archive or bare .jsonl log from your computer.</p>
+              <p>Open a .nuocad zip archive or bare .jsonl log from your computer, or a solidcraft design (.sc), which is converted into a new NuoCAD design with its features as editable steps.</p>
               <button type="button" className="btn ok" onClick={() => { close(); void openDesign(); }}>Choose File…</button>
             </div>
           )}

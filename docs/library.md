@@ -43,7 +43,7 @@ colour). For TypeScript install the matching React types.
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly), `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
-| `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp [design.nuocad \| project-dir \| log.jsonl]`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
+| `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp [design.nuocad \| project-dir \| log.jsonl \| design.sc]`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute & MCP; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/viewer` | `DesignViewer`, an independent read-only React viewport for a snapshot, with camera and display settings and PNG capture | on mount |
 | `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, `"light"`, or any built-in/host theme id; the user's choice in Preferences wins), `themes` (host-provided `ThemeDefinition[]`), `preferences` (where the user's settings are kept, below), and `mcpTutorial` (optional `McpTutorialOptions` overriding Web/Electron edition detection, app name, MCP URL, or tutorial opener for Help › MCP Tutorial and Preferences › Compute & MCP); also exports theme helpers (`parseThemeFile`, `parseVsCodeThemeFile`, `importThemeJson`, `serializeThemeFile`, `createVividThemeColors`, `BUILT_IN_THEMES`; [docs/themes.md](themes.md)) | yes |
@@ -65,13 +65,14 @@ runtime.handle({ kind: "open", log: read.project.log });
 const measured = runtime.handle({ kind: "measure" });
 ```
 
-`handle` answers every request synchronously with a value and never throws. For `file.convert`, which is asynchronous,
-`handle` answers a `failed` value pointing to `aside`. Call `runtime.aside(req)` instead: it returns a
-`Promise<Response>` for `file.convert` and `null` for every other request. A custom in-process runtime adapter passed to
-`toolContext` (`InProcessRuntime`) may omit `aside`, in which case it converts nothing and mesh files pass through
-unchanged. `runtime.ops` is the open document's `PilotCadOps`, for calling operations as the tests and an agent do (each
-mutation takes `Meta`: intent, expected revision, operation id). OCCT and planegcs load once per process; several
-runtimes share them and keep their documents apart.
+`handle` answers every request synchronously with a value and never throws. For `file.convert` and `design.convert` (a
+solidcraft design), which are asynchronous, `handle` answers a `failed` value pointing to `aside`. Call
+`runtime.aside(req)` instead: it returns a `Promise<Response>` for those and `null` for every other request. A custom
+in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `aside`, in which case it converts
+nothing, mesh files pass through unchanged and solidcraft designs are refused. `runtime.ops` is the open document's
+`PilotCadOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
+revision, operation id). OCCT and planegcs load once per process; several runtimes share them and keep their documents
+apart.
 
 ## Read-only React viewer
 
@@ -478,11 +479,12 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   or `[::1]` (DNS rebinding: a web page must not drive the user's CAD through their browser); `allowedHosts` changes
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
-- **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | project-dir | log.jsonl] [--commands sketch.*,inspect.*]
+- **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | project-dir | log.jsonl | design.sc] [--commands sketch.*,inspect.*]
   [--tools read,execute,…] [--headless] [--no-fetch] [--version]`. It opens the file or unpacked project directory in a
   headless runtime (without one it starts an empty design, subject to auto mode below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool. `file.save` writes back or takes another
   path. A bare `.jsonl` log cannot hold assets. Use a `.nuocad` file or a project directory for those.
+  A solidcraft design (`.sc`) is converted into a new design, with what was left out on stderr, and `file.save` then needs a path.
   Use `format: "directory"` to create a folder or save into a nonempty folder without a project. Empty folders
   and existing project folders are recognized automatically. A file such as another program's `manifest.json`
   blocks the save even with that option. **An existing design at the path can be replaced without a prompt,

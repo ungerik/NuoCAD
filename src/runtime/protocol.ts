@@ -2,6 +2,7 @@
 // sends requests; the runtime owns the document, the kernel and the solver and answers with values. A Web Worker
 // carries the messages in the browser; tests call CadRuntime directly.
 
+import type { SolidcraftReport } from "../solidcraft/convert.js";
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
@@ -217,6 +218,9 @@ export type Request =
    *  by name; a bare log has none); the document stays as it was when the file is refused. An asset the log names that is
    *  not given opens with a warning (E_ASSET_MISSING): its canvas shows no image. */
   | { readonly kind: "open"; readonly log: string; readonly assets?: Readonly<Record<string, Uint8Array>> }
+  /** Builds the design of a solidcraft file (`.sc`, src/solidcraft/) as NuoCAD steps beside the open document, which it
+   *  leaves alone: the answer's log and assets are for an `open`. Answered by CadRuntime.aside, not handle, once the kernel is there. */
+  | { readonly kind: "design.convert"; readonly bytes: Uint8Array }
   /** An image's or a STEP file's bytes into the open document's assets (src/ops/assets.ts), an image checked as a canvas
    *  image (PNG or JPEG; the app draws an SVG into a PNG first, src/ui/canvasSvg.ts): its asset name, for canvas.insert's
    *  or file.insert_step's `path`. Refused when a save of the design with it, and with the files other adds hold, would
@@ -341,6 +345,8 @@ export type Response =
   | { readonly kind: "asset.image"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "opened"; readonly ok: true; readonly snapshot: Snapshot; readonly warnings: readonly string[] }
   | { readonly kind: "opened"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "design.converted"; readonly ok: true; readonly log: string; readonly assets: Readonly<Record<string, Uint8Array>>; readonly report: SolidcraftReport }
+  | { readonly kind: "design.converted"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "replay.begun"; readonly ok: true; readonly histories: Readonly<Record<History, readonly ReplayEntry[]>>; readonly warnings: readonly string[] }
   | { readonly kind: "replay.begun"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "replay.shown"; readonly ok: true; readonly history: History; readonly upTo: number; readonly snapshot: Snapshot }
@@ -395,7 +401,9 @@ export type Pushed =
    *  the changes of the Section Analysis on show, which are no revision of the design. */
   | { readonly kind: "revision"; readonly revision: number; readonly document: number; readonly section?: number }
   /** A command was registered (extensions, step E2): `registry` is the new count. */
-  | { readonly kind: "commands.changed"; readonly registry: number };
+  | { readonly kind: "commands.changed"; readonly registry: number }
+  /** How far this client's `design.convert` request has come: `done` of the solidcraft file's `features`. */
+  | { readonly kind: "design.converting"; readonly done: number; readonly features: number };
 
 export interface Push {
   readonly nuocad: typeof PROTOCOL;

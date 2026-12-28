@@ -204,6 +204,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
     `owner/repo`. For a private repository use a personal access token or sign in from the desktop app.
   - **Dropbox, Google Drive, OneDrive and S3** store a `.nuocad` file. Sign in with the service or enter
     credentials. For S3, check the [bucket settings](docs/deploy.md#s3-bucket-settings).
+- **[solidcraft designs](docs/plans/2026-12-28-solidcraft-files.md)** (`.sc`) open with File › Open… as editable NuoCAD designs:
+  sketches, constraints, parameters and features become steps. A window lists what NuoCAD could not take over and why.
 - **[Design links](docs/design-links.md)** open a design in the browser or desktop app. Share an editable copy,
   show the finished part or play its construction. Try [the ribs demo](https://nuocad.com/#demo=ribs).
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,

@@ -41,12 +41,24 @@ export const fileSave = defineCommand({
   rejected: ["compression", "cache", "preview", "overwrite", "sign, signing_key", "cache_level (upstream #25968: NuoCAD keeps no model cache)"],
 });
 
+const converted = object(
+  {
+    from: string("the file's document format, solidcraft/<n>"),
+    features: integer("how many features the file holds"),
+    converted: integer("how many of them were built"),
+    left_out: array(object({ feature: string(), type: string(), why: string() }), {}, "what is not in the design: features, parameters, joints, drawings"),
+    changed: array(object({ feature: string(), what: string() }), {}, "what is there but not as solidcraft has it"),
+    not_shown: optional(integer("how many entries of the two lists are not told")),
+  },
+  "of a solidcraft file: what became of it",
+);
+
 export const docOpen = defineCommand({
   id: "doc.open",
   effects: "file-io",
-  summary: "Open a design from a .nuocad zip file, an unpacked project directory, or a bare log, replacing the one open.",
+  summary: "Open a design from a .nuocad zip file, an unpacked project directory, a bare log, or a solidcraft file (.sc), replacing the one open.",
   params: object({ path: text(1000, "the file or project directory to open. The host decides which paths it reads") }),
-  result: object({ path: text(1000), revision: integer("the revision of the design opened"), warnings: array(text(1000)) }),
-  supported: ["path: a NuoCAD project zip (.nuocad), an unpacked project directory (manifest.json + log.jsonl, respecting .nuocad-ignore and ignoring dotfiles), or a bare log (log.jsonl)"],
+  result: object({ path: text(1000), revision: integer("the revision of the design opened"), warnings: array(text(1000)), converted: optional(converted) }),
+  supported: ["path: a NuoCAD project zip (.nuocad), an unpacked project directory (manifest.json + log.jsonl, respecting .nuocad-ignore and ignoring dotfiles), or a bare log (log.jsonl)", "a solidcraft design (.sc, .solidcraft or its document as JSON; upstream 0b976da3): each feature becomes a NuoCAD step, and converted tells what was left out or differs. The design then has no file: file.save asks for a path"],
   rejected: ["a STEP file as a new design (file.insert_step brings its bodies into the open one)", "IGES, drawings and point clouds (no imports of those yet)", "a mesh file as a new design (file.insert_mesh brings its meshes into the open one)", "up, names, units, origin, folder, reuse_import, history, reader, read_only, verify"],
 });

@@ -1,0 +1,95 @@
+# Plan: open solidcraft's design files in NuoCAD
+
+Written 2026-12-28. **Status: SF1 (open a `.sc` file as an editable NuoCAD design) built 2026-12-28.** What it leaves is
+under "Left out of SF1" and in `TODOS.md`. File formats and behaviour are solidcraft's at the ledger pin (`0b976da3bc24`).
+
+## What was asked (owner, 2026-12-28)
+
+"Implement solidcraft file import in NuoCAD."
+
+## What it does
+
+File › Open… takes solidcraft's design files (`.sc`, the older `.solidcraft`, and a bare document as JSON). So does the
+agents' `doc.open` in `nuocad-mcp`, and `nuocad-mcp design.sc`.
+
+- **The history comes over, not only the shape.** Each solidcraft feature becomes the NuoCAD step or steps that do the same,
+  in the file's order. Sketches keep their points, curves, constraints and dimensions, and parameters their expressions, so
+  a changed parameter rebuilds the part.
+- **The result is a new design.** It has no file until it is saved, so Save never writes over the `.sc`. NuoCAD does not
+  write solidcraft files.
+- **What is missing is said.** A feature NuoCAD cannot make is left out with the reason, and so is a later one that needs
+  it. A feature that came out in another form is listed with the difference. The app shows both lists in a window with a
+  Copy button. `doc.open` answers them in `converted`, at most 100 entries of each with the number not shown.
+- **The open design stays** until the new one is there. A file that is refused changes nothing.
+
+## How it works
+
+| Part | Where |
+|---|---|
+| Reading the file: the zip or JSON, its limits, the design's document, the body list solidcraft cached | `src/solidcraft/file.ts` |
+| Components, parameters, sketches, features in order, placements, looks, the report | `src/solidcraft/convert.ts` |
+| One converter per feature type | `src/solidcraft/features.ts` |
+| Sketch geometry and constraints | `src/solidcraft/sketch.ts` |
+| Finding the face, edge or corner a feature points at | `src/solidcraft/picks.ts` |
+| The runtime's `design.convert` request, run beside the open design | `src/runtime/runtime.ts` |
+
+- **Only commands build the design.** The converter calls the same registry commands a user or an agent does, so the log
+  replays, and each step can be edited.
+- **A command of its own for sketches.** `sketch.insert_geometry` adds many points, curves and geometric constraints in one
+  step under given ids. Agents can call it too. No tool in the app draws with it.
+- **Faces and edges are found by position.** solidcraft names them by its own kernel's ids, which mean nothing here. The
+  file also holds where each picked face or edge lay, and NuoCAD takes the one there. If none is there, the feature is
+  left out rather than put on a neighbour.
+- **Separate pieces are separate bodies in solidcraft.** A cut that parts a bar gives two bodies there and one here. The
+  converter splits such a body and names the pieces in solidcraft's order. The pieces of a Combine join stay one body, as in
+  solidcraft.
+- **A sketch too large for the solver** (600 joined unknowns, `src/sketch/planegcs.ts`) is drawn on fixed points without its
+  constraints and dimensions, and the report says so.
+- **The code is NuoCAD's own,** written from solidcraft's description of its container (`docs/design-container.md`) and the
+  shape of its data. No code or fixture of it is copied. `tests/fixtures/solidcraft/bracket.sc` was made with solidcraft's
+  command-line program from a script written here.
+
+## What was measured (2026-12-28)
+
+The converter ran over the 673 design files in solidcraft's own repository. Most of these are regression cases for hard
+geometry, so they say more about the limits than about ordinary designs. None crashed the converter. "Same" means the same
+bodies with the same volumes as solidcraft's own program builds.
+
+| Result | Files |
+|---|---|
+| everything converted, same bodies | 179 |
+| something left out and reported, same bodies | 115 |
+| something left out and reported, different bodies | 328 (solidcraft's program fails on 12 of them too) |
+| everything converted, different bodies, the report names a difference | 29 (it fails on 2) |
+| everything converted, different bodies, **the report says nothing** | 22 (it fails on 6) |
+
+- **The 22 unreported differences** were judged to be the two kernels disagreeing (a loft through other surfaces, a round or a
+  low dome computed differently, a body that touches itself) or corner cases of a single file. The converter cannot detect them:
+  the file holds no volume, and its cached shapes are in solidcraft's own format, which NuoCAD does not read. It does compare
+  the names and the number of the bodies with the file's list.
+- **Most frequent reasons for leaving something out:** offset face, sheet metal, T-spline surfaces, split face, delete face,
+  variable and curvature-continuous fillets, mirrored features, a patch over 3D curves, and fillets OpenCascade refuses.
+
+## Left out of SF1
+
+- **Features NuoCAD does not have:** joints, drawings, sheet metal, T-spline forms, cone, wedge, draft, offset, delete,
+  split and edit face, scale, thin extrude, variable and curvature fillets, a mirror of features, a pattern along a path or of
+  components, guide rails, a sweep or pipe along a body's edges. Each arrives with the port of its feature, and its converter
+  belongs in that change.
+- **The shapes solidcraft cached** (`cache/bodies.bin`). Reading them would let NuoCAD keep a body it cannot build as a fixed
+  shape, and compare volumes. They are records of solidcraft's kernel, not STEP.
+- **Which bodies and sketches were hidden** does not come over.
+- **Storage services.** GitHub, Dropbox, Google Drive, OneDrive and S3 list and open NuoCAD designs only. Open a `.sc` from this
+  computer.
+- **Agents in the open app** have no `doc.open` for any file: only the person can pick a file in the browser. `nuocad-mcp`
+  converts a `.sc` file, and the design it saves opens in the app.
+- **Comparing designs** (`inspect.compare_designs`, Compare Designs…) reads no `.sc` file. Open it and save it first.
+- **Time.** Every step checks all steps before it, so the time grows with the square of the number of features: about 13 s for
+  400 features measured, and by that the better part of an hour for 5,000. The app shows how far it is; it cannot be stopped. *Incremental
+  replay* in `TODOS.md` is the remedy.
+
+## When solidcraft's format changes
+
+`SOLIDCRAFT_FORMAT` in `src/solidcraft/file.ts` is the newest document format the converter was written for. A move of the
+ledger pin that raises it reads what the new format changed. Until then a newer file still opens, and the report says that
+the format is newer.

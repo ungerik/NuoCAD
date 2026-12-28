@@ -115,22 +115,27 @@ function answer(runtime: CadRuntime, held: Held, end: WorkerScope | PortEnd): vo
     if (!isTagged(envelope) || typeof envelope["id"] !== "number" || typeof envelope["body"] !== "object" || envelope["body"] === null) return;
     const id = envelope["id"];
     const body = envelope["body"] as Request;
+    /** Whether the runtime answers it beside the design's requests (CadRuntime.aside), which this starts. */
+    const beside = (): boolean => {
+      const aside = runtime.aside(body, session);
+      const failed = (err: unknown): Response => ({ kind: "failed", error: internal(errorText(err)) });
+      void aside?.catch(failed).then((r) => post(end, { nuocad: PROTOCOL, id, body: r } satisfies Envelope<Response>));
+      return aside !== null;
+    };
     // handle() answers defects itself; this is the last guard (an answer that cannot be cloned included), so the
     // client's waiting promise always resolves.
     const run = () => {
       try {
         if (held.missing !== null && needsKernel(body)) throw new Error(`OpenCascade did not load: ${held.missing}`);
+        if (beside()) return;
         end.postMessage({ nuocad: PROTOCOL, id, body: runtime.handle(body, session) } satisfies Envelope<Response>);
       } catch (err) {
         runtime.forgetHeld(session); // the answer that failed to post may have carried meshes
         post(end, { nuocad: PROTOCOL, id, body: { kind: "failed", error: internal(errorText(err)) } } satisfies Envelope<Response>);
       }
     };
-    const aside = runtime.aside(body);
-    if (aside) {
-      const failed = (err: unknown): Response => ({ kind: "failed", error: internal(errorText(err)) });
-      return void aside.catch(failed).then((r) => post(end, { nuocad: PROTOCOL, id, body: r } satisfies Envelope<Response>));
-    }
+    // Converting a design builds it, which waits for the kernel in its turn (run).
+    if (!needsKernel(body) && beside()) return;
     if (body.kind === "disconnect") leave();
     else if (held.due) {
       const needs = needsKernel(body);
