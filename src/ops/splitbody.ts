@@ -252,7 +252,7 @@ export function splitGroups(lumps: readonly SplitLump[], had: number, cells: boo
 export function splitPiece(lumps: readonly SplitLump[], group: readonly number[]): SplitPiece {
   const own = group.map((i) => lumps[i]!), main = [...own].sort(byPlace)[0]!;
   const round = (x: number) => Math.round(x * 1e6) / 1e6 || 0;
-  return { key: main.key, at: [round(main.center[0]), round(main.center[1]), round(main.center[2])], faces: [...new Set(own.flatMap((l) => l.roles))].slice(0, MAX_PIECE_FACES), ...(group.length > 1 ? { lumps: group.length } : {}) };
+  return { key: main.key, at: [round(main.center[0]), round(main.center[1]), round(main.center[2])], faces: [...new Set(own.flatMap((l) => l.faceRoles))].slice(0, MAX_PIECE_FACES), ...(group.length > 1 ? { lumps: group.length } : {}) };
 }
 
 /** The pieces a split recorded (`decided.pieces`); null when it recorded none that read. */
@@ -304,7 +304,7 @@ function pairs(a: number, b: number, likeness: (i: number, j: number) => readonl
 export function recordedGroups(lumps: readonly SplitLump[], pieces: readonly SplitPiece[]): { groups: number[][]; more: boolean } {
   const groups: number[][] = pieces.map(() => []);
   let more = false;
-  const hit = pairs(lumps.length, pieces.length, (i, j) => (lumps[i]!.key === pieces[j]!.key ? [sharedFaces(lumps[i]!.roles, pieces[j]!.faces), -apart(lumps[i]!.center, pieces[j]!.at)] : null));
+  const hit = pairs(lumps.length, pieces.length, (i, j) => (lumps[i]!.key === pieces[j]!.key ? [sharedFaces(lumps[i]!.faceRoles, pieces[j]!.faces), -apart(lumps[i]!.center, pieces[j]!.at)] : null));
   for (const [i, j] of hit) groups[j]!.push(i);
   const stand = pieces.map((_, j) => j).filter((j) => groups[j]!.length);
   lumps.forEach((l, i) => {

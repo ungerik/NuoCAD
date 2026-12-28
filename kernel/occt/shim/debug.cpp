@@ -13,6 +13,7 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/heap.h>
 #include <malloc.h>
+#include <memory>
 #include <new>
 #include <string>
 #include <unistd.h>
@@ -187,6 +188,11 @@ void in_time() {
   if (passed()) throw Stopped{};
 }
 
+std::vector<Alert>& alerts() {
+  static std::vector<Alert> all;
+  return all;
+}
+
 Handle(Message_ProgressIndicator) indicator() {
   static const Handle(Message_ProgressIndicator) one = new Deadline();
   return one;
@@ -223,7 +229,19 @@ void nk_debug_clear(void) {
   notes_written = calls_written = 0;
   last_call = nullptr;
   messages.clear();
+  nk::alerts().clear();
 }
+
+uint32_t nk_alerts_count(void) { return static_cast<uint32_t>(nk::alerts().size()); }
+const char* nk_alert_code(uint32_t at) { return nk::alerts().at(at).code.c_str(); }
+int nk_alert_parts(uint32_t at, nk_shapes** out) {
+  NK_RECIPE({
+    auto list = std::make_unique<nk_shapes>();
+    for (const TopoDS_Shape& s : nk::alerts().at(at).parts) list->add(s);
+    *out = list.release();
+  });
+}
+void nk_alerts_clear(void) { nk::alerts().clear(); }
 
 const uint8_t* nk_debug_area(void) { return reinterpret_cast<const uint8_t*>(&area); }
 uint32_t nk_debug_length(void) { return sizeof(Area); }

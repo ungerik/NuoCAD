@@ -30,13 +30,13 @@ function bodies(x: unknown, f: (b: Body) => Body): unknown {
 export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
   const inputs = process.env.NUOCAD_KERNEL_INPUTS === "1", written = new WeakMap<Body, Uint8Array>();
   const readBack = (b: Body): Body => {
-    if (!inputs) return kernel.readBody(kernel.writeBody(b));
-    written.set(b, kernel.writeBody(b));
+    if (!inputs) return kernel.readBodies(kernel.writeBodies([b]))[0]!;
+    written.set(b, kernel.writeBodies([b]));
     return b;
   };
   const check = (method: string, args: readonly unknown[]) => {
     bodies(args, (b) => {
-      const was = written.get(b), now = kernel.writeBody(b);
+      const was = written.get(b), now = kernel.writeBodies([b]);
       written.set(b, now);
       const at = was ? was.findIndex((v, i) => v !== now[i]) : -1;
       if (was && (at >= 0 || was.length !== now.length)) throw new Error(`${method} changed the bytes of a body it was given (${was.length} bytes, now ${now.length}; the first that differs is ${at}: ${was[at]}, now ${now[at]})`);

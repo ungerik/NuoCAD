@@ -134,7 +134,13 @@ TopoDS_Shape Copies::of(const TopoDS_Shape& whole) {
 
 TopoDS_Shape Copies::original(const TopoDS_Shape& part) const {
   TopoDS_Shape out = part;
-  if (const Part* known = original_of.Seek(part.TShape())) out.TShape(*known);
+  if (const Part* known = original_of.Seek(part.TShape())) {
+    out.TShape(*known);
+    return out;
+  }
+  for (const Input& input : inputs)
+    for (NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>::Iterator it(input.apart); it.More(); it.Next())
+      if (it.Value().IsSame(part)) return it.Key().Oriented(part.Orientation());
   return out;
 }
 

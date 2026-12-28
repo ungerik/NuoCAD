@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// A failure as one JSON file that fails the same way again (docs/kernel-api.md, "Reproduction files"; the format is
+// kernel/api/src/reproduction.rs). What it needs besides the request are the bodies the request names. While the instance
+// lives they are written as bytes. After a trap nothing can be written any more: a session that was traced has the requests
+// that made them, and for one that was not the file says which bodies are missing.
+//
+// The file holds the user's geometry. Nothing here sends it anywhere.
+
+import type { BodyId, Budget, Failure, Reproduction, Request, SavedCall, SavedRequest } from "../generated/api.js";
+import { bodiesIn, keyOf, withBuffers, written } from "./crossing.js";
+import type { KernelInstance, KernelResult, KernelSession } from "./instance.js";
+
+const FORMAT = "nuocad-kernel-reproduction", VERSION = 1;
+
+/** Everything a session was asked, for as long as it is traced. It keeps every file and mesh that a request held. */
+export class Trace {
+  private readonly calls: SavedCall[] = [];
+  private freed: BodyId[] = [];
+
+  get before(): readonly SavedCall[] {
+    return this.calls;
+  }
+
+  released(body: BodyId): void {
+    this.freed.push(body);
+  }
+
+  ran(request: Request, budget: Budget, result: KernelResult<unknown>): void {
+    const own = saved(request);
+    // A request that was not sent did nothing to the session.
+    if (!own) return;
+    this.calls.push({ released: this.freed, request: own, deadlineMs: budget.deadlineMs ?? null, made: result.ok ? bodiesIn(result.value) : [], spent: result.ok ? result.spent : null });
+    this.freed = [];
+  }
+}
+
+function saved(request: Request): SavedRequest | null {
+  const w = written(request);
+  return "broken" in w ? null : { json: JSON.parse(w.text) as unknown, buffers: w.buffers.map(toBase64) };
+}
+
+/** The file for `failure`, which `request` just gave in `session`. */
+export function reproductionOf(session: KernelSession, request: Request, failure: Failure, budget: Budget = {}): Reproduction {
+  const all = session.trace?.before ?? [], own = saved(request);
+  if (!own) throw new Error("the request was never sent: it holds a number that is not finite");
+  // The last call of the trace is the one that failed.
+  const before = all.slice(0, -1);
+  const made = new Set(before.flatMap((c) => c.made).map(keyOf)), named = bodiesIn(request).filter((id) => !made.has(keyOf(id)));
+  const bytes = (ids: readonly BodyId[]): Uint8Array | null => {
+    const r = ids.length ? session.untraced({ op: "writeBodies", bodies: ids }) : null;
+    return r?.ok ? r.value : null;
+  };
+  const ids = named.filter((id) => bytes([id])), missing = named.filter((id) => !ids.includes(id)), file = bytes(ids);
+  return {
+    format: FORMAT, version: VERSION, build: session.build, before, request: own, deadlineMs: budget.deadlineMs ?? null,
+    bodies: { ids, file: file ? toBase64(file) : "" }, missing, complete: !missing.length, failure,
+  };
+}
+
+/** Runs a file's requests in a session of their own on `instance`, the last one as it failed, and answers what came of it. */
+export function reproduce(instance: KernelInstance, r: Reproduction): KernelResult<unknown> {
+  if (r.format !== FORMAT || r.version !== VERSION) throw new Error(`no reproduction file of version ${VERSION}: ${r.format} ${r.version}`);
+  if (!r.complete) throw new Error(`the file lacks ${r.missing.length} of the bodies the request names`);
+  const session = instance.open(), now = new Map<string, BodyId>();
+  const made = (ids: readonly BodyId[], result: KernelResult<unknown>) => {
+    if (result.ok) bodiesIn(result.value).forEach((id, i) => ids[i] && now.set(keyOf(ids[i]), id));
+  };
+  const run = ({ json, buffers }: SavedRequest, deadlineMs: number | null) =>
+    session.run(renamed(withBuffers(structuredClone(json), buffers.map(fromBase64)), now) as Request, deadlineMs === null ? {} : { deadlineMs });
+  try {
+    if (r.bodies.ids.length) made(r.bodies.ids, session.run({ op: "readBodies", file: fromBase64(r.bodies.file) }));
+    for (const call of r.before) {
+      for (const id of call.released) {
+        const is = now.get(keyOf(id));
+        if (is) session.release(is);
+      }
+      made(call.made, run(call.request, call.deadlineMs));
+    }
+    return run(r.request, r.deadlineMs);
+  } finally {
+    session.close();
+  }
+}
+
+/** `value` with the ids the file calls bodies by exchanged for the ones they have now. */
+function renamed(value: unknown, now: ReadonlyMap<string, BodyId>): unknown {
+  if (typeof value !== "object" || value === null || ArrayBuffer.isView(value)) return value;
+  if (Array.isArray(value)) return value.map((x) => renamed(x, now));
+  const { session, serial } = value as Partial<BodyId>;
+  if (typeof session === "number" && typeof serial === "number") return now.get(keyOf({ session, serial })) ?? value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renamed(v, now)]));
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let text = "";
+  // In pieces: a call takes only so many arguments.
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+const fromBase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));

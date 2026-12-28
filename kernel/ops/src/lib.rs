@@ -4,6 +4,7 @@
 mod body;
 mod boolean;
 mod extrude;
+mod family;
 mod fault;
 mod fillet;
 mod measure;
@@ -17,11 +18,10 @@ mod tessellate;
 mod trace;
 
 use body::Body;
-use fault::{Explain, Fault, Result, Told, missing, refused};
+use fault::{Fault, Result, Told, missing};
 use nuocad_kernel_api::*;
-use nuocad_kernel_geom::js::json_numbers;
 use nuocad_kernel_occt as occt;
-use occt::Shape;
+use occt::{Kind, Shape, Shapes};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -69,6 +69,10 @@ pub struct Session {
     next: u64,
     bodies: HashMap<u64, Rc<Body>>,
     unusable: bool,
+    /// The bodies the running operation was given, in the order it asked for them.
+    given: RefCell<Vec<Rc<Body>>>,
+    /// The serial the last operation's first body has, had it made one.
+    last: u64,
 }
 
 /// What an operation made, before its bodies have ids.
@@ -99,7 +103,7 @@ fn recorded(faces: Vec<FaceOrigin>) -> History {
 
 impl Session {
     pub fn new(id: u32) -> Self {
-        Self { id, next: 1, bodies: HashMap::new(), unusable: false }
+        Self { id, next: 1, bodies: HashMap::new(), unusable: false, given: RefCell::default(), last: 1 }
     }
 
     /// Frees a body. One that is not there, or of another session, is left alone.
@@ -120,8 +124,9 @@ impl Session {
         trace::begin(operation);
         trace::deadline(budget.deadline_ms.map(|ms| start + f64::from(ms)));
         PANIC.set(None);
+        self.last = self.next;
         let made = if self.unusable { Err(Fault::Plain("an earlier fault left this session half changed".into())) } else { Ok(()) };
-        let made = made.and_then(|()| catch_unwind(AssertUnwindSafe(|| self.perform(request))).unwrap_or_else(|_| Err(Fault::Plain(String::new()))));
+        let made = made.and_then(|()| catch_unwind(AssertUnwindSafe(|| family::perform(self, request))).unwrap_or_else(|_| Err(Fault::Plain(String::new()))));
         let published = made.and_then(|outcome| {
             // From here on a panic would leave some of the bodies in.
             catch_unwind(AssertUnwindSafe(|| self.publish(outcome))).map_err(|_| {
@@ -133,10 +138,24 @@ impl Session {
         let asked = budget.deadline_ms.map(|_| occt::stop_questions());
         trace::deadline(None);
         let trace = trace::end();
-        match published {
-            Ok((value, history)) => Ok(Done { value, history, notices: Vec::new(), spent: Spent { ms, stages: trace.stages, asked } }),
+        let answer = match published {
+            Ok((value, history)) => Ok(Done { value, history, notices: trace.notices, spent: Spent { ms, stages: trace.stages, asked } }),
             Err(fault) => Err(self.failure(operation, fault, trace, ms)),
-        }
+        };
+        self.given.borrow_mut().clear();
+        occt::clear_alerts();
+        answer
+    }
+
+    /// The failure in place of the last answer, which holds a number that is not finite at `place`. The bodies it made are
+    /// freed: what has such a number is not the part that was asked for.
+    pub fn not_finite(&mut self, operation: &str, place: &str, spent: Spent) -> Box<Failure> {
+        (self.last..self.next).for_each(|serial| drop(self.bodies.remove(&serial)));
+        let detail = "the kernel measured something that is not a finite number";
+        let trace = trace::Trace { stages: spent.stages, ..Default::default() };
+        let mut failure = self.failure(operation, Fault::Plain(detail.into()), trace, spent.ms);
+        failure.debug.checks.push(Tried { what: format!("the answer's numbers are finite: {place}"), outcome: "failed".into() });
+        failure
     }
 
     fn publish(&mut self, outcome: Outcome) -> (Response, History) {
@@ -162,12 +181,18 @@ impl Session {
             (*at, *after_ms) = (stage.into(), ms);
             detail = format!("stopped at the deadline, after {} ms, during {stage}", ms.round());
         }
+        let given = std::mem::take(&mut *self.given.borrow_mut());
+        if let FailureKind::NotBuilt { alerts } = &mut kind {
+            *alerts = named_alerts(&given);
+        }
         let debug = DebugRecord {
             call,
             panic,
             stages: trace.stages,
             attempts: trace.attempts,
             checks: trace.checks,
+            given: given.iter().filter_map(|b| part_count(&b.shape)).collect(),
+            built: trace.built.as_ref().and_then(part_count),
             messages: occt::messages(),
             memory_bytes: occt::memory().0,
             live_bodies: Some(self.bodies.len() as u32),
@@ -178,88 +203,47 @@ impl Session {
 
     fn body(&self, operation: &str, id: BodyId) -> Result<Rc<Body>> {
         let found = (id.session == self.id).then(|| self.bodies.get(&id.serial)).flatten();
-        found.cloned().ok_or_else(|| missing(operation, "the kernel holds no such body", format!("body {} of session {}", id.serial, id.session)))
+        let found =
+            found.cloned().ok_or_else(|| missing(operation, "the kernel holds no such body", format!("body {} of session {}", id.serial, id.session)))?;
+        self.given.borrow_mut().push(found.clone());
+        Ok(found)
     }
+}
 
-    fn perform(&self, request: Request) -> Result<Outcome> {
-        let op = request.op();
-        Ok(match request {
-            Request::Primitive { solid, frame } => Outcome::built(primitive::primitive(&solid, &frame)?, History::default()),
-            Request::Extrude { profiles, frame, extent } => Outcome::built(extrude::extrude(&profiles, &frame, &extent)?, History::default()),
-            Request::Boolean { operation, target, tools } => {
-                let bodies = std::iter::once(&target).chain(&tools).map(|x| self.body(op, x.body)).collect::<Result<Vec<_>>>()?;
-                let operands: Vec<_> =
-                    bodies.iter().zip(std::iter::once(&target).chain(&tools)).map(|(body, x)| boolean::Operand { body, roles: &x.face_roles }).collect();
-                let boolean::Answer { body, topology, pieces, origins } = boolean::boolean(operation, operands[0], &operands[1..])?;
-                Outcome {
-                    shapes: body.into_iter().collect(),
-                    history: recorded(origins),
-                    value: Box::new(move |ids| Response::Boolean(BooleanResult { body: ids.first().copied(), topology, pieces: pieces as u32 })),
-                }
-            }
-            Request::Fillet { body, edges, radius, names, named_on } => {
-                let own = self.body(op, body)?;
-                let earlier =
-                    named_on.map(|all| all.into_iter().map(|id| id.map(|id| self.body(op, id)).transpose()).collect::<Result<Vec<_>>>()).transpose()?;
-                let made = fillet::fillet(&own, &edges, radius, names, earlier.as_deref())?;
-                Outcome::built((made.shape, made.topology), recorded(made.origins))
-            }
-            Request::Tessellate { body, purpose, tolerance } => {
-                Outcome::told(Response::Tessellation(tessellate::tessellate(&*self.body(op, body)?, purpose, tolerance)?))
-            }
-            Request::Measure { body } => Outcome::told(Response::Measures(measure::measure(&*self.body(op, body)?)?)),
-            Request::Topology { body } => {
-                let body = self.body(op, body)?;
-                Outcome::told(Response::Topology(names::plain_topology(&body.shape).explain(op, || "body topology".into())?))
-            }
-            Request::FaceSurfaces { body } => Outcome::told(Response::Surfaces(surfaces::face_surfaces(&self.body(op, body)?.shape)?)),
-            Request::Meets { a, b } => Outcome::told(Response::Meets(overlay::meets(&self.body(op, a)?.shape, &self.body(op, b)?.shape)?)),
-            Request::Transform { body, matrix } => {
-                let own = self.body(op, body)?;
-                let m = <[f64; 12]>::try_from(&matrix[..]).ok().filter(|m| m.iter().all(|x| x.is_finite()));
-                let m = m.ok_or_else(|| refused(op, "the matrix must be 12 finite numbers", json_numbers(&matrix)))?;
-                let moved = own.shape.transformed(&m).explain(op, || "1 body".into())?;
-                let same = (0..parts::faces_of(&moved)?.len() as u32).map(|k| FaceOrigin { face: k, input: 0, from: k }).collect();
-                Outcome::body(moved, recorded(same))
-            }
-            Request::FacesShare { a, face, b, other } => {
-                Outcome::told(Response::Share(overlay::faces_share(&self.body(op, a)?.shape, face, &self.body(op, b)?.shape, other)?))
-            }
-            Request::FaceStays { a, face, b, other, between } => {
-                let own = self.body(op, a)?;
-                let last = PickedFaces { body: b, faces: vec![other] };
-                let on: Vec<&PickedFaces> = std::iter::once(&last).chain(&between).collect();
-                let bodies = on.iter().map(|x| self.body(op, x.body)).collect::<Result<Vec<_>>>()?;
-                let on: Vec<(&Shape, &[u32])> = bodies.iter().zip(on).map(|(b, x)| (&b.shape, &x.faces[..])).collect();
-                Outcome::told(Response::Meets(overlay::face_stays(&own.shape, face, &on)?))
-            }
-            Request::ReadStep { file, up, frame } => {
-                let (read, left_out) = step::read_step(&file.0, up, frame)?;
-                let (mut shapes, mut rest) = (Vec::new(), Vec::new());
-                for r in read {
-                    shapes.push(Body::of(r.shape));
-                    rest.push((r.topology, r.solid, r.valid, r.entity, r.location));
-                }
-                let value = move |ids: &[BodyId]| {
-                    let shape =
-                        |(body, (topology, solid, valid, entity, location)): (&BodyId, _)| StepShape { body: *body, topology, solid, valid, entity, location };
-                    Response::Step(StepRead { shapes: ids.iter().zip(rest).map(shape).collect(), left_out: left_out as u32 })
-                };
-                Outcome { shapes, history: History::default(), value: Box::new(value) }
-            }
-            Request::WriteBody { body } => {
-                let own = self.body(op, body)?;
-                Outcome::told(Response::Bytes(Bytes(occt::write_shape(&own.shape).explain(op, || "1 body".into())?)))
-            }
-            Request::ReadBody { file } => Outcome::body(occt::read_shape(&file.0).explain(op, || format!("{} bytes", file.0.len()))?, History::default()),
-            Request::Fail { how: FailHow::Panic } => panic!("asked to panic"),
-            Request::Fail { how: FailHow::PanicHalfway } => {
-                Outcome { shapes: Vec::new(), history: History::default(), value: Box::new(|_| panic!("asked to panic halfway")) }
-            }
-            Request::Fail { how: FailHow::Trap } => {
-                occt::trap()?;
-                Outcome::told(Response::Meets(false))
-            }
-        })
+/// None where OCCT cannot tell, as with too little memory: the failure itself is what matters.
+fn part_count(shape: &Shape) -> Option<PartCount> {
+    let count = |kind| shape.distinct(kind).ok().map(|all| all.len() as u32);
+    Some(PartCount { faces: count(Kind::Face)?, edges: count(Kind::Edge)? })
+}
+
+/// As many alerts, and parts of one, as a failure lists.
+const MOST_ALERTS: usize = 50;
+
+/// What OCCT's last boolean or round said is at fault, its parts as places in the given bodies.
+fn named_alerts(given: &[Rc<Body>]) -> Vec<Alert> {
+    let said = occt::alerts();
+    if said.is_empty() {
+        return Vec::new();
     }
+    const KINDS: [(Kind, PartKind); 3] = [(Kind::Face, PartKind::Face), (Kind::Edge, PartKind::Edge), (Kind::Vertex, PartKind::Corner)];
+    let listed = |kind: Kind| -> Vec<(Shapes, parts::Places)> {
+        let all = given.iter().map(|b| b.shape.distinct(kind).unwrap_or_default());
+        all.map(|list| (parts::Places::of(&list), list)).map(|(places, list)| (list, places)).collect()
+    };
+    let inputs = KINDS.map(|(kind, name)| (kind, name, listed(kind)));
+    let places = |part: &Shape| -> Vec<PartAt> {
+        // The largest parts it has: a pair of edges that cross comes as a compound of the two.
+        for (kind, name, bodies) in &inputs {
+            let parts = part.distinct(*kind).unwrap_or_default();
+            if parts.is_empty() {
+                continue;
+            }
+            let found = |(input, (list, places)): (usize, &(Shapes, parts::Places))| {
+                parts.iter().filter_map(move |p| places.find(list, p).map(|k| PartAt { input: input as u32, kind: *name, index: k as u32 })).collect::<Vec<_>>()
+            };
+            return bodies.iter().enumerate().flat_map(found).collect();
+        }
+        Vec::new()
+    };
+    said.into_iter().take(MOST_ALERTS).map(|(code, parts)| Alert { code, parts: parts.iter().flat_map(&places).take(MOST_ALERTS).collect() }).collect()
 }

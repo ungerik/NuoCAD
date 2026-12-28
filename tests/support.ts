@@ -159,6 +159,8 @@ export function kernelReads(k: typeof kernel): Pick<
   | "chamfer"
   | "fullRound"
   | "split"
+  | "joinLumps"
+  | "memoryBytes"
   | "holds"
   | "shell"
   | "fairFaces"
@@ -232,6 +234,8 @@ export function kernelReads(k: typeof kernel): Pick<
     chamfer: k.chamfer.bind(k),
     fullRound: k.fullRound.bind(k),
     split: k.split.bind(k),
+    joinLumps: k.joinLumps.bind(k),
+    memoryBytes: k.memoryBytes.bind(k),
     holds: k.holds.bind(k),
     shell: k.shell.bind(k),
     fairFaces: k.fairFaces.bind(k),

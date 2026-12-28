@@ -8,7 +8,9 @@
 // and so does every later one, without calling into the module again. A panic that left a session half changed ends it too.
 
 import type { Answers, BodyId, BuildInfo, Budget, DebugRecord, Done, Failure, FailureKind, Request } from "../generated/api.js";
+import { withBuffers, written, type Part } from "./crossing.js";
 import { readDebugArea, type DebugArea } from "./debugRecord.js";
+import { Trace } from "./reproduction.js";
 
 /** What Emscripten's start function gives: the functions the module exports, and its memory. */
 export interface KernelModule {
@@ -51,8 +53,6 @@ export interface Crash {
 
 /** An address in the module's memory. WebAssembly gives it as a signed number, which is negative past 2 GB. */
 const place = (at: number): number => at >>> 0;
-
-type Part = Uint8Array | Float32Array | Uint32Array;
 
 export class KernelInstance {
   readonly build: BuildInfo;
@@ -117,8 +117,10 @@ export class KernelInstance {
     };
   }
 
-  open(): KernelSession {
-    return new KernelSession(this, this.alive(() => this.module._nuocad_open()) ?? 0);
+  /** A session of its own. With `trace` it keeps every request, so that a failure can be reproduced after a trap too; that
+   *  holds on to every file it was given. */
+  open({ trace = false } = {}): KernelSession {
+    return new KernelSession(this, this.alive(() => this.module._nuocad_open()) ?? 0, trace ? new Trace() : null);
   }
 
   /** @internal */
@@ -170,7 +172,7 @@ export class KernelInstance {
     const buffers: Part[] = [];
     for (let i = 1; i < count; i++) {
       const kind = words[3 * i + 2], bytes = copy(i);
-      buffers.push(kind === 2 ? new Float32Array(bytes) : kind === 3 ? new Uint32Array(bytes) : new Uint8Array(bytes));
+      buffers.push(kind === 2 ? new Float32Array(bytes) : kind === 3 ? new Uint32Array(bytes) : kind === 4 ? new Float64Array(bytes) : new Uint8Array(bytes));
     }
     this.module._nuocad_reply_free(at);
     return { text, buffers };
@@ -191,18 +193,29 @@ export class KernelInstance {
 }
 
 export class KernelSession {
-  constructor(private readonly instance: KernelInstance, private readonly id: number) {}
+  constructor(private readonly instance: KernelInstance, private readonly id: number, readonly trace: Trace | null = null) {}
+
+  get build(): BuildInfo {
+    return this.instance.build;
+  }
 
   /** Runs one operation. `input` is what a crash says it was given. */
   run<R extends Request>(request: R, budget: Budget = {}, input = ""): KernelResult<AnswerTo<R>> {
+    const result = this.untraced(request, budget, input);
+    this.trace?.ran(request, budget, result);
+    return result;
+  }
+
+  /** The same, and the trace does not hear of it.
+   *  @internal */
+  untraced<R extends Request>(request: R, budget: Budget = {}, input = ""): KernelResult<AnswerTo<R>> {
     const had = this.instance.crash;
     if (had) return this.failed(request, { type: "crashed", retried: false }, `the OCCT module trapped earlier (${had.message}); restart the process before building again`, "module state");
-    const buffers: Uint8Array[] = [];
-    // Bytes stand only at the top of a request, so nothing below is looked at.
-    const plain = Object.fromEntries(Object.entries(request).map(([k, v]) => [k, v instanceof Uint8Array ? { buffer: buffers.push(v) - 1 } : v]));
+    const given = written(request);
+    if ("broken" in given) return this.failed(request, { type: "refused", refusal: "input" }, `every number must be finite, and ${given.broken} is not`, input);
     // To the module a negative number is no deadline, and a caller's time that has run out is one.
     const deadlineMs = budget.deadlineMs === undefined ? -1 : Math.max(0, budget.deadlineMs);
-    const answer = this.instance.run(this.id, new TextEncoder().encode(JSON.stringify(plain)), buffers, deadlineMs);
+    const answer = this.instance.run(this.id, new TextEncoder().encode(given.text), given.buffers, deadlineMs);
     if (answer === "noMemory") return this.failed(request, { type: "outOfMemory" }, "the kernel has not enough memory for the request", input);
     if (!answer) return this.failed(request, { type: "crashed", retried: false }, this.instance.crash!.message, input);
     const result = JSON.parse(answer.text) as KernelResult<AnswerTo<R>>;
@@ -212,6 +225,7 @@ export class KernelSession {
 
   /** Frees a body. One of a crashed instance is left as it is. */
   release(body: BodyId): void {
+    this.trace?.released(body);
     this.instance.release(body.session, body.serial);
   }
 
@@ -228,6 +242,8 @@ export class KernelSession {
       stages: [],
       attempts: [],
       checks: [],
+      given: [],
+      built: null,
       messages: area ? [...area.notes, ...area.calls.slice(-1).map((c) => ({ ...c, text: `last call into the C++ side: ${c.text ?? "being written"}` }))].map((n) => n.text ?? "a note that was being written") : [],
       memoryBytes: this.instance.memoryBytes,
       liveBodies: null,
@@ -235,15 +251,4 @@ export class KernelSession {
     };
     return { ok: false, failure: { operation: request.op, kind, detail, input, debug } };
   }
-}
-
-/** `value` with each `{buffer: n}` in it, the value itself or one of its fields, exchanged for the n-th buffer. */
-function withBuffers<T>(value: T, buffers: readonly Part[]): T {
-  const at = (x: unknown): unknown => {
-    const n = typeof x === "object" && x !== null && !Array.isArray(x) ? (x as { buffer?: unknown }).buffer : undefined;
-    return typeof n === "number" ? buffers[n] : x;
-  };
-  const own = at(value);
-  if (own !== value) return own as T;
-  return Object.fromEntries(Object.entries(value as object).map(([k, v]) => [k, at(v)])) as T;
 }

@@ -3,11 +3,11 @@
 use crate::StageTime;
 use serde::Serialize;
 #[cfg(feature = "ts")]
-use ts_rs::TS;
+use {schemars::JsonSchema, ts_rs::TS};
 
 /// A failure as a value: the sentence NuoCAD shows, and apart from it what a developer or an agent needs.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Failure {
     /// What failed: the request's `op`, or a basic solid's kind.
     pub operation: String,
@@ -21,7 +21,7 @@ pub struct Failure {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub enum FailureKind {
     /// NuoCAD does not do it, or not with this input.
     Refused { refusal: Refusal },
@@ -40,7 +40,7 @@ pub enum FailureKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub enum Refusal {
     /// A value that no such operation takes.
     Input,
@@ -54,16 +54,38 @@ pub enum Refusal {
 
 /// What the kernel says is at fault, with the parts it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Alert {
+    /// The kernel's own word for it.
     pub code: String,
-    pub parts: Vec<String>,
+    /// The parts of the inputs. One that the operation made on the way is in none and is not listed.
+    pub parts: Vec<PartAt>,
+}
+
+/// A part of an input body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct PartAt {
+    /// The input body, counted from 0 in the order of the request.
+    pub input: u32,
+    pub kind: PartKind,
+    /// Its place among the input's distinct parts of that kind. For a face that is the topology's order.
+    pub index: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub enum PartKind {
+    Face,
+    Edge,
+    Corner,
 }
 
 /// For developers and agents. No sentence depends on it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct DebugRecord {
     /// The call into the C++ side that failed.
     pub call: Option<FailedCall>,
@@ -74,6 +96,10 @@ pub struct DebugRecord {
     pub attempts: Vec<Tried>,
     /// Every check, with its result.
     pub checks: Vec<Tried>,
+    /// What each body it was given has, in the order of the request.
+    pub given: Vec<PartCount>,
+    /// The same of the last body it had built when it failed; null where it had built none.
+    pub built: Option<PartCount>,
     /// What OCCT wrote to its messenger.
     pub messages: Vec<String>,
     pub memory_bytes: f64,
@@ -84,7 +110,7 @@ pub struct DebugRecord {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct FailedCall {
     pub function: String,
     pub step: String,
@@ -93,14 +119,22 @@ pub struct FailedCall {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Panic {
     pub message: String,
     pub place: String,
 }
 
+/// How many distinct faces and edges a body has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct PartCount {
+    pub faces: u32,
+    pub edges: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Tried {
     pub what: String,
     pub outcome: String,
@@ -108,7 +142,7 @@ pub struct Tried {
 
 /// What this module was built from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct BuildInfo {
     /// A hash over everything the module was built from.
     pub id: String,

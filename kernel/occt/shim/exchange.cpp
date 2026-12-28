@@ -4,7 +4,7 @@
 
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRep_Tool.hxx>
-#include <BinTools.hxx>
+#include <BinTools_ShapeSet.hxx>
 #include <Geom_Surface.hxx>
 #include <STEPControl_Reader.hxx>
 #include <ShapeFix_Solid.hxx>
@@ -83,23 +83,45 @@ const uint8_t* nk_bytes_data(const nk_bytes* bytes, uint32_t* length) {
 }
 void nk_bytes_free(nk_bytes* bytes) { delete bytes; }
 
-int nk_write(const nk_shape* shape, nk_bytes** out) {
+int nk_write(const nk_shape* const* shapes, uint32_t count, nk_bytes** out) {
   NK_RECIPE({
     Kept kept;
     std::ostream stream(&kept);
-    BinTools::Write(nk::unused(shape->shape), stream, false, false, BinTools_FormatVersion_VERSION_4);
+    // As BinTools::Write does with one shape: a set of all parts, and then the shapes by their places in it.
+    BinTools_ShapeSet set;
+    set.SetWithTriangles(false);
+    set.SetWithNormals(false);
+    set.SetFormatNb(BinTools_FormatVersion_VERSION_4);
+    std::vector<TopoDS_Shape> own;
+    for (uint32_t i = 0; i < count; i++) {
+      // One body given twice, as another placed or turned one of the same parts, is one in the bytes too.
+      TopoDS_Shape shape;
+      for (uint32_t k = 0; k < i && shape.IsNull(); k++)
+        if (shapes[k]->shape.IsPartner(shapes[i]->shape)) shape = own[k].Located(shapes[i]->shape.Location(), false).Oriented(shapes[i]->shape.Orientation());
+      own.push_back(shape.IsNull() ? nk::unused(shapes[i]->shape) : shape);
+      set.Add(own.back());
+    }
+    set.Write(stream);
+    for (const TopoDS_Shape& shape : own) set.Write(shape, stream);
     if (!stream.good()) throw nk::NotBuilt{"OCCT could not write the body"};
     *out = new nk_bytes{std::move(kept.data)};
   });
 }
 
-int nk_read(const uint8_t* data, uint32_t length, nk_shape** out) {
+int nk_read(const uint8_t* data, uint32_t length, nk_shapes** out) {
   NK_RECIPE({
     Bytes bytes(data, length);
     std::istream stream(&bytes);
-    auto made = std::make_unique<nk_shape>();
-    BinTools::Read(made->shape, stream);
-    if (made->shape.IsNull()) throw nk::NotBuilt{"the bytes are no body"};
+    BinTools_ShapeSet set;
+    set.SetWithTriangles(true);
+    set.Read(stream);
+    auto made = std::make_unique<nk_shapes>();
+    do {
+      TopoDS_Shape shape;
+      set.ReadSubs(shape, stream, set.NbShapes());
+      if (shape.IsNull()) throw nk::NotBuilt{"the bytes are no body"};
+      made->add(shape);
+    } while (stream.peek() != std::istream::traits_type::eof());
     *out = made.release();
   });
 }

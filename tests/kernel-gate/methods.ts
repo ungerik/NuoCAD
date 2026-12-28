@@ -13,7 +13,7 @@ const EVERY = {
   fillet: 1, fullRound: 1, chamfer: 1, shell: 1, draftFaces: 1, offsetFaces: 1, thicken: 1,
   sweep: 1, sweepPath: 1, screwSweep: 1, revolve: 1, revolveProfiles: 1, loftProfiles: 1, wrap: 1,
   extrudeSheet: 1, revolveSheet: 1, sweepSheet: 1, loftSheet: 1, stitch: 1, unstitch: 1, reverseFaces: 1, patchRegions: 1, patchEdges: 1,
-  trim: 1, split: 1, untrim: 1, extend: 1, ruled: 1, blend: 1, boundaryLoop: 1, boundaryNetwork: 1, surfaceCorner: 1, matchSurface: 1, fairFaces: 1,
+  trim: 1, split: 1, joinLumps: 1, untrim: 1, extend: 1, ruled: 1, blend: 1, boundaryLoop: 1, boundaryNetwork: 1, surfaceCorner: 1, matchSurface: 1, fairFaces: 1,
   readStep: 1, writeStep: 1, writeStepAssembly: 1, meshToSolid: 1,
   section: 1, sectionRegions: 1, silhouette: 1,
   memoryBytes: 1,

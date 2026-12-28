@@ -2,7 +2,6 @@
 // were, and a next call that works; after a trap in the C++ side, an instance that refuses every call and can still be read.
 
 import { describe, expect, it } from "vitest";
-import { failureBehind } from "../../src/kernel/module.js";
 import { KernelFailure } from "../../src/kernel/types.js";
 import { FLAT } from "./exercise.js";
 import { failureOf, MODULE_FOLDER, openModule } from "./module.js";
@@ -21,8 +20,7 @@ describe("a failure", () => {
       }
     })();
     expect((why as object).constructor).toBe(KernelFailure);
-    expect(failureBehind(why)).toMatchObject({ kind: { type: "notBuilt" }, debug: { attempts: [{ what: "a round of 50 mm on 12 edge(s)" }] } });
-    expect(failureBehind(new KernelFailure("x", "y", "z"))).toBeUndefined();
+    expect((why as KernelFailure).failure).toMatchObject({ kind: { type: "notBuilt" }, debug: { attempts: [{ what: "a round of 50 mm on 12 edge(s)" }] } });
   });
 
   it("of a fillet and a panic leave the bodies as they were, and the next call works", async () => {
@@ -32,7 +30,7 @@ describe("a failure", () => {
     if (!box.ok) throw new Error("no cube");
     const { body } = box.value;
     const bytes = () => {
-      const r = session.run({ op: "writeBody", body });
+      const r = session.run({ op: "writeBodies", bodies: [body] });
       if (!r.ok) throw new Error(r.failure.detail);
       return [...r.value];
     };
@@ -47,7 +45,7 @@ describe("a failure", () => {
     const panicked = run({ op: "fail", how: "panic" });
     if (panicked.ok) throw new Error("no panic");
     expect(panicked.failure).toMatchObject({ kind: { type: "internal", unusable: false }, debug: { panic: { message: "asked to panic" }, liveBodies: 1 } });
-    expect(panicked.failure.debug.panic!.place).toMatch(/lib\.rs:\d+$/);
+    expect(panicked.failure.debug.panic!.place).toMatch(/session\.rs:\d+$/);
     expect(bytes()).toEqual(before);
 
     // The next body is the second there is: neither failure left one.
@@ -83,7 +81,7 @@ describe("a failure", () => {
     // The checked builds carry the names themselves.
     const stack = namedStackOf(crash.stack, MODULE_FOLDER);
     // The optimizer may have put the shim's function into its caller; the notes above name it in any case.
-    expect(stack).toMatch(/Session[^\n]*perform[\s\S]*nuocad_run/);
+    expect(stack).toMatch(/perform[\s\S]*Session[^\n]*run[\s\S]*nuocad_run/);
     if (stack !== crash.stack) expect(stack).toMatch(/ at kernel\/occt\/shim\/debug\.cpp:\d+ \([\s\S]* at kernel\/ops\/src\/lib\.rs:\d+ \([\s\S]* at kernel\/wasm\/src\/lib\.rs:\d+ \(/);
 
     const later = failureOf(kernel, { op: "topology", body: id });

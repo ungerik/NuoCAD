@@ -34,7 +34,7 @@ const xz = (y: number, z = 0): Plane => ({ origin: [0, y, z], x_dir: [1, 0, 0], 
 const xy = (z: number, y = 0): Plane => ({ origin: [0, y, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
 
 /** Whether a point is in, on or outside the design's one body. */
-const where = (ops: PilotCadOps, p: P3) => kernel.where(ops.displayBodies()[0]!.body, p);
+const where = (ops: PilotCadOps, p: P3) => kernel.where(ops.displayBodies()[0]!.body, [p])[0]!;
 
 /** Upstream's L bracket (7500 mm³): a plate 40 × 20 × 5 and a wall 5 × 20 × 40 on it, with a line from the wall to the
  *  plate on the plane halfway across. */

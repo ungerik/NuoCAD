@@ -107,6 +107,10 @@ unsafe extern "C" {
     pub fn nk_shapes_count(list: *const nk_shapes) -> u32;
     pub fn nk_shapes_take(list: *mut nk_shapes, at: u32) -> *mut nk_shape;
     pub fn nk_shapes_free(list: *mut nk_shapes);
+    pub fn nk_alerts_count() -> u32;
+    pub fn nk_alert_code(at: u32) -> *const c_char;
+    pub fn nk_alert_parts(at: u32, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_alerts_clear();
     pub fn nk_explore(shape: *const nk_shape, kind: c_int, distinct: c_int, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_transform(shape: *const nk_shape, matrix: *const f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_compound(shapes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
@@ -180,8 +184,8 @@ unsafe extern "C" {
     pub fn nk_mesh_free(mesh: *mut nk_mesh);
     pub fn nk_bytes_data(bytes: *const nk_bytes, length: *mut u32) -> *const u8;
     pub fn nk_bytes_free(bytes: *mut nk_bytes);
-    pub fn nk_write(shape: *const nk_shape, out: *mut *mut nk_bytes) -> c_int;
-    pub fn nk_read(data: *const u8, length: u32, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_write(shapes: *const *const nk_shape, count: u32, out: *mut *mut nk_bytes) -> c_int;
+    pub fn nk_read(data: *const u8, length: u32, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_step_read(data: *const u8, length: u32, readable: *mut c_int, whole: *mut *mut nk_shape, out: *mut *mut nk_step) -> c_int;
     pub fn nk_step_entities(step: *mut nk_step, solids: *const *const nk_shape, solid_count: u32, shells: *const *const nk_shape, shell_count: u32, out: *mut u32) -> c_int;
     pub fn nk_step_free(step: *mut nk_step);

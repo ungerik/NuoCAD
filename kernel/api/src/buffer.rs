@@ -9,6 +9,7 @@ use std::cell::RefCell;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Buffer {
     F32(Vec<f32>),
+    F64(Vec<f64>),
     U32(Vec<u32>),
     U8(Vec<u8>),
 }
@@ -21,6 +22,16 @@ thread_local! {
 /// The buffers that writing the last answer as JSON left beside it.
 pub fn take_out() -> Vec<Buffer> {
     OUT.take()
+}
+
+/// The first of them that holds a number which is not finite.
+pub(crate) fn broken_buffer() -> Option<usize> {
+    let broken = |b: &Buffer| match b {
+        Buffer::F32(x) => x.iter().any(|x| !x.is_finite()),
+        Buffer::F64(x) => x.iter().any(|x| !x.is_finite()),
+        Buffer::U32(_) | Buffer::U8(_) => false,
+    };
+    OUT.with_borrow(|all| all.iter().position(broken))
 }
 
 /// The buffers that come with the request read next.
@@ -56,16 +67,37 @@ macro_rules! numbers {
                 place(to, Buffer::$variant(self.0.clone()))
             }
         }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+                const SIZE: usize = size_of::<$item>();
+                let at = Place::deserialize(from)?.buffer;
+                let bytes = IN.with_borrow_mut(|all| all.get_mut(at).and_then(Option::take));
+                let bytes = bytes.ok_or_else(|| D::Error::custom(format!("the request has no buffer {at}")))?;
+                if !bytes.len().is_multiple_of(SIZE) {
+                    return Err(D::Error::custom(format!("buffer {at} has {} bytes, which are no numbers of {SIZE}", bytes.len())));
+                }
+                Ok(Self(bytes.chunks_exact(SIZE).map(|b| <$item>::from_le_bytes(b.try_into().expect("a chunk's size"))).collect()))
+            }
+        }
+
+        #[cfg(feature = "ts")]
+        impl schemars::JsonSchema for $name {
+            fn schema_name() -> std::borrow::Cow<'static, str> {
+                stringify!($name).into()
+            }
+            fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+                schemars::json_schema!({
+                    "description": concat!($doc, " The text names the buffer beside it."),
+                    "type": "object",
+                    "properties": { "buffer": { "type": "integer", "minimum": 0 } },
+                    "required": ["buffer"]
+                })
+            }
+        }
     };
 }
 numbers!(Floats, f32, F32, "Float32Array", "Numbers of 32 bits, which JavaScript gets as an array it owns.");
+numbers!(Doubles, f64, F64, "Float64Array", "Numbers of 64 bits, which JavaScript gets as an array it owns.");
 numbers!(Indices, u32, U32, "Uint32Array", "Indices, which JavaScript gets as an array it owns.");
 numbers!(Bytes, u8, U8, "Uint8Array", "A file's bytes.");
-
-impl<'de> Deserialize<'de> for Bytes {
-    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        let at = Place::deserialize(from)?.buffer;
-        let taken = IN.with_borrow_mut(|all| all.get_mut(at).and_then(Option::take));
-        taken.map(Self).ok_or_else(|| D::Error::custom(format!("the request has no buffer {at}")))
-    }
-}

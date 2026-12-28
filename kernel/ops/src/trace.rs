@@ -1,11 +1,11 @@
 //! What an operation says about itself: its stages with their times, the ways it tried and the checks it made. Kept for
 //! the answer, and written into the shim's debug area as it happens, where it outlives a trap.
 
-use nuocad_kernel_api::{StageTime, Tried};
+use nuocad_kernel_api::{Notice, NoticeCode, StageTime, Tried};
 use nuocad_kernel_occt as occt;
 use std::cell::RefCell;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct Trace {
     pub stages: Vec<StageTime>,
     pub attempts: Vec<Tried>,
@@ -14,6 +14,9 @@ pub struct Trace {
     pub running: Vec<&'static str>,
     /// The innermost stage of the last failure, until another stage begins: whoever hears of it may go on another way.
     pub failed: Option<&'static str>,
+    /// The last body it built, whatever came of it.
+    pub built: Option<occt::Shape>,
+    pub notices: Vec<Notice>,
 }
 
 /// As many attempts and checks as an answer lists: a search can make thousands.
@@ -71,6 +74,17 @@ pub fn stage<T, E>(name: &'static str, part: impl FnOnce() -> Result<T, E>) -> R
         }
     });
     out
+}
+
+/// Keeps a body that was built, so that a failure can say what it had.
+pub fn built(shape: &occt::Shape) {
+    TRACE.with_borrow_mut(|t| t.built = Some(shape.clone()));
+}
+
+/// A reservation about what the operation answers, as a sentence for the user.
+#[expect(dead_code, reason = "a chamfer and an offset have the first ones, and the kernel has neither yet")]
+pub fn notice(code: NoticeCode, detail: impl Into<String>) {
+    TRACE.with_borrow_mut(|t| t.notices.push(Notice { code, detail: detail.into() }));
 }
 
 /// One way that was tried, with what came of it.

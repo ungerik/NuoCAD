@@ -142,7 +142,9 @@ fn through_union(made: &[FaceOrigin], union: &[FaceOrigin]) -> Vec<FaceOrigin> {
 fn built(kind: BooleanKind, args: &[&Shape], tools: &[&Shape], merge: bool, errors: impl Fn() -> Fault, invalid: impl Fn() -> Fault) -> Result<Boolean> {
     let mut builder =
         trace::stage("intersect", || Boolean::new(kind, args, tools, 0.0, true)).map_err(|e| if e.code == Code::NotBuilt { errors() } else { e.into() })?;
-    if !trace::check(format!("the {} is a valid shape", word(kind)), trace::stage("check", || builder.shape()?.is_valid())?) {
+    let bare = builder.shape()?;
+    trace::built(&bare);
+    if !trace::check(format!("the {} is a valid shape", word(kind)), trace::stage("check", || bare.is_valid())?) {
         return Err(invalid());
     }
     trace::stage("merge", || builder.simplify(merge, UNIFY_ANGLE))?;

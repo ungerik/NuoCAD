@@ -17,7 +17,7 @@ describe("a deadline", () => {
       return { ...(r.value as BooleanResult), body: null };
     };
     const inputs = () => [a, b].map((body) => {
-      const r = kernel.request({ op: "writeBody", body });
+      const r = kernel.request({ op: "writeBodies", bodies: [body] });
       return r.ok ? [...r.value] : null;
     });
     const before = answer(), bytes = inputs();

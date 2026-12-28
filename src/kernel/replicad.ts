@@ -63,7 +63,12 @@ import {
   MIN_SOLID_MM,
   clearsAxis,
   MIN_SHELL_MM,
+  nameBy,
+  namedAs,
   OPEN_BODY,
+  type Notice,
+  type SplitEdges,
+  type SplitLumps,
   type Body,
   type BooleanOperation,
   type BooleanResult,
@@ -1275,7 +1280,7 @@ export class ReplicadKernel implements GeometryKernel {
       // Every referenced edge must still be on the body: an earlier fillet may have rounded it away, and a
       // silent drop would build a different part than the one asked for.
       const picked = edgeMidpoints === "all" ? shape.edges : namedEdges("fillet", shape, edgeMidpoints, earlierBodies("fillet", body, namedOn));
-      const names: FilletNames = given ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` };
+      const names: FilletNames = given ?? { topology: this.topology(body), blend: namedAs("blend") };
       const made = withTemps((temps) => {
         temps.push(...(picked as unknown as Occ[]));
         if (!picked.length) throw new KernelFailure("fillet", "no edge to round", summary);
@@ -1294,7 +1299,7 @@ export class ReplicadKernel implements GeometryKernel {
     const shape = brep(body, "fullRound"), summary = `faces ${faces.join(", ")}`;
     try {
       refuseOpen("fullRound", shape, summary);
-      const made = fullRoundShape(shape, faces, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
+      const made = fullRoundShape(shape, faces, names ?? { topology: this.topology(body), blend: namedAs("blend") });
       return { body: { __brand: "Body", shape: made.shape } as ReplicadBody, topology: made.topology, radius: made.radius };
     } catch (e) {
       latchTrap(e);
@@ -1303,14 +1308,14 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; warning?: string } {
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; notices?: readonly Notice[] } {
     refuseIfTrapped("chamfer");
-    return chamferedShape(brep(body, "chamfer"), earlierBodies("chamfer", body, namedOn), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
+    return chamferedShape(brep(body, "chamfer"), earlierBodies("chamfer", body, namedOn), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: namedAs("blend") });
   }
 
   shell(body: Body, open: readonly number[], options: ShellOptions, names?: ShellNames): { body: Body; topology: Topology; pieces: number } {
     refuseIfTrapped("shell");
-    return shelledShape(brep(body, "shell"), open, options, names ?? { topology: this.topology(body), inner: (role) => `inner(${role})`, opening: (role) => `opening(${role})` });
+    return shelledShape(brep(body, "shell"), open, options, names ?? { topology: this.topology(body), inner: namedAs("inner"), opening: namedAs("opening") });
   }
 
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
@@ -1415,15 +1420,14 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  where(body: Body, p: Vec3): "in" | "on" | "out" {
+  where(body: Body, points: readonly Vec3[]): ("in" | "on" | "out")[] {
     refuseIfTrapped("where");
     const shape = brep(body, "where").wrapped as unknown as Occ;
     return withTemps((temps) => {
       const solids = explore(shape, "TopAbs_SOLID"), shells = explore(shape, "TopAbs_SHELL");
       temps.push(...solids, ...shells);
       if (!solids.length) throw new KernelFailure("where", "a surface body has no inside", "1 body");
-      if (shells.some((x) => pointDistance(x, p) <= EPS)) return "on";
-      return solids.some((x) => pointDistance(x, p) <= EPS) ? "in" : "out";
+      return points.map((p) => (shells.some((x) => pointDistance(x, p) <= EPS) ? "on" : solids.some((x) => pointDistance(x, p) <= EPS) ? "in" : "out"));
     });
   }
 
@@ -2171,12 +2175,25 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  split(source: NamedBody, cuts: readonly SplitCut[], group: (lumps: readonly SplitLump[], had: number) => readonly (readonly number[])[], sides?: ReadonlySet<string>): { body: Body; topology: Topology }[] {
+  split(source: NamedBody, cuts: readonly SplitCut[], sides?: readonly string[]): SplitLumps {
     refuseIfTrapped("split");
     const shape = brep(source.body, "split"), summary = `${cuts.length} cut(s): ${cuts.map((c) => c.tool.kind).join(", ")}`;
     for (const { tool } of cuts) if ("body" in tool) brep(tool.body, "split");
     try {
-      return splitShape(shape, source, cuts, group, sides, summary);
+      return splitShape(shape, source, cuts, sides, summary);
+    } catch (e) {
+      latchTrap(e);
+      if (e instanceof KernelFailure) throw e;
+      throw explain("split", e, summary);
+    }
+  }
+
+  joinLumps(lumps: readonly RoledBody[], edges: SplitEdges): { body: Body; topology: Topology } {
+    // Its failures are the split's: a user knows of no second operation.
+    refuseIfTrapped("split");
+    const summary = `${lumps.length} piece(s)`;
+    try {
+      return joinedLumps(lumps.map((l) => ({ shape: brep(l.body, "split"), roles: l.faceRoles })), edges, summary);
     } catch (e) {
       latchTrap(e);
       if (e instanceof KernelFailure) throw e;
@@ -3031,7 +3048,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
     const closed = dist(pieceEnd(pieces[pieces.length - 1]!), start) < EPS;
     const world = (p: Vec2): [number, number, number] => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
-    const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
+    const wallRole = wallNames(section);
     const turn = this.twistOf(section, pieces, orientation, twist, summary);
     // Round corners: OCCT's own mitres where they are right, so that a sweep keeps the faces it had, else upstream's way.
     const round = turn || asSaved ? null : mitredPath(pieces, orientation, frame, loops);
@@ -3123,7 +3140,7 @@ export class ReplicadKernel implements GeometryKernel {
    *  plain sweep has one face over several pieces of the path (the flat sides round a bend in their plane), the twisted one
    *  has a face for each: the nearest keeps the name, and the others get numbers of their own along the path. */
   private twistRoles(section: SweepSection, pieces: readonly SpacePiece[], orientation: SweepOrientation, motion: TwistMotion, frame: Frame): Map<ProfileLoop, string[]> {
-    const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
+    const wallRole = wallNames(section);
     const loops = [section.outer, ...section.holes].map((loop) => {
       const made = twistedLoop(motion, frame, loop);
       return { loop, walls: typeof made === "string" ? [] : made.walls.map((w) => ({ base: wallRole(w.curve.curveId), center: w.center, role: "" })) };
@@ -7398,7 +7415,7 @@ function roundedEdges(shape: Shape3D, picked: readonly Edge[], all: boolean, rad
       const mid = tuple(e.pointAt(0.5));
       const edge = names.topology.edges.find((x) => dist(x.midpoint, mid) < EPS);
       const generated = listed(builder.Generated(e.wrapped));
-      if (edge) claim(indicesOf(generated), names.blend(edge.role));
+      if (edge) claim(indicesOf(generated), nameBy(names.blend, edge.role));
       free(...generated);
     }
     // A corner patch where rounds meet: after the corner it rounds (upstream names it after one of the edges).
@@ -7408,7 +7425,7 @@ function roundedEdges(shape: Shape3D, picked: readonly Edge[], all: boolean, rad
       if (role === null) {
         // Only a face around a corner: anything else the history did not explain stays numbered.
         const corner = nearest(names.topology.vertices ?? [], center);
-        role = corner && dist(corner.point, center) <= 2 * radius ? names.blend(corner.role) : `face:${index}`;
+        role = corner && dist(corner.point, center) <= 2 * radius ? nameBy(names.blend, corner.role) : `face:${index}`;
       }
       return { index, role: role as string, center, normal: tuple(f.normalAt()) };
     });
@@ -8974,7 +8991,7 @@ function fullRoundShape(shape: Shape3D, picks: readonly [number, number, number]
     if (!validShape(made.shape)) throw new KernelFailure("fullRound", "the kernel could not build this round (the result is not a valid solid)", `radius ${r}`);
     const faces = made.shape.faces;
     temps.push(...(faces as unknown as Occ[]));
-    const nameOf = (role: string) => (role === ROUND ? names.blend(roles[picks[1]]!) : roles[Number(role)]!);
+    const nameOf = (role: string) => (role === ROUND ? nameBy(names.blend, roles[picks[1]]!) : roles[Number(role)]!);
     const raw = faces.map((f, index): RawFace => ({ index, role: nameOf(made.roles[index]!), ...(made.also[index]!.length ? { also: made.also[index]!.map(nameOf) } : {}), center: tuple(f.center), normal: tuple(f.normalAt()) }));
     const topology = namedTopology(made.shape, raw);
     keepFrom(temps, made.shape);
@@ -9414,7 +9431,7 @@ function mitred(shape: Shape3D, roles: readonly (string | null)[], corners: read
 /** chamfer (upstream chamfer and chamfer_sides, crates/kernel-solidcore/src/blend.rs at b01cd951): BRepFilletAPI_MakeChamfer
  *  on the edges at the given points, each with its tangent chain, and the result's faces named from its history. The
  *  point `i` is the middle of an edge of `namedOn[i]`, the body as an earlier step made it (none: of `shape` itself). */
-function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | undefined)[], edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology; warning?: string } {
+function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | undefined)[], edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology; notices?: readonly Notice[] } {
   const o = occ();
   const operation = "chamfer";
   const { distance, distance2, angle } = size;
@@ -9590,7 +9607,7 @@ function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | unde
     // A bevel is named after the edge it replaced, picked or of its chain, and the patch where bevels meet after its corner.
     for (const k of chains.flat()) {
       const role = edgeRole(k);
-      if (role !== undefined) claim(images(builder.Generated(owners[k]!.edge)), names.blend(role));
+      if (role !== undefined) claim(images(builder.Generated(owners[k]!.edge)), nameBy(names.blend, role));
     }
     for (const k of chains.flat()) {
       const ends = explore(owners[k]!.edge, "TopAbs_VERTEX");
@@ -9601,7 +9618,7 @@ function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | unde
         temps.push(vertex, p);
         const at: Vec3 = [Number(p.X()), Number(p.Y()), Number(p.Z())];
         const corner = names.topology.vertices?.find((x) => dist(x.point, at) < EPS);
-        if (corner) claim(images(builder.Generated(v)), names.blend(corner.role));
+        if (corner) claim(images(builder.Generated(v)), nameBy(names.blend, corner.role));
       }
     }
     let named: readonly { face: Occ; role: string }[] = resultFaces.map((face, k) => ({ face, role: resultRoles[k] ?? `face:${k}` }));
@@ -9658,7 +9675,7 @@ function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | unde
       const r = cast(face as never) as unknown as ReplicadFace;
       return { index, role, center: tuple(r.center), normal: tuple(r.normalAt()) };
     });
-    const out = { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: namedTopology(made, raw), ...(warning ? { warning } : {}) };
+    const out = { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: namedTopology(made, raw), ...(warning ? { notices: [{ code: "cornerFlat" as const, detail: warning }] } : {}) };
     made = null;
     return out;
   } catch (e) {
@@ -10493,7 +10510,7 @@ function shelledShape(shape: Shape3D, open: readonly number[], options: ShellOpt
           shape: part.shape,
           roles: part.faces.map(({ kind, face }) => {
             const role = roleOf(index[face]!);
-            return kind === "rim" ? role : kind === "opening" ? names.opening(role) : (kind === "offset") === (s === 1) ? role : names.inner(role);
+            return kind === "rim" ? role : kind === "opening" ? nameBy(names.opening, role) : (kind === "offset") === (s === 1) ? role : nameBy(names.inner, role);
           }),
         };
       };
@@ -13527,6 +13544,12 @@ function extendedChain(chain: SegmentChain, reach: number): SegmentChain {
   return out;
 }
 
+/** The name of the wall a curve of `section` grows. */
+const wallNames = ({ wallRole = { before: "side:", after: "" } }: SweepSection) => (curveId: string): string => nameBy(wallRole, curveId);
+
+/** The name of a face along `cut`, by the face of the tool body or the curve it lies on. */
+const cutRole = ({ role }: SplitCut, face: number, curve = ""): string => (typeof role === "string" ? role : "before" in role ? nameBy(role, curve) : (role[face] ?? `face:${face}`));
+
 /** The cutter of one cut through `body`. */
 function splitCutter(cut: SplitCut, body: Shape3D, temps: Occ[], summary: string): Cutter {
   const { tool } = cut;
@@ -13545,7 +13568,7 @@ function splitCutter(cut: SplitCut, body: Shape3D, temps: Occ[], summary: string
   switch (tool.kind) {
     case "plane": {
       const n = unit(tool.normal), face = trimCutter(tool, body, temps, summary, "split");
-      return { shape: face, faces: [face], toFirst: () => n, role: () => cut.role({ face: 0 }), onFirst: (p) => dot(sub(p, tool.origin), n) > 0 };
+      return { shape: face, faces: [face], toFirst: () => n, role: () => cutRole(cut, 0), onFirst: (p) => dot(sub(p, tool.origin), n) > 0 };
     }
     case "surface": {
       const face = trimCutter(tool, body, temps, summary, "split");
@@ -13553,7 +13576,7 @@ function splitCutter(cut: SplitCut, body: Shape3D, temps: Occ[], summary: string
       const picked = facesOf((tool.body as ReplicadBody).shape.wrapped as unknown as Occ)[tool.face]!, o = occ();
       const turned = picked.Orientation() === o.TopAbs_Orientation.TopAbs_REVERSED ? 1 : -1;
       const faces = [face], toFirst = (k: number, p: Vec3) => scale3(normalAt(faces[k]!, p), turned);
-      return { shape: face, faces, toFirst, role: () => cut.role({ face: tool.face }), onFirst: nearestSide(faces, toFirst) };
+      return { shape: face, faces, toFirst, role: () => cutRole(cut, tool.face), onFirst: nearestSide(faces, toFirst) };
     }
     case "faces": {
       const all = facesOf((tool.body as ReplicadBody).shape.wrapped as unknown as Occ);
@@ -13561,7 +13584,7 @@ function splitCutter(cut: SplitCut, body: Shape3D, temps: Occ[], summary: string
       if (!of.length || of.some((k) => !all[k])) throw new KernelFailure("split", "the tool body has no such face", summary);
       const faces = of.map((k) => all[k]!), toFirst = (k: number, p: Vec3) => scale3(normalAt(faces[k]!, p), -1);
       const inside = tool.faces === "all" ? insideTest((tool.body as ReplicadBody).shape.wrapped as unknown as Occ, temps) : null;
-      return { shape: compoundOf(faces, temps), faces, toFirst, role: (k) => cut.role({ face: of[k]! }), onFirst: inside ?? nearestSide(faces, toFirst) };
+      return { shape: compoundOf(faces, temps), faces, toFirst, role: (k) => cutRole(cut, of[k]!), onFirst: inside ?? nearestSide(faces, toFirst) };
     }
     case "curves": {
       const { frame } = tool, along = unit(frame.normal);
@@ -13575,7 +13598,7 @@ function splitCutter(cut: SplitCut, body: Shape3D, temps: Occ[], summary: string
         const run = add(scale3(frame.xDir, t[0]), frame.yDir, t[1]), n = normalAt(faces[k]!, p);
         return dot(cross(run, along), n) >= 0 ? n : scale3(n, -1);
       };
-      return { shape, faces, toFirst, role: (k, p) => cut.role({ face: k, curve: segmentAt(k, p).curveId }), onFirst: nearestSide(faces, toFirst) };
+      return { shape, faces, toFirst, role: (k, p) => cutRole(cut, k, segmentAt(k, p).curveId), onFirst: nearestSide(faces, toFirst) };
     }
   }
 }
@@ -13602,7 +13625,7 @@ const SPLIT_SIZE = 1e-6;
 
 /** Split Body: `shape` cut by each of `cuts` in turn (GeometryKernel.split). OCCT's splitter cuts every piece at once and
  *  tells which face came from which; a piece lies on the side its cut faces look away from. */
-function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[], group: (lumps: readonly SplitLump[], had: number) => readonly (readonly number[])[], sides: ReadonlySet<string> | undefined, summary: string): { body: Body; topology: Topology }[] {
+function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[], sides: readonly string[] | undefined, summary: string): SplitLumps {
   const solid = solidCount(shape.wrapped) > 0, o = occ();
   return withTemps((temps) => {
     const keep = (x: Occ): Occ => (temps.push(x), x);
@@ -13661,7 +13684,7 @@ function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[]
       let through = false;
       const next: SplitCell[] = [];
       for (const cell of cells) {
-        const may = (side: "+" | "-") => !sides || [...sides].some((k) => k.startsWith(cell.key + side));
+        const may = (side: "+" | "-") => !sides || sides.some((k) => k.startsWith(cell.key + side));
         if (sides && may("+") !== may("-")) {
           next.push({ ...cell, key: cell.key + (may("+") ? "+" : "-") });
           through = true;
@@ -13718,34 +13741,42 @@ function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[]
       cells = next;
     });
     const all = cells.flatMap((c) => c.pieces.map((p) => ({ ...p, key: c.key })));
-    const lumps = all.map((p): SplitLump => {
-      if (solid) {
-        const m = measureShapeVolumeProperties({ wrapped: p.shape } as never);
-        return { key: p.key, size: m.volume, center: tuple(m.centerOfMass as never), roles: p.roles };
-      }
-      const s = cast(p.shape as never) as unknown as Shape3D;
-      return { key: p.key, size: surfaceArea(s), center: centreOf(s), roles: p.roles };
-    });
-    const out: { body: Body; topology: Topology }[] = [];
+    const lumps: SplitLump[] = [];
     try {
-      for (const g of group(lumps, start.length)) {
-        if (!g.length) throw new KernelFailure("split", "an empty piece", summary);
-        const parts = g.map((k) => all[k]!);
-        // A copy, so the pieces share no face or edge with each other or the body they were cut from.
-        const joined = cast(compoundOf(parts.map((p) => p.shape), temps) as never) as unknown as Shape3D;
-        const made = copyOfShape(joined);
-        out.push({ body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: { faces: [], edges: [], vertices: [] } });
-        if (!validShape(made)) throw new KernelFailure("split", "a piece is not a valid shape (the kernel could not resolve the cut)", summary);
-        const faces = made.faces, roles = parts.flatMap((p) => p.roles);
-        temps.push(...(faces as unknown as Occ[]));
-        if (faces.length !== roles.length) throw new KernelFailure("split", "the kernel lost a face of a piece", summary);
-        const raw = () => faces.map((f, index): RawFace => ({ index, role: roles[index]!, center: tuple(f.center), normal: tuple(f.normalAt()) }));
-        const topology = solid ? namedTopology(made, raw()) : carriedTopology(made, faces.map((f, k) => ({ center: tuple(f.center), mid: tuple(f.pointOnSurface(0.5, 0.5)), role: roles[k]! })), [...opened, ...source.topology.edges.map((e) => ({ mid: e.midpoint, role: e.role }))], tol);
-        out[out.length - 1] = { body: out.at(-1)!.body, topology };
+      for (const p of all) {
+        const s = cast(p.shape as never) as unknown as Shape3D;
+        const lump = { body: { __brand: "Body", shape: s } as ReplicadBody as Body, faceRoles: p.roles, key: p.key };
+        lumps.push({ ...lump, size: 0, center: [0, 0, 0] });
+        const m = solid ? measureShapeVolumeProperties(s as never) : null;
+        lumps[lumps.length - 1] = { ...lump, size: m ? m.volume : surfaceArea(s), center: m ? tuple(m.centerOfMass as never) : centreOf(s) };
       }
-      return out;
     } catch (e) {
-      for (const x of out) freeAfterFailure((x.body as ReplicadBody).shape);
+      for (const l of lumps) freeAfterFailure((l.body as ReplicadBody).shape);
+      throw e;
+    }
+    const named = solid ? [] : [...opened.map((e) => ({ at: e.mid, role: e.role })), ...source.topology.edges.map((e) => ({ at: e.midpoint, role: e.role }))];
+    return { had: start.length, lumps, edges: { named, within: tol } };
+  });
+}
+
+/** Pieces of a split as one body with names of its own (GeometryKernel.joinLumps). */
+function joinedLumps(lumps: readonly { readonly shape: Shape3D; readonly roles: readonly string[] }[], edges: SplitEdges, summary: string): { body: Body; topology: Topology } {
+  if (!lumps.length) throw new KernelFailure("split", "an empty piece", summary);
+  return withTemps((temps) => {
+    // A copy, so the pieces share no face or edge with each other or the body they were cut from.
+    const joined = cast(compoundOf(lumps.map((p) => p.shape.wrapped as unknown as Occ), temps) as never) as unknown as Shape3D;
+    const made = copyOfShape(joined);
+    try {
+      if (!validShape(made)) throw new KernelFailure("split", "a piece is not a valid shape (the kernel could not resolve the cut)", summary);
+      const faces = made.faces, roles = lumps.flatMap((p) => p.roles);
+      temps.push(...(faces as unknown as Occ[]));
+      if (faces.length !== roles.length) throw new KernelFailure("split", "the kernel lost a face of a piece", summary);
+      const topology = solidCount(made.wrapped) > 0
+        ? namedTopology(made, faces.map((f, index): RawFace => ({ index, role: roles[index]!, center: tuple(f.center), normal: tuple(f.normalAt()) })))
+        : carriedTopology(made, faces.map((f, k) => ({ center: tuple(f.center), mid: tuple(f.pointOnSurface(0.5, 0.5)), role: roles[k]! })), edges.named.map((e) => ({ mid: e.at, role: e.role })), edges.within);
+      return { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology };
+    } catch (e) {
+      freeAfterFailure(made);
       throw e;
     }
   });

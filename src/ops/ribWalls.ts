@@ -61,7 +61,7 @@ export function buildWalls(kernel: GeometryKernel, spec: RibSpec, model: SketchM
   const material = new RibMaterial(supports.map((s) => ({
     ...kernel.triangles(s.body, chord),
     closed: s.solid || (isMeshBody(s.body) && s.body.kind === "body"),
-    where: s.solid ? (p: Vec3) => kernel.where(s.body, p) : null,
+    where: s.solid ? (p: Vec3) => kernel.where(s.body, [p])[0]! : null,
   })));
   const solids = supports.filter((s) => s.solid);
   const walls = spec.walls.flatMap((ids): Tool[] => {
@@ -161,7 +161,7 @@ function keptPieces(kernel: GeometryKernel, wall: Tool, solids: readonly RibSupp
   }
   const lumps = kernel.lumps(rest.body);
   if (lumps.length <= 1) return [wall];
-  const kept = lumps.filter((l) => probes.some((p) => kernel.where(l, p) === "in"));
+  const kept = lumps.filter((l) => kernel.where(l, probes).includes("in"));
   if (!kept.length || kept.length === lumps.length) return [wall];
   return kept.map((body) => ({ body, topology: named(kernel.topology(body), rest.topology) }));
 }
