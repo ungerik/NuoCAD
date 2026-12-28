@@ -6,10 +6,12 @@
 #   scripts/kernel/newest.sh [<tag>]     the newest release, or that tag (V8_0_2)
 #
 # The report goes to standard output and to kernel/build/newest.md. A build that fails or answers that differ are what the
-# report is for: exit 0. Exit 2 on wrong usage, 3 when it can't start (no network, no such tag).
+# report is for: exit 0. Exit 2 on wrong usage, 3 when it can't start (no network, no such tag, no Docker, bun or node).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
+# shellcheck source=../lib/errors.sh
+. "$HERE/../lib/errors.sh"
 cd "$ROOT"
 case "${1:-}" in
   -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -33,6 +35,10 @@ fence() { say "" '```'; tail -n "$2" "$1" | cut -c1-300 >> "$OUT/report"; say '`
 say "# The kernel module at OCCT $TAG" "" "OCCT \`$COMMIT\`. The pin is \`${PIN##*/}\`."
 case "$PIN" in *"$COMMIT") say "" "The pin is the newest release: nothing to compare."; finish ;; esac
 
+need_tool docker "https://docs.docker.com/get-docker/"
+docker info >/dev/null 2>&1 || fail E_PREREQ "start Docker" "a running Docker"
+need_tool bun "https://bun.sh"
+need_tool node "https://nodejs.org"
 URL=https://codeload.github.com/Open-Cascade-SAS/OCCT/tar.gz/$COMMIT
 curl -fsSL --retry 3 "$URL" -o "$OUT/occt.tar.gz" || { echo "$URL can't be read" >&2; exit 3; }
 SHA=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum "$OUT/occt.tar.gz"; else shasum -a 256 "$OUT/occt.tar.gz"; fi | cut -d' ' -f1)

@@ -130,6 +130,8 @@ fn schemas() -> Outcome<String> {
     for (name, schema) in [("answers", answer), ("failure", failure), ("done", done)] {
         defs.insert(name.into(), moved(schema)?);
     }
+    // What the envelope holds hangs on the operation: `answered.Answers` has it by `op`.
+    defs.get_mut("answered.Done").and_then(|d| d.pointer_mut("/properties/value")).map(|v| *v = json!(true)).ok_or("the envelope has no value")?;
     let document = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$comment": "Written by `cargo run -p xtask -- types` from the crate kernel/api. Do not edit. SPDX-License-Identifier: MIT OR Apache-2.0",

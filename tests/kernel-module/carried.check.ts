@@ -49,5 +49,7 @@ describe("bodies the module takes over", () => {
     }
     // Several bodies side by side are no compound.
     expect(() => kernel.readBodies(kernel.writeBodies(kernel.readBodies(bytesOf([box.body, pin.body]), { apart: true })), { apart: true })).toThrow("the bytes hold more than one shape");
+    // A solid's parts are shells, without its volume.
+    expect(() => kernel.readBodies(kernel.writeBodies([kernel.primitive({ kind: "box", size: [1, 1, 1] }, FLAT).body]), { apart: true })).toThrow("the bytes hold one body and no group of them");
   });
 });

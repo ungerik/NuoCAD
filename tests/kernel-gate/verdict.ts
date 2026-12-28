@@ -18,7 +18,7 @@ export interface VitestResult {
 }
 
 export interface Verdict {
-  /** Every member asked for ran and passed, and nothing differs. */
+  /** Every member asked for ran and passed, and nothing differs. Without a set: at least one call was compared too. */
   readonly ok: boolean;
   readonly passed: number;
   readonly failed: readonly { readonly file: string; readonly name: string; readonly why: string }[];
@@ -71,7 +71,8 @@ export function verdictOf(set: FrozenSet | null, result: VitestResult, reports: 
       for (const k of Object.keys(sum) as (keyof MethodTally)[]) sum[k] = k === "worst" ? Math.max(sum[k], t[k]) : sum[k] + t[k];
     }
   }
+  const compared = Object.values(methods).some((t) => t!.calls > 0);
   const count = all.filter((t) => t.status === "passed").length;
-  const ok = exit === 0 && !failed.length && !differing.length && !filesFailed.length && !notRun.length && !notCompared.length && !noMember.length && (set ? wanted.length > 0 : count > 0);
+  const ok = exit === 0 && !failed.length && !differing.length && !filesFailed.length && !notRun.length && !notCompared.length && !noMember.length && (set ? wanted.length > 0 : compared);
   return { ok, passed: count, failed, differing, notRun, notCompared, noMember, filesFailed, methods };
 }

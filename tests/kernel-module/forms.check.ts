@@ -106,6 +106,9 @@ describe("the module's interface", () => {
     const { body } = kernel.primitive({ kind: "box", size: [1, 1, 1] }, FLAT);
     const r = other.run({ op: "measure", body: kernel.idOf(body) });
     expect(r.ok ? null : r.failure.detail).toBe("the kernel holds no such body");
+    // Nor does it free one.
+    other.release(kernel.idOf(body));
+    expect(kernel.measure(body).volume_mm3).toBeCloseTo(1, 9);
     other.close();
     const closed = other.run({ op: "measure", body: kernel.idOf(body) });
     expect(closed.ok ? null : closed.failure.detail).toBe("the session is closed");

@@ -306,6 +306,7 @@ pub struct Extend {
     pub source: NamedBody,
     /// By their midpoints.
     #[serde(deserialize_with = "places")]
+    #[cfg_attr(feature = "ts", schemars(with = "Vec<[Option<f64>; 3]>"))]
     pub edges: Vec<Vec3>,
     pub mode: ExtendMode,
     pub limit: ExtendLimit,
@@ -353,6 +354,7 @@ pub struct Ruled {
     pub source: NamedBody,
     /// By their midpoints.
     #[serde(deserialize_with = "places")]
+    #[cfg_attr(feature = "ts", schemars(with = "Vec<[Option<f64>; 3]>"))]
     pub edges: Vec<Vec3>,
     pub options: RuledOptions,
 }
@@ -399,6 +401,7 @@ pub struct BlendSide {
     pub source: NamedBody,
     /// By their midpoints.
     #[serde(deserialize_with = "places")]
+    #[cfg_attr(feature = "ts", schemars(with = "Vec<[Option<f64>; 3]>"))]
     pub edges: Vec<Vec3>,
     pub continuity: PatchContinuity,
     /// The end of the chain nearer to this point is its start.
@@ -501,6 +504,7 @@ pub struct MatchSurface {
     pub target: NamedBody,
     /// Edges of the target, by their midpoints.
     #[serde(deserialize_with = "places")]
+    #[cfg_attr(feature = "ts", schemars(with = "Vec<[Option<f64>; 3]>"))]
     pub edges: Vec<Vec3>,
     pub order: PatchContinuity,
     /// Built as before upstream's changes, for the steps recorded then.

@@ -1690,10 +1690,21 @@ expect "fetch: ... which --check then finds" 0 "" -- "$K/fetch.sh" --check
 whole() { [ -s "$D/kernel/build/module/LICENCES.txt" ] && [ ! -e "$D/kernel/build/module/nuocad-kernel.js.symbols" ] && [ -z "$(find "$D/kernel/build" -name 'fetch.*' -o -name '*.old')" ]; }
 expect "fetch: ... with its licences, without the symbols, and leaves nothing else behind" 0 "" -- whole
 expect "fetch: --symbols gets the symbols too" 0 "" -- sh -c "'$K/fetch.sh' --symbols && test -s '$D/kernel/build/module/nuocad-kernel.js.symbols'"
+# A run that stops after it has taken the old folder away.
+mkdir -p "$TMP/mvbin"
+printf '#!/bin/sh\ncase $1 in */fetch.*/module) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$TMP/mvbin/mv"; chmod +x "$TMP/mvbin/mv"
+echo older > "$D/kernel/build/module/nuocad-kernel.id"
+expect "fetch: a run that stops halfway fails" 1 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh"
+expect "fetch: ... and puts the old folder back" 0 "" -- grep -qx older "$D/kernel/build/module/nuocad-kernel.id"
 rm -rf "$D/kernel/build/module"; echo more >> "$TMP/releases/kernel-$KID/nuocad-kernel-$KID.tar.gz"
 expect "fetch: refuses a file with another hash than the release says" 1 "SHA-256 mismatch for nuocad-kernel-$KID.tar.gz" -- "$K/fetch.sh"
 expect "fetch: ... and puts nothing in the module's place" 1 "" -- test -e "$D/kernel/build/module"
 unset NUOCAD_KERNEL_RELEASES
+# Without Docker the newest release was never tried: that is no report that it does not compile.
+mkdir -p "$TMP/nodocker"
+printf '#!/bin/sh\necho 0123456789012345678901234567890123456789 refs/tags/V9_9_9\n' > "$TMP/nodocker/git"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/nodocker/docker"; chmod +x "$TMP/nodocker/git" "$TMP/nodocker/docker"
+expect "newest: without a running Docker can't start" 3 "start Docker" -- env PATH="$TMP/nodocker:$PATH" "$K/newest.sh"
 for s in module-id fetch publish source-archive newest; do
   expect "$s.sh: --help exits 0" 0 "scripts/kernel/$s.sh" -- "$K/$s.sh" --help
   expect "$s.sh: unknown flag exits 2 with usage" 2 "usage: scripts/kernel/$s.sh" -- "$K/$s.sh" --no-such-flag

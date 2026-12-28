@@ -503,4 +503,11 @@ describe("the outcome of a run of the set", () => {
     expect(verdict([], [], ["tests/none.test.ts"])).toMatchObject({ ok: false, notRun: [], noMember: ["tests/none.test.ts"] });
     expect(verdict([A], [report()], ["tests/a.test.ts", "tests/tpyo.test.ts"])).toMatchObject({ ok: false, noMember: ["tests/tpyo.test.ts"] });
   });
+
+  it("is none when a run of every test compared no call", () => {
+    const every = (reports: readonly GateReport[]) => verdictOf(null, { testResults: [A] }, reports, [], "/repo", 0).ok;
+    expect(every([report()])).toBe(true);
+    expect(every([])).toBe(false);
+    expect(every([{ ...report(), tallies: { measure: { ...newMethodTally(), left: 2 } } }])).toBe(false);
+  });
 });

@@ -273,7 +273,11 @@ pub struct PickedFaces {
 #[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub enum EdgePick {
     All(All),
-    At(#[serde(deserialize_with = "places")] Vec<Vec3>),
+    At(
+        #[serde(deserialize_with = "places")]
+        #[cfg_attr(feature = "ts", schemars(with = "Vec<[Option<f64>; 3]>"))]
+        Vec<Vec3>,
+    ),
 }
 
 /// JSON writes a number that is not finite as `null`. A midpoint with one names no edge, and the operation says so.

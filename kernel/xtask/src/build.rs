@@ -102,8 +102,9 @@ pub struct Build {
 }
 
 /// The line of OCCT in `licenses/sources.txt`: what is built is what is offered as source. `NUOCAD_KERNEL_OCCT_SOURCE` names
-/// another OCCT for a build that nobody is given (scripts/kernel/newest.sh). A patch that does not fit that one is left out
-/// and named: the other OCCT may have the fix, or changed the lines round it, and the report says which.
+/// another OCCT for a build that nobody is given (scripts/kernel/newest.sh). With `NUOCAD_KERNEL_LEAVE_OUT=1`
+/// a patch that does not fit that one is left out and named: it may have the fix, or changed the lines round it, and the
+/// report says which.
 struct Pin {
     sha256: String,
     url: String,
@@ -186,7 +187,8 @@ impl Build {
         let lock = fs::File::create(self.out.join("occt.lock")).map_err(|e| e.to_string())?;
         lock.lock().map_err(|e| format!("occt.lock: {e}"))?;
         // Libraries that lack a patch count only for whoever may leave patches out; `source` names the patch to anyone else.
-        let whole = may_leave_out() || !self.source_folder()?.join(LEFT_OUT).is_file();
+        // Both folders have the list, as each can be there without the other.
+        let whole = may_leave_out() || !(done.join(LEFT_OUT).is_file() || self.source_folder()?.join(LEFT_OUT).is_file());
         if whole && done.join("complete").is_file() {
             eprintln!("xtask: {} is built", done.display());
             return Ok(());
@@ -208,6 +210,12 @@ impl Build {
         // `-k 0`: every file that does not compile is named in one run.
         run(Command::new("cmake").arg("--build").arg(&scratch).args(jobs()).args(["--", "-k", "0"]))?;
         run(Command::new("cmake").arg("--install").arg(&scratch).stdout(Stdio::null()))?;
+        let (left_out, listed) = (source.join(LEFT_OUT), done.join(LEFT_OUT));
+        if left_out.is_file() {
+            fs::copy(&left_out, &listed).map_err(|e| e.to_string())?;
+        } else if listed.is_file() {
+            fs::remove_file(&listed).map_err(|e| e.to_string())?;
+        }
         fs::write(done.join("complete"), "").map_err(|e| e.to_string())?;
         // The objects are several gigabytes and in the libraries; a build that stopped keeps them and goes on.
         fs::remove_dir_all(&scratch).map_err(|e| e.to_string())
@@ -270,7 +278,7 @@ impl Build {
     }
 }
 
-/// The list of the patches that OCCT's unpacked source lacks, as they did not fit it.
+/// The list of the patches that OCCT's unpacked source, or the libraries built of it, lack, as they did not fit it.
 const LEFT_OUT: &str = "left-out-patches";
 
 /// Whether a patch that does not fit is left out, and does not end the build.

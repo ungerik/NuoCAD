@@ -89,6 +89,12 @@ impl Shape {
         list(|out| unsafe { ffi::nk_explore_outside(self.raw(), kind as c_int, avoid as c_int, out) })
     }
 
+    /// Whether it is a group of shapes, and none of the kinds above.
+    pub fn is_compound(&self) -> bool {
+        // SAFETY: the handle is valid.
+        unsafe { ffi::nk_shape_kind(self.raw()) == ffi::NK_COMPOUND }
+    }
+
     /// What it is made of directly.
     pub fn children(&self) -> Result<Shapes> {
         // SAFETY: as above.

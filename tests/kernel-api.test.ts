@@ -105,6 +105,21 @@ describe("the generated types", () => {
   });
 });
 
+describe("the generated schemas", () => {
+  it("take the null that stands for a number of a picked point that is none", () => {
+    const fillet = (at: unknown) => ({ op: "fillet", body: { session: 1, serial: 1 }, edges: [[at, 0, 1]], radius: 1 });
+    expect(unfit(json(fillet(NaN)), "Request")).toBeNull();
+    expect(unfit(fillet("x"), "Request")).not.toBeNull();
+  });
+
+  it("have an envelope for whatever an operation answers", () => {
+    const history = { generated: "exact", modified: "exact", deleted: "exact", faces: [] };
+    const done = { history, notices: [], spent: { ms: 1, stages: [], asked: null } };
+    for (const value of [true, null, 1, { volume_mm3: 1 }, []]) expect(unfit({ ...done, value }, "done")).toBeNull();
+    expect(unfit(done, "done")).toContain("value");
+  });
+});
+
 describe("one call of every method", () => {
   it("is there", () => expect(new Set(steps.map((s) => s.method))).toEqual(new Set(METHODS.filter((m) => m !== "memoryBytes"))));
 

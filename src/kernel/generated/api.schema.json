@@ -106,7 +106,10 @@
           "items": {
             "items": {
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "maxItems": 3,
             "minItems": 3,
@@ -697,7 +700,10 @@
           "items": {
             "items": {
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "maxItems": 3,
             "minItems": 3,
@@ -715,7 +721,10 @@
           "items": {
             "items": {
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "maxItems": 3,
             "minItems": 3,
@@ -1558,7 +1567,10 @@
           "items": {
             "items": {
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "maxItems": 3,
             "minItems": 3,
@@ -3779,7 +3791,10 @@
           "items": {
             "items": {
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "maxItems": 3,
             "minItems": 3,
@@ -6019,9 +6034,7 @@
         "spent": {
           "$ref": "#/$defs/answered.Spent"
         },
-        "value": {
-          "type": "boolean"
-        }
+        "value": true
       },
       "required": [
         "value",

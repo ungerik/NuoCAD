@@ -224,14 +224,16 @@ export class KernelSession {
     return result.ok && answer.buffers.length ? { ...result, value: withBuffers(result.value, answer.buffers) } : result;
   }
 
-  /** Frees a body. One of a crashed instance is left as it is. */
+  /** Frees a body of this session. Another session's stays, and one of a crashed instance is left as it is. */
   release(body: BodyId): void {
+    if (body.session !== this.id) return;
     if (!this.instance.crash) this.trace?.released(body);
     this.instance.release(body.session, body.serial);
   }
 
   /** Frees the session's bodies. */
   close(): void {
+    if (!this.instance.crash) this.trace?.closed();
     this.instance.close(this.id);
   }
 

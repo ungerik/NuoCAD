@@ -23,6 +23,10 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
             let mut shapes: Vec<_> = occt::read_shapes(&file.0).explain(op, summary)?.into_iter().collect();
             if apart == Some(true) {
                 let [whole] = &shapes[..] else { return Err(refused(op, "the bytes hold more than one shape", summary())) };
+                // The parts of a solid are its shells, which enclose nothing.
+                if !whole.is_compound() {
+                    return Err(refused(op, "the bytes hold one body and no group of them", summary()));
+                }
                 shapes = whole.children().explain(op, summary)?.into_iter().collect();
             }
             Outcome { shapes: shapes.into_iter().map(Body::of).collect(), history: History::default(), value: Box::new(|ids| Response::Bodies(ids.to_vec())) }

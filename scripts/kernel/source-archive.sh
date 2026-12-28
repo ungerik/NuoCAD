@@ -13,12 +13,15 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
+# shellcheck source=../lib/errors.sh
+. "$HERE/../lib/errors.sh"
 case "${1:-}" in
   ""|--rebuild) [ $# -le 1 ] || { echo "usage: scripts/kernel/source-archive.sh [--rebuild]" >&2; exit 2; } ;;
   -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "usage: scripts/kernel/source-archive.sh [--rebuild]" >&2; exit 2 ;;
 esac
 cd "$ROOT"
+need_tool docker "https://docs.docker.com/get-docker/"
 ID=$("$HERE/module-id.sh")
 NAME=nuocad-kernel-$ID-source
 ARCHIVE=kernel/build/release/$NAME.tar.gz

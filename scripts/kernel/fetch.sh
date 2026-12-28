@@ -42,7 +42,8 @@ need_tool curl "brew install curl"
 FROM=${NUOCAD_KERNEL_RELEASES:-https://github.com/ungerik/NuoCAD/releases/download}/kernel-$ID
 mkdir -p "$ROOT/kernel/build"
 STAGE=$(mktemp -d "$ROOT/kernel/build/fetch.XXXXXX")
-trap 'rm -rf "$STAGE"' EXIT
+# A run that stops between the two moves at the end puts the old folder back.
+trap '[ -e "$FOLDER" ] || [ ! -d "$STAGE/old" ] || mv "$STAGE/old" "$FOLDER"; rm -rf "$STAGE"' EXIT
 get() { curl -fsSL --retry 3 "$FROM/$1" -o "$STAGE/$1" 2>"$STAGE/curl.err"; }
 if ! get SHA256SUMS; then
   echo "no kernel module of this checkout's sources ($ID) at $FROM ($(tail -1 "$STAGE/curl.err")): build it with scripts/kernel/dev.sh" >&2
@@ -57,9 +58,8 @@ for name in "nuocad-kernel-$ID.tar.gz" $([ $SYMBOLS = 0 ] || echo "nuocad-kernel
   tar -xzf "$STAGE/$name" -C "$STAGE/module"
 done
 [ "$(cat "$STAGE/module/nuocad-kernel.id" 2>/dev/null)" = "$ID" ] || { echo "$FROM holds another module than its name says" >&2; exit 1; }
-# In one step, so that a run that stops leaves the old folder or the new one.
-rm -rf "$FOLDER.old"
-[ ! -d "$FOLDER" ] || mv "$FOLDER" "$FOLDER.old"
+[ ! -d "$FOLDER" ] || mv "$FOLDER" "$STAGE/old"
 mv "$STAGE/module" "$FOLDER"
-rm -rf "$FOLDER.old"
+# Where another run put the same module there in between, `mv` has put this one inside it.
+rm -rf "$FOLDER/module"
 echo "kernel module $ID in $FOLDER" >&2

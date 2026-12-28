@@ -99,6 +99,15 @@ describe("the rules", () => {
   });
 });
 
+describe("triangles in double precision", () => {
+  it("are compared as such, however far from the origin", () => {
+    const mesh = (by: number) => ({ positions: Float64Array.of(1e6 + by, 0, 0, 1e6 + 1 + by, 0, 0, 1e6 + by, 1, 0), indices: Uint32Array.of(0, 1, 2) });
+    const call = { method: "triangles", args: [null, 0.001] } as unknown as Call;
+    expect(compared(call, mesh(0), mesh(0))).toEqual([]);
+    expect(compared(call, mesh(0), mesh(0.025))).not.toEqual([]);
+  });
+});
+
 describe("bodies handed over", () => {
   /** Today's adapter as a second one that has only some of the methods. */
   const some = (methods: readonly Method[], change: Partial<SecondAdapter["carrying"]> = {}): SecondAdapter => {

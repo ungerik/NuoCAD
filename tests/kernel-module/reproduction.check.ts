@@ -88,6 +88,23 @@ describe("a reproduction file", () => {
     expect(() => reproductionOf(s, later, refused)).toThrow("not the last one the session ran");
   });
 
+  it("of a traced session keeps which body was freed when the caller goes on using its object", async () => {
+    const s = (await instance()).open({ trace: true }), first = made(s, box(10)), second = made(s, box(20)), id = { ...first };
+    s.release(id);
+    Object.assign(id, second);
+    const request: Request = { op: "measure", body: first }, file = filed(reproductionOf(s, request, failed(s, request)));
+    expect(file.released).toEqual([first]);
+    expect((await again(file)).detail).toBe("the kernel holds no such body");
+  });
+
+  it("is refused for a request that came after its session was closed", async () => {
+    const s = (await instance()).open({ trace: true }), body = made(s, box(10)), late: Request = { op: "measure", body };
+    const request: Request = { op: "fillet", body, edges: "all", radius: 50 }, failure = failed(s, request);
+    s.close();
+    expect(reproductionOf(s, request, failure).complete).toBe(true);
+    expect(() => reproductionOf(s, late, failed(s, late))).toThrow("came after its session was closed");
+  });
+
   it("has the deadline a request was stopped at, from the trace or from the caller", async () => {
     for (const trace of [true, false]) {
       const s = (await instance()).open({ trace }), body = made(s, box(10)), request: Request = { op: "fillet", body, edges: "all", radius: 1 };

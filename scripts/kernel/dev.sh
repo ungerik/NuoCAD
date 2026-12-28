@@ -4,9 +4,16 @@
 #
 #   scripts/kernel/dev.sh
 set -eu
+# On Linux a folder that the container makes is root's, and fetch.sh could not put another in its place.
+mkdir -p "$(dirname "$0")/../../kernel/build/module"
 "$(dirname "$0")/container.sh" bash -c '
   set -e
   cargo run -q -p xtask -- module
-  mkdir -p build/module
-  cp "$NUOCAD_KERNEL_OWN"/module-release/nuocad-kernel.* "$NUOCAD_KERNEL_OWN"/module-release/LICENCES.txt build/module/
+  from=$NUOCAD_KERNEL_OWN/module-release
+  # The name goes first and comes last: a copy that stops leaves a folder that no one takes for this module.
+  rm -f build/module/nuocad-kernel.id
+  for file in "$from"/nuocad-kernel.* "$from"/LICENCES.txt; do
+    case $file in *.id) ;; *) cp "$file" build/module/ ;; esac
+  done
+  cp "$from/nuocad-kernel.id" build/module/
 '
