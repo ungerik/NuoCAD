@@ -395,7 +395,7 @@ make_file "$SOLVER"; printf 'wasm of something else\n' > "$D/kernel/build/sketch
 expect "sketch-file: a file that is not what its name says is not packed" 1 "does not say that it is $SOLVER" -- "$FILE" --pack
 rm -rf "$D/kernel/build/sketch"; echo more >> "$TMP/releases/sketch-solver-$SOLVER/nuocad-sketch-$SOLVER.tar.gz"
 expect "sketch-file: a broken download is not taken" 1 "SHA-256 mismatch" -- "$FILE"
-expect "sketch-file: ... and leaves nothing" 1 "" -- ls "$D/kernel/build/sketch/nuocad-sketch.wasm"
+expect "sketch-file: ... and leaves nothing" 1 "" -- test -e "$D/kernel/build/sketch/nuocad-sketch.wasm"
 make_file "$SOLVER"; echo "// another solver" >> "$D/kernel/sketch/src/lib.rs"
 expect "sketch-file: a change of the solver's sources makes the file another one's" 1 "has sketch solver $SOLVER, and does not have" -- "$FILE" --check
 unset NUOCAD_SKETCH_RELEASES
