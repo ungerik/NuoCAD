@@ -14,6 +14,10 @@ const textOf = new Map(files.map((f) => [f, fs.readFileSync(path.join(ROOT, f), 
 /** A call that opens or lists files, or starts a program, which the module graph does not show. */
 const BY_PATH = /\b(?:readFile|readFileSync|stat|statSync|lstat|lstatSync|realpath|realpathSync|accessSync|globSync|opendir|opendirSync|fs\.open|readdir|readdirSync|createReadStream|existsSync|copyFileSync|cpSync|openSync|spawn|spawnSync|execFile|execFileSync|execSync|fork|StdioClientTransport)\(|from "vite"|import\("vite"\)/;
 
+/** tests/support.ts loads it for every test of the kernel. It opens files only when the environment sets its switches, as
+ *  scripts/kernel/compare.ts and frozen-set.ts do, and never in an ordinary run. */
+const KERNEL_GATE = "tests/kernel-gate/switch.ts";
+
 /** A suite where each file is imported by the tests `graph` gives it. */
 const suite = (graph: Readonly<Record<string, readonly string[]>> = {}, over: Partial<Suite> = {}): Suite => ({
   tests,
@@ -34,7 +38,7 @@ describe("the rules for affected tests", () => {
   it("cover every test that opens files or starts programs", () => {
     const importsOf = (f: string) => [...textOf.get(f)!.matchAll(/(?:from |import |import\()"(\.[^"]+)"/g)].map((m) => path.posix.join(path.posix.dirname(f), m[1]!.replace(/\.js$/, ".ts"))).filter((x) => textOf.has(x));
     const opens = (f: string, seen = new Set<string>()): boolean => {
-      if (seen.has(f)) return false;
+      if (seen.has(f) || f === KERNEL_GATE) return false;
       seen.add(f);
       return BY_PATH.test(textOf.get(f)!) || importsOf(f).some((x) => opens(x, seen));
     };
