@@ -2,7 +2,7 @@
 // NuoCAD cannot work out as Blender would is left out and named, with the way round it: a .glb exported from Blender has
 // every modifier applied. (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "Blender files".)
 
-import { beyondAFan, ImportError, type GlbMesh, type GlbNode, type ImportInput, type ImportOutput, type MeshMaterial } from "../../lib/sdk.js";
+import { beyondAFan, ImportError, texturesOf, type GlbMesh, type GlbNode, type ImportInput, type ImportOutput } from "../../lib/sdk.js";
 import { BlendError, BlendFile, unpacked, type View } from "./file.js";
 import { ImageBook } from "./images.js";
 import { MaterialReader, type BlendMaterial, type Placement } from "./materials.js";
@@ -13,6 +13,8 @@ import { arrayOf, mirror, mirrorOf, repeat, solidify, subdivide, subdivisionOf, 
 /** The most triangles the model may have (a design's own limit is 5 million a file). Past it, smooth surfaces are
  *  subdivided less. */
 const MAX_TRIANGLES = 4_500_000;
+/** The most levels a smooth surface is subdivided less. */
+const MOST_LESS = 6;
 const MAX_PLACES = 100_000;
 
 /** What an object is, when it is no mesh; those without a word of their own hold nothing to show. */
@@ -27,6 +29,14 @@ const Y_UP: Mat = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
 interface Place {
   readonly object: View;
   readonly at: Mat;
+}
+
+/** An object to read: a mesh, with its number of a material per slot. */
+interface Item {
+  readonly place: Place;
+  readonly name: string;
+  readonly data: View;
+  readonly slots: (number | null)[];
 }
 
 export async function convert(input: ImportInput): Promise<ImportOutput> {
@@ -70,7 +80,7 @@ class Reader {
       if (every.length) this.warn("nothing the file's scene shows is a mesh: the hidden ones are taken");
       places = every;
     }
-    const meshes: { place: Place; name: string; data: View; slots: (number | null)[] }[] = [];
+    const meshes: Item[] = [];
     for (const place of places) {
       const { object } = place, type = object.num("type"), name = object.name;
       if (type !== 1) {
@@ -89,8 +99,9 @@ class Reader {
       }
     }
     // Subdivided as Blender shows it, or each by a level less until the whole fits a design.
-    let made = this.build(meshes, 0);
-    for (let less = 1; made.triangles > MAX_TRIANGLES && less <= 6; less++) {
+    const smooth = this.file.holds("SubsurfModifierData");
+    let made = this.build(meshes, smooth ? 0 : MOST_LESS);
+    for (let less = 1; smooth && made.triangles > MAX_TRIANGLES && less <= MOST_LESS; less++) {
       made = this.build(meshes, less);
       this.warn("its smooth surfaces have fewer faces than in Blender: the file is larger than a design can hold");
     }
@@ -108,7 +119,7 @@ class Reader {
     this.warn(`is left out: ${e instanceof BlendError ? e.message : "it is damaged"}`, name);
   }
 
-  private build(from: readonly { place: Place; name: string; data: View; slots: (number | null)[] }[], less: number): { nodes: GlbNode[]; meshes: GlbMesh[]; triangles: number } {
+  private build(from: readonly Item[], less: number): { nodes: GlbNode[]; meshes: GlbMesh[]; triangles: number } {
     const nodes: GlbNode[] = [], meshes: GlbMesh[] = [], known = new Map<string, { mesh: number; triangles: number } | null>();
     let triangles = 0;
     const units = scaling(this.unit());
@@ -129,7 +140,7 @@ class Reader {
       }
       if (!own) continue;
       triangles += own.triangles;
-      if (triangles > MAX_TRIANGLES && less < 6) break;
+      if (triangles > MAX_TRIANGLES && less < MOST_LESS) break;
       const m = mul(Y_UP, mul(units, place.at));
       nodes.push({ name, mesh: own.mesh, matrix: Array.from({ length: 16 }, (_, i) => m[4 * (i % 4) + Math.floor(i / 4)]!) });
     }
@@ -259,15 +270,15 @@ class Reader {
   private modified(object: View, mesh: Poly, slots: number, less: number, name: string): Poly {
     let m = mesh;
     for (const md of object.list("modifiers", "ModifierData")) {
-      const base = md.as("ModifierData"), kind = md.struct.name;
+      const kind = md.struct.name;
       // 1: shown in the view.
-      if (!(base.num("mode") & 1) || HARMLESS.test(kind)) continue;
+      if (!(md.as("ModifierData").num("mode") & 1) || HARMLESS.test(kind)) continue;
       if (kind === "MirrorModifierData") {
         const at = md.ref("mirror_ob"), back = at && inverse(this.world(at));
         m = mirror(m, mirrorOf(md, back ? mul(back, this.world(object)) : IDENTITY));
       } else if (kind === "ArrayModifierData") {
         const at = md.ref("offset_ob"), back = at && inverse(this.world(object));
-        const how = arrayOf(md, m, at && back ? mul(back, this.world(at)) : null, null);
+        const how = arrayOf(md, m, at && back ? mul(back, this.world(at)) : null);
         if (md.ref("start_cap") || md.ref("end_cap")) this.warn("the caps of its Array modifier are left out", name);
         if (how) m = repeat(m, how);
         else this.skipped("Array along a curve", name);
@@ -335,7 +346,7 @@ class Reader {
     return {
       name,
       positions: Float32Array.from(positions),
-      ...(m.uvs && [...byMaterial.keys()].some((k) => k !== null && drawsImages(this.materials[k]!.material)) ? { uvs: Float32Array.from(uvs) } : {}),
+      ...(m.uvs && [...byMaterial.keys()].some((k) => k !== null && texturesOf(this.materials[k]!.material).length > 0) ? { uvs: Float32Array.from(uvs) } : {}),
       ...(m.colors ? { colors: Uint8Array.from(colors) } : {}),
       parts: [...byMaterial].map(([material, indices]) => ({ indices: Uint32Array.from(indices), ...(material !== null ? { material } : {}) })),
     };
@@ -343,8 +354,6 @@ class Reader {
 }
 
 const NOT_APPLIED = "comes without";
-
-const drawsImages = (m: MeshMaterial): boolean => Boolean(m.colorMap ?? m.normalMap ?? m.surfaceMap ?? m.emissiveMap ?? m.occlusionMap);
 
 /** `ShrinkwrapModifierData`: `Shrinkwrap`. */
 const title = (kind: string): string => kind.replace(/ModifierData$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");

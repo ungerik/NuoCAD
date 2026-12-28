@@ -6,20 +6,21 @@
 // import (src/mesh/import.ts) the step runs.
 
 import { MeshReadError, previewMeshImport, readMeshFile, sniffMeshFormat, type MeshFile, type MeshFormat, type MeshPreview, type MeshUnit } from "../mesh/import";
-import type { Converted, FormatInfo } from "../formats/convert";
-import { pathParts } from "../formats/importer";
+import type { Converted, FormatInfo, MeshSource } from "../formats/convert";
+import { extensionRank, modelExtensions, pathParts } from "../formats/importer";
+import { errorText } from "../util/error";
 import { filesInFolder, pickFiles, type FileAccept, type PickedFile } from "./file";
 import { importName } from "./stepFile";
 import { useStore } from "./store";
 
-/** The model files NuoCAD reads itself; a zip holds one with the files that belong to it. */
-const OWN = [".stl", ".obj", ".ply", ".3mf", ".gltf", ".glb", ".zip"];
+/** The model files taken; a zip holds one with the files that belong to it. */
+const taken = (formats: readonly FormatInfo[]) => [...modelExtensions(formats), ".zip"];
 /** What a model names beside itself, offered so it can be picked with it: a glTF's data, and images. */
 const BESIDE = [".bin", ".png", ".jpg", ".jpeg", ".webp", ".avif", ".tif", ".tiff", ".tga", ".exr", ".hdr", ".bmp"];
 
 /** What the picker offers: NuoCAD's formats and those the extensions read (src/formats/importer.ts). */
 export function meshFiles(formats: readonly FormatInfo[]): FileAccept {
-  return { description: "Mesh file", mime: "model/stl", extensions: [...OWN, ...formats.flatMap((f) => f.extensions), ...BESIDE] };
+  return { description: "Mesh file", mime: "model/stl", extensions: [...taken(formats), ...BESIDE] };
 }
 
 /** The units the dialog offers (file.insert_mesh's). */
@@ -48,7 +49,7 @@ export interface InsertMeshState {
   readonly converted?: {
     readonly picked: PickedFile;
     readonly files: Readonly<Record<string, Uint8Array>>;
-    readonly source: { readonly file: string; readonly format: string; readonly by?: string } | null;
+    readonly source: MeshSource | null;
     /** What a person calls its format. */
     readonly title: string;
     readonly warnings: readonly string[];
@@ -106,27 +107,22 @@ export function insertMeshPreview(d: InsertMeshState): MeshPreview | { error: st
     return previewMeshImport(meshFileOf(d), { gap: p["gap"] as number, ...(p["units"] ? { units: p["units"] as MeshUnit } : {}), ...(p["up"] ? { up: p["up"] as "y" | "z" } : {}) });
   } catch (e) {
     // Reading the file again (a stale cache) may fail as the first read did not; the dialog shows why.
-    return { error: e instanceof Error ? e.message : String(e) };
+    return { error: errorText(e) };
   }
 }
 
 /** The model among files picked together, by the formats read: a lone file is it whatever its name. */
 export function modelAmong(picked: readonly PickedFile[], formats: readonly FormatInfo[]): PickedFile {
-  const kinds = [...formats.flatMap((f) => f.extensions), ".glb", ".gltf", ".3mf", ".obj", ".ply", ".stl", ".zip"];
-  const rank = (f: PickedFile) => {
-    const k = kinds.findIndex((e) => f.name.toLowerCase().endsWith(e));
-    return k < 0 ? kinds.length : k;
-  };
-  return [...picked].sort((a, b) => rank(a) - rank(b))[0]!;
+  const kinds = taken(formats);
+  return [...picked].sort((a, b) => extensionRank(a.name, kinds) - extensionRank(b.name, kinds))[0]!;
 }
 
 /** The dialog's fields for a picked file as the runtime converted it, or why it is no file this reads. */
 function dialogFor(picked: PickedFile, files: Readonly<Record<string, Uint8Array>>, made: Converted, formats: readonly FormatInfo[]): InsertMeshState | { readonly error: string } {
   const fields = { kind: "insertMesh" as const, file: picked.name, units: "" as const, gap: "0" };
-  const title = (format: string) => formats.find((f) => f.format === format)?.title ?? { gltf: "glTF", zip: "zip" }[format] ?? format;
   if (!made.ok) {
     if (!made.missing?.length) return { error: made.error.what };
-    return { ...fields, bytes: new Uint8Array(), format: "glb", up: "y", converted: { picked, files, source: null, title: "glTF", warnings: [], missing: made.missing, error: `it names files that were not given: ${made.missing.slice(0, 5).join(", ")}${made.missing.length > 5 ? ", …" : ""}. Pick the folder that holds them` } };
+    return { ...fields, bytes: new Uint8Array(), format: "glb", up: "y", converted: { picked, files, source: null, title: made.title ?? "", warnings: [], missing: made.missing, error: `it names files that were not given: ${made.missing.slice(0, 5).join(", ")}${made.missing.length > 5 ? ", …" : ""}. Pick the folder that holds them` } };
   }
   const bytes = made.kept ? picked.bytes : made.bytes;
   const format = sniffMeshFormat(bytes);
@@ -139,7 +135,7 @@ function dialogFor(picked: PickedFile, files: Readonly<Record<string, Uint8Array
     throw e;
   }
   read = { bytes, file };
-  const converted = made.kept ? {} : { converted: { picked, files, source: { file: made.name.slice(0, 255), format: made.from, ...(made.by ? { by: `${made.by.id} ${made.by.version}` } : {}) }, title: title(made.from), warnings: made.warnings, missing: made.missing } };
+  const converted = made.kept ? {} : { converted: { picked, files, source: made.source, title: made.title, warnings: made.warnings, missing: made.missing } };
   return { ...fields, bytes, format, ...(file.unit ? { statedUnit: file.unit } : {}), up: file.up ?? "z", ...converted };
 }
 

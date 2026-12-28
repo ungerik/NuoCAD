@@ -12,6 +12,7 @@ import { sha256Bytes } from "../util/sha256.js";
 import { withLinkStates, type LinkEntry, type LinkFiles } from "./links.js";
 import { matchesCommand, nearestId } from "../ops/ids.js";
 import type { CommandSummary, OpCall } from "../runtime/protocol.js";
+import type { MeshSource } from "../formats/convert.js";
 import type { BatchStep } from "../ops/cadops.js";
 import type { ToolContext, ToolMeta } from "./context.js";
 import { answer, defineTool, looserAnnotations, refusal, type Description, type Tool, type ToolAnnotations, type ToolResult } from "./tool.js";
@@ -48,11 +49,7 @@ export type CommandHandler = (params: Record<string, unknown>, ctx: ToolContext)
 
 /** Reads an image file a canvas.insert or canvas.decal names by its path (nodeImageReader in files.ts): its bytes, or
  *  why not. */
-export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array; /** The file read, an absolute path (links followed), when the reader knows it. */ readonly file?: string; /** The same file relative to the folder the reader reads (the design file's), when it lies below it. */ readonly relative?: string } | { readonly error: ErrorBase }>;
-
-/** Reads a file a mesh file names beside itself (nodeCompanionReader in files.ts): `file` as the reader of the mesh file
- *  answered it, `named` as the mesh file spells it. Null: not there. */
-export type CompanionReader = (file: string, named: string) => Promise<Uint8Array | null>;
+export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array; /** The file read, an absolute path (links followed), when the reader knows it. */ readonly file?: string; /** The same file relative to the folder the reader reads (the design file's), when it lies below it. */ readonly relative?: string; /** Reads a file that this one names beside itself, as it spells it (a mesh file's textures); null: not there. */ readonly beside?: (named: string) => Promise<Uint8Array | null> } | { readonly error: ErrorBase }>;
 
 /** A canvas image's, a STEP file's or a mesh file's asset name, as src/ops/canvas.ts CANVAS_ASSET and src/ops/assets.ts
  *  STEP_ASSET and MESH_ASSET have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already
@@ -113,11 +110,10 @@ export interface NuocadToolsOptions {
    *  image. Without it, `path` must name a STEP asset already in the design. */
   readonly stepFiles?: ImageReader;
   /** Reads the mesh file a file.insert_mesh names by a file path (nodeMeshReader in files.ts), as `images` reads a canvas
-   *  image. Without it, `path` must name a mesh asset already in the design. */
+   *  image. Without it, `path` must name a mesh asset already in the design. Its answer's `beside` reads the files the mesh
+   *  file names (a glTF's .bin and images, a Blender file's images): without it such a glTF is refused, and a Blender file
+   *  comes in without them. */
   readonly meshFiles?: ImageReader;
-  /** Reads the files a mesh file names beside itself: a glTF's .bin and images, a Blender file's images. Without it, such
-   *  a glTF is refused and a Blender file comes in without them. */
-  readonly companions?: CompanionReader;
   /** Reads the design files an inspect.compare_designs names by file paths (nodeDesignReader in files.ts), for the read
    *  only. Without it, a side names a state of the open design by its `revision`. */
   readonly designFiles?: ImageReader;
@@ -237,11 +233,18 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     // back over it. `link: false` keeps a copy only.
     const linkIt = step && read.file !== undefined && (params["link"] === true || ((nameFromFile || linked) && params["link"] === undefined));
     const record = linkIt ? { link: { file: read.file!, ...(read.relative ? { relative: read.relative } : {}) } } : {};
-    const named = (asset: string): Record<string, unknown> => ({ ...params, [key]: asset, ...((step || mesh) && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}), ...record });
     // A mesh file NuoCAD does not read itself, or that lies in several files, is made into a .glb first.
-    let bytes = read.bytes, notes: readonly string[] = [], source: Record<string, unknown> | null = null;
+    let bytes = read.bytes, notes: readonly string[] = [], source: MeshSource | null = null;
+    const named = (asset: string): Record<string, unknown> => ({
+      ...params,
+      [key]: asset,
+      ...((step || mesh) && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}),
+      // An amend's new file replaces what the step says the old one was.
+      ...(mesh && !stl && params["source"] === undefined && (source || !nameFromFile) ? { source } : {}),
+      ...record,
+    });
     if (mesh && !stl) {
-      const made = await converted(ctx, read.file ?? file, file.split(/[\\/]/u).at(-1)!, read.bytes);
+      const made = await converted(ctx, read.beside, file.split(/[\\/]/u).at(-1)!, read.bytes);
       if (!made.ok) return { ok: false, error: { ...made.error, context: { ...made.error.context, pointer } } };
       if (made.value) ({ bytes, notes, source } = made.value);
     }
@@ -260,20 +263,19 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     }
     if (stl ? r.asset.format !== "stl" : mesh && !MESH_ASSET_FORMATS.has(r.asset.format)) {
       await dropAssets(ctx, [r.asset.asset]);
-      return { ok: false, error: badParams(nameOf(stl ? "read" : "execute"), pointer, stl ? "an STL (.stl) file" : "a mesh file: STL, OBJ, PLY, 3MF, glTF, GLB or .blend", file) };
+      if (stl) return { ok: false, error: badParams(nameOf("read"), pointer, "an STL (.stl) file", file) };
+      const f = await ctx.request({ kind: "formats" });
+      return { ok: false, error: badParams(nameOf("execute"), pointer, `a mesh file: ${["STL", "OBJ", "PLY", "3MF", "glTF", ...(f.kind === "formats" ? f.formats.map((x) => x.title) : []), "GLB"].join(", ").replace(/, GLB$/, " or GLB")}`, file) };
     }
     if (!step && !mesh && r.asset.format === "nuocad") {
       await dropAssets(ctx, [r.asset.asset]);
       return { ok: false, error: badParams(nameOf(id === "inspect.compare_picture" ? "read" : "execute"), pointer, "a PNG or JPEG image", file) };
     }
-    const params2 = named(r.asset.asset);
-    // An amend's new file replaces what the step says the old one was.
-    if (mesh && !stl && params["source"] === undefined && (source || !nameFromFile)) params2["source"] = source;
-    return { ok: true, value: { params: params2, added: r.asset.asset, ...(notes.length ? { notes } : {}) } };
+    return { ok: true, value: { params: named(r.asset.asset), added: r.asset.asset, ...(notes.length ? { notes } : {}) } };
   };
-  /** A mesh file as the design can keep it (the runtime's file.convert), with the files it names beside it read
-   *  (options.companions): null when it goes in as it is. */
-  const converted = async (ctx: ToolContext, file: string, name: string, bytes: Uint8Array): Promise<Result<{ bytes: Uint8Array; notes: readonly string[]; source: Record<string, unknown> } | null>> => {
+  /** A mesh file as the design can keep it (the runtime's file.convert), with the files it names read by
+   *  `beside`: null when it goes in as it is. */
+  const converted = async (ctx: ToolContext, beside: ((named: string) => Promise<Uint8Array | null>) | undefined, name: string, bytes: Uint8Array): Promise<Result<{ bytes: Uint8Array; notes: readonly string[]; source: MeshSource } | null>> => {
     const files: Record<string, Uint8Array> = {}, tried = new Set<string>();
     for (;;) {
       const r = await ctx.request({ kind: "file.convert", name, bytes, files });
@@ -283,14 +285,14 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       for (const m of r.missing ?? []) {
         if (tried.has(m)) continue;
         tried.add(m);
-        const b = await options.companions?.(file, m);
+        const b = await beside?.(m);
         if (b) (files[m] = b), found++;
       }
       // Again with what was found; a file found may name others.
       if (found) continue;
       if (!r.ok) return { ok: false, error: r.error };
-      const lost = r.missing.length ? [`${name} names ${r.missing.length === 1 ? "an image that was" : `${r.missing.length} images that were`} not found beside it (${r.missing.slice(0, 5).join(", ")}${r.missing.length > 5 ? ", …" : ""}): the parts they belong to show their plain colour`] : [];
-      return { ok: true, value: { bytes: r.bytes, notes: [...r.warnings, ...lost], source: { file: r.name.slice(0, 255), format: r.from, ...(r.by ? { by: `${r.by.id} ${r.by.version}` } : {}) } } };
+      const lost = r.missing.length ? [`${name} names ${r.missing.length === 1 ? "a file that was" : `${r.missing.length} files that were`} not found beside it (${r.missing.slice(0, 5).join(", ")}${r.missing.length > 5 ? ", …" : ""}): the parts that use them show their plain colour`] : [];
+      return { ok: true, value: { bytes: r.bytes, notes: [...r.warnings, ...lost], source: r.source } };
     }
   };
   /** Lets the assets a refused call put in go again (the runtime keeps any a log entry names), so refused files, up to

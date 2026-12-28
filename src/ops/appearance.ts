@@ -38,6 +38,12 @@ export function drawnOpacity(opacity: number): number {
   return opacity >= SEE_THROUGH ? 1 : Math.max(opacity, MIN_ALPHA);
 }
 
+/** Whether a material is drawn see-through, where a picture leaves `fade` of its opacity: it is less than opaque, or its
+ *  image's alpha shows what is behind (`blend`). */
+export function seeThrough(m: { readonly opacity: number; readonly blend?: true }, fade = 1): boolean {
+  return m.blend === true || drawnOpacity(m.opacity) * fade < 1;
+}
+
 /** Upstream's built-in plain appearances (library.rs LIBRARY): names, sRGB colours and opacity. */
 const LIBRARY_VALUES: readonly (readonly [string, readonly [number, number, number], number])[] = [
   ["Aluminum - Satin", [204, 208, 214], 1.0],
@@ -345,6 +351,11 @@ export interface BodyLooks {
   /** The design's entry each face shows (absent: none of the design's, or the file's colour): a clear on any piece of
    *  a face a later step split takes the entry away. */
   readonly faceEntries?: ReadonlyMap<number, FaceLook>;
+}
+
+/** Whether the design gives the body its look, so that it covers what an imported mesh's file painted it with. */
+export function designGivesLook(looks: BodyLooks | undefined): boolean {
+  return Boolean(looks?.body) && looks!.source !== "imported";
 }
 
 /** The name of a colour a file gave without one (upstream unnamed_colour): `Custom(R,G,B)` when it is opaque, else

@@ -4,7 +4,7 @@
 // a hue shift) is passed through without its effect, a pattern Blender works out (noise, wood) becomes its mean colour,
 // and either is said. Written from Blender's manual and the structures a file describes itself; no code of Blender's.
 
-import { linearHex, type MeshMaterial, type MeshTexture, type TextureWrap } from "../../lib/sdk.js";
+import { errorText, linearHex, type MeshMaterial, type MeshTexture, type TextureWrap } from "../../lib/sdk.js";
 import type { View } from "./file.js";
 import type { ImageBook } from "./images.js";
 
@@ -100,7 +100,7 @@ export class MaterialReader {
         const input = output && this.input(output, "Surface");
         if (output && input) surface = this.surface(graph, input);
       } catch (e) {
-        this.notes.add(`its nodes cannot be read (${e instanceof Error ? e.message : String(e)})`);
+        this.notes.add(`its nodes cannot be read (${errorText(e)})`);
       }
     }
     surface ??= plain(ma);
@@ -206,10 +206,9 @@ export class MaterialReader {
       case "ShaderNodeValToRGB": {
         const inner = this.ink(graph, node, "Fac", constant(0.5));
         const band = node.ref("storage");
-        if (inner.image && !band) return inner;
         const stops = band ? Array.from({ length: Math.min(32, band.num("tot")) }, (_, i) => stopOf(band, i)) : [];
         if (!stops.length) return inner;
-        if (inner.image) return this.notes.add("its colour ramp is left out"), { ...inner, channel: inner.channel ?? "color" };
+        if (inner.image) return this.notes.add("its colour ramp is left out"), inner;
         this.notes.add("a pattern Blender works out is a plain colour here");
         return { value: [0, 1, 2, 3].map((k) => stops.reduce((n, s) => n + s[k]!, 0) / stops.length) };
       }

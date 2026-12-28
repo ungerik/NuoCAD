@@ -13,10 +13,10 @@ import { toWorld } from "../geom/frame.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { BodyLookView } from "../ops/cadops.js";
-import { linearOf, shownPaint, srgbByte, type MeshMaterial, type MeshTexture, type TessellationPaint } from "../mesh/paint.js";
-import { drawnOpacity } from "../ops/appearance.js";
+import { linearOf, linearRgb, shownPaint, srgbByte, type MeshMaterial, type MeshTexture, type TessellationPaint } from "../mesh/paint.js";
+import { drawnOpacity, seeThrough } from "../ops/appearance.js";
 import { shadePaint } from "./paintShade.js";
-import { plainPaint, sampled, type PaintImages } from "./paintTextures.js";
+import { plainPaint, sampled, type PaintImage, type PaintImages } from "./paintTextures.js";
 import { entityPixels, labelledSketches, layeredPixels, type EntityPixels, type IdKind } from "./labels.js";
 import { screenFor, type Screen } from "./project.js";
 import type { Rgba } from "./font.js";
@@ -193,7 +193,7 @@ interface TriangleLook {
 function triangleLooks(m: DisplayTessellation, looks: BodyLookView | undefined, base: RGB, fade: number): TriangleLook[] | null {
   const paint = shownPaint(m, looks);
   if (paint) {
-    const of = paint.materials.map((x): TriangleLook => ({ rgb: rgb(x.color), a: drawnOpacity(x.opacity) * fade, material: x, glass: x.blend === true || drawnOpacity(x.opacity) * fade < 1 }));
+    const of = paint.materials.map((x): TriangleLook => ({ rgb: rgb(x.color), a: drawnOpacity(x.opacity) * fade, material: x, glass: seeThrough(x, fade) }));
     const out: TriangleLook[] = new Array(m.indices.length / 3);
     m.faces.forEach((f, k) => out.fill(of[paint.faceMaterial[k]!]!, f.start / 3, (f.start + f.count) / 3));
     return out;
@@ -210,13 +210,24 @@ function triangleLooks(m: DisplayTessellation, looks: BodyLookView | undefined, 
   return out;
 }
 
-/** Works out a triangle's samples in the material its file gave it, lit as the viewport lights it (paintShade.ts). */
-function paintedTriangle(m: DisplayTessellation, k: number, paint: TessellationPaint, x: MeshMaterial, images: PaintImages | undefined) {
-  const v = [m.indices[k]!, m.indices[k + 1]!, m.indices[k + 2]!] as const, { uvs, colors } = paint;
+/** A material its file gave the mesh with its images, to work out the samples of each of its triangles: lit as the
+ *  viewport lights it (paintShade.ts). */
+function paintedSurface(m: DisplayTessellation, paint: TessellationPaint, x: MeshMaterial, images: PaintImages | undefined) {
+  const { uvs } = paint;
   const image = (t: MeshTexture | undefined) => (t && uvs && paint.asset ? (images?.(paint.asset, t.image) ?? null) : null);
   const colorMap = image(x.colorMap), normalMap = image(x.normalMap), surfaceMap = image(x.surfaceMap), emissiveMap = image(x.emissiveMap), occlusionMap = image(x.occlusionMap);
-  const linear = (hex: string) => [1, 3, 5].map((i) => linearOf(parseInt(hex.slice(i, i + 2), 16))) as [number, number, number];
-  const base = linear(x.color), glow = x.emissive && (!x.emissiveMap || emissiveMap) ? linear(x.emissive) : null;
+  const base = linearRgb(x.color), glow = x.emissive && (!x.emissiveMap || emissiveMap) ? linearRgb(x.emissive) : null;
+  return (k: number) => paintedTriangle(m, k, paint, x, { base, glow, colorMap, normalMap, surfaceMap, emissiveMap, occlusionMap });
+}
+
+interface Surface extends Readonly<Record<"colorMap" | "normalMap" | "surfaceMap" | "emissiveMap" | "occlusionMap", PaintImage | null>> {
+  /** The material's own colour and what it gives off, linear. */
+  readonly base: readonly [number, number, number];
+  readonly glow: readonly [number, number, number] | null;
+}
+
+function paintedTriangle(m: DisplayTessellation, k: number, { uvs, colors }: TessellationPaint, x: MeshMaterial, { base, glow, colorMap, normalMap, surfaceMap, emissiveMap, occlusionMap }: Surface) {
+  const v = [m.indices[k]!, m.indices[k + 1]!, m.indices[k + 2]!] as const;
   const between = (a: ArrayLike<number>, width: number, j: number, s0: number, s1: number, s2: number) => s0 * a[width * v[0] + j]! + s1 * a[width * v[1] + j]! + s2 * a[width * v[2] + j]!;
   // The directions u and v run in over the triangle, for the bumps.
   let tangent: Vec3 | null = null, bitangent: Vec3 | null = null;
@@ -370,11 +381,14 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
     const I = m.indices, paint = shownPaint(m, looks);
     const tris = triangles[at];
     if (glass && !tris) return;
+    const surfaces = new Map<MeshMaterial, ReturnType<typeof paintedSurface>>();
     for (let k = 0; k + 2 < I.length; k += 3) {
       const look = tris?.[k / 3] ?? { rgb: body, a: 1, glass: false };
       if (glass !== look.glass) continue;
       if (look.material && paint) {
-        const surface = paintedTriangle(m, k, paint, look.material, s.textures);
+        let of = surfaces.get(look.material);
+        if (!of) surfaces.set(look.material, (of = paintedSurface(m, paint, look.material, s.textures)));
+        const surface = of(k);
         meshTriangle(r, screen, near, m, k, (a, bb, cc, na, nb, nc, shares) => {
           const level = surface.level(a, bb, cc, shares);
           triangle(r, a, bb, cc, (px, d, w0, w1, w2) => {

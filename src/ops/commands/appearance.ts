@@ -8,7 +8,7 @@
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { isMeshBody } from "../../kernel/meshbody.js";
 import type { Body } from "../../kernel/types.js";
-import { category, DEFAULT_LOOK, LIBRARY, lookParam, sameLook, type BodyLooks, type Look } from "../appearance.js";
+import { category, DEFAULT_LOOK, designGivesLook, LIBRARY, lookParam, sameLook, type BodyLooks, type Look } from "../appearance.js";
 import { importedMaterials } from "../importedPaint.js";
 import { chainParams, copyParams, favoriteParams, libraryParams, listParams, paintParams, pickUpParams, type ChainTarget } from "../appearance-params.js";
 import { resolveComponent } from "../components.js";
@@ -180,8 +180,7 @@ const inDesign = object({
 /** The materials a mesh body's file gave it, and whether they show. */
 function materialsOf(body: Body, shown: BodyLooks | undefined) {
   if (!isMeshBody(body) || !body.mesh.paint) return {};
-  const materials = importedMaterials(body.mesh).map((m) => ({ ...m, images: [...m.images] }));
-  return { materials, materials_shown: !shown?.body || shown.source === "imported" };
+  return { materials: importedMaterials(body.mesh), materials_shown: !designGivesLook(shown) };
 }
 
 export const appearanceList = defineCommand({

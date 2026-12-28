@@ -144,8 +144,9 @@ export class CadRuntime {
     return this.replay ? null : JSON.stringify([this.changeKey, this._ops.chosenPath, [this.primary, ...this.sessions].map((s) => s.activeComponent)]);
   }
 
-  /** The answer to a request that touches no design and may take long (reading a foreign file), worked out beside the
-   *  others so it holds none of them up; null for every other request, which handle() answers. */
+  /** The answer to a request that touches no design and waits for something (a decompressor that loads, a foreign file's
+   *  reader): it takes no turn among the others, which are answered while it waits and wait while it works. Null for
+   *  every other request, which handle() answers. */
   aside(req: Request): Promise<Response> | null {
     return req?.kind === "file.convert" ? convertFile(req, registeredImporters()).then((c) => ({ kind: "file.converted", ...c })) : null;
   }

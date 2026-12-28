@@ -38,10 +38,12 @@ export {
 // A file format an extension reads (decision 71 of that plan): its importer makes the file into a model as it is inserted.
 export { ImportError, type FileImporter, type ImportInput, type ImportOutput } from "../formats/importer.js";
 export type { GlbMesh, GlbNode, GlbScene } from "../formats/glb.js";
-export { linearHex, linearOf, srgbByte, type MeshMaterial, type MeshTexture, type TextureWrap } from "../mesh/paint.js";
+export { linearHex, linearOf, srgbByte, texturesOf, type MeshMaterial, type MeshTexture, type TextureWrap } from "../mesh/paint.js";
+export { imageMime } from "../mesh/read/gltfFile.js";
 export { beyondAFan } from "../mesh/read/polygon.js";
 export { decodeImage, resizeTriangle as resizeImage, type Rgba8 } from "../image/decode.js";
 export { encodePng } from "../project/png.js";
+export { errorText } from "../util/error.js";
 export type { BatchStep, OpResult, State } from "../ops/cadops.js";
 export type { CommandDescription, CommandSummary, Connect, Pushed } from "../runtime/protocol.js";
 

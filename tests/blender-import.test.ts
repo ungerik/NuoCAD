@@ -23,7 +23,7 @@ describe("a .blend file", () => {
   it("comes in as its publisher's glTF of it does, with its material", async () => {
     const r = await convert(CHAIR);
     if (!r.ok || r.kept) throw new Error(JSON.stringify(r));
-    expect(r).toMatchObject({ from: "blend", by: { id: "com.nuocad.blender" }, warnings: [] });
+    expect(r).toMatchObject({ source: { format: "blend", by: "com.nuocad.blender 1.0.0" }, title: "Blender", warnings: [] });
     const [m, ...others] = importMeshFile(readMeshFile(r.bytes, "glb", "x"), { gap: 0.01 }).meshes;
     expect(others).toEqual([]);
     expect(m!.mesh.indices.length / 3).toBe(3356);

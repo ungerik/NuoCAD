@@ -100,36 +100,37 @@ export function displayMesh(mesh: TriMesh, creaseDegrees = CREASE_DEGREES): Disp
   const faceMaterial: number[] = [];
   const outIndices = new Uint32Array(indices.length);
   const faces: { start: number; count: number; center: Vec3 }[] = [];
+  /** Writes a vertex for corner `c` of triangle `t`, at mesh vertex `v`; `first` is the region's first one there. */
+  const add = (t: number, c: number, v: number, first?: number): number => {
+    const w = outPositions.length / 3;
+    outPositions.push(p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!);
+    outNormals.push(0, 0, 0);
+    if (outUvs) outUvs.push(paint!.uvs![6 * t + 2 * c]!, paint!.uvs![6 * t + 2 * c + 1]!);
+    if (outColors) for (let a = 0; a < 3; a++) outColors.push(paint!.colors![9 * t + 3 * c + a]!);
+    if (paint) normalAt.push(first ?? w);
+    return w;
+  };
   let written = 0;
   for (const region of regionTriangles) {
     const local = new Map<number, number>();
     /** A painted mesh's further vertices at one mesh vertex, by what else tells them apart. */
-    const split = new Map<string, number>();
+    const split = outUvs || outColors ? new Map<string, number>() : null;
     const vertexAt = (t: number, c: number): number => {
       const v = indices[3 * t + c]!;
       const first = local.get(v);
-      const add = (): number => {
-        const w = outPositions.length / 3;
-        outPositions.push(p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!);
-        outNormals.push(0, 0, 0);
-        if (outUvs) outUvs.push(paint!.uvs![6 * t + 2 * c]!, paint!.uvs![6 * t + 2 * c + 1]!);
-        if (outColors) for (let a = 0; a < 3; a++) outColors.push(paint!.colors![9 * t + 3 * c + a]!);
-        if (paint) normalAt.push(first ?? w);
-        return w;
-      };
       if (first === undefined) {
-        const w = add();
+        const w = add(t, c, v);
         local.set(v, w);
         return w;
       }
-      if (!outUvs && !outColors) return first;
+      if (!split) return first;
       const same = (w: number): boolean =>
         (!outUvs || (outUvs[2 * w] === paint!.uvs![6 * t + 2 * c] && outUvs[2 * w + 1] === paint!.uvs![6 * t + 2 * c + 1])) &&
         (!outColors || [0, 1, 2].every((a) => outColors[3 * w + a] === paint!.colors![9 * t + 3 * c + a]));
       if (same(first)) return first;
       const key = `${v} ${outUvs ? `${paint!.uvs![6 * t + 2 * c]} ${paint!.uvs![6 * t + 2 * c + 1]}` : ""} ${outColors ? paint!.colors!.subarray(9 * t + 3 * c, 9 * t + 3 * c + 3).join() : ""}`;
       let w = split.get(key);
-      if (w === undefined) split.set(key, (w = add()));
+      if (w === undefined) split.set(key, (w = add(t, c, v, first)));
       return w;
     };
     for (const part of paint ? byMaterial(region, paint.materialOf) : [region]) {
@@ -224,7 +225,8 @@ function cornerAngle(p: Float64Array, v: number, u: number, w: number): number {
   return Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by + az * bz) / (la * lb))));
 }
 
-function triangleArea(p: Float64Array, a: number, b: number, c: number): number {
+/** The area of a triangle whose corners' coordinates start at `a`, `b` and `c` in `p`. */
+export function triangleArea(p: ArrayLike<number>, a: number, b: number, c: number): number {
   const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!;
   const vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
   return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;

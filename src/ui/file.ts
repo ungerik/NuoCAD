@@ -114,21 +114,20 @@ export function writeOff(project: Project): Promise<Uint8Array> {
  *  when another design was opened while the picker waited, which the status line says. */
 export async function pickFile(accept: FileAccept): Promise<PickedFile | null> {
   const design = openNow();
-  const picked = await fileIO().pick(accept);
-  if (!picked || design === openNow()) return picked;
-  useStore.getState().say("The file was not brought in: another design was opened meanwhile", true);
-  return null;
+  return ofDesign(design, await fileIO().pick(accept));
 }
 
 /** Asks for a file and those that belong to it (FileIO.pickMany); null as pickFile's. */
 export async function pickFiles(accept: FileAccept): Promise<readonly PickedFile[] | null> {
   const design = openNow(), io = fileIO();
-  const one = async () => {
-    const f = await io.pick(accept);
-    return f && [f];
-  };
-  const picked = await (io.pickMany ? io.pickMany(accept) : one());
-  if (!picked?.length || design === openNow()) return picked?.length ? picked : null;
+  if (io.pickMany) return ofDesign(design, await io.pickMany(accept));
+  const one = ofDesign(design, await io.pick(accept));
+  return one && [one];
+}
+
+/** What was picked for `design`, or null when another was opened meanwhile, which the status line says. */
+function ofDesign<T>(design: number, picked: T | null): T | null {
+  if (picked === null || design === openNow()) return picked;
   useStore.getState().say("The file was not brought in: another design was opened meanwhile", true);
   return null;
 }
@@ -500,6 +499,20 @@ function aborted(e: unknown): boolean {
   return e instanceof Error && e.name === "AbortError";
 }
 
+const bytesOf = async (f: File): Promise<Uint8Array> => new Uint8Array(await f.arrayBuffer());
+
+/** The files a file input set up by `how` gives; null when the person cancels. */
+function chosen(how: (input: HTMLInputElement) => unknown): Promise<File[] | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    how(input);
+    input.onchange = () => resolve([...(input.files ?? [])]);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
 function browserIO(): FileIO {
   const w = globalThis as unknown as FsWindow;
   return {
@@ -516,47 +529,23 @@ function browserIO(): FileIO {
           throw e;
         }
       }
-      return new Promise((resolve) => {
-        const input = document.createElement("input");
-        input.type = "file";
-        input.accept = accept ? accept.extensions.join(",") : `${PROJECT_EXTENSION},.jsonl,.zip`;
-        input.onchange = async () => {
-          const f = input.files?.[0];
-          resolve(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null);
-        };
-        input.oncancel = () => resolve(null);
-        input.click();
-      });
+      const f = (await chosen((input) => (input.accept = accept ? accept.extensions.join(",") : `${PROJECT_EXTENSION},.jsonl,.zip`)))?.[0];
+      return f ? { name: f.name, bytes: await bytesOf(f) } : null;
     },
-    pickMany(accept) {
-      return new Promise((resolve, reject) => {
-        const input = document.createElement("input");
-        input.type = "file";
+    async pickMany(accept) {
+      const files = await chosen((input) => {
         input.multiple = true;
         input.accept = accept.extensions.join(",");
-        input.onchange = () => void Promise.all([...(input.files ?? [])].map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))).then((all) => resolve(all.length ? all : null), reject);
-        input.oncancel = () => resolve(null);
-        input.click();
       });
+      return files?.length ? Promise.all(files.map(async (f) => ({ name: f.name, bytes: await bytesOf(f) }))) : null;
     },
-    filesIn(names) {
-      return new Promise((resolve, reject) => {
-        const input = document.createElement("input");
-        input.type = "file";
-        input.webkitdirectory = true;
-        input.onchange = async () => {
-          try {
-            const out: Record<string, Uint8Array> = {};
-            // The path starts with the folder's own name, which the file naming these does not know.
-            for (const f of input.files ?? []) if (names.has(f.name.toLowerCase())) out[f.webkitRelativePath.split("/").slice(1).join("/") || f.name] = new Uint8Array(await f.arrayBuffer());
-            resolve(out);
-          } catch (e) {
-            reject(e instanceof Error ? e : new Error(String(e)));
-          }
-        };
-        input.oncancel = () => resolve(null);
-        input.click();
-      });
+    async filesIn(names) {
+      const files = await chosen((input) => (input.webkitdirectory = true));
+      if (!files) return null;
+      const out: Record<string, Uint8Array> = {};
+      // The path starts with the folder's own name, which the file naming these does not know.
+      for (const f of files) if (names.has(f.name.toLowerCase())) out[f.webkitRelativePath.split("/").slice(1).join("/") || f.name] = await bytesOf(f);
+      return out;
     },
     async save(suggestedName, bytes, handle, type) {
       if (w.showSaveFilePicker) {

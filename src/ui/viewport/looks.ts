@@ -7,7 +7,7 @@
 import type { BodyLookView } from "../../ops/cadops";
 import type { DisplayTessellation } from "../../kernel/types";
 import type { MeshMaterial, TessellationPaint } from "../../mesh/paint";
-import { drawnOpacity, MIN_ALPHA, SEE_THROUGH } from "../../ops/appearance";
+import { drawnOpacity, MIN_ALPHA, SEE_THROUGH, seeThrough } from "../../ops/appearance";
 
 /** Faces of one colour and opacity, as triangle indices into the body's mesh. */
 export interface LookGroup {
@@ -51,7 +51,8 @@ export interface PaintGroup {
   readonly indices: Uint32Array;
 }
 
-export function paintGroups(mesh: DisplayTessellation, paint: TessellationPaint): PaintGroup[] {
+/** `fade`: how much of its opacity a picture leaves the body. */
+export function paintGroups(mesh: DisplayTessellation, paint: TessellationPaint, fade = 1): PaintGroup[] {
   const parts = new Map<number, Uint32Array[]>();
   mesh.faces.forEach((f, k) => {
     const m = paint.faceMaterial[k]!, own = parts.get(m);
@@ -61,7 +62,7 @@ export function paintGroups(mesh: DisplayTessellation, paint: TessellationPaint)
   });
   return [...parts].map(([k, list]) => {
     const material = paint.materials[k]!;
-    return { material, glass: material.blend === true || drawnOpacity(material.opacity) < 1, indices: joined(list) };
+    return { material, glass: seeThrough(material, fade), indices: joined(list) };
   });
 }
 

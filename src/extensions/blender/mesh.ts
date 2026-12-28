@@ -3,6 +3,7 @@
 // Upstream reads control cages of quads alone; faces of any number of corners, the images' places, colours, materials
 // per face and the files before 2.63 are NuoCAD's.
 
+import { srgbByte } from "../../lib/sdk.js";
 import { BlendError, textAt, type View } from "./file.js";
 
 /** A mesh of polygons, as modifiers work on it. */
@@ -117,6 +118,7 @@ export function readMesh(mesh: View, object: View, wish: LayerWish, warn: (what:
 
   const faces = count("totpoly"), loops = count("totloop");
   const m: Poly = { points, starts: new Int32Array(1), corners: new Int32Array(0), slots: new Int32Array(0), uvs: null, colors: null, creases: new Map(), corner: new Map() };
+  readCreases(mesh, m, count("totedge"), vertices, { layer, need, old });
   if (!faces) return legacyFaces(mesh, m, count("totface"), legacy, wish);
 
   const starts = new Int32Array(faces + 1), corners = new Int32Array(loops), slots = new Int32Array(faces);
@@ -191,13 +193,12 @@ export function readMesh(mesh: View, object: View, wish: LayerWish, warn: (what:
       const v = need(l, l.domain === "point" ? vertices : loops, width);
       for (let c = starts[f]!; c < starts[f + 1]!; c++) {
         const at = l.single ? 0 : width * (l.domain === "point" ? corners[c]! : c);
-        for (let k = 0; k < 3; k++) colors[3 * c + k] = width === 4 ? v.getUint8(at + k) : srgb(v.getFloat32(at + 4 * k, le));
+        for (let k = 0; k < 3; k++) colors[3 * c + k] = width === 4 ? v.getUint8(at + k) : srgbByte(v.getFloat32(at + 4 * k, le));
       }
     }
     m.colors = colors;
   }
 
-  readCreases(mesh, m, count("totedge"), vertices, { layer, need, old });
   return { ...m, starts, corners, slots };
 }
 
@@ -205,11 +206,6 @@ function attributeName(mesh: View, field: string): string | undefined {
   const b = mesh.has(field) ? mesh.raw(field) : null;
   return b ? textAt(b, 0, b.length) : undefined;
 }
-
-const srgb = (linear: number): number => {
-  const v = Math.max(0, Math.min(1, linear));
-  return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
-};
 
 /** Blender's crease of 0 to 1 as OpenSubdiv's sharpness, which it is the square root of. */
 const sharpness = (crease: number): number => (crease > 0 ? 10 * Math.min(1, crease) ** 2 : 0);
@@ -266,7 +262,6 @@ function legacyFaces(mesh: View, m: Poly, faces: number, legacy: ReturnType<type
     const face = ((named !== null ? byName.get(named) : undefined) ?? byName.get(fallback ?? "") ?? plain)[i];
     for (let k = 0; k < v.length; k++) uvs.push(face ? face.num("uv", undefined, 2 * k) : 0, face ? face.num("uv", undefined, 2 * k + 1) : 0);
   });
-  if (mesh.has("medge")) for (const e of mesh.array("medge", mesh.num("totedge", 0), "MEdge")) if (e.num("crease", 0)) m.creases.set(edgeKey(e.num("v1"), e.num("v2")), sharpness((e.num("crease") & 0xff) / 255));
   return { ...m, starts, slots, corners: Int32Array.from(corners), uvs: layers.length || plain.length ? Float32Array.from(uvs) : null };
 }
 

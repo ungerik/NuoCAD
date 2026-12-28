@@ -6,7 +6,7 @@ import type { TriMesh } from "../mesh/trimesh.js";
 import type { MeshMaterial } from "../mesh/paint.js";
 import { gltfImage } from "../mesh/read/gltfFile.js";
 import { decodeImage } from "../image/decode.js";
-import { meanColor, paintImage, type PaintImage } from "../view/paintTextures.js";
+import { meanColor, paintImage, type PaintImage, type PaintImages } from "../view/paintTextures.js";
 
 /** A material as appearance.list answers it. */
 export interface ImportedMaterial {
@@ -15,7 +15,7 @@ export interface ImportedMaterial {
   readonly opacity: number;
   readonly metalness: number;
   readonly roughness: number;
-  readonly images: readonly ("color" | "normal" | "surface" | "emissive" | "occlusion")[];
+  readonly images: ("color" | "normal" | "surface" | "emissive" | "occlusion")[];
   readonly triangles: number;
 }
 
@@ -36,14 +36,13 @@ export function importedMaterials(mesh: TriMesh): ImportedMaterial[] {
   return paint.materials.flatMap((m, k) => (triangles[k] ? [{ name: m.name, color: m.color, opacity: m.opacity, metalness: m.metallic, roughness: m.roughness, images: imagesOf(m), triangles: triangles[k]! }] : []));
 }
 
-/** Each material as one colour, the mean of what its image shows on its triangles, and each triangle's place in that list.
- *  `asset` gives a design asset's bytes. An image only a browser decodes leaves its material's own colour. */
-export function meanLooks(mesh: TriMesh, asset: (name: string) => Uint8Array | undefined): { readonly looks: readonly { readonly color: string; readonly opacity: number }[]; readonly of: Uint32Array } | null {
-  const paint = mesh.paint;
-  if (!paint) return null;
-  const held = new Map<number, PaintImage | null>();
-  const image = (name: string, index: number): PaintImage | null => {
-    let made = held.get(index);
+/** The images of the design's mesh assets, each decoded once; null for one only a browser decodes. `asset` gives an asset's
+ *  bytes. */
+export function assetImages(asset: (name: string) => Uint8Array | undefined): PaintImages {
+  const held = new Map<string, PaintImage | null>();
+  return (name, index) => {
+    const key = `${name}#${index}`;
+    let made = held.get(key);
     if (made === undefined) {
       made = null;
       try {
@@ -52,10 +51,17 @@ export function meanLooks(mesh: TriMesh, asset: (name: string) => Uint8Array | u
       } catch {
         // Not an image this decodes.
       }
-      held.set(index, made);
+      held.set(key, made);
     }
     return made;
   };
+}
+
+/** Each material as one colour, the mean of what its image shows on its triangles, and each triangle's place in that list.
+ *  A material whose image is not among `images` keeps its own colour. */
+export function meanLooks(mesh: TriMesh, images: PaintImages): { readonly looks: readonly { readonly color: string; readonly opacity: number }[]; readonly of: Uint32Array } | null {
+  const paint = mesh.paint;
+  if (!paint) return null;
   const mine: number[][] = paint.materials.map(() => []);
   paint.materialOf.forEach((m, t) => mine[m]!.push(t));
   // A vertex per corner, as the paint holds its values.
@@ -65,7 +71,7 @@ export function meanLooks(mesh: TriMesh, asset: (name: string) => Uint8Array | u
   paint.materials.forEach((m, k) => {
     if (!mine[k]!.length) return;
     place.set(k, looks.length);
-    looks.push(meanColor(m, paint, image, (function* () {
+    looks.push(meanColor(m, paint, images, (function* () {
       for (const t of mine[k]!) yield [3 * t, 3 * t + 1, 3 * t + 2] as const;
     })(), positions));
   });

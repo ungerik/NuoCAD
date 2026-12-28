@@ -9,7 +9,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
-import { nodeCompanionReader, nodeMeshReader } from "../src/lib/mcp-server.js";
+import { nodeMeshReader } from "../src/lib/mcp-server.js";
 import { writeGlb, type GlbScene } from "../src/formats/glb.js";
 import { decodeImage } from "../src/image/decode.js";
 import { shownPaint } from "../src/mesh/paint.js";
@@ -157,22 +157,23 @@ describe("an agent's import of a file by its path", () => {
     fs.mkdirSync(path.join(served, "models"), { recursive: true });
     fs.copyFileSync(path.join(import.meta.dirname, "fixtures/blender/plastic_monobloc_chair_01.blend"), path.join(served, "models/chair.blend"));
     const rt = await loadCadRuntime(), ctx = toolContext(rt);
-    const tools = nuocadTools({ meshFiles: nodeMeshReader({ root: served }), companions: nodeCompanionReader({ root: served }) });
+    const meshFiles = nodeMeshReader({ root: served }), tools = nuocadTools({ meshFiles });
     const insert = (rev: number) => callTool(tools, "execute", { id: "file.insert_mesh", params: { path: "models/chair.blend", gap: 0.01 }, intent: "a chair", expected_revision: rev }, ctx);
     const bare = await insert(0);
     expect(bare.isError ?? false, JSON.stringify(bare.structured)).toBe(false);
     const r = bare.structured as { revision: number; feature: string; warnings: string[] };
-    expect(r.warnings.join("\n")).toMatch(/chair\.blend names \d images that were not found beside it/);
+    expect(r.warnings.join("\n")).toMatch(/chair\.blend names \d files that were not found beside it/);
     const step = rt.ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.command === "file.insert_mesh") as { params: Record<string, unknown> };
     expect(step.params).toMatchObject({ name: "chair", source: { file: "chair.blend", format: "blend", by: expect.stringContaining("com.nuocad.blender") } });
 
-    const companion = nodeCompanionReader({ root: served });
+    const chair = await meshFiles("models/chair.blend");
+    if ("error" in chair) throw new Error(chair.error.what);
     fs.writeFileSync(path.join(root, "secret.png"), "outside");
     fs.mkdirSync(path.join(served, "models/textures"));
     fs.writeFileSync(path.join(served, "models/textures/oak plank.png"), "oak");
     fs.writeFileSync(path.join(served, "shared.png"), "shared");
     const text = async (named: string) => {
-      const b = await companion("models/chair.blend", named);
+      const b = await chair.beside!(named);
       return b && new TextDecoder().decode(b);
     };
     expect(await text("textures/oak%20plank.png")).toBe("oak");

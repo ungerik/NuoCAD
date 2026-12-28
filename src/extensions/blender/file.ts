@@ -7,7 +7,7 @@
 // fields. So a field is asked for by its name and read with the type the file says it has, whatever Blender wrote it.
 // The file is untrusted: every offset is checked, and a walk along pointers ends.
 
-import { ImportError } from "../../lib/sdk.js";
+import { errorText, ImportError } from "../../lib/sdk.js";
 
 /** The most a compressed file may expand to. */
 const MAX_EXPANDED = 2_000_000_000;
@@ -31,38 +31,31 @@ export function isPacked(b: Uint8Array): boolean {
 /** The file as Blender wrote it, unpacked: before 3.0 it packed the whole with gzip, since then in many Zstandard frames. */
 export async function unpacked(bytes: Uint8Array): Promise<Uint8Array> {
   if (isBlend(bytes)) return bytes;
+  if (!isPacked(bytes)) throw new ImportError("the file is no Blender file");
   const parts: Uint8Array[] = [];
   let total = 0;
   const take = (chunk: Uint8Array) => {
     total += chunk.length;
     if (total > MAX_EXPANDED) throw new ImportError("the .blend file expands to more than 2 GB");
-    if (total >= 7 && total - chunk.length < 7 && !isBlend(join(parts, chunk))) throw new ImportError("the file is packed, but holds no Blender file");
     parts.push(chunk);
+    if (total >= 7 && total - chunk.length < 7 && !isBlend(join(parts))) throw new ImportError("the file is packed, but holds no Blender file");
   };
   try {
-    if (isGzip(bytes)) {
-      const { Gunzip } = await import("fflate");
-      const stream = new Gunzip((chunk) => take(chunk));
-      for (let at = 0; at < bytes.length; at += 1 << 20) stream.push(bytes.subarray(at, at + (1 << 20)), at + (1 << 20) >= bytes.length);
-    } else if (isZstd(bytes)) {
-      const { Decompress } = await import("fzstd");
-      const stream = new Decompress((chunk) => take(chunk.slice()));
-      for (let at = 0; at < bytes.length; at += 1 << 20) stream.push(bytes.subarray(at, at + (1 << 20)), at + (1 << 20) >= bytes.length);
-    }
+    const stream = isGzip(bytes) ? new (await import("fflate")).Gunzip((chunk) => take(chunk)) : new (await import("fzstd")).Decompress((chunk) => take(chunk.slice()));
+    for (let at = 0; at < bytes.length; at += 1 << 20) stream.push(bytes.subarray(at, at + (1 << 20)), at + (1 << 20) >= bytes.length);
   } catch (e) {
     if (e instanceof ImportError) throw e;
-    throw new ImportError(`the .blend file cannot be unpacked: ${e instanceof Error ? e.message : String(e)}`);
+    throw new ImportError(`the .blend file cannot be unpacked: ${errorText(e)}`);
   }
   const out = join(parts);
   if (!isBlend(out)) throw new ImportError("the file is no Blender file");
   return out;
 }
 
-function join(parts: readonly Uint8Array[], last?: Uint8Array): Uint8Array {
-  const all = last ? [...parts, last] : parts;
-  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+function join(parts: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
-  for (const p of all) out.set(p, at), (at += p.length);
+  for (const p of parts) out.set(p, at), (at += p.length);
   return out;
 }
 
@@ -85,8 +78,6 @@ export interface Struct {
 interface Block {
   readonly code: string;
   readonly struct: number;
-  readonly count: number;
-  readonly address: bigint;
   readonly at: number;
   readonly length: number;
   /** The block of the datablock (object, mesh, material) it belongs to, by number. */
@@ -118,8 +109,6 @@ export class BlendFile {
   readonly little: boolean;
   /** 4 or 8 bytes. */
   readonly pointer: number;
-  /** 402 for Blender 4.2; 279 for 2.79. */
-  readonly version: number;
   readonly blocks: Block[] = [];
   readonly structs: Struct[];
   private readonly byName = new Map<string, Struct>();
@@ -136,7 +125,6 @@ export class BlendFile {
     if (!old && !modern) throw new ImportError(`the .blend file starts as no known version does (${JSON.stringify(head.slice(7))}): save it from a current Blender, or export a .glb`);
     this.little = !old || old[2] === "v";
     this.pointer = old?.[1] === "_" ? 4 : 8;
-    this.version = Number((old?.[3] ?? modern?.[1])!);
     this.walk(modern !== null);
     const dna = this.blocks.find((b) => b.code === "DNA1");
     if (!dna) throw new ImportError("the .blend file is cut off: it ends before the part that describes it");
@@ -152,17 +140,15 @@ export class BlendFile {
       const code = String.fromCharCode(...this.bytes.subarray(at, at + 4)).replace(/\0+$/, "");
       if (code === "ENDB") return;
       if (this.blocks.length >= MAX_BLOCKS) throw new ImportError("the .blend file has too many parts");
-      let struct: number, address: bigint, length: number, count: number;
+      let struct: number, address: bigint, length: number;
       if (modern) {
         struct = v.getInt32(at + 4, le);
         address = v.getBigUint64(at + 8, le);
         length = Number(v.getBigInt64(at + 16, le));
-        count = Number(v.getBigInt64(at + 24, le));
       } else {
         length = v.getInt32(at + 4, le);
         address = pointer === 8 ? v.getBigUint64(at + 8, le) : BigInt(v.getUint32(at + 8, le));
         struct = v.getInt32(at + 8 + pointer, le);
-        count = v.getInt32(at + 12 + pointer, le);
       }
       at += size;
       if (!(length >= 0) || at + length > this.bytes.length) throw new ImportError("the .blend file is cut off or damaged");
@@ -176,13 +162,18 @@ export class BlendFile {
         owner = n;
         if (address) this.datablocks.set(address, n);
       }
-      this.blocks.push({ code, struct, count, address, at, length, owner });
+      this.blocks.push({ code, struct, at, length, owner });
       at += length;
     }
   }
 
   struct(name: string): Struct | undefined {
     return this.byName.get(name);
+  }
+
+  /** Whether any part of the file is of a kind. */
+  holds(struct: string): boolean {
+    return this.blocks.some((b) => this.structs[b.struct]?.name === struct);
   }
 
   /** The first structure of a block. */

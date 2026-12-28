@@ -3,7 +3,7 @@
 // a host installs to use this entry. Node only (stdio and Node's HTTP).
 
 export { createServer, serveStdio, streamableHttpHandler, type HttpHandler, type HttpOptions, type ServerOptions } from "../mcp/server.js";
-export { FILE_INSTRUCTIONS, nodeCompanionReader, nodeDesignReader, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader, type FileHandlersOptions } from "../mcp/files.js";
+export { FILE_INSTRUCTIONS, nodeDesignReader, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader, type FileHandlersOptions } from "../mcp/files.js";
 export { findLinkFile, linkHandlers, withLinkStates, type LinkEntry, type LinkFiles } from "../mcp/links.js";
 // Node/Electron local filesystem and local Git storage backends (docs/plans/2026-12-21-file-storage.md).
 export { detectLocalEncoding, loadDirectory, LOCAL_FS_BACKEND_ID, LocalFsBackend, localLocator, saveDirectory, type LocalFsOptions } from "../storage/localFs.js";

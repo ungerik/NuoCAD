@@ -39,8 +39,25 @@ export interface FileImporter {
   readonly convert: (input: ImportInput) => ImportOutput | Promise<ImportOutput>;
 }
 
-/** A file an importer cannot read, with the reason in words. */
-export class ImportError extends Error {}
+/** A file an importer cannot read, with the reason in words. `missing`: files it names that were not given and that it
+ *  cannot be read without, as it names them. */
+export class ImportError extends Error {
+  constructor(message: string, readonly missing: readonly string[] = []) {
+    super(message);
+  }
+}
+
+/** The file extensions of the models NuoCAD takes, those with the most to them first (a scene before a bare mesh): of
+ *  several models given together, the first of these is the one meant. */
+export function modelExtensions(formats: readonly Pick<FileImporter, "extensions">[]): string[] {
+  return [...formats.flatMap((f) => f.extensions), ".glb", ".gltf", ".3mf", ".obj", ".ply", ".stl"];
+}
+
+/** A file's place in such a list by its name, or the list's length when it has none. */
+export function extensionRank(name: string, extensions: readonly string[]): number {
+  const k = extensions.findIndex((e) => name.toLowerCase().endsWith(e));
+  return k < 0 ? extensions.length : k;
+}
 
 const FORMAT = /^[a-z][a-z0-9]{0,15}$/;
 const EXTENSION = /^\.[a-z0-9]{1,8}$/;

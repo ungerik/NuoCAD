@@ -97,7 +97,7 @@ describe("a glTF that a design cannot keep as it is", () => {
     expect(bare).toMatchObject({ ok: false, missing: ["part.bin", "textures/blue%20plate.png"] });
     expect(!bare.ok && bare.error.what).toContain("keeps its shapes in another file (part.bin)");
     const plain = made(await convertFile({ ...file, files: { "part.bin": bin } }, []));
-    expect(plain).toMatchObject({ from: "gltf", missing: ["textures/blue%20plate.png"] });
+    expect(plain).toMatchObject({ source: { file: "part.gltf", format: "gltf" }, title: "glTF", missing: ["textures/blue%20plate.png"] });
     expect(tetra(plain.bytes)).toEqual({ triangles: 4, kind: "body" });
     // Picked in a dialog a file has no folder: its name alone finds it.
     const whole = made(await convertFile({ ...file, files: { "part.bin": bin, "blue plate.png": png(0, 0, 255) } }, []));
@@ -162,7 +162,7 @@ describe("a glTF that a design cannot keep as it is", () => {
 
   it("is taken out of a zip with the files beside it", async () => {
     const zip = zipSync({ "chair/readme.txt": text("hi"), "chair/part.gltf": text(separate()), "chair/part.bin": bin, "chair/textures/blue plate.png": png(0, 0, 255), "__MACOSX/chair/._part.gltf": text("x") });
-    expect(made(await convertFile({ name: "chair.zip", bytes: zip }, []))).toMatchObject({ name: "part.gltf", from: "gltf", missing: [] });
+    expect(made(await convertFile({ name: "chair.zip", bytes: zip }, []))).toMatchObject({ source: { file: "part.gltf", format: "gltf" }, missing: [] });
     // A 3MF is a zip too, and stays one.
     expect(await convertFile({ name: "a.3mf", bytes: zipSync({ "[Content_Types].xml": text("<x/>"), "3D/3dmodel.model": text("<model/>") }) }, [])).toEqual({ ok: true, kept: true });
   });
@@ -175,7 +175,7 @@ describe("an extension's importer", () => {
   it("makes the .glb a design keeps, and says who made it and what is missing", async () => {
     const reads = importer((input) => ({ model: twoMaterials(), warnings: ["no bones"], missing: input.file("a/skin.png") ? [] : ["a/skin.png", "a/skin.png"] }));
     const r = made(await convertFile({ name: "x.tet", bytes: text("T") }, [{ importer: reads, by }]));
-    expect(r).toMatchObject({ from: "tet", by, warnings: ["no bones"], missing: ["a/skin.png"] });
+    expect(r).toMatchObject({ source: { file: "x.tet", format: "tet", by: "studio.example.tet 1.2.3" }, title: "Tetra", warnings: ["no bones"], missing: ["a/skin.png"] });
     expect(tetra(r.bytes).triangles).toBe(4);
     expect(made(await convertFile({ name: "x.tet", bytes: text("T"), files: { "skin.png": text("p") } }, [{ importer: reads, by }])).missing).toEqual([]);
   });

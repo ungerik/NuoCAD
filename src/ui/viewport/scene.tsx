@@ -18,9 +18,9 @@ import { candidatesOf, silhouetteSegments } from "../../view/silhouette.js";
 import { styleDraws, type VisualStyle } from "./viewSettings";
 import type { BodyTint } from "./previewLook";
 import { shownPaint, type TessellationPaint } from "../../mesh/paint";
-import { paintColor, textureFor, texturesThere, usePaints } from "../paints";
+import { textureFor, texturesThere, usePaintColor, usePaints } from "../paints";
 import { bodyMaterial, lifted, paintMaterial, srgb } from "./materials";
-import { lookGroups, paintGroups, type LookGroup } from "./looks";
+import { lookGroups, paintGroups, type LookGroup, type PaintGroup } from "./looks";
 import { curvePolyline } from "../../sketch/geom";
 import { gridLayout, gridSegments } from "../../view/grid";
 import type { ViewScene } from "../../view/scene";
@@ -326,15 +326,16 @@ export const Body = memo(function Body({ view, mesh, tint, added, hover, selecti
   useEffect(() => () => void (edges && disposeLine(edges)), [edges]);
   useEffect(() => () => void (hiddenEdges && disposeLine(hiddenEdges)), [hiddenEdges]);
 
-  // The design's looks (looks.ts): a selected or hovered body is drawn whole in its highlight, and a preview's tint wins,
-  // as upstream's selection and preview override looks.
-  const groups = useMemo(() => (tint === "normal" ? lookGroups(mesh, view.looks, baseCss) : null), [mesh, view.looks, baseCss, tint]);
   // What its file painted it with (src/mesh/paint.ts) stays on under the highlights, which wash over it: a textured model
   // that turned one flat blue would lose what tells its parts apart.
   const paint = useMemo(() => (tint === "normal" ? shownPaint(mesh, view.looks) : null), [mesh, view.looks, tint]);
-  const looked = groups !== null && !paint && !bodySelected && !bodyHover;
+  // The design's looks (looks.ts): a selected or hovered body is drawn whole in its highlight, and a preview's tint wins,
+  // as upstream's selection and preview override looks.
+  const groups = useMemo(() => (tint === "normal" && !paint ? lookGroups(mesh, view.looks, baseCss) : null), [mesh, view.looks, baseCss, tint, paint]);
+  const looked = groups !== null && !bodySelected && !bodyHover;
   const faceSel = selection.filter((s) => s.kind === "face" && s.body === view.name).map((s) => (s as { index: number }).index);
   const faceHover = hover?.kind === "face" && hover.body === view.name ? hover.index : -1;
+  const hoverCss = usePaintColor(view, faceHover >= 0 && paint ? mesh : undefined, faceHover) ?? baseCss;
   const edgeSel = selection.filter((s) => s.kind === "edge" && s.body === view.name).map((s) => (s as { index: number }).index);
   const edgeHover = hover?.kind === "edge" && hover.body === view.name ? hover.index : -1;
   return (
@@ -353,7 +354,7 @@ export const Body = memo(function Body({ view, mesh, tint, added, hover, selecti
       {faceSel.map((k) => (
         <FaceHighlight key={`fs${k}`} mesh={mesh} index={k} color={srgb(FIXED.sel_face)} lit={false} />
       ))}
-      {faceHover >= 0 && !faceSel.includes(faceHover) && <FaceHighlight mesh={mesh} index={faceHover} color={lifted((paint && paintColor(view, mesh, faceHover)) ?? baseCss, FIXED.hover_face_lift)} lit />}
+      {faceHover >= 0 && !faceSel.includes(faceHover) && <FaceHighlight mesh={mesh} index={faceHover} color={lifted(hoverCss, FIXED.hover_face_lift)} lit />}
       {edgeSel.map((k) => (
         <EdgeHighlight key={`es${k}`} mesh={mesh} index={k} kind="selected" />
       ))}
@@ -435,9 +436,11 @@ const WASH = { selected: 0.55, hover: 0.16 } as const;
 /** A body's faces in the materials its file gave them: see-through ones as LookMeshes draws a see-through look. */
 function PaintMeshes({ mesh, paint, lit }: { mesh: DisplayTessellation; paint: TessellationPaint; lit: "selected" | "hover" | null }) {
   const there = usePaints(() => texturesThere(paint));
+  const shapes = useMemo(() => paintShapes(mesh, paint), [mesh, paint]);
   // Made again as an image arrives, which `there` tells.
-  const parts = useMemo(() => paintParts(mesh, paint), [mesh, paint, there]);
-  useEffect(() => () => freeParts(parts), [parts]);
+  const parts = useMemo(() => shapes.map((s) => ({ ...s, materials: paintMaterials(s, paint) })), [shapes, paint, there]);
+  useEffect(() => () => shapes.forEach((s) => s.geo.dispose()), [shapes]);
+  useEffect(() => () => parts.forEach((p) => p.materials.forEach(untrack)), [parts]);
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
     const c = lit === "selected" ? srgb(FIXED.body_selected) : new THREE.Vector3(1, 1, 1);
@@ -451,25 +454,32 @@ function PaintMeshes({ mesh, paint, lit }: { mesh: DisplayTessellation; paint: T
   );
 }
 
-function paintParts(mesh: DisplayTessellation, paint: TessellationPaint, fade = 1): LookPart[] {
-  const textures = textureFor(paint), has = { uvs: paint.uvs !== undefined, colors: paint.colors !== undefined };
+/** The faces of one of a paint's materials. */
+interface PaintShape extends Omit<PaintGroup, "indices"> {
+  readonly geo: THREE.BufferGeometry;
+}
+
+function paintShapes(mesh: DisplayTessellation, paint: TessellationPaint, fade = 1): PaintShape[] {
   // One copy of each on the graphics card for all the materials' parts.
   const position = new THREE.BufferAttribute(mesh.positions, 3), normal = new THREE.BufferAttribute(mesh.normals, 3);
   const uvs = paint.uvs && new THREE.BufferAttribute(paint.uvs, 2), colors = paint.colors && new THREE.BufferAttribute(paint.colors, 3, true);
-  return paintGroups(mesh, paint).map((g) => {
+  return paintGroups(mesh, paint, fade).map(({ material, glass, indices }) => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", position);
     geo.setAttribute("normal", normal);
     if (uvs) geo.setAttribute("paintUv", uvs);
     if (colors) geo.setAttribute("paintColor", colors);
-    geo.setIndex(new THREE.BufferAttribute(g.indices, 1));
-    const glass = g.glass || fade < 1;
-    const materials = (glass ? [THREE.BackSide, THREE.FrontSide] : [THREE.DoubleSide]).map((side) => {
-      const m = trackShaded(paintMaterial(g.material, has, textures, fade));
-      m.side = side;
-      return m;
-    });
-    return { geo, materials, glass };
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    return { material, glass, geo };
+  });
+}
+
+function paintMaterials({ material, glass }: PaintShape, paint: TessellationPaint, fade = 1): THREE.ShaderMaterial[] {
+  const has = { uvs: paint.uvs !== undefined, colors: paint.colors !== undefined };
+  return (glass ? [THREE.BackSide, THREE.FrontSide] : [THREE.DoubleSide]).map((side) => {
+    const m = trackShaded(paintMaterial(material, has, textureFor(paint), fade));
+    m.side = side;
+    return m;
   });
 }
 
@@ -518,7 +528,7 @@ export function bodyForPicture(view: BodyView, mesh: DisplayTessellation, opacit
   object.userData = { body: view.name, placement: view.placement ?? 0, geometry };
   const whole: LookGroup[] = [{ color: t.body, opacity: 1, indices: mesh.indices }];
   const paint = shownPaint(mesh, view.looks);
-  const parts = draws.faces && paint ? paintParts(mesh, paint, opacity) : draws.faces ? lookParts(mesh, (lookGroups(mesh, view.looks, t.body) ?? whole).map((g) => ({ ...g, opacity: g.opacity * opacity }))) : [];
+  const parts = draws.faces && paint ? paintShapes(mesh, paint, opacity).map((s) => ({ ...s, materials: paintMaterials(s, paint, opacity) })) : draws.faces ? lookParts(mesh, (lookGroups(mesh, view.looks, t.body) ?? whole).map((g) => ({ ...g, opacity: g.opacity * opacity }))) : [];
   for (const p of parts)
     p.materials.forEach((m, j) => {
       const x = new THREE.Mesh(p.geo, m);

@@ -15,13 +15,13 @@ export function mul(a: Mat, b: Mat): Mat {
 }
 
 export const translation = (x: number, y: number, z: number): Mat => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
-export const scaling = (x: number, y = x, z = x): Mat => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
+export const scaling = (by: number): Mat => [by, 0, 0, 0, 0, by, 0, 0, 0, 0, by, 0, 0, 0, 0, 1];
 
 export function apply(m: Mat, x: number, y: number, z: number): [number, number, number] {
   return [m[0]! * x + m[1]! * y + m[2]! * z + m[3]!, m[4]! * x + m[5]! * y + m[6]! * z + m[7]!, m[8]! * x + m[9]! * y + m[10]! * z + m[11]!];
 }
 
-export function determinant(m: Mat): number {
+function determinant(m: Mat): number {
   const [a, b, c, , d, e, f, , g, h, i] = m as number[];
   return a! * (e! * i! - f! * h!) - b! * (d! * i! - f! * g!) + c! * (d! * h! - e! * g!);
 }
@@ -61,7 +61,7 @@ function quaternion(q: readonly number[]): Mat {
 const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] as const;
 
 /** Angles about x, y and z as a turn, in the order `mode` (1 to 6) names. */
-export function euler(angles: readonly number[], mode = 1): Mat {
+function euler(angles: readonly number[], mode = 1): Mat {
   return (ORDERS[mode - 1] ?? ORDERS[0]).reduce<Mat>((m, axis) => mul(about(axis, angles[axis]!), m), IDENTITY);
 }
 

@@ -142,7 +142,7 @@ import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
 import { MATERIAL_KEYS, MATERIAL_LEFT_OUT, MATERIAL_PARAMS } from "./material-params.js";
 import { materialCall, type MaterialResult } from "./materialops.js";
 import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, gramsOf, isMaterialStep, materialOf, type MaterialRef, type MaterialStep } from "./materials.js";
-import { applyAppearanceStep, cloneAppearances, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
+import { applyAppearanceStep, cloneAppearances, designGivesLook, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
 import { MAX_FIT_POINTS, MIN_CONTROL_POINTS, type WireExact } from "../sketch/wireGeom.js";
@@ -13132,7 +13132,7 @@ function displayBodiesOf(state: ReplayState, replayer: Pick<Replayer, "measure">
     const s = steps.get(b.step);
     const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
     const looks = state.looks.get(name);
-    return { name, step: b.step, maker: b.maker, body: b.body, ...(replayer.measure(b.body).closed ? {} : { open: true as const }), ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]), ...(isMeshBody(b.body) && looks.body && looks.source !== "imported" ? { given: true as const } : {}) } } : {}) };
+    return { name, step: b.step, maker: b.maker, body: b.body, ...(replayer.measure(b.body).closed ? {} : { open: true as const }), ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]), ...(isMeshBody(b.body) && designGivesLook(looks) ? { given: true as const } : {}) } } : {}) };
   });
 }
 

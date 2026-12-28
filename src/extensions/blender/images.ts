@@ -3,7 +3,7 @@
 // TGA) are made into PNG. glTF keeps roughness and metalness in one image and opacity in the colour's, so images that
 // Blender has apart are put together here.
 
-import { decodeImage, encodePng, resizeImage, srgbByte, linearOf, type GlbScene, type Rgba8 } from "../../lib/sdk.js";
+import { decodeImage, encodePng, errorText, imageMime, linearOf, resizeImage, srgbByte, type Rgba8 } from "../../lib/sdk.js";
 import type { View } from "./file.js";
 
 /** The widest a composed or converted image gets; a view shows no more. */
@@ -38,7 +38,7 @@ export class ImageBook {
   whole(image: View, color: boolean): Promise<number | null> {
     const r = this.bytesOf(image);
     if (!r) return Promise.resolve(null);
-    if (r.kind === "png" || r.kind === "jpeg" || r.kind === "webp") return this.once(`${image.key}`, async () => this.add(r.name, r.bytes));
+    if (Object.values(DRAWN).includes(r.kind)) return this.once(`${image.key}`, async () => this.add(r.name, r.bytes));
     return this.once(`${image.key} ${color}`, async () => {
       const p = await this.pixelsOf(image, color);
       return p && this.add(r.name, encodePng(p.rgba, p.width, p.height));
@@ -122,15 +122,11 @@ export class ImageBook {
       this.pixels.set(
         key,
         (p = decoded(r, color).then(small, (e) => {
-          this.say(`image \`${r.name}\` cannot be read (${e instanceof Error ? e.message : String(e)}): its surfaces keep a plain colour`);
+          this.say(`image \`${r.name}\` cannot be read (${errorText(e)}): its surfaces keep a plain colour`);
           return null;
         })),
       );
     return p;
-  }
-
-  scene(): NonNullable<GlbScene["images"]> {
-    return this.images;
   }
 }
 
@@ -150,11 +146,13 @@ function beside(path: string): string {
   return parts.startsWith("//") ? parts.slice(2).replace(/^\.\//, "") : parts.slice(parts.lastIndexOf("/") + 1);
 }
 
+/** The kinds a browser and NuoCAD draw as they are. */
+const DRAWN: Readonly<Record<string, Read["kind"]>> = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp" };
+
 function kindOf(b: Uint8Array, path: string): Read["kind"] | null {
+  const drawn = DRAWN[imageMime(b) ?? ""];
+  if (drawn) return drawn;
   const starts = (...m: number[]) => m.every((v, i) => b[i] === v);
-  if (starts(0x89, 0x50, 0x4e, 0x47)) return "png";
-  if (starts(0xff, 0xd8)) return "jpeg";
-  if (starts(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45) return "webp";
   if (starts(0x76, 0x2f, 0x31, 0x01)) return "exr";
   if (starts(0x49, 0x49, 0x2a, 0) || starts(0x4d, 0x4d, 0, 0x2a)) return "tiff";
   if (/\.tga$/i.test(path)) return "tga";

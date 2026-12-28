@@ -112,7 +112,8 @@ export function turnCorners(paint: MeshPaint, turned: (triangle: number) => bool
 }
 
 /** The look a body shows where a material can only be a colour (STEP, the looks agents read): a mesh all of one material
- *  without a colour image or vertex colours. Null for any other: paintLook works those out from the images. */
+ *  without a colour image or vertex colours. Null for any other: meanColor (paintTextures.ts) works those out from the
+ *  images. */
 export function plainLook(paint: MeshPaint): Look | null {
   const [m] = paint.materials;
   return paint.materials.length === 1 && m && !m.colorMap && !paint.colors ? { name: lookName(m.name), color: m.color, opacity: m.opacity } : null;
@@ -133,6 +134,11 @@ export function srgbByte(linear: number): number {
 export function linearOf(byte: number): number {
   const v = byte / 255;
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+}
+
+/** The linear values, 0 to 1, of `#rrggbb` in sRGB. */
+export function linearRgb(hex: string): [number, number, number] {
+  return [1, 3, 5].map((i) => linearOf(parseInt(hex.slice(i, i + 2), 16))) as [number, number, number];
 }
 
 /** `#rrggbb` of a linear colour. */

@@ -15,7 +15,7 @@ import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
 import { renderScene, renderTransparent } from "./render.js";
-import { PaintStore } from "./paintTextures.js";
+import { colorMaps, PaintStore } from "./paintTextures.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
 import { marksIn, type Marks } from "./refs.js";
 import { pictureScene } from "./shown.js";
@@ -50,9 +50,10 @@ export class HeadlessView {
     this.paints = image ? new PaintStore(image) : null;
   }
 
-  /** Fetches the images `snapshot` is drawn with: a picture or a scene taken after it shows them. */
-  async ready(snapshot: Snapshot): Promise<void> {
-    await this.paints?.want(Object.values(snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : [])));
+  /** Fetches the images `snapshot` is drawn with: a picture taken after it shows them. `only`: the live 3D view's scene
+   *  needs the colour images alone. */
+  async ready(snapshot: Snapshot, only?: typeof colorMaps): Promise<void> {
+    await this.paints?.want(Object.values(snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : [])), only);
   }
 
   private scene(snapshot: Snapshot): ViewScene {
@@ -214,7 +215,7 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { image, d
     },
     ...(liveView ? { scene: async (since: string | null) => {
       const snapshot = await polled();
-      await view.ready(snapshot);
+      await view.ready(snapshot, colorMaps);
       return view.sceneAnswer(snapshot, since, unsaved?.());
     } } : {}),
   };

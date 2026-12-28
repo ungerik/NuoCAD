@@ -2,6 +2,8 @@
 // its images. gltf.ts reads meshes and materials from it, and the conversion of a file that keeps parts elsewhere or
 // compresses them (src/formats/gltf.ts) writes a .glb from it.
 
+import { fromBase64 } from "../../util/base64.js";
+import { errorText } from "../../util/error.js";
 import { MeshReadError } from "./types.js";
 
 export interface GltfTextureRef {
@@ -25,7 +27,7 @@ export interface GltfMaterial {
     KHR_materials_unlit?: object;
     KHR_materials_emissive_strength?: { emissiveStrength?: number };
     KHR_materials_transmission?: { transmissionFactor?: number };
-    KHR_materials_pbrSpecularGlossiness?: { diffuseFactor?: number[]; diffuseTexture?: GltfTextureRef; glossinessFactor?: number; specularFactor?: number[] };
+    KHR_materials_pbrSpecularGlossiness?: { diffuseFactor?: number[]; diffuseTexture?: GltfTextureRef; glossinessFactor?: number };
   };
 }
 
@@ -97,7 +99,7 @@ export interface Gltf {
   skins?: { joints?: number[]; inverseBindMatrices?: number }[];
   accessors?: GltfAccessor[];
   bufferViews?: GltfBufferView[];
-  buffers?: { uri?: string; byteLength: number; extensions?: object }[];
+  buffers?: { uri?: string; byteLength: number }[];
   materials?: GltfMaterial[];
   textures?: GltfTexture[];
   samplers?: { wrapS?: number; wrapT?: number }[];
@@ -108,8 +110,9 @@ export interface Gltf {
 
 export interface GltfFile {
   readonly json: Gltf;
-  /** Per buffer: its bytes; null for one kept in another file (`uri` names it) or without data. */
-  readonly buffers: readonly (Uint8Array | null)[];
+  /** A buffer's bytes, an embedded one's decoded on first use; null for one kept in another file (`uri` names it) or
+   *  without data. */
+  readonly buffer: (index: number) => Uint8Array | null;
 }
 
 export function isGlb(bytes: Uint8Array): boolean {
@@ -129,7 +132,7 @@ export function dataUri(uri: string): { readonly bytes: Uint8Array; readonly mim
   const comma = uri.indexOf(",");
   const head = uri.slice(5, Math.max(comma, 5));
   if (comma < 0 || !/;base64$/.test(head)) throw new MeshReadError("only base64 data URIs are read");
-  return { bytes: Uint8Array.from(atob(uri.slice(comma + 1)), (c) => c.charCodeAt(0)), mime: head.slice(0, -7) };
+  return { bytes: fromBase64(uri.slice(comma + 1)), mime: head.slice(0, -7) };
 }
 
 export function openGltf(bytes: Uint8Array): GltfFile {
@@ -153,24 +156,29 @@ export function openGltf(bytes: Uint8Array): GltfFile {
     } else json = JSON.parse(new TextDecoder().decode(bytes)) as Gltf;
   } catch (e) {
     if (e instanceof MeshReadError) throw e;
-    throw new MeshReadError(`not a glTF file: ${e instanceof Error ? e.message : String(e)}`);
+    throw new MeshReadError(`not a glTF file: ${errorText(e)}`);
   }
   if (typeof json?.asset?.version !== "string" || !json.asset.version.startsWith("2")) throw new MeshReadError(`glTF version ${json?.asset?.version ?? "(none)"} is not 2.0`);
-  const buffers = (json.buffers ?? []).map((b, k) => {
-    if (b.uri === undefined) return k === 0 ? bin : null;
+  const held = new Map<number, Uint8Array | null>();
+  const buffer = (k: number): Uint8Array | null => {
+    let own = held.get(k);
+    if (own !== undefined) return own;
+    const b = json.buffers?.[k];
     try {
-      return dataUri(b.uri)?.bytes ?? null;
+      own = b?.uri !== undefined ? (dataUri(b.uri)?.bytes ?? null) : b && k === 0 ? bin : null;
     } catch (e) {
-      throw new MeshReadError(`buffer ${k}: ${e instanceof Error ? e.message : String(e)}`);
+      throw new MeshReadError(`buffer ${k}: ${errorText(e)}`);
     }
-  });
-  return { json, buffers };
+    held.set(k, own);
+    return own;
+  };
+  return { json, buffer };
 }
 
 /** A buffer view's bytes, or null when its buffer has none or it reaches past it. */
 export function viewBytes(file: GltfFile, view: number | undefined): Uint8Array | null {
   const bv = view === undefined ? undefined : file.json.bufferViews?.[view];
-  const buffer = bv ? file.buffers[bv.buffer] : null;
+  const buffer = bv ? file.buffer(bv.buffer) : null;
   if (!bv || !buffer) return null;
   const from = bv.byteOffset ?? 0;
   return from >= 0 && bv.byteLength >= 0 && from + bv.byteLength <= buffer.length ? buffer.subarray(from, from + bv.byteLength) : null;

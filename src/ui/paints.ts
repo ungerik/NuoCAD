@@ -10,7 +10,7 @@ import type { DisplayTessellation } from "../kernel/types";
 import type { Rgba8 } from "../image/decode";
 import { shownPaint, texturesOf, type MeshTexture, type TessellationPaint, type TextureWrap } from "../mesh/paint";
 import type { BodyView } from "../runtime/protocol";
-import { PaintStore, plainPaint } from "../view/paintTextures";
+import { colorMaps, PaintStore, plainPaint } from "../view/paintTextures";
 import { MAX_TEXTURE_SIDE, TextureBook } from "./canvases";
 import { useStore } from "./store";
 
@@ -23,24 +23,29 @@ const imageBytes = async (asset: string, image: number): Promise<Uint8Array | nu
   return r.ok ? r.value : null;
 };
 
-/** An image drawn at most `side` pixels wide and high. */
-async function drawnSmall(bytes: Uint8Array, side: number): Promise<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null> {
-  if (typeof document === "undefined" || typeof createImageBitmap !== "function") return null;
-  const img = await createImageBitmap(new Blob([bytes as BlobPart]), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
-  const by = Math.min(1, side / Math.max(img.width, img.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(img.width * by));
-  canvas.height = Math.max(1, Math.round(img.height * by));
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+/** An image at most `side` pixels wide and high, its numbers as they are in the file; null where nothing decodes one. */
+async function bitmapOf(bytes: Uint8Array, side: number): Promise<ImageBitmap | null> {
+  if (typeof createImageBitmap !== "function") return null;
+  const asIs = { premultiplyAlpha: "none", colorSpaceConversion: "none" } as const;
+  const img = await createImageBitmap(new Blob([bytes as BlobPart]), asIs);
+  const by = side / Math.max(img.width, img.height);
+  if (by >= 1) return img;
+  const small = await createImageBitmap(img, { resizeWidth: Math.max(1, Math.round(img.width * by)), resizeHeight: Math.max(1, Math.round(img.height * by)), resizeQuality: "high", ...asIs });
   img.close();
-  return ctx && { canvas, ctx };
+  return small;
 }
 
 async function pixelsOf(bytes: Uint8Array): Promise<Rgba8> {
-  const d = await drawnSmall(bytes, 512);
-  if (!d) throw new Error("no canvas to decode with");
-  const { width, height } = d.canvas, { data } = d.ctx.getImageData(0, 0, width, height);
+  const img = typeof document === "undefined" ? null : await bitmapOf(bytes, 512);
+  if (!img) throw new Error("nothing to decode with");
+  const { width, height } = img, canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx?.drawImage(img, 0, 0);
+  img.close();
+  if (!ctx) throw new Error("no canvas to decode with");
+  const { data } = ctx.getImageData(0, 0, width, height);
   return { width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 }
 
@@ -53,14 +58,8 @@ const keyOf = (asset: string, t: MeshTexture) => `${asset}#${t.image}#${t.wrapS}
 async function load(key: string): Promise<THREE.Texture | null> {
   const [asset, image, wrapS, wrapT] = key.split("#") as [string, string, TextureWrap, TextureWrap];
   const bytes = await imageBytes(asset, Number(image));
-  if (!bytes || typeof createImageBitmap !== "function") return null;
-  let img = await createImageBitmap(new Blob([bytes as BlobPart]), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
-  const by = Math.min(1, MAX_TEXTURE_SIDE / Math.max(img.width, img.height));
-  if (by < 1) {
-    const small = await createImageBitmap(img, { resizeWidth: Math.max(1, Math.round(img.width * by)), resizeHeight: Math.max(1, Math.round(img.height * by)), resizeQuality: "high", premultiplyAlpha: "none", colorSpaceConversion: "none" });
-    img.close();
-    img = small;
-  }
+  const img = bytes && (await bitmapOf(bytes, MAX_TEXTURE_SIDE));
+  if (!img) return null;
   const t = new THREE.Texture(img);
   // The numbers as they are: the shader makes light of the colours itself, and a normal is none.
   t.colorSpace = THREE.NoColorSpace;
@@ -110,7 +109,7 @@ function shownPaints(s: Pick<ReturnType<typeof useStore.getState>, "snapshot" | 
 
 /** Loads the pixels of what is on show, for a view that draws no textures; at once when they are there. */
 export function paintsReady(): Promise<void> {
-  return paintPixels.want(shownPaints(useStore.getState()), (m) => (m.colorMap ? [m.colorMap] : []));
+  return paintPixels.want(shownPaints(useStore.getState()), colorMaps);
 }
 
 /** Keeps the images of the bodies on show loaded while the viewport is mounted. */
@@ -119,7 +118,8 @@ export function PaintImages(): null {
   useEffect(() => {
     const paints = shownPaints({ snapshot, meshes, preview });
     textures.want(paints.flatMap((p) => p.materials.flatMap((m) => texturesOf(m).map((t) => keyOf(p.asset!, t)))));
-    if (paints.length) void paintsReady().then(arrived);
+    // The pixels are loaded by what needs them; those of what is gone go.
+    void paintPixels.want(paints, () => []);
   }, [snapshot, meshes, preview]);
   useEffect(() => () => textures.clear(), []);
   return null;
@@ -132,4 +132,15 @@ export function paintColor(view: BodyView, mesh: DisplayTessellation | undefined
   if (!paint) return null;
   const plain = plainPaint(mesh, paint, paintPixels.get);
   return (face !== undefined ? plain.faces[face]?.[1] : undefined) ?? plain.color;
+}
+
+/** paintColor for a component: loads the pixels it is worked out from, and gives the new colour as they arrive. Without a
+ *  `mesh`: null. */
+export function usePaintColor(view: BodyView, mesh: DisplayTessellation | undefined, face?: number): string | null {
+  const color = usePaints(() => paintColor(view, mesh, face));
+  const painted = color !== null;
+  useEffect(() => {
+    if (painted) void paintsReady().then(arrived);
+  }, [painted, mesh]);
+  return color;
 }

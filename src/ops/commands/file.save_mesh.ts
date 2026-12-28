@@ -32,7 +32,7 @@
 
 import { KernelFailure, type Body, type PrintTessellation } from "../../kernel/types.js";
 import { isMeshBody } from "../../kernel/meshbody.js";
-import { meanLooks } from "../importedPaint.js";
+import { assetImages, meanLooks } from "../importedPaint.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { applyPoint, isIdentityMat, type Mat34 } from "../../geom/placement.js";
 import { componentInstances, componentNameOf, placementLabel } from "../occurrences.js";
@@ -44,7 +44,8 @@ import { defineCommand } from "../registry.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
 import { asciiWord, float32Loss, NOTHING_WRITTEN, STL_UNITS, stlAscii, stlBinary, toBase64, type StlUnit } from "../stl.js";
 import { write3mf, type MeshLook, type MeshObject } from "../threemf.js";
-import type { BodyLooks } from "../appearance.js";
+import { designGivesLook, type BodyLooks } from "../appearance.js";
+import type { PaintImages } from "../../view/paintTextures.js";
 import { PART_NUMBER, textOf, threemfMetadata } from "../metadata.js";
 import { partText } from "../partprops.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
@@ -53,10 +54,10 @@ const ID = "file.save_mesh";
 
 /** A body as a 3MF object with its looks (extensions plan AP2; upstream io mesh_object): its own or its component's look,
  *  one entry for each face with a look of its own, in face order, and each triangle's entry by the face it lies on. */
-function meshObject(name: string, mesh: PrintTessellation, looks: BodyLooks | undefined, body: Body, asset: (name: string) => Uint8Array | undefined): MeshObject {
+function meshObject(name: string, mesh: PrintTessellation, looks: BodyLooks | undefined, body: Body, images: PaintImages): MeshObject {
   // An imported mesh its file painted, where the design gives it no look: each material as one colour (the mean of its
   // image), since a 3MF's base materials hold no images. Its print mesh is its own triangles, in their order.
-  const painted = isMeshBody(body) && (!looks?.body || looks.source === "imported") ? meanLooks(body.mesh, asset) : null;
+  const painted = isMeshBody(body) && !designGivesLook(looks) ? meanLooks(body.mesh, images) : null;
   if (painted && painted.of.length === mesh.indices.length / 3) {
     if (painted.looks.length === 1) return { name, mesh, look: painted.looks[0]! };
     return { name, mesh, look: null, looks: painted.looks, triLooks: painted.of.map((k) => k + 1) };
@@ -236,7 +237,8 @@ export const fileSaveMesh = defineCommand({
         return (c === ROOT_COMPONENT ? null : partText(doc.state.components.get(c)?.metadata, PART_NUMBER)) ?? designPn;
       };
       // An object per placement, each with its body's look and part number (`bodies` holds the body of each, in step).
-      const items = objects.map((name, k) => ({ ...meshObject(name, meshes[k]!, doc.state.looks.get(bodies[k]!.name), doc.state.bodies.get(bodies[k]!.name)!.body, (n) => doc.assets.get(n)), partnumber: partnumber(bodies[k]!.name) }));
+      const images = assetImages((n) => doc.assets.get(n));
+      const items = objects.map((name, k) => ({ ...meshObject(name, meshes[k]!, doc.state.looks.get(bodies[k]!.name), doc.state.bodies.get(bodies[k]!.name)!.body, images), partnumber: partnumber(bodies[k]!.name) }));
       const { bytes, triangles, warnings } = write3mf(items, units, threemfMetadata(doc.state.metadata, doc.dates));
       const total = triangles.reduce((a, b) => a + b, 0);
       if (!total) return fail(kernelFailed(ID, "3MF export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));

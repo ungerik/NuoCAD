@@ -240,8 +240,8 @@ export type Request =
   /** The file formats the extensions registered read, beside NuoCAD's own (src/formats/convert.ts). */
   | { readonly kind: "formats" }
   /** A file made into one a design can keep, without touching the design: by the importer an extension registered, or a
-   *  glTF in several files, or compressed, into one plain .glb. The answer may take a while and overtakes nothing: other
-   *  requests are answered meanwhile. */
+   *  glTF in several files, or compressed, into one plain .glb. The answer may take a while and may come after those of
+   *  later requests. */
   | ({ readonly kind: "file.convert" } & ConvertRequest)
   /** An image a mesh asset's file holds, by its number there (src/mesh/paint.ts MeshTexture.image), for a viewport to draw
    *  an imported mesh's materials. */

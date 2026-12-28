@@ -2,7 +2,7 @@
 // parts lay elsewhere. The same model gives the same bytes, so inserting a file twice keeps one asset.
 
 import type { MeshMaterial, MeshTexture, TextureWrap } from "../mesh/paint.js";
-import { linearOf } from "../mesh/paint.js";
+import { linearOf, linearRgb } from "../mesh/paint.js";
 import { MeshReadError } from "../mesh/read/types.js";
 import { imageMime, type Gltf } from "../mesh/read/gltfFile.js";
 
@@ -115,7 +115,7 @@ export function writeGlb(scene: GlbScene): Uint8Array {
     known.set(key, n);
     return n;
   };
-  const linear = (hex: string): number[] => [1, 3, 5].map((i) => Number(linearOf(parseInt(hex.slice(i, i + 2), 16)).toFixed(6)));
+  const linear = (hex: string): number[] => linearRgb(hex).map((v) => Number(v.toFixed(6)));
   const materials = (scene.materials ?? []).map((m) => {
     if (m.unlit) used.add("KHR_materials_unlit");
     return {

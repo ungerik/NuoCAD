@@ -18,11 +18,12 @@
 
 import { imageOf, openGltf, type Gltf, type GltfMaterial, type GltfTextureRef } from "./gltfFile.js";
 import { MAX_FILE_PLACEMENTS, MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MESH_READING, MeshReadError, type FileMesh, type MeshReading } from "./types.js";
-import { linearHex, PLAIN_MATERIAL, srgbByte, type MeshMaterial, type MeshPaint, type MeshTexture, type TextureWrap } from "../paint.js";
+import { linearHex, PLAIN_MATERIAL, srgbByte, turnCorners, type MeshMaterial, type MeshPaint, type MeshTexture, type TextureWrap } from "../paint.js";
 
 export { isGlb, isGltfJson } from "./gltfFile.js";
 
-const COMPONENTS: Record<number, { size: number; read: (v: DataView, at: number) => number; scale: number }> = {
+/** The numbers of an accessor by its component type; `scale`: what stands for 1 where they are normalized. */
+export const COMPONENTS: Readonly<Record<number, { size: number; read: (v: DataView, at: number) => number; scale: number }>> = {
   5120: { size: 1, read: (v, at) => v.getInt8(at), scale: 127 },
   5121: { size: 1, read: (v, at) => v.getUint8(at), scale: 255 },
   5122: { size: 2, read: (v, at) => v.getInt16(at, true), scale: 32767 },
@@ -49,7 +50,7 @@ interface ReadMaterial {
 
 export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshReading = MESH_READING): { meshes: FileMesh[]; warnings: string[] } {
   const file = openGltf(bytes);
-  const { json, buffers } = file;
+  const { json, buffer } = file;
   const required = (json.extensionsRequired ?? []).filter((x) => !KNOWN.has(x) && !x.startsWith("KHR_materials_"));
   if (required.length) {
     if (required.every((x) => COMPRESSED.has(x))) throw new MeshReadError(`the glTF file is compressed (${required.join(", ")}): insert it from its file, which decompresses it, or export it again without compression`);
@@ -71,7 +72,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
     /** `count` elements of `per` numbers at a buffer view's bytes, given to `take`. */
     const each = (view: number, offset: number, type: { size: number; read: (v: DataView, at: number) => number }, per: number, count: number, tight: boolean, take: (i: number, k: number, v: number) => void) => {
       const bv = json.bufferViews?.[view];
-      const buf = bv ? buffers[bv.buffer] : null;
+      const buf = bv ? buffer(bv.buffer) : null;
       if (!bv || !buf) throw new MeshReadError(`${what}: buffer view ${view} has no data`);
       const data = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
       const stride = tight ? type.size * per : (bv.byteStride ?? type.size * per);
@@ -96,7 +97,14 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
     }
     return { values, width };
   };
-  const materials = readMaterials(json, (image) => imageOf(file, image)?.mime ?? null);
+  /** Per image asked for: its media type, or null when it cannot be shown. */
+  const mimes = new Map<number, string | null>();
+  const mimeOf = (image: number): string | null => {
+    let mime = mimes.get(image);
+    if (mime === undefined) mimes.set(image, (mime = imageOf(file, image)?.mime ?? null));
+    return mime;
+  };
+  const materials = readMaterials(json, mimeOf);
   const meshes: FileMesh[] = [];
   const warnings: string[] = [];
   let total = 0, points = 0, placements = 0, leftOut = 0, degenerate = 0, stray = 0, hidden = 0;
@@ -203,15 +211,13 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       total += whole;
       if (total > MAX_FILE_TRIANGLES) throw new MeshReadError(`glTF with more than ${MAX_FILE_TRIANGLES} triangles`);
     }
-    // A mesh hung on bones stands where they do: its node's own transform, mirroring or not, does not count.
-    if (!matrices && determinant(xf) < 0)
-      for (let i = 0; i + 2 < triangles.length; i += 3) {
-        swap(triangles, i + 1, i + 2, 1);
-        if (mapped) swap(corners, 2 * i + 2, 2 * i + 4, 2);
-        if (shaded) swap(shades, 3 * i + 3, 3 * i + 6, 3);
-      }
     if (!given) return;
-    const paint: MeshPaint | null = drawn || shaded ? { materials: used, materialOf: Uint32Array.from(materialOf), ...(mapped ? { uvs: Float32Array.from(corners) } : {}), ...(shaded ? { colors: Uint8Array.from(shades) } : {}) } : null;
+    let paint: MeshPaint | null = drawn || shaded ? { materials: used, materialOf: Uint32Array.from(materialOf), ...(mapped ? { uvs: Float32Array.from(corners) } : {}), ...(shaded ? { colors: Uint8Array.from(shades) } : {}) } : null;
+    // A mesh hung on bones stands where they do: its node's own transform, mirroring or not, does not count.
+    if (!matrices && determinant(xf) < 0) {
+      for (let i = 0; i + 2 < triangles.length; i += 3) [triangles[i + 1], triangles[i + 2]] = [triangles[i + 2]!, triangles[i + 1]!];
+      if (paint) paint = turnCorners(paint, () => true);
+    }
     meshes.push({ name, positions: Float64Array.from(positions), triangles: Uint32Array.from(triangles), ...(paint ? { paint } : {}) });
   };
   /** Each node the scene places, with its transform; the meshes are read after, as bones may come later in the tree. */
@@ -245,14 +251,10 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   if (degenerate) warnings.push(`${degenerate} triangle(s) with a repeated corner were left out`);
   if (stray) warnings.push(`${stray} index(es) after the last whole triangle were left out`);
   if (hidden) warnings.push(`${hidden} node(s) the file hides were left out, with what is under them`);
-  const missing = missingImages(json, (image) => imageOf(file, image)?.mime ?? null);
+  const missing = missingImages(json, mimeOf);
   if (missing.length) warnings.push(`the image(s) ${missing.join(", ")} cannot be shown: their surfaces have their plain colour`);
   if (!meshes.length) throw new MeshReadError("the glTF file has no triangles");
   return { meshes, warnings };
-}
-
-function swap(list: number[], a: number, b: number, width: number): void {
-  for (let k = 0; k < width; k++) [list[a + k], list[b + k]] = [list[b + k]!, list[a + k]!];
 }
 
 /** A mesh's hold on its bones: four or eight joints with their weights per vertex. */
@@ -378,8 +380,6 @@ function uvMatrix(t: { offset?: number[]; rotation?: number; scale?: number[] } 
   const c = Math.cos(r), s = Math.sin(r);
   return [c * (sx ?? 1), -s * (sx ?? 1), s * (sy ?? 1), c * (sy ?? 1), ox ?? 0, oy ?? 0];
 }
-
-
 
 /** Column-major 4×4, as glTF writes a matrix. */
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

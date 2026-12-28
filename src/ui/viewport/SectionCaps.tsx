@@ -2,7 +2,7 @@
 // (sectionCap.ts has their material). They are drawn beside the bodies, not in them: a see-through or faded body's cut
 // stays solid, as upstream's.
 
-import { paintColor, usePaints } from "../paints";
+import { paintColor, usePaintColor } from "../paints";
 import { memo, useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
@@ -57,7 +57,7 @@ export function capsForPicture(view: BodyView, cut: CutBody, hatch: number | nul
 /** One body's cut faces in the viewport, in the colour the body shows: its own or, selected, hovered or previewed, that. */
 export const SectionCaps = memo(function SectionCaps({ view, cut, hatch, tint, lit, style }: { view: BodyView; cut: CutBody; hatch: number | null; tint: BodyTint; lit: "selected" | "hover" | null; style: VisualStyle }) {
   const t = useCadTokens(), ink = THEMES[useStore((s) => s.theme)].text;
-  const mesh = useStore((s) => s.meshes.get(view.meshId)), painted = usePaints(() => paintColor(view, mesh));
+  const mesh = useStore((s) => s.meshes.get(view.meshId)), painted = usePaintColor(view, mesh);
   const css = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : (painted ?? view.looks?.body?.color ?? t.body);
   const caps = useMemo(() => {
     const draws = styleDraws(style);

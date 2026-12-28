@@ -59,6 +59,7 @@ export async function capturePreview(cam: OrbitCamera, width = THUMB_WIDTH, heig
       // Fall through to software renderer
     }
   }
+  await paintsReady();
   const scene = softwareScene();
   if (!scene) return null;
   const { img } = renderScene(scene, cam, width, height, null, { grid: false, axes: false });

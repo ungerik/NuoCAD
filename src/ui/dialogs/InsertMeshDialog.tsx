@@ -84,7 +84,7 @@ export function InsertMeshDialog({ d }: { d: InsertMeshState }) {
         <>
           {!d.converted.error && (
             <span className="hint full warn" title={d.converted.missing.join("\n")}>
-              {`${d.converted.missing.length === 1 ? "1 image it names was" : `${d.converted.missing.length} images it names were`} not given: ${d.converted.missing.slice(0, 3).join(", ")}${d.converted.missing.length > 3 ? ", …" : ""}`}
+              {`${d.converted.missing.length === 1 ? "1 file it names was" : `${d.converted.missing.length} files it names were`} not given: ${d.converted.missing.slice(0, 3).join(", ")}${d.converted.missing.length > 3 ? ", …" : ""}`}
             </span>
           )}
           <Button variant="unstyled" size="unstyled" className="btn full" title="choose the folder that holds the missing files: those it names are read, no others" onClick={() => void addMissingFiles(d)}>

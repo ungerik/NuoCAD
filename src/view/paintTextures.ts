@@ -3,8 +3,9 @@
 // faces, a 3MF file). Pure: whoever has the design fetches the bytes.
 
 import type { DisplayTessellation } from "../kernel/types.js";
+import { triangleArea } from "../mesh/display.js";
 import { decodeImage, resizeTriangle, type Rgba8 } from "../image/decode.js";
-import { linearHex, linearOf, texturesOf, wrapped, type MeshMaterial, type MeshTexture, type TessellationPaint } from "../mesh/paint.js";
+import { linearHex, linearOf, linearRgb, texturesOf, wrapped, type MeshMaterial, type MeshTexture, type TessellationPaint } from "../mesh/paint.js";
 
 /** The widest an image is kept at; a picture an agent takes is rarely wider. */
 const MAX_SIDE = 1024;
@@ -52,54 +53,60 @@ export function sampled(image: PaintImage, t: Pick<MeshTexture, "wrapS" | "wrapT
 /** What draws with images asks for them by the mesh asset they are in and their number there. */
 export type PaintImages = (asset: string, image: number) => PaintImage | null;
 
-/** The images loaded so far, and those that cannot be: a WebP or AVIF one, which only a browser reads, among them. */
+/** The colour image alone: what a view needs that shows a painted surface in plain colours. */
+export const colorMaps = (m: MeshMaterial): readonly MeshTexture[] => (m.colorMap ? [m.colorMap] : []);
+
+/** The images loaded so far or loading, and those that cannot be: a WebP or AVIF one, which only a browser reads, among
+ *  them. */
 export class PaintStore {
-  private readonly held = new Map<string, PaintImage | null>();
+  private readonly held = new Map<string, { image: PaintImage | null; readonly loaded: Promise<void> }>();
   constructor(private readonly load: (asset: string, image: number) => Promise<Uint8Array | null>, private readonly decode: (bytes: Uint8Array) => Promise<Rgba8> | Rgba8 = decodeImage) {}
 
-  readonly get: PaintImages = (asset, image) => this.held.get(`${asset}#${image}`) ?? null;
+  readonly get: PaintImages = (asset, image) => this.held.get(`${asset}#${image}`)?.image ?? null;
 
-  /** Loads what the paints draw with and drops the rest. */
+  /** Loads the images of the paints that `only` names, and drops those of other paints. */
   async want(paints: Iterable<TessellationPaint>, only: (m: MeshMaterial) => readonly MeshTexture[] = texturesOf): Promise<void> {
-    const wanted = new Map<string, [string, number]>();
-    for (const p of paints) if (p.asset) for (const m of p.materials) for (const t of only(m)) wanted.set(`${p.asset}#${t.image}`, [p.asset, t.image]);
-    for (const key of this.held.keys()) if (!wanted.has(key)) this.held.delete(key);
-    for (const [key, [asset, image]] of wanted) {
-      if (this.held.has(key)) continue;
-      let made: PaintImage | null = null;
+    const kept = new Set<string>(), loads: Promise<void>[] = [];
+    for (const { asset, materials } of paints) {
+      if (!asset) continue;
+      for (const m of materials) {
+        for (const t of texturesOf(m)) kept.add(`${asset}#${t.image}`);
+        for (const t of only(m)) loads.push(this.loaded(asset, t.image));
+      }
+    }
+    for (const key of this.held.keys()) if (!kept.has(key)) this.held.delete(key);
+    await Promise.all(loads);
+  }
+
+  private loaded(asset: string, image: number): Promise<void> {
+    const key = `${asset}#${image}`, known = this.held.get(key);
+    if (known) return known.loaded;
+    const load = async (): Promise<void> => {
       try {
         const bytes = await this.load(asset, image);
-        if (bytes) made = paintImage(await this.decode(bytes));
+        if (bytes) entry.image = paintImage(await this.decode(bytes));
       } catch {
         // An image that cannot be decoded: its material's plain colour is drawn.
       }
-      this.held.set(key, made);
-    }
+    };
+    const entry: { image: PaintImage | null; loaded: Promise<void> } = { image: null, loaded: Promise.resolve() };
+    this.held.set(key, entry);
+    return (entry.loaded = load());
   }
 }
 
-/** Per face of a painted mesh its mean colour, `#rrggbb` in sRGB, and opacity: the material's, by what its image shows on
- *  the face's triangles. */
-export function faceColors(mesh: Pick<DisplayTessellation, "positions" | "indices" | "faces">, paint: TessellationPaint, images: PaintImages): { color: string; opacity: number }[] {
-  return mesh.faces.map((f, k) => {
-    const m = paint.materials[paint.faceMaterial[k]!]!;
-    return meanColor(m, paint, images, function* () {
-      for (let i = f.start; i < f.start + f.count; i += 3) yield [mesh.indices[i]!, mesh.indices[i + 1]!, mesh.indices[i + 2]!] as const;
-    }(), mesh.positions);
-  });
-}
-
-/** The mean colour of a material over triangles (three vertices each), weighted by their area. */
-export function meanColor(m: MeshMaterial, paint: Pick<TessellationPaint, "asset" | "uvs" | "colors">, images: PaintImages, triangles: Iterable<readonly [number, number, number]>, positions: ArrayLike<number>): { color: string; opacity: number } {
-  const factor = [1, 3, 5].map((i) => linearOf(parseInt(m.color.slice(i, i + 2), 16))) as [number, number, number];
+/** The mean colour of a material over triangles (three vertices each), `#rrggbb` in sRGB, and opacity, by what its image
+ *  shows on them, weighted by their area, which it gives too. */
+export function meanColor(m: MeshMaterial, paint: Pick<TessellationPaint, "asset" | "uvs" | "colors">, images: PaintImages, triangles: Iterable<readonly [number, number, number]>, positions: ArrayLike<number>): { color: string; opacity: number; area: number } {
+  const factor = linearRgb(m.color);
   const image = m.colorMap && paint.asset && paint.uvs ? images(paint.asset, m.colorMap.image) : null;
-  if (!image && !paint.colors) return { color: m.color, opacity: m.opacity };
   const level = image ? Math.max(0, image.levels.length - 8) : 0; // 128 pixels a side: the mean of a few
   const sum = [0, 0, 0];
   let area = 0, alpha = 0;
   for (const [a, b, c] of triangles) {
-    const e = [0, 1, 2].map((k) => positions[3 * b + k]! - positions[3 * a + k]!), g = [0, 1, 2].map((k) => positions[3 * c + k]! - positions[3 * a + k]!);
-    const w = Math.hypot(e[1]! * g[2]! - e[2]! * g[1]!, e[2]! * g[0]! - e[0]! * g[2]!, e[0]! * g[1]! - e[1]! * g[0]!) || 1e-12;
+    const w = triangleArea(positions, 3 * a, 3 * b, 3 * c) || 1e-12;
+    area += w;
+    if (!image && !paint.colors) continue;
     const own = [...factor];
     let through = 1;
     if (image) {
@@ -111,9 +118,9 @@ export function meanColor(m: MeshMaterial, paint: Pick<TessellationPaint, "asset
     if (paint.colors) for (let k = 0; k < 3; k++) own[k]! *= (linearOf(paint.colors[3 * a + k]!) + linearOf(paint.colors[3 * b + k]!) + linearOf(paint.colors[3 * c + k]!)) / 3;
     for (let k = 0; k < 3; k++) sum[k]! += w * own[k]!;
     alpha += w * through;
-    area += w;
   }
-  return area ? { color: linearHex(sum[0]! / area, sum[1]! / area, sum[2]! / area), opacity: m.opacity * (alpha / area) } : { color: m.color, opacity: m.opacity };
+  if (!area || (!image && !paint.colors)) return { color: m.color, opacity: m.opacity, area };
+  return { color: linearHex(sum[0]! / area, sum[1]! / area, sum[2]! / area), opacity: m.opacity * (alpha / area), area };
 }
 
 /** A painted body in plain colours, for a view that draws no images: its mean colour, and its faces' own where they
@@ -134,21 +141,20 @@ export function plainPaint(mesh: Pick<DisplayTessellation, "positions" | "indice
   if (known && known.images.every((x, i) => x === used[i])) return known.made;
   // To steps of 8 of 255, so faces that look the same are drawn as one.
   const step = (hex: string) => `#${[1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) / 8) * 8).toString(16).padStart(2, "0")).join("")}`;
-  const faces = faceColors(mesh, paint, get);
-  const sum = [0, 0, 0, 0];
-  let area = 0;
-  mesh.faces.forEach((f, k) => {
-    let own = 0;
-    for (let i = f.start; i < f.start + f.count; i += 3) {
-      const [a, b, c] = [0, 1, 2].map((j) => 3 * mesh.indices[i + j]!) as [number, number, number], p = mesh.positions;
-      const e = [0, 1, 2].map((j) => p[b + j]! - p[a + j]!), g = [0, 1, 2].map((j) => p[c + j]! - p[a + j]!);
-      own += Math.hypot(e[1]! * g[2]! - e[2]! * g[1]!, e[2]! * g[0]! - e[0]! * g[2]!, e[0]! * g[1]! - e[1]! * g[0]!);
-    }
-    for (let j = 0; j < 3; j++) sum[j]! += own * linearOf(parseInt(faces[k]!.color.slice(1 + 2 * j, 3 + 2 * j), 16));
-    sum[3]! += own * faces[k]!.opacity;
-    area += own;
+  const faces = mesh.faces.map((f, k) => {
+    const triangles = function* () {
+      for (let i = f.start; i < f.start + f.count; i += 3) yield [mesh.indices[i]!, mesh.indices[i + 1]!, mesh.indices[i + 2]!] as const;
+    };
+    return meanColor(paint.materials[paint.faceMaterial[k]!]!, paint, get, triangles(), mesh.positions);
   });
-  const color = area ? linearHex(sum[0]! / area, sum[1]! / area, sum[2]! / area) : (faces[0]?.color ?? "#cccccc"), opacity = area ? sum[3]! / area : 1;
+  const sum = [0, 0, 0];
+  let area = 0, seen = 0;
+  for (const f of faces) {
+    linearRgb(f.color).forEach((v, j) => (sum[j]! += f.area * v));
+    seen += f.area * f.opacity;
+    area += f.area;
+  }
+  const color = area ? linearHex(sum[0]! / area, sum[1]! / area, sum[2]! / area) : (faces[0]?.color ?? "#cccccc"), opacity = area ? seen / area : 1;
   const each = faces.map((f, k) => [k, step(f.color), Math.round(f.opacity * 20) / 20] as const);
   const patches = each.reduce((n, f, i) => n + (i === 0 || f[1] !== each[i - 1]![1] || f[2] !== each[i - 1]![2] ? 1 : 0), 0);
   const made: PlainPaint = { color, opacity, faces: patches > 1 && patches <= MOST_PATCHES ? each : [] };

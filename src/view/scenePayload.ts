@@ -209,6 +209,7 @@ export function scenePayload(whole: ViewScene, max = MAX_SCENE_CHARS): ScenePayl
     const mesh = s.meshes.get(b.meshId)!, own = shownPaint(mesh, b.looks);
     // The view draws no images: a painted body shows their mean colour on each face.
     const paint = own && plainPaint(mesh, own, s.textures);
+    const faceLooks = paint ? paint.faces : (b.looks?.faces ?? []).map(([k, l]) => [k, l.color, l.opacity] as const);
     const look = paint ?? b.looks?.body ?? null, at = placeOf(b.component, b.placement ?? 0);
     const name = ({ ref, label }: PickRef, kind: "faces" | "edges" | "vertices"): SceneName => {
       const by = ref?.role !== undefined ? taken(ref.step, kind).get(ref.role) : undefined;
@@ -221,7 +222,7 @@ export function scenePayload(whole: ViewScene, max = MAX_SCENE_CHARS): ScenePayl
       meshId: b.meshId,
       color: look?.color ?? PALETTE.body,
       opacity: drawnOpacity(look?.opacity ?? 1),
-      ...(paint ? (paint.faces.length ? { faceLooks: paint.faces.map(([k, c, o]) => [k, c, drawnOpacity(o)] as const) } : {}) : b.looks?.faces.length ? { faceLooks: b.looks.faces.map(([k, l]) => [k, l.color, drawnOpacity(l.opacity)] as const) } : {}),
+      ...(faceLooks.length ? { faceLooks: faceLooks.map(([k, color, opacity]) => [k, color, drawnOpacity(opacity)] as const) } : {}),
       hidden: s.hiddenBodies.has(b.name),
       ...(b.placement !== undefined ? { placement: b.placement } : {}),
       ...at,

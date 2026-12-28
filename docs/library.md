@@ -296,7 +296,8 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   section's name, a plane such as `{plane: "XZ"}` or a list of planes. Pixel picks follow the picture's cut.
   An endpoint of your own draws the requested view or refuses the request with `ViewRefused`.
 - **Pictures without a browser** (V4): `headlessViewEndpoint(design)` from `nuocad/mcp/server` is an endpoint over a
-  runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). It draws in software
+  runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). Its `image` option
+  gives the images of imported materials (the runtime's `asset.image`); without it they are plain colours. It draws in software
   (`renderer: "software"`) from the same cameras, labels and picks as the tab, so a label or a pick lands where the
   tab's would. Each session has its own camera. Agents using the endpoint share a selection for the design, set with
   `select.set` or a rule and read with `selection.get`. The viewport source, `target: "user"` and the click settings
@@ -408,7 +409,8 @@ void serveRuntime({ occt, planegcs });
   `model` is a `GlbScene` (meshes, materials, images, nodes; metres, Y up, as glTF has them) or a finished `.glb`'s
   bytes. The file is converted once, as it is inserted, and the design keeps the `.glb`, so it opens without the
   extension. `missing` names companion files that were not given: the app asks for their folder, the MCP server looks
-  for them below the model's. Throw an `ImportError` with the reason for a file that cannot be read.
+  for them below the model's. Throw an `ImportError` with the reason for a file that cannot be read, and as its second
+  argument the files it cannot be read without.
 - A command registered after clients connected reaches them: the runtime pushes the new count and an MCP server sends
   `tools/list_changed`. A design file holding an extension's steps opens only where that extension is registered.
 
@@ -463,7 +465,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   file or a mesh file by its path in that directory too (`nodeImageReader`, `nodeStepReader`, `nodeMeshReader`): the
   server puts its bytes in the design's assets, and names an import after its file when the call gives no `name`. A model of
   another format (`.blend`, a glTF in several files, a `.zip`) is converted first; the files it names are looked for
-  below its folder, inside the same directory (`nodeCompanionReader`, given to `nuocadTools` as `companions`). A side
+  below its folder, inside the same directory (the `beside` that `nodeMeshReader` answers with a file). A side
   of `inspect.compare_designs` may name another design by its path there (`nodeDesignReader`, given to `nuocadTools` as
   `designFiles`): it is read for that one comparison and never kept in the design. STEP
   files read by path default to linked (`link: false` opts out, and amending an unlinked import keeps it unlinked

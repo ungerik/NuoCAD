@@ -77,6 +77,8 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
         const canvas = await drawViewport(Math.max(r.width, r.height));
         return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [], ...(stale ? { warning: stale } : {}) };
       }
+      // The cut faces of a section of the picture's own are in the mean colour of their body's images.
+      if (r.shown) await paintsReady();
       const s = shownScene(r.shown);
       let c = cameras.get(r.session);
       if (r.camera) c = orbitCamera(r.camera);

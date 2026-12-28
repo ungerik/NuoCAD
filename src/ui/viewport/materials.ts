@@ -3,18 +3,33 @@
 // so the material writes its result without three.js colour management.
 
 import * as THREE from "three";
-import { linearOf, type MeshMaterial, type MeshTexture } from "../../mesh/paint";
-import { drawnOpacity } from "../../ops/appearance";
+import { linearRgb, type MeshMaterial, type MeshTexture } from "../../mesh/paint";
+import { drawnOpacity, seeThrough } from "../../ops/appearance";
 import { SHADE_GLSL } from "../../view/paintShade";
 
+/** The vertices of both materials below; the paint's own values come only where they are defined. */
 const vertex = /* glsl */ `
   varying vec3 vNormal;
   varying vec3 vWorld;
+  #ifdef HAS_UV
+    attribute vec2 paintUv;
+    varying vec2 vUv2;
+  #endif
+  #ifdef HAS_COLOR
+    attribute vec3 paintColor;
+    varying vec3 vColor2;
+  #endif
   #include <clipping_planes_pars_vertex>
   void main() {
     vec4 world = modelMatrix * vec4(position, 1.0);
     vWorld = world.xyz;
     vNormal = normalize(mat3(modelMatrix) * normal);
+    #ifdef HAS_UV
+      vUv2 = paintUv;
+    #endif
+    #ifdef HAS_COLOR
+      vColor2 = paintColor;
+    #endif
     vec4 mvPosition = viewMatrix * world;
     gl_Position = projectionMatrix * mvPosition;
     #include <clipping_planes_vertex>
@@ -82,34 +97,6 @@ export function bodyMaterial(opts: { base: THREE.Vector3; lit?: boolean; opacity
   });
   return m;
 }
-
-const paintVertex = /* glsl */ `
-  varying vec3 vNormal;
-  varying vec3 vWorld;
-  #ifdef HAS_UV
-    attribute vec2 paintUv;
-    varying vec2 vUv2;
-  #endif
-  #ifdef HAS_COLOR
-    attribute vec3 paintColor;
-    varying vec3 vColor2;
-  #endif
-  #include <clipping_planes_pars_vertex>
-  void main() {
-    vec4 world = modelMatrix * vec4(position, 1.0);
-    vWorld = world.xyz;
-    vNormal = normalize(mat3(modelMatrix) * normal);
-    #ifdef HAS_UV
-      vUv2 = paintUv;
-    #endif
-    #ifdef HAS_COLOR
-      vColor2 = paintColor;
-    #endif
-    vec4 mvPosition = viewMatrix * world;
-    gl_Position = projectionMatrix * mvPosition;
-    #include <clipping_planes_vertex>
-  }
-`;
 
 const paintFragment = /* glsl */ `
   uniform vec3 base; // linear, as what multiplies it is
@@ -191,8 +178,8 @@ export type TextureFor = (t: MeshTexture) => THREE.Texture | null;
 export function paintMaterial(m: MeshMaterial, has: { readonly uvs: boolean; readonly colors: boolean }, textureFor: TextureFor, fade = 1): THREE.ShaderMaterial {
   const map = (t: MeshTexture | undefined) => (t && has.uvs ? textureFor(t) : null);
   const maps = { colorMap: map(m.colorMap), normalMap: map(m.normalMap), surfaceMap: map(m.surfaceMap), emissiveMap: map(m.emissiveMap), occlusionMap: map(m.occlusionMap) };
-  const linear = (hex: string) => new THREE.Vector3(...[1, 3, 5].map((i) => linearOf(parseInt(hex.slice(i, i + 2), 16))));
-  const opacity = drawnOpacity(m.opacity) * fade, glass = m.blend === true || opacity < 1;
+  const linear = (hex: string) => new THREE.Vector3(...linearRgb(hex));
+  const opacity = drawnOpacity(m.opacity) * fade, glass = seeThrough(m, fade);
   const uniforms: Record<string, THREE.IUniform> = {
     base: { value: linear(m.color) },
     opacity: { value: opacity },
@@ -220,7 +207,7 @@ export function paintMaterial(m: MeshMaterial, has: { readonly uvs: boolean; rea
   return new THREE.ShaderMaterial({
     uniforms,
     defines,
-    vertexShader: paintVertex,
+    vertexShader: vertex,
     fragmentShader: paintFragment,
     side: THREE.DoubleSide,
     transparent: glass,

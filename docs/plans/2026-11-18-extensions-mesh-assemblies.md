@@ -2095,7 +2095,7 @@ words, and the companion files it missed. It sees bytes only: no disk, no networ
   the design by the ordinary `asset.add` and `file.insert_mesh`, whose `source` records the file's name, its format and
   the extension that read it.
 - **Missing files:** the app offers "Add from Folder…"; the MCP server looks below the model's folder, inside the
-  directory it may read (`nodeCompanionReader`).
+  directory it may read (`nodeMeshReader`'s `beside`).
 - **glTF in several files,** compressed glTF (Draco, meshopt) and a `.zip` of a model go the same way, in the core
   (`src/formats/gltf.ts`, `src/formats/convert.ts`).
 - Later parts of the extension mechanism apply here as to any extension: loading one from a zip (E5) and its signature

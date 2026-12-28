@@ -2,18 +2,29 @@
 // other files (what Poly Haven, Sketchfab and Blender's "glTF Separate" give), or whose meshes are compressed (Draco,
 // meshopt). The .glb holds the same nodes, meshes, materials and images; only where the bytes are changes.
 
+import { COMPONENTS } from "../mesh/read/gltf.js";
 import { MeshReadError } from "../mesh/read/types.js";
-import { dataUri, imageMime, openGltf, viewBytes, type Gltf, type GltfAccessor, type GltfFile } from "../mesh/read/gltfFile.js";
+import { errorText } from "../util/error.js";
+import { dataUri, imageMime, isGlb, isGltfJson, openGltf, viewBytes, type Gltf, type GltfAccessor, type GltfFile } from "../mesh/read/gltfFile.js";
 import { GlbBuffer } from "./glb.js";
-import type { ImportInput, ImportOutput } from "./importer.js";
+import { ImportError, type FileImporter, type ImportInput, type ImportOutput } from "./importer.js";
 
 const DRACO = "KHR_draco_mesh_compression";
 const MESHOPT = ["EXT_meshopt_compression", "KHR_meshopt_compression"] as const;
 /** The most bytes the decompressed parts may take: past it the .glb would not fit in a design either. */
 const MAX_EXPANDED = 1 << 30;
 
-/** Whether the file must be rewritten: null when a design keeps it as it is. */
-export function gltfNeedsWork(bytes: Uint8Array): boolean {
+/** NuoCAD reads a glTF itself; this makes one a design cannot keep as it is into one it can. */
+export const GLTF_IMPORTER: FileImporter = {
+  format: "gltf",
+  title: "glTF",
+  extensions: [".gltf", ".glb"],
+  sniff: (bytes) => (isGlb(bytes) || isGltfJson(bytes)) && needsWork(bytes),
+  convert: plainGltf,
+};
+
+/** Whether the file must be rewritten; a design keeps any other as it is. */
+function needsWork(bytes: Uint8Array): boolean {
   const { json } = openGltf(bytes);
   const elsewhere = (x: { uri?: string }) => x.uri !== undefined && !x.uri.startsWith("data:");
   return (json.buffers ?? []).some(elsewhere) || (json.images ?? []).some(elsewhere) || [DRACO, ...MESHOPT].some((x) => json.extensionsUsed?.includes(x) || json.extensionsRequired?.includes(x));
@@ -21,13 +32,12 @@ export function gltfNeedsWork(bytes: Uint8Array): boolean {
 
 /** The plain .glb of `input`, and the files it names that were not given: without a buffer the model cannot be read, so
  *  that is refused naming them; without an image its surfaces keep their plain colour. */
-export async function plainGltf(input: ImportInput): Promise<ImportOutput> {
+async function plainGltf(input: ImportInput): Promise<ImportOutput> {
   const opened = openGltf(input.bytes);
   const json = structuredClone(opened.json) as Gltf & Record<string, unknown>;
   const missing: string[] = [];
-  const buffers = opened.buffers.map((b, k) => {
-    const uri = json.buffers![k]!.uri;
-    if (b || uri === undefined || uri.startsWith("data:")) return b;
+  const buffers = (json.buffers ?? []).map(({ uri }, k) => {
+    if (uri === undefined || uri.startsWith("data:")) return opened.buffer(k);
     const given = input.file(uri);
     if (!given) missing.push(uri);
     return given;
@@ -41,8 +51,8 @@ export async function plainGltf(input: ImportInput): Promise<ImportOutput> {
     return given;
   });
   const lost = missing.filter((u) => json.buffers?.some((b) => b.uri === u));
-  if (lost.length) throw new MissingFiles([...new Set(missing)], `it keeps its shapes in ${lost.length === 1 ? "another file" : "other files"} (${[...new Set(lost)].join(", ")}): give ${lost.length === 1 ? "it" : "them"} with it`);
-  const file: GltfFile = { json, buffers };
+  if (lost.length) throw new ImportError(`it keeps its shapes in ${lost.length === 1 ? "another file" : "other files"} (${[...new Set(lost)].join(", ")}): give ${lost.length === 1 ? "it" : "them"} with it`, [...new Set(missing)]);
+  const file: GltfFile = { json, buffer: (k) => buffers[k] ?? null };
   const out = new GlbBuffer();
   let expanded = 0;
   const grow = (n: number) => {
@@ -69,7 +79,7 @@ export async function plainGltf(input: ImportInput): Promise<ImportOutput> {
     try {
       meshopt!.decodeGltfBuffer(plain, packed.count, packed.byteStride, source, packed.mode, packed.filter);
     } catch (e) {
-      throw new MeshReadError(`compressed buffer view ${k} cannot be read: ${e instanceof Error ? e.message : String(e)}`);
+      throw new MeshReadError(`compressed buffer view ${k} cannot be read: ${errorText(e)}`);
     }
     return out.view(plain, keep);
   });
@@ -95,13 +105,6 @@ export async function plainGltf(input: ImportInput): Promise<ImportOutput> {
     else delete json[key];
   }
   return { model: out.file(json), warnings: [], ...(missing.length ? { missing } : {}) };
-}
-
-/** Files a format cannot be read without, as it names them. */
-export class MissingFiles extends MeshReadError {
-  constructor(readonly missing: readonly string[], what: string) {
-    super(what);
-  }
 }
 
 /** Each Draco primitive's triangles and attributes as plain accessors, written to `out`. */
@@ -144,7 +147,7 @@ async function expandDraco(file: GltfFile, out: GlbBuffer, grow: (bytes: number)
             const values = copied(4 * width * points, (at) => decoder.GetAttributeDataArrayForAllPoints(model, a, draco.DT_FLOAT32, 4 * width * points, at));
             // The decoder gives a normalized attribute's whole numbers as 0 to 1; a file may say so on its accessor alone.
             const said = accessors[p.attributes?.[name] ?? -1];
-            const scale = said?.normalized && !a.normalized() ? ({ 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[said.componentType] ?? 1) : 1;
+            const scale = said?.normalized && !a.normalized() ? (COMPONENTS[said.componentType]?.scale ?? 1) : 1;
             if (scale !== 1) {
               const f = new Float32Array(values.buffer);
               for (let i = 0; i < f.length; i++) f[i] = f[i]! / scale;

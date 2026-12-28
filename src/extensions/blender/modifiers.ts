@@ -9,7 +9,7 @@ import { apply, inverse, mul, translation, type Mat } from "./matrix.js";
 import { edgeEnds, edgeKey, faceCount, type Poly } from "./mesh.js";
 
 /** A mesh that would grow past this many corners is subdivided less. */
-export const MAX_CORNERS = 6_000_000;
+const MAX_CORNERS = 6_000_000;
 
 /** Faces gathered one by one, each corner with its vertex and its values taken from corners of another mesh. */
 class Faces {
@@ -45,7 +45,7 @@ class Faces {
   }
 }
 
-export function placed(m: Poly, by: Mat): Poly {
+function placed(m: Poly, by: Mat): Poly {
   const points = new Float64Array(m.points.length);
   for (let i = 0; i < points.length; i += 3) points.set(apply(by, m.points[i]!, m.points[i + 1]!, m.points[i + 2]!), i);
   return { ...m, points };
@@ -171,7 +171,8 @@ export interface Repeat {
   readonly mergeEnds?: boolean;
 }
 
-export function arrayOf(md: View, mesh: Poly, offsetObject: Mat | null, curveLength: number | null): Repeat | null {
+/** Null for one as long as a curve, which is not measured here. */
+export function arrayOf(md: View, mesh: Poly, offsetObject: Mat | null): Repeat | null {
   const kinds = md.num("offset_type"), flags = md.num("flags");
   const move = [0, 0, 0];
   if (kinds & 1) md.nums("offset", 3).forEach((v, k) => (move[k]! += v));
@@ -181,9 +182,8 @@ export function arrayOf(md: View, mesh: Poly, offsetObject: Mat | null, curveLen
   }
   const step = kinds & 4 && offsetObject ? mul(translation(move[0]!, move[1]!, move[2]!), offsetObject) : translation(move[0]!, move[1]!, move[2]!);
   const along = Math.hypot(step[3]!, step[7]!, step[11]!), fit = md.num("fit_type");
-  const length = fit === 1 ? md.num("length") : fit === 2 ? curveLength : null;
-  if (fit === 2 && length === null) return null;
-  const count = length === null ? md.num("count") : along > 1e-9 ? Math.floor((length + 1e-6) / along) + 1 : 1;
+  if (fit === 2) return null;
+  const count = fit !== 1 ? md.num("count") : along > 1e-9 ? Math.floor((md.num("length") + 1e-6) / along) + 1 : 1;
   return { count: Math.max(1, count), step, ...(flags & 1 ? { merge: md.num("merge_dist"), mergeEnds: (flags & 2) !== 0 } : {}) };
 }
 
@@ -271,7 +271,7 @@ function welded(m: Poly, to: Int32Array): Poly {
   return out.mesh(m.points, creases, corner);
 }
 
-export function box(p: Float64Array): [number[], number[]] {
+function box(p: Float64Array): [number[], number[]] {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < p.length; i++) {
     lo[i % 3] = Math.min(lo[i % 3]!, p[i]!);
@@ -443,7 +443,7 @@ function edgesOf(m: Poly): Edges {
   return { count: faces.length, of, ends: Int32Array.from(ends), faces: Uint8Array.from(faces), sharp: Float64Array.from(sharp) };
 }
 
-/** Per vertex: how many edges, sharp ones and faces meet there, and its two sharp neighbours. */
+/** Per vertex: how many edges and faces meet there, its two sharp neighbours, and the sum of its edges' far ends. */
 function around(m: Poly, e: Edges, keepCorners: boolean) {
   const n = m.points.length / 3, edges = new Int32Array(n), faces = new Int32Array(n), sharp = new Int32Array(n), least = new Float64Array(n).fill(Infinity);
   const next = new Int32Array(2 * n).fill(-1);
@@ -458,6 +458,8 @@ function around(m: Poly, e: Edges, keepCorners: boolean) {
       }
     }
   for (const v of m.corners) faces[v]!++;
+  const ring = new Float64Array(3 * n), p = m.points;
+  for (let i = 0; i < e.count; i++) for (let s = 0; s < 2; s++) for (let k = 0; k < 3; k++) ring[3 * e.ends[2 * i + s]! + k]! += p[3 * e.ends[2 * i + 1 - s]! + k]!;
   /** How much a vertex is a fixed corner (0 to 1), and else how much it follows its two sharp edges. */
   const hold = (v: number): { corner: number; crease: number } => {
     const own = m.corner.get(v) ?? 0;
@@ -466,7 +468,7 @@ function around(m: Poly, e: Edges, keepCorners: boolean) {
     if (keepCorners && faces[v] === 1 && sharp[v] === 2) return { corner: 1, crease: 0 };
     return { corner, crease: sharp[v] === 2 ? Math.min(1, least[v]!) : 0 };
   };
-  return { edges, faces, next, hold };
+  return { edges, faces, next, ring, hold };
 }
 
 function once(m: Poly, how: Subdivision): Poly {
@@ -488,9 +490,8 @@ function once(m: Poly, how: Subdivision): Poly {
   }
   if (!how.smooth) points.set(p, 0);
   else {
-    const at = around(m, e, how.keepCorners), ring = new Float64Array(3 * n);
     // Q/n + 2R/n + (n-3)P/n, with the edges' far ends summed for R.
-    for (let i = 0; i < e.count; i++) for (let s = 0; s < 2; s++) for (let k = 0; k < 3; k++) ring[3 * e.ends[2 * i + s]! + k]! += p[3 * e.ends[2 * i + 1 - s]! + k]!;
+    const at = around(m, e, how.keepCorners);
     const middle = new Float64Array(3 * n);
     for (let f = 0; f < F; f++) for (let c = m.starts[f]!; c < m.starts[f + 1]!; c++) for (let k = 0; k < 3; k++) middle[3 * m.corners[c]! + k]! += points[facePoint + 3 * f + k]!;
     for (let v = 0; v < n; v++) {
@@ -502,7 +503,7 @@ function once(m: Poly, how: Subdivision): Poly {
       const { corner, crease } = at.hold(v), a = at.next[2 * v]!, b = at.next[2 * v + 1]!;
       for (let k = 0; k < 3; k++) {
         const own = p[3 * v + k]!;
-        const soft = ((E - 2) * own + ring[3 * v + k]! / E + middle[3 * v + k]! / faces) / E;
+        const soft = ((E - 2) * own + at.ring[3 * v + k]! / E + middle[3 * v + k]! / faces) / E;
         const bent = crease ? (6 * own + p[3 * a + k]! + p[3 * b + k]!) / 8 : 0;
         points[3 * v + k] = corner * own + (1 - corner) * (crease * bent + (1 - crease) * soft);
       }
@@ -544,8 +545,7 @@ function once(m: Poly, how: Subdivision): Poly {
 /** Each vertex of a subdivided mesh (quads alone) where the endlessly subdivided surface has it, which Blender shows. */
 function onSurface(m: Poly, how: Subdivision): Float64Array {
   const n = m.points.length / 3, p = m.points, e = edgesOf(m), at = around(m, e, how.keepCorners);
-  const ring = new Float64Array(3 * n), across = new Float64Array(3 * n), out = new Float64Array(p);
-  for (let i = 0; i < e.count; i++) for (let s = 0; s < 2; s++) for (let k = 0; k < 3; k++) ring[3 * e.ends[2 * i + s]! + k]! += p[3 * e.ends[2 * i + 1 - s]! + k]!;
+  const across = new Float64Array(3 * n), out = new Float64Array(p);
   for (let c = 0; c < m.corners.length; c++) {
     const opposite = m.corners[(c & ~3) + ((c + 2) & 3)]!;
     for (let k = 0; k < 3; k++) across[3 * m.corners[c]! + k]! += p[3 * opposite + k]!;
@@ -556,7 +556,7 @@ function onSurface(m: Poly, how: Subdivision): Float64Array {
     const { corner, crease } = at.hold(v), a = at.next[2 * v]!, b = at.next[2 * v + 1]!;
     for (let k = 0; k < 3; k++) {
       const own = p[3 * v + k]!;
-      const soft = (N * N * own + 4 * ring[3 * v + k]! + across[3 * v + k]!) / (N * (N + 5));
+      const soft = (N * N * own + 4 * at.ring[3 * v + k]! + across[3 * v + k]!) / (N * (N + 5));
       const bent = crease ? (4 * own + p[3 * a + k]! + p[3 * b + k]!) / 6 : 0;
       out[3 * v + k] = corner * own + (1 - corner) * (crease * bent + (1 - crease) * soft);
     }

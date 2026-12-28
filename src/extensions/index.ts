@@ -4,7 +4,7 @@
 import { registeredExtensions, registerExtension } from "../ops/commands/index.js";
 import { BLENDER } from "./blender/index.js";
 
-export const BUNDLED = [BLENDER];
+const BUNDLED = [BLENDER];
 
 /** Registers them, those that are not yet. */
 export function registerBundledExtensions(): void {

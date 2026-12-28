@@ -154,7 +154,6 @@ export function orientMesh(mesh: TriMesh): { mesh: TriMesh; turned: number } {
   const flip = new Uint8Array(count); // 1: turned relative to the sheet's first triangle
   const seen = new Uint8Array(count);
   const out = Uint32Array.from(indices);
-  const round = mesh.paint && new Uint8Array(count);
   let turned = 0;
   for (let start = 0; start < count; start++) {
     if (seen[start]) continue;
@@ -182,18 +181,18 @@ export function orientMesh(mesh: TriMesh): { mesh: TriMesh; turned: number } {
         out[3 * t + 1] = indices[3 * t + 2]!;
         out[3 * t + 2] = indices[3 * t + 1]!;
         turned++;
-        if (round) round[t] = 1;
       }
     }
   }
   let oriented: TriMesh = { positions: mesh.positions, indices: out };
-  let insideOut = false;
   if (meshKind(oriented) === "body" && signedVolume(oriented).volume < 0) {
     oriented = { positions: mesh.positions, indices: turnedInsideOut(out) };
     turned = count - turned;
-    insideOut = true;
   }
-  if (mesh.paint) oriented = { ...oriented, paint: turned ? turnCorners(mesh.paint, (t) => (round![t] === 1) !== insideOut) : mesh.paint };
+  if (mesh.paint) {
+    const now = oriented.indices;
+    oriented = { ...oriented, paint: turned ? turnCorners(mesh.paint, (t) => now[3 * t + 1] !== indices[3 * t + 1]) : mesh.paint };
+  }
   return { mesh: oriented, turned };
 }
 
