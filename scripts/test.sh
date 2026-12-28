@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The repository's check lane (D10/§9): prerequisites, the type check, the vitest suite, the doc checks,
 # and the negative fixtures under scripts/tests/ run against a fake upstream checkout with a stub CLI.
-# No cargo, no network (the one-time `bun install --frozen-lockfile` is the caller's). Prints the time
-# of each stage on stderr. Exit 0 ok · 1 a stage failed · 2 usage · 3 environment.
+# No cargo, no network: `bun install --frozen-lockfile` and scripts/kernel/sketch-file.sh, once, are the caller's.
+# Prints the time of each stage on stderr. Exit 0 ok · 1 a stage failed · 2 usage · 3 environment.
 #
 #   scripts/test.sh [--unit | --docs | --fixtures | --all] [--integration --repo <path>]
 #   scripts/test.sh --vitest [--shard <i>/<n>] | --no-vitest
@@ -59,6 +59,10 @@ need_tool jq "brew install jq (≥ 1.7)"
 need_tool python3 "brew install python (≥ 3.11)"
 need_tool git "brew install git (≥ 2.40)"
 [ -d "$ROOT/node_modules" ] || fail E_PREREQ "run: bun install --frozen-lockfile (network, once)" "node_modules"
+case "$LANE" in
+  docs|fixtures|kernel) ;;
+  *) "$HERE/kernel/sketch-file.sh" --check 2>/dev/null || fail E_PREREQ "run: scripts/kernel/sketch-file.sh (network, once for each change of the solver)" "the sketch solver's file" ;;
+esac
 
 FAILED=0 LAST=0 # LAST: the last stage's exit code
 stage() { # name, command...
@@ -90,7 +94,7 @@ case "$LANE" in
     stage "app build (vite)" sh -c 'out=$(mktemp -d); bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null &&
       grep -q "licences.txt" "$out/index.html" &&
       sed "/^Source archives (the libraries above/,\$d" "$out/licences.txt" > "$out/notices.txt" &&
-      cat LICENSE NOTICE licenses/Apache-2.0.txt licenses/LGPL-2.1.txt licenses/OCCT-LGPL-exception.txt licenses/sources.txt ATTRIBUTION.md |
+      cat LICENSE NOTICE licenses/Apache-2.0.txt licenses/LGPL-2.1.txt licenses/OCCT-LGPL-exception.txt licenses/sources.txt ATTRIBUTION.md kernel/build/sketch/LICENCES.txt |
         diff -Bu - "$out/notices.txt" &&
       grep -qx "https://github.com/ungerik/NuoCAD/releases/tag/$(scripts/lgpl-sources.sh tag)" "$out/licences.txt" &&
       { ! grep -qF "Written offer of source" "$out/licences.txt" || { echo "a plain build carries nuocad.com'"'"'s offer of source (vite.config.ts)" >&2; false; }; } &&

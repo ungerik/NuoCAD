@@ -34,7 +34,7 @@ export default defineConfig({
   // Relative asset URLs (the UI's project worker, which reads and writes project files), resolved against the module that loads them in the host.
   base: "./",
   // mcpAppViewer: the live 3D view's HTML (three.js inlined) for nuocad-mcp and nuocad-bridge, which serve it.
-  plugins: [versionFile(), solverFile({ package: true }), mcpAppViewer(), tailwindcss(), react(), scopeNuocadCss],
+  plugins: [versionFile(), solverFile("package"), mcpAppViewer(), tailwindcss(), react(), scopeNuocadCss],
   worker: { format: "es" },
   // nuocad-mcp bundles the MCP SDK's v2 (a devDependency, unlike v1), whose shims Vite would take for a browser's: that one
   // refuses to serve stdio.

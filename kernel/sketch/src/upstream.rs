@@ -11,7 +11,7 @@
 //! - Upstream holds the radii of circles and ellipses only; an arc's is held by a radius of its own.
 
 use crate::fault::Fault;
-use nuocad_kernel_api::{Sketch, SketchAxis, SketchConstraintKind as Kind, SketchShape as Shape, SolvedState, TwoCircles, Vec2};
+use nuocad_kernel_api::{Sketch, SketchAxis, SketchConstraintKind as Kind, SketchCurve, SketchShape as Shape, SolvedState, TwoCircles, Vec2};
 use serde_json::json;
 use solidcraft_sketch as up;
 use std::collections::{HashMap, HashSet};
@@ -170,6 +170,40 @@ impl<'a> Upstream<'a> {
         if a == b { Err(Fault::input(&format!("{a} is named twice"))) } else { Ok((one(self, a)?, one(self, b)?)) }
     }
 
+    /// An ellipse has two radii: only another one's can be the same.
+    fn same_kind(&self, a: usize, b: usize) -> Result<(), Fault> {
+        let [a, b] = [a, b].map(|i| &self.of.curves[i]);
+        let ellipse = |c: &SketchCurve| matches!(c.shape, Shape::Ellipse { .. });
+        if ellipse(a) == ellipse(b) { Ok(()) } else { Err(Fault::input(&format!("{} and {} are an ellipse and a curve that is none", a.id, b.id))) }
+    }
+
+    /// Whether two curves end at one point, or at points that Coincident constraints join.
+    fn meet(&self, a: usize, b: usize) -> bool {
+        let ends = |i: usize| match &self.of.curves[i].shape {
+            Shape::Line { start, end } | Shape::Arc { start, end, .. } => vec![start.as_str(), end.as_str()],
+            Shape::Spline { points, periodic: false, .. } => points.first().into_iter().chain(points.last()).map(String::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let other = ends(b);
+        ends(a).into_iter().any(|end| {
+            let mut joined = HashSet::from([end]);
+            let mut next = vec![end];
+            while let Some(p) = next.pop() {
+                for c in &self.of.constraints {
+                    if let Kind::Coincident { a, b } = &c.kind
+                        && (a == p || b == p)
+                    {
+                        let q = if a == p { b } else { a };
+                        if joined.insert(q) {
+                            next.push(q);
+                        }
+                    }
+                }
+            }
+            other.iter().any(|q| joined.contains(q))
+        })
+    }
+
     fn position(&self, i: usize) -> Vec2 {
         let p = self.sketch.points[i].pos;
         [p.x, p.y]
@@ -219,16 +253,32 @@ impl<'a> Upstream<'a> {
                 let (a, b) = self.two(a, b, Self::line)?;
                 ConstraintKind::Collinear { a, b }
             }
-            Kind::Tangent { a, b } => ConstraintKind::Tangent { a: self.curve(a)?, b: self.curve(b)? },
+            Kind::Tangent { a, b } => {
+                let (i, j) = self.two(a, b, Self::curve)?;
+                if self.line(a).is_ok() && self.line(b).is_ok() {
+                    return Err(Fault::input(&format!("{a} and {b} are two lines: Tangent needs a curve that bends")));
+                }
+                ConstraintKind::Tangent { a: i, b: j }
+            }
             Kind::Equal { a, b } => {
                 let (a, b) = self.two(a, b, if self.line(a).is_ok() { Self::line } else { Self::round })?;
+                self.same_kind(a, b)?;
                 ConstraintKind::Equal { a, b }
             }
             Kind::Concentric { a, b } => {
                 let (a, b) = self.two(a, b, Self::round)?;
                 ConstraintKind::Concentric { a, b }
             }
-            Kind::Smooth { a, b } => ConstraintKind::Smooth { a: self.curve(a)?, b: self.curve(b)? },
+            Kind::Smooth { a, b } => {
+                let (i, j) = self.two(a, b, Self::curve)?;
+                if !self.meet(i, j) {
+                    return Err(Fault::input(&format!("{a} and {b} share no end to be smooth at")));
+                }
+                if matches!((&of.curves[i].shape, &of.curves[j].shape), (Shape::Line { .. }, Shape::Arc { .. }) | (Shape::Arc { .. }, Shape::Line { .. })) {
+                    return Err(Fault::input(&format!("{a} and {b} are a line and an arc: they have no curvature in common")));
+                }
+                ConstraintKind::Smooth { a: i, b: j }
+            }
             Kind::Symmetric { a, b, curve } => ConstraintKind::Symmetric { p: self.point(a)?, q: self.point(b)?, l: self.line(curve)? },
             Kind::Fix { point, at } => return self.fix(i, point, *at),
             Kind::Distance { a, b, value } => ConstraintKind::Distance { p: self.point(a)?, q: self.point(b)?, value: *value },
@@ -279,7 +329,11 @@ impl<'a> Upstream<'a> {
                     directions: [along(0)?, along(1)?],
                 }
             }
-            Kind::PatternRadius { a, b } => ConstraintKind::PatternRadius { a: self.curve(a)?, b: self.curve(b)? },
+            Kind::PatternRadius { a, b } => {
+                let (a, b) = self.two(a, b, Self::round)?;
+                self.same_kind(a, b)?;
+                ConstraintKind::PatternRadius { a, b }
+            }
             Kind::RadiusGap { a, b, value } => return self.radius_gap(i, a, b, *value),
         };
         self.push(Behind::Own(i), kind)

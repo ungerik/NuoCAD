@@ -43,7 +43,7 @@ export type SketchAxis = "horizontal" | "vertical";
  */
 export type SketchBuildInfo = { 
 /**
- * A hash over everything the file was built from.
+ * The file's name, a hash of everything it is built from (`scripts/kernel/sketch-file.sh --id`), and which build it is.
  */
 id: string, 
 /**

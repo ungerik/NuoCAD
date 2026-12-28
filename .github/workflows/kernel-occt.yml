@@ -16,6 +16,8 @@ on:
       - "!kernel/wasm-sketch/**"
       - "!scripts/kernel/sketch/**"
       - "!scripts/kernel/lane-sketch.sh"
+      - "!scripts/kernel/sketch-build.sh"
+      - "!scripts/kernel/sketch-file.sh"
       - "!scripts/kernel/solver-source.sh"
       - "licenses/sources.txt"
       - "src/kernel/client/**"
@@ -40,7 +42,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The kernel module's tests build whole designs, whose sketches the solver's file solves.
+  solver:
+    uses: ./.github/workflows/sketch-solver.yml
+
   occt:
+    needs: solver
     name: module (${{ matrix.variant }})
     runs-on: ubuntu-latest
     # Compiling OCCT takes 20 to 26 minutes on a runner's four cores, and the cache then has it.
@@ -68,6 +75,11 @@ jobs:
           node-version: "26"
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
+      - name: The sketch solver's file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sketch-solver
+          path: kernel/build/sketch
       # The name of OCCT's libraries is a hash over the pin, the patches, the flags and the Emscripten version.
       - name: Name OCCT's libraries
         id: occt

@@ -15,7 +15,7 @@ import type { Sketch, SketchConstraintKind, SketchCurve, SketchPoint, SketchRequ
 import { requestSketch, solvedState } from "../../../src/sketch/kernel-solver.js";
 import { readFlags } from "../args.js";
 import { buildNamed, moduleFile } from "./built.js";
-import { timingSet } from "./timing-set.js";
+import { sampleSketches } from "./sample-sketches.js";
 
 const { given } = readFlags("usage: node --import tsx scripts/kernel/sketch/requests.ts [--build solidcore|plain]", { "--build": true }, false);
 const module = new WebAssembly.Module(readFileSync(moduleFile(buildNamed(given.get("--build")?.at(-1)))));
@@ -47,7 +47,7 @@ const patches = (existsSync(folder) ? readdirSync(folder) : []).filter((f) => f.
 check("the file says which solver it was built from, and with which patches", kernel.build.solver === (patches.length ? `${pin} with ${patches.join(", ")}` : pin) && /^[0-9a-f]{16,}$/.test(kernel.build.id), kernel.build);
 
 // The timing set: each is asked twice, with everything else asked in between.
-const set = timingSet().map((t) => ({ name: t.name, request: { op: "solveSketch", sketch: requestSketch(t.model), ...(t.options?.hold?.length ? { hold: [...t.options.hold] } : {}) } as Solve }));
+const set = sampleSketches().map((t) => ({ name: t.name, request: { op: "solveSketch", sketch: requestSketch(t.model), ...(t.options?.hold?.length ? { hold: [...t.options.hold] } : {}) } as Solve }));
 const [first, second] = [1, 2].map(() => set.map((t) => kernel.run(t.request)));
 check("a request is answered the same again, whatever was asked in between", set.every((_, i) => told(second![i]!) === told(first![i]!)));
 const strange = set.flatMap((t, i) => {
@@ -91,8 +91,26 @@ const unfit: SketchConstraintKind[] = [
   { kind: "line_circle_distance", a: "l", b: "l", value: 2 },
   { kind: "circle_distance", a: "c", b: "l", value: 2 },
 ];
-const refusals = unfit.map((kind) => [kind, why(solve({ ...mixed, constraints: held({ k1: kind }) }))]);
+// Two lines from the end of the first, an arc from there, an ellipse, and a line that a Coincident joins to the others.
+const corners: Sketch = {
+  points: [point("p", 0, 0, true), point("q", 30, 1), point("m", 50, 0), point("a", 20, 11), point("b", 50, 20), point("t", 30.5, 1), point("u", 60, 2)],
+  curves: [line("l", "p", "q"), line("n", "q", "b"), { id: "arc", type: "arc", center: "m", start: "q", end: "a" }, circle("c", "m", 5), circle("d", "q", 3), { id: "e", type: "ellipse", center: "m", major: "b", r: 4 }, line("far", "t", "u")],
+  constraints: [],
+};
+const alone: SketchConstraintKind[] = [
+  { kind: "tangent", a: "l", b: "n" },
+  { kind: "tangent", a: "c", b: "c" },
+  { kind: "smooth", a: "l", b: "c" },
+  { kind: "smooth", a: "l", b: "arc" },
+  { kind: "smooth", a: "l", b: "far" },
+  { kind: "pattern_radius", a: "l", b: "c" },
+  { kind: "pattern_radius", a: "c", b: "e" },
+  { kind: "equal", a: "c", b: "e" },
+];
+const refusals = [...unfit.map((kind) => [kind, mixed] as const), ...alone.map((kind) => [kind, corners] as const)].map(([kind, sketch]) => [kind, why(solve({ ...sketch, constraints: held({ k1: kind }) }))]);
 check("a constraint of a curve it does not go with is refused", refusals.every(([, r]) => r === "input"), refusals);
+const tied = solve({ ...corners, constraints: held({ k1: { kind: "coincident", a: "q", b: "t" }, k2: { kind: "smooth", a: "l", b: "far" } }) });
+check("a smooth join is taken where a Coincident joins the two ends", tied.ok, tied);
 const unread = kernel.run({ op: "solveSketch", sketch: { points: [] } } as unknown as SketchRequest);
 check("a request that cannot be read is refused as one", why(unread) === "request", unread);
 const unbounded: Sketch = { ...bar(), points: [point("p", 0, 0, true), point("q", NaN, 1)] };
@@ -158,7 +176,7 @@ const [few, many] = [quickest("offset-held-16"), quickest("offset-held-56")];
 check(`a length on an offset's copy takes ${few.toFixed(1)} ms with 34 unknowns and ${many.toFixed(1)} ms with 114, less than 10 times as long (#43036)`, many < 10 * few);
 
 // A sketch whose points stand hundreds of mm from where they were solved: found from the state it was solved in.
-const stairs = timingSet().find((t) => t.name === "stairs-50")!, sketch = requestSketch(stairs.model), solved = solve(sketch);
+const stairs = sampleSketches().find((t) => t.name === "stairs-50")!, sketch = requestSketch(stairs.model), solved = solve(sketch);
 if (solved.ok) {
   const state = solvedState({ ...stairs.model, points: stairs.model.points.map((p, i) => ({ ...p, pos: solved.value.points[i]! })) });
   const scattered = { ...sketch, points: sketch.points.map((p, i) => (p.fixed ? p : { ...p, pos: [p.pos[0] + 500 * Math.sin(i), p.pos[1] - 700 * Math.cos(3 * i)] as [number, number] })) };

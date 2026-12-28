@@ -312,6 +312,7 @@ expect "lane-sketch: a crate at another commit than the ledger's pin" 1 "not at 
 
 # --- upstream's source with NuoCAD's patches, from a small repository in upstream's place (no network) ------
 UP="$TMP/solver-upstream"; git init -q "$UP"; mkdir -p "$UP/crates/sketch"; printf 'one\ntwo\nthree\n' > "$UP/crates/sketch/lib.rs"
+printf '[workspace.dependencies]\nsolidcraft-kernel = { path = "crates/kernel" }\n' > "$UP/Cargo.toml"
 upstream_commit() { git -C "$UP" add -A && git -C "$UP" -c user.name=f -c user.email=f@example.com commit -qm "$1" && git -C "$UP" rev-parse HEAD; }
 ONE=$(upstream_commit one)
 sed -i.bak 's/two/2/' "$UP/crates/sketch/lib.rs" && rm "$UP/crates/sketch/lib.rs.bak"; git -C "$UP" diff > "$TMP/two.patch"; TWO=$(upstream_commit "the fix is in")
@@ -321,6 +322,7 @@ solver_at() { printf '[dependencies]\nsolidcraft-sketch = { git = "file://%s", r
 SRC="$D/kernel/build/solidcraft"; solver_at "$ONE"
 expect "solver-source: fetches the commit the crate names" 0 "fetching solidcraft at $ONE" -- "$D/scripts/kernel/solver-source.sh"
 expect "solver-source: ... as it is" 0 "" -- grep -q two "$SRC/crates/sketch/lib.rs"
+expect "solver-source: ... but for the curve functions, which are NuoCAD's" 0 "" -- grep -qx 'solidcraft-kernel = { path = "../../sketch-curves" }' "$SRC/Cargo.toml"
 { printf 'Why, and until when.\n\n'; cat "$TMP/two.patch"; } > "$D/kernel/sketch/patches/1-two.patch"
 expect "solver-source: a new patch is applied, whatever is written above it" 0 "" -- "$D/scripts/kernel/solver-source.sh"
 expect "solver-source: ... to the source" 0 "" -- grep -qx 2 "$SRC/crates/sketch/lib.rs"
@@ -353,6 +355,18 @@ solver_at 0000000000000000000000000000000000000000
 expect "solver-source: a commit that cannot be fetched" 3 "cannot be fetched" -- "$D/scripts/kernel/solver-source.sh"
 echo mine >> "$SRC/crates/sketch/lib.rs"; solver_at "$THREE"
 expect "solver-source: ... and a change made by hand since is kept" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+git -C "$SRC" checkout -q -- .
+# The commit is there, a file of it is not: git fetches the files' contents only for the checkout.
+git -C "$UP" config uploadpack.allowFilter true; git -C "$UP" config uploadpack.allowAnySHA1InWant true
+printf 'gone\n' > "$UP/crates/sketch/lib.rs"; FOUR=$(upstream_commit "a file that goes missing"); BLOB=$(git -C "$UP" rev-parse "$FOUR:crates/sketch/lib.rs")
+mv "$UP/.git/objects/${BLOB:0:2}/${BLOB:2}" "$TMP/blob"; solver_at "$FOUR"
+expect "solver-source: a commit whose files cannot be fetched" 3 "" -- "$D/scripts/kernel/solver-source.sh"
+echo mine >> "$SRC/crates/sketch/lib.rs"
+expect "solver-source: ... and a change made by hand since is kept there too" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... as it was" 0 "" -- grep -q mine "$SRC/crates/sketch/lib.rs"
+git -C "$SRC" checkout -q -- .; mv "$TMP/blob" "$UP/.git/objects/${BLOB:0:2}/${BLOB:2}"; rm -rf "$D/kernel/sketch/patches"
+expect "solver-source: ... and the files are fetched once they can be" 0 "" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... as the commit has them" 0 "" -- grep -qx gone "$SRC/crates/sketch/lib.rs"
 # Without its own repository git would take the one around the folder, which is NuoCAD's.
 git init -q "$D"; rm "$SRC/.git/HEAD"
 expect "solver-source: a source whose repository is damaged is named, to be deleted" 1 "not a whole git repository" -- "$D/scripts/kernel/solver-source.sh"
@@ -361,6 +375,30 @@ expect "solver-source: ... and so is one without" 1 "not a whole git repository"
 expect "solver-source: ... and the repository around it is left alone" 1 "" -- git -C "$D" config remote.origin.url
 solver_at 1234
 expect "solver-source: a commit that is not named in full" 1 "a full rev" -- "$D/scripts/kernel/solver-source.sh"
+
+# --- the sketch solver's built file, from a folder in the place of GitHub's releases ------------------------
+D=$(scratch sketchfile); mkdir -p "$D/kernel" "$D/kernel/build/sketch"
+for f in api/Cargo.toml api/src rust-toolchain.toml sketch sketch-curves wasm-sketch/Cargo.toml wasm-sketch/src; do mkdir -p "$D/kernel/$(dirname "$f")"; cp -R "$ROOT/kernel/$f" "$D/kernel/$f"; done
+FILE="$D/scripts/kernel/sketch-file.sh"; SOLVER=$("$FILE" --id); export NUOCAD_SKETCH_RELEASES="file://$TMP/releases"
+expect "sketch-file: --check without the file says how to get it" 1 "$SOLVER: run scripts/kernel/sketch-file.sh" -- "$FILE" --check
+expect "sketch-file: without a release and without cargo it says what is missing" 1 "https://rustup.rs" -- env PATH=/usr/bin:/bin "$FILE"
+make_file() { mkdir -p "$D/kernel/build/sketch"; printf 'wasm %s\n' "$1" > "$D/kernel/build/sketch/nuocad-sketch.wasm"; printf 'sketch solver %s\nsolidcraft-sketch\nApache License\nMIT License\n' "$1" > "$D/kernel/build/sketch/LICENCES.txt"; echo "$1" > "$D/kernel/build/sketch/nuocad-sketch.id"; }
+make_file "$SOLVER"
+expect "sketch-file: --check finds the file" 0 "" -- "$FILE" --check
+expect "sketch-file: --pack uploads nothing" 0 "nothing was uploaded" -- "$FILE" --pack
+expect "sketch-file: --publish asks for the owner's word" 1 "the owner's to decide" -- "$FILE" --publish
+mkdir -p "$TMP/releases"; cp -R "$D/kernel/build/sketch-release" "$TMP/releases/sketch-solver-$SOLVER"; rm -rf "$D/kernel/build/sketch"
+expect "sketch-file: fetches the release of its name" 0 "sketch solver $SOLVER in" -- "$FILE"
+expect "sketch-file: ... whole" 0 "" -- sh -c "grep -qx 'wasm $SOLVER' '$D/kernel/build/sketch/nuocad-sketch.wasm' && grep -q 'MIT License' '$D/kernel/build/sketch/LICENCES.txt'"
+expect "sketch-file: ... once" 0 "" -- env NUOCAD_SKETCH_RELEASES=file:///nowhere "$FILE"
+make_file "$SOLVER"; printf 'wasm of something else\n' > "$D/kernel/build/sketch/nuocad-sketch.wasm"
+expect "sketch-file: a file that is not what its name says is not packed" 1 "does not say that it is $SOLVER" -- "$FILE" --pack
+rm -rf "$D/kernel/build/sketch"; echo more >> "$TMP/releases/sketch-solver-$SOLVER/nuocad-sketch-$SOLVER.tar.gz"
+expect "sketch-file: a broken download is not taken" 1 "SHA-256 mismatch" -- "$FILE"
+expect "sketch-file: ... and leaves nothing" 1 "" -- ls "$D/kernel/build/sketch/nuocad-sketch.wasm"
+make_file "$SOLVER"; echo "// another solver" >> "$D/kernel/sketch/src/lib.rs"
+expect "sketch-file: a change of the solver's sources makes the file another one's" 1 "has sketch solver $SOLVER, and does not have" -- "$FILE" --check
+unset NUOCAD_SKETCH_RELEASES
 
 elif part 3; then
 # --- D12 redaction and dry run ----------------------------------------------------------------------------
@@ -376,7 +414,7 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # were covered; seam=none; no_claim=the wording of each usage text.
 # gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
 # rsvg-convert and magick, so both cases pass on a runner that has neither.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "$S/kernel/sketch-build.sh" "$S/kernel/sketch-file.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
@@ -1544,6 +1582,8 @@ $COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude
 mkdir "$D/.claude"; $COPY "$ROOT/.claude/skills" "$D/.claude/"
 # Nor what cargo built under kernel/, which is several GB.
 git -C "$ROOT" ls-files -co --exclude-standard kernel | while read -r f; do [ ! -f "$ROOT/$f" ] || { mkdir -p "$D/${f%/*}" && cp "$ROOT/$f" "$D/$f"; }; done
+# The sketch solver's file, which test.sh wants first: git ignores it here as it does there.
+mkdir -p "$D/kernel/build"; $COPY "$ROOT/kernel/build/sketch" "$D/kernel/build/"
 ag() { git -C "$D" -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null "$@"; }
 ag init -q -b main && ag add -A && ag commit -q -m "fixture: the base" && ag checkout -q -b work
 affected() { "$D/scripts/test.sh" --affected --since main "$@"; }

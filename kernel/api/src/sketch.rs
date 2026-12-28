@@ -466,7 +466,7 @@ pub struct FreePoint {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 pub struct SketchBuildInfo {
-    /// A hash over everything the file was built from.
+    /// The file's name, a hash of everything it is built from (`scripts/kernel/sketch-file.sh --id`), and which build it is.
     pub id: String,
     /// The commit of upstream's solver, and the names of the patches to it.
     pub solver: String,

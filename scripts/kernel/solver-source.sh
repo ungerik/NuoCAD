@@ -64,7 +64,7 @@ $FOLDERS
 $HASHES$CURVES"
 if [ -f "$TREE" ]; then
   if by_hand; then
-    echo "kernel/build/solidcraft was changed by hand: make a patch of it in kernel/sketch/patches (kernel/README.md), or delete the folder" >&2
+    echo "kernel/build/solidcraft was changed by hand, or a run was stopped while it wrote the files: make a patch of the change in kernel/sketch/patches (kernel/README.md), or delete the folder" >&2
     exit 1
   fi
   [ ! -f "$MADE" ] || [ "$(cat "$MADE")" != "$(echo "$WANTED"; cat "$TREE")" ] || exit 0
@@ -77,10 +77,11 @@ if ! GIT_NO_LAZY_FETCH=1 upstream cat-file -e "$REV^{commit}" 2>/dev/null; then
   echo "fetching solidcraft at $REV" >&2
   upstream fetch -q --depth 1 --filter=blob:none origin "$REV" || { echo "solidcraft cannot be fetched from $URL at $REV" >&2; exit 3; }
 fi
-# Not before the fetch, which may fail or be stopped: what is changed by hand until the next run is still found.
-rm -f "$TREE"
+# TREE stays what it was until the checkout is done: git fetches the files' contents before it writes any, so where that
+# fails, what is changed by hand until the next run is still found.
+[ -f "$TREE" ] || left
 # shellcheck disable=SC2086 # one argument each
-upstream sparse-checkout set --cone $FOLDERS
+upstream sparse-checkout set --cone $FOLDERS || { echo "solidcraft cannot be checked out at $REV" >&2; exit 3; }
 upstream checkout -q --force --detach "$REV" || { echo "solidcraft cannot be checked out at $REV" >&2; exit 3; }
 left
 

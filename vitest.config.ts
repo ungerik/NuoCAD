@@ -5,7 +5,7 @@ import { solverFile } from "./scripts/lib/viteSolverFile.js";
 import { SuiteSequencer } from "./tests/shards.js";
 
 export default defineConfig({
-  plugins: [versionFile(), mcpAppViewer(), solverFile({ package: false })],
+  plugins: [versionFile(), mcpAppViewer(), solverFile("tests")],
   test: {
     include: ["tests/**/*.test.ts"],
     testTimeout: 60_000,
