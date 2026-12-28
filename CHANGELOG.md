@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: faster local test runs (2026-12-28)
+## v0.13.1 (2026-12-28): faster local test runs
 
 This is no port iteration, so it names no solidcraft commit. Nothing in the app changes.
 
