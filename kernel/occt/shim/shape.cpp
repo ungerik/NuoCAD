@@ -14,11 +14,12 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <gp_Trsf.hxx>
+#include <new>
 
 extern "C" {
 
 void nk_shape_free(nk_shape* shape) { delete shape; }
-nk_shape* nk_shape_clone(const nk_shape* shape) { return new nk_shape{shape->shape}; }
+nk_shape* nk_shape_clone(const nk_shape* shape) { return new (std::nothrow) nk_shape{shape->shape}; }
 int nk_shape_kind(const nk_shape* shape) { return shape->shape.IsNull() ? -1 : shape->shape.ShapeType(); }
 int nk_shape_same(const nk_shape* a, const nk_shape* b) { return a->shape.IsSame(b->shape); }
 uint32_t nk_shape_hash(const nk_shape* shape) { return static_cast<uint32_t>(std::hash<TopoDS_Shape>{}(shape->shape)); }

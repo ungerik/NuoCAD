@@ -14,6 +14,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_TShape.hxx>
+#include <vector>
 
 namespace nk {
 
@@ -22,14 +23,18 @@ TopoDS_Shape unused(const TopoDS_Shape& shape);
 
 class Copies {
 public:
-  /// A copy. What two shapes share, their copies share.
+  /// A copy of the next input. What two shapes share, their copies share, but for those with a face of a ring or a ball:
+  /// each of these has its surfaces for itself, unless it is the very same shape.
   TopoDS_Shape of(const TopoDS_Shape& whole);
 
   /// A copy on the same surfaces and curves, for an algorithm that leaves those alone.
   TopoDS_Shape cloned(const TopoDS_Shape& shape);
 
-  /// The copy of a face of a shape that was copied, or of any part of one that was cloned.
+  /// The copy of any part of a shape that was cloned.
   TopoDS_Shape copy(const TopoDS_Shape& part) const;
+
+  /// The copy of a face of input `input`, in the order they were copied.
+  TopoDS_Shape copy(size_t input, const TopoDS_Shape& face) const;
 
   /// What `copy` answered for; a part that is no copy is itself.
   TopoDS_Shape original(const TopoDS_Shape& part) const;
@@ -43,8 +48,12 @@ public:
 private:
   using Part = Handle(TopoDS_TShape);
   NCollection_DataMap<Part, Part> copy_of, original_of, back;
-  /// The faces that were copied with their surfaces.
-  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> apart;
+  /// One of the inputs with its copy, and its faces that were copied with their surfaces.
+  struct Input {
+    TopoDS_Shape whole, copy;
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> apart;
+  };
+  std::vector<Input> inputs;
 };
 
 } // namespace nk

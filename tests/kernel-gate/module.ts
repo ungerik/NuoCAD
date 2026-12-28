@@ -1,20 +1,29 @@
-// NuoCAD's own kernel module as the second adapter (adapter.ts), from where `cargo run -p xtask -- module` left it or
-// from the folder NUOCAD_KERNEL_MODULE names. scripts/kernel/lane-occt.sh builds and copies it.
+// NuoCAD's own kernel module as the second adapter (adapter.ts), from kernel/build/module, where scripts/kernel/dev.sh and
+// scripts/kernel/lane-occt.sh leave the one they build, or from the folder NUOCAD_KERNEL_MODULE names.
 
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { StartModule } from "../../src/kernel/client/instance.js";
+import type { ModuleSource, StartModule } from "../../src/kernel/client/instance.js";
 import { initModuleKernel, type ModuleKernel } from "../../src/kernel/module.js";
 import type { SecondAdapter } from "./adapter.js";
 import { SLICE } from "./methods.js";
 
 export const MODULE_FOLDER = path.resolve(import.meta.dirname, "../..", process.env.NUOCAD_KERNEL_MODULE ?? "kernel/build/module");
 
-export async function openModule(): Promise<ModuleKernel> {
-  const { default: start } = (await import(/* @vite-ignore */ pathToFileURL(path.join(MODULE_FOLDER, "nuocad-kernel.js")).href)) as { default: StartModule };
+/** The module's start function and its code. */
+export async function moduleFiles(): Promise<{ readonly start: StartModule; readonly source: ModuleSource }> {
+  const { default: own } = (await import(/* @vite-ignore */ pathToFileURL(path.join(MODULE_FOLDER, "nuocad-kernel.js")).href)) as { default: StartModule };
+  // The sanitizers of the checked builds write what they find there. The lane reads it from a file: a test's console is lost.
+  const errors = process.env.KERNEL_ERRORS;
+  const start: StartModule = errors ? (options) => own({ ...options, printErr: (line: string) => fs.appendFileSync(errors, `${line}\n`) }) : own;
   // Read here: in a test's browser environment the module would ask the page's server for its file.
-  return initModuleKernel(start, { module: WebAssembly.compile(fs.readFileSync(path.join(MODULE_FOLDER, "nuocad-kernel.wasm"))) });
+  return { start, source: { module: WebAssembly.compile(fs.readFileSync(path.join(MODULE_FOLDER, "nuocad-kernel.wasm"))) } };
+}
+
+export async function openModule(): Promise<ModuleKernel> {
+  const { start, source } = await moduleFiles();
+  return initModuleKernel(start, source);
 }
 
 /** Pieces of memory of changing sizes, some kept for a while: the next shape lands elsewhere. */

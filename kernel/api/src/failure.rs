@@ -77,7 +77,8 @@ pub struct DebugRecord {
     /// What OCCT wrote to its messenger.
     pub messages: Vec<String>,
     pub memory_bytes: f64,
-    pub live_bodies: u32,
+    /// How many bodies the session holds. None where the instance has ended and cannot be asked.
+    pub live_bodies: Option<u32>,
     pub build: String,
 }
 

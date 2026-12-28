@@ -91,7 +91,11 @@ checks: ReadonlyArray<Tried>,
 /**
  * What OCCT wrote to its messenger.
  */
-messages: ReadonlyArray<string>, memoryBytes: number, liveBodies: number, build: string, };
+messages: ReadonlyArray<string>, memoryBytes: number, 
+/**
+ * How many bodies the session holds. None where the instance has ended and cannot be asked.
+ */
+liveBodies: number | null, build: string, };
 
 export type Direction = "positive" | "negative";
 

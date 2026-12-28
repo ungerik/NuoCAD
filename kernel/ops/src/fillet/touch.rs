@@ -201,16 +201,17 @@ fn corner_touches(ends: &[EdgePlace], on: &EdgePlace, p: Vec3, other: &Shape, is
     Ok(ways.iter().all(|d| dot(*d, n).abs() > TOUCH_SINE || onto * dot(*d, side) < 0.0))
 }
 
-/// The most places two shapes can meet at that are looked at one by one.
-const MOST_MEETINGS: usize = 4096;
+/// For how many places two shapes meet at there is room at first.
+const MEETINGS: usize = 64;
 
 /// At how many points two edges or faces that meet touch, or none when they meet in another way: they touch where an edge of
 /// one meets an edge of the other at a single point, both running the same way there, or where a corner of one lies on an
 /// edge of the other. With `ends`, for edges, corners the two share are passed over.
 pub fn touch_points(a: &Shape, b: &Shape, ends: bool) -> Result<Option<usize>> {
-    let Some((places, count)) = a.nearest_places(b, MOST_MEETINGS)? else { return Ok(None) };
+    let Some((mut places, count)) = a.nearest_places(b, MEETINGS)? else { return Ok(None) };
     if count > places.len() {
-        return Ok(None);
+        let Some((all, _)) = a.nearest_places(b, count)? else { return Ok(None) };
+        places = all;
     }
     let (ours, theirs) = (a.explore(Kind::Edge)?, b.explore(Kind::Edge)?);
     let mut corners = Shapes::new();

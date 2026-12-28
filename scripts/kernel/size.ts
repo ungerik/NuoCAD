@@ -1,8 +1,9 @@
 // How large the kernel module is and how large it would be with every family of operations (the kernel plan,
 // docs/plans/2026-12-27-occt-kernel-module.md, "The size projection"). In the container first:
 //
-//   scripts/kernel/container.sh cargo run -p xtask -- size
-//   bun scripts/kernel/size.ts [<folder with slice.wasm, whole.wasm, occt.wasm and named.wasm>]
+//   scripts/kernel/container.sh bash -c 'cargo run -q -p xtask -- size && mkdir -p build/size &&
+//     cp "$NUOCAD_KERNEL_OWN"/module-release/size/*.wasm "$NUOCAD_KERNEL_OWN"/module-release/size/*.symbols build/size/'
+//   bun scripts/kernel/size.ts [<folder with slice.wasm, whole.wasm, occt.wasm, named.wasm and slice.js.symbols>]
 //
 // OCCT's share is measured: `whole` holds every class today's adapter uses. NuoCAD's share is the bytes of the slice for
 // each line of TypeScript that was translated, times the lines still to translate. The least it can be counts the
@@ -164,9 +165,12 @@ console.log(`\nof the slice's code: the operations, their geometry and the shim 
 const { done, all } = translated(), left = all - done;
 console.log(`lines of TypeScript: ${all}, translated ${done}, still to translate ${left}`);
 // What compresses is the whole kernel's part; the operations' own is taken to compress as well as all of it.
-const shrinks = kernel.brotli / kernel.raw;
-const least = (operations * shrinks) / done, most = kernel.brotli / done;
-const [low, high] = [least, most].map((perLine) => whole.brotli + perLine * left) as [number, number];
+const projected = (as: keyof Size) => {
+  const least = (operations * kernel[as]) / kernel.raw / done, most = kernel[as] / done;
+  return { least, most, low: whole[as] + least * left, high: whole[as] + most * left };
+};
+const { least, most, low, high } = projected("brotli");
+for (const as of ["raw", "gzip"] as const) console.log(`projected for all families, ${as}: ${mb(projected(as).low)} to ${mb(projected(as).high)} MB; today ${mb(today[as])} MB`);
 console.log(`bytes for each translated line, compressed (brotli): ${least.toFixed(1)} to ${most.toFixed(1)}`);
 console.log(`projected for all families, brotli: ${mb(low)} to ${mb(high)} MB; today ${mb(today.brotli)} MB, the bound ${mb(BOUND * today.brotli)} MB`);
 const part = (n: number) => `${n > today.brotli ? "+" : "−"}${Math.abs(100 * (n / today.brotli - 1)).toFixed(1)}%`;

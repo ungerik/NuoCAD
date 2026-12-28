@@ -228,7 +228,7 @@ export class KernelSession {
       checks: [],
       messages: area ? [...area.notes, ...area.calls.slice(-1).map((c) => ({ ...c, text: `last call into the C++ side: ${c.text ?? "being written"}` }))].map((n) => n.text ?? "a note that was being written") : [],
       memoryBytes: this.instance.memoryBytes,
-      liveBodies: 0,
+      liveBodies: null,
       build: this.instance.build.id,
     };
     return { ok: false, failure: { operation: request.op, kind, detail, input, debug } };

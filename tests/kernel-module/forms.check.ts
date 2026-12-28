@@ -2,8 +2,9 @@
 
 import { describe, expect, it } from "vitest";
 import { answerTo, formsOf, misfitOf } from "./conforms.js";
-import { everyOperation, FLAT } from "./exercise.js";
-import { failureOf, holedPlates, MODULE_FOLDER, openModule, stepFile } from "./module.js";
+import { everyOperation, FLAT, plate } from "./exercise.js";
+import { failureOf, holedPlates, MODULE_FOLDER, moduleFiles, openModule, stepFile } from "./module.js";
+import { KernelInstance } from "../../src/kernel/client/instance.js";
 import type { Failure } from "../../src/kernel/generated/api.js";
 
 const kernel = await openModule();
@@ -38,12 +39,25 @@ describe("the module's interface", () => {
       failureOf(kernel, { op: "tessellate", body, purpose: "print", tolerance: -1 }),
       failureOf(kernel, { op: "measure", body: { ...body, serial: 1e9 } }),
       failureOf(kernel, { op: "measure" } as never),
+      failureOf(kernel, { op: "extrude", profiles: [plate(10, 10, [])], frame: FLAT, extent: { type: "span", low: 5, high: 10, taper: [5, 5] } } as never),
       failureOf(kernel, { op: "fillet", body, edges: "all", radius: 50 }),
       failureOf(kernel, large.join, { deadlineMs: 20 }),
       failureOf(kernel, { op: "fail", how: "panic" }),
     ];
     for (const f of failures) expect(misfitOf(f, "Failure"), f.detail).toBeNull();
-    expect(failures.map((f) => (f.kind.type === "refused" ? f.kind.refusal : f.kind.type))).toEqual(["input", "missing", "request", "notBuilt", "stopped", "internal"]);
+    expect(failures.map((f) => (f.kind.type === "refused" ? f.kind.refusal : f.kind.type))).toEqual(["input", "missing", "request", "unsupported", "notBuilt", "stopped", "internal"]);
+  });
+
+  it("says in the form of its type what the instance itself cannot say: that it crashed, or has no memory left", async () => {
+    const measure = { op: "measure", body: { session: 1, serial: 1 } } as const;
+    const ended = await openModule();
+    const trap = failureOf(ended, { op: "fail", how: "trap" }), after = failureOf(ended, measure);
+    const { start, source } = await moduleFiles();
+    const full = await KernelInstance.load(async (options) => ({ ...((await start(options)) as object), _nuocad_alloc: () => 0 }), source);
+    const noMemory = full.open().run(measure);
+    if (noMemory.ok) throw new Error("no memory");
+    for (const f of [trap, after, noMemory.failure]) expect(misfitOf(f, "Failure"), f.detail).toBeNull();
+    expect([trap, after, noMemory.failure].map((f) => f.kind.type)).toEqual(["crashed", "crashed", "outOfMemory"]);
   });
 
   it("gives buffers that outlive the module's memory", () => {

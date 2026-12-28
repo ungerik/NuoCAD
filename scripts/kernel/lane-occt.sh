@@ -4,7 +4,8 @@
 #
 #   scripts/kernel/lane-occt.sh                      everything of the module that would ship
 #   scripts/kernel/lane-occt.sh --checked <variant>  the module's own checks on a build with assertions (assert), the
-#                                                    address sanitizer (asan) or the one for undefined behaviour (ubsan)
+#                                                    address sanitizer (asan) or the one for undefined behaviour (ubsan);
+#                                                    on assert and ubsan the frozen set as well
 #
 # The first run compiles OCCT for each variant (assert uses the release's), minutes on many cores. It is kept in the Docker
 # volume that scripts/kernel/container.sh names. What is built lies in kernel/build and is never uploaded anywhere.
@@ -33,17 +34,28 @@ if [ "$VARIANT" = release ]; then
     cargo clippy -q --workspace --exclude xtask --target wasm32-unknown-emscripten -- -D warnings && cargo test -q'
 fi
 step "the module ($VARIANT)"
-in_container bash -c 'cargo run -q -p xtask -- module --variant "$1" && mkdir -p "/repo/$2" && cp "$NUOCAD_KERNEL_BUILD/module-$1"/nuocad-kernel.* "/repo/$2/"' lane "$VARIANT" "$FOLDER"
+in_container bash -c 'cargo run -q -p xtask -- module --variant "$1" && mkdir -p "/repo/$2" && cp "$NUOCAD_KERNEL_OWN/module-$1"/nuocad-kernel.* "/repo/$2/"' lane "$VARIANT" "$FOLDER"
 export NUOCAD_KERNEL_MODULE=$FOLDER
 
 step "the module's own checks"
 OUT=$(mktemp)
-trap 'rm -f "$OUT"' EXIT
+# What the module itself writes: a sanitizer's findings, after which the one for undefined behaviour goes on.
+export KERNEL_ERRORS=$OUT.errors
+trap 'rm -f "$OUT" "$KERNEL_ERRORS"' EXIT
+sound() {
+  if cat "$OUT" "$KERNEL_ERRORS" 2>/dev/null | grep "runtime error:" | sort | uniq -c | head -40 | grep .; then echo "the sanitizer found undefined behaviour" >&2; exit 1; fi
+}
 if ! bunx vitest run --config scripts/kernel/vitest.config.ts >"$OUT" 2>&1; then cat "$OUT"; exit 1; fi
 cat "$OUT"
-# The sanitizer for undefined behaviour goes on after a finding.
-if grep -q "runtime error:" "$OUT"; then echo "the sanitizer found undefined behaviour" >&2; exit 1; fi
-[ "$VARIANT" = release ] || exit 0
+sound
+if [ "$VARIANT" != release ]; then
+  # With the address sanitizer the set would take hours.
+  [ "$VARIANT" != asan ] || exit 0
+  step "the frozen set on this build, and whether an operation changes the bodies it is given"
+  KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts
+  sound
+  exit 0
+fi
 
 step "beside today's adapter"
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts

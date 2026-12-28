@@ -236,8 +236,9 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
 /* Joins the edges, and with `faces` the faces, that lie side by side on one curve or surface. */
 int nk_boolean_simplify(nk_boolean* made, int faces, double angle);
 int nk_boolean_shape(nk_boolean* made, nk_shape** out);
-/* What became of an input's face: `gone`, else the parts of the result it became, which can be itself. */
-int nk_boolean_image(nk_boolean* made, const nk_shape* face, int* gone, nk_shapes** out);
+/* What became of a face of input `input`, the arguments counted before the tools: `gone`, else the parts of the result it
+ * became, which can be itself. */
+int nk_boolean_image(nk_boolean* made, uint32_t input, const nk_shape* face, int* gone, nk_shapes** out);
 void nk_boolean_free(nk_boolean* made);
 
 /* A round on edges. OCCT works on a copy of the shape (copies.hxx), for it changes numbers stored in it. */

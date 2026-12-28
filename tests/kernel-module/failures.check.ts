@@ -1,14 +1,12 @@
 // What a failure leaves behind (docs/plans/2026-12-27-occt-kernel-module.md, "KM0 in more detail", 3): the bodies there
 // were, and a next call that works; after a trap in the C++ side, an instance that refuses every call and can still be read.
 
-import fs from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { failureBehind } from "../../src/kernel/module.js";
 import { KernelFailure } from "../../src/kernel/types.js";
 import { FLAT } from "./exercise.js";
 import { failureOf, MODULE_FOLDER, openModule } from "./module.js";
-import { namedStack } from "../../scripts/kernel/symbols.js";
+import { namedStackOf } from "../../scripts/kernel/symbols.js";
 
 const cube = { op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT } as const;
 
@@ -82,11 +80,11 @@ describe("a failure", () => {
     expect(kernel.instance.debugArea()!.calls.at(-1)!.text).toBe("nk_trap");
 
     const crash = kernel.instance.crash!;
-    const symbols = path.join(MODULE_FOLDER, "nuocad-kernel.js.symbols");
     // The checked builds carry the names themselves.
-    const stack = fs.existsSync(symbols) ? namedStack(crash.stack, fs.readFileSync(symbols, "utf8")) : crash.stack;
+    const stack = namedStackOf(crash.stack, MODULE_FOLDER);
     // The optimizer may have put the shim's function into its caller; the notes above name it in any case.
     expect(stack).toMatch(/Session[^\n]*perform[\s\S]*nuocad_run/);
+    if (stack !== crash.stack) expect(stack).toMatch(/ at kernel\/occt\/shim\/debug\.cpp:\d+ \([\s\S]* at kernel\/ops\/src\/lib\.rs:\d+ \([\s\S]* at kernel\/wasm\/src\/lib\.rs:\d+ \(/);
 
     const later = failureOf(kernel, { op: "topology", body: id });
     expect(later.kind).toEqual({ type: "crashed", retried: false });

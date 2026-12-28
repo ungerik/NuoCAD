@@ -37,7 +37,7 @@ jobs:
   occt:
     name: module (${{ matrix.variant }})
     runs-on: ubuntu-latest
-    # Compiling OCCT takes most of an hour on a runner's four cores; with it in the cache, a quarter of an hour.
+    # Compiling OCCT takes 20 to 26 minutes on a runner's four cores, and the cache then has it.
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -90,5 +90,5 @@ jobs:
       - name: Sizes
         if: matrix.variant == 'release'
         run: |
-          scripts/kernel/container.sh bash -c 'cargo run -q -p xtask -- size && mkdir -p build/size && cp "$NUOCAD_KERNEL_BUILD"/module-release/size/*.wasm "$NUOCAD_KERNEL_BUILD"/module-release/size/*.symbols build/size/'
+          scripts/kernel/container.sh bash -c 'cargo run -q -p xtask -- size && mkdir -p build/size && cp "$NUOCAD_KERNEL_OWN"/module-release/size/*.wasm "$NUOCAD_KERNEL_OWN"/module-release/size/*.symbols build/size/'
           bun scripts/kernel/size.ts

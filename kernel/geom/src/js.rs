@@ -2,7 +2,8 @@
 
 use std::cmp::Ordering;
 
-/// `Math.hypot` as V8 computes it: scaled by the largest, summed with Kahan's correction.
+/// `Math.hypot` as V8 computes it (src/builtins/math.tq, MathHypot; BSD licence: kernel/NOTICE), to the last bit: scaled
+/// by the largest, summed with Kahan's correction.
 pub fn hypot(values: &[f64]) -> f64 {
     let most = values.iter().fold(0.0_f64, |m, v| if v.is_nan() || m.is_nan() { f64::NAN } else { m.max(v.abs()) });
     if values.iter().any(|v| v.is_infinite()) {

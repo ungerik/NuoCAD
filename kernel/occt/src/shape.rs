@@ -1,6 +1,7 @@
 //! Shapes and lists of shapes.
 
 use crate::{Result, Vec3, done, ffi};
+use std::alloc::{Layout, handle_alloc_error};
 use std::cell::OnceCell;
 use std::ffi::c_int;
 use std::ptr::{NonNull, null_mut};
@@ -35,7 +36,7 @@ impl Drop for Shape {
 impl Clone for Shape {
     fn clone(&self) -> Self {
         // SAFETY: the handle is valid; a clone that finds no memory ends the program as any small allocation does.
-        let at = unsafe { NonNull::new_unchecked(ffi::nk_shape_clone(self.raw())) };
+        let at = NonNull::new(unsafe { ffi::nk_shape_clone(self.raw()) }).unwrap_or_else(|| handle_alloc_error(Layout::new::<[usize; 4]>()));
         Self { at, surface: self.surface.clone(), range: self.range.clone() }
     }
 }

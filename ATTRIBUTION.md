@@ -175,7 +175,7 @@ Upstream paths under `solidcore/` (the crates `cad-geom` and `solidcore-*`, also
 directory) belong to solidcore, SolidCraft's geometry kernel. It is licensed under **Apache-2.0** alone
 (`licenses/Apache-2.0.txt`), not MIT, and is itself a port of NVIDIA's SMLib and SM_API (USD BRep); `NOTICE` reproduces
 its notice. The crate `crates/kernel-solidcore` is SolidCraft's own (MIT OR Apache-2.0). What NuoCAD takes from solidcore was
-rewritten in TypeScript:
+rewritten in TypeScript, and from there in Rust for the kernel module:
 
 | NuoCAD | solidcore |
 |---|---|
@@ -197,7 +197,7 @@ rewritten in TypeScript:
 | `src/kernel/chamferSides.ts` | `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) |
 | `src/kernel/heightFill.ts` | `solidcore-nurbs` `fill.rs`, `loop_dome.rs` |
 | `src/kernel/matchSide.ts` | `solidcore-kernel` `eval/surface.rs` (SurfaceEval::match_side) |
-| `src/kernel/taperclose.ts` | `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` |
+| `src/kernel/taperclose.ts`, `kernel/geom-solidcore/src/taper.rs` | `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` |
 | `src/view/cover.ts` | `cad-geom` `cover.rs` |
 
 ## Other third-party material
@@ -225,6 +225,7 @@ translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts`
 |---|---|---|---|
 | `kernel/geom-solidcore/src/taper.rs` | `src/kernel/taperclose.ts`, which follows `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` and the wording of `crates/kernel-solidcore/src/smlib_sweeps.rs` (WallClosing) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | where a taper closes a profile |
 | `kernel/occt/shim/build.cpp`, `kernel/occt/shim/read.cpp` | replicad 1.2.2 (https://github.com/sgenoud/replicad), `shapeHelpers.ts`, `addThickness.ts` and the readers of its shape classes | MIT (Copyright 2023 QuaroTech Sàrl) | which OCCT calls make a line, an arc, a circle, a wire, a flat face and a prism, and which read a middle, a centre and a box; the sentences for a wire or face that fails. Translated to C++ |
+| `kernel/geom/src/js.rs` (hypot) | V8, `src/builtins/math.tq` (MathHypot) | BSD 3-Clause (Copyright 2014, the V8 project authors) | in which order `Math.hypot` scales and sums, so that a length is the same to the last bit. Rewritten in Rust |
 | `kernel/occt/patches/0001` to `0005` | opencascade.js, `src/patches/patch_*.py` at `341fa789`, the build of `replicad-opencascadejs` 1.2.1 | LGPL 2.1 with Open CASCADE's exception, as the files of OCCT they change | five changes to OCCT, as patches (`kernel/occt/patches/README.md`) |
 
 ## Code and styles adapted from T3 Code

@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The settings of today's module (replicad-opencascadejs 1.2.1), so that the two are compared like with like, with
-/// three of our own: no file system, no symbol left undefined, and only the functions named below exported.
+/// four of our own: no file system, no symbol left undefined, only the functions named below exported, and no EVAL_CTORS
+/// (`optimized`).
 const LINK: &[&str] = &[
     "-sMODULARIZE",
     "-sEXPORT_ES6=1",
@@ -48,7 +49,7 @@ pub struct Made {
 
 /// Where the linked module lies.
 pub fn made(build: &Build) -> Made {
-    let folder = build.out.join(format!("module-{}", build.variant.name()));
+    let folder = build.own.join(format!("module-{}", build.variant.name()));
     Made { js: folder.join("nuocad-kernel.js"), wasm: folder.join("nuocad-kernel.wasm") }
 }
 
@@ -104,7 +105,10 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
     match variant {
         // Names and lines go to two files beside the module. DWARF would keep the optimizer from most of its work: a module
         // linked with -gseparate-dwarf was 42% larger.
-        Variant::Release => &["-O3", "-sEVAL_CTORS=2", "--closure=1", "-gsource-map", "--emit-symbol-map"],
+        //
+        // Without today's -sEVAL_CTORS=2: its tool moves the code and leaves the lines' file as it was, so every line would
+        // be wrong. It saves nothing here, neither bytes nor time to load.
+        Variant::Release => &["-O3", "--closure=1", "-gsource-map", "--emit-symbol-map"],
         // With a file system: OCCT looks for files of its messages that are not there, and without one the assertions end
         // the module where the shipped one answers "no such file".
         //
@@ -120,7 +124,7 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
 /// The shim's objects, compiled anew where a file is younger than its object.
 fn shim(build: &Build, occt: &Path) -> Outcome<Vec<PathBuf>> {
     let from = build.kernel.join("occt/shim");
-    let to = build.out.join(format!("shim-{}", build.variant.name()));
+    let to = build.own.join(format!("shim-{}", build.variant.name()));
     fs::create_dir_all(&to).map_err(|e| e.to_string())?;
     let mut sources: Vec<PathBuf> = fs::read_dir(&from).map_err(|e| e.to_string())?.filter_map(|e| e.ok().map(|e| e.path())).collect();
     sources.sort();
@@ -134,6 +138,10 @@ fn shim(build: &Build, occt: &Path) -> Outcome<Vec<PathBuf>> {
         sources.iter().filter(|p| p.extension().is_some_and(|x| x == "cpp")).map(|p| to.join(p.file_name().unwrap_or_default()).with_extension("o")).collect();
     if fs::read_to_string(&stamp).is_ok_and(|old| old == seen) && objects.iter().all(|o| o.is_file()) {
         return Ok(objects);
+    }
+    // From here until all are compiled the objects are of two states of the sources.
+    if stamp.is_file() {
+        fs::remove_file(&stamp).map_err(|e| e.to_string())?;
     }
     let mut running = Vec::new();
     for object in &objects {

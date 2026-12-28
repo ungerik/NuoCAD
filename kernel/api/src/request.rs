@@ -1,7 +1,7 @@
 //! What is asked.
 
 use crate::{Bytes, Extent, Frame, PrimitiveSolid, Profile, Topology, Vec3};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -166,7 +166,13 @@ pub enum BooleanOperation {
 #[cfg_attr(feature = "ts", derive(TS))]
 pub enum EdgePick {
     All(AllEdges),
-    At(Vec<Vec3>),
+    At(#[serde(deserialize_with = "places")] Vec<Vec3>),
+}
+
+/// JSON writes a number that is not finite as `null`. A midpoint with one names no edge, and the fillet says so.
+fn places<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Vec3>, D::Error> {
+    let given = Vec::<[Option<f64>; 3]>::deserialize(from)?;
+    Ok(given.into_iter().map(|p| p.map(|x| x.unwrap_or(f64::NAN))).collect())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

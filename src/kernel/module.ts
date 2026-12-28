@@ -70,7 +70,6 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
     const summary = `${operation} of 1 target and ${tools.length} tool(s)`;
     if (operation !== "join" && operation !== "cut" && operation !== "intersect") this.refuse("boolean", `the operation must be join, cut or intersect, not ${JSON.stringify(operation)}`, summary);
-    if (!tools.length) this.refuse("boolean", "no tool body to combine with", summary);
     const roled = (x: RoledBody) => ({ body: this.id("boolean", x.body), faceRoles: x.faceRoles });
     const { body, topology, pieces } = this.run({ op: "boolean", operation, target: roled(target), tools: tools.map(roled) }, summary);
     return { body: body && this.body(body), topology, pieces };
@@ -125,20 +124,24 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   facesShare(a: Body, i: number, b: Body, j: number): "same" | "opposite" | null {
-    return this.run({ op: "facesShare", a: this.id("facesShare", a), face: i, b: this.id("facesShare", b), other: j }, `face ${i} of one body and face ${j} of another`);
+    const summary = `face ${i} of one body and face ${j} of another`, request: Request = { op: "facesShare", a: this.id("facesShare", a), face: i, b: this.id("facesShare", b), other: j };
+    this.places([i, j], "facesShare", summary);
+    return this.run(request, summary) as "same" | "opposite" | null;
   }
 
   faceStays(a: Body, i: number, b: Body, j: number, between: readonly { readonly body: Body; readonly faces: readonly number[] }[]): boolean {
     const id = (x: Body) => this.id("faceStays", x);
     const request: Request = { op: "faceStays", a: id(a), face: i, b: id(b), other: j, between: between.map((x) => ({ body: id(x.body), faces: x.faces })) };
-    return this.run(request, `face ${i} of one body on faces of ${between.length + 1} others`);
+    const summary = `face ${i} of one body on faces of ${between.length + 1} others`;
+    this.places([i, j, ...between.flatMap((x) => x.faces)], "faceStays", summary);
+    return this.run(request, summary) as boolean;
   }
 
   readStep(bytes: Uint8Array, up: StepUp, frame: StepFrame = "file"): StepRead {
     this.alive("readStep");
     const summary = `STEP file of ${bytes.length} bytes, ${up} up${frame === "part" ? ", each in its part's frame" : ""}`;
     if (frame !== "file" && frame !== "part") this.refuse("readStep", `frame must be "file" or "part", not ${JSON.stringify(frame)}`, summary);
-    if (!(bytes instanceof Uint8Array) || !bytes.length) this.refuse("readStep", "the file is empty", summary);
+    if (!(bytes instanceof Uint8Array)) this.refuse("readStep", "the file is empty", summary);
     if (up !== "z" && up !== "y") this.refuse("readStep", `up must be "z" or "y", not ${JSON.stringify(up)}`, summary);
     const { shapes, leftOut } = this.run({ op: "readStep", file: bytes, up, frame }, summary);
     return { shapes: shapes.map((s) => ({ ...s, body: this.body(s.body) })), leftOut };
@@ -197,6 +200,11 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   private refuse(operation: string, detail: string, input: string): never {
     throw new KernelFailure(operation, detail, input);
+  }
+
+  /** Refuses what counts no face: a negative number or a broken one, which the module's own numbers cannot be. */
+  private places(faces: readonly number[], operation: string, input: string): void {
+    if (faces.some((k) => !Number.isInteger(k) || k < 0 || k >= 2 ** 32)) this.refuse(operation, "no such face", input);
   }
 
   private finite(numbers: readonly unknown[], operation: string, detail: string, input: () => string): void {

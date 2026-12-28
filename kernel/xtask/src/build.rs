@@ -9,6 +9,30 @@ use std::process::{Command, Stdio};
 /// of the visualization module.
 const TOOLKITS: &[&str] = &["TKPrim", "TKBO", "TKBool", "TKFillet", "TKOffset", "TKFeat", "TKMesh", "TKShHealing", "TKHLR", "TKDESTEP"];
 
+/// What OCCT's CMake is told: the toolkits above alone, static, with nothing of the systems a browser has not.
+fn options() -> Vec<String> {
+    let mut all: Vec<String> = [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_C_FLAGS_RELEASE=-DNDEBUG",
+        "-DCMAKE_CXX_FLAGS_RELEASE=-DNDEBUG",
+        "-DBUILD_LIBRARY_TYPE=Static",
+        "-DBUILD_DOC_Overview=OFF",
+        "-DUSE_FREETYPE=OFF",
+        "-DUSE_TK=OFF",
+        "-DUSE_TCL=OFF",
+        "-DUSE_OPENGL=OFF",
+        "-DUSE_GLES2=OFF",
+    ]
+    .map(String::from)
+    .into();
+    all.extend(
+        ["FoundationClasses", "ModelingData", "ModelingAlgorithms", "DataExchange", "ApplicationFramework", "Visualization", "Draw"]
+            .map(|m| format!("-DBUILD_MODULE_{m}=OFF")),
+    );
+    all.push(format!("-DBUILD_ADDITIONAL_TOOLKITS={}", TOOLKITS.join(";")));
+    all
+}
+
 /// The flags of the OCCT inside `replicad-opencascadejs` 1.2.1 (opencascade.js, build-configs/configurations.json,
 /// "single-threaded"), so that the old and the new adapter are compared on the same code. `-gline-tables-only` is added:
 /// it changes no instruction and is what the symbols file is made of.
@@ -71,8 +95,10 @@ pub struct Build {
     pub variant: Variant,
     /// The folder `kernel/`.
     pub kernel: PathBuf,
-    /// Where everything that is built goes.
+    /// Where OCCT is unpacked and built, for every checkout.
     pub out: PathBuf,
+    /// Where the shim and the module of this checkout go.
+    pub own: PathBuf,
 }
 
 /// The line of OCCT in `licenses/sources.txt`: what is built is what is offered as source.
@@ -85,8 +111,11 @@ impl Build {
     pub fn new(variant: Variant) -> Outcome<Self> {
         let kernel = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("xtask has no parent folder")?.to_path_buf();
         let out = std::env::var_os("NUOCAD_KERNEL_BUILD").map_or_else(|| kernel.join("build"), PathBuf::from);
-        fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-        Ok(Self { variant, kernel, out })
+        let own = std::env::var_os("NUOCAD_KERNEL_OWN").map_or_else(|| out.clone(), PathBuf::from);
+        for folder in [&out, &own] {
+            fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        }
+        Ok(Self { variant, kernel, out, own })
     }
 
     fn pin(&self) -> Outcome<Pin> {
@@ -134,7 +163,7 @@ impl Build {
             pin.sha256,
             read(&self.kernel.join("emscripten-version"))?.trim(),
             self.variant.libraries().cxx().join(" "),
-            TOOLKITS.join(" ")
+            options().join(" ")
         );
         for patch in self.patches()? {
             text.push_str(&read(&patch)?);
@@ -150,6 +179,9 @@ impl Build {
     pub fn occt(&self) -> Outcome {
         self.emscripten()?;
         let done = self.installed()?;
+        // Another checkout may be building the same: whoever comes second waits and finds it built.
+        let lock = fs::File::create(self.out.join("occt.lock")).map_err(|e| e.to_string())?;
+        lock.lock().map_err(|e| format!("occt.lock: {e}"))?;
         if done.join("complete").is_file() {
             eprintln!("xtask: {} is built", done.display());
             return Ok(());
@@ -163,23 +195,7 @@ impl Build {
                 .arg(&source)
                 .arg("-B")
                 .arg(&scratch)
-                .args([
-                    "-DCMAKE_BUILD_TYPE=Release",
-                    "-DCMAKE_C_FLAGS_RELEASE=-DNDEBUG",
-                    "-DCMAKE_CXX_FLAGS_RELEASE=-DNDEBUG",
-                    "-DBUILD_LIBRARY_TYPE=Static",
-                    "-DBUILD_DOC_Overview=OFF",
-                    "-DUSE_FREETYPE=OFF",
-                    "-DUSE_TK=OFF",
-                    "-DUSE_TCL=OFF",
-                    "-DUSE_OPENGL=OFF",
-                    "-DUSE_GLES2=OFF",
-                ])
-                .args(
-                    ["FoundationClasses", "ModelingData", "ModelingAlgorithms", "DataExchange", "ApplicationFramework", "Visualization", "Draw"]
-                        .map(|m| format!("-DBUILD_MODULE_{m}=OFF")),
-                )
-                .arg(format!("-DBUILD_ADDITIONAL_TOOLKITS={}", TOOLKITS.join(";")))
+                .args(options())
                 .arg(format!("-DCMAKE_INSTALL_PREFIX={}", done.display()))
                 .arg(format!("-DCMAKE_C_FLAGS={flags}"))
                 .arg(format!("-DCMAKE_CXX_FLAGS={flags} -frtti")))?;

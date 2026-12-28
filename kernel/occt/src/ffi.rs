@@ -161,7 +161,7 @@ unsafe extern "C" {
     pub fn nk_boolean_new(kind: c_int, args: *const *const nk_shape, arg_count: u32, tools: *const *const nk_shape, tool_count: u32, fuzzy: f64, history: c_int, out: *mut *mut nk_boolean) -> c_int;
     pub fn nk_boolean_simplify(made: *mut nk_boolean, faces: c_int, angle: f64) -> c_int;
     pub fn nk_boolean_shape(made: *mut nk_boolean, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_boolean_image(made: *mut nk_boolean, face: *const nk_shape, gone: *mut c_int, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_boolean_image(made: *mut nk_boolean, input: u32, face: *const nk_shape, gone: *mut c_int, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_boolean_free(made: *mut nk_boolean);
     pub fn nk_fillet_new(shape: *const nk_shape, edges: *const *const nk_shape, count: u32, radius: f64, out: *mut *mut nk_fillet) -> c_int;
     pub fn nk_fillet_takes(made: *const nk_fillet, edge: *const nk_shape, out: *mut c_int) -> c_int;

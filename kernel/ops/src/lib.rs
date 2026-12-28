@@ -170,7 +170,7 @@ impl Session {
             checks: trace.checks,
             messages: occt::messages(),
             memory_bytes: occt::memory().0,
-            live_bodies: self.bodies.len() as u32,
+            live_bodies: Some(self.bodies.len() as u32),
             build: build_info().id,
         };
         Box::new(Failure { operation, kind, detail, input, debug })

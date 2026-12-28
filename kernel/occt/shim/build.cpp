@@ -46,18 +46,23 @@ struct nk_boolean {
 struct nk_fillet {
   std::unique_ptr<BRepFilletAPI_MakeFillet> builder;
   nk::Copies copies;
-
-  nk_shapes* restored(const NCollection_List<TopoDS_Shape>& from) {
-    auto list = std::make_unique<nk_shapes>();
-    for (const TopoDS_Shape& s : from) list->add(copies.restored(s));
-    return list.release();
-  }
 };
 
 namespace {
 
 gp_Pnt point(const double* p) { return gp_Pnt(p[0], p[1], p[2]); }
 gp_Dir direction(const double* d) { return gp_Dir(d[0], d[1], d[2]); }
+
+/// What an algorithm made of `given`, the copy of a face: it is gone, else the faces it became, or itself.
+void image(BRepBuilderAPI_MakeShape& builder, nk::Copies& copies, const TopoDS_Shape& given, int* gone, nk_shapes** out) {
+  auto list = std::make_unique<nk_shapes>();
+  *gone = builder.IsDeleted(given);
+  if (!*gone) {
+    for (const TopoDS_Shape& s : builder.Modified(given)) list->add(copies.restored(s));
+    if (list->items.empty()) list->add(copies.restored(given));
+  }
+  *out = list.release();
+}
 
 } // namespace
 
@@ -221,17 +226,8 @@ int nk_boolean_shape(nk_boolean* made, nk_shape** out) {
   NK_RECIPE({ *out = new nk_shape{made->copies.restored(made->builder->Shape())}; });
 }
 
-int nk_boolean_image(nk_boolean* made, const nk_shape* face, int* gone, nk_shapes** out) {
-  NK_RECIPE({
-    const TopoDS_Shape given = made->copies.copy(face->shape);
-    auto list = std::make_unique<nk_shapes>();
-    *gone = made->builder->IsDeleted(given);
-    if (!*gone) {
-      for (const TopoDS_Shape& s : made->builder->Modified(given)) list->add(made->copies.restored(s));
-      if (list->items.empty()) list->add(made->copies.restored(given));
-    }
-    *out = list.release();
-  });
+int nk_boolean_image(nk_boolean* made, uint32_t input, const nk_shape* face, int* gone, nk_shapes** out) {
+  NK_RECIPE({ image(*made->builder, made->copies, made->copies.copy(input, face->shape), gone, out); });
 }
 
 void nk_boolean_free(nk_boolean* made) { delete made; }
@@ -266,17 +262,15 @@ int nk_fillet_shape(nk_fillet* made, nk_shape** out) {
 }
 
 int nk_fillet_image(nk_fillet* made, const nk_shape* face, int* gone, nk_shapes** out) {
-  NK_RECIPE({
-    const TopoDS_Shape given = made->copies.copy(face->shape);
-    *gone = made->builder->IsDeleted(given);
-    std::unique_ptr<nk_shapes> list(*gone ? new nk_shapes() : made->restored(made->builder->Modified(given)));
-    if (!*gone && list->items.empty()) list->add(made->copies.restored(given));
-    *out = list.release();
-  });
+  NK_RECIPE({ image(*made->builder, made->copies, made->copies.copy(face->shape), gone, out); });
 }
 
 int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out) {
-  NK_RECIPE({ *out = made->restored(made->builder->Generated(made->copies.copy(part->shape))); });
+  NK_RECIPE({
+    auto list = std::make_unique<nk_shapes>();
+    for (const TopoDS_Shape& s : made->builder->Generated(made->copies.copy(part->shape))) list->add(made->copies.restored(s));
+    *out = list.release();
+  });
 }
 
 void nk_fillet_free(nk_fillet* made) { delete made; }

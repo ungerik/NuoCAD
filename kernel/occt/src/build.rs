@@ -131,8 +131,9 @@ impl Boolean {
     pub fn shape(&self) -> Result<Shape> {
         Shape::made(|out| unsafe { ffi::nk_boolean_shape(self.0.as_ptr(), out) })
     }
-    pub fn image(&mut self, part: &Shape) -> Result<Image> {
-        image(|gone, out| unsafe { ffi::nk_boolean_image(self.0.as_ptr(), part.raw(), gone, out) })
+    /// What became of a face of input `input`, the arguments counted before the tools.
+    pub fn image(&mut self, input: usize, face: &Shape) -> Result<Image> {
+        image(|gone, out| unsafe { ffi::nk_boolean_image(self.0.as_ptr(), input as u32, face.raw(), gone, out) })
     }
 }
 impl Drop for Boolean {

@@ -113,12 +113,23 @@ TopoDS_Shape unused(const TopoDS_Shape& shape) {
 }
 
 TopoDS_Shape Copies::of(const TopoDS_Shape& whole) {
-  if (!has_ring_or_ball(whole)) return cloned(whole);
-  // Merging the faces of a boolean changes the surface of a ring or a ball itself now and then.
-  const TopoDS_Shape other = BRepBuilderAPI_Transform(whole, gp_Trsf(), true, false).Shape();
-  TopExp_Explorer from(whole, TopAbs_FACE), to(other, TopAbs_FACE);
-  for (; from.More() && to.More(); from.Next(), to.Next()) apart.Bind(from.Current(), to.Current());
-  return other;
+  for (size_t i = 0; i < inputs.size(); i++) {
+    if (!inputs[i].whole.IsEqual(whole)) continue;
+    const Input known = inputs[i];
+    inputs.push_back(known);
+    return known.copy;
+  }
+  Input input{whole, {}, {}};
+  if (!has_ring_or_ball(whole)) {
+    input.copy = cloned(whole);
+  } else {
+    // Merging the faces of a boolean changes the surface of a ring or a ball itself now and then.
+    input.copy = BRepBuilderAPI_Transform(whole, gp_Trsf(), true, false).Shape();
+    TopExp_Explorer from(whole, TopAbs_FACE), to(input.copy, TopAbs_FACE);
+    for (; from.More() && to.More(); from.Next(), to.Next()) input.apart.Bind(from.Current(), to.Current());
+  }
+  inputs.push_back(input);
+  return input.copy;
 }
 
 TopoDS_Shape Copies::original(const TopoDS_Shape& part) const {
@@ -127,8 +138,12 @@ TopoDS_Shape Copies::original(const TopoDS_Shape& part) const {
   return out;
 }
 
+TopoDS_Shape Copies::copy(size_t input, const TopoDS_Shape& face) const {
+  const TopoDS_Shape* found = inputs.at(input).apart.Seek(face);
+  return found ? found->Oriented(face.Orientation()) : copy(face);
+}
+
 TopoDS_Shape Copies::copy(const TopoDS_Shape& part) const {
-  if (const TopoDS_Shape* found = apart.Seek(part)) return found->Oriented(part.Orientation());
   TopoDS_Shape out = part;
   out.TShape(copy_of.Find(part.TShape()));
   return out;

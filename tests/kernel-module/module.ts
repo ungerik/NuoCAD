@@ -3,13 +3,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { openModule } from "../kernel-gate/module.js";
+import { moduleFiles, openModule } from "../kernel-gate/module.js";
 import { FLAT, plate } from "./exercise.js";
 import type { ModuleKernel } from "../../src/kernel/module.js";
 import type { BodyId, Failure, Request, RoledBody } from "../../src/kernel/generated/api.js";
 
 export { MODULE_FOLDER } from "../kernel-gate/module.js";
-export { openModule };
+export { moduleFiles, openModule };
 export const STEP_FILE = path.resolve(import.meta.dirname, "../fixtures/step/cylinder_twice.step");
 export const stepFile = (): Uint8Array => new Uint8Array(fs.readFileSync(STEP_FILE));
 

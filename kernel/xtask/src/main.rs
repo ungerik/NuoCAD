@@ -9,7 +9,8 @@
 //! cargo run -p xtask -- key    [--variant <name>]   the name of OCCT's build, for a cache
 //! ```
 //!
-//! Everything it makes lies under `NUOCAD_KERNEL_BUILD` (default `kernel/build`).
+//! What it makes lies under `NUOCAD_KERNEL_BUILD` (default `kernel/build`): OCCT, which every checkout can share. What is
+//! made from this checkout's own sources lies under `NUOCAD_KERNEL_OWN`, where that is set.
 
 mod build;
 mod ffi;

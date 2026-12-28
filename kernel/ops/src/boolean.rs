@@ -192,7 +192,7 @@ pub fn run(kind: BooleanKind, args: &[Operand], tools: &[Operand], merge: bool) 
         for (input, x) in args.iter().chain(tools).enumerate() {
             for (k, f) in faces_of(&x.body.shape)?.iter().enumerate() {
                 let role = x.roles.get(k).cloned().unwrap_or_else(|| format!("face:{k}"));
-                let images = match builder.image(f)? {
+                let images = match builder.image(input, f)? {
                     Image::Gone => continue,
                     // Not modified and not deleted: the face is in the result as it was.
                     Image::Same => vec![f.clone()],
@@ -221,7 +221,7 @@ fn is_edgeless(face: &Shape) -> Result<bool> {
 }
 
 /// `shape` with each solid that is one edgeless face made again with its seams, its faces in the same order; none when an
-/// edgeless face is one of several of its solid.
+/// edgeless face is one of several of its solid, or cannot be made again.
 fn with_seams(shape: &Shape) -> Result<Option<Shape>> {
     let mut solids = Vec::new();
     for solid in shape.explore(Kind::Solid)? {
@@ -232,7 +232,11 @@ fn with_seams(shape: &Shape) -> Result<Option<Shape>> {
         }
         match &faces[..] {
             _ if !bare => solids.push(solid),
-            [one] => solids.push(solid_of_shell(&shell([&face_on(one, None)?])?)?),
+            [one] => match face_on(one, None) {
+                Ok(face) => solids.push(solid_of_shell(&shell([&face])?)?),
+                Err(e) if e.code == Code::NotBuilt => return Ok(None),
+                Err(e) => return Err(e.into()),
+            },
             _ => return Ok(None),
         }
     }

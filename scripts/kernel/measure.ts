@@ -15,7 +15,7 @@ import type { Body, GeometryKernel } from "../../src/kernel/types.js";
 import type { ModuleKernel } from "../../src/kernel/module.js";
 import { FLAT } from "../../tests/kernel-module/exercise.js";
 import { failureOf, holedPlates, MODULE_FOLDER, openModule } from "../../tests/kernel-module/module.js";
-import { namedStack } from "./symbols.js";
+import { namedStackOf } from "./symbols.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const asked = process.argv.slice(2), wants = (name: string) => !asked.length || asked.includes(`--${name}`);
@@ -35,10 +35,9 @@ if (wants("failures")) {
   say("A panic in Rust", failureOf(kernel, { op: "fail", how: "panic" }));
   say("A trap in the C++", failureOf(kernel, { op: "fail", how: "trap" }));
   const { stack } = kernel.instance.crash!, wasm = stack.split("\n").slice(0, 5).join("\n");
-  console.log("\nThe stack as the shipped module gives it, and as the symbols file reads it:");
+  console.log("\nThe stack as the shipped module gives it, and as the symbols file and the source map read it:");
   block(wasm);
-  const symbols = path.join(MODULE_FOLDER, "nuocad-kernel.js.symbols");
-  if (fs.existsSync(symbols)) block(namedStack(wasm, fs.readFileSync(symbols, "utf8")));
+  block(namedStackOf(wasm, MODULE_FOLDER));
 }
 
 if (wants("deadline")) {
@@ -48,7 +47,9 @@ if (wants("deadline")) {
     if (!r.ok) throw new Error(r.failure.detail);
     return JSON.stringify({ ...(r.value as object), body: null });
   };
-  const before = run(small.join), whole = ms(() => run(plates.join));
+  // The first join compiles the code it runs and takes longer than those after it, so the deadlines go by the quickest.
+  run(plates.join);
+  const before = run(small.join), whole = Math.min(...Array.from({ length: 3 }, () => ms(() => run(plates.join))));
   console.log(`\nTwo plates with 324 holes each, joined: ${(whole / 1000).toFixed(1)} s without a deadline.\n\n| Deadline | Stopped after | Late by | During | The next join |\n|---|---|---|---|---|`);
   const late: number[] = [];
   // Ten deadlines over the whole length of the operation, so that each of its stages is met.
@@ -56,10 +57,11 @@ if (wants("deadline")) {
     const deadlineMs = Math.round((whole * (i + 0.5)) / 10);
     const t0 = performance.now(), r = kernel.request(plates.join, { deadlineMs }), took = performance.now() - t0;
     const same = run(small.join) === before;
-    if (!r.ok) late.push(took - deadlineMs);
+    if (!r.ok && r.failure.kind.type === "stopped") late.push(took - deadlineMs);
     const during = r.ok ? "not stopped" : r.failure.kind.type === "stopped" ? r.failure.kind.stage : r.failure.detail;
     console.log(`| ${deadlineMs} ms | ${took.toFixed(0)} ms | ${(took - deadlineMs).toFixed(0)} ms | ${during} | ${same ? "the same as before" : "DIFFERS"} |`);
   }
+  console.log(`\n${late.length} of 10 were stopped.`);
   if (late.length) console.log(`\nLate by ${median(late).toFixed(0)} ms in the middle, ${Math.max(...late).toFixed(0)} ms at most, over ${late.length} stops.`);
 }
 
@@ -77,7 +79,6 @@ if (wants("bytes")) {
   const log = parseLog(project.project.log, loadableCommands(), loadedParamsError);
   if (!log.ok) throw new Error("the session's log");
   const ops = replayLog(watched, await initPlanegcsSolver(), historyOf(log.log.entries, "everything"));
-  const { a } = holedPlates(kernel, 18);
   const names = ops.getState().bodies.map((b) => b.name);
   console.log(`\nThe session three-bodies-fillet ends with ${names.length} bodies (${names.join(", ")}); its steps made ${made.length}.\n`);
   const told = (b: Body) => JSON.stringify([kernel.topology(b), kernel.measure(b), kernel.faceSurfaces(b)]);
@@ -96,7 +97,8 @@ if (wants("bytes")) {
   }
   const n = made.length, kb = (x: number) => `${(x / 1000).toFixed(1)} kB`;
   console.log(`| Per body, in the middle of ten | |\n|---|---|\n| Size | ${kb(size / n)}, the largest ${kb(largest)} |\n| Writing | ${(write / n).toFixed(2)} ms |\n| Reading | ${(read / n).toFixed(2)} ms |\n| Faces, edges, corners, measures and surfaces the same, in the same order, to the last bit | ${same} of ${n} |\n| Written again, the same bytes | ${again} of ${n} |\n| More of the instance's memory taken, with ten copies of each body at a time | ${kb(kernel.instance.memoryTaken - taken)} |\n| Held outside, all bodies together | ${kb(outside.reduce((s, b) => s + b.length, 0))} |`);
-  const plate = kernel.request({ op: "writeBody", body: a });
+  console.log(`\nThe most memory the instance needed: ${(kernel.instance.memoryTaken / 1e6).toFixed(1)} MB after everything above, ${(taken / 1e6).toFixed(1)} MB when only the session had run, and the same bodies as bytes ${kb(outside.reduce((s, b) => s + b.length, 0))}.`);
+  const { a } = holedPlates(kernel, 18), plate = kernel.request({ op: "writeBody", body: a });
   if (plate.ok) {
     const bytes = plate.value;
     console.log(`\nA plate with 324 holes: ${kb(bytes.length)}, written in ${median(Array.from({ length: 5 }, () => ms(() => kernel.request({ op: "writeBody", body: a })))).toFixed(1)} ms, read in ${median(Array.from({ length: 5 }, () => ms(() => kernel.readBody(bytes)))).toFixed(1)} ms.`);
