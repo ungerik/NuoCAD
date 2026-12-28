@@ -24,6 +24,7 @@ cannot take the solids with it.
 | `xtask` | The build tool |
 | `sketch` | Answers the sketch requests with upstream's solver, which is fetched by commit |
 | `sketch/patches` | NuoCAD's fixes to upstream's solver, one file per issue ("Fixes to upstream's solver" below) |
+| `sketch-curves` | The few curve functions the sketch solver needs of upstream's geometry kernel, in front of upstream's crate without that kernel |
 | `wasm-sketch` | The WebAssembly file of the sketch solver, and its clock; the other side is `src/kernel/client/sketch.ts` |
 | `build` | What is fetched and built, not in git: the module, and upstream's source with those fixes |
 
@@ -55,16 +56,22 @@ each checkout has its own folder `checkout-<hash>` (about 600 MB) that stays in 
 
 ## Building the sketch solver
 
-cargo alone builds it, without the container; rustup reads the version from `rust-toolchain.toml`. `wasm-sketch` and
-`sketch` build only after `scripts/kernel/solver-source.sh` has put upstream's source into `build` (about 200 MB to fetch,
+cargo alone builds it, without the container; rustup reads the version from `rust-toolchain.toml`. `wasm-sketch`,
+`sketch` and `sketch-curves` build only after `scripts/kernel/solver-source.sh` has put upstream's source into `build` (about 200 MB to fetch,
 750 MB on disk). If `kernel/build/solidcraft` is not a whole git repository, the script refuses it and says to delete the
-folder. The two crates are a workspace of their own, so that the other crates build without it. Each build writes
-`kernel/wasm-sketch/target/<plain|solidcore>/wasm32-unknown-unknown/release/nuocad_kernel_wasm_sketch.wasm`.
+folder. The three crates are a workspace of their own, so that the other crates build without it. The build writes
+`kernel/wasm-sketch/target/plain/wasm32-unknown-unknown/release/nuocad_kernel_wasm_sketch.wasm`.
+
+Upstream's solver asks upstream's geometry kernel, solidcore, for a few things about splines. NuoCAD builds the file without
+that kernel, which is 21 crates and three quarters of the file, and has those functions in `sketch-curves`: the script points
+upstream's workspace there. `lane-sketch.sh --solidcore` also builds the file with solidcore (into `target/solidcore`,
+12 minutes the first time) and compares the two; run it when the port's pin moves, as upstream's solver may then ask for
+another function, which refuses.
 
 ```
 scripts/kernel/solver-source.sh                             # upstream's source with the fixes, before cargo in wasm-sketch
 (cd kernel && cargo run -p xtask -- types)                  # write src/kernel/generated/ after a change to api
-scripts/kernel/lane-sketch.sh --build-only                  # fmt, clippy for NuoCAD's two crates, and both WebAssembly files
+scripts/kernel/lane-sketch.sh --build-only                  # fmt, clippy and tests of NuoCAD's crates, and the WebAssembly file
 node --import tsx scripts/kernel/sketch/requests.ts         # its answers, failures and crashes
 node --import tsx scripts/kernel/sketch/reproduce.ts <file> # a saved failure again
 KS0_MODE=rust bunx vitest run --config scripts/kernel/sketch/vitest.config.ts <test files>  # NuoCAD's tests on it
@@ -116,5 +123,5 @@ the same two licences as NuoCAD's. What follows other projects is listed in [ATT
 A module built from this contains OCCT (LGPL 2.1 with Open CASCADE's exception). None is published yet: giving one to
 others has conditions that the plan's step KM1 (the API step, which also brings the module's release) sees to.
 
-A file built from `wasm-sketch` contains upstream solidcraft's sketch solver (MIT or Apache-2.0) and, with the feature
-`solidcore`, its geometry kernel (Apache-2.0). None is published: that is step KS3's, with the notices it needs.
+A file built from `wasm-sketch` contains upstream solidcraft's sketch solver (MIT or Apache-2.0). Only with the feature
+`solidcore`, which NuoCAD does not ship, does it contain solidcraft's geometry kernel (Apache-2.0). None is published: that is step KS3's, with the notices it needs.

@@ -12,6 +12,7 @@ on:
       - "scripts/kernel/**"
       # The sketch solver has a workflow of its own (kernel-sketch.yml).
       - "!kernel/sketch/**"
+      - "!kernel/sketch-curves/**"
       - "!kernel/wasm-sketch/**"
       - "!scripts/kernel/sketch/**"
       - "!scripts/kernel/lane-sketch.sh"

@@ -28,7 +28,7 @@ workspace = true
 # A workspace apart from kernel/Cargo.toml's, which says why.
 [workspace]
 resolver = "3"
-members = ["../sketch"]
+members = ["../sketch", "../sketch-curves"]
 
 [workspace.lints.clippy]
 neg_cmp_op_on_partial_ord = "allow"

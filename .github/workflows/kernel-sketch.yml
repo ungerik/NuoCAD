@@ -2,7 +2,7 @@ name: kernel-sketch
 
 # Sketches in the kernel's API (docs/plans/2026-12-27-occt-kernel-module.md, step KS1): checks the generated TypeScript,
 # builds upstream's Rust sketch solver as WebAssembly, asks it what the app would and runs it beside PlaneGCS. It needs cargo and the network, which checks.yml does without. Nothing it builds
-# leaves the run. It does not run for a changed recording alone, or most pull requests would wait half an hour for a solver
+# leaves the run. It does not run for a changed recording alone, or most pull requests would wait for a solver
 # NuoCAD does not use yet: recordings that are new or recorded again are named and do not fail it (summary.ts). That the
 # crate is at the ledger's pin is checked by tests/kernel-sketch-gate.test.ts in every run of checks.yml.
 on:
@@ -16,6 +16,7 @@ on:
       - "kernel/api/src/geometry.rs"
       - "kernel/api/src/sketch.rs"
       - "kernel/sketch/**"
+      - "kernel/sketch-curves/**"
       - "kernel/wasm-sketch/**"
       - "kernel/xtask/src/types.rs"
       - "kernel/Cargo.*"
@@ -40,8 +41,8 @@ jobs:
   sketch:
     name: sketch solver beside PlaneGCS
     runs-on: ubuntu-latest
-    # Upstream's kernel is compiled from nothing: there is no cache.
-    timeout-minutes: 60
+    # Everything is compiled from nothing: there is no cache.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,5 +58,5 @@ jobs:
       - name: The Rust of kernel/rust-toolchain.toml
         working-directory: kernel
         run: rustup toolchain install
-      - name: Build the file both ways, ask it, and run it beside PlaneGCS
+      - name: Build the file, ask it, and run it beside PlaneGCS
         run: scripts/kernel/lane-sketch.sh

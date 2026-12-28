@@ -712,6 +712,13 @@ dependencies = [
 
 [[package]]
 name = "solidcraft-kernel"
+version = "0.0.0"
+dependencies = [
+ "solidcraft-kernel 0.72.0",
+]
+
+[[package]]
+name = "solidcraft-kernel"
 version = "0.72.0"
 dependencies = [
  "cad-geom",
@@ -816,7 +823,7 @@ dependencies = [
  "serde",
  "sha2",
  "solidcraft-geom",
- "solidcraft-kernel",
+ "solidcraft-kernel 0.0.0",
  "thiserror",
  "ttf-parser",
  "unicode-bidi",
