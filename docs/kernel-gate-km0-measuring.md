@@ -161,8 +161,9 @@ is there and before the methods round it are.
 - **The report ends with a table by family**: how many methods were compared and on how many calls, how many calls were left
   to today's, how many bodies were handed over, how many reads of results were left out. A family is done when nothing of it
   is left.
-- **Three tests are skipped,** each with its reason in `NOT_COMPARED` (`tests/kernel-gate/left-out.ts`): two replace
-  functions of OCCT's own, and in one today's `facesShare` changes the body it is given (`TODOS.md`).
+- **Six tests are skipped,** each with its reason in `NOT_COMPARED` (`tests/kernel-gate/left-out.ts`): four hand the
+  kernel a body made by hand, which only today's adapter can read, one counts the objects in today's OCCT instance, and one
+  replaces functions of it.
 
 On 2026-12-28 it compared 89,000 calls of the 13 methods in 9,500 tests, where the frozen set compares 26,000, and found
 two faults of the slice that the set does not reach: an edge that no triangle of a face ran along had no line, and bodies

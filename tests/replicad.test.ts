@@ -116,6 +116,35 @@ describe("two faces of which one may be a part of the other", () => {
   });
 });
 
+describe("asking whether two faces lie on one another", () => {
+  // The kernel's booleans can change the shapes they are given, and these are the design's own: a pin's wall, cut away and
+  // filled up again, lost a piece to the question, and the body's area read 1,107.82 mm² ever after.
+  it("leaves the bodies as they were", () => {
+    type Made = { body: Body; topology: { faces: readonly { index: number; role: string }[] } };
+    const at = (origin: Vec3): Frame => ({ ...XY, origin });
+    const cylinder = (z: number, height: number): Made => kernel.primitive({ kind: "cylinder", radius: 10, height }, at([0, 0, z]));
+    const box = (corner: Vec3, size: Vec3): Made => kernel.primitive({ kind: "box", size }, at(corner));
+    const given = (x: Made) => ({ body: x.body, faceRoles: x.topology.faces.map((f) => f.role) });
+    const made = (operation: "join" | "cut", a: Made, b: Made): Made => {
+      const r = kernel.boolean(operation, given(a), [given(b)]);
+      return { body: r.body!, topology: r.topology! };
+    };
+    const asked = (ask: (pin: Body, i: number, whole: Body, j: number) => unknown) => {
+      const whole = cylinder(0, 6), cut = made("cut", whole, box([-11, -11, 2], [22, 22, 2]));
+      const pin = made("join", made("join", cut, box([-11, -11, 0], [11, 22, 4])), cylinder(2, 4));
+      const read = () => [pin, whole, cut].map((x) => kernel.measure(x.body));
+      const before = read();
+      expect(before[0]!.area_mm2).toBeCloseTo(1233.4867, 3);
+      expect(before[1]!.area_mm2).toBeCloseTo(320 * Math.PI, 6);
+      for (const f of pin.topology.faces) for (const g of whole.topology.faces) ask(pin.body, f.index, whole.body, g.index);
+      expect(read()).toEqual(before);
+    };
+    asked((pin, i, whole, j) => kernel.facesShare(pin, i, whole, j));
+    asked((pin, i, whole, j) => kernel.facesShare(whole, j, pin, i));
+    asked((pin, i, whole, j) => kernel.faceStays(pin, i, whole, j, []));
+  });
+});
+
 describe("a WebAssembly trap", () => {
   // Value: protects=after a WASM trap (not an OCCT exception) in a build, a measurement or a topology read, every later
   // kernel call is a KernelFailure telling the caller to restart, so a corrupt heap never produces geometry or numbers;

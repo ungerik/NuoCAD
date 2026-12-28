@@ -917,19 +917,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `scripts/kernel/sketch/constraint-error.ts`. Wrong counts of degrees of freedom need a separate check.
 - **Effort:** CC S for the check. **Priority:** P2. **Depends on:** nothing; KS3 makes it unnecessary.
 
-## P2 — Asking whether two faces lie on one another changes a body (found 2026-12-28 by the kernel comparison)
-
-- **What:** `facesShare` in `src/kernel/replicad.ts`, which `inspect.gap` uses, can change the body it is given. A cylinder
-  of radius 10 mm from z 0 to 6, cut away between z 2 and 4, joined with the box from (−11, −11, 0) of 11 × 22 × 4 mm and
-  filled up again by a cylinder from z 2 to 6, has an area of 1,233.49 mm² (right by hand) before the question and
-  1,107.82 mm² after it.
-- **Why it matters:** a body never changes once it is made; every later measurement and export of it is wrong.
-- **How to see it:** the test "tells what stayed of a cylinder's side from what was put back" in `tests/clearance.test.ts`
-  builds the body; measure it before and after `facesShare`.
-- **What to do:** let the boolean inside `facesShare` work on copies, as the other booleans there do (`copyOfShape`), with a
-  test that measures before and after. The kernel module (next entry) works on copies and does not have the fault.
-- **Effort:** CC S. **Priority:** P2. **Depends on:** nothing.
-
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
 - **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the

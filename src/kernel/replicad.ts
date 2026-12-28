@@ -5687,20 +5687,25 @@ function castOwned(made: unknown): Shape3D {
   });
 }
 
-/** What `read` gives of the faces a boolean of face `f` with face `g` leaves; the handles made are freed. */
+/** What `read` gives of the faces a boolean of face `f` with face `g` leaves; the handles made are freed. The kernel now and
+ *  then changes what it is given, and the faces are the design's: it gets copies, made together, so that what the two faces
+ *  share their copies share. */
 function faceBoolean<R>(kind: "cut" | "common", f: ReplicadFace, g: ReplicadFace, read: (faces: ReplicadFace[]) => R): R {
   const o = getOC() as unknown as OcBoolean;
-  const builder = kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
-  const args = new o.NCollection_List_TopoDS_Shape(), tools = new o.NCollection_List_TopoDS_Shape();
-  return readAndFree<{ delete(): void }, R>([args, tools, builder], () => {
-    args.Append(f.wrapped), tools.Append(g.wrapped);
+  return withTemps((temps) => {
+    const both = copyOfShape({ wrapped: compoundOf([f.wrapped, g.wrapped] as unknown as Occ[], temps) } as unknown as Shape3D);
+    temps.push(both as unknown as Occ);
+    const copies = explore(both.wrapped as unknown as Occ, "TopAbs_FACE");
+    const builder = kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
+    const args = new o.NCollection_List_TopoDS_Shape(), tools = new o.NCollection_List_TopoDS_Shape();
+    temps.push(...copies, ...([args, tools, builder] as unknown as Occ[]));
+    args.Append(copies[0]), tools.Append(copies[1]);
     builder.SetArguments(args), builder.SetTools(tools);
     // The WASM module runs one thread.
     builder.SetRunParallel(false);
     builder.Build();
     if (builder.HasErrors()) throw new Error(`the ${kind} of two faces did not build (OCCT reported errors)`);
-    // cast makes a handle of its own: the one Shape() returns is freed too.
-    return readAndFree([builder.Shape() as { delete(): void }], ([made]) => readAndFree([cast(made as never) as unknown as Shape3D], ([shape]) => readAndFree(shape!.faces, read)));
+    return readAndFree([castOwned(builder.Shape())], ([shape]) => readAndFree(shape!.faces, read));
   });
 }
 
