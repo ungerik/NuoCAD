@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.13.3 (2026-12-28): the sketch solver gate, upstream's Rust solver beside PlaneGCS
+
+This is no port iteration. It runs upstream's code at the ledger pin (`0b976da3bc24`) and copies none of it. Nothing a
+user sees changes: PlaneGCS still solves every sketch.
+
+- **The [report](docs/kernel-gate-ks0.md)** covers step KS0 (the sketch solver's gate) of the
+  [kernel module plan](docs/plans/2026-12-27-occt-kernel-module.md). Upstream solidcraft's Rust sketch solver ran on
+  NuoCAD's sketch tests and on all 230 recorded sessions and demos beside PlaneGCS. The report explains where the
+  solvers differ, which requirements the Rust solver meets and what was decided: the Rust solver replaces
+  PlaneGCS in a later step.
+- **`scripts/test.sh --kernel`** runs the new kernel lane. It needs cargo and, once, the network. It builds
+  the solver as WebAssembly (`kernel/gate-sketch/`) and replays every recording on both solvers. It checks the
+  differences against `scripts/kernel/sketch/expected.json` and lists new or re-recorded files without checking
+  their counts. CI runs it for changes to sketch code or the gate (`.github/workflows/kernel-sketch.yml`).
+  `scripts/test.sh --all` still needs neither cargo nor the network.
+- **Faults the comparison found in today's sketch solver** are in `TODOS.md`, not fixed here.
+
 ## v0.13.2 (2026-12-28): how the kernel gate is measured
 
 This is no port iteration, so it names no solidcraft commit. It adds tests, scripts and a report, and changes nothing in

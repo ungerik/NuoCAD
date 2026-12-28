@@ -102,6 +102,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/web.test.ts": ["tests/fixtures/web-grids.json"],
 
   // Single files.
+  "tests/kernel-sketch-gate.test.ts": ["kernel/gate-sketch/Cargo.toml", "kernel/gate-sketch/Cargo.lock", "docs/solidcraft-port-ledger.json"],
   "tests/secrets.test.ts": [".gitignore", "vite.config.ts", "vite.electron.config.ts"],
   "tests/version.test.ts": ["VERSION"],
 
@@ -142,7 +143,7 @@ export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tscon
 /** What no test reads (what one does read of a folder here is in READS, which goes first, and the module graph is asked
  *  too). The other lanes of scripts/test.sh check much of it. */
 export const UNREAD: readonly string[] = [
-  "docs/", "scripts/", "spec/", "site/", "parts/", ".github/", ".claude/", ".gstack/", ".ship-request.json", ".gitattributes",
+  "docs/", "kernel/", "scripts/", "spec/", "site/", "parts/", ".github/", ".claude/", ".gstack/", ".ship-request.json", ".gitattributes",
   "AGENTS.md", "CHANGELOG.md", "CLA.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", "TODOS.md",
 ];
 

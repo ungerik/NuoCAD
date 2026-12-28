@@ -286,6 +286,7 @@ bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
 scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
 scripts/test.sh --affected      # run only the vitest files a change can affect while working (does not replace scripts/test.sh)
+scripts/test.sh --kernel        # optional: replay sessions and demos with solidcraft's Rust solver beside PlaneGCS
 ```
 
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
@@ -304,11 +305,13 @@ lockfile pins (`v0.12.0`); to run a checkout instead, see [plugins/nuocad/README
 Supported tool versions: `bash` ≥ 3.2 (macOS's default works; no `mapfile`, no associative arrays),
 `git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`), `node` ≥ 22 (the
 plugin's listing suite, which `bun run test` runs, and `scripts/test.sh --affected`).
-`cargo` and `rustup` are needed only by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
+`cargo` and `rustup` are needed by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
-screenshots; `ffmpeg` too for its crops and clips). `uv` is needed only by `scripts/benchcad-lift.py`, which adds
-BenchCAD test cases. TypeScript 7.1.2 comes from `bun.lock`.
+screenshots and, with `ffmpeg`, crops and clips). The optional `scripts/test.sh --kernel` also needs `cargo` with
+`rustup`. The first run downloads about 3 GB and spends about 12 minutes compiling. Later runs take about 2 minutes.
+`uv` is needed only by `scripts/benchcad-lift.py`, which adds BenchCAD test cases.
+TypeScript 7.1.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts`, `tests/browser-input.test.ts` and
 `tests/browser-start.test.ts` run the app in a headless one, `tests/browser-live-view.test.ts` runs the live 3D view's
 page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the tests do not find on their own).
@@ -321,6 +324,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS and upstream's Rust solver, the LGPL, the toolchain |
+| [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compares with PlaneGCS on NuoCAD's tests and recordings, which designs move and what was decided about the switch |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
 | [docs/release.md](docs/release.md) | The version: the `VERSION` file, where it shows, how each merged pull request gets one and is released |
@@ -346,7 +350,8 @@ Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
 (the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings),
-`site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence texts and the source pin), and
+`kernel/` (the test build of solidcraft's sketch solver), `site/` (nuocad.com's legal pages),
+`licenses/` (the LGPL and Apache licence texts and the source pin), and
 `parts/` (home of upcoming engineering knowledge units).
 
 ## Licence & Attribution
