@@ -241,8 +241,11 @@ describe("Stop", () => {
     await until(() => state().replay !== null && state().replay!.at > 0);
     const reload = vi.spyOn(location, "reload").mockImplementation(() => undefined);
     sessionStorage.setItem("nuocad.link", "1");
-    ui.win.useLinkWindow.setState({ building: "Trap" });
-    await until(() => document.querySelector(".link-building button") !== null);
+    // Set until it shows: the replay still runs, and takes the notice away when it ends.
+    await until(() => {
+      ui.win.useLinkWindow.setState({ building: "Trap" });
+      return document.querySelector(".link-building button") !== null;
+    });
     document.querySelector<HTMLButtonElement>(".link-building button")!.click();
     expect(reload).toHaveBeenCalledOnce();
     expect([location.hash, sessionStorage.length]).toEqual(["", 0]);

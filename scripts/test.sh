@@ -17,8 +17,8 @@
 # place, that every test rests on or that is too large (tests/affected.ts). It is no check before a pull request: --all is.
 # --bench runs only the optional BenchCAD cases, which no other lane does: by hand, nightly, or for a change to
 # src/kernel/ or src/ops/replay.ts (tests/bench/run.ts; docs/plans/2026-12-21-benchcad-corpus.md, "Run time").
-# --kernel runs the kernel modules' lanes, scripts/kernel/lane-*.sh, in the order of their names: they need cargo and,
-# once, the network, so no other lane does (docs/plans/2026-12-27-occt-kernel-module.md).
+# --kernel runs the kernel modules' lanes, scripts/kernel/lane-*.sh, in the order of their names: they need cargo,
+# Docker and, once, the network, so no other lane does (docs/plans/2026-12-27-occt-kernel-module.md).
 # --integration additionally runs scripts/solidcraft-sync.sh --head <pin> against a real checkout and
 # checks that it reports no change (no cargo: at the pin the sync reads the committed JSON).
 set -eu

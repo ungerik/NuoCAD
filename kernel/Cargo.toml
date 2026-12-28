@@ -1,0 +1,38 @@
+# NuoCAD's kernel: OpenCascade behind a Rust and TypeScript API (docs/plans/2026-12-27-occt-kernel-module.md).
+# Built by scripts/kernel/lane-occt.sh in the container of the Dockerfile beside this file.
+[workspace]
+resolver = "3"
+members = ["api", "geom", "geom-solidcore", "occt", "ops", "wasm", "xtask"]
+# The sketch solver's gate is a crate of its own, outside this workspace.
+exclude = ["gate-sketch"]
+default-members = ["api", "geom", "geom-solidcore", "xtask"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ungerik/NuoCAD"
+publish = false
+
+[workspace.dependencies]
+nuocad-kernel-api = { path = "api" }
+nuocad-kernel-geom = { path = "geom" }
+nuocad-kernel-geom-solidcore = { path = "geom-solidcore" }
+nuocad-kernel-occt = { path = "occt" }
+nuocad-kernel = { path = "ops" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
+
+[workspace.lints.clippy]
+# `!(x > limit)` is meant: a number that is none is refused with those below the limit.
+neg_cmp_op_on_partial_ord = "allow"
+type_complexity = "allow"
+
+[profile.release]
+opt-level = 3
+# One unit per crate: the same input gives the same module.
+codegen-units = 1
+# Function names and lines for the symbols file; the link strips them from the module that ships.
+debug = "line-tables-only"

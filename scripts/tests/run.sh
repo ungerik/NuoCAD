@@ -101,6 +101,7 @@ scratch() {
   ln -s "$ROOT/node_modules" "$d/node_modules"
   cp "$ROOT/README.md" "$ROOT/ATTRIBUTION.md" "$ROOT/CHANGELOG.md" "$ROOT/TODOS.md" "$ROOT/LICENSE" "$ROOT/NOTICE" \
     "$ROOT/CLA.md" "$ROOT/CONTRIBUTING.md" "$ROOT/AGENTS.md" "$ROOT/package.json" "$d/"
+  mkdir "$d/kernel" && cp "$ROOT/kernel/README.md" "$d/kernel/" # README.md links to it
   printf '%s' "$d"
 }
 

@@ -1,0 +1,94 @@
+//! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength` and
+//! `elevate` of src/kernel/replicad.ts).
+
+use crate::js::hypot;
+use nuocad_kernel_api::{ProfileSegment, Vec2};
+use std::f64::consts::PI;
+
+/// A control point as (x·w, y·w, w).
+type Homogeneous = [f64; 3];
+
+fn homogeneous(points: &[Vec2], weights: Option<&Vec<f64>>) -> Vec<Homogeneous> {
+    let weight = |i: usize| weights.and_then(|w| w.get(i)).copied().unwrap_or(1.0);
+    points.iter().enumerate().map(|(i, q)| [q[0] * weight(i), q[1] * weight(i), weight(i)]).collect()
+}
+
+/// de Casteljau.
+fn homogeneous_at(points: &[Homogeneous], t: f64) -> Homogeneous {
+    let mut v = points.to_vec();
+    while v.len() > 1 {
+        v = v.windows(2).map(|w| std::array::from_fn(|k| w[0][k] * (1.0 - t) + w[1][k] * t)).collect();
+    }
+    v.first().copied().unwrap_or([0.0, 0.0, 1.0])
+}
+
+/// A free-form segment as 16 steps per piece.
+fn polyline(pieces: &[Vec<Vec2>], weights: Option<&Vec<Vec<f64>>>) -> Vec<Vec2> {
+    let mut out = Vec::new();
+    for (k, points) in pieces.iter().enumerate() {
+        let h = homogeneous(points, weights.and_then(|w| w.get(k)));
+        for i in usize::from(k > 0)..=16 {
+            let [x, y, w] = homogeneous_at(&h, i as f64 / 16.0);
+            out.push([x / w, y / w]);
+        }
+    }
+    out
+}
+
+fn line_distance(from: Vec2, to: Vec2, q: Vec2) -> f64 {
+    let d = [to[0] - from[0], to[1] - from[1]];
+    let len2 = d[0].powi(2) + d[1].powi(2);
+    let t = if len2 > 0.0 { (((q[0] - from[0]) * d[0] + (q[1] - from[1]) * d[1]) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    hypot(&[q[0] - from[0] - d[0] * t, q[1] - from[1] - d[1] * t])
+}
+
+/// How far `q` is from a segment.
+pub fn distance(s: &ProfileSegment, q: Vec2) -> f64 {
+    let radial = |center: &Vec2, r: f64| (hypot(&[q[0] - center[0], q[1] - center[1]]) - r).abs();
+    match s {
+        ProfileSegment::Bezier { pieces, weights, .. } => {
+            polyline(pieces, weights.as_ref()).windows(2).map(|w| line_distance(w[0], w[1], q)).fold(f64::INFINITY, f64::min)
+        }
+        ProfileSegment::Line { from, to, .. } => line_distance(*from, *to, q),
+        ProfileSegment::Circle { center, r, .. } => radial(center, *r),
+        ProfileSegment::Arc { from, to, center, ccw, .. } => {
+            let radial = radial(center, hypot(&[from[0] - center[0], from[1] - center[1]]));
+            // Off the arc's span: the nearer end.
+            let angle = |p: &Vec2| (p[1] - center[1]).atan2(p[0] - center[0]);
+            let (a0, a1) = if *ccw { (angle(from), angle(to)) } else { (angle(to), angle(from)) };
+            let turn = |a: f64| (a % (2.0 * PI) + 2.0 * PI) % (2.0 * PI);
+            if turn(angle(&q) - a0) <= turn(a1 - a0) {
+                return radial;
+            }
+            hypot(&[q[0] - from[0], q[1] - from[1]]).min(hypot(&[q[0] - to[0], q[1] - to[1]]))
+        }
+    }
+}
+
+/// The length of a segment's curve; an arc's chord.
+pub fn chord_length(s: &ProfileSegment) -> f64 {
+    match s {
+        ProfileSegment::Circle { r, .. } => 2.0 * PI * r,
+        ProfileSegment::Bezier { pieces, weights, .. } => {
+            polyline(pieces, weights.as_ref()).windows(2).fold(0.0, |sum, w| sum + hypot(&[w[1][0] - w[0][0], w[1][1] - w[0][1]]))
+        }
+        ProfileSegment::Line { from, to, .. } | ProfileSegment::Arc { from, to, .. } => hypot(&[to[0] - from[0], to[1] - from[1]]),
+    }
+}
+
+/// The same Bézier piece at a higher degree: its points and their weights.
+pub fn elevate(points: &[Vec2], weights: Option<&Vec<f64>>, to: usize) -> (Vec<Vec2>, Vec<f64>) {
+    let mut h = homogeneous(points, weights);
+    while h.len() < to + 1 {
+        let n = h.len();
+        h = (0..=n)
+            .map(|i| {
+                let a = i as f64 / n as f64;
+                let before = if i > 0 { h[i - 1] } else { [0.0; 3] };
+                let here = h.get(i).copied().unwrap_or([0.0; 3]);
+                std::array::from_fn(|c| a * before[c] + (1.0 - a) * here[c])
+            })
+            .collect();
+    }
+    (h.iter().map(|x| [x[0] / x[2], x[1] / x[2]]).collect(), h.iter().map(|x| x[2]).collect())
+}

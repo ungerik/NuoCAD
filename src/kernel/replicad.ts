@@ -48,8 +48,7 @@ import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import { BELOW, closingDepth, closingWords, distanceBelow, firstClosing, TAPER_CLOSES, TAPER_HINT, taperBelow } from "./taperclose.js";
-import { isMeshBody, meshBody, refuseMesh } from "./meshbody.js";
-import { displayMesh } from "../mesh/display.js";
+import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { mapMesh, measureMesh, orientMesh, weldMesh, type TriMesh } from "../mesh/trimesh.js";
 import { planarFacets } from "../mesh/facets.js";
 import { meshStepText } from "../mesh/step.js";
@@ -2426,19 +2425,7 @@ export class ReplicadKernel implements GeometryKernel {
     if (!(typeof tolerance === "number" && tolerance > 0 && Number.isFinite(tolerance))) {
       throw new KernelFailure("tessellate", `the tolerance must be a positive number of mm, not ${String(tolerance)}`, `${purpose}, tolerance ${String(tolerance)}`);
     }
-    // A mesh body's display tessellation is its own triangles split at the creases; its print mesh is its triangles,
-    // which must be closed.
-    if (isMeshBody(body)) {
-      if (purpose === "display") return displayMesh(body.mesh) as TessellationFor<P>;
-      if (body.kind !== "body") {
-        throw new KernelFailure("tessellate", `the body is a mesh surface (${body.defects.open} open edges, ${body.defects.overShared} edges run twice the same way): it encloses no volume, so it has no closed print mesh`, `print, tolerance ${tolerance}`);
-      }
-      const { positions, indices } = body.mesh;
-      const { min, max } = measureMesh(body.mesh).bbox;
-      const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-      const print: Tessellation = { purpose: "print", positions: Float32Array.from(positions), indices: Uint32Array.from(indices), faces: [{ start: 0, count: indices.length, center }] };
-      return print as TessellationFor<P>;
-    }
+    if (isMeshBody(body)) return tessellateMesh(body, purpose, tolerance);
     const { shape } = body as ReplicadBody;
     if (purpose === "print") {
       // Checked before meshing, so the reason names the body's kind rather than the mesh's holes.

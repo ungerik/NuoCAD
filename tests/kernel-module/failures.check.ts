@@ -1,0 +1,96 @@
+// What a failure leaves behind (docs/plans/2026-12-27-occt-kernel-module.md, "KM0 in more detail", 3): the bodies there
+// were, and a next call that works; after a trap in the C++ side, an instance that refuses every call and can still be read.
+
+import { describe, expect, it } from "vitest";
+import { failureBehind } from "../../src/kernel/module.js";
+import { KernelFailure } from "../../src/kernel/types.js";
+import { FLAT } from "./exercise.js";
+import { failureOf, MODULE_FOLDER, openModule } from "./module.js";
+import { namedStackOf } from "../../scripts/kernel/symbols.js";
+
+const cube = { op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT } as const;
+
+describe("a failure", () => {
+  it("is a KernelFailure as today's adapter throws, with the module's record behind it", async () => {
+    const kernel = await openModule(), { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
+    const why = (() => {
+      try {
+        return kernel.fillet(body, "all", 50);
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect((why as object).constructor).toBe(KernelFailure);
+    expect(failureBehind(why)).toMatchObject({ kind: { type: "notBuilt" }, debug: { attempts: [{ what: "a round of 50 mm on 12 edge(s)" }] } });
+    expect(failureBehind(new KernelFailure("x", "y", "z"))).toBeUndefined();
+  });
+
+  it("of a fillet and a panic leave the bodies as they were, and the next call works", async () => {
+    const kernel = await openModule(), session = kernel.instance.open();
+    const run = (r: Parameters<typeof session.run>[0]) => session.run(r);
+    const box = session.run(cube);
+    if (!box.ok) throw new Error("no cube");
+    const { body } = box.value;
+    const bytes = () => {
+      const r = session.run({ op: "writeBody", body });
+      if (!r.ok) throw new Error(r.failure.detail);
+      return [...r.value];
+    };
+    const before = bytes();
+
+    const tooLarge = run({ op: "fillet", body, edges: "all", radius: 50 });
+    if (tooLarge.ok) throw new Error("a 50 mm fillet on a 10 mm box was built");
+    expect(tooLarge.failure).toMatchObject({ operation: "fillet", kind: { type: "notBuilt" }, input: "radius 50 on all edges", debug: { panic: null, liveBodies: 1 } });
+    expect(tooLarge.failure.debug.attempts.length + tooLarge.failure.debug.checks.length + (tooLarge.failure.debug.call ? 1 : 0)).toBeGreaterThan(0);
+    expect(bytes()).toEqual(before);
+
+    const panicked = run({ op: "fail", how: "panic" });
+    if (panicked.ok) throw new Error("no panic");
+    expect(panicked.failure).toMatchObject({ kind: { type: "internal", unusable: false }, debug: { panic: { message: "asked to panic" }, liveBodies: 1 } });
+    expect(panicked.failure.debug.panic!.place).toMatch(/lib\.rs:\d+$/);
+    expect(bytes()).toEqual(before);
+
+    // The next body is the second there is: neither failure left one.
+    const next = run({ op: "fillet", body, edges: "all", radius: 2 });
+    expect(next.ok).toBe(true);
+    expect(failureOf(kernel, { op: "fail", how: "panic" }).debug.liveBodies).toBe(0);
+    const count = run({ op: "fail", how: "panic" });
+    expect(count.ok ? null : count.failure.debug.liveBodies).toBe(2);
+    expect(kernel.instance.crash).toBeNull();
+  });
+
+  it("by a panic that leaves a session half changed ends the instance", async () => {
+    const kernel = await openModule();
+    const half = failureOf(kernel, { op: "fail", how: "panicHalfway" });
+    expect(half).toMatchObject({ kind: { type: "internal", unusable: true }, debug: { panic: { message: "asked to panic halfway" } } });
+    expect(kernel.instance.crash!.message).toBe(half.detail);
+    expect(() => kernel.primitive({ kind: "sphere", radius: 1 }, FLAT)).toThrow("restart the process before building again");
+  });
+
+  it("by a trap ends the instance: its calls are refused, its notes can be read, others go on", async () => {
+    const kernel = await openModule(), other = await openModule();
+    const { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
+    const id = kernel.idOf(body);
+    kernel.measure(body);
+    const trapped = failureOf(kernel, { op: "fail", how: "trap" });
+    expect(trapped.kind).toEqual({ type: "crashed", retried: false });
+    // What the dead instance's memory says: the operation, and the call that did not come back.
+    expect(trapped.debug.messages).toContain("begin fail");
+    expect(trapped.debug.messages.at(-1)).toBe("last call into the C++ side: nk_trap");
+    expect(kernel.instance.debugArea()!.calls.at(-1)!.text).toBe("nk_trap");
+
+    const crash = kernel.instance.crash!;
+    // The checked builds carry the names themselves.
+    const stack = namedStackOf(crash.stack, MODULE_FOLDER);
+    // The optimizer may have put the shim's function into its caller; the notes above name it in any case.
+    expect(stack).toMatch(/Session[^\n]*perform[\s\S]*nuocad_run/);
+    if (stack !== crash.stack) expect(stack).toMatch(/ at kernel\/occt\/shim\/debug\.cpp:\d+ \([\s\S]* at kernel\/ops\/src\/lib\.rs:\d+ \([\s\S]* at kernel\/wasm\/src\/lib\.rs:\d+ \(/);
+
+    const later = failureOf(kernel, { op: "topology", body: id });
+    expect(later.kind).toEqual({ type: "crashed", retried: false });
+    expect(later.detail).toBe(`the OCCT module trapped earlier (${crash.message}); restart the process before building again`);
+    expect(() => kernel.measure(body)).toThrow(new KernelFailure("measure", later.detail, "module state"));
+    expect(() => kernel.primitive({ kind: "sphere", radius: 1 }, FLAT)).toThrow(later.detail);
+    expect(other.measure(other.primitive({ kind: "box", size: [2, 2, 2] }, FLAT).body).volume_mm3).toBeCloseTo(8, 9);
+  });
+});

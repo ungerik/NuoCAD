@@ -1,0 +1,20 @@
+[package]
+name = "nuocad-kernel-wasm"
+description = "The WebAssembly entry of NuoCAD's kernel: requests as JSON in, answers as JSON and buffers out"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+nuocad-kernel.workspace = true
+nuocad-kernel-api.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

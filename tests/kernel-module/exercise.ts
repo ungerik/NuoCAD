@@ -1,0 +1,78 @@
+// The same small design in any runtime: Node, Bun and a browser's worker (runtimes.check.ts). Every operation of the
+// module's interface runs once, and one of them fails. What comes back is compared as text, so to the last bit.
+
+import type { StartModule } from "../../src/kernel/client/instance.js";
+import { initModuleKernel, type ModuleKernel } from "../../src/kernel/module.js";
+import type { Answers, Profile, Request, RoledBody, Topology } from "../../src/kernel/generated/api.js";
+import type { Body, Frame, Vec3 } from "../../src/kernel/types.js";
+
+export const FLAT: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
+export const at = (origin: Vec3): Frame => ({ ...FLAT, origin });
+
+/** A rectangle with round holes. */
+export function plate(width: number, depth: number, holes: readonly (readonly [x: number, y: number, r: number])[]): Profile {
+  const corners = [[0, 0], [width, 0], [width, depth], [0, depth]] as const;
+  return {
+    outer: { segments: corners.map((from, i) => ({ kind: "line", from, to: corners[(i + 1) % 4]!, curveId: `l${i}` })) },
+    holes: holes.map(([x, y, r], i) => ({ segments: [{ kind: "circle", center: [x, y], r, curveId: `c${i}` }] })),
+    area: width * depth - holes.reduce((a, [, , r]) => a + Math.PI * r * r, 0),
+  };
+}
+
+export type Op = keyof Answers;
+export interface Step { readonly op: Op; readonly result: ReturnType<ModuleKernel["request"]> }
+
+/** One request of each operation but the deliberate failures, with its answer. The requests are typed as they are. */
+export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step[] {
+  const steps: Step[] = [];
+  const ask = <R extends Request>(request: R): Answers[R["op"]] => {
+    const result = kernel.request(request);
+    steps.push({ op: request.op, result });
+    if (!result.ok) throw new Error(`${request.op}: ${result.failure.detail}`);
+    return result.value;
+  };
+  const roled = ({ body, topology }: { body: RoledBody["body"]; topology: Topology }): RoledBody => ({ body, faceRoles: topology.faces.map((f) => f.role) });
+  const block = ask({ op: "primitive", solid: { kind: "box", size: [30, 20, 10] }, frame: FLAT });
+  const pin = ask({ op: "primitive", solid: { kind: "cylinder", radius: 4, height: 30 }, frame: at([15, 10, -5]) });
+  ask({ op: "primitive", solid: { kind: "sphere", radius: 3 }, frame: FLAT });
+  ask({ op: "primitive", solid: { kind: "torus", major: 8, minor: 2 }, frame: FLAT });
+  ask({ op: "extrude", profiles: [plate(40, 30, [[20, 15, 5]])], frame: FLAT, extent: { type: "distance", distance: 10, direction: "positive" } });
+  const cut = ask({ op: "boolean", operation: "cut", target: roled(block), tools: [roled(pin)] });
+  const body = cut.body!;
+  const upright = cut.topology.edges.find((e) => e.role === "+x|+y")!;
+  // One optional value given, one left out.
+  ask({ op: "fillet", body, edges: [upright.midpoint], radius: 2, namedOn: [block.body] });
+  ask({ op: "fillet", body, edges: "all", radius: 1, names: { topology: cut.topology, blend: { before: "round:", after: "" } } });
+  ask({ op: "tessellate", body, purpose: "display", tolerance: 0.1 });
+  ask({ op: "tessellate", body, purpose: "print", tolerance: 0.1 });
+  ask({ op: "measure", body });
+  ask({ op: "topology", body });
+  ask({ op: "faceSurfaces", body });
+  ask({ op: "meets", a: body, b: pin.body });
+  ask({ op: "transform", body, matrix: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0] });
+  const top = (t: Topology) => t.faces.find((f) => f.normal[2] > 0.99)!.index;
+  ask({ op: "facesShare", a: body, face: top(cut.topology), b: block.body, other: top(block.topology) });
+  ask({ op: "faceStays", a: body, face: top(cut.topology), b: block.body, other: top(block.topology), between: [] });
+  ask({ op: "readStep", file: stepFile, up: "z", frame: "part" });
+  const bytes = ask({ op: "writeBody", body });
+  ask({ op: "readBody", file: bytes });
+  return steps;
+}
+
+/** What `everyOperation` answered and one failure said, without what differs from run to run: times and memory. */
+export async function exercise(start: StartModule, stepFile: Uint8Array, wasm?: WebAssembly.Module): Promise<string> {
+  const kernel = await initModuleKernel(start, wasm ? { module: wasm } : {});
+  const steps = everyOperation(kernel, stepFile).map(({ op, result }) => {
+    if (!result.ok) throw new Error(op);
+    return { op, value: result.value, history: result.history };
+  });
+  const cube: { body: Body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
+  let said = "";
+  try {
+    kernel.fillet(cube.body, "all", 50);
+  } catch (e) {
+    said = (e as Error).message;
+  }
+  const words = (_: string, v: unknown) => (v instanceof Float32Array || v instanceof Uint32Array || v instanceof Uint8Array ? [...v] : v);
+  return JSON.stringify({ build: kernel.instance.build.id, steps, said }, words);
+}
