@@ -1364,8 +1364,8 @@ and answers most of those conflicts itself:
   A new body gets `body-<next>`; an old body not found again leaves `bodies`, its step goes, and references into it are
   orphans. An import whose one `body_index` body is not found again keeps its copy and is listed in `failed` (when
   every submitted import fails matching, `component.apply_link_update` refuses with `Disabled`).
-- **Faces within a matched body,** in three tiers (after brepjs's `shapeRef`, `docs/cad-landscape.md` "Topological
-  naming: eleven answers": never silently the wrong entity). Every tier matches one to one: an old face whose best new
+- **Faces within a matched body,** in three tiers (after brepjs's `shapeRef`: never silently the wrong
+  entity). Every tier matches one to one: an old face whose best new
   face is also another old face's best, or a new face two old faces would take, is ambiguous.
   1. **Exact:** the same surface type, area, centroid and normal within the kernel's tolerance, and no other face of
      either body with the same descriptor. A file that only reorders its faces matches in this tier wherever its faces'

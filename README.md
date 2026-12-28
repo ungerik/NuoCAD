@@ -326,7 +326,6 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
-| [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS and upstream's Rust solver, the LGPL, the toolchain |
 | [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` (not used by the app yet) built and measured against today's adapter |
 | [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`, not used by the app yet): the OpenCascade module slice, and solving sketches |
@@ -343,7 +342,6 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/mcp-tutorial.md](docs/mcp-tutorial.md) | Step-by-step tutorial for connecting Claude Code, Codex, Antigravity or any MCP client to NuoCAD (Web and Electron editions; compiled into Help › MCP Tutorial) |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
 | [docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md) | Current upstream pin and status of every tracked port unit |
-| [docs/solidcraft-investigation.md](docs/solidcraft-investigation.md) | Source-level findings and legal analysis behind the SolidCraft port |
 | [tests/sessions/README.md](tests/sessions/README.md) | How recorded `.nuocad` sessions and golden-file regression tests work |
 | [demos/README.md](demos/README.md) | The feature demos in Help › Demos…: how to script and record one, and what each demo shows |
 | [docs/plans/README.md](docs/plans/README.md) | Every plan, what it covers and its status |
