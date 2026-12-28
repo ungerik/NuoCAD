@@ -2,7 +2,9 @@
 // features become NuoCAD steps one by one, so the design keeps its history and can be edited. What NuoCAD cannot build
 // yet is left out and reported, and so is whatever comes out different.
 
+import { framePoint } from "../geom/frame.js";
 import type { Frame, Vec3 } from "../geom/types.js";
+import { dot, sub } from "../geom/vec3.js";
 import type { GeometryKernel, Vec2 } from "../kernel/types.js";
 import { builtDesign, type PilotCadOps } from "../ops/cadops.js";
 import { unitInfo } from "../ops/expr.js";
@@ -334,7 +336,7 @@ function addCanvases(c: Context, part: Part): void {
 /** Puts an image on the plane `ref`, its axes as upstream has them: NuoCAD turns an image on XZ upright, which upstream does
  *  by the plane it saves, and may lay the axes on a face another way. */
 function insertCanvas(c: Context, ref: unknown, params: Json): void {
-  const frame = c.frameOf(ref);
+  let frame = c.frameOf(ref);
   const type = isObject(ref) ? ref["type"] : undefined;
   if (type === "construction" && frame) {
     c.note("it stays at the place its construction plane has now: a canvas follows none");
@@ -343,7 +345,11 @@ function insertCanvas(c: Context, ref: unknown, params: Json): void {
   }
   c.run("canvas.insert", { ...params, plane: c.plane(ref) });
   const at = c.ops.getState().canvases.at(-1)!.plane;
-  if (!frame || sameFrame(at, frame)) return;
+  if (!frame) return;
+  // A face can have moved along its normal since the image was laid on it, and took the image along.
+  const up = type === "face" && dot(at.normal, frame.normal) > 1 - 1e-9 ? dot(sub(at.origin, frame.origin), frame.normal) : 0;
+  if (up) frame = { ...frame, origin: framePoint(frame, [0, 0, up]) };
+  if (sameFrame(at, frame)) return;
   if (type === "face") c.note("it stays where it was, no longer on its face: NuoCAD lays the axes on this face another way");
   if (!c.undo()) throw new LeftOut("NuoCAD could not lay it as solidcraft does");
   c.run("canvas.insert", { ...params, plane: planeOfFrame(frame) });

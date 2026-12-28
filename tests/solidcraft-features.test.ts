@@ -211,8 +211,10 @@ describe("a round with a radius per edge", () => {
 
   it("says that rounds of different radii that meet make another corner", async () => {
     const at = (edges: number[][]) => converted(documentOf([PLATE, round({ edges, edge_radii: ["1", "2"] })]));
-    expect(what((await at([[0, -5, 10], [5, 0, 10]])).report)).toEqual([expect.stringContaining("the corner is shaped differently")]);
+    expect(what((await at([[0, -5, 10], [5, 0, 10]])).report)).toEqual([expect.stringContaining("meet at a corner")]);
     expect((await at([[0, -5, 10], [0, 5, 10]])).report.changed).toEqual([]);
+    // One radius, written in two ways.
+    expect((await converted(documentOf([PLATE, round({ edges: [[0, -5, 10], [5, 0, 10]], edge_radii: ["1", "0.5 + 0.5"] })]))).report.changed).toEqual([]);
   });
 
   it("rounds the edges of a face it picks too", async () => {
@@ -324,6 +326,25 @@ describe("where things stand", () => {
     expect(volumes).toEqual({ A: expect.closeTo(400, 6), "A (1)": expect.closeTo(400, 6) });
   });
 
+  it("keeps the pieces of a moved body, and a body moved again, in their component", async () => {
+    const places = { components: [{ id: 1, name: "Arm", parent: 0 }, { id: 2, name: "Leg", parent: 0 }], occurrences: [{ id: 1, component: 1, parent: 0 }, { id: 2, component: 2, parent: 0 }], body_components: { Q: 1 } };
+    const Q = box(1, "Q", [0, 0, 0], [10, 10, 10]), shave = (id: number, scope: string) => box(id, "", [0, 0, 9], [10, 10, 1], { operation: "cut", body_names: [], participants: [scope] });
+    const parted = [Q, box(2, "", [4, 0, 0], [2, 10, 10], { operation: "cut", participants: ["Q"], body_names: ["Q (1)"] })];
+    const at = (r: Awaited<ReturnType<typeof converted>>) => Object.fromEntries([...builtDesign(r.ops).bodies].map(([n, b]) => [n, r.ops.getState().components!.find((k) => k.id === b.component)?.name]));
+    const pieces = await converted(documentOf([...parted, shave(3, "*component:1")], places));
+    expect(pieces.volumes).toEqual({ Q: expect.closeTo(360, 6), "Q (1)": expect.closeTo(360, 6) });
+    expect(at(pieces)).toEqual({ Q: "Arm", "Q (1)": "Arm" });
+    const split = await converted(documentOf([Q, { id: 2, type: "split", name: "Split", body: "Q", plane: { type: "offset", base: XY, distance: "5" }, body_names: ["Q (1)"] }, box(3, "", [0, 0, 0], [1, 1, 10], { operation: "cut", body_names: [], participants: ["*component:1"] })], places));
+    expect(split.volumes).toEqual({ Q: expect.closeTo(495, 6), "Q (1)": expect.closeTo(495, 6) });
+    expect(at(split)).toEqual({ Q: "Arm", "Q (1)": "Arm" });
+    const again = await converted(documentOf([Q, { id: 2, type: "body_transfer", name: "Move", bodies: ["Q"], to: 2 }, shave(3, "*component:2")], places));
+    expect(again.volumes).toEqual({ Q: expect.closeTo(900, 6) });
+    expect(at(again)).toEqual({ Q: "Leg" });
+    const back = await converted(documentOf([Q, { id: 2, type: "body_transfer", name: "Move", bodies: ["Q"], to: 0 }], places));
+    expect(back.report.left_out).toEqual([]);
+    expect(at(back)["Q"]).not.toBe("Arm");
+  });
+
   it("takes from the projected halves of a circle the one the file has", async () => {
     const points = (link: Json) => [{ id: "origin", pos: [0, 0], fixed: true }, { id: "q0", pos: [2, 0], ...link }, { id: "q1", pos: [-2, 0], ...link }];
     const arcs = (link: Json) => [{ id: "low", type: "arc", c: 0, a: 2, b: 1, ...link }, { id: "high", type: "arc", c: 0, a: 1, b: 2, ...link }];
@@ -410,6 +431,10 @@ describe("files a design holds", () => {
     const moved = await laid(frame([3, 2, 10], [0, 1, 0]));
     expect(moved.plane).toMatchObject({ origin: [3, 2, 10], xDir: [0, 1, 0] });
     expect(what(moved.report)).toEqual([expect.stringContaining("another way")]);
+    // The face has gone up to 10 since the image was laid on it at 6, and took the image along.
+    const lifted = await laid(frame([0, 0, 6], [1, 0, 0]));
+    expect(lifted.plane.origin).toEqual([0, 0, 10]);
+    expect(lifted.report.changed).toEqual([]);
     expect(what((await laid(XY, { component: 7 })).report)).toEqual([expect.stringContaining("its component is not in the design")]);
   });
 

@@ -338,7 +338,9 @@ const fillet: Converter = (c, x) => {
     // picked face have no place of their own to be found by again, so their radius goes first.
     // Of the others the largest is first: a smaller round ends on a larger one, not the other way round.
     const ofFaces = (r: { readonly indices: readonly number[] }) => (r.indices.includes(-1) ? 0 : 1);
-    if (c.picks.meet([...byRadius.values()].map((r) => r.refs))) c.note("its rounds of different radii meet at a corner, which NuoCAD makes one after the other: the corner is shaped differently");
+    const byValue = new Map<number, PickRef[]>();
+    for (const [r, { refs }] of byRadius) byValue.set(c.num(r), [...(byValue.get(c.num(r)) ?? []), ...refs]);
+    if (c.picks.meet([...byValue.values()])) c.note("its rounds of different radii meet at a corner, and NuoCAD makes one after the other: the corner and the edges that run on from it are shaped differently");
     [...byRadius].sort(([p, a], [q, b]) => ofFaces(a) - ofFaces(b) || c.num(q) - c.num(p)).forEach(([radius, { refs, indices }], step) => {
       c.run("solid.fillet", { edges: step === 0 ? refs : unique(indices.map((i) => c.edge(list(x["edges"])[i], list(x["edge_names"])[i], x["body"]))), radius });
     });
@@ -608,12 +610,17 @@ const split: Converter = (c, x) => {
   // Another number of pieces than upstream had, or a name that is taken.
   if (typeof r === "string") r = c.run("solid.split_body", params);
   c.madeBodies(r, names);
+  c.putWith(String(params["body"]), r.created_bodies);
 };
 
 const bodyTransfer: Converter = (c, x) => {
   // NuoCAD keeps the bodies where they are in the design, as upstream's own transform does.
   idle(x, "from", "transform");
-  c.run("component.move_bodies", { bodies: c.bodies(x["bodies"]), component: c.componentOf(x["to"]) });
+  const component = c.componentOf(x["to"]), names = c.bodies(x["bodies"]), built = builtDesign(c.ops).bodies;
+  // One the file records elsewhere stands in its feature's component until the end of the conversion.
+  const bodies = names.filter((n) => built.get(n)!.component !== component);
+  if (bodies.length || !names.length) c.run("component.move_bodies", { bodies, component });
+  c.put(names, component);
 };
 
 const thicken: Converter = (c, x) => {
@@ -909,6 +916,7 @@ function separate(c: Context, body: string, names: (string | undefined)[], depth
   }
   c.parting.add(r.feature);
   c.madeBodies(r, [next]);
+  c.putWith(body, r.created_bodies);
   for (const name of [body, ...r.created_bodies]) separate(c, name, names, depth + 1, upstream);
 }
 

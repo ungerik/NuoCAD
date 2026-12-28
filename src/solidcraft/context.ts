@@ -316,14 +316,34 @@ export class Context {
     const moved = this.movedBodies();
     return [...builtDesign(this.ops).bodies].filter(([n, b]) => (moved.get(n) ?? b.component) === component && this.kernel.openEdges(b.body) === 0).map(([n]) => n);
   }
-  /** The bodies the file has in another component than their feature's, by NuoCAD's names, and that component. */
+  /** The bodies that belong to a component other than by their feature's, by NuoCAD's names, and that component: as a
+   *  feature put them, else as the file records it. */
   movedBodies(): Map<string, string> {
-    const moved = new Map<string, string>(), records = this.document["body_components"];
+    const moved = new Map<string, string>(), records = this.document["body_components"], recorded = new Map<string, string>();
     for (const [name, id] of Object.entries(isObject(records) ? records : {})) {
-      const body = this.findBody(name), to = typeof id === "number" ? this.components.get(id) : undefined;
-      if (body !== undefined && to !== undefined) moved.set(body, to);
+      const maker = this.makers.get(name), to = typeof id === "number" ? this.components.get(id) : undefined;
+      if (maker !== undefined && to !== undefined) recorded.set(maker, to);
+    }
+    if (!recorded.size && !this.putIn.size) return moved;
+    for (const [name, { maker }] of builtDesign(this.ops).bodies) {
+      const to = this.putIn.get(maker) ?? recorded.get(maker);
+      if (to !== undefined) moved.set(name, to);
     }
     return moved;
+  }
+  /** The component a feature put a body in, by the step that made the body: it wins over the file's record. */
+  private readonly putIn = new Map<string, string>();
+  put(bodies: readonly string[], component: string): void {
+    const built = builtDesign(this.ops).bodies;
+    for (const n of bodies) {
+      const maker = built.get(n)?.maker;
+      if (maker !== undefined) this.putIn.set(maker, component);
+    }
+  }
+  /** Leaves the pieces a step parted from `whole` in the component `whole` belongs to, as upstream does. */
+  putWith(whole: string, pieces: readonly string[]): void {
+    const owner = this.movedBodies().get(whole);
+    if (owner !== undefined) this.put(pieces, owner);
   }
   private ownBodies(op: string): Record<string, unknown> {
     const own = this.solidsOf(this.component);

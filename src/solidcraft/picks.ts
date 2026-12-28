@@ -201,7 +201,6 @@ function boxOf(mesh: DisplayTessellation): Box {
 
 const outside = (b: Box, p: Vec3): number => Math.hypot(...[0, 1, 2].map((k) => Math.max(0, b.min[k]! - p[k]!, p[k]! - b.max[k]!)));
 
-/** How far `p` is from edge `i` of a tessellated body, by its polyline. */
 /** The two ends of an edge; none for one that closes on itself. */
 function edgeEnds(mesh: DisplayTessellation, i: number): Vec3[] {
   const e = mesh.edges[i];
@@ -211,6 +210,7 @@ function edgeEnds(mesh: DisplayTessellation, i: number): Vec3[] {
   return distance(ends[0]!, ends[1]!) <= MESH ? [] : ends;
 }
 
+/** How far `p` is from edge `i` of a tessellated body, by its polyline. */
 function edgeDistance(mesh: DisplayTessellation, i: number, p: Vec3): number {
   const e = mesh.edges[i];
   if (!e) return Infinity;
