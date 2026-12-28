@@ -285,6 +285,7 @@ scripts/macos-local-signing.sh  # once per Mac: an identity local macOS builds a
 bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
 scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
+scripts/test.sh --affected      # run only the vitest files a change can affect while working (does not replace scripts/test.sh)
 ```
 
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
@@ -302,7 +303,7 @@ lockfile pins (`v0.12.0`); to run a checkout instead, see [plugins/nuocad/README
 
 Supported tool versions: `bash` ≥ 3.2 (macOS's default works; no `mapfile`, no associative arrays),
 `git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`), `node` ≥ 22 (the
-plugin's listing suite, which `bun run test` runs).
+plugin's listing suite, which `bun run test` runs, and `scripts/test.sh --affected`).
 `cargo` and `rustup` are needed only by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference

@@ -17,6 +17,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 import zlib
 
 if os.environ.get("FAKE_APP_EXIT") == "1":
@@ -34,6 +35,18 @@ def log(entry):
     if log_path:
         with lock, open(log_path, "a") as f:
             f.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def end_with_the_fixtures():
+    """Ends this process once the folder of $FAKE_APP_LOG is gone: a run that is ended early cannot reach it, as the capture
+    script starts the app in a session of its own."""
+    while os.path.isdir(os.path.dirname(log_path)):
+        time.sleep(0.5)
+    os._exit(0)
+
+
+if log_path:
+    threading.Thread(target=end_with_the_fixtures, daemon=True).start()
 
 
 def png(path, w, h):

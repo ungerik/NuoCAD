@@ -2,13 +2,49 @@
 # Negative fixtures (plan §9): each case runs a script against a fake upstream checkout (fake-repo.sh)
 # or a scratch copy of the repo's docs, and asserts an exit code and a substring of stderr. No cargo,
 # no network. Prints one line per case; exit 1 when any case fails.
+#
+#   scripts/tests/run.sh              every case: the parts below at the same time (scripts/lib/parts.sh)
+#   scripts/tests/run.sh --part <i>   the cases of one part
+#
+# A part is a stretch of this file, `elif part <i>; then` to the next. It has a $TMP and a fake checkout of its own and
+# sees no variable or file of another part, so what several parts need is a function before the first one. A new section
+# goes into the part it fits; one that takes long may become a part of its own, with the next number.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 S="$ROOT/scripts"
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-fixtures.XXXXXX")
-# An early end waits for the background cases (expect_later): they still write below $TMP.
-trap 'wait; rm -rf "$TMP"' EXIT
+PARTS=$(grep -cE '^(el)?if part [0-9]' "$HERE/run.sh")
+CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+if [ $# -eq 0 ]; then
+  # The checks look for some files from the repository's root (tsx, for scripts/electron-package.ts).
+  cd "$ROOT"
+  TMP=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-fixtures.XXXXXX")
+  # shellcheck source=../lib/parts.sh
+  . "$S/lib/parts.sh"
+  trap 'rm -rf "$TMP"' EXIT
+  # HUP, when the terminal closes: without it the parts would run on by themselves.
+  trap 'stop_parts; exit 129' HUP
+  trap 'stop_parts; exit 130' INT
+  trap 'stop_parts; exit 143' TERM
+  # A processor stays free for the cases a part runs in the background; most parts wait on one process at a time.
+  run_parts "$TMP" "$PARTS" "$((CORES > 2 ? CORES - 1 : 1))" "$HERE/run.sh" || exit 1
+  exit 0
+fi
+PART=${2:-}
+{ [ "$1" = --part ] && [[ $PART =~ ^[1-9][0-9]?$ ]] && [ "$PART" -le "$PARTS" ]; } || { echo "usage: scripts/tests/run.sh [--part <1 to $PARTS>]" >&2; exit 2; }
+part() { [ "$PART" = "$1" ]; }
+# No signature on the fixtures' commits, whatever the user's git does: gpg-agent runs out of memory when parts sign at once.
+for key in commit.gpgsign tag.gpgsign; do
+  export GIT_CONFIG_COUNT=$((${GIT_CONFIG_COUNT:-0} + 1))
+  export "GIT_CONFIG_KEY_$((GIT_CONFIG_COUNT - 1))=$key" "GIT_CONFIG_VALUE_$((GIT_CONFIG_COUNT - 1))=false"
+done
+cd "$ROOT"
+# Always a folder made here, as it is deleted at the end.
+TMP=$(mktemp -d "${3:-${TMPDIR:-/tmp}}/nuocad-fixtures.XXXXXX")
+# An early end waits for the background cases (expect_later): they still write below $TMP. The fake app of the capture cases,
+# in a process group of its own, ends by itself when its folder is gone.
+trap 'trap "" HUP INT TERM; wait; rm -rf "$TMP"' EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 PASS=0 FAIL=0
@@ -26,11 +62,12 @@ expect() {
   fi
 }
 
-# expect_later <as expect>: the case in the background, at most one per processor, for a case nothing after it reads or
-# changes a file of (the doc checks, each about 1.5 s on a scratch copy of its own). settle_later waits for them, prints
-# their lines in order and counts them.
-LATER=0 LATER_MAX=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-[ "$LATER_MAX" -le 8 ] || LATER_MAX=8
+# expect_later <as expect>: the case in the background, at most three at a time (the other parts run as well), for a case
+# nothing after it reads or changes a file of (the doc checks, each about 1.5 s on a scratch copy of its own).
+# settle_later waits for them, prints their lines in order and counts them.
+LATER=0 LATER_MAX=$((CORES / 4))
+[ "$LATER_MAX" -le 3 ] || LATER_MAX=3
+[ "$LATER_MAX" -ge 1 ] || LATER_MAX=1
 expect_later() {
   while [ "$(jobs -rp | wc -l)" -ge "$LATER_MAX" ]; do sleep 0.05; done
   LATER=$((LATER + 1))
@@ -53,10 +90,14 @@ settle_later() {
 }
 
 # A scratch copy of the repo's demos, docs, scripts and spec so checks that render or diff never touch the checkout.
+# macOS copies on write (cp -c), which takes less than half the time; other systems' cp has no such flag.
+COPY="cp -R"
+if cp -c "$HERE/run.sh" "$TMP/clone" 2>/dev/null; then COPY="cp -cR"; fi
+rm -f "$TMP/clone"
 scratch() {
   local d="$TMP/scratch-$1"
   mkdir -p "$d"
-  cp -R "$ROOT/demos" "$ROOT/docs" "$ROOT/listings" "$ROOT/plugins" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
+  $COPY "$ROOT/demos" "$ROOT/docs" "$ROOT/listings" "$ROOT/plugins" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
   ln -s "$ROOT/node_modules" "$d/node_modules"
   cp "$ROOT/README.md" "$ROOT/ATTRIBUTION.md" "$ROOT/CHANGELOG.md" "$ROOT/TODOS.md" "$ROOT/LICENSE" "$ROOT/NOTICE" \
     "$ROOT/CLA.md" "$ROOT/CONTRIBUTING.md" "$ROOT/AGENTS.md" "$ROOT/package.json" "$d/"
@@ -67,6 +108,62 @@ FAKE="$TMP/fake"
 CLI=$("$HERE/fake-repo.sh" "$FAKE")
 SHA=$(git -C "$FAKE" rev-parse HEAD)
 
+# What more than one part needs. The fake checkout moves on twice: HEAD2 renames inspect.silhouette → inspect.outline, adds
+# a key to solid.extrude's params and touches features.rs; HEAD3 rewords sketch.create's params doc without changing its
+# keys: wording-only, not a type-level change.
+upstream_renames() {
+  sed -i.bak 's/inspect.silhouette/inspect.outline/' "$FAKE/bin/solidcraft-cli" "$FAKE/crates/engine/src/cmd/features.rs" && rm -f "$FAKE/bin/solidcraft-cli.bak" "$FAKE/crates/engine/src/cmd/features.rs.bak"
+  sed -i.bak 's/distance: expr; sketch?: id/distance: expr; taper?: angle; sketch?: id/' "$FAKE/bin/solidcraft-cli" && rm -f "$FAKE/bin/solidcraft-cli.bak"
+  git -C "$FAKE" commit -q -am "fixture: rename and a new key"
+  HEAD2=$(git -C "$FAKE" rev-parse HEAD)
+}
+upstream_rewords() {
+  sed -i.bak 's/plane: XY|XZ|YZ; name?/plane: XY|XZ|YZ (named); name?/' "$FAKE/bin/solidcraft-cli" && rm -f "$FAKE/bin/solidcraft-cli.bak"
+  git -C "$FAKE" commit -q -am "fixture: reword a params doc"
+  HEAD3=$(git -C "$FAKE" rev-parse HEAD)
+}
+# A CLI that always fails: a run that passes with it extracted nothing.
+failing_cli() { printf '#!/bin/sh\nexit 1\n' > "$TMP/failing-cli"; chmod +x "$TMP/failing-cli"; }
+# Crafted snapshots for catalogue_diff in $CD, base and head, with a ledger; rledger.json renames solid.fillet.
+catalogue_snapshots() {
+CD="$TMP/catdiff"; mkdir -p "$CD/base" "$CD/head"
+cat > "$CD/ledger.json" <<'EOF'
+{"scope": {"ids": ["solid.extrude", "solid.fillet"], "prefixes": ["sketch."], "exclude": ["sketch.legacy"], "featureKinds": ["Extrude", "Fillet", "Sketch"]},
+ "renames": {"solid.chamfer_old": "solid.chamfer"},
+ "units": [{"kind": "command", "id": "solid.extrude", "status": "ported"}, {"kind": "command", "id": "sketch.create", "status": "not_started"},
+           {"kind": "featureKind", "id": "Extrude", "status": "reconciled"}, {"kind": "featureKind", "id": "Sketch", "status": "ported"}]}
+EOF
+cat > "$CD/base/solidcraft-commands.json" <<'EOF'
+{"commands": [
+ {"id": "solid.extrude", "label": "Extrude", "tab": "SOLID", "panel": "CREATE", "params": "distance: expr; sketch?: id"},
+ {"id": "solid.fillet", "label": "Fillet", "tab": "SOLID", "panel": "MODIFY", "params": "edges: [refs]; radius: expr"},
+ {"id": "solid.chamfer_old", "label": "Chamfer", "tab": "SOLID", "panel": "MODIFY", "params": "distance: expr"},
+ {"id": "sketch.create", "label": "Create Sketch", "tab": "SKETCH", "panel": "CREATE", "params": "plane: XY|XZ|YZ"},
+ {"id": "sketch.legacy", "label": "Legacy", "tab": "", "panel": "", "params": ""},
+ {"id": "inspect.x", "label": "X", "tab": "", "panel": "", "params": ""}]}
+EOF
+cat > "$CD/head/solidcraft-commands.json" <<'EOF'
+{"commands": [
+ {"id": "solid.extrude", "label": "Extrude", "tab": "SOLID", "panel": "CREATE", "params": "distance: expr; taper?: deg; sketch?: id"},
+ {"id": "solid.chamfer", "label": "Chamfer", "tab": "SOLID", "panel": "MODIFY", "params": "distance: expr"},
+ {"id": "sketch.create", "label": "Create Sketch", "tab": "SKETCH", "panel": "CREATE", "params": "plane: XY|XZ|YZ (named)"}]}
+EOF
+cat > "$CD/base/solidcraft-features.json" <<'EOF'
+{"variants": [{"name": "Extrude", "fields": [{"name": "sketch", "type": "SketchId"}, {"name": "extent", "type": "Extent"}]},
+              {"name": "Fillet", "fields": [{"name": "edges", "type": "Vec<EdgeRef>"}]},
+              {"name": "Sketch", "fields": [{"name": "plane", "type": "PlaneRef"}]}, {"name": "Loft", "fields": []}]}
+EOF
+cat > "$CD/head/solidcraft-features.json" <<'EOF'
+{"variants": [{"name": "Extrude", "fields": [{"name": "sketch", "type": "SketchId"}, {"name": "extent", "type": "ExtentV2"}, {"name": "taper", "type": "Angle"}]},
+              {"name": "Sketch", "fields": [{"name": "plane", "type": "PlaneRef"}]}, {"name": "Revolve", "fields": []}]}
+EOF
+jq '.renames = {"solid.fillet": "solid.round"} | .units += [{"kind": "command", "id": "solid.fillet", "status": "ported"}]' "$CD/ledger.json" > "$CD/rledger.json"
+# A second head, where that id is renamed and gains a params key.
+jq '.commands |= map(if .id == "solid.fillet" then .id = "solid.round" | .params = "edges: [refs]; radius: expr; setback?: expr" else . end)' "$CD/base/solidcraft-commands.json" > "$CD/rn.json"
+mkdir -p "$CD/rh"; mv "$CD/rn.json" "$CD/rh/solidcraft-commands.json"; cp "$CD/base/solidcraft-features.json" "$CD/rh/"
+}
+
+if part 1; then
 # --- D8 extract against the fake repo (stub CLI, no cargo) ---------------------------------------------
 expect "extract: --help exits 0" 0 "usage:" -- "$S/solidcraft-extract.sh" --help
 expect "extract: unknown flag exits 2 with usage" 2 "usage:" -- "$S/solidcraft-extract.sh" --bogus
@@ -148,6 +245,7 @@ import sys; p=sys.argv[1]; s=open(p).read(); s=s.replace("E_NETWORK|3|e_network|
 PY
 expect_later "check-port-docs: code used by a script but not registered → E_CODE_UNANCHORED" 1 "E_IMAGINARY is used by a script but not defined" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
+elif part 2; then
 # --- batch validation ------------------------------------------------------------------------------------
 jq '.steps[1].params.sketch = {"$ref": "#/steps/4/result/feature"}' "$ROOT/spec/examples/plate.batch.json" > "$TMP/fwd.json"
 expect "validate-batch: forward \$ref rejected" 1 "forward reference" -- bun "$S/lib/validate-batch.ts" "$TMP/fwd.json"
@@ -206,6 +304,7 @@ expect "gen-ledger-units: a feature kind's stale line makes the ledger stale" 1 
 D=$(scratch mcptut); printf '\n// stale\n' >> "$D/src/ui/generated/mcp-tutorial.ts"
 expect_later "check-port-docs: stale mcp-tutorial render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
+elif part 3; then
 # --- D12 redaction and dry run ----------------------------------------------------------------------------
 expect "count-tool-tokens: --dry-run needs no key" 0 "dry run:" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts" --dry-run
 expect "count-tool-tokens: E_NO_API_KEY without a key" 3 "E_NO_API_KEY" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts"
@@ -244,6 +343,32 @@ expect "test.sh --bench: a limit that is no number exits 2" 2 "takes a positive 
 # vitest dies while it writes the report.
 expect "test.sh --bench: a case over its limit exits 1" 1 "stopped after 0.2 s" -- sh -c "'$S/test.sh' --bench --limit 0.2 t2med_pipe_elbow 1>&2"
 
+# The parts of this file run at the same time and must still fail as one run did: for a failed case, a part that dies early,
+# one that breaks after its last case and one that ran nothing. The output keeps the parts' order, and an end by TERM
+# leaves no process and no folder. scripts/tests/fake-parts.sh stands in for this file.
+parts_of() { mkdir -p "$TMP/parts"; KINDS="$1" "$HERE/fake-parts.sh" "$(mktemp -d "$TMP/parts/XXXXXX")"; }
+expect "run_parts: the parts' cases add up" 0 "6 passed, 0 failed" -- parts_of "ok ok ok"
+expect "run_parts: ... and print in the parts' order, whichever ends first" 0 "part 1 ok part 2 ok part 3 ok" -- sh -c "KINDS='ok ok ok' '$HERE/fake-parts.sh' '$(mktemp -d "$TMP/parts/XXXXXX")' 2>&1 | tr -s '\\n ' ' '"
+expect "run_parts: a failed case in one part fails the run" 1 "5 passed, 1 failed" -- parts_of "ok fails ok"
+expect "run_parts: a part that dies early fails the run and is named" 1 "part 2 of 3 ended early, exit 3" -- parts_of "ok dies ok"
+expect "run_parts: a part that breaks after its last case fails the run" 1 "part 1 of 2: exit 4 after its last case" -- parts_of "late ok"
+expect "run_parts: a part without a case fails the run" 1 "part 2 of 2 ran no case" -- parts_of "ok empty"
+mkdir -p "$TMP/parts/term"
+KINDS="hangs hangs" "$HERE/fake-parts.sh" "$TMP/parts/term" 2>/dev/null &
+RUNNING=$!
+for _ in $(seq 1 40); do [ "$(cat "$TMP/parts/term/"*.log 2>/dev/null | grep -c hangs)" -eq 2 ] && break; sleep 0.25; done
+BELOW=$(pgrep -P "$RUNNING" | tr '\n' ' ')
+kill -TERM "$RUNNING"; GOT=0; wait "$RUNNING" || GOT=$?
+expect "run_parts: TERM ends the run and its parts" 0 "" -- sh -c "test '$GOT' = 143 && test \$(echo $BELOW | wc -w) -eq 2 && for p in $BELOW; do ! kill -0 \$p 2>/dev/null || exit 1; done"
+expect "run_parts: ... and each part has removed its folder" 0 "" -- sh -c "! test -e '$TMP/parts/term/1/own' && ! test -e '$TMP/parts/term/2/own'"
+mkdir -p "$TMP/parts/early"
+KINDS="hangs hangs" "$HERE/fake-parts.sh" "$TMP/parts/early" 2>/dev/null &
+RUNNING=$!; sleep 0.02; SINCE=$SECONDS; kill -TERM "$RUNNING"; wait "$RUNNING" || true
+expect "run_parts: TERM while the parts are starting does not wait for them" 0 "" -- test "$((SECONDS - SINCE))" -lt 30
+mkdir -p "$TMP/given"; : > "$TMP/given/kept"
+expect "run.sh: a part that ends at once leaves the folder it is given" 0 "" -- sh -c "! GIT_DIR=/dev/null '$HERE/run.sh' --part 4 '$TMP/given' 2>/dev/null && test -f '$TMP/given/kept'"
+expect "run.sh: an unknown part exits 2 with usage" 2 "usage: scripts/tests/run.sh" -- "$HERE/run.sh" --part 0
+
 # --- benchcad-lift.py: the notes in selection.md, and the download ------------------------------------------
 # Value: protects=the notes people wrote survive a rewrite of selection.md, however the table is indented, and a row the
 # parser cannot read or two notes on one record stop the script; a download that is not the pinned file never gets the
@@ -278,11 +403,7 @@ expect "benchcad-lift: and nothing of it stays in the cache" 0 "" -- sh -c "test
 D=$(scratch sync)
 "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$CLI" --out "$D/docs/generated" >/dev/null 2>&1
 jq --arg pin "$SHA" '.pin = $pin | .renames = {"inspect.silhouette": "inspect.outline"} | .pending = [{"unit":"command:solid.extrude","what":"fixture event","seenAt":"abc1234"}] | .units = [{"id":"solid.extrude","kind":"command","source":"crates/engine/src/cmd/features.rs","target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"fixture"},{"id":"Sketch","kind":"featureKind","source":null,"target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"fixture: unknown source"}]' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
-# upstream moves: rename inspect.silhouette → inspect.outline, add a key to solid.extrude's params, touch features.rs
-sed -i.bak 's/inspect.silhouette/inspect.outline/' "$FAKE/bin/solidcraft-cli" "$FAKE/crates/engine/src/cmd/features.rs" && rm -f "$FAKE/bin/solidcraft-cli.bak" "$FAKE/crates/engine/src/cmd/features.rs.bak"
-sed -i.bak 's/distance: expr; sketch?: id/distance: expr; taper?: angle; sketch?: id/' "$FAKE/bin/solidcraft-cli" && rm -f "$FAKE/bin/solidcraft-cli.bak"
-git -C "$FAKE" commit -q -am "fixture: rename and a new key"
-HEAD2=$(git -C "$FAKE" rev-parse HEAD)
+upstream_renames
 expect "sync: reports the rename, the type-level change on a ported unit, and the pending event" 0 "1 skipped" -- env NUOCAD_FAKE_CLI="$CLI" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD2' > '$TMP/sync.md'"
 expect "sync: rename per renames map" 0 "" -- grep -q 'inspect.silhouette` → `inspect.outline' "$TMP/sync.md"
 # Value: protects=a ported unit with source null is skipped with a note and counted as skipped, never silently dropped; fails_when=the skip branch is removed or the count omits it; why_new=no other fixture has a source-less unit; seam=none; no_claim=none beyond protects
@@ -308,10 +429,7 @@ jq '.steps[0].command = "sketch.nothing"' "$ROOT/spec/examples/plate.batch.json"
 expect "validate-batch: command outside the scope rejected" 1 "not in the catalogue scope" -- bun "$S/lib/validate-batch.ts" "$TMP/unknown.json"
 jq '.steps[3].params.distance = true' "$ROOT/spec/examples/plate.batch.json" > "$TMP/schema.json"
 expect "validate-batch: authored paramsSchema violation rejected" 1 "params/distance: must be number" -- bun "$S/lib/validate-batch.ts" "$TMP/schema.json"
-# upstream rewords sketch.create's params doc without changing its keys: wording-only, not a type-level change
-sed -i.bak 's/plane: XY|XZ|YZ; name?/plane: XY|XZ|YZ (named); name?/' "$FAKE/bin/solidcraft-cli" && rm -f "$FAKE/bin/solidcraft-cli.bak"
-git -C "$FAKE" commit -q -am "fixture: reword a params doc"
-HEAD3=$(git -C "$FAKE" rev-parse HEAD)
+upstream_rewords
 expect "sync: reworded params doc counts as wording-only" 0 "1 params-changed, 1 wording-only" -- env NUOCAD_FAKE_CLI="$CLI" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3' > '$TMP/sync2.md'"
 expect "sync: wording-only change named in the report" 0 "" -- sh -c "grep -A2 'Wording-only params changes:' '$TMP/sync2.md' | grep -q '^- \`sketch.create\` (in scope)$'"
 jq '.units = []' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
@@ -342,45 +460,12 @@ expect "sync: a lastReconciled missing from the checkout is skipped with a note"
 # reconciled rows stop counting as tracked, exclusions or renames raise events, or field types are no longer compared;
 # why_new=the sync cases produce only one type-level change and never read the events or the summary counts;
 # seam=none; no_claim=none beyond protects.
-CD="$TMP/catdiff"; mkdir -p "$CD/base" "$CD/head"
-cat > "$CD/ledger.json" <<'EOF'
-{"scope": {"ids": ["solid.extrude", "solid.fillet"], "prefixes": ["sketch."], "exclude": ["sketch.legacy"], "featureKinds": ["Extrude", "Fillet", "Sketch"]},
- "renames": {"solid.chamfer_old": "solid.chamfer"},
- "units": [{"kind": "command", "id": "solid.extrude", "status": "ported"}, {"kind": "command", "id": "sketch.create", "status": "not_started"},
-           {"kind": "featureKind", "id": "Extrude", "status": "reconciled"}, {"kind": "featureKind", "id": "Sketch", "status": "ported"}]}
-EOF
-cat > "$CD/base/solidcraft-commands.json" <<'EOF'
-{"commands": [
- {"id": "solid.extrude", "label": "Extrude", "tab": "SOLID", "panel": "CREATE", "params": "distance: expr; sketch?: id"},
- {"id": "solid.fillet", "label": "Fillet", "tab": "SOLID", "panel": "MODIFY", "params": "edges: [refs]; radius: expr"},
- {"id": "solid.chamfer_old", "label": "Chamfer", "tab": "SOLID", "panel": "MODIFY", "params": "distance: expr"},
- {"id": "sketch.create", "label": "Create Sketch", "tab": "SKETCH", "panel": "CREATE", "params": "plane: XY|XZ|YZ"},
- {"id": "sketch.legacy", "label": "Legacy", "tab": "", "panel": "", "params": ""},
- {"id": "inspect.x", "label": "X", "tab": "", "panel": "", "params": ""}]}
-EOF
-cat > "$CD/head/solidcraft-commands.json" <<'EOF'
-{"commands": [
- {"id": "solid.extrude", "label": "Extrude", "tab": "SOLID", "panel": "CREATE", "params": "distance: expr; taper?: deg; sketch?: id"},
- {"id": "solid.chamfer", "label": "Chamfer", "tab": "SOLID", "panel": "MODIFY", "params": "distance: expr"},
- {"id": "sketch.create", "label": "Create Sketch", "tab": "SKETCH", "panel": "CREATE", "params": "plane: XY|XZ|YZ (named)"}]}
-EOF
-cat > "$CD/base/solidcraft-features.json" <<'EOF'
-{"variants": [{"name": "Extrude", "fields": [{"name": "sketch", "type": "SketchId"}, {"name": "extent", "type": "Extent"}]},
-              {"name": "Fillet", "fields": [{"name": "edges", "type": "Vec<EdgeRef>"}]},
-              {"name": "Sketch", "fields": [{"name": "plane", "type": "PlaneRef"}]}, {"name": "Loft", "fields": []}]}
-EOF
-cat > "$CD/head/solidcraft-features.json" <<'EOF'
-{"variants": [{"name": "Extrude", "fields": [{"name": "sketch", "type": "SketchId"}, {"name": "extent", "type": "ExtentV2"}, {"name": "taper", "type": "Angle"}]},
-              {"name": "Sketch", "fields": [{"name": "plane", "type": "PlaneRef"}]}, {"name": "Revolve", "fields": []}]}
-EOF
+catalogue_snapshots
 expect "catalogue_diff: runs on two crafted snapshots" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/ledger.json' --base '$CD/base' --head '$CD/head' --out-events '$CD/events.json' > '$CD/diff.md' 2> '$CD/summary.json'"
 expect "catalogue_diff: summary counts (a rename absorbs its removal)" 0 "" -- jq -e '. == {"ids_added": 0, "ids_removed": 3, "renamed": 1, "params_changed": 1, "wording_only": 1, "variants_added": 1, "variants_removed": 2, "fields_changed": 1, "types_changed": 0, "events": 4}' "$CD/summary.json"
 expect "catalogue_diff: one event per tracked or in-scope move, none for excluded or untracked" 0 "" -- jq -e '[.[].unit] == ["command:solid.extrude", "command:solid.fillet", "featureKind:Extrude", "featureKind:Fillet"]' "$CD/events.json"
 expect "catalogue_diff: the field event names the added and the retyped field" 0 "" -- jq -e '.[] | select(.unit == "featureKind:Extrude") | .what | test("^fields \\+\\[.taper.\\] -\\[\\] changed\\[.extent.\\]$")' "$CD/events.json"
 # a tracked command renamed upstream with a params change in the same window still raises an event
-jq '.commands |= map(if .id == "solid.fillet" then .id = "solid.round" | .params = "edges: [refs]; radius: expr; setback?: expr" else . end)' "$CD/base/solidcraft-commands.json" > "$CD/rn.json"
-mkdir -p "$CD/rh"; mv "$CD/rn.json" "$CD/rh/solidcraft-commands.json"; cp "$CD/base/solidcraft-features.json" "$CD/rh/"
-jq '.renames = {"solid.fillet": "solid.round"} | .units += [{"kind": "command", "id": "solid.fillet", "status": "ported"}]' "$CD/ledger.json" > "$CD/rledger.json"
 expect "catalogue_diff: a rename with a params change is an event for the tracked unit" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/rledger.json' --base '$CD/base' --head '$CD/rh' --out-events '$CD/revents.json' >/dev/null 2>'$CD/rsummary.json' && jq -e '.renamed == 1 and .params_changed == 1' '$CD/rsummary.json' >/dev/null && jq -e 'any(.[]; .unit == \"command:solid.fillet\" and (.what | test(\"renamed upstream to solid.round\")))' '$CD/revents.json' >/dev/null"
 
 # a convention change inside a type a tracked variant reaches (Extent's serde default) is an event for it,
@@ -405,6 +490,9 @@ expect_later "check-port-docs: TypeScript code mirror drifts → E_CODE_UNANCHOR
 D=$(scratch anchor); grep -v '^#### E_NETWORK$' "$D/docs/solidcraft-porting-guide.md" > "$D/g.md" && mv "$D/g.md" "$D/docs/solidcraft-porting-guide.md"
 expect_later "check-port-docs: registered code without its guide heading → E_CODE_UNANCHORED" 1 "error code E_NETWORK has no anchor in docs/solidcraft-porting-guide.md" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
+elif part 4; then
+upstream_renames
+upstream_rewords
 # --- second /ship coverage pass: scope typos, piped dry run, sync at the pin --------------------------------
 # Value: protects=a Python check that crashes (here on a non-UTF-8 byte) fails the doc check instead of reading as
 # "no findings"; fails_when=the crash guard reads the exit code again (python exits 1 on a traceback, as on findings);
@@ -480,10 +568,14 @@ expect "count-tool-tokens: --dry-run JSON survives a pipe, with enum, alternativ
 D=$(scratch atpin)
 "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$HEAD3" --cli-bin "$CLI" --out "$D/docs/generated" >/dev/null 2>&1
 jq --arg pin "$HEAD3" '.pin = $pin | .renames = {} | .pending = [] | .ui = {"baseline": $pin, "paths": ["crates/engine/src/cmd"]} | .units = [{"id":"solid.extrude","kind":"command","source":"crates/engine/src/cmd/features.rs:3","target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"reconciled at the pin"}]' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
-printf '#!/bin/sh\nexit 1\n' > "$TMP/failing-cli"; chmod +x "$TMP/failing-cli"
+failing_cli
 expect "sync: at the pin nothing is extracted, with a zero summary" 0 "checked 1 units at ${HEAD3:0:12}..${HEAD3:0:12}: 0 changed, 0 params-changed, 0 wording-only, 0 skipped, 0 pending" -- env NUOCAD_FAKE_CLI="$TMP/failing-cli" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3' > '$TMP/sync-pin.md'"
 expect "sync: at the pin stdout is empty" 0 "" -- test ! -s "$TMP/sync-pin.md"
 
+elif part 5; then
+upstream_renames
+upstream_rewords
+catalogue_snapshots
 # --- /ship adversarial review (Step 11) fixes ------------------------------------------------------------
 # Value: protects=catalogue_diff treats a param turning optional or required as type-level and raises an event for a
 # reworded params doc on a ported unit; fails_when=KEY_RE drops the `?` again or the wording-only event is removed;
@@ -623,6 +715,10 @@ q="$CD/addported"; mkdir -p "$q"; cp "$CD/base/solidcraft-features.json" "$q/"
 jq '.commands |= map(select(.id != "solid.extrude"))' "$CD/base/solidcraft-commands.json" > "$q/solidcraft-commands.json"
 expect "catalogue_diff: an added id the ledger tracks is tagged ported" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/ledger.json' --base '$q' --head '$CD/base' 2>/dev/null | grep -qF -- '- \`solid.extrude\` **(ported)**'"
 
+elif part 6; then
+upstream_renames
+upstream_rewords
+failing_cli
 # Value: protects=the git-only sections (build inputs, design format, oracle cases, UI commits, ported units grouped
 # per source file) print before the head-side build, so a failed or slow build still leaves them on stdout; --keep
 # keeps the head snapshot, events.json and ui-commits.txt, and a second run at the same head reuses the snapshot;
@@ -825,6 +921,7 @@ expect "ledger: a unit that names no row is refused, nothing written" 1 "no ledg
 expect "ledger: a bare id two rows share is refused with kind:id as the fix, nothing written" 1 "sketch.finish names 2 rows (command:sketch.finish, fixture:sketch.finish)" -- sh -c "$L reconcile sketch.finish --head '$HEAD4' --repo '$FAKE' --note x 2>'$TMP/find.err'; rc=\$?; cat '$TMP/find.err' >&2; grep -q '^fix: name the row as kind:id\$' '$TMP/find.err' && $unchanged || exit 99; exit \$rc"
 cp "$TMP/ledger.find" "$D/docs/solidcraft-port-ledger.json"
 
+elif part 7; then
 # Value: protects=the counts the docs quote at the pin (upstream commands, scope, variants, types, disabled, tools, the
 # pin, ATTRIBUTION's generated rows) are checked against the snapshot, and a reworded sentence is reported, not
 # skipped; fails_when=a fact or the not-found branch is dropped; why_new=two pin moves left stale counts that only a
@@ -1031,9 +1128,7 @@ expect "project: evidence of a file no record names exits 1" 1 "no record: not e
 expect "project: evidence of a file it cannot read is usage" 2 "cannot read" -- bun "$S/project.ts" evidence "$P/exported.nuocad" "$P/missing.stl"
 expect "project: evidence of a design without records says so" 0 "no export records" -- bun "$S/project.ts" evidence "$ROOT/tests/sessions/plate.nuocad"
 
-# Before the capture cases, which hold the fake app to times.
-settle_later
-
+elif part 8; then
 # --- solidcraft-capture.py against a fake app (scripts/tests/fake-solidcraft-app.py; no cargo) --------------
 # Value: protects=every shot action reaches the app as the control protocol request it names, a failing step exits 1
 # with a failed-step still and capture.json, a crashed launch exits 3, the app gets its own folders and never the
@@ -1041,6 +1136,8 @@ settle_later
 # renamed or sends the wrong method, the token handshake or the exit codes break, or close leaves the app running;
 # why_new=/ship coverage of the capture script; seam=scripts/solidcraft-capture.py with --app;
 # no_claim=upstream's real app, its pictures, the cargo build (the skill's Look step checks those by eye).
+# These cases hold the fake app to times (the shortest: a clip started and stopped within a second). They run beside the
+# other parts all the same: 17 copies of this part at once passed beside a whole run, at a load of 154 on 18 processors.
 CAP="$S/solidcraft-capture.py"
 FAKE_APP="$HERE/fake-solidcraft-app.py"
 C="$TMP/capture"
@@ -1219,6 +1316,7 @@ fi
 unset FAKE_APP_LOG
 if [ -n "$OLD_TMPDIR" ]; then export TMPDIR="$OLD_TMPDIR"; else unset TMPDIR; fi
 
+elif part 9; then
 # --- the release of nuocad.com (scripts/build-release.sh, docs/deploy.md) --------------------------------------------
 expect "release: no arguments exit 2 with usage" 2 "usage: scripts/build-release.sh" -- "$S/build-release.sh"
 expect "release: a short sha is refused" 2 "not a full commit sha: abc1234" -- "$S/build-release.sh" abc1234 "$TMP/r.tar.gz"
@@ -1371,5 +1469,52 @@ expect "sources: verify refuses a sources.txt that names no archive" 1 "names no
 expect "sources: node_modules holds the library versions sources.txt is for" 0 "" -- "$S/lgpl-sources.sh" installed
 expect "sources: an unknown command exits 2 with usage" 2 "usage: scripts/lgpl-sources.sh" -- "$S/lgpl-sources.sh" bogus
 
-printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
+elif part 10; then
+# --- test.sh --affected: the vitest files a change can affect (scripts/affected-tests.ts, tests/affected.ts) ---------
+# In a scratch copy with a history of its own: the lane sees what is committed, staged, changed and new, runs what it chose
+# and fails with it, and never lets a run of everything, or of nothing, read as the other. The rules themselves are tested
+# in tests/affected.test.ts.
+D=$(scratch affected)
+# A node_modules folder of its own, as vitest keeps its results there.
+rm "$D/node_modules"; mkdir "$D/node_modules"; ln -s "$ROOT/node_modules/"* "$D/node_modules/"
+cp "$ROOT/.gitignore" "$ROOT/VERSION" "$ROOT/bun.lock" "$ROOT/"tsconfig*.json "$ROOT/"vite*.config.ts "$ROOT/CLAUDE.md" "$ROOT/.gitattributes" "$ROOT/.ship-request.json" "$D/"
+$COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude-plugin" "$ROOT/.github" "$ROOT/.gstack" "$D/"
+# Not the rest of .claude, where agents keep whole worktrees.
+mkdir "$D/.claude"; $COPY "$ROOT/.claude/skills" "$D/.claude/"
+ag() { git -C "$D" -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null "$@"; }
+ag init -q -b main && ag add -A && ag commit -q -m "fixture: the base" && ag checkout -q -b work
+affected() { "$D/scripts/test.sh" --affected --since main "$@"; }
+# Keeps what the lane says, for the cases after it.
+affected_list() { affected --list 2> "$TMP/affected.txt" || return; cat "$TMP/affected.txt"; }
+affected_run() { affected > "$TMP/affected.txt" 2>&1 || return; cat "$TMP/affected.txt"; }
+said() { grep -qxF -- "$1" "$TMP/affected.txt"; }
+expect "test.sh --affected: nothing changed is no pass" 0 "NO TEST RAN: nothing differs from the merge base with main. This is no pass" -- affected
+expect "test.sh --affected: unknown flag exits 2 with usage" 2 "usage: scripts/test.sh --affected" -- affected --no-such-flag
+expect "test.sh --all --affected: usage, as --affected would skip the rest" 2 "--affected goes with no other lane or option" -- "$D/scripts/test.sh" --all --affected
+expect "test.sh --affected: an unknown --since exits 2" 2 "no merge base of HEAD with no-such-ref" -- "$D/scripts/test.sh" --affected --since no-such-ref
+ag mv docs/themes.md docs/themes-moved.md && ag commit -q -m "fixture: a renamed document"
+printf '\n' >> "$D/tests/web.test.ts" && ag add tests/web.test.ts
+printf '\n' >> "$D/plugins/nuocad/package.json"
+printf 'import { expect, it } from "vitest";\nit("runs", () => expect(1).toBe(1));\n' > "$D/tests/new.test.ts"
+expect "test.sh --affected --list: committed, staged, unstaged and new files, a renamed one twice" 0 "affected tests: 5 changed files" -- affected_list
+expect "test.sh --affected --list: ... a test that changed" 0 "" -- said "  tests/web.test.ts  ← tests/web.test.ts"
+expect "test.sh --affected --list: ... a new test" 0 "" -- said "  tests/new.test.ts  ← tests/new.test.ts"
+expect "test.sh --affected --list: ... a test that reads a changed file by its path" 0 "" -- said "  tests/agent-plugin.test.ts  ← plugins/nuocad/package.json"
+expect "test.sh --affected --list: ... what no test reads" 0 "" -- said "no test reads: docs/themes-moved.md, docs/themes.md"
+expect "test.sh --affected --list: ... and that nothing ran" 0 "" -- said "--list: nothing ran"
+ag reset -q --hard
+expect "test.sh --affected: runs what it chose, and says that is not --all" 0 "test files passed. Before a pull request, scripts/test.sh --all" -- affected_run
+expect "test.sh --affected: ... without the words of a passed --all" 1 "" -- grep -q "all stages passed" "$TMP/affected.txt"
+printf 'import { expect, it } from "vitest";\nit("runs", () => expect(1).toBe(2));\n' > "$D/tests/new.test.ts"
+expect "test.sh --affected: a chosen test that fails exits 1" 1 "expected 1 to be 2" -- affected
+rm "$D/tests/new.test.ts"; printf 'const = ;\n' >> "$D/src/mcp/app/viewer/main.ts"
+expect "test.sh --affected --list: a source of the live 3D view that does not build chooses the view's tests" 0 "" -- affected_list
+expect "test.sh --affected --list: ... also the one that opens the page" 0 "" -- said "  tests/browser-live-view.test.ts  ← src/mcp/app/viewer/main.ts"
+ag checkout -q -- src; printf 'x\n' > "$D/unheard-of.txt"
+expect "test.sh --affected --list: a file nobody knows is the full suite" 0 "unheard-of.txt: no test imports it and no rule in tests/affected.ts names it" -- affected_list
+expect "test.sh --affected --list: ... and says so" 0 "" -- grep -q "^FULL SUITE (" "$TMP/affected.txt"
+fi
+settle_later
+printf '  part %s of %s: %s passed, %s failed (%ss)\n' "$PART" "$PARTS" "$PASS" "$FAIL" "$SECONDS" >&2
+[ $# -lt 3 ] || echo "$PASS $FAIL" > "$3.counts"
 [ "$FAIL" -eq 0 ]

@@ -6,10 +6,14 @@
 #
 #   scripts/test.sh [--unit | --docs | --fixtures | --all] [--integration --repo <path>]
 #   scripts/test.sh --vitest [--shard <i>/<n>] | --no-vitest
+#   scripts/test.sh --affected [--since <ref>] [--list]
 #   scripts/test.sh --bench [--core | <record_id>...] [--limit <seconds>] [--jobs <n>]
 #
 # --vitest and --no-vitest are the two halves of --all, which CI runs as separate jobs (.github/workflows/checks.yml):
 # the vitest suite, or one of n shares of it (tests/shards.ts), and every other stage.
+# --affected runs only the vitest files that what differs from the merge base with origin/main (or <ref>) can affect, for
+# use while working; --list only names them. It prints which and why, and runs the whole suite for a change it cannot
+# place, that every test rests on or that is too large (tests/affected.ts). It is no check before a pull request: --all is.
 # --bench runs only the optional BenchCAD cases, which no other lane does: by hand, nightly, or for a change to
 # src/kernel/ or src/ops/replay.ts (tests/bench/run.ts; docs/plans/2026-12-21-benchcad-corpus.md, "Run time").
 # --integration additionally runs scripts/solidcraft-sync.sh --head <pin> against a real checkout and
@@ -29,21 +33,23 @@ valid_shard() {
   [ "${1%%/*}" -le "${1#*/}" ]
 }
 
-LANE=all INTEGRATION=no REPO="" SHARD=""
+LANE=all INTEGRATION=no REPO="" SHARD="" GIVEN=$#
 while [ $# -gt 0 ]; do
   case "$1" in
     --unit|--docs|--fixtures|--all|--vitest|--no-vitest) LANE=${1#--}; shift ;;
-    --shard) { [ $# -ge 2 ] && valid_shard "$2"; } || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]" "--shard takes <i>/<n>, i from 1 to n"; SHARD=$2; shift 2 ;;
+    --shard) { [ $# -ge 2 ] && valid_shard "$2"; } || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--affected [args]|--bench [args]] [--integration --repo <path>]" "--shard takes <i>/<n>, i from 1 to n"; SHARD=$2; shift 2 ;;
+    # Alone, as it would drop another lane or stage without a word.
+    --affected) [ $# -eq "$GIVEN" ] || usage_fail "usage: scripts/test.sh --affected [--since <ref>] [--list]" "$1 goes with no other lane or option"; LANE=affected; shift; break ;;
     --bench) LANE=bench; shift; break ;;
     --integration) INTEGRATION=yes; shift ;;
-    --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]" "unknown argument: $1" ;;
+    --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--affected [args]|--bench [args]] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--affected [args]|--bench [args]] [--integration --repo <path>]" "unknown argument: $1" ;;
   esac
 done
 
 # A share of the suite is no check of the change: only a job that has the others beside it asks for one.
-[ -z "$SHARD" ] || [ "$LANE" = vitest ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]" "--shard needs --vitest"
+[ -z "$SHARD" ] || [ "$LANE" = vitest ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--affected [args]|--bench [args]] [--integration --repo <path>]" "--shard needs --vitest"
 
 need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
 need_tool jq "brew install jq (≥ 1.7)"
@@ -61,6 +67,11 @@ stage() { # name, command...
 }
 
 cd "$ROOT"
+# No stage: what it ran, if anything, is not all of a stage, and it says so itself.
+if [ "$LANE" = affected ]; then
+  need_tool node "https://nodejs.org (≥ 22)"
+  exec node --import tsx scripts/affected-tests.ts "$@"
+fi
 case "$LANE" in
   unit|all|no-vitest) stage "type check (tsc)" bun run --silent check ;;
 esac
