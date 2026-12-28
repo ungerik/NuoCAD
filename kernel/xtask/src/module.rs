@@ -64,8 +64,8 @@ pub struct Parts {
 pub fn prepared(build: &Build) -> Outcome<Parts> {
     build.emscripten()?;
     let occt = build.installed()?;
-    if !occt.join("complete").is_file() {
-        return Err("OCCT is not built: cargo run -p xtask -- occt".into());
+    if !build.is_built()? {
+        return Err("OCCT is not built with all its patches: cargo run -p xtask -- occt".into());
     }
     Ok(Parts { shim: shim(build, &occt)?, crates: crates(build)?, occt })
 }

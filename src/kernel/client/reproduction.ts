@@ -17,25 +17,14 @@ const FORMAT = "nuocad-kernel-reproduction", VERSION = 1;
 export class Trace {
   private readonly calls: SavedCall[] = [];
   private freed: BodyId[] = [];
-  /** How many calls there were when the session was closed. */
-  private open = Infinity;
 
   get before(): readonly SavedCall[] {
     return this.calls;
   }
 
-  /** Whether the last call came after the session was closed. */
-  get late(): boolean {
-    return this.calls.length > this.open;
-  }
-
   /** The caller may go on using its object. */
   released({ session, serial }: BodyId): void {
     this.freed.push({ session, serial });
-  }
-
-  closed(): void {
-    this.open = Math.min(this.open, this.calls.length);
   }
 
   ran(request: Request, budget: Budget, result: KernelResult<unknown>): void {
@@ -56,7 +45,7 @@ function saved(request: Request): SavedRequest | null {
 export function reproductionOf(session: KernelSession, request: Request, failure: Failure, budget: Budget = {}): Reproduction {
   const all = session.trace?.before ?? [], own = saved(request);
   if (!own) throw new Error("the request was never sent: it holds a number that is not finite");
-  if (session.trace?.late) throw new Error("the request came after its session was closed: a file is replayed in an open one");
+  if (session.late) throw new Error("the request came after its session was closed: a file is replayed in an open one");
   // The last call of the trace is the one that failed. Nothing is traced once the instance has ended.
   const last = all.at(-1), before = all.slice(0, -1);
   if (session.trace && JSON.stringify(last?.request) !== JSON.stringify(own)) throw new Error("the request is not the last one the session ran: a traced session's file is of its last request");

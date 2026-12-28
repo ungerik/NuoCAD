@@ -193,15 +193,24 @@ export class KernelInstance {
 }
 
 export class KernelSession {
+  private closed = false;
+  private asked = false;
+
   constructor(private readonly instance: KernelInstance, private readonly id: number, readonly trace: Trace | null = null) {}
 
   get build(): BuildInfo {
     return this.instance.build;
   }
 
+  /** Whether it was asked anything after it was closed. */
+  get late(): boolean {
+    return this.asked;
+  }
+
   /** Runs one operation. `input` is what a crash says it was given. */
   run<R extends Request>(request: R, budget: Budget = {}, input = ""): KernelResult<AnswerTo<R>> {
     // What an instance is asked after its end does nothing, and the trace stays the way to the crash.
+    this.asked ||= this.closed;
     const had = this.instance.crash, result = this.untraced(request, budget, input);
     if (!had) this.trace?.ran(request, budget, result);
     return result;
@@ -233,7 +242,7 @@ export class KernelSession {
 
   /** Frees the session's bodies. */
   close(): void {
-    if (!this.instance.crash) this.trace?.closed();
+    this.closed = true;
     this.instance.close(this.id);
   }
 

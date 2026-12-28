@@ -59,7 +59,7 @@ export class Comparison {
   }
 
   /** Counts how many of a mesh's numbers are the same bit for bit; how far others may lie is for `mesh` to say. */
-  private bits(a: Float32Array, b: Float32Array): void {
+  private bits(a: Places, b: Places): void {
     this.tally.values += a.length;
     a.forEach((x, i) => Object.is(x, b[i]) && this.tally.identical++);
   }
@@ -170,7 +170,7 @@ export class Comparison {
    *  way with the same area, about as many triangles, and the same volume enclosed; a print mesh as closed as the other; a
    *  display mesh's normals on the side its triangles face, and its edges' lines along the same path. Two meshers may cut
    *  a face into other triangles; that is counted (`sameMeshes`) and no difference. */
-  mesh(a: Tessellation, b: Tessellation, tolerance: number): void {
+  mesh(a: Mesh, b: Mesh, tolerance: number): void {
     if (!this.exact("purpose", a.purpose, b.purpose)) return;
     this.tally.meshes++;
     const faults = [faultOf(a), faultOf(b)];
@@ -178,7 +178,7 @@ export class Comparison {
     const display = a.purpose === "display" && b.purpose === "display" ? { a, b } : null;
     this.bits(a.positions, b.positions);
     if (display) this.bits(display.a.normals, display.b.normals), this.bits(display.a.lines, display.b.lines);
-    const close = (x: Float32Array, y: Float32Array, t: number) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]!) <= Math.max(t, 1e-6 * Math.abs(v)));
+    const close = (x: Places, y: Places, t: number) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]!) <= Math.max(t, 1e-6 * Math.abs(v)));
     if (close(a.positions, b.positions, TOLERANCES.mm) && a.indices.length === b.indices.length && a.indices.every((v, i) => v === b.indices[i]) && (!display || (close(display.a.normals, display.b.normals, 1e-4) && close(display.a.lines, display.b.lines, TOLERANCES.mm)))) this.tally.sameMeshes++;
 
     // The same OCCT meshes alike. Far fewer triangles are a mesh coarser than was asked for, which nothing below sees.
@@ -190,7 +190,8 @@ export class Comparison {
     this.exact("edges of the mesh that two triangles run the same way", p.overShared, q.overShared);
 
     // A mesh lies within `tolerance` of its surface, and 32-bit places are off by up to 1e-7 of their size.
-    const reach = (p: readonly number[]) => 2 * tolerance + TOLERANCES.mm + 1e-6 * Math.max(...p.map(Math.abs));
+    const rounding = a.positions instanceof Float64Array && b.positions instanceof Float64Array ? 1e-12 : 1e-6;
+    const reach = (p: readonly number[]) => 2 * tolerance + TOLERANCES.mm + rounding * Math.max(...p.map(Math.abs));
     const spans = (what: string, x: Part, y: Part, xs: (k: number) => Point, ys: (k: number) => Point): number[] | null => {
       this.mm(`${what}, its middle`, x.middle, y.middle);
       const p = boxOf(x, xs), q = boxOf(y, ys);
@@ -246,6 +247,9 @@ export class Comparison {
   }
 }
 
+type Places = Float32Array | Float64Array;
+/** A mesh for the screen or a file, or one whose places are in double precision (`triangles`). */
+type Mesh = Tessellation | (Omit<Extract<Tessellation, { readonly purpose: "print" }>, "positions"> & { readonly positions: Float64Array });
 type Point = [number, number, number];
 interface Range { readonly start: number; readonly count: number }
 type Part = Range & { readonly middle: Vec3 };
@@ -256,7 +260,7 @@ const apart = (a: number, b: number): number => (typeof a === "number" && typeof
 const diagonal = (box: readonly number[]) => Math.hypot(box[3]! - box[0]!, box[4]! - box[1]!, box[5]! - box[2]!);
 
 const describe = (x: { index: number; role: string; of?: string | undefined; also?: readonly string[] | undefined; mixed?: true | undefined }) => `\`${x.role}\`${x.of === undefined ? "" : ` of ${x.of}`}${x.also ? ` with ${x.also.join(", ")}` : ""}${x.mixed ? " (mixed)" : ""}`;
-const vertex = (xs: Float32Array, k: number): Point => [xs[3 * k]!, xs[3 * k + 1]!, xs[3 * k + 2]!];
+const vertex = (xs: Places, k: number): Point => [xs[3 * k]!, xs[3 * k + 1]!, xs[3 * k + 2]!];
 
 /** The box of the points a range of a mesh holds; null for an empty one. */
 function boxOf(range: Range, point: (k: number) => Point): number[] | null {
@@ -301,7 +305,7 @@ function length(x: Range, xs: (k: number) => Point): number {
 }
 
 /** A triangle's corners, and the cross product of two of its sides: twice its area, on the side it faces. */
-function triangle(m: Tessellation, i: number): { readonly corners: readonly [Point, Point, Point]; readonly cross: Point } {
+function triangle(m: Mesh, i: number): { readonly corners: readonly [Point, Point, Point]; readonly cross: Point } {
   const [a, b, c] = [0, 1, 2].map((k) => vertex(m.positions, m.indices[i + k]!)) as [Point, Point, Point];
   const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const, w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
   return { corners: [a, b, c], cross: [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] };
@@ -325,7 +329,7 @@ function astray(m: DisplayTessellation, f: Range): { readonly long: number; read
 
 /** Why a mesh can't be read, or null: a place that is no number, a triangle on a point that isn't there, or faces that
  *  don't share out the triangles among them. */
-function faultOf(m: Tessellation): string | null {
+function faultOf(m: Mesh): string | null {
   const points = m.positions.length / 3;
   if (!Number.isInteger(points) || !m.positions.every(Number.isFinite)) return "its points are no numbers";
   if (m.indices.length % 3 || !m.indices.every((k) => k < points)) return "a triangle names a point that is not there";
@@ -343,7 +347,7 @@ function faultOf(m: Tessellation): string | null {
 }
 
 /** The sum of a face's triangles as vectors, half the cross product of two sides each, and the sum of their areas. */
-function facing(m: Tessellation, f: Range): number[] {
+function facing(m: Mesh, f: Range): number[] {
   const sum = [0, 0, 0, 0];
   for (let i = f.start; i < f.start + f.count; i += 3) {
     const { cross } = triangle(m, i);
@@ -355,7 +359,7 @@ function facing(m: Tessellation, f: Range): number[] {
 
 /** The area of a range of a mesh's triangles, what they enclose with the point `from` (those turned inside out count
  *  against it), and how far from there they reach. */
-function enclosed(m: Tessellation, from: Point, range: Range): { volume: number; area: number; reach: number } {
+function enclosed(m: Mesh, from: Point, range: Range): { volume: number; area: number; reach: number } {
   let volume = 0, area = 0, reach = 0;
   for (let i = range.start; i < range.start + range.count; i += 3) {
     const { corners: [a], cross } = triangle(m, i), r = [a[0] - from[0], a[1] - from[1], a[2] - from[2]] as const;

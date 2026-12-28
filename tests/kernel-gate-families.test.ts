@@ -105,6 +105,11 @@ describe("triangles in double precision", () => {
     const call = { method: "triangles", args: [null, 0.001] } as unknown as Call;
     expect(compared(call, mesh(0), mesh(0))).toEqual([]);
     expect(compared(call, mesh(0), mesh(0.025))).not.toEqual([]);
+    // Nor does a part near the origin hide behind one far from it.
+    const corner = (at: number, x: number, y: number, z: number) => [at, 0, 0, at + x, 0, 0, at, y, 0, at, 0, z], faces = [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3];
+    const two = (size: number) => ({ positions: Float64Array.of(...corner(1e6, 1, 1, 1), ...corner(0, size, 10, 10)), indices: Uint32Array.of(...faces, ...faces.map((k) => k + 4)) });
+    expect(compared(call, two(1), two(1))).toEqual([]);
+    expect(compared(call, two(1), two(1.025)).join()).toContain("encloses");
   });
 });
 

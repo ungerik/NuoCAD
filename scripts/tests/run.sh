@@ -1696,6 +1696,11 @@ printf '#!/bin/sh\ncase $1 in */fetch.*/module) exit 1 ;; esac\nexec /bin/mv "$@
 echo older > "$D/kernel/build/module/nuocad-kernel.id"
 expect "fetch: a run that stops halfway fails" 1 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh"
 expect "fetch: ... and puts the old folder back" 0 "" -- grep -qx older "$D/kernel/build/module/nuocad-kernel.id"
+# Another run that puts the module there, without its symbols, just before this one does.
+printf '#!/bin/sh\ncase $1 in */fetch.*/module) mkdir "$2"; cp "$1"/* "$2/"; rm "$2"/*.symbols ;; esac\nexec /bin/mv "$@"\n' > "$TMP/mvbin/mv"
+expect "fetch: two at a time lose no symbols" 0 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh" --symbols
+two() { [ -s "$D/kernel/build/module/nuocad-kernel.js.symbols" ] && [ ! -e "$D/kernel/build/module/module" ]; }
+expect "fetch: ... and leave one folder" 0 "" -- two
 rm -rf "$D/kernel/build/module"; echo more >> "$TMP/releases/kernel-$KID/nuocad-kernel-$KID.tar.gz"
 expect "fetch: refuses a file with another hash than the release says" 1 "SHA-256 mismatch for nuocad-kernel-$KID.tar.gz" -- "$K/fetch.sh"
 expect "fetch: ... and puts nothing in the module's place" 1 "" -- test -e "$D/kernel/build/module"

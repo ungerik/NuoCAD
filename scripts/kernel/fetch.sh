@@ -60,6 +60,9 @@ done
 [ "$(cat "$STAGE/module/nuocad-kernel.id" 2>/dev/null)" = "$ID" ] || { echo "$FROM holds another module than its name says" >&2; exit 1; }
 [ ! -d "$FOLDER" ] || mv "$FOLDER" "$STAGE/old"
 mv "$STAGE/module" "$FOLDER"
-# Where another run put the same module there in between, `mv` has put this one inside it.
-rm -rf "$FOLDER/module"
+# Where another run put the same module there in between, `mv` has put this one inside it. Only one may have the symbols.
+if [ -d "$FOLDER/module" ]; then
+  mv "$FOLDER/module/"* "$FOLDER/"
+  rmdir "$FOLDER/module"
+fi
 echo "kernel module $ID in $FOLDER" >&2

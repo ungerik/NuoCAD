@@ -180,6 +180,14 @@ impl Build {
         Ok(self.out.join(self.key()?))
     }
 
+    /// Whether OCCT's libraries are there, and with every patch unless one may be left out.
+    pub fn is_built(&self) -> Outcome<bool> {
+        let done = self.installed()?;
+        // Libraries built before they had the list themselves have it in the source only.
+        let left_out = || Ok::<_, String>(done.join(LEFT_OUT).is_file() || self.source_folder()?.join(LEFT_OUT).is_file());
+        Ok(done.join("complete").is_file() && (may_leave_out() || !left_out()?))
+    }
+
     pub fn occt(&self) -> Outcome {
         self.emscripten()?;
         let done = self.installed()?;
@@ -187,9 +195,7 @@ impl Build {
         let lock = fs::File::create(self.out.join("occt.lock")).map_err(|e| e.to_string())?;
         lock.lock().map_err(|e| format!("occt.lock: {e}"))?;
         // Libraries that lack a patch count only for whoever may leave patches out; `source` names the patch to anyone else.
-        // Both folders have the list, as each can be there without the other.
-        let whole = may_leave_out() || !(done.join(LEFT_OUT).is_file() || self.source_folder()?.join(LEFT_OUT).is_file());
-        if whole && done.join("complete").is_file() {
+        if self.is_built()? {
             eprintln!("xtask: {} is built", done.display());
             return Ok(());
         }

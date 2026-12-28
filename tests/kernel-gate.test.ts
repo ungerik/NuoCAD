@@ -508,6 +508,8 @@ describe("the outcome of a run of the set", () => {
     const every = (reports: readonly GateReport[]) => verdictOf(null, { testResults: [A] }, reports, [], "/repo", 0).ok;
     expect(every([report()])).toBe(true);
     expect(every([])).toBe(false);
+    // A file's setup can call the kernel though every test of it is skipped.
+    expect(verdictOf(null, { testResults: [file("tests/a.test.ts", "passed", { "a one": "skipped" })] }, [report()], [], "/repo", 0).ok).toBe(false);
     expect(every([{ ...report(), tallies: { measure: { ...newMethodTally(), left: 2 } } }])).toBe(false);
   });
 });

@@ -97,7 +97,10 @@ describe("a reproduction file", () => {
     expect((await again(file)).detail).toBe("the kernel holds no such body");
   });
 
-  it("is refused for a request that came after its session was closed", async () => {
+  it("is refused for a request that came after its session was closed, traced or not", async () => {
+    const plain = (await instance()).open();
+    plain.close();
+    expect(() => reproductionOf(plain, box(10), failed(plain, box(10)))).toThrow("came after its session was closed");
     const s = (await instance()).open({ trace: true }), body = made(s, box(10)), late: Request = { op: "measure", body };
     const request: Request = { op: "fillet", body, edges: "all", radius: 50 }, failure = failed(s, request);
     s.close();

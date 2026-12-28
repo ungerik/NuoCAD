@@ -31,10 +31,8 @@ export const SOLIDS: Rules<Family> = {
   topology: (c, a, b) => c.topology(a, b),
   tessellate: (c, a, b, args) => c.mesh(a, b, typeof args[2] === "number" ? args[2] : 0.01),
   triangles: (c, a, b, args) => {
-    // One face of a closed mesh: what a print mesh is but for its faces. That one has 32-bit places, so both are read from
-    // the first point of today's: far from the origin they would lose what double precision is there for.
-    const from = a.positions.slice(0, 3);
-    const whole = (m: typeof a): Tessellation => ({ purpose: "print", positions: Float32Array.from(m.positions, (x, i) => x - from[i % 3]!), indices: m.indices, faces: [{ start: 0, count: m.indices.length, center: [0, 0, 0] }] });
+    // One face of a closed mesh: what a print mesh is but for its faces.
+    const whole = (m: typeof a) => ({ purpose: "print" as const, positions: m.positions, indices: m.indices, faces: [{ start: 0, count: m.indices.length, center: [0, 0, 0] as const }] });
     c.exact("points in double precision", a.positions instanceof Float64Array, b.positions instanceof Float64Array);
     c.mesh(whole(a), whole(b), args[1] as number);
   },
