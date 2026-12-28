@@ -46,8 +46,12 @@ report, §13.3 the checklist, §13.4 the pin move; `scripts/solidcraft-sync.sh -
    ported units the report did not list; `set-ui-baseline <sha>` after the UI ports. Done when `ledger.ts status` shows every ported row
    at the head and `pending` holds only open questions.
 6. **Pin** (sync). Follow §13.4 exactly: it publishes `$K/head` with `--from` (no second build), sets the pin,
-   updates the pin facts and adds the `CHANGELOG.md` entry with the full SHA. Ports of upstream changes
-   follow in their own commits, each with its test (guide §10) and its ledger rows.
+   updates the pin facts and adds the `CHANGELOG.md` entry with the full SHA. In `kernel/gate-sketch/`, set
+   `rev` in `Cargo.toml` to that SHA, match the Rust version in `rust-toolchain.toml` to upstream's at that commit
+   and run `cargo update -p solidcraft-sketch`. The test in `tests/kernel-sketch-gate.test.ts` fails if the manifest
+   or lock file names a different commit from the ledger. Run `scripts/test.sh --kernel` from the repository root.
+   Commit the manifest, `Cargo.lock` and any toolchain change with the pin. Ports of upstream changes follow in
+   their own commits, each with its test (guide §10) and its ledger rows.
 7. **Verify** (sync). `scripts/test.sh` passes, and a fresh sync at the new pin reports 0 changed units.
 
 ## The report

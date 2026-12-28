@@ -2,7 +2,7 @@
 # The sketch solver gate's lane (docs/plans/2026-12-27-occt-kernel-module.md, step KS0): builds upstream's Rust sketch
 # solver as a WebAssembly file, with and without upstream's kernel, and runs it beside PlaneGCS. scripts/test.sh --kernel
 # runs it; it needs cargo and, once, the network: the first run downloads about 3 GB and compiles for about 12 minutes, a
-# later one takes about 7. Nothing it builds is published.
+# later one takes about 2. Nothing it builds is published.
 # Exit 0 ok · 1 a check failed · 2 usage · 3 environment.
 #
 #   scripts/kernel/lane-sketch.sh [--build-only]

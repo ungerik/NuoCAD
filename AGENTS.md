@@ -58,6 +58,13 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 
 - `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, app and desktop release builds, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`, and optional `scripts/test.sh --bench` (BenchCAD STEP-comparison cases, run for changes to `src/kernel/` or `src/ops/replay.ts`).
+- Run the optional `scripts/test.sh --kernel` for changes to `src/sketch/` or `kernel/gate-sketch/`. It needs cargo
+  with rustup and network access on the first run. For these changes and changes to the comparison scripts or workflow,
+  CI runs the sketch lane in `.github/workflows/kernel-sketch.yml`.
+- The lane names new or re-recorded sessions and demos but skips them in the comparison with
+  `scripts/kernel/sketch/expected.json`. To include them or accept an intentional change in the counts, run
+  `node --import tsx scripts/kernel/sketch/recordings.ts <dir>` after the build with a new or empty directory.
+  Run `bun scripts/kernel/sketch/summary.ts <dir> --write` on those results and review the diff.
 - CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`). A failing share runs the same way locally.
 - Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,
   `scripts/bench-startup.ts` (first paint to first solid). Compare only runs made side by side on one machine; a faster

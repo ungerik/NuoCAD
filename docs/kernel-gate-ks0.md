@@ -24,7 +24,7 @@ without confirming or changing it.
 
 | The bar (the plan's words, shortened) | Result | Numbers |
 |---|---|---|
-| Every test that does not depend on the solver passes, or its difference is explained by upstream's behaviour | **Met, except for four tests that wait for work on NuoCAD's side** | 9,335 of 9,403 tests pass on the Rust solver. The 66 that fail are listed with their causes under "The tests on the Rust solver". The four are under "What a go leaves to do" |
+| Every test that does not depend on the solver passes, or its difference is explained by upstream's behaviour | **Met, except for four tests that wait for work on NuoCAD's side** | 9,337 of 9,405 tests pass on the Rust solver. The 66 that fail are listed with their causes under "The tests on the Rust solver". The four are under "What a go leaves to do" |
 | Every solved sketch meets its own constraints within 0.000001 mm, at every entry that solves | **Not met for one constraint, met for all others** | Curvature continuity (Smooth) is missed by up to 0.00001 mm: 41 of 1,486 different solves of the recordings. The same holds when every solve builds on the Rust solver's own earlier ones. PlaneGCS misses on 17, by up to 5.5 mm |
 | A fully constrained sketch comes out where it did | **Not met in three cases** | 8 solves of the recordings and 9 of the tests, all with curvature continuity, up to 0.00006 mm away (question 2). In the tests also a linkage pulled straight, 0.00017 mm away, and a line that ends on an ellipse it touches, 0.000016 mm away (question 6). None at another valid answer |
 | No difference in status, degrees of freedom, redundant or conflicting constraints, what is determined, or free coordinates stays unexplained | **Met** | Section 3, "The same answers" |
@@ -256,7 +256,7 @@ did. NuoCAD's commands check for it (`collapsed`) and refuse such an answer from
 solver. With `KS0_MODE=beside KS0_OUT=<an existing folder>` PlaneGCS answers and the Rust solver gets a copy of every
 input.
 
-With the Rust solver in PlaneGCS's place, 9,335 of the 9,403 tests pass, 66 fail and 2 are skipped (with PlaneGCS the
+With the Rust solver in PlaneGCS's place, 9,337 of the 9,405 tests pass, 66 fail and 2 are skipped (with PlaneGCS the
 same 2 are skipped and none fails). Every one was looked at:
 
 | Tests | Why they fail |

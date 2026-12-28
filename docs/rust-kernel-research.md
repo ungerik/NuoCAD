@@ -833,6 +833,10 @@ repositories, and nothing in upstream's checkout was changed.
   hand over; so the same movement as upstream is not shown by this measurement. Its `Budget` counts work and is not a
   deadline in time.
 
+**Follow-up, 2026-12-27.** The [report on KS0 (the sketch solver's gate)](kernel-gate-ks0.md) shows how all 33
+kinds of constraint map to upstream's solver, which spline constraints need its kernel and which saved designs move.
+It compares accuracy and speed with PlaneGCS on NuoCAD's sketches and shows when a running solve can be stopped.
+
 ### What follows
 
 - **A port of upstream's solver to TypeScript is not manageable.** It would follow code that changes almost three

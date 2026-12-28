@@ -878,39 +878,67 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Sketch solver: answers of PlaneGCS that are wrong (found 2026-12-27 by the solver gate)
 
-- **What:** `docs/kernel-gate-ks0.md` compared PlaneGCS with upstream's Rust solver on every recorded and tested sketch.
-  These answers of PlaneGCS, which NuoCAD uses today, are wrong and are reported as solved:
-  - A distance between two crossing circles is up to 5.5 mm off (`tests/sessions/constraints-wider`, its 27th solve and
-    after). Also seen: an arc length of zero (2.8 mm off, `sketch-dimension-inputs.test.ts`) and a mirrored pair of arcs
-    (1.5 mm off, `sketch-faults.test.ts`).
+- **What:** The [comparison with upstream's Rust solver](docs/kernel-gate-ks0.md#faults-found-in-todays-solver)
+  found four faults in PlaneGCS, which NuoCAD uses today.
+  - A distance between two crossing circles is up to 5.5 mm off (`tests/sessions/constraints-wider`, from solve 27).
   - A slot moved by a dimension comes back twisted, its straight sides folding back into the round ends
     (`sketch-dimension-inputs.test.ts` "takes a text along…", `sketch-offset.test.ts` "lets an offset slot move…").
-- **How to see them:** build with `scripts/kernel/lane-sketch.sh --build-only`, then
-  `node --import tsx scripts/kernel/sketch/recordings.ts <dir>` and
-  `bun scripts/kernel/sketch/summary.ts <dir> --list "planegcs misses"`.
-- **Why wait:** upstream's Rust solver meets the constraints in the first and refuses the second. If the owner decides
-  to switch (steps KS1 and KS3 of `docs/plans/2026-12-27-occt-kernel-module.md`: solving in the kernel API, then the
-  switch), they go away. If not, they are worth fixing: `src/sketch/planegcs.ts` could check a solved sketch with
-  `constraintError` (`scripts/kernel/sketch/constraint-error.ts`) and fail the solve.
+  - PlaneGCS reports success for an arc length of zero (2.8 mm off, `sketch-dimension-inputs.test.ts`) and a
+    mirrored pair of arcs (1.5 mm off, `sketch-faults.test.ts`).
+  - In rare poses PlaneGCS counts degrees of freedom incorrectly, for example when two arcs share a centre and
+    both have mirror images, or when two lengths are given for the same pair of points.
+- **How to see them:** Build once with `scripts/kernel/lane-sketch.sh --build-only`. The following check of the
+  recordings shows only the crossing circles.
+
+  ```sh
+  recordings=$(mktemp -d)
+  node --import tsx scripts/kernel/sketch/recordings.ts "$recordings"
+  bun scripts/kernel/sketch/summary.ts "$recordings" --list "planegcs misses"
+  ```
+
+  Write the test results to a separate directory. List missed constraints for the arcs and differences in solve
+  status for the twisted slots.
+
+  ```sh
+  results=$(mktemp -d)
+  KS0_MODE=beside KS0_OUT="$results" bunx vitest run --config scripts/kernel/sketch/vitest.config.ts \
+    tests/sketch-dimension-inputs.test.ts tests/sketch-faults.test.ts tests/sketch-offset.test.ts
+  bun scripts/kernel/sketch/summary.ts "$results" --list "planegcs misses"
+  bun scripts/kernel/sketch/summary.ts "$results" --list status
+  ```
+
+  To see a wrong count of degrees of freedom, include `tests/parameters-refused.test.ts` in the same run and use
+  `bun scripts/kernel/sketch/summary.ts "$results" --list dof`. PlaneGCS calls a sketch fully constrained even
+  though a line can still turn about the origin.
+
+- **Why wait:** Upstream's Rust solver meets the circle distance and refuses twisted slots. If PlaneGCS stays,
+  `src/sketch/planegcs.ts` could reject answers that miss constraints using `constraintError` from
+  `scripts/kernel/sketch/constraint-error.ts`. Wrong counts of degrees of freedom need a separate check.
 - **Effort:** CC S for the check. **Priority:** P2. **Depends on:** the owner's go or no-go for the Rust solver.
 
-## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (its two gates are started)
+## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the solver report is ready)
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
   kernel in Rust and TypeScript types generated from it; it replaces replicad and its OCCT build. The Rust API starts
   from today's `GeometryKernel`, may change it, and does not mirror OCCT; the adapter (`src/kernel/replicad.ts`) and
-  NuoCAD's own geometry move from TypeScript to Rust. **Nothing is built yet. The two gates started on
-  2026-12-27** (the owner's word, after a first "not now" the same day): KM0 and KS0 run side by side, as three
-  pieces of work, and every later step waits for its gate's go, which is the owner's. The steps: KM0 (a gate: a
+  NuoCAD's own geometry move from TypeScript to Rust. **The two gates started on 2026-12-27** (the owner's word,
+  after a first "not now" the same day). The kernel and sketch solver gates started side by side as three pieces
+  of work. Every later step waits for the owner's go for its gate. The steps: KM0 (a gate: a
   slice of about ten methods end to end, measured against today's adapter, with the owner's go or no-go), KM1 (the API
   as types, and the changes to today's interface), KM2 (the operations in six families, each checked against today's
   adapter call by call), KM3 (the switch), KM4 (remove replicad), KM5 (the procedure for a new OCCT release), KM7 (the
   app's own code on the new API), KR0 (solidcore, upstream's Rust kernel, measured on NuoCAD's own parts after the
   gate's go). KM6 (a fresh kernel after a crash, and the same change retried) is not planned: see "To observe" below.
-  The sketch solver comes under the same API (decided 2026-12-27): KS0 (a gate that runs upstream solidcraft's Rust
-  sketch solver, which compiles to WebAssembly unchanged, on NuoCAD's sketch tests), KS1 (solving a sketch as a
-  request of the API), KS3 (the Rust solver in PlaneGCS's place). There is no KS2.
+  The sketch solver comes under the same API (decided 2026-12-27).
+- **Sketch solver:** KS0 (the sketch solver's gate) ran solidcraft's Rust solver beside PlaneGCS on NuoCAD's tests
+  and all 230 recordings. The [report](docs/kernel-gate-ks0.md#what-the-owner-has-to-decide) recommends a go with
+  solidcraft's geometry kernel included and awaits the owner's answers to six questions. PlaneGCS still solves every
+  sketch. [What a go leaves to do](docs/kernel-gate-ks0.md#what-a-go-leaves-to-do) lists the work for KS1 (solving a
+  sketch as a request of the API) and KS3 (replacing PlaneGCS). Pass the last solved state and the spot grabbed in
+  a drag, and keep unused pattern copies out of the solve. Four tests must pass before the switch. Check the returned
+  geometry against its constraints and follow up with upstream on stopping a solve reliably.
+  The plan dropped KS2 (building PlaneGCS's C++ in this repository).
 - **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
   that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust kernel later. It makes any
   OCCT class reachable (today's build binds 302), gives failures as data and time limits where OCCT allows them,
@@ -976,7 +1004,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `research/opencascade-project-health`). Its open questions are where that build is hosted, which decision 2
   answers (an asset of a GitHub release; the build is not published yet), and what is reported upstream.
 - **Effort:** CC L for KM0; CC M for KS0; CC L for KR0; CC XL for all steps. **Priority:** P3 since the owner's
-  "not now" (decision 7). **Depends on:** the owner's word to start, and on what KS0 must show.
+  "not now" (decision 7). **Depends on:** the owner's go or no-go for each gate.
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 
