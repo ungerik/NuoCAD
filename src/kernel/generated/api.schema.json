@@ -5274,11 +5274,18 @@
       "type": "object"
     },
     "answered.Alert": {
-      "description": "What the kernel says is at fault, with the parts it names.",
+      "description": "What the kernel says is at fault, with what it names: the parts of bodies, or the constraints of a sketch.",
       "properties": {
         "code": {
           "description": "The kernel's own word for it.",
           "type": "string"
+        },
+        "constraints": {
+          "description": "The constraints of the request's sketch, by their ids. Empty for a request about bodies.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "parts": {
           "description": "The parts of the inputs. One that the operation made on the way is in none and is not listed.",
@@ -5290,7 +5297,8 @@
       },
       "required": [
         "code",
-        "parts"
+        "parts",
+        "constraints"
       ],
       "type": "object"
     },
@@ -7701,6 +7709,11 @@
         {
           "const": "request",
           "description": "The request cannot be read.",
+          "type": "string"
+        },
+        {
+          "const": "restarting",
+          "description": "The file that answers is being loaded again after it crashed. The same request can be asked again.",
           "type": "string"
         }
       ]

@@ -33,6 +33,31 @@ operations can move to the module family by family). `docs/kernel-api.md` descri
   `src/kernel/generated/` are under "MIT OR Apache-2.0", `kernel/geom-solidcore` under Apache-2.0 alone. NuoCAD's own licence
   is unchanged.
 
+## v0.13.5 (2026-12-28): sketches in the kernel's API
+
+This is no port iteration. The solver is upstream's at the ledger pin (`0b976da3bc24`), fetched for a build and not copied.
+Nothing a user sees changes: PlaneGCS still solves every sketch, and the new solver runs in the kernel lane only
+(`scripts/test.sh --kernel`). This is step KS1 (sketches in the API) of the
+[kernel module plan](docs/plans/2026-12-27-occt-kernel-module.md).
+
+- **Solving a sketch is a request** (`kernel/api`), with its answer and its failures as plain data and the TypeScript
+  generated from the Rust types (`src/kernel/generated/`). `src/sketch/kernel-solver.ts` is NuoCAD's solver interface
+  over it. A failure names the sketch's own constraints only.
+- **What the solver was missing goes along:** the state a sketch was last solved in, where it cannot be solved from its
+  drawing, and the spot at which a line is dragged. Pattern copies nothing refers to stay out of the solve on either
+  solver. The four tests that waited for this pass on the new solver.
+- **A crash is a failure like any other.** It is not tried again, a fresh solver starts, and a solve meanwhile is refused
+  by name. Every failure has a debug record and can be saved as a file that fails the same way again
+  (`scripts/kernel/sketch/reproduce.ts`).
+- **Two faults of solidcraft's solver are fixed,** by patches NuoCAD applies when it builds the solver
+  (`kernel/sketch/patches/`). A line that a cubic spline continues smoothly is met to about 1e-9 mm instead of 5e-6 mm
+  ([solidcraft #43035](https://github.com/tangency-labs/solidcraft/issues/43035)), and a dimension on the copy of an
+  offset whose distance is held no longer takes eight times as long for twice the lines (not where the offset's own
+  distance is only measured; [solidcraft #43036](https://github.com/tangency-labs/solidcraft/issues/43036)).
+  `scripts/kernel/solver-source.sh` fetches solidcraft's source for that, about 200 MB instead of the 3 GB cargo took.
+- **The new Rust code under `kernel/`,** and the TypeScript that belongs to it, is under MIT or Apache-2.0 at your choice
+  ([kernel/README.md](kernel/README.md)). It replaces the gate's crate `kernel/gate-sketch`.
+
 ## v0.13.4 (2026-12-28): a slice of NuoCAD's own kernel module, measured
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad, and nothing in it changes.

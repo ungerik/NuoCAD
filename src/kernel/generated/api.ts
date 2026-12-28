@@ -14,7 +14,7 @@ export const FAMILIES = {
 } as const;
 
 /**
- * What the kernel says is at fault, with the parts it names.
+ * What the kernel says is at fault, with what it names: the parts of bodies, or the constraints of a sketch.
  */
 export type Alert = { 
 /**
@@ -24,7 +24,11 @@ code: string,
 /**
  * The parts of the inputs. One that the operation made on the way is in none and is not listed.
  */
-parts: ReadonlyArray<PartAt>, };
+parts: ReadonlyArray<PartAt>, 
+/**
+ * The constraints of the request's sketch, by their ids. Empty for a request about bodies.
+ */
+constraints: ReadonlyArray<string>, };
 
 export type All = "all";
 
@@ -917,7 +921,7 @@ apart?: boolean, };
 
 export type ReadStep = { file: Bytes, up: StepUp, frame: StepFrame, };
 
-export type Refusal = "input" | "unsupported" | "missing" | "request";
+export type Refusal = "input" | "unsupported" | "missing" | "request" | "restarting";
 
 /**
  * A request that failed, with everything it was given, as one JSON file. The client writes and reads it

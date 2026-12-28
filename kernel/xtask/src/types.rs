@@ -1,8 +1,11 @@
-//! What is generated from the crate kernel/api into src/kernel/generated/: the TypeScript types (`api.ts`), and a JSON
-//! Schema of every request and answer (`api.schema.json`).
+//! What is generated from the crate kernel/api into src/kernel/generated/: the TypeScript types of the geometry kernel's
+//! requests and of the envelope that every request shares (`api.ts`), a JSON Schema of each of these requests and answers
+//! (`api.schema.json`), and the types of what is only asked of the sketch solver (`sketch.ts`).
 
 use crate::{Outcome, build::read};
-use nuocad_kernel_api::{Answers, Budget, BuildInfo, Done, Failure, Family, Reproduction, Request};
+use nuocad_kernel_api::{
+    Answers, Budget, BuildInfo, Done, Failure, Family, Reproduction, Request, SketchAnswers, SketchBuildInfo, SketchReproduction, SketchRequest,
+};
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -43,7 +46,7 @@ fn unchanging(declared: &str) -> String {
     for c in arrays.chars() {
         match c {
             '"' => quoted = !quoted,
-            // ts-rs writes a tuple as `[a, b]` and nothing else with a bracket.
+            // ts-rs writes a tuple as `[a, b]` and a map as `{ [key in string]: a }`, and nothing else with a bracket.
             '[' if !quoted => out.push_str("readonly "),
             _ => {}
         }
@@ -52,17 +55,33 @@ fn unchanging(declared: &str) -> String {
     out
 }
 
-fn typescript() -> String {
+/// The texts of `api.ts` and `sketch.ts`.
+fn typescript() -> (String, String) {
     let config = Config::new();
-    let mut all = Written { config: &config, types: BTreeMap::new() };
-    all.visit::<Request>();
-    all.visit::<Budget>();
-    all.visit::<Answers>();
-    all.visit::<Done<bool>>();
-    all.visit::<Failure>();
-    all.visit::<BuildInfo>();
-    all.visit::<Reproduction>();
-    HEAD.to_owned() + &families() + &all.types.into_values().collect::<String>()
+    let mut shared = Written { config: &config, types: BTreeMap::new() };
+    shared.visit::<Request>();
+    shared.visit::<Budget>();
+    shared.visit::<Answers>();
+    shared.visit::<Done<bool>>();
+    shared.visit::<Failure>();
+    shared.visit::<BuildInfo>();
+    shared.visit::<Reproduction>();
+    let mut sketch = Written { config: &config, types: BTreeMap::new() };
+    sketch.visit::<SketchRequest>();
+    sketch.visit::<SketchAnswers>();
+    sketch.visit::<SketchBuildInfo>();
+    sketch.visit::<SketchReproduction>();
+    sketch.types.retain(|name, _| !shared.types.contains_key(name));
+    let own: String = sketch.types.into_values().collect();
+    let used: Vec<&str> = shared.types.keys().map(String::as_str).filter(|name| names(&own, name)).collect();
+    let from = format!("\nimport type {{ {} }} from \"./api.js\";\n", used.join(", "));
+    (HEAD.to_owned() + &families() + &shared.types.into_values().collect::<String>(), HEAD.to_owned() + &from + &own)
+}
+
+/// Whether `text` names the type `name`, outside of its comments.
+fn names(text: &str, name: &str) -> bool {
+    let code = text.lines().filter(|l| !l.trim_start().starts_with(['*', '/']));
+    code.flat_map(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_')).any(|word| word == name)
 }
 
 /// Which operations belong together, for whoever goes through them family by family.
@@ -122,7 +141,9 @@ fn schemas() -> Outcome<String> {
 }
 
 pub fn write(check: bool) -> Outcome {
-    file("api.ts", &typescript(), check)?;
+    let (api, sketch) = typescript();
+    file("api.ts", &api, check)?;
+    file("sketch.ts", &sketch, check)?;
     file("api.schema.json", &schemas()?, check)
 }
 
@@ -131,7 +152,7 @@ fn file(name: &str, text: &str, check: bool) -> Outcome {
     let at = kernel.join("../src/kernel/generated").join(name);
     if check {
         let same = read(&at)? == text;
-        return if same { Ok(()) } else { Err(format!("src/kernel/generated/{name} is out of date: cargo run -p xtask -- types")) };
+        return if same { Ok(()) } else { Err(format!("src/kernel/generated/{name} is out of date: cargo run -p xtask -- types, in the folder kernel")) };
     }
     fs::create_dir_all(at.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
     fs::write(&at, text).map_err(|e| format!("{}: {e}", at.display()))

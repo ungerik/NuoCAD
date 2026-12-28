@@ -143,6 +143,9 @@ export interface Folded {
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
   /** Per conflict key whose latest resolution the matching of a changed linked file wrote to a moved face: `moved`. */
   readonly resolutionMatch?: ReadonlyMap<string, "moved">;
+  /** The entries it was folded from, so that a replay can look at the design as it was before one of them: a prefix of
+   *  them is that design's own path (foldPath). */
+  readonly path?: readonly LogEntry[];
 }
 
 export function conflictKey(ownerStepId: string, ref: EntityRef): string {
@@ -309,96 +312,101 @@ export class DocumentLog {
 
   /** The design's steps where the log stands, or as they were at the entry `head`. */
   fold(head = this._head): Folded {
-    let steps: FoldedStep[] = [];
-    const byStep = new Map<string, number>();
-    const retracted = new Set<string>();
-    const resolutions = new Map<string, ResolutionChoice>();
-    const resolutionSources = new Map<string, readonly unknown[]>();
-    const resolutionMatch = new Map<string, "moved">();
-    const requirements: FoldedRequirement[] = [];
-    const byRequirement = new Map<string, number>();
-    // The generated steps in their places. Also before a step that lists steps is changed or taken out: what stands before
-    // it by then stays there, as the steps after it may build on it.
-    const place = () => {
-      const placed = placeGeneratedSteps(steps, retracted);
-      if (placed === steps) return;
-      steps = placed;
-      steps.forEach((s, i) => byStep.set(s.stepId, i));
-    };
-    for (const rec of this.path(head)) {
-      const e = rec.entry;
-      switch (e.kind) {
-        case "op":
-          byStep.set(e.stepId, steps.length);
-          // A JSON copy: what replay and its results hand out never aliases the log.
-          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}), changedAt: e.at });
-          break;
-        case "requirement":
-          byRequirement.set(e.stepId, requirements.length);
-          requirements.push({ stepId: e.stepId, check: e.check ?? null, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}) });
-          break;
-        case "amend": {
-          const r = byRequirement.get(e.stepId);
-          if (r !== undefined) {
-            // The same merge as a step's; an amend's `decided` replaces the requirement's (it carries the makers forward),
-            // but for `weakened`: each amend keeps its own loosening, and the requirement gathers them in order.
-            const params: Record<string, unknown> = { ...requirements[r]!.params, ...copy(e.params) };
-            for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-            const { decided: was, ...rest } = requirements[r]!;
-            const own = Array.isArray(e.decided?.["weakened"]) ? (copy(e.decided["weakened"]) as unknown[]) : [];
-            const weakened = [...(Array.isArray(was?.["weakened"]) ? (was["weakened"] as unknown[]) : []), ...own];
-            const decided = e.decided ? { ...copy(e.decided), ...(weakened.length ? { weakened } : {}) } : weakened.length ? { weakened } : undefined;
-            requirements[r] = { ...rest, params, ...(decided ? { decided } : {}) };
-            break;
-          }
-          if (listsSteps(steps[byStep.get(e.stepId) ?? -1])) place();
-          const i = byStep.get(e.stepId);
-          if (i !== undefined) {
-            // A resolution of a reference the step no longer held when this amend came is history: an amend that picks
-            // that reference again picks it anew, on the files the design reads now, and the old rebind does not come
-            // back (a linked file's matching rebinds by the reference's key, step A3a).
-            for (const key of [...resolutions.keys()]) {
-              const ref = key.startsWith(`${e.stepId}:`) ? refOfConflictKey(key, e.stepId) : null;
-              if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsDatum(steps[i]!.params, ref)) continue;
-              resolutions.delete(key);
-              resolutionSources.delete(key);
-              resolutionMatch.delete(key);
-            }
-            const { decided, prior, ...s } = steps[i]!;
-            // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
-            const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
-            for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-            // A step's decision that holds only the files its references were picked on, or how a drag moves a round
-            // curve, decides nothing a later amend would keep as `prior`: the earlier prior stays.
-            const was = decided && decidesStep(decided) ? decided : prior;
-            // An amend that records only those (src/ops/sources.ts, cadops.ts withWhole) decides nothing else: the step
-            // decides again, as after an amend without `decided`.
-            const decides = e.decided !== undefined && decidesStep(e.decided);
-            steps[i] = { ...s, params, amended: true, changedAt: e.at, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(!decides && was ? { prior: was } : {}) };
-          }
-          break;
-        }
-        case "retract":
-          if (listsSteps(steps[byStep.get(e.stepId) ?? -1])) place();
-          retracted.add(e.stepId);
-          break;
-        case "resolution": {
-          // A log written by hand may carry anything: a choice of another shape leaves the conflict open.
-          const choice = isRoleRebind(e.decided) ? e.decided : isResolutionChoice(e.choice) ? e.choice : null;
-          if (choice) resolutions.set(e.conflictKey, copy(choice)); // latest on the path wins
-          if (choice && Array.isArray(e.sources) && e.sources.length) resolutionSources.set(e.conflictKey, copy(e.sources));
-          else if (choice) resolutionSources.delete(e.conflictKey);
-          if (choice && e.match === "moved") resolutionMatch.set(e.conflictKey, "moved");
-          else if (choice) resolutionMatch.delete(e.conflictKey);
-          break;
-        }
-        case "head":
-          break;
-      }
-    }
-    place();
-    return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+    return foldPath(this.path(head));
   }
+}
+
+/** The design's steps after the entries of `path`, which begin at the root (DocumentLog.path). */
+export function foldPath(path: readonly LogEntry[]): Folded {
+  let steps: FoldedStep[] = [];
+  const byStep = new Map<string, number>();
+  const retracted = new Set<string>();
+  const resolutions = new Map<string, ResolutionChoice>();
+  const resolutionSources = new Map<string, readonly unknown[]>();
+  const resolutionMatch = new Map<string, "moved">();
+  const requirements: FoldedRequirement[] = [];
+  const byRequirement = new Map<string, number>();
+  // The generated steps in their places. Also before a step that lists steps is changed or taken out: what stands before
+  // it by then stays there, as the steps after it may build on it.
+  const place = () => {
+    const placed = placeGeneratedSteps(steps, retracted);
+    if (placed === steps) return;
+    steps = placed;
+    steps.forEach((s, i) => byStep.set(s.stepId, i));
+  };
+  for (const rec of path) {
+    const e = rec.entry;
+    switch (e.kind) {
+      case "op":
+        byStep.set(e.stepId, steps.length);
+        // A JSON copy: what replay and its results hand out never aliases the log.
+        steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}), changedAt: e.at });
+        break;
+      case "requirement":
+        byRequirement.set(e.stepId, requirements.length);
+        requirements.push({ stepId: e.stepId, check: e.check ?? null, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}) });
+        break;
+      case "amend": {
+        const r = byRequirement.get(e.stepId);
+        if (r !== undefined) {
+          // The same merge as a step's; an amend's `decided` replaces the requirement's (it carries the makers forward),
+          // but for `weakened`: each amend keeps its own loosening, and the requirement gathers them in order.
+          const params: Record<string, unknown> = { ...requirements[r]!.params, ...copy(e.params) };
+          for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
+          const { decided: was, ...rest } = requirements[r]!;
+          const own = Array.isArray(e.decided?.["weakened"]) ? (copy(e.decided["weakened"]) as unknown[]) : [];
+          const weakened = [...(Array.isArray(was?.["weakened"]) ? (was["weakened"] as unknown[]) : []), ...own];
+          const decided = e.decided ? { ...copy(e.decided), ...(weakened.length ? { weakened } : {}) } : weakened.length ? { weakened } : undefined;
+          requirements[r] = { ...rest, params, ...(decided ? { decided } : {}) };
+          break;
+        }
+        if (listsSteps(steps[byStep.get(e.stepId) ?? -1])) place();
+        const i = byStep.get(e.stepId);
+        if (i !== undefined) {
+          // A resolution of a reference the step no longer held when this amend came is history: an amend that picks
+          // that reference again picks it anew, on the files the design reads now, and the old rebind does not come
+          // back (a linked file's matching rebinds by the reference's key, step A3a).
+          for (const key of [...resolutions.keys()]) {
+            const ref = key.startsWith(`${e.stepId}:`) ? refOfConflictKey(key, e.stepId) : null;
+            if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsDatum(steps[i]!.params, ref)) continue;
+            resolutions.delete(key);
+            resolutionSources.delete(key);
+            resolutionMatch.delete(key);
+          }
+          const { decided, prior, ...s } = steps[i]!;
+          // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
+          const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
+          for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
+          // A step's decision that holds only the files its references were picked on, or how a drag moves a round
+          // curve, decides nothing a later amend would keep as `prior`: the earlier prior stays.
+          const was = decided && decidesStep(decided) ? decided : prior;
+          // An amend that records only those (src/ops/sources.ts, cadops.ts withWhole) decides nothing else: the step
+          // decides again, as after an amend without `decided`.
+          const decides = e.decided !== undefined && decidesStep(e.decided);
+          steps[i] = { ...s, params, amended: true, changedAt: e.at, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(!decides && was ? { prior: was } : {}) };
+        }
+        break;
+      }
+      case "retract":
+        if (listsSteps(steps[byStep.get(e.stepId) ?? -1])) place();
+        retracted.add(e.stepId);
+        break;
+      case "resolution": {
+        // A log written by hand may carry anything: a choice of another shape leaves the conflict open.
+        const choice = isRoleRebind(e.decided) ? e.decided : isResolutionChoice(e.choice) ? e.choice : null;
+        if (choice) resolutions.set(e.conflictKey, copy(choice)); // latest on the path wins
+        if (choice && Array.isArray(e.sources) && e.sources.length) resolutionSources.set(e.conflictKey, copy(e.sources));
+        else if (choice) resolutionSources.delete(e.conflictKey);
+        if (choice && e.match === "moved") resolutionMatch.set(e.conflictKey, "moved");
+        else if (choice) resolutionMatch.delete(e.conflictKey);
+        break;
+      }
+      case "head":
+        break;
+    }
+  }
+  place();
+  return { steps, retracted, resolutions, path, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
 /** Whether a record holds more than the files a step's references were picked on (`sources`) and how a drag moves a round

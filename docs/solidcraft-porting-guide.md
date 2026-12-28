@@ -16,8 +16,9 @@ GitHub redirects that address, so an older checkout still fetches. To switch one
 
 ## 0. First ten minutes
 
-Run these three commands from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7). The upstream extractor
-and the sketch solver comparison in §13.4 also need cargo with rustup.
+Run these three commands from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7). The upstream extractor and the
+sketch solver comparison in §13.4 (`scripts/kernel/lane-sketch.sh`) also need cargo with rustup (and Docker for
+`scripts/test.sh --kernel` only when the toolchain moves).
 
 ```sh
 bun install --frozen-lockfile
@@ -1072,10 +1073,14 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`; `bun scripts/gen-ui-assets.ts --repo <path>`
    and `bun scripts/gen-theme-tokens.ts --repo <path>` (the UI's icons, command list and theme tokens at the new
    pin, §11).
-   Set `rev` for `solidcraft-sketch` in `kernel/gate-sketch/Cargo.toml` to the new commit. Match the Rust version in
-   `kernel/gate-sketch/rust-toolchain.toml` to upstream's at that commit. Run `cargo update -p solidcraft-sketch`
-   in `kernel/gate-sketch/` to update `Cargo.lock`. The test in `tests/kernel-sketch-gate.test.ts` fails if the
-   manifest or lock file names a different commit from the ledger.
+   Set `rev` for `solidcraft-sketch` in `kernel/sketch/Cargo.toml` to the new commit and run
+   `scripts/kernel/solver-source.sh`, which fetches it and applies the fixes of `kernel/sketch/patches`. It names a
+   patch that upstream has taken, which is then deleted with its row in `kernel/README.md` and in `ATTRIBUTION.md`, and
+   one that does not apply any more. Then run `cargo update -p solidcraft-sketch` in `kernel/wasm-sketch/` to update
+   `Cargo.lock`. The Rust version in `kernel/rust-toolchain.toml` is one for every crate of the kernel: if upstream asks
+   for a later one at that commit, raise it together with `kernel/emscripten-version` and the base image in
+   `kernel/Dockerfile`, as `docs/kernel-gate-km0.md` ("The toolchain") describes. The test in
+   `tests/kernel-sketch-gate.test.ts` fails if the manifest names a different commit from the ledger.
 6. Each ported unit: `reconcile` the ones whose change you read and decided, `advance` the ones the
    report did not list (13.3 step 7).
 7. Update the pin facts: `scripts/check-port-docs.sh` (`E_STALE_PIN_FACT`) names every sentence that
@@ -1083,14 +1088,16 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    `docs/cad-api.md`'s registry, scope and token-budget figures) and every `ATTRIBUTION.md` row for
    `docs/generated/`; re-run `bun scripts/count-tool-tokens.ts --dry-run` for the token figures.
 8. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema, pin facts).
-   Also run `scripts/test.sh --kernel` from the repository root to compare the new solver with PlaneGCS. If its
-   counts moved, look at each difference, then write `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing).
+   Also run `scripts/kernel/lane-sketch.sh` (needs cargo) from the repository root to compare the new solver with
+   PlaneGCS; run `scripts/test.sh --kernel` (which also needs Docker) only when the toolchain moved. If its counts
+   moved, look at each difference, then write `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing).
 9. Add a `CHANGELOG.md` entry naming the new pin's full SHA and the units ported or reconciled at it
    (AGENTS.md: every port iteration names its solidcraft commit).
-10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, the
-   regenerated UI assets (`src/ui/assets/icons`, `src/ui/generated`), any affected examples and the changes to
-   `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml` in `kernel/gate-sketch/` (and `expected.json`, step 8)
-   **together**.
+10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, the regenerated UI
+   assets (`src/ui/assets/icons`, `src/ui/generated`), any affected examples, any deleted patch in `kernel/sketch/patches`
+   with its removed rows in `kernel/README.md` and `ATTRIBUTION.md`, and the changes to `Cargo.toml`, `Cargo.lock` and
+   any toolchain files (`rust-toolchain.toml`, `emscripten-version`, `Dockerfile`) under `kernel/` (and `expected.json`,
+   step 8) **together**.
    Ports of upstream changes go in their own commits after it.
 
 ### 13.5 Error code reference

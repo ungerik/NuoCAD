@@ -45,6 +45,25 @@ function length(ops: PilotCadOps, id: string): number {
 }
 
 describe("sketch.drag", () => {
+  // The solver is told which spot of a line was grabbed: where the constraints do not let both ends follow, that spot
+  // goes to the cursor (upstream's drag of a line). PlaneGCS does not read it.
+  it("tells the solver the spot a line was grabbed at", () => {
+    const m = emptySketch();
+    addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] }, "l1");
+    addPoint(m, [5, 5], "p");
+    const spots: unknown[] = [];
+    const seen: Solve = (sk, o) => (o?.toward && spots.push(o.toward.grabbed), solver.solve(sk, o));
+    dragEntity(m, { entity: "l1", from: [2.5, 1], to: [4, 7] }, seen);
+    expect(spots.length).toBeGreaterThan(0);
+    expect(new Set(spots.map((s) => JSON.stringify(s)))).toEqual(new Set([JSON.stringify({ line: "l1", spot: [0.25, 0.1] })]));
+    // A selection moves as one, and a point is no spot of a line.
+    spots.length = 0;
+    dragEntity(m, { entity: "l1", to: [4, 9], with: ["p"] }, seen);
+    dragEntity(m, { entity: "p", to: [1, 2] }, seen);
+    expect(spots.length).toBeGreaterThan(0);
+    expect(spots.every((s) => s === undefined)).toBe(true);
+  });
+
   // Value: protects=a free point follows the cursor exactly and reports it got all the way; fails_when=the temporary
   // targets are not passed to planegcs, or `reached`/`at` are measured from the wrong start; why_new=sketch.drag is new;
   // seam=SolveOptions.toward; no_claim=snapping on release (upstream drag_end's constraint).

@@ -156,8 +156,8 @@ caller branches on:
 
 | Kind | Means | The instance |
 |---|---|---|
-| `refused` | not done with this input: `input` (no such value), `unsupported` (not yet), `missing` (no such body or part), `request` (can't be read) | goes on |
-| `notBuilt` | the kernel gave up, or what it made is not the part; with OCCT's alerts and the faces and edges they name | goes on |
+| `refused` | not done with this input: `input` (no such value), `unsupported` (not yet), `missing` (no such body or part), `request` (can't be read), `restarting` (the sketch solver starts again after a crash: ask again) | goes on |
+| `notBuilt` | the kernel gave up, or what it made is not the part; with OCCT's alerts and the faces and edges they name (`parts`), or a sketch's constraints that contradict each other (`constraints`) | goes on |
 | `stopped` | the deadline passed | goes on |
 | `outOfMemory` | the C++ side could not allocate | goes on |
 | `internal` | a fault in the kernel's own code, caught | goes on, unless `unusable` |
@@ -212,7 +212,9 @@ Looked at and left:
 
 `cargo run -p xtask -- types` writes [`api.ts`](../src/kernel/generated/api.ts) and
 [`api.schema.json`](../src/kernel/generated/api.schema.json); `--check` fails where they are out of date, and the kernel's lane
-runs it. `Request` is the schema `#/$defs/Request`; the answer to `op` is `#/$defs/answered.Answers/properties/<op>`.
+runs it. The third file, [`sketch.ts`](../src/kernel/generated/sketch.ts), holds the requests of the sketch solver, which is a
+WebAssembly file of its own ([kernel/README.md](../kernel/README.md)); they share the envelope and the failures, and have no
+JSON Schema yet. `Request` is the schema `#/$defs/Request`; the answer to `op` is `#/$defs/answered.Answers/properties/<op>`.
 
 Until step KM4 (replicad goes), `src/kernel/types.ts` stays written by hand and `tests/kernel-api.test.ts` checks that each of
 its types and the generated one accept each other, a body counting as its id. Four differ, all around STEP, because a body of a

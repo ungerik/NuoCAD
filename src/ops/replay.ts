@@ -34,7 +34,7 @@ import { namedAs, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSe
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
-import { AXIS_ROLE, conflictKey, POINT_ROLE, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
+import { AXIS_ROLE, conflictKey, foldPath, POINT_ROLE, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkedRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { chamferSize } from "./chamfer.js";
@@ -464,6 +464,9 @@ interface Memo {
    *  removed (the reply of an append that finds the run its preview built). */
   trimmed?: readonly string[];
   removed?: TrimmedPath["removed"];
+  /** What a sketch edit's solves asked for the sketch as it was last solved (lastSolved), and what they were given. That
+   *  comes from the log, which the key does not hold, so a hit counts only while the answers are the same. */
+  from?: readonly AskedSolved[];
   /** The replay that last used the entry. */
   gen: number;
 }
@@ -598,6 +601,18 @@ interface Ctx {
  *  another, `{error}` when the tree cannot be followed or disagrees with the kernel's bodies (the import comes in flat). */
 export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly notes: readonly string[]; readonly paints: readonly (StepPaint | null)[]; readonly plan: StepPlan | { readonly error: string } | null };
 
+/** A sketch as it was last solved (Replayer.lastSolved), and what holds it (heldBy). */
+interface LastSolved {
+  readonly model: SketchModel;
+  readonly held: string;
+}
+
+/** A question for the last solved state: what held the sketch that asked, and the hash of the state it was given. */
+interface AskedSolved {
+  readonly held: string;
+  readonly hash: string | null;
+}
+
 /** The measures kept per body for its places (measurePlaced): a part placed this often in one design is read in full
  *  without measuring it again; a place moved since falls out last-read first. */
 const PLACED_MEASURES = 1024;
@@ -637,6 +652,15 @@ export class Replayer {
   private readonly readCache = new WeakMap<Body, Map<string, unknown>>();
   private readsMade?: GeometryKernel;
 
+  /** A sketch after one of its steps in an earlier design (sketchAt), by the last entry of that design's path and the
+   *  step: entries never change, so neither does what they make. */
+  private earlierSketches = new WeakMap<LogEntry, Map<string, LastSolved | null>>();
+  /** Set in a replayer that runs an earlier design without its solves being given their last solved state: whether one of
+   *  them asked for it (sketchAt). */
+  private unaided: { asked: boolean } | null = null;
+  /** What the solver threw first in this replayer's solves, for whoever made it for one replay (sketchAt). */
+  private threw: unknown;
+
   /** The design's STEP files, by asset name (useAssets). */
   private assetBytes: (name: string) => Uint8Array | undefined = () => undefined;
   /** What the kernel read of a STEP file, by asset name and which way up: the file is fixed by its hash, so it is read once
@@ -671,6 +695,7 @@ export class Replayer {
     for (const [k, r] of this.meshReads) f.meshReads.set(k, r);
     f.assetBytes = this.assetBytes;
     f.valueCheck = this.valueCheck;
+    f.earlierSketches = this.earlierSketches;
     return f;
   }
 
@@ -4961,7 +4986,18 @@ export class Replayer {
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
     // so the steps after an amended one find what the amend's dry run built.
-    const chain = (d: SketchDecision | undefined, status: StepStatus, aborted: boolean) => hash([d ? keyOf(d, undefined) : key, status, aborted]);
+    // So does the last solved state a solve started from, where it asked for one: the key does not hold it.
+    const from: AskedSolved[] = [];
+    const ask = (held: string) => {
+      const last = this.lastSolved(step, target.stepId, folded, held);
+      return { model: last?.model, asked: { held, hash: last && modelHash(last.model) } };
+    };
+    const solved = () => {
+      const { model, asked } = ask(heldBy(target.model));
+      from.push(asked);
+      return model;
+    };
+    const chain = (d: SketchDecision | undefined, status: StepStatus, aborted: boolean) => hash([d ? keyOf(d, undefined) : key, status, aborted, ...from.flatMap((a) => a.hash ?? [])]);
     // A trim along a path records the curves it trimmed when it landed; one that now trims others fails rather than cut
     // whatever an earlier change moved under its path. The check is not memoised: the memo keeps the run itself.
     const unstable = ctx.unstable.get(target.stepId) ?? new Set<string>();
@@ -4979,7 +5015,16 @@ export class Replayer {
     const markUnstable = (r: StepResult, d: SketchDecision | undefined) => {
       if (r.status === "ok" && !d) for (const id of r.sketch?.created?.curves ?? []) unstable.add(id);
     };
-    const hit = this.memoGet(step.stepId, key);
+    /** Whether a solve that asked would be given the same state again. */
+    const still = ({ held, hash }: AskedSolved): boolean => {
+      try {
+        return ask(held).asked.hash === hash;
+      } catch {
+        return false;
+      }
+    };
+    const known = this.memoGet(step.stepId, key), hit = known?.from?.every(still) === false ? undefined : known;
+    from.push(...(hit?.from ?? []));
     const hitWrong = hit && hit.result.status === "ok" ? retrimmed(hit.trimmed) : null;
     if (hit && hitWrong) {
       target.hash = chain(decided, "failed", false);
@@ -5009,6 +5054,7 @@ export class Replayer {
         return this.solver.solve(m, opts);
       } catch (e) {
         aborted = true;
+        this.threw ??= e;
         throw e;
       }
     };
@@ -5039,7 +5085,7 @@ export class Replayer {
       const model = ok ? target.model : undefined;
       if (command === "sketch.project" && model) ctx.projected.set(step.stepId, model);
       if (!aborted) {
-        const memo: Memo = { result, ...(model ? { model } : {}), ...(decision ? { decided: decision } : {}), ...trim, gen: this.gen };
+        const memo: Memo = { result, ...(model ? { model } : {}), ...(decision ? { decided: decision } : {}), ...trim, ...(from.length ? { from } : {}), gen: this.gen };
         this.memoSet(step.stepId, key, memo);
         // The append that records the decision replays it on this same sketch, and finds what this run built.
         if (decision) this.memoSet(step.stepId, keyOf(decision, undefined), memo);
@@ -5062,7 +5108,7 @@ export class Replayer {
     else if (freedIds) ctx.decided.set(step.stepId, { freed: freedAt(target.model, freedIds) });
     let report: SolveReport;
     try {
-      report = this.solveEdit(target.model, edit, solve);
+      report = this.solveEdit(target.model, edit, solve, solved);
     } catch (e) {
       aborted = true;
       if (edit.strict) return failed(`the solver aborted: ${describe(e)}`);
@@ -5099,7 +5145,7 @@ export class Replayer {
           edit = decided
             ? apply(p, drivenDecision(decided))
             : apply({ ...p, driven: true, value: undefined, if_redundant: undefined, scale_sketch: undefined }, undefined);
-          report = this.solveEdit(target.model, edit, solve);
+          report = this.solveEdit(target.model, edit, solve, solved);
         } catch (e) {
           return failed(describe(e));
         }
@@ -5827,12 +5873,107 @@ export class Replayer {
     return all ? floor : (ctx.floorsBefore.get(step.stepId) ?? {});
   }
 
+  /**
+   * The sketch of `step` as it was last solved after that step, for a solver that cannot solve it from where it was drawn
+   * (SolveOptions.solved). A replay solves a sketch step by step from its drawing, so a value changed much later can ask a
+   * step for a solution far from what is there. The state comes from the log alone, so that a design opened again solves
+   * as it did while it was edited: the designs the path went through since the step was made are looked at, the latest
+   * first, each just before a change that can reach the sketch, and the first in which the sketch solved after the step,
+   * held by the same constraints (`held`), gives it. Where other constraints held it, its points stand where those put
+   * them, and nothing that holds the sketch now would say why.
+   *
+   * An earlier design's solves are given their own last solved state, or a value changed ten times would start where the
+   * first change left it. Those that need it are run after the ones before them, so that each finds what it asks for and
+   * a long history does not nest.
+   */
+  private lastSolved(step: FoldedStep, sketch: string, folded: Folded, held: string): LastSolved | null {
+    if (this.unaided) {
+      this.unaided.asked = true;
+      return null;
+    }
+    const path = folded.path ?? [];
+    const made = path.findIndex(({ entry: e }) => e.kind === "op" && e.stepId === step.stepId);
+    if (made < 0) return null;
+    const { whole, own } = this.ownSteps(folded, step.stepId, sketch);
+    const waiting: (readonly LogEntry[])[] = [];
+    let reaches = false, last: LastSolved | null = null;
+    for (let i = path.length - 1; i > made && !last; i--) {
+      const e = path[i]!.entry;
+      // A step made after this one reaches it as a parameter, or in the sketch a projection is from (ownSteps).
+      reaches ||= e.kind === "op" ? isParameterCommand(e.command) || own.has(e.stepId) : e.kind === "amend" || e.kind === "retract" ? whole || own.has(e.stepId) : e.kind === "resolution" && whole;
+      // The entries of one change are one step back.
+      if (!reaches || (e.unit !== undefined && i - 1 > made && path[i - 1]!.entry.unit === e.unit)) continue;
+      reaches = false;
+      const earlier = path.slice(0, i), was = this.sketchAt(earlier, step.stepId, sketch, true);
+      if (was === undefined) waiting.push(earlier);
+      else if (was?.held === held) last = was;
+    }
+    for (const earlier of waiting.reverse()) {
+      const was = this.sketchAt(earlier, step.stepId, sketch, false);
+      if (was?.held === held) last = was;
+    }
+    return last;
+  }
+
+  /** The sketch after `step` in the design whose path is `path`; null where it did not solve there. With `unaided` its solves
+   *  are not given their last solved state, and undefined says that one of them asked for it. */
+  private sketchAt(path: readonly LogEntry[], step: string, sketch: string, unaided: boolean): LastSolved | null | undefined {
+    const end = path.at(-1)!;
+    let known = this.earlierSketches.get(end);
+    if (!known) this.earlierSketches.set(end, (known = new Map()));
+    const there = known.get(step);
+    if (there !== undefined) return there;
+    const was = foldPath(path);
+    const at = was.steps.findIndex((s) => s.stepId === step);
+    const { whole, own } = this.ownSteps(was, step, sketch);
+    const back = this.fork();
+    if (unaided) back.unaided = { asked: false };
+    // The parameters hold for the whole design, wherever they were made.
+    const steps = was.steps.filter((s, i) => own.has(s.stepId) || (whole && i <= at));
+    const state = back.replay({ ...was, steps }, []);
+    // A solver that starts again says nothing of the sketch: the solve that asked is put off with it. A crash of its own
+    // comes again each time, and is an answer.
+    if (back.threw instanceof SolverRestarting) throw back.threw;
+    if (back.unaided?.asked) return undefined;
+    const found = state.sketches.get(sketch), solved = back.threw === undefined && found?.report.status === "ok" && state.steps.find((s) => s.stepId === step)?.status === "ok";
+    const last = solved ? { model: found.model, held: heldBy(found.model) } : null;
+    known.set(step, last);
+    return last;
+  }
+
+  /** The steps whose changes can reach sketch `sketch` as it is after `step`: its own up to there and the parameters. `whole`: all
+   *  steps, since one of its own reads something outside of it (a face it is on, a projected edge, its component). What it
+   *  reads may be made later in the log, as by an Edit Sketch of the sketch a projection is from: those steps are of `own` too. */
+  private ownSteps(folded: Folded, step: string, sketch: string): { readonly whole: boolean; readonly own: ReadonlySet<string> } {
+    const at = folded.steps.findIndex((s) => s.stepId === step);
+    const mine = folded.steps.slice(0, at + 1).filter((s) => s.stepId === sketch || s.params["sketch"] === sketch);
+    const own = new Set([...mine, ...folded.steps.filter((s) => isParameterCommand(s.command))].map((s) => s.stepId));
+    const whole = mine.some((s) => this.producersOf(s, folded).some((p) => !own.has(p)));
+    if (!whole) return { whole, own };
+    const order = new Map(folded.steps.map((s, i) => [s.stepId, i])), read = [...mine];
+    for (const s of read) {
+      for (const p of this.producersOf(s, folded)) {
+        const i = order.get(p);
+        if (i === undefined || own.has(p)) continue;
+        // A sketch is read as its last finish leaves it, with all its steps up to there.
+        const from = folded.steps[i]!.params["sketch"];
+        if (from === sketch) continue;
+        for (const t of folded.steps.slice(0, i + 1)) {
+          if (own.has(t.stepId) || !(t.stepId === p || (from !== undefined && t.params["sketch"] === from))) continue;
+          own.add(t.stepId);
+          read.push(t);
+        }
+      }
+    }
+    return { whole, own };
+  }
+
   /** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the
    *  free one, first keeping its size (holdTries); the positions of the first try that solves start the ordinary solve.
    *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
    *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
    *  as they are now and anything gone is let go. */
-  private solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve): SolveReport {
+  private solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve, solved: NonNullable<SolveOptions["solved"]>): SolveReport {
     // The edit already solved the sketch as it left it (a drag's snap): no holds apply, so that solve stands.
     if (edit.solved) return edit.solved;
     const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
@@ -5862,7 +6003,7 @@ export class Replayer {
           // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
           // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
           // up to nine solves).
-          if (!t.sized) plain ??= solve(structuredClone(model));
+          if (!t.sized) plain ??= solve(structuredClone(model), { solved });
           if (plain && plain.status !== "ok" && plain.conflicting.length) return plain;
           continue;
         }
@@ -5872,10 +6013,10 @@ export class Replayer {
         model.curves = trial.curves;
         model.counters = trial.counters;
         if (trial.offsets) model.offsets = trial.offsets;
-        return solve(model);
+        return solve(model, { solved });
       }
     }
-    return solve(model);
+    return solve(model, { solved });
   }
 
   /** profiles.ts crossingRegions of the sketch as it stands, cached by its hash as its profiles are. */
@@ -9168,6 +9309,11 @@ export class Replayer {
   memoSize(): number {
     return this.memo.size;
   }
+}
+
+/** What holds a sketch: its constraints and what each is between, without the numbers they hold it to. */
+function heldBy(m: SketchModel): string {
+  return hash(m.constraints.flatMap(({ id, kind, driven }) => (driven ? [] : [[id, JSON.stringify(kind, (_, v: unknown) => (typeof v === "number" ? undefined : v))]])));
 }
 
 /** How near (mm) a body must come to a mirror plane to touch its image: twice the kernel's tolerance, as upstream. */

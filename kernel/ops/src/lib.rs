@@ -262,5 +262,8 @@ fn named_alerts(given: &[Rc<Body>]) -> Vec<Alert> {
         }
         Vec::new()
     };
-    said.into_iter().take(MOST_ALERTS).map(|(code, parts)| Alert { code, parts: parts.iter().flat_map(&places).take(MOST_ALERTS).collect() }).collect()
+    said.into_iter()
+        .take(MOST_ALERTS)
+        .map(|(code, parts)| Alert { code, parts: parts.iter().flat_map(&places).take(MOST_ALERTS).collect(), constraints: Vec::new() })
+        .collect()
 }

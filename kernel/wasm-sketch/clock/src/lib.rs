@@ -1,9 +1,9 @@
-//! `Instant` and `Duration` for a WebAssembly module whose host gives the time as `gate.now`, in milliseconds.
+//! `Instant` and `Duration` for a WebAssembly module whose host gives the time as `nuocad.now`, in milliseconds.
 
 pub use std::time::Duration;
 
 #[cfg(target_arch = "wasm32")]
-#[link(wasm_import_module = "gate")]
+#[link(wasm_import_module = "nuocad")]
 unsafe extern "C" {
     safe fn now() -> f64;
 }

@@ -50,9 +50,11 @@ pub enum Refusal {
     Missing,
     /// The request cannot be read.
     Request,
+    /// The file that answers is being loaded again after it crashed. The same request can be asked again.
+    Restarting,
 }
 
-/// What the kernel says is at fault, with the parts it names.
+/// What the kernel says is at fault, with what it names: the parts of bodies, or the constraints of a sketch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Alert {
@@ -60,6 +62,8 @@ pub struct Alert {
     pub code: String,
     /// The parts of the inputs. One that the operation made on the way is in none and is not listed.
     pub parts: Vec<PartAt>,
+    /// The constraints of the request's sketch, by their ids. Empty for a request about bodies.
+    pub constraints: Vec<String>,
 }
 
 /// A part of an input body.

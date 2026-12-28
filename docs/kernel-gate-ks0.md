@@ -90,7 +90,37 @@ for curvature continuity (question 2): both solvers can report success wrongly (
 found in today's solver"). Upstream would have to change three small things before a running solve can be stopped
 reliably ("Stopping a solve").
 
+**Done in step KS1 (sketches in the API), 2026-12-28:** the request carries the last solved state and the grabbed spot, the
+guard for pattern copies stands in front of either solver (`src/sketch/pattern-copies.ts`), and the four tests pass on the
+Rust solver. The two slots of "takes a text along…" are others now, which both solvers can turn over. With the guard,
+nine solves of two recordings no longer differ, and `sketch-pattern` ends as the same design on both solvers
+(`expected.json`). Checking every solved sketch against its constraints, and stopping a solve, are left to KS3 and to
+upstream.
+
+**Two faults fixed, 2026-12-28.** After the go the owner had the two faults of the solver that questions 2 and 4 are about
+reported to solidcraft, and fixed here until solidcraft has the fixes. They are patches in `kernel/sketch/patches`,
+applied when the solver is built ([kernel/README.md](../kernel/README.md)). The answers above stand, and everything else
+in this report is as it was measured before the fixes. With them:
+
+| | Before | With the fixes |
+|---|---|---|
+| Smooth (curvature continuity, question 2; [#43035](https://github.com/tangency-labs/solidcraft/issues/43035)) | Missed by up to 0.00001 mm, in 41 different solves of the recordings | No solve of the recordings misses any constraint by more than 0.000001 mm. In "Free-form curves" the largest miss of a bend is 7e-12 mm, and a bend has no extra allowance any more in the check |
+| `demos/constraints`, which has these joins | 34 solves with a point elsewhere, and another design at the end | 11, and the same design at the end |
+| `offset-held-56`, a length on an offset's copy (question 4; [#43036](https://github.com/tangency-labs/solidcraft/issues/43036)) | 114 ms, 7.7 times as long as PlaneGCS | 7 ms, 0.35 times (timed on a busy computer, PlaneGCS beside it: 21 ms) |
+
+An offset whose distance is measured by a driven dimension is as slow as before. `stairs-50-conflict`, the other slow case
+of question 4, is not touched. The solver still reports one coordinate of a smoothly joined spline as free that PlaneGCS
+holds.
+
+The project's tests ran on the Rust solver again: of the 66 in the table under "The tests on the Rust solver", 61 still
+fail, for the causes it names. The four that waited for step KS1 pass, and so does one of the three in `spline`, whose
+cause was the inexact curvature.
+
 ## What was built
+
+What this section names is the gate as it was measured. Step KS1 replaced its crate by `kernel/sketch` and
+`kernel/wasm-sketch`, its adapter by `src/sketch/kernel-solver.ts`, and `stopping.ts` by `requests.ts`, whose crash checks
+stay; the numbers under "Stopping a solve" need the gate's own crate, which is in this file's history.
 
 - `kernel/gate-sketch/`: a small Rust crate that fetches upstream's solver by commit and exports one call, a request and
   an answer as JSON. None of upstream's code is in this repository. `clock/` in it stands in for the crate `web-time`,
@@ -133,7 +163,10 @@ solve is 12% faster; that is not worth it.
 | A copy at the pin, with upstream's kernel | 36 crates, 3,081,930 lines, 193.4 MB raw |
 
 *Recommended:* the dependency by commit. A copy of three million lines is not reviewable, and an update would be a large
-diff every time. If the crate has to be changed, a fork that cargo fetches by commit does it.
+diff every time. If the crate has to be changed, patch files in this repository do it: a script fetches the commit,
+applies them, and cargo builds that folder. (Corrected on 2026-12-28, when step KS1 did so: this report first named a
+fork that cargo fetches by commit. The script fetches about 200 MB, as it takes one commit and the folders the solver
+needs.)
 
 **A third way, not tried.** The planar solver reaches upstream's kernel through one trait (`Curves`) and about a dozen
 functions: splitting a spline into Bézier pieces, a point on it, the nearest point, a fitted spline, and checks of its
@@ -169,7 +202,9 @@ handles, and infinite lines.
   drawn at, and upstream starts from the last solved state. A slot moved by 2 mm solves from the solved state and is
   refused in a replay from the drawing (`sketch-offset.test.ts`, "lets an offset slot move").
 - *The spot a drag grabbed.* A line dragged by a point beside it is dragged by its middle here.
-- *A budget, a cancel token, and how much to analyse.* KS1 (solving in the API) should carry the last two.
+- *A budget, a cancel token, and how much to analyse.* The gate proposed that KS1 (sketches in the API) carry the last
+  two; KS1 carries neither, because upstream has no reliable stop ("Stopping a solve") and each request already answers
+  only what the app asks for (`solveSketch`, `sketchDetermined`, `sketchFreedoms`).
 
 **A drag that cannot be met** is upstream's other gap. Its solver walks a point or a line as near as the constraints
 allow. A circle dragged by its edge while its radius is given just fails, where PlaneGCS answers with the nearest
@@ -291,7 +326,9 @@ after an edit. With its plain solve one case fails (a circle jumps out of the an
 
 `scripts/kernel/sketch/freeform.ts --check`. The errors are measured on the returned curve by NuoCAD's own code. The
 check fails when a case that has a solution fails in the build with the kernel, or is missed by more than the tolerance;
-a tangent away from a curve's ends is allowed 0.001 mm and a bend 0.00002 mm.
+at the gate, a tangent away from a curve's ends was allowed 0.001 mm and a bend 0.00002 mm (since step KS1 (sketches in
+the API) and the curvature fix, a bend has no extra allowance any more, and the weighted spline is no longer in
+`freeform.ts` because NuoCAD has none).
 
 | | With upstream's kernel | Without it |
 |---|---|---|
@@ -391,9 +428,10 @@ The loop that moves offset copies after their sources stays as long as an offset
 
 ## 7. Stopping a solve
 
-`node --import tsx scripts/kernel/sketch/stopping.ts` measures it, on both builds with the same result. "Runs on" is the
-time from the stop to the answer. Two sketches are stopped: the offset with 56 lines and a length on its copy (0.12 s),
-and a lattice of 1,800 unknowns in one group (1.3 s).
+`node --import tsx scripts/kernel/sketch/stopping.ts` measured this, on both builds with the same result (the script went
+with the gate's crate in step KS1 (sketches in the API); see "What was built"). "Runs on" is the time from the stop to
+the answer. Two sketches were stopped: the offset with 56 lines and a length on its copy (0.12 s), and a lattice of
+1,800 unknowns in one group (1.3 s).
 
 | Case | Does it work in the build that would ship? | How long the solve runs on |
 |---|---|---|
@@ -423,7 +461,7 @@ Of 230 recordings (`tests/sessions/` and `demos/`), 195 solve a sketch.
 
 | | How many | Which |
 |---|---|---|
-| End with other positions | 19 (22 at some entry) | `expected.json` lists them. One is a demo, `demos/constraints`, 0.00006 mm away |
+| End with other positions | 19 (22 at some entry); since KS1 (sketches in the API) and the fixes, `expected.json` lists 17 (21 at some entry) | `expected.json` lists them. At the gate one was a demo, `demos/constraints`, 0.00006 mm away (it now ends as the same design) |
 | End with other bodies | 4, no demo | `ellipses` (volume 1062.8 to 986.2 mm³), `preferences-sketch` (685.6 to 700.0 mm³), `sketch-draw` (a corner 0.09 mm higher), `sweep-loft` (the elbow's volume 56.30 to 56.17 mm³) |
 
 All four sketches have degrees of freedom left (18, 13, 81 and 5), so both results are valid. This is the count decision

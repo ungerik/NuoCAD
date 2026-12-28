@@ -1,15 +1,29 @@
 name: kernel-sketch
 
-# The sketch solver gate (docs/plans/2026-12-27-occt-kernel-module.md, step KS0): builds upstream's Rust sketch solver as
-# WebAssembly and runs it beside PlaneGCS. It needs cargo and the network, which checks.yml does without. Nothing it builds
+# Sketches in the kernel's API (docs/plans/2026-12-27-occt-kernel-module.md, step KS1): checks the generated TypeScript,
+# builds upstream's Rust sketch solver as WebAssembly, asks it what the app would and runs it beside PlaneGCS. It needs cargo and the network, which checks.yml does without. Nothing it builds
 # leaves the run. It does not run for a changed recording alone, or most pull requests would wait half an hour for a solver
 # NuoCAD does not use yet: recordings that are new or recorded again are named and do not fail it (summary.ts). That the
 # crate is at the ledger's pin is checked by tests/kernel-sketch-gate.test.ts in every run of checks.yml.
 on:
   pull_request:
     paths:
-      - "kernel/gate-sketch/**"
+      # What the sketches use of the API: its other requests are no reason to run this.
+      - "kernel/api/Cargo.toml"
+      - "kernel/api/src/lib.rs"
+      - "kernel/api/src/answer.rs"
+      - "kernel/api/src/failure.rs"
+      - "kernel/api/src/geometry.rs"
+      - "kernel/api/src/sketch.rs"
+      - "kernel/sketch/**"
+      - "kernel/wasm-sketch/**"
+      - "kernel/xtask/src/types.rs"
+      - "kernel/Cargo.*"
+      - "kernel/rust-toolchain.toml"
+      - "src/kernel/client/sketch.ts"
+      - "src/kernel/generated/sketch.ts"
       - "scripts/kernel/lane-sketch.sh"
+      - "scripts/kernel/solver-source.sh"
       - "scripts/kernel/sketch/**"
       - "src/sketch/**"
       - ".github/workflows/kernel-sketch.yml"
@@ -40,8 +54,8 @@ jobs:
           node-version: "26"
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
-      - name: The Rust of kernel/gate-sketch/rust-toolchain.toml
-        working-directory: kernel/gate-sketch
+      - name: The Rust of kernel/rust-toolchain.toml
+        working-directory: kernel
         run: rustup toolchain install
-      - name: Build the module both ways and run it beside PlaneGCS
+      - name: Build the file both ways, ask it, and run it beside PlaneGCS
         run: scripts/kernel/lane-sketch.sh

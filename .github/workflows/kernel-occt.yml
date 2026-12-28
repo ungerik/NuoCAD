@@ -10,13 +10,15 @@ on:
     paths: &paths
       - "kernel/**"
       - "scripts/kernel/**"
-      # The sketch solver's gate has a workflow of its own (kernel-sketch.yml).
-      - "!kernel/gate-sketch/**"
+      # The sketch solver has a workflow of its own (kernel-sketch.yml).
+      - "!kernel/sketch/**"
+      - "!kernel/wasm-sketch/**"
       - "!scripts/kernel/sketch/**"
       - "!scripts/kernel/lane-sketch.sh"
       # Checked by kernel-newest.yml and, without Docker, by scripts/tests/run.sh.
       - "!scripts/kernel/newest.sh"
       - "!scripts/kernel/fetch.sh"
+      - "!scripts/kernel/solver-source.sh"
       - "licenses/sources.txt"
       - "src/kernel/client/**"
       - "src/kernel/generated/**"

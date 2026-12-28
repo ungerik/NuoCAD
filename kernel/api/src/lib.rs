@@ -2,7 +2,11 @@
 //! [`Request`] and answers [`Done`] or a [`Failure`]. TypeScript gets the same types, generated from these, and each request
 //! and answer has a JSON Schema. docs/kernel-api.md says what the types do not.
 //!
-//! Lengths are millimetres, and a field without a word of its own is one. An angle's type is [`Degrees`] or [`Radians`].
+//! The requests of the sketch solver ([`SketchRequest`]) are answered by a file of their own (crate `nuocad-kernel-sketch`),
+//! in the same envelope. They have no JSON Schema yet.
+//!
+//! Lengths are millimetres, and a field without a word of its own is one. An angle's type is [`Degrees`] or [`Radians`];
+//! in the sketch solver's requests its field says which it is.
 
 mod answer;
 mod buffer;
@@ -14,6 +18,7 @@ mod reproduction;
 mod request;
 mod rounds;
 mod sections;
+mod sketch;
 mod solids;
 mod surfaces;
 mod sweeps;
@@ -27,6 +32,7 @@ pub use reproduction::*;
 pub use request::*;
 pub use rounds::*;
 pub use sections::*;
+pub use sketch::*;
 pub use solids::*;
 pub use surfaces::*;
 pub use sweeps::*;

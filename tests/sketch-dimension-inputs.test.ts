@@ -1508,10 +1508,10 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   it("takes a text along where the dimension has no solution decided anew", () => {
     const amended = (change: Record<string, unknown>) => {
       const ops = open();
-      must(ops.sketch.slotCenterToCenter({ p0: [26.7, -20.4], p1: [31.9, -19.5], width: 7.8 }, meta(ops, "a slot")));
-      const d = must(ops.sketch.dimension({ entities: ["l1", "mid:l2"], type: "distance", value: -18.2 }, meta(ops, "between its sides"))).feature!;
+      must(ops.sketch.slotCenterToCenter({ p0: [25.5, -3.4], p1: [0.6, -9.9], width: 4.4 }, meta(ops, "a slot")));
+      const d = must(ops.sketch.dimension({ entities: ["mid:l2", "p2"], type: "distance", value: -10.3 }, meta(ops, "along its side"))).feature!;
       const old = savedBefore(ops, "flipAnew");
-      must(old.amend(d, { value: -27.2, ...change }, meta(old, "turned over")));
+      must(old.amend(d, { value: -20.6, ...change }, meta(old, "turned over")));
       expect(view(reopened(old)).points).toEqual(view(old).points);
       return view(old).points;
     };
@@ -1519,17 +1519,18 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     // With type auto too, where only the points as they stand say the way it measures.
     const slot = (change: Record<string, unknown>) => {
       const ops = open();
-      must(ops.sketch.slotCenterToCenter({ p0: [-20, -25], p1: [-5, 10], width: 7 }, meta(ops, "a slot")));
-      const d = must(ops.sketch.dimension({ entities: ["p5", "p1"], value: -10, text_at: [0, -15] }, meta(ops, "across its end"))).feature!;
+      must(ops.sketch.slotCenterToCenter({ p0: [-2.5, -22.2], p1: [-28.8, 5.8], width: 11 }, meta(ops, "a slot")));
+      const d = must(ops.sketch.dimension({ entities: ["p5", "p1"], value: -5, text_at: [0, -15] }, meta(ops, "across its end"))).feature!;
       must(ops.amend(d, { text_at: [10, -10] }, meta(ops, "its text")));
-      must(ops.amend(d, { value: -14, ...change }, meta(ops, "turned over")));
+      must(ops.amend(d, { value: -21.9, ...change }, meta(ops, "turned over")));
       return view(ops).points;
     };
     expect(slot({ text_at: [-5, 15] })).toEqual(slot({}));
-    // A turned-over distance that only a slot closed up to nothing can hold is refused (closedUp).
+    // A turned-over distance that only a slot closed up to nothing can hold is refused (closedUp; the kernel's solver finds
+    // that it contradicts the rest).
     const flat = open();
     must(flat.sketch.slotCenterToCenter({ p0: [-20, -25], p1: [-5, 10], width: 7 }, meta(flat, "a slot")));
-    expect(refused(flat.sketch.dimension({ entities: ["p1", "p2"], value: -28, text_at: [0, -15] }, meta(flat, "along its side")), "BadParams").what).toContain("shrinking a curve to nothing");
+    expect(refused(flat.sketch.dimension({ entities: ["p1", "p2"], value: -28, text_at: [0, -15] }, meta(flat, "along its side")), "BadParams").what).toContain(view(flat).report.solver === "planegcs" ? "shrinking a curve to nothing" : "over-constrain");
     // And the text itself moves, also when the record is kept for the rest.
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [20, 12]], infer: false }, meta(ops, "a line")));

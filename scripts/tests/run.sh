@@ -305,10 +305,62 @@ expect "gen-ledger-units: a feature kind's stale line makes the ledger stale" 1 
 D=$(scratch mcptut); printf '\n// stale\n' >> "$D/src/ui/generated/mcp-tutorial.ts"
 expect_later "check-port-docs: stale mcp-tutorial render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
-# --- the sketch solver gate (no cargo: the pin is checked before it is looked for) -----------------------
-D=$(scratch kspin); mkdir -p "$D/kernel/gate-sketch"; cp "$ROOT/kernel/gate-sketch/Cargo.toml" "$ROOT/kernel/gate-sketch/Cargo.lock" "$D/kernel/gate-sketch/"
+# --- the sketch solver's lane (no cargo: the pin is checked before it is looked for) -----------------------
+D=$(scratch kspin); mkdir -p "$D/kernel/sketch"; cp "$ROOT/kernel/sketch/Cargo.toml" "$D/kernel/sketch/"
 jq '.pin = "0000000000000000000000000000000000000000"' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
 expect "lane-sketch: a crate at another commit than the ledger's pin" 1 "not at the ledger's pin" -- "$D/scripts/kernel/lane-sketch.sh" --build-only
+
+# --- upstream's source with NuoCAD's patches, from a small repository in upstream's place (no network) ------
+UP="$TMP/solver-upstream"; git init -q "$UP"; mkdir -p "$UP/crates/sketch"; printf 'one\ntwo\nthree\n' > "$UP/crates/sketch/lib.rs"
+upstream_commit() { git -C "$UP" add -A && git -C "$UP" -c user.name=f -c user.email=f@example.com commit -qm "$1" && git -C "$UP" rev-parse HEAD; }
+ONE=$(upstream_commit one)
+sed -i.bak 's/two/2/' "$UP/crates/sketch/lib.rs" && rm "$UP/crates/sketch/lib.rs.bak"; git -C "$UP" diff > "$TMP/two.patch"; TWO=$(upstream_commit "the fix is in")
+printf 'other\n' > "$UP/crates/sketch/lib.rs"; THREE=$(upstream_commit "the code went")
+D=$(scratch solversource); mkdir -p "$D/kernel/sketch/patches"
+solver_at() { printf '[dependencies]\nsolidcraft-sketch = { git = "file://%s", rev = "%s", default-features = false }\n' "$UP" "$1" > "$D/kernel/sketch/Cargo.toml"; }
+SRC="$D/kernel/build/solidcraft"; solver_at "$ONE"
+expect "solver-source: fetches the commit the crate names" 0 "fetching solidcraft at $ONE" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... as it is" 0 "" -- grep -q two "$SRC/crates/sketch/lib.rs"
+{ printf 'Why, and until when.\n\n'; cat "$TMP/two.patch"; } > "$D/kernel/sketch/patches/1-two.patch"
+expect "solver-source: a new patch is applied, whatever is written above it" 0 "" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... to the source" 0 "" -- grep -qx 2 "$SRC/crates/sketch/lib.rs"
+echo mine >> "$SRC/crates/sketch/lib.rs"; rm "$D/kernel/sketch/patches/1-two.patch"
+expect "solver-source: a source changed by hand is not overwritten" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... and keeps the change" 0 "" -- grep -q mine "$SRC/crates/sketch/lib.rs"
+git -C "$SRC" add -A
+expect "solver-source: ... nor one that is staged" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+git -C "$SRC" reset -q --hard
+expect "solver-source: a source whose patches were taken away is not taken for the patched one" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+rm -rf "$D/kernel/build" "$D/kernel/sketch/patches"
+expect "solver-source: starts over without the folder" 0 "" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: a patch that is gone is not applied" 0 "" -- grep -q two "$SRC/crates/sketch/lib.rs"
+expect "solver-source: ... and the solver is upstream's as it is" 0 "" -- grep -qx "$ONE" "$SRC/.git/nuocad-made"
+touch "$SRC/crates/sketch/mine.rs"
+expect "solver-source: a file added by hand is a change too" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+rm "$SRC/crates/sketch/mine.rs"; mkdir "$D/kernel/sketch/patches"
+cp "$TMP/two.patch" "$D/kernel/sketch/patches/1-two.patch"; solver_at "$TWO"
+expect "solver-source: a patch upstream has taken is named, to be deleted" 1 "1-two.patch is in solidcraft at $TWO already: delete it" -- "$D/scripts/kernel/solver-source.sh"
+solver_at "$THREE"
+expect "solver-source: a patch that does not apply is named" 1 "1-two.patch does not apply to solidcraft at $THREE" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... and still fails when run again" 1 "1-two.patch does not apply" -- "$D/scripts/kernel/solver-source.sh"
+printf 'other, repaired\n' > "$SRC/crates/sketch/lib.rs"
+expect "solver-source: ... but does not write over its repair" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+git -C "$SRC" diff > "$D/kernel/sketch/patches/1-two.patch"; git -C "$SRC" checkout -q -- .
+expect "solver-source: ... which applies as the README has it made" 0 "" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... to the source again" 0 "" -- grep -q repaired "$SRC/crates/sketch/lib.rs"
+expect "solver-source: ... and is named with the solver" 0 "" -- grep -qx "$THREE with 1-two" "$SRC/.git/nuocad-made"
+solver_at 0000000000000000000000000000000000000000
+expect "solver-source: a commit that cannot be fetched" 3 "cannot be fetched" -- "$D/scripts/kernel/solver-source.sh"
+echo mine >> "$SRC/crates/sketch/lib.rs"; solver_at "$THREE"
+expect "solver-source: ... and a change made by hand since is kept" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+# Without its own repository git would take the one around the folder, which is NuoCAD's.
+git init -q "$D"; rm "$SRC/.git/HEAD"
+expect "solver-source: a source whose repository is damaged is named, to be deleted" 1 "not a whole git repository" -- "$D/scripts/kernel/solver-source.sh"
+rm -rf "$SRC/.git"
+expect "solver-source: ... and so is one without" 1 "not a whole git repository" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... and the repository around it is left alone" 1 "" -- git -C "$D" config remote.origin.url
+solver_at 1234
+expect "solver-source: a commit that is not named in full" 1 "a full rev" -- "$D/scripts/kernel/solver-source.sh"
 
 elif part 3; then
 # --- D12 redaction and dry run ----------------------------------------------------------------------------
@@ -324,7 +376,7 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # were covered; seam=none; no_claim=the wording of each usage text.
 # gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
 # rsvg-convert and magick, so both cases pass on a runner that has neither.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
@@ -1491,7 +1543,7 @@ $COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude
 # Not the rest of .claude, where agents keep whole worktrees.
 mkdir "$D/.claude"; $COPY "$ROOT/.claude/skills" "$D/.claude/"
 # Nor what cargo built under kernel/, which is several GB.
-mkdir -p "$D/kernel/gate-sketch"; for f in "$ROOT/kernel/gate-sketch/"*; do [ "${f##*/}" = target ] || $COPY "$f" "$D/kernel/gate-sketch/"; done
+git -C "$ROOT" ls-files -co --exclude-standard kernel | while read -r f; do [ ! -f "$ROOT/$f" ] || { mkdir -p "$D/${f%/*}" && cp "$ROOT/$f" "$D/$f"; }; done
 ag() { git -C "$D" -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null "$@"; }
 ag init -q -b main && ag add -A && ag commit -q -m "fixture: the base" && ag checkout -q -b work
 affected() { "$D/scripts/test.sh" --affected --since main "$@"; }
@@ -1530,7 +1582,7 @@ elif part 11; then
 # In a small checkout with a history of its own. Nothing may reach GitHub from here: gh is a stand-in that writes down what
 # it was asked, and the place the module is fetched from is a folder.
 D="$TMP/kernel-checkout"; K="$D/scripts/kernel"
-mkdir -p "$K" "$D/scripts/lib" "$D/kernel/ops/src" "$D/kernel/gate-sketch" "$D/licenses" "$D/kernel/build/module" "$D/kernel/build/release"
+mkdir -p "$K" "$D/scripts/lib" "$D/kernel/ops/src" "$D/kernel/sketch" "$D/licenses" "$D/kernel/build/module" "$D/kernel/build/release"
 for f in module-id fetch publish source-archive newest; do cp "$S/kernel/$f.sh" "$K/"; done
 cp "$S/lib/errors.sh" "$D/scripts/lib/"
 printf 'fn main() {}\n' > "$D/kernel/ops/src/lib.rs"; printf '[package]\n' > "$D/kernel/Cargo.toml"; echo text > "$D/kernel/README.md"
@@ -1549,10 +1601,10 @@ expect "module-id: 16 hex digits" 0 "" -- sh -c "echo '$KID' | grep -qxE '[0-9a-
 expect "module-id: moves with a source" 0 "" -- moves kernel/ops/src/lib.rs
 expect "module-id: moves with a manifest" 0 "" -- moves kernel/Cargo.toml
 stays() {
-  echo more >> "$D/kernel/README.md"; echo x > "$D/kernel/gate-sketch/a.rs"
+  echo more >> "$D/kernel/README.md"; echo x > "$D/kernel/sketch/a.rs"
   printf 'other %s https://example.invalid/another\nocct %s https://example.invalid/occt\n' "$OCCT_SHA" "$OCCT_SHA" > "$D/licenses/sources.txt"
   local r=0; name_is "$KID" || r=1
-  kg checkout -q -- . && rm "$D/kernel/gate-sketch/a.rs"
+  kg checkout -q -- . && rm "$D/kernel/sketch/a.rs"
   return $r
 }
 expect "module-id: stays with a text, the sketch solver's gate and another library's line" 0 "" -- stays
