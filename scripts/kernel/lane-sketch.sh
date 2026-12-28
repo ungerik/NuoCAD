@@ -39,8 +39,10 @@ build() { # name, cargo arguments...
   (cd "$CRATE" && CARGO_TARGET_DIR=target/$name cargo build --quiet --release --locked --target wasm32-unknown-unknown "$@")
 }
 build plain & plain=$!
-build solidcore --features solidcore
-wait "$plain"
+BUILT=yes
+build solidcore --features solidcore || BUILT=no
+wait "$plain" || BUILT=no
+[ "$BUILT" = yes ] || { echo "kernel/gate-sketch does not build (cargo's message is above)" >&2; exit 1; }
 
 # The module asks its host for the two things of clock/ and src/lib.rs, and for nothing else: no JavaScript glue.
 cd "$ROOT"

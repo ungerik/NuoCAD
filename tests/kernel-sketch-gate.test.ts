@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { run, solvesDiffer } from "../scripts/kernel/sketch/compare.js";
-import { constraintError, misses, offsetMisses } from "../scripts/kernel/sketch/constraint-error.js";
+import { constraintError, misses, offsetMisses, offSpline } from "../scripts/kernel/sketch/constraint-error.js";
 import { RustSolver, toUpstream, type SketchModule } from "../scripts/kernel/sketch/rust-solver.js";
 import { timingSet, unknownsOf } from "../scripts/kernel/sketch/timing-set.js";
 import { addCircle, addConstraint, addLine, addPoint, curvePoints, emptySketch, type ConstraintKind, type SketchModel } from "../src/sketch/model.js";
@@ -65,6 +65,19 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
     expect(k.r).toBeCloseTo(8, 12);
     k.r = 12;
     expect(misses(m)[0]!).toMatchObject({ kind: "offset", error: expect.closeTo(4, 9) });
+  });
+
+  it("finds a point on a long spline whose nearest sample is farther than another piece", () => {
+    const near = [[0, 2], [1, 2]] as const, long = [[-1000, 0], [1010, 0]] as const;
+    expect(offSpline([near, long], [0, 0])).toBeLessThan(1e-6);
+  });
+
+  it("counts a constraint it cannot measure as missed, and does not throw", () => {
+    const m = drawn();
+    m.constraints = [{ id: "k1", kind: { kind: "concentric", a: "l1", b: "c1" }, driven: false }];
+    const report = { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "" } as const, solved = run({ solve: () => report }, m);
+    expect(solved.report).toBe(report);
+    expect(solvesDiffer({ report, ms: 0 }, solved, m, m).differs).toEqual(["rust misses"]);
   });
 
   it("calls a position that is no number, and a line shrunk to nothing, a difference", () => {

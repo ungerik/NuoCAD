@@ -158,7 +158,8 @@ export class Beside implements SketchSolver {
 
   /** What the constraints of a solved sketch determine and leave free, by both. */
   private both(model: SketchModel): void {
-    const key = JSON.stringify(model);
+    // By place: which recordings show a difference must not depend on which others ran before them in the same process.
+    const key = `${this.where()}\n${JSON.stringify(model)}`;
     if (this.seen.has(key)) return;
     this.seen.add(key);
     const pg = this.planegcs.determined(structuredClone(model));

@@ -45,11 +45,12 @@ function reach(m: SketchModel, c: SketchCurve, end?: string): number {
   return radiusOf(m, c);
 }
 
-/** A curve's direction at `q`, a point on it (a spline: at its end `end`). */
+/** A curve's direction at `q`, a point on it (a spline: at its end `end`); no number where it
+ *  has none, so that nothing counts as met there. */
 function directionAt(m: SketchModel, c: SketchCurve, q: Vec2, end: string): Vec2 {
   if (c.type === "line") return way(m, c.id);
   if (c.type === "spline") {
-    if (!c.control) return fitEndDirection(m, c, end) ?? [0, 0];
+    if (!c.control) return fitEndDirection(m, c, end) ?? [NaN, NaN];
     const leg = endLeg(c, end), a = at(m, leg.end), b = at(m, leg.next);
     return [b[0] - a[0], b[1] - a[1]];
   }
@@ -185,7 +186,6 @@ export function offSpline(pieces: readonly (readonly Vec2[])[], q: Vec2): number
       const x = dist(point(p, i / N), q);
       if (x < d) (d = x), (near = i);
     }
-    if (d > best + 1) continue;
     let lo = Math.max(0, (near - 1) / N), hi = Math.min(1, (near + 1) / N);
     for (let i = 0; i < 80; i++) {
       const s = hi - g * (hi - lo), t = lo + g * (hi - lo);
@@ -227,10 +227,19 @@ export function offsetMisses(m: SketchModel): Miss[] {
   );
 }
 
+/** constraintError, or no number for a constraint this file cannot measure: a miss, and not a solver that threw. */
+function measured(m: SketchModel, c: SketchConstraint): number {
+  try {
+    return constraintError(m, c);
+  } catch {
+    return NaN;
+  }
+}
+
 /** Every constraint of the sketch with how far it is missed, every arc whose two ends are not on one circle about its
  *  centre (`<arc>#arc`), which is the arc's own rule, and every offset's copies. The largest first. */
 export function misses(m: SketchModel): Miss[] {
-  const out: Miss[] = m.constraints.map((c) => ({ id: c.id, kind: c.kind.kind, error: constraintError(m, c) }));
+  const out: Miss[] = m.constraints.map((c) => ({ id: c.id, kind: c.kind.kind, error: measured(m, c) }));
   for (const c of m.curves) if (c.type === "arc") out.push({ id: `${c.id}#arc`, kind: "arc", error: Math.abs(dist(at(m, c.center), at(m, c.start)) - dist(at(m, c.center), at(m, c.end))) });
   out.push(...offsetMisses(m));
   return out.sort((a, b) => (Number.isNaN(a.error) ? -1 : Number.isNaN(b.error) ? 1 : b.error - a.error));

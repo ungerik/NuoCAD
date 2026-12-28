@@ -15,7 +15,13 @@ import type { Design } from "./recordings.js";
 
 const [dir, flag, wanted] = process.argv.slice(2);
 if (!dir) throw new Error("usage: summary.ts <out dir> [--list <difference> | --check | --write]");
-const lines = <T>(prefix: string): T[] => fs.readdirSync(dir).filter((f) => f.startsWith(prefix)).flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as T));
+/** JSON has no Infinity and no NaN and writes null for them: a miss or a distance that is no number is the farthest. */
+const farthestOfNone = (key: string, value: unknown): unknown => {
+  if (value === null && (key === "error" || key === "mm" || key === "movedEver")) return Infinity;
+  if (key === "missedAlone") return Object.fromEntries(Object.entries(value as Record<string, number | null>).map(([kind, mm]) => [kind, mm ?? Infinity]));
+  return value;
+};
+const lines = <T>(prefix: string): T[] => fs.readdirSync(dir).filter((f) => f.startsWith(prefix)).flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l, farthestOfNone) as T));
 
 const file = path.join(import.meta.dirname, "expected.json");
 const ROOT = path.resolve(import.meta.dirname, "../../..");

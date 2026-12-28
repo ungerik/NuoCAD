@@ -51,7 +51,8 @@ console.log(`${build} build, ${os.cpus()[0]!.model}, ${os.cpus().length} cores, 
 
 // Every solve of the recordings, in the order of a replay, by recording.
 const solves: { file: string; model: SketchModel; options?: SolveOptions }[] = [];
-if (!only || !args.includes("--no-sessions")) {
+const recordedToo = !only || ["sessions/", "demos/"].some((d) => d.startsWith(only) || only.startsWith(d));
+if (!args.includes("--no-sessions") || (!args.includes("--no-set") && recordedToo)) {
   const kernel = await initReplicadKernel();
   let file = "";
   const taking: SketchSolver = { solve: (m, o) => (solves.push({ file, model: structuredClone(m), ...(o ? { options: structuredClone(o) } : {}) }), planegcs.solve(m, o)), determined: (m) => planegcs.determined(m), freedoms: (m, d) => planegcs.freedoms(m, d) };

@@ -155,6 +155,7 @@ const CASES: Case[] = [
   },
 ];
 
+if (process.env["KS0_WASM"]) throw new Error("KS0_WASM names one module, and this compares the two builds");
 const planegcs = await initPlanegcsSolver();
 const solidcore = new RustSolver(SketchModule.load(moduleFile("solidcore"))), plain = new RustSolver(SketchModule.load(moduleFile("plain")));
 let wrong = 0;

@@ -108,7 +108,7 @@ esac
 case "$LANE" in
   kernel)
     for lane in "$HERE"/kernel/lane-*.sh; do
-      [ ! -x "$lane" ] || stage "$(basename "$lane" .sh)" "$lane"
+      stage "$(basename "$lane" .sh)" "$lane"
     done
     ;;
 esac
