@@ -12,6 +12,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <TopoDS_TShape.hxx>
@@ -25,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 struct nk_bytes {
   std::string data;
@@ -73,6 +75,13 @@ protected:
   }
 };
 
+/// Notes the solids, shells and faces that `shape` is put together from, not itself.
+void parts_within(const TopoDS_Shape& shape, std::unordered_set<const TopoDS_TShape*>& found) {
+  if (shape.ShapeType() >= TopAbs_FACE) return;
+  for (TopoDS_Iterator it(shape, false, false); it.More(); it.Next())
+    if (found.insert(it.Value().TShape().get()).second) parts_within(it.Value(), found);
+}
+
 } // namespace
 
 extern "C" {
@@ -92,8 +101,17 @@ int nk_write(const nk_shape* const* shapes, uint32_t count, nk_bytes** out) {
     set.SetWithTriangles(false);
     set.SetWithNormals(false);
     set.SetFormatNb(BinTools_FormatVersion_VERSION_4);
+    // A body that is also a part of another one stays that part, or the two would share it no longer.
+    std::unordered_set<const TopoDS_TShape*> parts;
+    if (count > 1)
+      for (uint32_t i = 0; i < count; i++) parts_within(shapes[i]->shape, parts);
     std::vector<TopoDS_Shape> own;
     for (uint32_t i = 0; i < count; i++) {
+      if (parts.count(shapes[i]->shape.TShape().get())) {
+        own.push_back(shapes[i]->shape);
+        set.Add(own.back());
+        continue;
+      }
       // One body given twice, as another placed or turned one of the same parts, is one in the bytes too.
       TopoDS_Shape shape;
       for (uint32_t k = 0; k < i && shape.IsNull(); k++)

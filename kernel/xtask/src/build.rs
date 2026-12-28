@@ -101,7 +101,8 @@ pub struct Build {
     pub own: PathBuf,
 }
 
-/// The line of OCCT in `licenses/sources.txt`: what is built is what is offered as source.
+/// The line of OCCT in `licenses/sources.txt`: what is built is what is offered as source. `NUOCAD_KERNEL_OCCT_SOURCE` names
+/// another OCCT for a build that nobody is given (scripts/kernel/newest.sh).
 struct Pin {
     sha256: String,
     url: String,
@@ -119,8 +120,9 @@ impl Build {
     }
 
     fn pin(&self) -> Outcome<Pin> {
+        let given = std::env::var("NUOCAD_KERNEL_OCCT_SOURCE").ok().filter(|line| !line.is_empty());
         let list = read(&self.kernel.join("../licenses/sources.txt"))?;
-        let line = list.lines().find_map(|l| l.strip_prefix("occt ")).ok_or("licenses/sources.txt has no line `occt`")?;
+        let line = given.as_deref().or_else(|| list.lines().find_map(|l| l.strip_prefix("occt "))).ok_or("licenses/sources.txt has no line `occt`")?;
         let mut parts = line.split_whitespace();
         match (parts.next(), parts.next()) {
             (Some(sha256), Some(url)) => Ok(Pin { sha256: sha256.into(), url: url.into() }),
@@ -212,6 +214,11 @@ impl Build {
     fn source(&self) -> Outcome<PathBuf> {
         let pin = self.pin()?;
         let archive = self.out.join(format!("occt-{}.tar.gz", &pin.sha256[..16]));
+        // The module's source archive has it beside the sources (scripts/kernel/source-archive.sh).
+        let beside = self.kernel.join("../occt").join(format!("occt-{}.tar.gz", &pin.sha256[..16]));
+        if !archive.is_file() && beside.is_file() {
+            fs::copy(&beside, &archive).map_err(|e| format!("{}: {e}", beside.display()))?;
+        }
         if !archive.is_file() {
             let partial = archive.with_extension("partial");
             run(Command::new("curl").args(["-fsSL", "--retry", "3", "-o"]).arg(&partial).arg(&pin.url))?;

@@ -5,6 +5,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { GeometryKernel } from "../../src/kernel/types.js";
+import type { Carrying } from "./carried.js";
 import type { Method } from "./methods.js";
 
 export interface SecondAdapter {
@@ -18,6 +19,9 @@ export interface SecondAdapter {
   /** Allocates memory that has nothing to do with the next call and keeps some of it, so that the call finds its instance's
    *  heap in another state: KERNEL_DISTURB=1 runs it before every call. OCCT orders some results by memory address. */
   readonly disturb?: () => void;
+  /** Takes over bodies that only today's adapter made. With it a run compares the methods this adapter has and leaves the
+   *  others to today's; without it, and always in a run of the frozen set, a call of any other is a difference. */
+  readonly carrying?: Carrying;
   /** One call into the module that does nothing there, for scripts/kernel/timing.ts to time. */
   readonly emptyCall?: () => void;
 }

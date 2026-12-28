@@ -34,7 +34,7 @@ if [ "$VARIANT" = release ]; then
     cargo clippy -q --workspace --exclude xtask --target wasm32-unknown-emscripten -- -D warnings && cargo test -q'
 fi
 step "the module ($VARIANT)"
-in_container bash -c 'cargo run -q -p xtask -- module --variant "$1" && mkdir -p "/repo/$2" && cp "$NUOCAD_KERNEL_OWN/module-$1"/nuocad-kernel.* "/repo/$2/"' lane "$VARIANT" "$FOLDER"
+in_container bash -c 'cargo run -q -p xtask -- module --variant "$1" && mkdir -p "/repo/$2" && cp "$NUOCAD_KERNEL_OWN/module-$1"/nuocad-kernel.* "$NUOCAD_KERNEL_OWN/module-$1/LICENCES.txt" "/repo/$2/"' lane "$VARIANT" "$FOLDER"
 export NUOCAD_KERNEL_MODULE=$FOLDER
 
 step "the module's own checks"

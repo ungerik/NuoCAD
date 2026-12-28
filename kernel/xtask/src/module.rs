@@ -1,7 +1,7 @@
 //! Compiles the shim and the crates and links the module.
 
 use crate::Outcome;
-use crate::build::{Build, Variant, output, read, run, sha256_of};
+use crate::build::{Build, Variant, output, read, run};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -75,6 +75,9 @@ pub fn link(build: &Build) -> Outcome {
     let made = made(build);
     fs::create_dir_all(made.js.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
     link_with(build, &parts, &made.js, EXPORTS, &[])?;
+    // Beside the module, so that what fetches or publishes one need not run it.
+    fs::write(made.js.with_extension("id"), id(build)? + "\n").map_err(|e| e.to_string())?;
+    fs::write(made.js.with_file_name("LICENCES.txt"), crate::licences::text(build)?).map_err(|e| e.to_string())?;
     eprintln!("xtask: {} bytes in {}", fs::metadata(&made.wasm).map_err(|e| e.to_string())?.len(), made.wasm.display());
     Ok(())
 }
@@ -191,30 +194,9 @@ fn flags(build: &Build) -> String {
     [build.variant.cxx(), LINK.to_vec(), optimized(build.variant).to_vec()].concat().join(" ")
 }
 
-/// The name of a module: a hash over everything it is made from. Two modules of one name are the same code.
+/// The name of a module: what scripts/kernel/module-id.sh makes of the sources, so that a script without cargo knows it
+/// too. A checked build says which one it is.
 pub fn id(build: &Build) -> Outcome<String> {
-    let mut text = format!("{}\n{}\n{}\n", build.key()?, output(Command::new("rustc").arg("--version"))?, flags(build));
-    let mut files = Vec::new();
-    // The kernel's own sources; the sketch solver's gate and what was built are not in the module.
-    sources(&build.kernel, &["target", "build", "gate-sketch"], &mut files)?;
-    files.sort();
-    for file in files {
-        text.push_str(&format!("{}\n{}\n", file.strip_prefix(&build.kernel).unwrap_or(&file).display(), read(&file)?));
-    }
-    Ok(sha256_of(text.as_bytes())?[..16].into())
-}
-
-fn sources(folder: &Path, skip: &[&str], to: &mut Vec<PathBuf>) -> Outcome {
-    for entry in fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        if path.is_dir() {
-            if !skip.contains(&name.as_str()) {
-                sources(&path, &[], to)?;
-            }
-        } else if ["rs", "toml", "lock", "h", "hxx", "cpp", "patch"].iter().any(|x| path.extension().is_some_and(|e| e == *x)) {
-            to.push(path);
-        }
-    }
-    Ok(())
+    let name = output(&mut Command::new(build.kernel.join("../scripts/kernel/module-id.sh")))?.trim().to_string();
+    Ok(if build.variant == Variant::Release { name } else { format!("{name}-{}", build.variant.name()) })
 }

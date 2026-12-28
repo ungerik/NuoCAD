@@ -20,7 +20,8 @@ import {
 } from "./types.js";
 
 /** The methods the module has. */
-export type ModuleMethod = "primitive" | "extrude" | "boolean" | "fillet" | "tessellate" | "measure" | "topology" | "faceSurfaces" | "meets" | "transform" | "facesShare" | "faceStays" | "readStep";
+export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep"] as const satisfies readonly Method[];
+export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
 const MODELLING_RANGE_MM = 1e7;
 
@@ -138,8 +139,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.told({ op: "writeBodies", bodies: bodies.map((x) => this.id("writeBodies", x)) }, `${bodies.length} bodies`);
   }
 
-  readBodies(bytes: Uint8Array): Body[] {
-    return this.told({ op: "readBodies", file: bytes }, `${bytes.length} bytes`).map((id) => this.body(id));
+  /** `apart`: the bytes hold one compound, and its parts are the bodies. */
+  readBodies(bytes: Uint8Array, { apart = false } = {}): Body[] {
+    return this.told({ op: "readBodies", file: bytes, ...(apart ? { apart } : {}) }, `${bytes.length} bytes`).map((id) => this.body(id));
   }
 
   /** Runs a request as it is, for what the seam has no method for: a deadline, the answer's history and times. */

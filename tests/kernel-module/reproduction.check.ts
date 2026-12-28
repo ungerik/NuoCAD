@@ -1,0 +1,91 @@
+// A failure as a file that fails the same way in another instance (src/kernel/client/reproduction.ts, docs/kernel-api.md,
+// "Reproduction files").
+
+import { describe, expect, it } from "vitest";
+import { reproduce, reproductionOf } from "../../src/kernel/client/reproduction.js";
+import type { KernelSession } from "../../src/kernel/client/instance.js";
+import type { BodyId, Failure, Reproduction, Request } from "../../src/kernel/generated/api.js";
+import { misfitOf } from "./conforms.js";
+import { FLAT } from "./exercise.js";
+import { openModule, stepFile } from "./module.js";
+
+const instance = async () => (await openModule()).instance;
+const box = (size: number): Request => ({ op: "primitive", solid: { kind: "box", size: [size, size, size] }, frame: FLAT });
+const made = (s: KernelSession, r: Request): BodyId => {
+  const done = s.run(r);
+  if (!done.ok) throw new Error(done.failure.detail);
+  return (done.value as { body: BodyId }).body;
+};
+const failed = (s: KernelSession, r: Request): Failure => {
+  const done = s.run(r);
+  if (done.ok) throw new Error(`${r.op} did not fail`);
+  return done.failure;
+};
+/** What a failure says, without what differs from instance to instance. */
+const said = ({ operation, kind, detail, input }: Failure) => ({ operation, kind, detail, input });
+/** As it is read back from a file. */
+const filed = (r: Reproduction): Reproduction => {
+  expect(misfitOf(r, "Reproduction")).toBeNull();
+  return JSON.parse(JSON.stringify(r)) as Reproduction;
+};
+const again = async (file: Reproduction): Promise<Failure> => {
+  const r = reproduce(await instance(), file);
+  if (r.ok) throw new Error("it did not fail again");
+  return r.failure;
+};
+
+describe("a reproduction file", () => {
+  it("of a session nobody traced holds the bodies the request names", async () => {
+    const s = (await instance()).open();
+    made(s, box(5));
+    const body = made(s, box(10)), other = made(s, box(20)), request: Request = { op: "fillet", body, edges: "all", radius: 50, namedOn: [other] };
+    const failure = failed(s, request), file = filed(reproductionOf(s, request, failure));
+    expect(file).toMatchObject({ before: [], complete: true, missing: [], bodies: { ids: [body, other] } });
+    expect(said(await again(file))).toEqual(said(failure));
+  });
+
+  it("after a trap says which bodies it lacks, and has them where the session was traced", async () => {
+    for (const trace of [false, true]) {
+      const s = (await instance()).open({ trace });
+      const body = made(s, box(10)), request: Request = { op: "fail", how: "trap", body };
+      const failure = failed(s, request), file = filed(reproductionOf(s, request, failure));
+      expect(failure.kind).toEqual({ type: "crashed", retried: false });
+      expect(file).toMatchObject(trace ? { complete: true, missing: [] } : { complete: false, missing: [body] });
+      if (trace) expect((await again(file)).kind).toEqual(failure.kind);
+      else expect(() => reproduce(null as never, file)).toThrow("the file lacks 1 of the bodies");
+    }
+  });
+
+  it("of a traced session runs what it was asked in the same order, with its files, its failures and its releases", async () => {
+    const s = (await instance()).open({ trace: true });
+    const first = made(s, box(10));
+    failed(s, { op: "fillet", body: first, edges: "all", radius: 50 });
+    const read = s.run({ op: "readStep", file: stepFile(), up: "z", frame: "part" });
+    if (!read.ok) throw new Error(read.failure.detail);
+    s.release(first);
+    const body = read.value.shapes[1]!.body as BodyId, request: Request = { op: "fillet", body, edges: "all", radius: 500 };
+    const failure = failed(s, request), file = filed(reproductionOf(s, request, failure));
+    expect(file.before.map((c) => [c.request.json && (c.request.json as Request).op, c.made.length, c.released.length])).toEqual([["primitive", 1, 0], ["fillet", 0, 0], ["readStep", read.value.shapes.length, 0]]);
+    expect(file.bodies.ids).toEqual([]);
+    expect(said(await again(file))).toEqual(said(failure));
+  });
+
+  it("is refused where it is of another version, or its request was never sent", async () => {
+    const s = (await instance()).open(), body = made(s, box(10)), request: Request = { op: "fillet", body, edges: "all", radius: NaN };
+    const failure = failed(s, request);
+    expect(failure.kind).toEqual({ type: "refused", refusal: "input" });
+    expect(() => reproductionOf(s, request, failure)).toThrow("never sent");
+    const file = reproductionOf(s, { ...request, radius: 50 } as Request, failure);
+    expect(() => reproduce(null as never, { ...file, version: 2 })).toThrow("no reproduction file of version 1");
+  });
+});
+
+describe("an answer that holds a number that is not finite", () => {
+  it("is a failure, and leaves no body behind", async () => {
+    const s = (await instance()).open(), body = made(s, box(10));
+    const failure = failed(s, { op: "fail", how: "notFinite", body });
+    expect(failure).toMatchObject({ kind: { type: "notBuilt" }, debug: { liveBodies: 1 } });
+    expect(failure.detail).toContain("finite");
+    expect(made(s, box(3)).serial).toBeGreaterThan(body.serial);
+  });
+});

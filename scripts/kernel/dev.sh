@@ -8,5 +8,5 @@ set -eu
   set -e
   cargo run -q -p xtask -- module
   mkdir -p build/module
-  cp "$NUOCAD_KERNEL_OWN"/module-release/nuocad-kernel.* build/module/
+  cp "$NUOCAD_KERNEL_OWN"/module-release/nuocad-kernel.* "$NUOCAD_KERNEL_OWN"/module-release/LICENCES.txt build/module/
 '

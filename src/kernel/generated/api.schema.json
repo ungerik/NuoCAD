@@ -2488,6 +2488,13 @@
     },
     "ReadBodies": {
       "properties": {
+        "apart": {
+          "description": "The bytes hold one compound, and what it is made of are the bodies: OCCT's own writer takes one shape, so another\nprogram keeps the parts that several bodies share by putting them into one.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "file": {
           "$ref": "#/$defs/Bytes"
         }

@@ -333,6 +333,11 @@ pub struct WriteBodies {
 #[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct ReadBodies {
     pub file: Bytes,
+    /// The bytes hold one compound, and what it is made of are the bodies: OCCT's own writer takes one shape, so another
+    /// program keeps the parts that several bodies share by putting them into one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub apart: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

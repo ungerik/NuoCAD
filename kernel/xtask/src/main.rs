@@ -14,6 +14,7 @@
 
 mod build;
 mod ffi;
+mod licences;
 mod module;
 mod size;
 mod types;

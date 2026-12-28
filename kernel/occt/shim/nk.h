@@ -102,6 +102,8 @@ void nk_alerts_clear(void);
 
 /* The parts of one kind in the order OCCT explores them; `distinct` keeps the first of each. */
 int nk_explore(const nk_shape* shape, int kind, int distinct, nk_shapes** out);
+/* What a shape is made of directly, in its order, each placed and turned as it stands there. */
+int nk_children(const nk_shape* shape, nk_shapes** out);
 /* A copy that shares nothing with it, parts in the same order, moved by a matrix of three rows of four. */
 int nk_transform(const nk_shape* shape, const double* matrix, nk_shape** out);
 int nk_compound(const nk_shape* const* shapes, uint32_t count, nk_shape** out);

@@ -18,8 +18,13 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
             let own = bodies.iter().map(|b| session.body(op, *b)).collect::<Result<Vec<_>>>()?;
             Outcome::told(Response::Bytes(Bytes(occt::write_shapes(own.iter().map(|b| &b.shape)).explain(op, summary)?)))
         }
-        Request::ReadBodies(ReadBodies { file }) => {
-            let shapes = occt::read_shapes(&file.0).explain(op, || format!("{} bytes", file.0.len()))?;
+        Request::ReadBodies(ReadBodies { file, apart }) => {
+            let summary = || format!("{} bytes", file.0.len());
+            let mut shapes: Vec<_> = occt::read_shapes(&file.0).explain(op, summary)?.into_iter().collect();
+            if apart == Some(true) {
+                let [whole] = &shapes[..] else { return Err(refused(op, "the bytes hold more than one shape", summary())) };
+                shapes = whole.children().explain(op, summary)?.into_iter().collect();
+            }
             Outcome { shapes: shapes.into_iter().map(Body::of).collect(), history: History::default(), value: Box::new(|ids| Response::Bodies(ids.to_vec())) }
         }
         Request::Fail(Fail { how, body }) => {

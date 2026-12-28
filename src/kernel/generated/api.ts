@@ -908,7 +908,12 @@ export type Purpose = "display" | "print";
  */
 export type Radians = number;
 
-export type ReadBodies = { file: Bytes, };
+export type ReadBodies = { file: Bytes, 
+/**
+ * The bytes hold one compound, and what it is made of are the bodies: OCCT's own writer takes one shape, so another
+ * program keeps the parts that several bodies share by putting them into one.
+ */
+apart?: boolean, };
 
 export type ReadStep = { file: Bytes, up: StepUp, frame: StepFrame, };
 

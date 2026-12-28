@@ -112,6 +112,7 @@ unsafe extern "C" {
     pub fn nk_alert_parts(at: u32, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_alerts_clear();
     pub fn nk_explore(shape: *const nk_shape, kind: c_int, distinct: c_int, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_children(shape: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_transform(shape: *const nk_shape, matrix: *const f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_compound(shapes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_shell(faces: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;

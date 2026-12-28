@@ -89,6 +89,12 @@ impl Shape {
         list(|out| unsafe { ffi::nk_explore_outside(self.raw(), kind as c_int, avoid as c_int, out) })
     }
 
+    /// What it is made of directly.
+    pub fn children(&self) -> Result<Shapes> {
+        // SAFETY: as above.
+        list(|out| unsafe { ffi::nk_children(self.raw(), out) })
+    }
+
     /// A copy that shares nothing with it, its parts in the same order, moved by a matrix of three rows of four.
     pub fn transformed(&self, matrix: &[f64; 12]) -> Result<Self> {
         // SAFETY: the matrix has the twelve numbers the shim reads.

@@ -87,7 +87,7 @@ describe("two adapters that agree", () => {
   it("still agree when unrelated memory is allocated before every call", () => {
     const watch = new Watch(), disturb = disturbance();
     let times = 0;
-    const k = pair(kernel, wrong({}), watch, () => (times++, disturb()));
+    const k = pair(kernel, wrong({}), watch, { disturb: () => (times++, disturb()) });
     halves(k);
     expect(watch.take()).toBeNull();
     expect(times).toBe(6);

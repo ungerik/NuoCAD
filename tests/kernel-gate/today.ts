@@ -8,10 +8,14 @@ import { initReplicadKernel, type OcctSource } from "../../src/kernel/replicad.j
 import type { Body, GeometryKernel } from "../../src/kernel/types.js";
 import type { SecondAdapter } from "./adapter.js";
 import { exchangeBodies } from "./bodies.js";
+import { partsOf, type Carrying } from "./carried.js";
 import { SLICE, type Method } from "./methods.js";
 
 /** `kernel` with its bodies behind handles. */
-export function behindHandles(kernel: GeometryKernel): Partial<GeometryKernel> {
+export const behindHandles = (kernel: GeometryKernel, methods: readonly Method[] = SLICE): Partial<GeometryKernel> => handled(kernel, methods).kernel;
+
+/** The same, and what takes bodies of `kernel` over: each is the body it was, behind a handle. */
+export function handled(kernel: GeometryKernel, methods: readonly Method[]): { readonly kernel: Partial<GeometryKernel>; readonly carrying: Carrying } {
   const real = new WeakMap<Body, Body>();
   const handle = (body: Body): Body => {
     // A mesh body is plain data that the app reads as such (src/kernel/meshbody.ts).
@@ -26,7 +30,10 @@ export function behindHandles(kernel: GeometryKernel): Partial<GeometryKernel> {
     return r;
   };
   const f = kernel as unknown as Record<Method, (...args: unknown[]) => unknown>;
-  return Object.fromEntries(SLICE.map((m) => [m, (...args: unknown[]) => exchangeBodies(f[m].apply(kernel, exchangeBodies(args, opened)), handle)]));
+  return {
+    kernel: Object.fromEntries(methods.map((m) => [m, (...args: unknown[]) => exchangeBodies(f[m].apply(kernel, exchangeBodies(args, opened)), handle)])),
+    carrying: { take: (bodies) => bodies.map(handle), parts: (bodies) => partsOf(bodies.map(opened)) },
+  };
 }
 
 /** Lists of points of changing lengths in OCCT's own memory, some kept for a while: the next shape lands elsewhere. */

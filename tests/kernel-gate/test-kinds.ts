@@ -1,0 +1,52 @@
+// What becomes of each test file when today's adapter goes (docs/plans/2026-12-27-occt-kernel-module.md, "Moving the
+// families": the tests are of three kinds). This names the files of two kinds. Every other test file is of the third: it
+// calls GeometryKernel or the commands, as an agent would, and runs on any adapter unchanged once tests/support.ts gives it
+// one. tests/kernel-test-kinds.test.ts looks for files that belong here and are missing.
+//
+// A file is listed for some of its tests: the rest of it are tests of behaviour.
+
+import type { FAMILIES } from "../../src/kernel/generated/api.js";
+
+export interface Entry {
+  readonly file: string;
+  /** measure: checks a result by another way than the kernel's own, on purpose, or makes an input the kernel cannot.
+   *  inside: tests how today's adapter does something, which no other adapter does so. */
+  readonly kind: "measure" | "inside";
+  /** The family of step KM2 whose move brings what is to be done. */
+  readonly family: keyof typeof FAMILIES;
+  readonly what: string;
+  /** Before the switch of step KM3. The original stays, on today's adapter, until that goes at step KM4. */
+  readonly then: string;
+}
+
+const TEST_ENTRY = "an entry of the module for tests only (kernel/wasm, a build of its own that is never published)";
+const LEAKS = "goes: the module's handles are Rust values, freed where they end; Rust tests of kernel/occt count the live ones";
+
+export const KINDS: readonly Entry[] = [
+  // Independent measures
+  { file: "tests/sweep-loft.test.ts", kind: "measure", family: "solids", what: "volumes against OCCT's Gauss–Kronrod integration run to 1e-12 (gaussKronrod in tests/support.ts)", then: `asks ${TEST_ENTRY}, with the first family, as \`measure\` moves with it; its reference values stay` },
+  { file: "tests/surface-fair.test.ts", kind: "measure", family: "solids", what: "a volume by the same integration", then: "as sweep-loft" },
+  { file: "tests/step-import.test.ts", kind: "measure", family: "exchange", what: "an assembly written with OCCT's own document calls, as another CAD system would write it", then: "the file such a run wrote is kept as a fixture in tests/fixtures/step/, and the kernel under test only reads it" },
+  { file: "tests/mesh-step.test.ts", kind: "measure", family: "exchange", what: "a mesh through OCCT's own STEP writer, and today's two functions between a mesh and a shape (meshShape, triangulatedMesh)", then: "the file OCCT wrote is kept as a fixture; a mesh through `writeStep` and back through `readStep` takes the place of the two functions' tests" },
+
+  // The inside of today's adapter
+  { file: "tests/replicad.test.ts", kind: "inside", family: "solids", what: "the latch after a trap, with a body whose every property throws and a fresh copy of the adapter; what is freed around one", then: "tests/kernel-module/failures.check.ts has the latch on the module, by a trap on request; what is freed is Rust's. The guards at the file's head are tests of behaviour" },
+  { file: "tests/tessellation.test.ts", kind: "inside", family: "solids", what: "bodies made by hand round a replicad shape: an open face, two boxes joined at an edge, a speck far out", then: "the open face is a sheet of `patchRegions`, the joined boxes a `boolean` of two, the speck a small `primitive`: the three are asked for through the interface. The tests of src/kernel/tessellation.ts stay, for the mesh bodies that use it" },
+  { file: "tests/stl-export.test.ts", kind: "inside", family: "solids", what: "one body made by hand round a replicad face", then: "a sheet of `patchRegions`" },
+  { file: "tests/fillet-features.test.ts", kind: "inside", family: "rounds", what: "OCCT's objects counted and its functions replaced: what a fillet frees, how often it searches, and a distance that fails", then: "the counts of searches become bounds on the calls in the module's record of its last calls; the failed distance becomes a Rust test of kernel/ops; what is freed goes, as in primitives" },
+  { file: "tests/primitives.test.ts", kind: "inside", family: "solids", what: "the handle a basic solid was copied from is freed", then: LEAKS },
+  { file: "tests/helix.test.ts", kind: "inside", family: "sweeps", what: "no distance is searched for two helical bodies whose boxes lie apart: OCCT's search is replaced by one that throws", then: "a bound on the calls in the module's record of its last calls" },
+  { file: "tests/step-export.test.ts", kind: "inside", family: "exchange", what: "how a line that OCCT's writer wrapped is joined (joinWrappedStrings)", then: "a Rust test of the same input beside the writer" },
+  { file: "tests/chamfer.test.ts", kind: "inside", family: "rounds", what: "which side of a chain a bevel's first distance lies on (src/kernel/chamferSides.ts)", then: "a Rust test of the same inputs in kernel/geom" },
+  { file: "tests/surface-match.test.ts", kind: "inside", family: "surfaces", what: "which side of a face an edge lies nearest (src/kernel/matchSide.ts)", then: "a Rust test of the same inputs in kernel/geom" },
+  { file: "tests/sweep-twist.test.ts", kind: "inside", family: "solids", what: "where a boolean's result is in doubt (src/kernel/booleanCheck.ts)", then: "a Rust test of the same inputs in kernel/geom. The tests of src/kernel/twist.ts stay with that file, which the commands use too" },
+];
+
+/** What tells that a test file reaches past GeometryKernel: replicad or OCCT itself, the shape in a body, or a file that
+ *  only today's adapter uses and that goes with it. */
+export const REACHES_PAST = [
+  /from "replicad"|import\("replicad"\)/,
+  /\bgetOC\b|\bgaussKronrod\b/,
+  /\.wrapped\b/,
+  /src\/kernel\/(?:replicad|booleanCheck|shellSamples|heightFill|matchSide|chamferSides)\.js"/,
+] as const;
