@@ -9,6 +9,8 @@
 //
 // An entry is a file, or a folder with its slash at the end, which stands for all below it ("": every file).
 
+import { OWN_KERNEL } from "./kernel-gate/left-out.js";
+
 const RECORDINGS = ["tests/sessions/", "demos/"];
 const PLATE = "tests/sessions/plate.nuocad";
 const CATALOGUE = ["docs/cad-catalogue.overlay.json", "docs/generated/", "docs/solidcraft-port-ledger.json"];
@@ -25,6 +27,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/basic-solids-benchcad.test.ts": [...RECORDINGS, "tests/fixtures/benchcad/"],
   "tests/benchcad.test.ts": [...RECORDINGS, "tests/fixtures/benchcad/", "tests/bench/"],
   "tests/command-docs-recorded.test.ts": RECORDINGS,
+  "tests/kernel-gate.test.ts": ["tests/sessions/", "tests/kernel-gate/frozen-set.json"],
   "tests/late-kernel.test.ts": RECORDINGS,
   "tests/params-schema.test.ts": [...RECORDINGS, ...CATALOGUE, "tests/oracle/"],
   "tests/sessions-backwards.test.ts": RECORDINGS,
@@ -55,6 +58,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/agent-plugin.test.ts": ["src/", "plugins/", "listings/", ".agents/", ".claude-plugin/", "LICENSE"],
   "tests/bridge-port.test.ts": ["src/"],
   "tests/browser-live-view.test.ts": [VIEWER_PAGE, "VERSION"],
+  "tests/kernel-occt-classes.test.ts": ["src/kernel/"],
   "tests/library.test.ts": ["src/", "VERSION", "tsconfig.lib.json", "vite.lib.config.ts", "scripts/package-check.sh", PLATE],
   "tests/mcp-apps.test.ts": ["src/", "VERSION"],
   "tests/mcp-auto.test.ts": ["src/"],
@@ -126,8 +130,9 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
   "tests/secrets.test.ts": [""],
   "tests/cadops-edges.test.ts": ["src/"],
   "tests/affected.test.ts": ["tests/", "src/"],
-  // They look for the longest tests and the recorded sessions' tests by name.
+  // They look for tests by name: the longest, those with a kernel of their own, the recorded sessions'.
   "tests/shards.test.ts": ["tests/"],
+  "tests/kernel-gate.test.ts": Object.keys(OWN_KERNEL),
   "tests/sessions.test.ts": ["backwards", "golden", "reopen", "rerecord", "undo-runtime"].map((part) => `tests/sessions-${part}.test.ts`),
 };
 

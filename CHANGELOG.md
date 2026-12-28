@@ -4,6 +4,32 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.13.2 (2026-12-28): how the kernel gate is measured
+
+This is no port iteration, so it names no solidcraft commit. It adds tests, scripts and a report, and changes nothing in
+the app.
+
+The first piece of work on the gate of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`, step KM0: one
+slice of a kernel module of NuoCAD's own, measured against today's adapter) fixes how the slice is measured, before the
+slice exists. The report is `docs/kernel-gate-km0-measuring.md`.
+
+- **The slice's thirteen methods,** settled by a recorder that notes which kernel methods each test and each recorded
+  session calls.
+- **A frozen set of 1,986 tests and 57 recorded sessions** that call only those methods (`tests/kernel-gate/`), with
+  each session's checks recorded so missing checks fail a run. Two tests and the sessions `faces-lost` and
+  `three-bodies-fillet` were added so that every method is covered; 15 tests are left out by name and 46 tests that
+  start a kernel of their own sit outside the harness (`tests/kernel-gate/left-out.ts`).
+- **A harness that runs two kernel adapters side by side** (`bun scripts/kernel/compare.ts`) and compares every call:
+  failures by class (`KernelFailure`), sentence and input summary; faces, edges, corners and surfaces by order, name and
+  place; measures within the golden files' tolerances; and meshes by face span, facing, area, volume, normals, edge
+  lines and mesh defects. Today's adapter beside itself gives no difference, and adapters made wrong on purpose are
+  caught. The tests use it only when the environment asks for it (`KERNEL=both KERNEL_SET=frozen`).
+- **A timing script** (`scripts/kernel/timing.ts`) for the steps of the table of 2026-11-21, loading and an empty call,
+  with any number of adapters in one run, checking every run's volumes and meshes against today's adapter.
+- **The OCCT classes today's adapter uses** (`docs/kernel-gate-km0-occt-classes.md`), read from its source and from
+  replicad's, and a C++ file that calls their constructors and methods (leaving out 23 unbindable or unused overloads),
+  so that the module's size can be measured before its kernel is written.
+
 ## v0.13.1 (2026-12-28): faster local test runs
 
 This is no port iteration, so it names no solidcraft commit. Nothing in the app changes.
