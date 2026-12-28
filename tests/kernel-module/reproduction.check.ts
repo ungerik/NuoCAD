@@ -88,6 +88,19 @@ describe("a reproduction file", () => {
     expect(() => reproductionOf(s, later, refused)).toThrow("not the last one the session ran");
   });
 
+  it("has the deadline a request was stopped at, from the trace or from the caller", async () => {
+    for (const trace of [true, false]) {
+      const s = (await instance()).open({ trace }), body = made(s, box(10)), request: Request = { op: "fillet", body, edges: "all", radius: 1 };
+      const done = s.run(request, { deadlineMs: 0 });
+      if (done.ok) throw new Error("it was not stopped");
+      expect(done.failure.kind.type).toBe("stopped");
+      if (!trace) expect(() => reproductionOf(s, request, done.failure)).toThrow("needs the budget it had");
+      const file = filed(reproductionOf(s, request, done.failure, trace ? {} : { deadlineMs: 0 }));
+      expect(file.deadlineMs).toBe(0);
+      expect((await again(file)).kind.type).toBe("stopped");
+    }
+  });
+
   it("stops where a body it needs is not made again, and does not run on another one", async () => {
     const s = (await instance()).open({ trace: true });
     const first = made(s, box(10)), body = made(s, box(20)), request: Request = { op: "fillet", body, edges: "all", radius: 50 };
@@ -120,7 +133,7 @@ describe("an answer that holds a number that is not finite", () => {
   it("is a failure, and leaves no body behind", async () => {
     const s = (await instance()).open(), body = made(s, box(10));
     const failure = failed(s, { op: "fail", how: "notFinite", body });
-    expect(failure).toMatchObject({ kind: { type: "notBuilt" }, debug: { liveBodies: 1 } });
+    expect(failure).toMatchObject({ kind: { type: "notBuilt" }, debug: { liveBodies: 1, given: [{ faces: 6, edges: 12 }] } });
     expect(failure.detail).toContain("finite");
     expect(made(s, box(3)).serial).toBeGreaterThan(body.serial);
   });

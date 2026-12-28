@@ -185,7 +185,9 @@ impl Build {
         // Another checkout may be building the same: whoever comes second waits and finds it built.
         let lock = fs::File::create(self.out.join("occt.lock")).map_err(|e| e.to_string())?;
         lock.lock().map_err(|e| format!("occt.lock: {e}"))?;
-        if done.join("complete").is_file() {
+        // Libraries that lack a patch count only for whoever may leave patches out; `source` names the patch to anyone else.
+        let whole = may_leave_out() || !self.source_folder()?.join(LEFT_OUT).is_file();
+        if whole && done.join("complete").is_file() {
             eprintln!("xtask: {} is built", done.display());
             return Ok(());
         }
@@ -242,9 +244,8 @@ impl Build {
             fs::rename(&partial, &archive).map_err(|e| e.to_string())?;
         }
         let source = self.source_folder()?;
-        let left_out = source.join("left-out-patches");
-        let may_leave_out = std::env::var("NUOCAD_KERNEL_LEAVE_OUT").is_ok_and(|v| v == "1");
-        if source.join("patched").is_file() && (may_leave_out || !left_out.is_file()) {
+        let left_out = source.join(LEFT_OUT);
+        if source.join("patched").is_file() && (may_leave_out() || !left_out.is_file()) {
             return Ok(source);
         }
         let _ = fs::remove_dir_all(&source);
@@ -255,7 +256,7 @@ impl Build {
             let with = |more: &[&str]| {
                 run(Command::new("patch").args(["-p1", "--fuzz=0", "--no-backup-if-mismatch", "-s", "-d"]).arg(&source).args(more).arg("-i").arg(&patch))
             };
-            if may_leave_out && with(&["--dry-run", "--force"]).is_err() {
+            if may_leave_out() && with(&["--dry-run", "--force"]).is_err() {
                 let name = patch.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 eprintln!("xtask: left out, as it does not fit this OCCT: {name}");
                 let had = fs::read_to_string(&left_out).unwrap_or_default();
@@ -267,6 +268,14 @@ impl Build {
         fs::write(source.join("patched"), "").map_err(|e| e.to_string())?;
         Ok(source)
     }
+}
+
+/// The list of the patches that OCCT's unpacked source lacks, as they did not fit it.
+const LEFT_OUT: &str = "left-out-patches";
+
+/// Whether a patch that does not fit is left out, and does not end the build.
+fn may_leave_out() -> bool {
+    std::env::var("NUOCAD_KERNEL_LEAVE_OUT").is_ok_and(|v| v == "1")
 }
 
 /// `-j <n>` from NUOCAD_KERNEL_JOBS, or as many as the machine has processors.

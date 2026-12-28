@@ -246,7 +246,8 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
     if (kind == NK_FUSE) made->builder = std::make_unique<BRepAlgoAPI_Fuse>();
     else if (kind == NK_CUT) made->builder = std::make_unique<BRepAlgoAPI_Cut>();
     else made->builder = std::make_unique<BRepAlgoAPI_Common>();
-    nk::alerts().clear();
+    // One without a history answers a question on the way, as why a round failed: it leaves the alerts be unless it fails.
+    if (history) nk::alerts().clear();
     nk::step("copy the inputs");
     NCollection_List<TopoDS_Shape> a, t;
     for (uint32_t i = 0; i < arg_count; i++) a.Append(made->copies.of(args[i]->shape));
@@ -260,7 +261,10 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
     nk::step("build");
     b.Build(nk::indicator()->Start());
     nk::check_stopped();
-    reported(b, made->copies);
+    if (history || b.HasErrors()) {
+      nk::alerts().clear();
+      reported(b, made->copies);
+    }
     if (b.HasErrors()) throw nk::NotBuilt{"OCCT reported errors"};
     *out = made.release();
   });

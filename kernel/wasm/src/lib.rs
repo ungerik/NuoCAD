@@ -140,7 +140,9 @@ pub unsafe extern "C" fn nuocad_run(session: u32, text: *mut u8, length: u32, bu
         drop(take_out());
         let operation = request.op();
         let done = session.run(request, budget)?;
-        json::text(&done).map_err(|place| session.not_finite(operation, &place, done.spent))
+        let text = json::text(&done).map_err(|place| session.not_finite(operation, &place, done.spent.ms));
+        session.answered();
+        text
     });
     put_in(Vec::new());
     let text = match answer {

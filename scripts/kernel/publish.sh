@@ -53,6 +53,12 @@ for says in "module $ID" "nuocad-kernel-$ID-source.tar.gz" "GNU LESSER GENERAL P
   grep -q "$says" $MODULE/LICENCES.txt || no "$MODULE/LICENCES.txt does not say \"$says\""
 done
 
+# These texts are no part of the name, so the module can be older than they are.
+for text in kernel/NOTICE kernel/LICENSE-MIT kernel/LICENSE-APACHE licenses/LGPL-2.1.txt licenses/OCCT-LGPL-exception.txt; do
+  [ ! -f "$text" ] || [ -z "$(awk 'NR == FNR { has[$0] = 1; next } NF && !($0 in has)' $MODULE/LICENCES.txt "$text")" ] ||
+    no "$MODULE/LICENCES.txt does not have all of $text: build the module again with scripts/kernel/dev.sh"
+done
+
 mkdir -p $OUT
 SOURCE=nuocad-kernel-$ID-source
 [ -f "$OUT/$SOURCE.tar.gz" ] || "$HERE/source-archive.sh"

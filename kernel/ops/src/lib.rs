@@ -71,6 +71,8 @@ pub struct Session {
     unusable: bool,
     /// The bodies the running operation was given, in the order it asked for them.
     given: RefCell<Vec<Rc<Body>>>,
+    /// The record of the last operation that was done, until `answered`.
+    record: trace::Trace,
     /// The serial the last operation's first body has, had it made one.
     last: u64,
 }
@@ -103,7 +105,7 @@ fn recorded(faces: Vec<FaceOrigin>) -> History {
 
 impl Session {
     pub fn new(id: u32) -> Self {
-        Self { id, next: 1, bodies: HashMap::new(), unusable: false, given: RefCell::default(), last: 1 }
+        Self { id, next: 1, bodies: HashMap::new(), unusable: false, given: RefCell::default(), record: trace::Trace::default(), last: 1 }
     }
 
     /// Frees a body. One that is not there, or of another session, is left alone.
@@ -120,6 +122,7 @@ impl Session {
     /// Runs one operation. All of its bodies are in the session after it, or none.
     pub fn run(&mut self, request: Request, budget: Budget) -> std::result::Result<Done<Response>, Box<Failure>> {
         let operation = request.op();
+        self.answered();
         let start = occt::now();
         trace::begin(operation);
         trace::deadline(budget.deadline_ms.map(|ms| start + f64::from(ms)));
@@ -137,23 +140,32 @@ impl Session {
         let ms = occt::now() - start;
         let asked = budget.deadline_ms.map(|_| occt::stop_questions());
         trace::deadline(None);
-        let trace = trace::end();
+        let mut trace = trace::end();
         let answer = match published {
-            Ok((value, history)) => Ok(Done { value, history, notices: trace.notices, spent: Spent { ms, stages: trace.stages, asked } }),
+            Ok((value, history)) => {
+                let done = Done { value, history, notices: std::mem::take(&mut trace.notices), spent: Spent { ms, stages: trace.stages.clone(), asked } };
+                self.record = trace;
+                Ok(done)
+            }
             Err(fault) => Err(self.failure(operation, fault, trace, ms)),
         };
-        self.given.borrow_mut().clear();
         occt::clear_alerts();
         answer
     }
 
+    /// Lets go of what the last operation was given and its record, once its answer is written.
+    pub fn answered(&mut self) {
+        self.given.borrow_mut().clear();
+        self.record = trace::Trace::default();
+    }
+
     /// The failure in place of the last answer, which holds a number that is not finite at `place`. The bodies it made are
     /// freed: what has such a number is not the part that was asked for.
-    pub fn not_finite(&mut self, operation: &str, place: &str, spent: Spent) -> Box<Failure> {
+    pub fn not_finite(&mut self, operation: &str, place: &str, ms: f64) -> Box<Failure> {
         (self.last..self.next).for_each(|serial| drop(self.bodies.remove(&serial)));
         let detail = "the kernel measured something that is not a finite number";
-        let trace = trace::Trace { stages: spent.stages, ..Default::default() };
-        let mut failure = self.failure(operation, Fault::Plain(detail.into()), trace, spent.ms);
+        let trace = std::mem::take(&mut self.record);
+        let mut failure = self.failure(operation, Fault::Plain(detail.into()), trace, ms);
         failure.debug.checks.push(Tried { what: format!("the answer's numbers are finite: {place}"), outcome: "failed".into() });
         failure
     }

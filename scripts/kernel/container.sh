@@ -15,6 +15,8 @@ IMAGE=nuocad-kernel-toolchain:$(cat "$ROOT/kernel/Dockerfile" "$ROOT/kernel/rust
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   docker build -q -t "$IMAGE" "$ROOT/kernel" >&2
 fi
+# The container works as root. On Linux a folder that it makes is root's, and nobody else could write beside what is in it.
+mkdir -p "$ROOT/kernel/build"
 OWN=/build/checkout-$(printf %s "$ROOT" | shasum -a 256 | cut -c1-12)
 # shellcheck disable=SC2086 # the extra options are words
 exec docker run --rm ${NUOCAD_KERNEL_DOCKER:-} \

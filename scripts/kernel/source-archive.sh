@@ -61,7 +61,9 @@ fi
 [ -f "$ARCHIVE" ] || "$HERE/source-archive.sh"
 # Below kernel/build, which Docker may read wherever the checkout lies.
 AGAIN=$ROOT/kernel/build/again
-rm -rf "$AGAIN"; mkdir -p "$AGAIN"
+# Through the container, as root made some of it.
+clean() { [ ! -e "$AGAIN" ] || "$HERE/container.sh" rm -rf /repo/kernel/build/again; }
+clean; mkdir -p "$AGAIN"
 tar -xzf "$ARCHIVE" -C "$AGAIN"
 cd "$AGAIN/$NAME"
 # A volume of its own: nothing that this checkout built or fetched is in it. It stays for the next
@@ -86,4 +88,4 @@ scripts/kernel/container.sh cargo run -q -p xtask -- occt
 scripts/kernel/dev.sh
 cd "$ROOT"
 NUOCAD_KERNEL_MODULE=$AGAIN/$NAME/kernel/build/module node --import tsx scripts/kernel/cube.ts 2000
-rm -rf "$AGAIN"
+clean

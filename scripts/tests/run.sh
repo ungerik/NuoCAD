@@ -1576,6 +1576,9 @@ expect "publish: ... or without its list of licences" 1 "LICENCES.txt is missing
 printf 'module %s\nOpen CASCADE\nApache License\nnuocad-kernel-%s-source.tar.gz\n' "$KID" "$KID" > "$D/kernel/build/module/LICENCES.txt"
 expect "publish: ... or whose list lacks the LGPL's text" 1 "GNU LESSER GENERAL PUBLIC LICENSE" -- "$K/publish.sh"
 echo "GNU LESSER GENERAL PUBLIC LICENSE" >> "$D/kernel/build/module/LICENCES.txt"
+echo "a notice from after the build" > "$D/kernel/NOTICE"
+expect "publish: ... or was built before a notice was added" 1 "does not have all of kernel/NOTICE" -- "$K/publish.sh"
+rm "$D/kernel/NOTICE"
 A="nuocad-kernel-$KID-source"
 OCCT_FILE=occt/occt-$(printf %s "$OCCT_SHA" | cut -c1-16).tar.gz
 pack() { tar -czf "$D/kernel/build/release/$A.tar.gz" -C "$TMP/a" "$A"; }

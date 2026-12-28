@@ -40,7 +40,7 @@ function saved(request: Request): SavedRequest | null {
   return "broken" in w ? null : { json: JSON.parse(w.text) as unknown, buffers: w.buffers.map(toBase64) };
 }
 
-/** The file for `failure`, which `request` just gave in `session`. */
+/** The file for `failure`, which `request` just gave in `session`. `budget` is the one it ran with; a traced session knows it. */
 export function reproductionOf(session: KernelSession, request: Request, failure: Failure, budget: Budget = {}): Reproduction {
   const all = session.trace?.before ?? [], own = saved(request);
   if (!own) throw new Error("the request was never sent: it holds a number that is not finite");
@@ -53,10 +53,12 @@ export function reproductionOf(session: KernelSession, request: Request, failure
     return r?.ok ? r.value : null;
   };
   const single = named.filter((id) => bytes([id])), file = bytes(single);
+  const deadlineMs = last ? last.deadlineMs : budget.deadlineMs ?? null;
+  if (failure.kind.type === "stopped" && deadlineMs === null) throw new Error("the request was stopped at its deadline: the file needs the budget it had");
   // Together they can fail where each alone does not, as with too little memory.
   const ids = file ? single : [], missing = named.filter((id) => !ids.includes(id));
   return {
-    format: FORMAT, version: VERSION, build: session.build, before, released: last?.released ?? [], request: own, deadlineMs: budget.deadlineMs ?? null,
+    format: FORMAT, version: VERSION, build: session.build, before, released: last?.released ?? [], request: own, deadlineMs,
     bodies: { ids, file: file ? toBase64(file) : "" }, missing, complete: !missing.length, failure,
   };
 }
