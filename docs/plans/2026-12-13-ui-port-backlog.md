@@ -1313,7 +1313,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **Panels, ribbon stages, history list, customizing, command search** (19): #33287 #33388 #33969 #34990 #33198 #36328 #36307 #36137 #36417 #33234 #34999 #17564 #37629 #36962 #22865 #39462 #27713 #35987 #34694
 - **Welds and frames** (16): #31855 #28999 #29397 #33645 #29436 #35311 #32481 #36132 #36140 #32302 #32595 #29347 #37396 #21159 #37019 #21167
 - **Plugins** (14): #33185 #34096 #35877 #36204 #35819 #35855 #34446 #35959 #37537 #37309 #34512 #36999 #37340 #35832
-- **Import and export formats NuoCAD lacks (Insert DXF with Keep Z, IGES and others), STEP export options** (13): #33401 #33402 #35896 #35155 #36452 #37058 #25886 #38095 #35274 #38947 #33976 #33960 #38096. 38096: Insert Mesh already takes STL, OBJ, PLY, 3MF, glTF and GLB (src/ui/meshImport.ts:14); File > Open takes only NuoCAD's own files.
+- **Import and export formats NuoCAD lacks (Insert DXF with Keep Z, IGES and others), STEP export options** (13): #33401 #33402 #35896 #35155 #36452 #37058 #25886 #38095 #35274 #38947 #33976 #33960 #38096. 38096: Insert Mesh already takes STL, OBJ, PLY, 3MF, glTF, GLB, Blender files (`.blend`), `.zip` archives of models and formats registered by extensions, along with companion `.bin` and image files (`meshFiles` in `src/ui/meshImport.ts`); File > Open takes only NuoCAD's own files.
 - **Assistant chat** (11): #34922 #34382 #35645 #28361 #36817 #28395 #33517 #35604 #34907 #37388 #38954
 - **Design tabs, start page, several windows** (11): #34160 #35095 #35444 #35540 #36918 #37315 #34172 #39421 #39420 #33262 #35467
 - **Company policies, app updates, problem reports** (9): #32277 #32282 #35130 #34119 #34881 #35843 #33573 #35795 #39543

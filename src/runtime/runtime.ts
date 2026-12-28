@@ -10,7 +10,7 @@ import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
-import { onRegistered } from "../ops/commands/index.js";
+import { onRegistered, registeredImporters } from "../ops/commands/index.js";
 import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
@@ -25,6 +25,8 @@ import { makerStep, POSITIONAL_ROLE } from "../ops/roles.js";
 import { importSource } from "../ops/sources.js";
 import type { Look } from "../ops/appearance.js";
 import type { Frame } from "../kernel/types.js";
+import { convertFile } from "../formats/convert.js";
+import { gltfImage } from "../mesh/read/gltfFile.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
@@ -140,6 +142,13 @@ export class CadRuntime {
    *  document has that of the session it answered last, which need not be the view's. */
   get drawnKey(): string | null {
     return this.replay ? null : JSON.stringify([this.changeKey, this._ops.chosenPath, [this.primary, ...this.sessions].map((s) => s.activeComponent)]);
+  }
+
+  /** The answer to a request that touches no design and waits for something (a decompressor that loads, a foreign file's
+   *  reader): it takes no turn among the others, which are answered while it waits and wait while it works. Null for
+   *  every other request, which handle() answers. */
+  aside(req: Request): Promise<Response> | null {
+    return req?.kind === "file.convert" ? convertFile(req, registeredImporters()).then((c) => ({ kind: "file.converted", ...c })) : null;
   }
 
   /** Answers a request of `session` (the primary one when absent); a defect anywhere (the ops, a snapshot, a malformed
@@ -262,6 +271,17 @@ export class CadRuntime {
         if (!bytes) return { kind: "asset", ok: false, error: badParams("asset", "/name", "an asset of the open design (a canvas's `asset`)", req.name) };
         return { kind: "asset", ok: true, name: req.name, bytes };
       }
+      case "formats":
+        return { kind: "formats", formats: registeredImporters().map(({ importer: x, by }) => ({ format: x.format, title: x.title, extensions: x.extensions, by })) };
+      case "file.convert":
+        // Whoever serves this runtime answers it (CadRuntime.aside), as it takes no turn among the design's requests.
+        return { kind: "failed", error: badParams("runtime", "/kind", "a request answered in its turn: file.convert is answered by the runtime's server (CadRuntime.aside)", req.kind) };
+      case "asset.image": {
+        const bytes = typeof req.name === "string" ? this.viewFor(session).assets.meshBytes(req.name) : undefined;
+        const image = bytes && Number.isInteger(req.image) ? gltfImage(bytes, req.image) : null;
+        if (!image) return { kind: "asset.image", ok: false, error: badParams("asset.image", "/image", "the number of an image in a glTF mesh asset of the open design", [req.name, req.image]) };
+        return { kind: "asset.image", ok: true, bytes: image.bytes, mime: image.mime };
+      }
       case "open": {
         const parsed = parseLog(req.log, loadableCommands(), loadedParamsError);
         if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
@@ -333,7 +353,7 @@ export class CadRuntime {
         this.disconnect(session);
         return { kind: "disconnected" };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, asset.add, asset.drop, asset, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, asset.add, asset.drop, asset, asset.image, formats, file.convert, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
     }
   }
 

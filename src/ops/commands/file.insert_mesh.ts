@@ -22,14 +22,18 @@
 //   file, which states its unit, `units` overrides that unit (decision 45); upstream refuses it there.
 // - Each mesh is its own body and step (one body per mesh, as file.insert_step makes one per solid); a glTF comes in flat,
 //   one body per placed mesh (decision 43), without its node tree as components.
+// - A file of another format, a glTF in several files or a compressed one is made into a .glb before it is put in
+//   (src/formats/convert.ts, decision 71 of the extensions plan); `source` then says what it was.
+// - A glTF's materials and images come in with its meshes (src/mesh/paint.ts, decision 69), drawn where the design gives
+//   the body no look.
 // - Not ported: OpenUSD files and `geometry`, `origin`, `crease_angle_degrees` (the display splits smooth regions at 30°),
-//   materials' looks, and the reply's per-mesh header (its bodies, units and stand_up are in the steps it generated).
+//   and the reply's per-mesh header (its bodies, units and stand_up are in the steps it generated).
 
 import { BuildRefused, BUILDER_RESULT, defineCommand, type GeneratedStep } from "../registry.js";
 import { badParams } from "../errors.js";
 import { meshAssetFormat } from "../assets.js";
 import { importedName, MAX_GENERATED_STEPS_IMPORT, uniqueBodyNames } from "../step.js";
-import { number, object, oneOf, optional, text, type Infer } from "../schema.js";
+import { nullable, number, object, oneOf, optional, text, type Infer } from "../schema.js";
 import { MAX_MESH_GAP } from "../../mesh/import.js";
 
 const ID = "file.insert_mesh";
@@ -38,11 +42,16 @@ const ID = "file.insert_mesh";
 export const INSERT_MESH_UNITS = ["mm", "cm", "m", "in", "ft"] as const;
 
 const params = object({
-  path: text(200, "the mesh file: an asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb (the runtime's asset.add puts a file's bytes in and names it; the MCP server does it for a file path)"),
+  path: text(200, "the mesh file: an asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb (the runtime's asset.add puts a file's bytes in and names it). The MCP server takes a file path here too, a Blender file's (.blend) as well, a glTF with its .bin and images beside it, or a .zip of one: it converts what needs it and names the asset"),
   name: optional(text(200, "the new component's name, and its bodies' where the file names none (default Import; the app and the MCP server give the file's name)")),
   units: optional(oneOf(INSERT_MESH_UNITS, "the unit the file's coordinates are in: required for an STL, OBJ or PLY (the file does not say); for a 3MF or glTF, which states its own, it overrides that unit")),
   gap: number("points closer than this on every axis (mm, after scaling) become one vertex, from 0 to 10; 0 joins only equal points"),
   up: optional(oneOf(["z", "y"], "glTF only: y (default: the format's own, turned a quarter turn about X so Y becomes Z) or z (the file's axes are kept)")),
+  source: optional(nullable(object({
+    file: text(255, "the name of the file it was"),
+    format: text(16, "its format (blend, gltf, zip)"),
+    by: optional(text(200, "the extension that read it, with its version")),
+  }, "what the asset was made from, when it was converted from another file; a note that changes nothing built (the app and the MCP server give it)"))),
 });
 
 export type InsertMeshParams = Infer<typeof params>;
@@ -55,7 +64,7 @@ export const fileInsertMesh = defineCommand({
   result: BUILDER_RESULT,
   component: "own",
   componentName: "Import",
-  supported: ["path (a mesh asset of the design: .stl, .obj, .ply, .3mf, .gltf, .glb)", "name (the component's)", "units mm|cm|m|in|ft (required for STL, OBJ and PLY; overrides a 3MF's or glTF's own)", "gap (required: the weld's)", "up z|y (glTF)"],
+  supported: ["path (a mesh asset of the design: .stl, .obj, .ply, .3mf, .gltf, .glb)", "name (the component's)", "units mm|cm|m|in|ft (required for STL, OBJ and PLY; overrides a 3MF's or glTF's own)", "gap (required: the weld's)", "up z|y (glTF)", "source (NuoCAD's: the file a converted asset was made from, kept for people and agents to read; it changes nothing built)"],
   rejected: [
     "OpenUSD files (.usd, .usda, .usdc, .usdz) and geometry: exact",
     "an STL, OBJ or PLY file without units (upstream takes millimetres)",

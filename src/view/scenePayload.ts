@@ -7,6 +7,7 @@ import { arrayToBase64, placeLabel, type SceneAnswer, type SceneAxis, type Scene
 import { toWorld } from "../geom/frame.js";
 import { applyPoint } from "../geom/placement.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import { shownPaint } from "../mesh/paint.js";
 import { drawnOpacity } from "../ops/appearance.js";
 import type { PickRef, Snapshot } from "../runtime/protocol.js";
 import { consumedSketches } from "../ops/views.js";
@@ -16,6 +17,7 @@ import { digest, namesDigest, type Built, type BuiltBody } from "./names.js";
 import { DEFAULT_CAMERA, originSize } from "./orbit.js";
 import { axisSpan } from "./datums.js";
 import { PALETTE } from "./palette.js";
+import { plainPaint } from "./paintTextures.js";
 import { meshBox, planeQuad, planesInScene } from "./planes.js";
 import { litNow, type Marks } from "./refs.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
@@ -204,7 +206,11 @@ export function scenePayload(whole: ViewScene, max = MAX_SCENE_CHARS): ScenePayl
   const built = builtWithin(snap.built ?? {}, max / 4), taken = rolesTaken(snap);
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
     const cut = s.section?.bodies.get(b);
-    const look = b.looks?.body ?? null, at = placeOf(b.component, b.placement ?? 0);
+    const mesh = s.meshes.get(b.meshId)!, own = shownPaint(mesh, b.looks);
+    // The view draws no images: a painted body shows their mean colour on each face.
+    const paint = own && plainPaint(mesh, own, s.textures);
+    const faceLooks = paint ? paint.faces : (b.looks?.faces ?? []).map(([k, l]) => [k, l.color, l.opacity] as const);
+    const look = paint ?? b.looks?.body ?? null, at = placeOf(b.component, b.placement ?? 0);
     const name = ({ ref, label }: PickRef, kind: "faces" | "edges" | "vertices"): SceneName => {
       const by = ref?.role !== undefined ? taken(ref.step, kind).get(ref.role) : undefined;
       return { ref, label: placeLabel(label, at), ...(by !== undefined && by !== b.maker ? { shared: true as const } : {}) };
@@ -216,7 +222,7 @@ export function scenePayload(whole: ViewScene, max = MAX_SCENE_CHARS): ScenePayl
       meshId: b.meshId,
       color: look?.color ?? PALETTE.body,
       opacity: drawnOpacity(look?.opacity ?? 1),
-      ...(b.looks?.faces.length ? { faceLooks: b.looks.faces.map(([k, l]) => [k, l.color, drawnOpacity(l.opacity)] as const) } : {}),
+      ...(faceLooks.length ? { faceLooks: faceLooks.map(([k, color, opacity]) => [k, color, drawnOpacity(opacity)] as const) } : {}),
       hidden: s.hiddenBodies.has(b.name),
       ...(b.placement !== undefined ? { placement: b.placement } : {}),
       ...at,

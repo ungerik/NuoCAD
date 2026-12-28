@@ -1,6 +1,8 @@
 // What a mesh file reader gives (step M3 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the file's meshes as
 // written, in the file's own unit, not yet welded, each a list of points and triangles indexing them.
 
+import type { MeshPaint } from "../paint.js";
+
 export type MeshFormat = "stl" | "obj" | "ply" | "3mf" | "gltf" | "glb";
 
 export const MESH_FORMATS: readonly MeshFormat[] = ["stl", "obj", "ply", "3mf", "gltf", "glb"];
@@ -17,6 +19,8 @@ export interface FileMesh {
   readonly positions: Float64Array;
   /** Three point indices per triangle. */
   readonly triangles: Uint32Array;
+  /** The materials the file gives it (glTF), one per triangle, without the asset its images are in. */
+  readonly paint?: MeshPaint;
 }
 
 export interface MeshFile {
@@ -30,9 +34,11 @@ export interface MeshFile {
   readonly warnings: readonly string[];
 }
 
-/** How the faces of an OBJ or PLY are read. 1: every face as a fan about its first corner, which fills the notch of a
+/** How a file is read, where a later version of NuoCAD reads more of it. An OBJ or PLY, 1: every face as a fan about its first corner, which fills the notch of a
  *  concave one, and an OBJ line that ends in a backslash as two lines. 2 (upstream #37681, #35807): a concave face split
- *  inside its outline, and such a line continued on the next. An import records the reading it was made with in its
+ *  inside its outline, and such a line continued on the next. A glTF, 1:
+ *  its meshes where their nodes stand; 2: also hung on their bones, with shape keys at the file's weights, once per instance,
+ *  and without what the file hides (gltf.ts). An import records the reading it was made with in its
  *  step's `decided` (`reading`); a step without one was made with 1, and keeps its shape. */
 export type MeshReading = 1 | 2;
 export const MESH_READING: MeshReading = 2;

@@ -22,6 +22,9 @@ interface OwnedEndpoint extends RuntimeEndpoint {
 /** A runtime called in process: CadRuntime's handle, connect and disconnect. */
 export interface InProcessRuntime {
   handle(req: Request, session?: RuntimeSession): Response;
+  /** Answers what takes no turn among the design's requests (CadRuntime.aside), else null. Without it no file is
+   *  converted: Blender files, zips and glTF in several files are not read. */
+  aside?(req: Request): Promise<Response> | null;
   connect(push?: (p: Pushed) => void): RuntimeSession;
   disconnect(session: RuntimeSession): void;
 }
@@ -174,7 +177,11 @@ function inProcess(runtime: InProcessRuntime): OwnedEndpoint {
   const listeners = new Set<(p: Pushed) => void>();
   const session = runtime.connect((p) => queueMicrotask(() => listeners.forEach((l) => l(p))));
   return {
-    request: async (req) => runtime.handle(req, session),
+    request: async (req) => {
+      // An adapter made before `aside` was: it converts nothing, and a mesh file goes in as it is.
+      if (req.kind === "file.convert" && !runtime.aside) return { kind: "file.converted", ok: true, kept: true };
+      return (await runtime.aside?.(req)) ?? runtime.handle(req, session);
+    },
     onPush(listen) {
       listeners.add(listen);
       return () => void listeners.delete(listen);

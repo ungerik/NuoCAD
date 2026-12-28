@@ -138,7 +138,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   files with `component.links`, `component.update_links`, `component.relink`, `component.break_link`, and File › Update
   Links…, matching parts, placements, bodies and faces by geometry when a file changes while keeping the design
   buildable from its saved copy when the file is gone), mesh bodies
-  (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset;
+  (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset; Blender
+  files, glTF in several files or compressed and zipped models converted as they are inserted; a glTF's and a Blender
+  file's materials and images shown on the bodies;
   `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files carry them as AP242 tessellated geometry
   both ways; `file.stl_to_step` converts an STL file).
 - **Parameters and expressions** (`src/ops/expr.ts`, `src/ops/parameters.ts`, `src/ops/exprFields.ts`; step P1 of
@@ -349,9 +351,10 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
-Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `storage`, `runtime`, `mcp`, `lib`,
-`ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent
-pictures), and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples),
+Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `formats`, `extensions`, `log`, `ops`, `project`, `storage`,
+`runtime`, `mcp`, `lib`, `ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the
+software renderer for agent pictures), and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated
+catalogue, examples),
 `scripts/` (port extraction/sync, reference captures of upstream's app, generators, test and packaging checks),
 `tests/` (unit, oracle, UI, and recorded sessions), `demos/` (the feature demos the app bundles), `plugins/` (the agent
 plugin), `listings/` (its prepared directory listings), `kernel/` (NuoCAD's own kernel in Rust: a slice of its

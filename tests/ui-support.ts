@@ -2,7 +2,7 @@
 // itself): a fresh connection per test, a mutation that must land, and screen positions of sketch points.
 
 import { CadRuntime } from "../src/runtime/runtime.js";
-import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
+import type { Envelope, OpCall, Request, Response } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { useStore } from "../src/ui/store.js";
 import { activeSketch, endTool, projector } from "../src/ui/sketch/tools.js";
@@ -18,7 +18,13 @@ function inProcess(rt: CadRuntime): Transport {
     onmessage: null,
     postMessage(message) {
       const { id, body } = message as Envelope<Request>;
-      setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: rt.handle(body, session) } }), 0);
+      setTimeout(() => {
+        const answer = (r: Response) => t.onmessage?.({ data: { nuocad: 1, id, body: r } });
+        // What takes no turn among the design's requests is answered beside them, as the worker does (src/runtime/answer.ts).
+        const aside = rt.aside(body);
+        if (aside) void aside.then(answer);
+        else answer(rt.handle(body, session));
+      }, 0);
     },
   };
   const session = rt.connect((body) => t.onmessage?.({ data: { nuocad: 1, body } }));

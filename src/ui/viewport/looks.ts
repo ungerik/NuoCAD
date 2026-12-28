@@ -6,7 +6,8 @@
 
 import type { BodyLookView } from "../../ops/cadops";
 import type { DisplayTessellation } from "../../kernel/types";
-import { drawnOpacity, MIN_ALPHA, SEE_THROUGH } from "../../ops/appearance";
+import type { MeshMaterial, TessellationPaint } from "../../mesh/paint";
+import { drawnOpacity, MIN_ALPHA, SEE_THROUGH, seeThrough } from "../../ops/appearance";
 
 /** Faces of one colour and opacity, as triangle indices into the body's mesh. */
 export interface LookGroup {
@@ -38,9 +39,36 @@ export function lookGroups(mesh: DisplayTessellation, looks: BodyLookView | unde
     g.parts.push(mesh.indices.subarray(f.start, f.start + f.count));
   });
   return [...groups.values()].map((g) => {
-    const idx = new Uint32Array(g.parts.reduce((n, p) => n + p.length, 0));
-    let at = 0;
-    for (const p of g.parts) idx.set(p, at), (at += p.length);
-    return { color: g.color, opacity: g.opacity, indices: idx };
+    return { color: g.color, opacity: g.opacity, indices: joined(g.parts) };
   });
+}
+
+/** Faces of one material their file gave them (src/mesh/paint.ts), as triangle indices into the body's mesh. */
+export interface PaintGroup {
+  readonly material: MeshMaterial;
+  /** See-through somewhere: drawn as a see-through look is. */
+  readonly glass: boolean;
+  readonly indices: Uint32Array;
+}
+
+/** `fade`: how much of its opacity a picture leaves the body. */
+export function paintGroups(mesh: DisplayTessellation, paint: TessellationPaint, fade = 1): PaintGroup[] {
+  const parts = new Map<number, Uint32Array[]>();
+  mesh.faces.forEach((f, k) => {
+    const m = paint.faceMaterial[k]!, own = parts.get(m);
+    const idx = mesh.indices.subarray(f.start, f.start + f.count);
+    if (own) own.push(idx);
+    else parts.set(m, [idx]);
+  });
+  return [...parts].map(([k, list]) => {
+    const material = paint.materials[k]!;
+    return { material, glass: seeThrough(material, fade), indices: joined(list) };
+  });
+}
+
+function joined(parts: readonly Uint32Array[]): Uint32Array {
+  const idx = new Uint32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) idx.set(p, at), (at += p.length);
+  return idx;
 }

@@ -76,7 +76,7 @@ export const MATERIAL_PARAMS = {
 /** The keys each takes (cadops.ts KEYS). */
 export const MATERIAL_KEYS = Object.fromEntries(Object.entries(MATERIAL_PARAMS).map(([id, s]) => [id, Object.keys(s.properties)])) as Record<keyof typeof MATERIAL_PARAMS, string[]>;
 
-const PBR = "absent: NuoCAD's looks are a colour, an opacity and a name; it draws no PBR (its viewport has no PBR renderer)";
+const PBR = "absent: NuoCAD's looks are a colour, an opacity and a name, without a PBR response (only an imported model keeps the metalness, roughness and images of its own materials)";
 /** Upstream keys they do not take (cadops.ts NOT_PORTED_KEYS). */
 export const MATERIAL_LEFT_OUT = {
   "material.create": { pbr: PBR },

@@ -12,6 +12,7 @@ import { sha256Bytes } from "../util/sha256.js";
 import { withLinkStates, type LinkEntry, type LinkFiles } from "./links.js";
 import { matchesCommand, nearestId } from "../ops/ids.js";
 import type { CommandSummary, OpCall } from "../runtime/protocol.js";
+import type { MeshSource } from "../formats/convert.js";
 import type { BatchStep } from "../ops/cadops.js";
 import type { ToolContext, ToolMeta } from "./context.js";
 import { answer, defineTool, looserAnnotations, refusal, type Description, type Tool, type ToolAnnotations, type ToolResult } from "./tool.js";
@@ -48,7 +49,7 @@ export type CommandHandler = (params: Record<string, unknown>, ctx: ToolContext)
 
 /** Reads an image file a canvas.insert or canvas.decal names by its path (nodeImageReader in files.ts): its bytes, or
  *  why not. */
-export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array; /** The file read, an absolute path (links followed), when the reader knows it. */ readonly file?: string; /** The same file relative to the folder the reader reads (the design file's), when it lies below it. */ readonly relative?: string } | { readonly error: ErrorBase }>;
+export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array; /** The file read, an absolute path (links followed), when the reader knows it. */ readonly file?: string; /** The same file relative to the folder the reader reads (the design file's), when it lies below it. */ readonly relative?: string; /** Reads a file that this one names beside itself, as it spells it (a mesh file's textures); null: not there. */ readonly beside?: (named: string) => Promise<Uint8Array | null> } | { readonly error: ErrorBase }>;
 
 /** A canvas image's, a STEP file's or a mesh file's asset name, as src/ops/canvas.ts CANVAS_ASSET and src/ops/assets.ts
  *  STEP_ASSET and MESH_ASSET have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already
@@ -109,7 +110,9 @@ export interface NuocadToolsOptions {
    *  image. Without it, `path` must name a STEP asset already in the design. */
   readonly stepFiles?: ImageReader;
   /** Reads the mesh file a file.insert_mesh names by a file path (nodeMeshReader in files.ts), as `images` reads a canvas
-   *  image. Without it, `path` must name a mesh asset already in the design. */
+   *  image. Without it, `path` must name a mesh asset already in the design. Its answer's `beside` reads the files the mesh
+   *  file names (a glTF's .bin and images, a Blender file's images): without it such a glTF is refused, and a Blender file
+   *  comes in without them. */
   readonly meshFiles?: ImageReader;
   /** Reads the design files an inspect.compare_designs names by file paths (nodeDesignReader in files.ts), for the read
    *  only. Without it, a side names a state of the open design by its `revision`. */
@@ -211,7 +214,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
    *  its bytes put in the design's assets, and the params naming the asset. A new STEP or mesh import (`nameFromFile`;
    *  an amend keeps the name it has) is named after the file when the params give no name. Other params come back as
    *  they are; `added` names the asset put in (dropped again when the call is refused). */
-  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string, nameFromFile = true, linked = false): Promise<Result<{ params: Record<string, unknown>; added: string | null }>> => {
+  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string, nameFromFile = true, linked = false): Promise<Result<{ params: Record<string, unknown>; added: string | null; notes?: readonly string[] }>> => {
     const stl = typeof id === "string" && STL_INPUT_COMMANDS.has(id);
     const step = typeof id === "string" && STEP_PATH_COMMANDS.has(id);
     const mesh = typeof id === "string" && (MESH_PATH_COMMANDS.has(id) || stl);
@@ -230,14 +233,28 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     // back over it. `link: false` keeps a copy only.
     const linkIt = step && read.file !== undefined && (params["link"] === true || ((nameFromFile || linked) && params["link"] === undefined));
     const record = linkIt ? { link: { file: read.file!, ...(read.relative ? { relative: read.relative } : {}) } } : {};
-    const named = (asset: string): Record<string, unknown> => ({ ...params, [key]: asset, ...((step || mesh) && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}), ...record });
+    // A mesh file NuoCAD does not read itself, or that lies in several files, is made into a .glb first.
+    let bytes = read.bytes, notes: readonly string[] = [], source: MeshSource | null = null;
+    const named = (asset: string): Record<string, unknown> => ({
+      ...params,
+      [key]: asset,
+      ...((step || mesh) && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}),
+      // An amend's new file replaces what the step says the old one was.
+      ...(mesh && !stl && params["source"] === undefined && (source || !nameFromFile) ? { source } : {}),
+      ...record,
+    });
+    if (mesh && !stl) {
+      const made = await converted(ctx, read.beside, file.split(/[\\/]/u).at(-1)!, read.bytes);
+      if (!made.ok) return { ok: false, error: { ...made.error, context: { ...made.error.context, pointer } } };
+      if (made.value) ({ bytes, notes, source } = made.value);
+    }
     // A read leaves the design as it found it: an STL the design holds already is used as it is, not put in and let go.
     const held = stl ? `assets/${sha256Bytes(read.bytes)}.stl` : null;
     if (held) {
       const has = await ctx.request({ kind: "asset", name: held });
       if (has.kind === "asset" && has.ok) return { ok: true, value: { params: named(held), added: null } };
     }
-    const r = await ctx.request({ kind: "asset.add", bytes: read.bytes });
+    const r = await ctx.request({ kind: "asset.add", bytes });
     if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, step ? "a STEP file the runtime takes" : mesh ? "a mesh file the runtime takes" : "an image the runtime takes", file) };
     if (!r.ok) return { ok: false, error: { ...r.error, what: `${file}: ${r.error.what}`, context: { ...r.error.context, pointer } } };
     if (step && r.asset.format !== "step") {
@@ -246,13 +263,37 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     }
     if (stl ? r.asset.format !== "stl" : mesh && !MESH_ASSET_FORMATS.has(r.asset.format)) {
       await dropAssets(ctx, [r.asset.asset]);
-      return { ok: false, error: badParams(nameOf(stl ? "read" : "execute"), pointer, stl ? "an STL (.stl) file" : "a mesh file: STL, OBJ, PLY, 3MF, glTF or GLB", file) };
+      if (stl) return { ok: false, error: badParams(nameOf("read"), pointer, "an STL (.stl) file", file) };
+      const f = await ctx.request({ kind: "formats" });
+      return { ok: false, error: badParams(nameOf("execute"), pointer, `a mesh file: ${["STL", "OBJ", "PLY", "3MF", "glTF", ...(f.kind === "formats" ? f.formats.map((x) => x.title) : []), "GLB"].join(", ").replace(/, GLB$/, " or GLB")}`, file) };
     }
     if (!step && !mesh && r.asset.format === "nuocad") {
       await dropAssets(ctx, [r.asset.asset]);
       return { ok: false, error: badParams(nameOf(id === "inspect.compare_picture" ? "read" : "execute"), pointer, "a PNG or JPEG image", file) };
     }
-    return { ok: true, value: { params: named(r.asset.asset), added: r.asset.asset } };
+    return { ok: true, value: { params: named(r.asset.asset), added: r.asset.asset, ...(notes.length ? { notes } : {}) } };
+  };
+  /** A mesh file as the design can keep it (the runtime's file.convert), with the files it names read by
+   *  `beside`: null when it goes in as it is. */
+  const converted = async (ctx: ToolContext, beside: ((named: string) => Promise<Uint8Array | null>) | undefined, name: string, bytes: Uint8Array): Promise<Result<{ bytes: Uint8Array; notes: readonly string[]; source: MeshSource } | null>> => {
+    const files: Record<string, Uint8Array> = {}, tried = new Set<string>();
+    for (;;) {
+      const r = await ctx.request({ kind: "file.convert", name, bytes, files });
+      if (r.kind !== "file.converted") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), "/params/path", "a mesh file the runtime takes", name) };
+      if (r.ok && r.kept) return { ok: true, value: null };
+      let found = 0;
+      for (const m of r.missing ?? []) {
+        if (tried.has(m)) continue;
+        tried.add(m);
+        const b = await beside?.(m);
+        if (b) (files[m] = b), found++;
+      }
+      // Again with what was found; a file found may name others.
+      if (found) continue;
+      if (!r.ok) return { ok: false, error: r.error };
+      const lost = r.missing.length ? [`${name} names ${r.missing.length === 1 ? "a file that was" : `${r.missing.length} files that were`} not found beside it (${r.missing.slice(0, 5).join(", ")}${r.missing.length > 5 ? ", …" : ""}): the parts that use them show their plain colour`] : [];
+      return { ok: true, value: { bytes: r.bytes, notes: [...r.warnings, ...lost], source: r.source } };
+    }
   };
   /** Lets the assets a refused call put in go again (the runtime keeps any a log entry names), so refused files, up to
    *  256 MiB each, do not pile up in memory. */
@@ -281,10 +322,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     }
     return { ok: true, value: { params: out, added } };
   };
-  const mutation = async (ctx: ToolContext, call: OpCall, meta: ToolMeta, added: readonly string[] = []): Promise<ToolResult> => {
+  const mutation = async (ctx: ToolContext, call: OpCall, meta: ToolMeta, added: readonly string[] = [], notes: readonly string[] = []): Promise<ToolResult> => {
     const r = await ctx.mutate(call, meta);
     if (!r.ok) await dropAssets(ctx, added);
-    return r.ok ? answer({ ...r.value, operationId: meta.operationId }) : refusal(r.error);
+    return r.ok ? answer({ ...r.value, ...(notes.length ? { warnings: [...notes, ...r.value.warnings] } : {}), operationId: meta.operationId }) : refusal(r.error);
   };
   /** A step's command, when the pick holds it: amend and retract change a step of that command. */
   const stepOutside = async (ctx: ToolContext, tool: string, stepId: unknown): Promise<ErrorBase | null> => {
@@ -387,7 +428,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (isError(meta)) return refusal(meta);
         const withAsset = await withImageAsset(ctx, args["id"], params.value, "/params/path");
         if (!withAsset.ok) return refusal(withAsset.error);
-        return mutation(ctx, { op: "execute", id: args["id"] as string, params: withAsset.value.params }, meta, withAsset.value.added ? [withAsset.value.added] : []);
+        return mutation(ctx, { op: "execute", id: args["id"] as string, params: withAsset.value.params }, meta, withAsset.value.added ? [withAsset.value.added] : [], withAsset.value.notes);
       },
     },
     batch: {
@@ -418,7 +459,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         const steps = args["steps"];
         if (!Array.isArray(steps) || steps.length === 0) return refusal(badParams(tool, "/steps", "a list of steps {id, params?, intent?}", steps));
         const out: BatchStep[] = [];
-        const added: string[] = [];
+        const added: string[] = [], notes: string[] = [];
         const refuse = async (e: ErrorBase): Promise<ToolResult> => (await dropAssets(ctx, added), refusal(e));
         for (const [i, st] of steps.entries()) {
           if (st === null || typeof st !== "object" || Array.isArray(st)) return refuse(badParams(tool, `/steps/${i}`, "a step {id, params?, intent?}", st));
@@ -432,13 +473,14 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
             const withAsset = await withImageAsset(ctx, step["id"], stepParams, `/steps/${i}/params/path`);
             if (!withAsset.ok) return refuse({ ...withAsset.error, context: { ...withAsset.error.context, index: i } });
             if (withAsset.value.added) added.push(withAsset.value.added);
+            for (const n of withAsset.value.notes ?? []) notes.push(`steps/${i}: ${n}`);
             stepParams = withAsset.value.params;
           }
           out.push({ command: step["id"] as string, ...(stepParams !== undefined ? { params: stepParams } : {}), ...(step["intent"] !== undefined ? { intent: step["intent"] as string } : {}) });
         }
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refuse(meta);
-        return mutation(ctx, { op: "batch", steps: out }, meta, added);
+        return mutation(ctx, { op: "batch", steps: out }, meta, added, notes);
       },
     },
     list_commands: {
@@ -559,7 +601,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         }
         const withAsset = await withImageAsset(ctx, command, params.value, "/params/path", false, linked);
         if (!withAsset.ok) return refusal(withAsset.error);
-        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params, ...(names === true ? { current_names: true } : {}) }, meta, withAsset.value.added ? [withAsset.value.added] : []);
+        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params, ...(names === true ? { current_names: true } : {}) }, meta, withAsset.value.added ? [withAsset.value.added] : [], withAsset.value.notes);
       },
     },
     retract: {

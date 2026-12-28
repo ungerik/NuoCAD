@@ -8,6 +8,7 @@ import type { SketchView } from "../ops/cadops.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { BodyView, Snapshot } from "../runtime/protocol.js";
 import type { SectionState } from "../ops/section.js";
+import type { PaintImages } from "./paintTextures.js";
 import type { DrawnSection } from "./section.js";
 
 export interface ViewScene {
@@ -24,6 +25,9 @@ export interface ViewScene {
   /** What it is cut by in place of the design's own section (section.ts sceneSection): a picture's `section`, or an open
    *  dialog's preview. Null: by nothing. */
   readonly cut?: SectionState | null;
+  /** The images of imported materials, for who draws or averages them without a graphics card (paintTextures.ts); absent:
+   *  a material shows its plain colour. */
+  readonly textures?: PaintImages;
   /** The Section Analysis its bodies are cut by (section.ts sectionedScene): `meshes` then holds them cut. */
   readonly section?: DrawnSection;
 }
