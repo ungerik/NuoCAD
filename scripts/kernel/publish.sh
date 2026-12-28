@@ -66,6 +66,14 @@ for file in BUILDING.md TOOLCHAIN.txt .cargo/config.toml scripts/kernel/containe
   grep -qx "$SOURCE/$file" "$OUT/$SOURCE.list" || no "$OUT/$SOURCE.tar.gz does not hold $file"
 done
 rm "$OUT/$SOURCE.list"
+# The name moves with the module's sources only: an archive of the same name can have older texts and scripts.
+HELD=$(mktemp -d); trap 'rm -rf "$HELD"' EXIT
+tar -xzf "$OUT/$SOURCE.tar.gz" -C "$HELD" --exclude "$SOURCE/vendor" --exclude "$SOURCE/occt"
+(cd "$HELD/$SOURCE" && find . -type f) | sed 's|^\./||' > "$HELD/files"
+while read -r file; do
+  own=$file; [ "$file" != BUILDING.md ] || own=kernel/BUILDING.md
+  [ ! -f "$own" ] || cmp -s "$own" "$HELD/$SOURCE/$file" || no "$OUT/$SOURCE.tar.gz has another $own than this checkout: remove it, and it is made again"
+done < "$HELD/files"
 
 # macOS's tar would add its own files.
 export COPYFILE_DISABLE=1

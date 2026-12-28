@@ -38,6 +38,9 @@ describe("a failure", () => {
 
     const tooLarge = run({ op: "fillet", body, edges: "all", radius: 50 });
     if (tooLarge.ok) throw new Error("a 50 mm fillet on a 10 mm box was built");
+    // One body, also where the request names it again as the one its edges were read from.
+    const twice = run({ op: "fillet", body, edges: [[0, 0, 5]], radius: 50, namedOn: [body] });
+    expect(twice.ok ? null : twice.failure.debug.given).toEqual([{ faces: 6, edges: 12 }]);
     expect(tooLarge.failure).toMatchObject({ operation: "fillet", kind: { type: "notBuilt" }, input: "radius 50 on all edges", debug: { panic: null, liveBodies: 1 } });
     expect(tooLarge.failure.debug.attempts.length + tooLarge.failure.debug.checks.length + (tooLarge.failure.debug.call ? 1 : 0)).toBeGreaterThan(0);
     expect(bytes()).toEqual(before);

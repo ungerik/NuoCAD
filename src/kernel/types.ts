@@ -212,8 +212,6 @@ export type TessellationFor<P extends TessellationPurpose> = Extract<Tessellatio
  *  `intersect` the volume the target shares with the tools (taken as one body). */
 export type BooleanOperation = "join" | "cut" | "intersect";
 
-/** A boolean's operand: a body and the role of each of its faces, by face index (the body's own face order, the order
- *  its Topology indexes). The caller names the faces; the kernel only carries the names over to the result. */
 /** A naming rule as data: the role of what was replaced (or a curve's id), between two texts (`nameBy`). A kernel in a
  *  module of its own cannot call a function of its caller, and a recorded call can be read again. */
 export interface NameRule {
@@ -272,6 +270,8 @@ export interface ShellNames {
   readonly opening: NameRule;
 }
 
+/** A boolean's operand: a body and the role of each of its faces, by face index (the body's own face order, the order
+ *  its Topology indexes). The caller names the faces; the kernel only carries the names over to the result. */
 export interface RoledBody {
   readonly body: Body;
   readonly faceRoles: readonly string[];
@@ -468,7 +468,8 @@ export interface SplitEdges {
 }
 
 /** What the cuts of a split left (GeometryKernel.split): how many connected pieces the body was in before, the pieces there
- *  are now, and what joinLumps needs to name a surface piece's edges. */
+ *  are now, and what joinLumps needs to name a surface piece's edges. The pieces are bodies as any other: they take the
+ *  kernel's memory until nothing holds them any more, also once joinLumps has copied them (docs/kernel-api.md, "Bodies"). */
 export interface SplitLumps {
   readonly had: number;
   readonly lumps: readonly SplitLump[];

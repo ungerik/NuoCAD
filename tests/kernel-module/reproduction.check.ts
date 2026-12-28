@@ -70,6 +70,24 @@ describe("a reproduction file", () => {
     expect(said(await again(file))).toEqual(said(failure));
   });
 
+  it("of a traced session frees what was freed just before the request that failed", async () => {
+    const s = (await instance()).open({ trace: true });
+    const body = made(s, box(10));
+    s.release(body);
+    const request: Request = { op: "measure", body }, failure = failed(s, request), file = filed(reproductionOf(s, request, failure));
+    expect(failure.kind).toEqual({ type: "refused", refusal: "missing" });
+    expect(file).toMatchObject({ released: [body], complete: true });
+    expect((await again(file)).kind).toEqual(failure.kind);
+  });
+
+  it("of a trap is the same after more was asked of the instance", async () => {
+    const s = (await instance()).open({ trace: true });
+    const body = made(s, box(10)), trap: Request = { op: "fail", how: "trap", body }, failure = failed(s, trap);
+    const later: Request = { op: "measure", body }, refused = failed(s, later);
+    expect(reproductionOf(s, trap, failure)).toMatchObject({ before: [{ made: [body] }], complete: true });
+    expect(() => reproductionOf(s, later, refused)).toThrow("not the last one the session ran");
+  });
+
   it("is refused where it is of another version, or its request was never sent", async () => {
     const s = (await instance()).open(), body = made(s, box(10)), request: Request = { op: "fillet", body, edges: "all", radius: NaN };
     const failure = failed(s, request);

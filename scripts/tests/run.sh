@@ -1592,6 +1592,8 @@ archive BUILDING.md
 expect "publish: ... or how to build it" 1 "does not hold BUILDING.md" -- "$K/publish.sh"
 archive; printf 'another library' > "$TMP/a/$A/$OCCT_FILE"; pack
 expect "publish: ... or holds another OCCT than the pin" 1 "does not hold the OCCT of licenses/sources.txt" -- "$K/publish.sh"
+archive; echo older > "$TMP/a/$A/scripts/kernel/newest.sh"; pack
+expect "publish: ... or was made before a script changed that does not move the name" 1 "has another scripts/kernel/newest.sh than this checkout" -- "$K/publish.sh"
 archive
 
 # Uploading it: never by itself, never without the module's name, never from anywhere but main.

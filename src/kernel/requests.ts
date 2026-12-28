@@ -29,7 +29,8 @@ export interface Bodies {
 type RequestOf<M extends Method> = Extract<api.Request, { readonly op: M }>;
 type Entry<M extends Method> = {
   readonly request: (b: Bodies, ...args: Parameters<GeometryKernel[M]>) => RequestOf<M>;
-  readonly answer: (b: Bodies, value: api.Answers[M]) => ReturnType<GeometryKernel[M]>;
+  /** `notices` is what the module found besides, of which only some methods tell. */
+  readonly answer: (b: Bodies, value: api.Answers[M], notices: readonly api.Notice[]) => ReturnType<GeometryKernel[M]>;
 };
 
 const same = <T>(_: Bodies, value: T): T => value;
@@ -109,7 +110,7 @@ export const REQUESTS: { readonly [M in Method]: Entry<M> } = {
   fullRound: { request: (b, body, faces, names) => ({ op: "fullRound", body: b.id(body), faces, ...(names ? { names } : {}) }), answer: built },
   chamfer: {
     request: (b, body, edges, size, names, on) => ({ op: "chamfer", body: b.id(body), edges, size, ...(names ? { names } : {}), ...(on ? { namedOn: namedOn(b, body, on) } : {}) }),
-    answer: built,
+    answer: (b, value, notices) => ({ ...built(b, value), ...(notices.length ? { notices } : {}) }),
   },
   shell: { request: (b, body, open, options, names) => ({ op: "shell", body: b.id(body), open, options, ...(names ? { names } : {}) }), answer: built },
   draftFaces: {

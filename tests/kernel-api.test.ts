@@ -182,6 +182,14 @@ describe("what JSON cannot carry", () => {
     expect(withBuffers({ a: [{ buffer: 1 }], b: { buffer: 0 } }, [all, mesh.indices])).toEqual({ a: [mesh.indices], b: all });
   });
 
+  it("what the module notices at a chamfer reaches the caller, and is left out where there is nothing", () => {
+    const body = { __brand: "Body" } as here.Body, notice: wire.Notice = { code: "cornerFlat", detail: "a corner stays flat" };
+    const bodies = { id: () => ({ session: 1, serial: 1 }), body: () => body, mesh: () => null, meshBody: () => body };
+    const value = { body: { session: 1, serial: 2 }, topology: { faces: [], edges: [] } };
+    expect(REQUESTS.chamfer.answer(bodies, value, [notice])).toEqual({ body, topology: value.topology, notices: [notice] });
+    expect(REQUESTS.chamfer.answer(bodies, value, [])).toEqual({ body, topology: value.topology });
+  });
+
   it("the bodies of a request are found in every place, each once", () => {
     const id = (serial: number) => ({ session: 1, serial });
     expect(bodiesIn({ op: "x", a: id(2), list: [{ body: id(1) }, { body: id(2) }], bytes: new Uint8Array(3) })).toEqual([id(2), id(1)]);

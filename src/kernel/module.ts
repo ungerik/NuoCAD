@@ -10,7 +10,7 @@
 import { applyPoint, determinant } from "../geom/placement.js";
 import { mapMesh, measureMesh, type TriMesh } from "../mesh/trimesh.js";
 import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, type StartModule } from "./client/instance.js";
-import type { BodyId, Budget, Request } from "./generated/api.js";
+import type { BodyId, Budget, Notice, Request } from "./generated/api.js";
 import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import {
@@ -161,12 +161,17 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   /** `input` and `operation` are what a crash in the call names; the module names them itself in any other failure. */
   private run<M extends ModuleMethod>({ method, request }: Asked<M>, input: string, operation: string = method): ReturnType<GeometryKernel[M]> {
     // That the answer is this request's is what the table's own type says; it is lost where the method is a variable.
-    return REQUESTS[method].answer(this.bodies(method), this.told(request, input, operation) as never);
+    const { value, notices } = this.done(request, input, operation);
+    return REQUESTS[method].answer(this.bodies(method), value as never, notices);
   }
 
-  private told<R extends Request>(request: R, input: string, operation: string = request.op): AnswerTo<R> {
+  private told<R extends Request>(request: R, input: string): AnswerTo<R> {
+    return this.done(request, input, request.op).value;
+  }
+
+  private done<R extends Request>(request: R, input: string, operation: string): { readonly value: AnswerTo<R>; readonly notices: readonly Notice[] } {
     const r = this.session.run(request, {}, input);
-    if (r.ok) return r.value;
+    if (r.ok) return r;
     const f = r.failure;
     throw new KernelFailure(f.kind.type === "crashed" ? operation : f.operation, f.detail, f.input, f);
   }

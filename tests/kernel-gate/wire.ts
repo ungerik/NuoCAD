@@ -2,7 +2,7 @@
 // of the module's interface compare its types and schemas with.
 
 import { isMeshBody, meshBody } from "../../src/kernel/meshbody.js";
-import type { Answers, BodyId, Request } from "../../src/kernel/generated/api.js";
+import type { Answers, BodyId, Notice, Request } from "../../src/kernel/generated/api.js";
 import { REQUESTS, type Bodies, type Method } from "../../src/kernel/requests.js";
 import type { Body } from "../../src/kernel/types.js";
 import type { Call } from "./every.js";
@@ -45,4 +45,4 @@ export function answerOf(b: Bodies, { result }: Call): Answers[Method] {
 
 /** The answer as the caller gets it. */
 export const resultOf = (b: Bodies, method: Method, answer: unknown): unknown =>
-  (REQUESTS[method].answer as (b: Bodies, answer: unknown) => unknown)(b, answer);
+  (REQUESTS[method].answer as (b: Bodies, answer: unknown, notices: readonly Notice[]) => unknown)(b, answer, []);

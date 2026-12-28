@@ -57,5 +57,6 @@ export function emptyCall(): () => void {
 }
 
 export async function openAdapter(occt?: OcctSource): Promise<SecondAdapter> {
-  return { name: "today's adapter once more", methods: SLICE, kernel: behindHandles(await initReplicadKernel(occt)), disturb: disturbance(), emptyCall: emptyCall() };
+  const { kernel, carrying } = handled(await initReplicadKernel(occt), SLICE);
+  return { name: "today's adapter once more", methods: SLICE, kernel, carrying, disturb: disturbance(), emptyCall: emptyCall() };
 }

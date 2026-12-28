@@ -27,5 +27,7 @@ export async function openAdapter(): Promise<SecondAdapter> {
       throw known(e);
     }
   }]));
-  return { ...adapter, kernel, name: "today's adapter once more, on an OCCT instance of its own" };
+  // It takes no bodies over: those of the app are in another instance, and this one has no way to read them.
+  const { carrying: _, ...rest } = adapter;
+  return { ...rest, kernel, name: "today's adapter once more, on an OCCT instance of its own" };
 }

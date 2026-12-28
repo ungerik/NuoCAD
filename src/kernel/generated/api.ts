@@ -792,7 +792,7 @@ export type Panic = { message: string, place: string, };
  */
 export type PartAt = { 
 /**
- * The input body, counted from 0 in the order of the request.
+ * The input body, counted from 0 in the order of the request; one it names twice counts once.
  */
 input: number, kind: PartKind, 
 /**
@@ -940,6 +940,10 @@ build: BuildInfo,
  * Everything the session was asked before, oldest first, where it was traced: for a failure that depends on it.
  */
 before: ReadonlyArray<SavedCall>, 
+/**
+ * The bodies that were freed between the last of `before` and the request that failed.
+ */
+released: ReadonlyArray<BodyId>, 
 /**
  * The request that failed.
  */

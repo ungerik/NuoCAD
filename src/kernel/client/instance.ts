@@ -201,8 +201,9 @@ export class KernelSession {
 
   /** Runs one operation. `input` is what a crash says it was given. */
   run<R extends Request>(request: R, budget: Budget = {}, input = ""): KernelResult<AnswerTo<R>> {
-    const result = this.untraced(request, budget, input);
-    this.trace?.ran(request, budget, result);
+    // What an instance is asked after its end does nothing, and the trace stays the way to the crash.
+    const had = this.instance.crash, result = this.untraced(request, budget, input);
+    if (!had) this.trace?.ran(request, budget, result);
     return result;
   }
 
@@ -225,7 +226,7 @@ export class KernelSession {
 
   /** Frees a body. One of a crashed instance is left as it is. */
   release(body: BodyId): void {
-    this.trace?.released(body);
+    if (!this.instance.crash) this.trace?.released(body);
     this.instance.release(body.session, body.serial);
   }
 

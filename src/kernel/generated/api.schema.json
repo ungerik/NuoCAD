@@ -7558,7 +7558,7 @@
           "type": "integer"
         },
         "input": {
-          "description": "The input body, counted from 0 in the order of the request.",
+          "description": "The input body, counted from 0 in the order of the request; one it names twice counts once.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"

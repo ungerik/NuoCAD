@@ -24,7 +24,8 @@ const USAGE = `usage: bun scripts/kernel/compare.ts [--second <file>] [--alone] 
   --second <file>  the second adapter (tests/kernel-gate/adapter.ts); without it today's once more, bundled so that it
                    has an OCCT instance of its own (with --alone: on the instance the tests use)
   --alone          the second adapter in today's place, nothing compared
-  --every-test     all tests and not only the set's: calls the second adapter has no method for are left to today's
+  --every-test     all tests and not only the set's: calls the second adapter has no method for are left to today's;
+                   needs --second
   --disturb        unrelated memory allocated before every call
   --json <file>    writes the outcome as data
   <test file>...   only the set's tests in these files`;
@@ -33,6 +34,11 @@ const { given, rest: named } = readFlags(USAGE, { "--second": true, "--alone": f
 const second = given.get("--second")?.at(-1), json = given.get("--json")?.at(-1), isAlone = given.has("--alone"), disturb = given.has("--disturb"), every = given.has("--every-test");
 if (every && isAlone) {
   console.error(`--every-test compares two adapters: not together with --alone\n${USAGE}`);
+  process.exit(2);
+}
+
+if (every && !second) {
+  console.error(`--every-test needs --second: today's adapter on an instance of its own can't take over the bodies it is handed\n${USAGE}`);
   process.exit(2);
 }
 

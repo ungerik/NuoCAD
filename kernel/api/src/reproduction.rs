@@ -19,6 +19,8 @@ pub struct Reproduction {
     pub build: BuildInfo,
     /// Everything the session was asked before, oldest first, where it was traced: for a failure that depends on it.
     pub before: Vec<SavedCall>,
+    /// The bodies that were freed between the last of `before` and the request that failed.
+    pub released: Vec<BodyId>,
     /// The request that failed.
     pub request: SavedRequest,
     /// The deadline it had, in ms.

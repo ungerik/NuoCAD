@@ -91,6 +91,7 @@ they share.
 | a fork, and each state kept for a comparison (`DesignStates.kept`) | all it built and all it took from the replayer it came from | it is dropped |
 | a STEP file that was read (`Replayer.stepReads`) | the bodies of the file | the least recently used goes, or its asset does |
 | something derived and kept beside its source: a placed copy (`placedBodies`), the tool made from picked faces (`faceSets`), a mirrored body | the derived body | the *source* is released: it can't be asked for without it |
+| a split between its two requests (`split`, `joinLumps`) | the pieces the cuts left | its step is built; `joinLumps` copies what it joins |
 | a call that is running | its operands | it returns |
 
 What the module makes on its way inside one operation belongs to no holder. It is freed when the operation returns, built,
@@ -272,3 +273,10 @@ built module can't stand in the sources that it is built from, so trust in it re
 today's adapter, and writes `kernel/build/newest.md`. The pin does not move, and a patch that does not fit the newer source is
 left out and named. `.github/workflows/kernel-newest.yml` runs it every Monday and by hand; differences are the report's
 content and fail nothing.
+
+On 2026-12-28 the newest release was 8.0.2 (`83f9abe9`). Every patch fits, the module has 17,626,614 bytes, and its own tests
+pass. Beside today's adapter on 8.0.1, 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
+liner to the sleeve round it" (`tests/primitives.test.ts`), the joined body has the same faces in the same places, but like
+faces are numbered in another order: their names (`side`, `side#2` and so on) follow positions that differ by about 10⁻⁹ mm and
+that OCCT's rounding decides. A saved design that refers to one of these faces by its number could then mean its neighbour, so
+a move of the pin has to settle that first.

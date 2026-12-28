@@ -205,7 +205,12 @@ impl Session {
         let found = (id.session == self.id).then(|| self.bodies.get(&id.serial)).flatten();
         let found =
             found.cloned().ok_or_else(|| missing(operation, "the kernel holds no such body", format!("body {} of session {}", id.serial, id.session)))?;
-        self.given.borrow_mut().push(found.clone());
+        let mut given = self.given.borrow_mut();
+        // One that a request names twice, or an operation asks for again, is one input.
+        if !given.iter().any(|b| Rc::ptr_eq(b, &found)) {
+            given.push(found.clone());
+        }
+        drop(given);
         Ok(found)
     }
 }

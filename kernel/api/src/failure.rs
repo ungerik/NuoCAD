@@ -66,7 +66,7 @@ pub struct Alert {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct PartAt {
-    /// The input body, counted from 0 in the order of the request.
+    /// The input body, counted from 0 in the order of the request; one it names twice counts once.
     pub input: u32,
     pub kind: PartKind,
     /// Its place among the input's distinct parts of that kind. For a face that is the topology's order.

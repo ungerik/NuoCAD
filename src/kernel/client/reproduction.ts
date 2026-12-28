@@ -44,8 +44,9 @@ function saved(request: Request): SavedRequest | null {
 export function reproductionOf(session: KernelSession, request: Request, failure: Failure, budget: Budget = {}): Reproduction {
   const all = session.trace?.before ?? [], own = saved(request);
   if (!own) throw new Error("the request was never sent: it holds a number that is not finite");
-  // The last call of the trace is the one that failed.
-  const before = all.slice(0, -1);
+  // The last call of the trace is the one that failed. Nothing is traced once the instance has ended.
+  const last = all.at(-1), before = all.slice(0, -1);
+  if (session.trace && JSON.stringify(last?.request) !== JSON.stringify(own)) throw new Error("the request is not the last one the session ran: a traced session's file is of its last request");
   const made = new Set(before.flatMap((c) => c.made).map(keyOf)), named = bodiesIn(request).filter((id) => !made.has(keyOf(id)));
   const bytes = (ids: readonly BodyId[]): Uint8Array | null => {
     const r = ids.length ? session.untraced({ op: "writeBodies", bodies: ids }) : null;
@@ -53,7 +54,7 @@ export function reproductionOf(session: KernelSession, request: Request, failure
   };
   const ids = named.filter((id) => bytes([id])), missing = named.filter((id) => !ids.includes(id)), file = bytes(ids);
   return {
-    format: FORMAT, version: VERSION, build: session.build, before, request: own, deadlineMs: budget.deadlineMs ?? null,
+    format: FORMAT, version: VERSION, build: session.build, before, released: last?.released ?? [], request: own, deadlineMs: budget.deadlineMs ?? null,
     bodies: { ids, file: file ? toBase64(file) : "" }, missing, complete: !missing.length, failure,
   };
 }
@@ -66,17 +67,21 @@ export function reproduce(instance: KernelInstance, r: Reproduction): KernelResu
   const made = (ids: readonly BodyId[], result: KernelResult<unknown>) => {
     if (result.ok) bodiesIn(result.value).forEach((id, i) => ids[i] && now.set(keyOf(ids[i]), id));
   };
+  const release = (ids: readonly BodyId[]) => {
+    for (const id of ids) {
+      const is = now.get(keyOf(id));
+      if (is) session.release(is);
+    }
+  };
   const run = ({ json, buffers }: SavedRequest, deadlineMs: number | null) =>
     session.run(renamed(withBuffers(structuredClone(json), buffers.map(fromBase64)), now) as Request, deadlineMs === null ? {} : { deadlineMs });
   try {
     if (r.bodies.ids.length) made(r.bodies.ids, session.run({ op: "readBodies", file: fromBase64(r.bodies.file) }));
     for (const call of r.before) {
-      for (const id of call.released) {
-        const is = now.get(keyOf(id));
-        if (is) session.release(is);
-      }
+      release(call.released);
       made(call.made, run(call.request, call.deadlineMs));
     }
+    release(r.released);
     return run(r.request, r.deadlineMs);
   } finally {
     session.close();
