@@ -22,6 +22,8 @@ if [ $# -eq 0 ]; then
   # shellcheck source=../lib/parts.sh
   . "$S/lib/parts.sh"
   trap 'rm -rf "$TMP"' EXIT
+  # HUP, when the terminal closes: without it the parts would run on by themselves.
+  trap 'stop_parts; exit 129' HUP
   trap 'stop_parts; exit 130' INT
   trap 'stop_parts; exit 143' TERM
   # A processor stays free for the cases a part runs in the background; most parts wait on one process at a time.
@@ -42,7 +44,7 @@ TMP=$(mktemp -d "${3:-${TMPDIR:-/tmp}}/nuocad-fixtures.XXXXXX")
 # An early end waits for the background cases (expect_later): they still write below $TMP. The fake app of an open capture
 # session runs in a process group of its own, so it is closed by its session file.
 clean_up() {
-  trap '' INT TERM
+  trap '' HUP INT TERM
   local session
   wait
   for session in "$TMP"/capture/live/session.json "$TMP"/capture/tmp/solidcraft-app-*/session.json; do
@@ -51,6 +53,7 @@ clean_up() {
   rm -rf "$TMP"
 }
 trap clean_up EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 PASS=0 FAIL=0

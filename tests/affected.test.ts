@@ -12,7 +12,7 @@ const tests = files.filter((f) => f.endsWith(".test.ts"));
 const textOf = new Map(files.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]));
 
 /** A call that opens or lists files, or starts a program, which the module graph does not show. */
-const BY_PATH = /\b(?:readFile|readFileSync|stat|statSync|lstatSync|realpathSync|opendirSync|fs\.open|readdir|readdirSync|createReadStream|existsSync|copyFileSync|cpSync|openSync|spawn|spawnSync|execFile|execFileSync|execSync|fork|StdioClientTransport)\(|from "vite"|import\("vite"\)/;
+const BY_PATH = /\b(?:readFile|readFileSync|stat|statSync|lstat|lstatSync|realpath|realpathSync|accessSync|globSync|opendir|opendirSync|fs\.open|readdir|readdirSync|createReadStream|existsSync|copyFileSync|cpSync|openSync|spawn|spawnSync|execFile|execFileSync|execSync|fork|StdioClientTransport)\(|from "vite"|import\("vite"\)/;
 
 /** A suite where each file is imported by the tests `graph` gives it. */
 const suite = (graph: Readonly<Record<string, readonly string[]>> = {}, over: Partial<Suite> = {}): Suite => ({
@@ -32,7 +32,7 @@ describe("the rules for affected tests", () => {
   // By the text of the tests and the helpers they import. It cannot tell whether an entry names all that the test opens,
   // nor see a source module that opens files.
   it("cover every test that opens files or starts programs", () => {
-    const importsOf = (f: string) => [...textOf.get(f)!.matchAll(/(?:from |import\()"(\.[^"]+)"/g)].map((m) => path.posix.join(path.posix.dirname(f), m[1]!.replace(/\.js$/, ".ts"))).filter((x) => textOf.has(x));
+    const importsOf = (f: string) => [...textOf.get(f)!.matchAll(/(?:from |import |import\()"(\.[^"]+)"/g)].map((m) => path.posix.join(path.posix.dirname(f), m[1]!.replace(/\.js$/, ".ts"))).filter((x) => textOf.has(x));
     const opens = (f: string, seen = new Set<string>()): boolean => {
       if (seen.has(f)) return false;
       seen.add(f);

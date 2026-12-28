@@ -6,7 +6,8 @@
 # starts `command... --part <i> <dir>/<i>` for i from 1 to <count>, at most <at once> at a time. A part prints its cases
 # on stderr and, as the last thing it does, writes "<passed> <failed>" to <dir>/<i>.counts. The parts' output is printed
 # whole and in their order, so it reads as one sequential run. A part that ends without its counts, or not with exit 0
-# when no case failed, is a failure, and so is one that ran no case. Returns 1 when anything failed. The caller's TERM and INT traps call stop_parts.
+# when no case failed, is a failure, and so is one that ran no case. Returns 1 when anything failed. The caller's HUP, INT
+# and TERM traps call stop_parts.
 
 PART_PIDS=()
 
