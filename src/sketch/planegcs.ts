@@ -13,7 +13,8 @@ import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
 import { FREE_PASS, fitTurnAngles, smoothPrims, solveFollowingFitEnds, splineTangentPrims, type FitPass } from "./planegcs-freeform.js";
 import { offsetDetermination, offsetSolveTerms, solveFollowingSources, type OffsetSolveTerms, type SolvedOffset, type SolvedPiece } from "./offset.js";
-import { followPatternSeeds, prunePatterns } from "./pattern.js";
+import { prunePatterns } from "./pattern.js";
+import { writeSolved } from "./pattern-copies.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
 import { mirroredArcEnds } from "./planegcs-mirror.js";
 import { cycleClosingArcs } from "./planegcs-arcs.js";
@@ -124,9 +125,6 @@ function dofOf(s: System): number {
   s.gcs.solve();
   return s.system.dof();
 }
-
-/** A solve's reason for failing when a pattern copy it places would leave the modelling range. */
-export const COPY_OUT_OF_RANGE = `the change would carry a pattern copy out of range (±${MODEL_RANGE_MM} mm): move or resize less, or edit the pattern`;
 
 /** Whether `e` is planegcs's WebAssembly module aborting (out of memory): the module is unusable afterwards. */
 function isAbort(e: unknown): boolean {
@@ -358,22 +356,9 @@ export class PlanegcsSolver implements SketchSolver {
       const redundant = tags(s.gcs.get_gcs_redundant_constraints()).filter((id) => ids.has(id));
       // Converged (1) is planegcs's answer for a system with redundant but consistent constraints.
       const ok = converged(status) && conflicting.length === 0;
-      // Copies placed after the solve must stay in the modelling range (pattern.ts updatePattern checks a new pattern's): a
-      // solve that would put one out of it fails and leaves the model as it was. What the solver itself moves is the
-      // caller's to judge (a drag refuses geometry it carries out of range).
-      const before = ok ? structuredClone({ points: model.points.map((p) => p.pos), radii: model.curves.map((c) => (c.type === "circle" || c.type === "ellipse" ? c.r : 0)) }) : null;
       if (ok) {
-        writeSolution(model, s, L);
-        followPatternSeeds(model);
-        // The copies are what the pattern relations hold, not what a (possibly hand-written) record lists.
-        const copies = new Set(model.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [c.kind.q] : [])));
-        if (before && copies.size && !model.points.every((p) => !copies.has(p.id) || p.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM))) {
-          model.points.forEach((p, i) => (p.pos = before.points[i]!));
-          model.curves.forEach((c, i) => {
-            if (c.type === "circle" || c.type === "ellipse") c.r = before.radii[i]!;
-          });
-          return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "planegcs", reason: COPY_OUT_OF_RANGE };
-        }
+        const reason = writeSolved(model, () => writeSolution(model, s, L));
+        if (reason) return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "planegcs", reason };
         refreshDriven(model);
       }
       return { status: ok ? "ok" : "failed", dof: ok ? s.system.dof() : -1, redundant: ok ? redundant : [], conflicting, solver: "planegcs" };
@@ -596,7 +581,7 @@ export class PlanegcsSolver implements SketchSolver {
       prims.push(...of);
       if (built.still?.has(id)) for (const x of of) still.add(x);
     };
-    // Pattern copies nothing else refers to are placed after the solve (planegcs-pattern.ts).
+    // Pattern copies nothing else refers to are placed after the solve (pattern-copies.ts).
     const plan = patternPlan(model, extra);
     const { out } = plan;
     // The copies of an offset the solve reads are unknowns, though the offset marks them fixed (offset.ts solvedOffsets).

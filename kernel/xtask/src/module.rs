@@ -195,8 +195,8 @@ fn flags(build: &Build) -> String {
 pub fn id(build: &Build) -> Outcome<String> {
     let mut text = format!("{}\n{}\n{}\n", build.key()?, output(Command::new("rustc").arg("--version"))?, flags(build));
     let mut files = Vec::new();
-    // The kernel's own sources; the sketch solver's gate and what was built are not in the module.
-    sources(&build.kernel, &["target", "build", "gate-sketch"], &mut files)?;
+    // The kernel's own sources; the sketch solver and what was built are not in the module.
+    sources(&build.kernel, &["target", "build", "sketch", "wasm-sketch"], &mut files)?;
     files.sort();
     for file in files {
         text.push_str(&format!("{}\n{}\n", file.strip_prefix(&build.kernel).unwrap_or(&file).display(), read(&file)?));

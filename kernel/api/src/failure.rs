@@ -50,6 +50,8 @@ pub enum Refusal {
     Missing,
     /// The request cannot be read.
     Request,
+    /// The file that answers is being loaded again after it crashed. The same request can be asked again.
+    Restarting,
 }
 
 /// What the kernel says is at fault, with the parts it names.

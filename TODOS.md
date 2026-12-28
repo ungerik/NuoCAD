@@ -940,13 +940,46 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   solidcraft's geometry kernel included. **The owner said go on 2026-12-28** and accepted its other five
   recommendations: smooth joins off by up to 0.00001 mm; solidcraft's meaning of Equal for two ellipses (both
   half-axes); two slower cases; the 1.62 MB file now, with a try in KS3 at writing the curve functions in NuoCAD's own
-  Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere. Still to report to
-  solidcraft: the curvature that is a little off (`end_curvature` takes a first derivative that is not exact for a
-  cubic), and the slow dimension on an offset's copy. PlaneGCS still solves every sketch until KS3. [What a go leaves
-  to do](docs/kernel-gate-ks0.md#what-a-go-leaves-to-do) lists the work for KS1 (solving a sketch as a request of the
-  API) and KS3 (replacing PlaneGCS). Pass the last solved state and the spot grabbed in a drag, and keep unused
-  pattern copies out of the solve. Four tests must pass before the switch. Check the returned geometry against its
-  constraints and follow up with upstream on stopping a solve reliably.
+  Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere. PlaneGCS still solves every sketch until KS3.
+  **Two faults of the solver are reported and fixed here** (2026-12-28, at the owner's word): a smooth join to a cubic
+  spline that was a little off ([#43035](https://github.com/tangency-labs/solidcraft/issues/43035)) and the slow dimension on
+  an offset's copy ([#43036](https://github.com/tangency-labs/solidcraft/issues/43036)). The fixes are patch files in
+  `kernel/sketch/patches/`, applied when the solver is built. Delete each when the ledger's pin has its fix;
+  `scripts/kernel/solver-source.sh` says so when that commit has the same change, and otherwise that the patch no
+  longer applies.
+  **KS1 (sketches in the API) is built (2026-12-28):** a solve is a request of `kernel/api`, with the last solved state
+  and the spot grabbed in a drag, without the pattern copies nothing refers to, and `src/sketch/kernel-solver.ts` is
+  `SketchSolver` over it. The four tests that waited for that pass on the Rust solver, in the kernel lane only.
+  **What KS3 (replacing PlaneGCS) still has to do:**
+  - publish the sketch solver's file and load it in the app, in Node and in the desktop app, with the licence notices it
+    needs (solidcraft's solver; solidcore with it, Apache-2.0 alone); try the smaller build first (above);
+  - check every solved sketch against its constraints and refuse one that misses them, with more room for smooth joins:
+    the measure is `scripts/kernel/sketch/constraint-error.ts`, and no answer of a request is checked today;
+  - change the tests that hold PlaneGCS's answers ([the list](docs/kernel-gate-ks0.md), "The tests on the Rust solver"),
+    and record the sessions again whose designs move;
+  - decide what a corner that comes out mirrored does: a dimension that turns one line of a filleted corner to the other
+    side (an upright line set to -60°) is refused as turned over today, naming its two tangents. Upstream runs the fillet's
+    arc the other way then, which NuoCAD's arcs cannot say (they go from their start to their end); PlaneGCS answers with
+    an arc that loops round;
+  - offer the user the reproduction file of a crash (`SolverCrashed.file`): nothing shows it yet, neither the app nor an
+    agent's tools, as only the kernel lane runs this solver;
+  - decide what to do with points about 600,000 mm from the origin, where a smooth join is off by about 0.00001 mm because
+    upstream takes the curve's derivatives from finite differences (the check of returned sketches above decides);
+  - decide whether a crash stack of the solver's file needs function names: the release build strips symbols
+    (`kernel/wasm-sketch/Cargo.toml`) and keeps no symbols file;
+  - decide whether to keep the debug record of failures that are not crashes: `SketchSolver` drops it today, and only a
+    crash carries a reproduction file (`SolverCrashed.file`);
+  - measure the search for the last solved state (`lastSolved` in `src/ops/replay.ts`) on long designs, since it has no
+    limit on how far back it looks;
+  - refuse the rest of what NuoCAD's model refuses first when a request comes from elsewhere (`kernel/sketch/src/upstream.rs`):
+    Tangent of two lines, Smooth of a line and a circle or of curves that share no end, a pattern's radius of a line, and
+    Equal of a circle and an ellipse are taken today;
+  - keep a change made by hand to solidcraft's source where its files could not all be fetched: `scripts/kernel/solver-source.sh`
+    checks the source out over it then;
+  - remove PlaneGCS, its guards for its own faults, and its restart after running out of memory.
+
+  Stopping a solve waits for three changes upstream ([the report](docs/kernel-gate-ks0.md), "Stopping a solve"); until
+  then a request has no budget and no deadline.
   The plan dropped KS2 (building PlaneGCS's C++ in this repository).
 - **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
   that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust kernel later. It makes any

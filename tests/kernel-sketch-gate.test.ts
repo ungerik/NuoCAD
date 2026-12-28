@@ -8,7 +8,6 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Beside, run, solvesDiffer } from "../scripts/kernel/sketch/compare.js";
 import { constraintError, misses, offsetMisses, offSpline } from "../scripts/kernel/sketch/constraint-error.js";
-import { RustSolver, toUpstream, type SketchModule } from "../scripts/kernel/sketch/rust-solver.js";
 import { timingSet, unknownsOf } from "../scripts/kernel/sketch/timing-set.js";
 import { addArc, addCircle, addConstraint, addLine, addPoint, curvePoints, emptySketch, type ConstraintKind, type SketchModel } from "../src/sketch/model.js";
 import { applyOffset } from "../src/sketch/offset.js";
@@ -99,35 +98,6 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
     }
   });
 
-  it("writes every point, curve and constraint of the timing set in upstream's form", () => {
-    for (const t of timingSet()) {
-      const { sketch } = toUpstream(t.model);
-      expect(sketch.curves, t.name).toHaveLength(t.model.curves.length);
-      expect(sketch.points.length, t.name).toBeGreaterThanOrEqual(t.model.points.length);
-      expect(sketch.constraints.length, t.name).toBeGreaterThan(0);
-    }
-  });
-
-  it("stands in for the second circle of a gap of radii whose centres may part", () => {
-    const m = drawn();
-    addConstraint(m, { kind: "radius_gap", a: "c1", b: "c2", value: 3 });
-    const helped = toUpstream(m).sketch;
-    expect(helped.curves).toHaveLength(m.curves.length + 1);
-    expect(helped.constraints.map((c) => c["type"])).toEqual(["equal", "circle_circle_distance"]);
-    addConstraint(m, { kind: "concentric", a: "c1", b: "c2" });
-    expect(toUpstream(m).sketch.curves).toHaveLength(m.curves.length);
-  });
-
-  it("starts a gap of radii between equal circles with one of them outside, and writes a gap of zero as Equal", () => {
-    const m = drawn();
-    addConstraint(m, { kind: "concentric", a: "c1", b: "c2" });
-    const gap = addConstraint(m, { kind: "radius_gap", a: "c1", b: "c2", value: 3 }), radius = (id: string) => (m.curves.find((c) => c.id === id) as { r: number }).r;
-    (m.curves.find((c) => c.id === "c2") as { r: number }).r = radius("c1");
-    expect(toUpstream(m).sketch.curves.at(-1)).toMatchObject({ type: "circle", r: radius("c1") + 3 });
-    m.constraints = [{ ...gap, kind: { kind: "radius_gap", a: "c1", b: "c2", value: 0 } }];
-    expect(toUpstream(m).sketch.constraints).toEqual([{ id: gap.id, type: "equal", a: expect.any(Number), b: expect.any(Number) }]);
-  });
-
   it("writes down a solver that moves a point it was told to hold", () => {
     const out = path.join(mkdtempSync(path.join(tmpdir(), "gate-")), "solves.jsonl");
     const still = { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "" } as const;
@@ -145,28 +115,15 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
     new Beside(grows, grows, out, () => "here").solve(m, { holdRadii: ["a1"] });
     expect((JSON.parse(readFileSync(out, "utf8")) as { differs: string[] }).differs).toEqual(["planegcs lets go", "rust lets go"]);
   });
-
-  it("does not read a position that is no number as 0", () => {
-    const m = drawn(), points = m.points.map((p) => [...p.pos]) as (number | null)[][];
-    points[1] = [30, null];
-    const module = { request: () => ({ status: "solved", dof: 1, points, radii: [null, null, 5, 2], redundant: [], failing: [], folded: [] }) } as unknown as SketchModule;
-    expect(() => new RustSolver(module).solve(m)).toThrow(/no number/);
-    points[1] = [30, 1];
-    expect(new RustSolver(module).solve(m).status).toBe("ok");
-  });
-
-  it("refuses to hold a point for a solve where its Fix does not put it, without asking the module", () => {
-    const m = drawn(), fix = addConstraint(m, { kind: "fix", point: "p2", at: [30, 4] }).id;
-    const module = { request: () => { throw new Error("asked"); } } as unknown as SketchModule;
-    expect(new RustSolver(module).solve(m, { hold: ["p2"] })).toMatchObject({ status: "failed", conflicting: [fix] });
-  });
 });
 
-describe("the crate of the sketch solver gate", () => {
-  it("is at the ledger's pin, in its manifest and its lock file (docs/solidcraft-porting-guide.md §13.4)", () => {
+describe("the crate that answers the sketch requests", () => {
+  it("is at the ledger's pin, and built from the source at that commit with NuoCAD's patches (docs/solidcraft-porting-guide.md §13.4)", () => {
     const read = (f: string) => readFileSync(path.resolve(import.meta.dirname, "..", f), "utf8");
     const { pin } = JSON.parse(read("docs/solidcraft-port-ledger.json")) as { pin: string };
-    expect(read("kernel/gate-sketch/Cargo.toml")).toContain(`rev = "${pin}"`);
-    expect(read("kernel/gate-sketch/Cargo.lock")).toContain(`?rev=${pin}#`);
+    expect(read("kernel/sketch/Cargo.toml")).toContain(`rev = "${pin}"`);
+    // Without this cargo would build the commit as it is, without the patches, and the lock file would name it.
+    expect(read("kernel/wasm-sketch/Cargo.toml")).toContain('solidcraft-sketch = { path = "../build/solidcraft/crates/sketch" }');
+    expect(read("kernel/wasm-sketch/Cargo.lock")).not.toContain("git+");
   });
 });

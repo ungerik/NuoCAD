@@ -295,7 +295,7 @@ export type ProfileSegment = { "kind": "line", from: readonly [number, number], 
 
 export type Purpose = "display" | "print";
 
-export type Refusal = "input" | "unsupported" | "missing" | "request";
+export type Refusal = "input" | "unsupported" | "missing" | "request" | "restarting";
 
 /**
  * One operation, told by its `op`.

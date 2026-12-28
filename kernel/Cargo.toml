@@ -1,10 +1,12 @@
 # NuoCAD's kernel: OpenCascade behind a Rust and TypeScript API (docs/plans/2026-12-27-occt-kernel-module.md).
-# Built by scripts/kernel/lane-occt.sh in the container of the Dockerfile beside this file.
+# Built by scripts/kernel/lane-occt.sh in the container of the Dockerfile beside this file. The sketch solver has a file
+# and a workspace of its own (scripts/kernel/lane-sketch.sh); its requests are in api.
 [workspace]
 resolver = "3"
 members = ["api", "geom", "geom-solidcore", "occt", "ops", "wasm", "xtask"]
-# The sketch solver's gate is a crate of its own, outside this workspace.
-exclude = ["gate-sketch"]
+# The sketch solver's file is a workspace of its own (wasm-sketch, with sketch in it): cargo reads upstream's source for
+# every crate of a workspace that holds it, and it is built with other settings. That source, in build/, is another one.
+exclude = ["sketch", "wasm-sketch", "build"]
 default-members = ["api", "geom", "geom-solidcore", "xtask"]
 
 [workspace.package]

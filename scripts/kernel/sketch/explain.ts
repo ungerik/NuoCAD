@@ -12,11 +12,11 @@ import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
 import type { SketchModel } from "../../../src/sketch/model.js";
 import type { SketchSolver, SolveOptions } from "../../../src/sketch/solver.js";
 import type { Compared } from "./compare.js";
-import { buildOf, moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
+import { buildOf, loadSolver } from "./built.js";
 
 const [dir, ...args] = process.argv.slice(2);
 if (!dir) throw new Error("usage: explain.ts <out dir> [--build solidcore|plain]");
-const planegcs = await initPlanegcsSolver(), rust = new RustSolver(SketchModule.load(moduleFile(buildOf(args))));
+const planegcs = await initPlanegcsSolver(), rust = await loadSolver(buildOf(args));
 const records = new Map<string, Compared>();
 for (const f of fs.readdirSync(dir).filter((f) => f.startsWith("solves."))) {
   for (const line of fs.readFileSync(path.join(dir, f), "utf8").split("\n")) {

@@ -81,8 +81,8 @@ export type DragSnap =
 
 /** What a drag moves from where it is (t = 0) to where the cursor puts it (t = 1) (upstream Path). */
 type Path =
-  /** Points slide by `d`; `radii` are held where they are (a selection's circles). */
-  | { readonly kind: "slide"; readonly pts: readonly (readonly [string, Vec2])[]; readonly d: Vec2; readonly radii: readonly (readonly [string, number])[] }
+  /** Points slide by `d`; `radii` are held where they are (a selection's circles). `grabbed`: the spot of a line dragged alone. */
+  | { readonly kind: "slide"; readonly pts: readonly (readonly [string, Vec2])[]; readonly d: Vec2; readonly radii: readonly (readonly [string, number])[]; readonly grabbed?: Grabbed }
   /** A circle's radius follows the cursor about its held centre. */
   | { readonly kind: "radius"; readonly circle: string; readonly center: readonly [string, Vec2]; readonly from: number; readonly to: number }
   /** An arc's ends move along their rays from the held centre to the cursor's radius. */
@@ -137,7 +137,7 @@ export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve, redun
    *  short of them, where upstream, which places the path exactly, fails the held solve and retries unheld. */
   const tryStep = (s: number, hold?: readonly string[]): boolean => {
     const along = hold ? path : alone;
-    if (solvedToward(m, along, s, solve, hold) && (!hold || metTargets(m, along, s))) {
+    if (solvedToward(m, targets(along, s), solve, hold) && (!hold || metTargets(m, along, s))) {
       const now = Geometry.take(m);
       if (!now.shrankSince(last) && !now.wrappedSince(last) && !now.flungSince(last, reach) && !now.squashedSince(found)) {
         last = now;
@@ -218,12 +218,7 @@ function towardCursor(m: SketchModel, grab: Extract<Grab, { kind: "line" }>, to:
     const scale = Math.min(gain, cap / miss);
     const want: Vec2 = [r[0] * scale, r[1] * scale];
     const da = share(wa, want), db = share(wb, want);
-    let held = false;
-    try {
-      held = solve(m, { toward: { points: [[line.start, [a[0] + da[0], a[1] + da[1]]], [line.end, [b[0] + db[0], b[1] + db[1]]]] } }).status === "ok";
-    } catch {
-      held = false;
-    }
+    const held = solvedToward(m, { points: [[line.start, [a[0] + da[0], a[1] + da[1]]], [line.end, [b[0] + db[0], b[1] + db[1]]]], grabbed: grabbedAt(grab) }, solve);
     const now = Geometry.take(m);
     if (!held || now.shrankSince(last) || now.wrappedSince(last) || now.flungSince(last, reach) || now.squashedSince(found)) {
       last.restore(m);
@@ -244,11 +239,11 @@ function towardCursor(m: SketchModel, grab: Extract<Grab, { kind: "line" }>, to:
   return last;
 }
 
-/** Whether the sketch solves with the path's geometry at `s` as temporary targets. A solve that throws (a solver
- *  abort) is a step that did not hold; the caller's solve has already seen the abort, so the step is not cached. */
-function solvedToward(m: SketchModel, path: Path, s: number, solve: Solve, hold?: readonly string[]): boolean {
+/** Whether the sketch solves with the temporary targets. A solve that throws (a solver abort) is a step that did not
+ *  hold; the caller's solve has already seen the abort, so the step is not cached. */
+function solvedToward(m: SketchModel, toward: Toward, solve: Solve, hold?: readonly string[]): boolean {
   try {
-    return solve(m, { toward: targets(path, s), ...(hold ? { hold } : {}) }).status === "ok";
+    return solve(m, { toward, ...(hold ? { hold } : {}) }).status === "ok";
   } catch {
     return false;
   }
@@ -384,7 +379,8 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
     // A spline or an ellipse slides whole, every one of its points by the cursor's move (an ellipse keeps its size).
     const pts = typeof e === "string" ? [e] : curvePoints(e);
     const grab = typeof e === "string" ? follow(e) : e.type === "spline" ? follow(e.points[0]!) : e.type === "ellipse" ? follow(e.center) : lineGrab(m, e, start);
-    return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: ellipseRadii(m, new Set(pts)) }, grab, start };
+    const grabbed = grab.kind === "line" ? { grabbed: grabbedAt(grab) } : {};
+    return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: ellipseRadii(m, new Set(pts)), ...grabbed }, grab, start };
   }
   // A cursor on the centre leaves the radius as it is.
   const o = pos(e.center), r = radiusOf(m, e);
@@ -415,10 +411,16 @@ function lineGrab(m: SketchModel, l: SketchCurve & { type: "line" }, at: Vec2): 
   return { kind: "line", line: l.id, s: (q[0] * d[0] + q[1] * d[1]) / len2, v: (d[0] * q[1] - d[1] * q[0]) / len2 };
 }
 
+type Toward = NonNullable<SolveOptions["toward"]>;
+type Grabbed = NonNullable<Toward["grabbed"]>;
+
+/** The spot a line was grabbed at, as a solve is told it. */
+const grabbedAt = ({ line, s, v }: Extract<Grab, { kind: "line" }>): Grabbed => ({ line, spot: [s, v] });
+
 /** The temporary targets of the path at `s` (SolveOptions.toward). */
-function targets(path: Path, s: number): NonNullable<SolveOptions["toward"]> {
+function targets(path: Path, s: number): Toward {
   switch (path.kind) {
-    case "slide": return { points: path.pts.map(([q, p]) => [q, [p[0] + path.d[0] * s, p[1] + path.d[1] * s]] as const), radii: path.radii };
+    case "slide": return { points: path.pts.map(([q, p]) => [q, [p[0] + path.d[0] * s, p[1] + path.d[1] * s]] as const), radii: path.radii, ...(path.grabbed ? { grabbed: path.grabbed } : {}) };
     case "radius": return { points: [path.center], radii: [[path.circle, lerp(path.from, path.to, s)]] };
     case "arc": {
       const r = lerp(path.from, path.to, s), o = path.center[1];
