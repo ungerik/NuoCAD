@@ -1,25 +1,63 @@
 # NuoCAD's kernel
 
-A Rust interface in front of the libraries NuoCAD computes with, with TypeScript types generated from the Rust ones.
-The plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-occt-kernel-module.md). What is here is
-its sketch part, step KS1 (sketches in the API): a sketch is solved by a request, which upstream solidcraft's Rust sketch
-solver answers. The app does not use it yet and solves with PlaneGCS until step KS3 (the switch to the Rust solver).
+A Rust interface in front of the libraries NuoCAD computes with, with TypeScript types generated from the Rust ones. The
+plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-occt-kernel-module.md). The app uses none of
+it yet. What is here:
+
+- **Solids:** OpenCascade (OCCT) as one WebAssembly module. So far this is the plan's first step, the gate: 13 of the
+  operations, built to be measured against today's adapter (`src/kernel/replicad.ts`). What was measured is in
+  [docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md).
+- **Sketches,** the plan's step KS1 (sketches in the API): a sketch is solved by a request, which upstream solidcraft's Rust
+  sketch solver answers. The app solves with PlaneGCS until step KS3 (the switch to the Rust solver).
+
+Each is a WebAssembly file of its own, with one API ("One API, two files" in the plan), so that a crash of the sketch solver
+cannot take the solids with it.
 
 | Folder | What it holds |
 |---|---|
 | `api` | The requests, answers and failures. The TypeScript types in `src/kernel/generated/` are written from it |
+| `geom` | Plain arithmetic: points, profiles, meshes |
+| `geom-solidcore` | Geometry that follows upstream's solidcore, under the Apache License alone |
+| `occt` | The C interface to OCCT (`shim/`, C++), the Rust calls to it, and the patches OCCT is built with |
+| `ops` | The operations: names, refusals and checks |
+| `wasm` | What JavaScript calls; the other side is `src/kernel/client/` |
+| `xtask` | The build tool |
 | `sketch` | Answers the sketch requests with upstream's solver, which is fetched by commit |
 | `sketch/patches` | NuoCAD's fixes to upstream's solver, one file per issue ("Fixes to upstream's solver" below) |
-| `build` | Upstream's source with those fixes. Not in git: `scripts/kernel/solver-source.sh` makes it |
 | `wasm-sketch` | The WebAssembly file of the sketch solver, and its clock; the other side is `src/kernel/client/sketch.ts` |
-| `xtask` | Writes the TypeScript types |
+| `build` | What is fetched and built, not in git: the module, and upstream's source with those fixes |
 
-A crash of the sketch solver cannot take the geometry kernel with it: each is a file of its own, with one API ("One API,
-two files" in the plan).
+## Building the module for solids
 
-cargo alone builds it; rustup reads the version from `rust-toolchain.toml`. `wasm-sketch` and `sketch` build only after
-`scripts/kernel/solver-source.sh` has put upstream's source into `build` (about 200 MB to fetch, 750 MB on disk). They
-are a workspace of their own, so that the other crates build without it.
+It builds in a container that holds the pinned Rust and Emscripten toolchains (`kernel/Dockerfile`). On the host
+you need Docker, Bun, Node and, for the browser-worker check, Chrome (skipped when absent; `CHROME` sets its path). The
+first build needs the network once to fetch the container base and OpenCascade:
+
+```
+scripts/kernel/container.sh cargo run -p xtask -- occt                 # once, 4.5 to 6.5 min on a fast machine (20 to 26 in CI)
+scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module
+bunx vitest run --config scripts/kernel/vitest.config.ts               # its own checks
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against today's adapter
+scripts/kernel/lane-occt.sh                                            # the release lane (crates, checks, comparisons)
+scripts/kernel/lane-occt.sh --checked assert|asan|ubsan                # a checked build (also run in CI)
+bun scripts/kernel/symbols.ts <module folder> < stack.txt              # turn a crash's stack into names and source lines
+```
+
+`scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build is built and
+checked. The three checked builds (assertions, address sanitizer and undefined behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
+(`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run the frozen
+comparison set. `bun scripts/kernel/symbols.ts <module folder>` reads a crash stack from standard input and turns its
+WebAssembly function numbers into names and source lines using the symbols file and source map beside the module.
+
+Build outputs live in the Docker volume `nuocad-kernel-build`. Compiled OCCT libraries are shared by all checkouts, while
+each checkout has its own folder `checkout-<hash>` (about 600 MB) that stays in the volume when the checkout is deleted
+(`docker volume rm nuocad-kernel-build` removes the whole volume).
+
+## Building the sketch solver
+
+cargo alone builds it, without the container; rustup reads the version from `rust-toolchain.toml`. `wasm-sketch` and
+`sketch` build only after `scripts/kernel/solver-source.sh` has put upstream's source into `build` (about 200 MB to fetch,
+750 MB on disk). They are a workspace of their own, so that the other crates build without it.
 
 ```
 scripts/kernel/solver-source.sh                             # upstream's source with the fixes, before cargo in wasm-sketch
@@ -28,7 +66,7 @@ scripts/kernel/lane-sketch.sh --build-only                  # the sketch solver'
 node --import tsx scripts/kernel/sketch/requests.ts         # its answers, failures and crashes
 node --import tsx scripts/kernel/sketch/reproduce.ts <file> # a saved failure again
 KS0_MODE=rust bunx vitest run --config scripts/kernel/sketch/vitest.config.ts <test files>  # NuoCAD's tests on it
-scripts/test.sh --kernel                                    # all of it, and beside PlaneGCS on every recording
+scripts/kernel/lane-sketch.sh                               # all of it, and beside PlaneGCS on every recording
 ```
 
 ## A sketch request
@@ -67,8 +105,13 @@ Write that into the file in `sketch/patches`, under a head that says why it is t
 ## Licence
 
 NuoCAD's own code here is under the MIT licence ([LICENSE-MIT](LICENSE-MIT)) or the Apache License 2.0
-([LICENSE-APACHE](LICENSE-APACHE)), at your choice, and so are `src/kernel/generated/` and `src/kernel/client/`. The
-patches change solidcraft's code and hold lines of it, which are under the same two licences ([NOTICE](NOTICE)).
+([LICENSE-APACHE](LICENSE-APACHE)), at your choice, and so are `src/kernel/generated/` and `src/kernel/client/`.
+`geom-solidcore` is under the Apache License 2.0 alone. The files in `occt/patches` change OCCT and are under its licence
+([README](occt/patches/README.md)). Those in `sketch/patches` change solidcraft's code and hold lines of it, which are under
+the same two licences as NuoCAD's. What follows other projects is listed in [ATTRIBUTION.md](../ATTRIBUTION.md); their notices are in [NOTICE](NOTICE).
+
+A module built from this contains OCCT (LGPL 2.1 with Open CASCADE's exception). None is published yet: giving one to
+others has conditions that the plan's step KM1 (the API step, which also brings the module's release) sees to.
 
 A file built from `wasm-sketch` contains upstream solidcraft's sketch solver (MIT or Apache-2.0) and, with the feature
 `solidcore`, its geometry kernel (Apache-2.0). None is published: that is step KS3's, with the notices it needs.

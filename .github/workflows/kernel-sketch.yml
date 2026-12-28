@@ -17,7 +17,7 @@ on:
       - "kernel/api/src/sketch.rs"
       - "kernel/sketch/**"
       - "kernel/wasm-sketch/**"
-      - "kernel/xtask/**"
+      - "kernel/xtask/src/types.rs"
       - "kernel/Cargo.*"
       - "kernel/rust-toolchain.toml"
       - "src/kernel/client/sketch.ts"

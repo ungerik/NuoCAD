@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Writes the TypeScript types of NuoCAD's kernel API"
+description = "Builds NuoCAD's kernel module: fetches OCCT, compiles it and the shim, links, writes the TypeScript types, reports sizes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

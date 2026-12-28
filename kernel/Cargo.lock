@@ -3,11 +3,61 @@
 version = 4
 
 [[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "memchr"
+version = "2.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "nuocad-kernel"
+version = "0.0.0"
+dependencies = [
+ "nuocad-kernel-api",
+ "nuocad-kernel-geom",
+ "nuocad-kernel-geom-solidcore",
+ "nuocad-kernel-occt",
+]
+
+[[package]]
 name = "nuocad-kernel-api"
 version = "0.0.0"
 dependencies = [
  "serde",
  "ts-rs",
+]
+
+[[package]]
+name = "nuocad-kernel-geom"
+version = "0.0.0"
+dependencies = [
+ "nuocad-kernel-api",
+]
+
+[[package]]
+name = "nuocad-kernel-geom-solidcore"
+version = "0.0.0"
+dependencies = [
+ "nuocad-kernel-api",
+ "nuocad-kernel-geom",
+]
+
+[[package]]
+name = "nuocad-kernel-occt"
+version = "0.0.0"
+
+[[package]]
+name = "nuocad-kernel-wasm"
+version = "0.0.0"
+dependencies = [
+ "nuocad-kernel",
+ "nuocad-kernel-api",
+ "serde_json",
 ]
 
 [[package]]
@@ -55,7 +105,20 @@ checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.11",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.157"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -71,9 +134,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.12"
+version = "3.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
+checksum = "5a94fe7f87ab77057b1672484e386eb8645b0b9b59db4ee8caca9ee41997aef2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -91,23 +154,22 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.27"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.27"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
- "unicode-ident",
+ "syn 3.0.11",
 ]
 
 [[package]]
@@ -169,3 +231,9 @@ dependencies = [
  "nuocad-kernel-api",
  "ts-rs",
 ]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"

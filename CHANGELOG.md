@@ -29,6 +29,26 @@ Nothing a user sees changes: PlaneGCS still solves every sketch, and the new sol
 - **The new Rust code under `kernel/`,** and the TypeScript that belongs to it, is under MIT or Apache-2.0 at your choice
   ([kernel/README.md](kernel/README.md)). It replaces the gate's crate `kernel/gate-sketch`.
 
+## v0.13.4 (2026-12-28): a slice of NuoCAD's own kernel module, measured
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad, and nothing in it changes.
+
+The second piece of work on the gate of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`, step KM0: one slice
+of a kernel module of NuoCAD's own, measured against today's adapter). The report is
+`docs/kernel-gate-km0.md`: five of the six results needed for a go are met, while the projected compressed size (+6.3% to
++17.9% against a bound of +10%) reaches across the bound. The owner said go on 2026-12-28.
+
+- **A kernel module built in this repository** (`kernel/`): OpenCascade at the pinned commit, a thin C++ shim, thirteen
+  operations in Rust, and TypeScript types generated from the Rust API. `src/kernel/module.ts` exposes those thirteen
+  methods on today's `GeometryKernel` interface; methods outside the slice are not defined on it.
+- **A lane of its own,** `scripts/kernel/lane-occt.sh`, a part of `scripts/test.sh --kernel`, which needs Docker. `scripts/test.sh --all` still needs no cargo and no
+  network. CI builds the module when `kernel/`, its scripts or OpenCascade's pin change, once as it would ship and three times
+  with checks on (assertions, and the sanitizers for addresses and for undefined behaviour); the builds with assertions and
+  for undefined behaviour also run the frozen comparison set. The module stays inside each job and is not published.
+- **NuoCAD's code in `kernel/`, `src/kernel/client/` and `src/kernel/generated/` is under "MIT OR Apache-2.0"**
+  (`kernel/geom-solidcore` under Apache-2.0 alone, `kernel/occt/patches/` under OpenCascade's LGPL 2.1 with exception), and
+  the notices of the code it was translated from are in `kernel/NOTICE`. The licence of NuoCAD itself is unchanged.
+
 ## v0.13.3 (2026-12-28): the sketch solver gate, upstream's Rust solver beside PlaneGCS
 
 This is no port iteration. It runs upstream's code at the ledger pin (`0b976da3bc24`) and copies none of it. Nothing a

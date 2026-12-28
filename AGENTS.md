@@ -62,13 +62,19 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   not (`--since HEAD`: only what is not committed yet; `--list`: only names them), and the whole suite when it cannot tell.
   It is no check before a pull request: `scripts/test.sh --all` still is. It cannot see which files a test opens by path:
   `tests/affected.ts` lists those, so a test that comes to open another file gets it added there.
-- Run the optional `scripts/test.sh --kernel` for changes to `src/sketch/`, `kernel/`, `src/kernel/client/` or
-  `src/kernel/generated/`, and for changes to what a replay hands a solver (`lastSolved` in `src/ops/replay.ts`). It
-  needs cargo with rustup and network access on the first run. CI runs the sketch lane in
-  `.github/workflows/kernel-sketch.yml` for all of these but the last.
+- The kernel code (`kernel/`, not used by the app) has lanes of its own: `scripts/test.sh --kernel` runs every executable
+  `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel module's, `lane-occt.sh`, needs Docker and, once, the
+  network. Run it for a change to `kernel/` (but `sketch/` and `wasm-sketch/`), `src/kernel/module.ts`, `src/kernel/client/`,
+  `src/kernel/generated/`, `scripts/kernel/`, `licenses/sources.txt`, `tests/kernel-gate/` or `tests/kernel-module/`. CI runs
+  it in `.github/workflows/kernel-occt.yml`.
+- The sketch solver's lane, `scripts/kernel/lane-sketch.sh`, is for changes to `src/sketch/`, `kernel/sketch/`,
+  `kernel/wasm-sketch/`, the sketch requests in `kernel/api/`, `src/kernel/client/sketch.ts` or
+  `src/kernel/generated/sketch.ts`, and for changes to what a replay hands a solver (`lastSolved` in `src/ops/replay.ts`). It
+  needs cargo with rustup and network access on the first run. For all of these but the last, and for changes to the
+  comparison scripts or workflow, CI runs it in `.github/workflows/kernel-sketch.yml`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
-- The lane names new or re-recorded sessions and demos but skips them in the comparison with
+- The sketch lane names new or re-recorded sessions and demos but skips them in the comparison with
   `scripts/kernel/sketch/expected.json`. To include them or accept an intentional change in the counts, run
   `node --import tsx scripts/kernel/sketch/recordings.ts <dir>` after the build with a new or empty directory.
   Run `bun scripts/kernel/sketch/summary.ts <dir> --write` on those results and review the diff.

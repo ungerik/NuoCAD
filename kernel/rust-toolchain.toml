@@ -1,7 +1,9 @@
-# One version for every crate under kernel/. Upstream solidcraft's crates (kernel/sketch) ask for 1.98 or later and are
-# tested by upstream on 1.99.1.
+# The stable Rust release whose published standard library for wasm32-unknown-emscripten was built with the Emscripten
+# in emscripten-version. The two move together: docs/kernel-gate-km0.md ("The toolchain") says how the match is shown.
+# The sketch solver (wasm-sketch) is built with it too, for wasm32-unknown-unknown. Upstream solidcraft's crates in it ask
+# for 1.98 or later and are tested by upstream on 1.99.1.
 [toolchain]
 channel = "1.101.0"
-targets = ["wasm32-unknown-unknown"]
-components = ["rustfmt", "clippy"]
 profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-emscripten", "wasm32-unknown-unknown"]

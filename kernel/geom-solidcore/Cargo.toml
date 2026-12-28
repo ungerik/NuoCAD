@@ -1,0 +1,16 @@
+[package]
+name = "nuocad-kernel-geom-solidcore"
+description = "Geometry that follows solidcraft's solidcore crates, under their licence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nuocad-kernel-api.workspace = true
+nuocad-kernel-geom.workspace = true
+
+[lints]
+workspace = true

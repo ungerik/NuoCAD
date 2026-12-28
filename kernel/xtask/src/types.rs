@@ -1,8 +1,9 @@
 //! The TypeScript types of the kernel's API, written from the Rust ones into src/kernel/generated/: `api.ts` holds the
-//! envelope that every request shares, `sketch.ts` what is only asked of the sketch solver.
+//! requests of the geometry kernel and the envelope that every request shares, `sketch.ts` what is only asked of the sketch
+//! solver.
 
-use crate::Outcome;
-use nuocad_kernel_api::{Done, Failure, SketchAnswers, SketchBuildInfo, SketchReproduction, SketchRequest};
+use crate::{Outcome, build::read};
+use nuocad_kernel_api::{Answers, Budget, BuildInfo, Done, Failure, Request, SketchAnswers, SketchBuildInfo, SketchReproduction, SketchRequest};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -46,8 +47,12 @@ fn names(text: &str, name: &str) -> bool {
 pub fn write(check: bool) -> Outcome {
     let config = Config::new();
     let mut shared = Written { config: &config, types: BTreeMap::new() };
+    shared.visit::<Request>();
+    shared.visit::<Budget>();
+    shared.visit::<Answers>();
     shared.visit::<Done<bool>>();
     shared.visit::<Failure>();
+    shared.visit::<BuildInfo>();
     let mut sketch = Written { config: &config, types: BTreeMap::new() };
     sketch.visit::<SketchRequest>();
     sketch.visit::<SketchAnswers>();
@@ -65,7 +70,7 @@ fn file(name: &str, text: &str, check: bool) -> Outcome {
     let kernel = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("xtask has no parent folder")?;
     let at = kernel.join("../src/kernel/generated").join(name);
     if check {
-        let same = fs::read_to_string(&at).is_ok_and(|there| there == text);
+        let same = read(&at)? == text;
         return if same { Ok(()) } else { Err(format!("src/kernel/generated/{name} is out of date: cargo run -p xtask -- types, in the folder kernel")) };
     }
     fs::create_dir_all(at.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;

@@ -923,9 +923,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
   kernel in Rust and TypeScript types generated from it; it replaces replicad and its OCCT build. The Rust API starts
   from today's `GeometryKernel`, may change it, and does not mirror OCCT; the adapter (`src/kernel/replicad.ts`) and
-  NuoCAD's own geometry move from TypeScript to Rust. **The two gates started on 2026-12-27** (the owner's word,
-  after a first "not now" the same day). The kernel and sketch solver gates started side by side as three pieces
-  of work. Every later step waits for the owner's go for its gate. How step KM0 (the kernel gate) is
+  NuoCAD's own geometry move from TypeScript to Rust. **The slice of KM0 (the kernel gate) is built and measured
+  (`docs/kernel-gate-km0.md`), and the owner said go on 2026-12-28.** The two gates started on 2026-12-27
+  (the owner's word, after a first "not now" the same day): KM0 and KS0 run side by side, as three
+  pieces of work, and every later step waits for its gate's go, which is the owner's. How step KM0 (the kernel gate) is
   measured is fixed in `docs/kernel-gate-km0-measuring.md` (the slice's 13 methods, the frozen set of tests and
   recorded sessions, the side-by-side harness, the timing script, and the OCCT class list with its C++ file). The steps: KM0 (a gate: a
   slice of about ten methods end to end, measured against today's adapter, with the owner's go or no-go), KM1 (the API
