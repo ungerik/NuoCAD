@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: Blender files, and imported models in their own materials (2026-12-28)
+## v0.14.0 (2026-12-28): Blender files, and imported models in their own materials
 
 The `.blend` reader ports parts of upstream's at solidcraft `0b976da3bc24`, the ledger pin, which stays where it is:
 the block walk and layouts (`crates/io/src/blend/dna.rs`), the mesh layouts of each version (`blend/mesh.rs`,
