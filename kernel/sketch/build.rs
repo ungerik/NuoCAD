@@ -1,5 +1,5 @@
 //! Gives the crate what the file it goes into is built from (`build_info`): a hash over the sources, the lock file, upstream's
-//! commit with the patches to it, the version of Rust and the settings.
+//! source as `scripts/kernel/solver-source.sh` made it, the version of Rust and the settings.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs, process::Command};
@@ -26,18 +26,21 @@ fn files(at: &Path, out: &mut Vec<PathBuf>) {
     names.iter().for_each(|p| files(p, out));
 }
 
+/// What that script wrote about the source it made: which solver it is, in the first line, and the patches and files it holds.
+const MADE: &str = "../build/solidcraft/.git/nuocad-made";
+
 fn main() {
     let mut found = Vec::new();
     for at in [
         "../api/Cargo.toml",
         "../api/src",
+        MADE,
         "../rust-toolchain.toml",
         "../wasm-sketch/Cargo.lock",
         "../wasm-sketch/Cargo.toml",
         "../wasm-sketch/clock",
         "../wasm-sketch/src",
         "Cargo.toml",
-        "patches",
         "build.rs",
         "src",
     ] {
@@ -56,11 +59,8 @@ fn main() {
     let flags = format!("{} opt-level={} {kernel} solidcore", set("TARGET"), set("OPT_LEVEL"));
     hash.eat(rust.as_bytes());
     hash.eat(flags.as_bytes());
-    let manifest = fs::read_to_string("Cargo.toml").unwrap_or_default();
-    let solver = manifest.split_once("rev = \"").and_then(|(_, rest)| rest.split_once('"')).map_or("unknown", |(rev, _)| rev);
-    let mut patches: Vec<String> = found.iter().filter(|f| f.starts_with("patches")).filter_map(|f| f.file_stem()?.to_str().map(str::to_owned)).collect();
-    patches.sort();
-    let solver = if patches.is_empty() { solver.to_owned() } else { format!("{solver} with {}", patches.join(", ")) };
+    let made = fs::read_to_string(MADE).unwrap_or_default();
+    let solver = made.lines().next().expect("kernel/build/solidcraft is not complete: run scripts/kernel/solver-source.sh");
     println!("cargo:rustc-env=NUOCAD_SKETCH_ID={:032x}", hash.0);
     println!("cargo:rustc-env=NUOCAD_SKETCH_SOLVER={solver}");
     println!("cargo:rustc-env=NUOCAD_SKETCH_RUST={rust}");

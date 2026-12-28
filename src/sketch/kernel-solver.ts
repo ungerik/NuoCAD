@@ -56,7 +56,7 @@ function requestCurve(c: ModelCurve): SketchCurve {
 }
 
 /** Where a solved sketch stands, and the values it stands for. */
-function solvedState(m: SketchModel): SolvedState {
+export function solvedState(m: SketchModel): SolvedState {
   return {
     points: Object.fromEntries(m.points.map((p) => [p.id, p.pos])),
     radii: Object.fromEntries(m.curves.flatMap((c) => (c.type === "circle" || c.type === "ellipse" ? [[c.id, c.r]] : []))),

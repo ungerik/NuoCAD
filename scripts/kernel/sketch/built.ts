@@ -13,13 +13,15 @@ export function moduleFile(build: Build = "solidcore"): string {
   return process.env["NUOCAD_SKETCH_WASM"] ?? path.resolve(import.meta.dirname, "../../../kernel/wasm-sketch/target", build, "wasm32-unknown-unknown/release/nuocad_kernel_wasm_sketch.wasm");
 }
 
-export async function loadSolver(build?: Build): Promise<KernelSolver & { readonly kernel: SketchKernel }> {
-  return new KernelSolver(await SketchKernel.load(new WebAssembly.Module(readFileSync(moduleFile(build))))) as KernelSolver & { readonly kernel: SketchKernel };
+export const loadKernel = (build?: Build): Promise<SketchKernel> => SketchKernel.load(new WebAssembly.Module(readFileSync(moduleFile(build))));
+
+export const loadSolver = async (build?: Build): Promise<KernelSolver> => new KernelSolver(await loadKernel(build));
+
+/** The build named `name`, the value of `--build`. */
+export function buildNamed(name = "solidcore"): Build {
+  if (name !== "solidcore" && name !== "plain") throw new Error("--build is solidcore or plain");
+  return name;
 }
 
 /** The value of `--build` in `args`. */
-export function buildOf(args: readonly string[]): Build {
-  const build = args.includes("--build") ? args[args.indexOf("--build") + 1] : "solidcore";
-  if (build !== "solidcore" && build !== "plain") throw new Error("--build is solidcore or plain");
-  return build;
-}
+export const buildOf = (args: readonly string[]): Build => buildNamed(args.includes("--build") ? args[args.indexOf("--build") + 1] ?? "" : undefined);

@@ -8,14 +8,20 @@ name: kernel-sketch
 on:
   pull_request:
     paths:
-      - "kernel/api/**"
+      # What the sketches use of the API: its other requests are no reason to run this.
+      - "kernel/api/Cargo.toml"
+      - "kernel/api/src/lib.rs"
+      - "kernel/api/src/answer.rs"
+      - "kernel/api/src/failure.rs"
+      - "kernel/api/src/geometry.rs"
+      - "kernel/api/src/sketch.rs"
       - "kernel/sketch/**"
       - "kernel/wasm-sketch/**"
       - "kernel/xtask/**"
       - "kernel/Cargo.*"
       - "kernel/rust-toolchain.toml"
       - "src/kernel/client/sketch.ts"
-      - "src/kernel/generated/**"
+      - "src/kernel/generated/sketch.ts"
       - "scripts/kernel/lane-sketch.sh"
       - "scripts/kernel/solver-source.sh"
       - "scripts/kernel/sketch/**"

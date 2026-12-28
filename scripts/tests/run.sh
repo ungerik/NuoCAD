@@ -327,14 +327,28 @@ expect "solver-source: ... to the source" 0 "" -- grep -qx 2 "$SRC/crates/sketch
 echo mine >> "$SRC/crates/sketch/lib.rs"; rm "$D/kernel/sketch/patches/1-two.patch"
 expect "solver-source: a source changed by hand is not overwritten" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
 expect "solver-source: ... and keeps the change" 0 "" -- grep -q mine "$SRC/crates/sketch/lib.rs"
-rm -rf "$D/kernel/build"
+git -C "$SRC" add -A
+expect "solver-source: ... nor one that is staged" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+git -C "$SRC" reset -q --hard
+expect "solver-source: a source whose patches were taken away is not taken for the patched one" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+rm -rf "$D/kernel/build" "$D/kernel/sketch/patches"
 expect "solver-source: starts over without the folder" 0 "" -- "$D/scripts/kernel/solver-source.sh"
 expect "solver-source: a patch that is gone is not applied" 0 "" -- grep -q two "$SRC/crates/sketch/lib.rs"
+expect "solver-source: ... and the solver is upstream's as it is" 0 "" -- grep -qx "$ONE" "$SRC/.git/nuocad-made"
+touch "$SRC/crates/sketch/mine.rs"
+expect "solver-source: a file added by hand is a change too" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+rm "$SRC/crates/sketch/mine.rs"; mkdir "$D/kernel/sketch/patches"
 cp "$TMP/two.patch" "$D/kernel/sketch/patches/1-two.patch"; solver_at "$TWO"
 expect "solver-source: a patch upstream has taken is named, to be deleted" 1 "1-two.patch is in solidcraft at $TWO already: delete it" -- "$D/scripts/kernel/solver-source.sh"
 solver_at "$THREE"
 expect "solver-source: a patch that does not apply is named" 1 "1-two.patch does not apply to solidcraft at $THREE" -- "$D/scripts/kernel/solver-source.sh"
 expect "solver-source: ... and still fails when run again" 1 "1-two.patch does not apply" -- "$D/scripts/kernel/solver-source.sh"
+printf 'other, repaired\n' > "$SRC/crates/sketch/lib.rs"
+expect "solver-source: ... but does not write over its repair" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+git -C "$SRC" diff > "$D/kernel/sketch/patches/1-two.patch"; git -C "$SRC" checkout -q -- .
+expect "solver-source: ... which applies as the README has it made" 0 "" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... to the source again" 0 "" -- grep -q repaired "$SRC/crates/sketch/lib.rs"
+expect "solver-source: ... and is named with the solver" 0 "" -- grep -qx "$THREE with 1-two" "$SRC/.git/nuocad-made"
 solver_at 1234
 expect "solver-source: a commit that is not named in full" 1 "a full rev" -- "$D/scripts/kernel/solver-source.sh"
 

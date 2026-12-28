@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import type { SketchModel } from "../src/sketch/model.js";
+import { curveById, dist, lineEnds, type SketchModel } from "../src/sketch/model.js";
 import { SolverCrashed, SolverRestarting, type SketchSolver, type SolveOptions } from "../src/sketch/solver.js";
 import { kernel, meta, must, solver } from "./support.js";
 
@@ -12,9 +12,7 @@ import { kernel, meta, must, solver } from "./support.js";
 type Asked = (number | null)[];
 
 const lengthOf = (m: SketchModel, line = "l1") => {
-  const l = m.curves.find((c) => c.id === line) as { start: string; end: string };
-  const [a, b] = [l.start, l.end].map((id) => m.points.find((p) => p.id === id)!.pos);
-  return Math.round(Math.hypot(b![0] - a![0], b![1] - a![1]) * 1e6) / 1e6;
+  return Math.round(dist(...lineEnds(m, curveById(m, line))) * 1e6) / 1e6;
 };
 const asked10 = (asked: Asked): SketchSolver => ({
   solve: (m, options: SolveOptions = {}) => {

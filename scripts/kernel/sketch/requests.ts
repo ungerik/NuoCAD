@@ -8,15 +8,17 @@
 // solve runs on a fresh instance, and that a reproduction file fails the same way again. It exits with 1 when one of them
 // does not hold.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readReproduction, SketchKernel, type SketchAnswerTo, type SketchResult } from "../../../src/kernel/client/sketch.js";
 import type { Sketch, SketchConstraintKind, SketchCurve, SketchPoint, SketchRequest, SketchReproduction, SolveSketch } from "../../../src/kernel/generated/sketch.js";
-import { requestSketch } from "../../../src/sketch/kernel-solver.js";
-import { buildOf, moduleFile } from "./built.js";
+import { requestSketch, solvedState } from "../../../src/sketch/kernel-solver.js";
+import { readFlags } from "../args.js";
+import { buildNamed, moduleFile } from "./built.js";
 import { timingSet } from "./timing-set.js";
 
-const module = new WebAssembly.Module(readFileSync(moduleFile(buildOf(process.argv.slice(2)))));
+const { given } = readFlags("usage: node --import tsx scripts/kernel/sketch/requests.ts [--build solidcore|plain]", { "--build": true }, false);
+const module = new WebAssembly.Module(readFileSync(moduleFile(buildNamed(given.get("--build")?.at(-1)))));
 const kernel = await SketchKernel.load(module);
 let wrong = 0;
 const check = (what: string, ok: boolean, seen?: unknown) => {
@@ -40,15 +42,16 @@ const told = (r: SketchResult<unknown>) => JSON.stringify(r.ok ? r.value : [r.fa
 
 // The build.
 const { pin } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../docs/solidcraft-port-ledger.json"), "utf8")) as { pin: string };
-const patches = readdirSync(path.resolve(import.meta.dirname, "../../../kernel/sketch/patches")).filter((f) => f.endsWith(".patch")).sort().map((f) => f.slice(0, -".patch".length));
+const folder = path.resolve(import.meta.dirname, "../../../kernel/sketch/patches");
+const patches = (existsSync(folder) ? readdirSync(folder) : []).filter((f) => f.endsWith(".patch")).sort().map((f) => f.slice(0, -".patch".length));
 check("the file says which solver it was built from, and with which patches", kernel.build.solver === (patches.length ? `${pin} with ${patches.join(", ")}` : pin) && /^[0-9a-f]{16,}$/.test(kernel.build.id), kernel.build);
 
 // The timing set: each is asked twice, with everything else asked in between.
 const set = timingSet().map((t) => ({ name: t.name, request: { op: "solveSketch", sketch: requestSketch(t.model), ...(t.options?.hold?.length ? { hold: [...t.options.hold] } : {}) } as Solve }));
-const first = set.map((t) => told(kernel.run(t.request)));
-check("a request is answered the same again, whatever was asked in between", set.every((t, i) => told(kernel.run(t.request)) === first[i]));
-const strange = set.flatMap((t) => {
-  const r = kernel.run(t.request), own = new Set(t.request.sketch.constraints.map((c) => c.id));
+const [first, second] = [1, 2].map(() => set.map((t) => kernel.run(t.request)));
+check("a request is answered the same again, whatever was asked in between", set.every((_, i) => told(second![i]!) === told(first![i]!)));
+const strange = set.flatMap((t, i) => {
+  const r = first![i]!, own = new Set(t.request.sketch.constraints.map((c) => c.id));
   return [...named(r), ...(r.ok ? r.value.redundant : [])].filter((id) => !own.has(id)).map((id) => `${t.name}: ${id}`);
 });
 check("what is reported names constraints of the request only", strange.length === 0, strange);
@@ -66,7 +69,8 @@ check("a gap of radii that cannot hold is named itself, without what stands in f
 
 // Failures.
 const bar = (more: Record<string, SketchConstraintKind> = {}): Sketch => ({ points: [point("p", 0, 0, true), point("q", 30, 1)], curves: [line("l", "p", "q")], constraints: held(more) });
-const both = solve(bar({ k1: { kind: "length", curve: "l", value: 30 }, k2: { kind: "length", curve: "l", value: 40 } }));
+const contradiction = bar({ k1: { kind: "length", curve: "l", value: 30 }, k2: { kind: "length", curve: "l", value: 40 } });
+const both = solve(contradiction);
 check("two lengths of one line contradict each other, by name", why(both) === "notBuilt" && named(both).join() === "k1,k2", both);
 check("a failure carries what was tried, with its stages, and the build", !both.ok && both.failure.operation === "solveSketch" && both.failure.debug.attempts.length > 0 && both.failure.debug.stages.length > 0 && both.failure.debug.build === kernel.build.id && both.failure.debug.memoryBytes > 0, both);
 const away = solve(bar({ k1: { kind: "fix", point: "q", at: [30, 4] } }), { hold: ["q"] });
@@ -103,6 +107,14 @@ const drags = [[-0.2, -14.8], [12, -12], [5, -9], [20, 12], [14, 30]].map((to) =
 check("a fillet stays between its lines wherever one of them is dragged", drags.every((r) => r.ok && onward(r) >= 0), drags.map((r) => [onward(r), r]));
 const mirrored = [-20, -60, -89].map((degrees) => solve({ ...corner, constraints: [...corner.constraints, { id: "k5", kind: { kind: "line_angle", curve: "l2", value: (degrees * Math.PI) / 180 } }] }));
 check("a corner that comes out mirrored is a failure that names its tangents", mirrored.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: ["k2", "k3"] }] })), mirrored);
+// The same with the upright line's end on a circle, whose radius is dragged until that end is below the fillet.
+const onRim: Sketch = {
+  points: [...corner.points, point("m", 12, 20, true)],
+  curves: [...corner.curves, circle("rim", "m", 8)],
+  constraints: [...corner.constraints, ...held({ k5: { kind: "vertical", curve: "l2" }, k6: { kind: "point_on_curve", point: "t", curve: "rim" } })],
+};
+const grown = [24, 30, 40].map((r) => solve(onRim, { toward: { points: [["m", [12, 20]]], radii: [["rim", r]] } }));
+check("a radius dragged until a corner is mirrored is refused by the corner's tangents", grown.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: ["k2", "k3"] }] })), grown);
 
 // NuoCAD's fixes to upstream's solver (kernel/sketch/patches).
 const cubic = (id: string, ...points: string[]): SketchCurve => ({ id, type: "spline", points, control: true, degree: 3, periodic: false });
@@ -133,11 +145,7 @@ check(`a length on an offset's copy takes ${few.toFixed(1)} ms with 34 unknowns 
 // A sketch whose points stand hundreds of mm from where they were solved: found from the state it was solved in.
 const stairs = timingSet().find((t) => t.name === "stairs-50")!, sketch = requestSketch(stairs.model), solved = solve(sketch);
 if (solved.ok) {
-  const state = {
-    points: Object.fromEntries(sketch.points.map((p, i) => [p.id, solved.value.points[i]!])),
-    radii: {},
-    values: Object.fromEntries(sketch.constraints.flatMap(({ id, kind }) => ("value" in kind ? [[id, kind.value]] : []))),
-  };
+  const state = solvedState({ ...stairs.model, points: stairs.model.points.map((p, i) => ({ ...p, pos: solved.value.points[i]! })) });
   const scattered = { ...sketch, points: sketch.points.map((p, i) => (p.fixed ? p : { ...p, pos: [p.pos[0] + 500 * Math.sin(i), p.pos[1] - 700 * Math.cos(3 * i)] as [number, number] })) };
   const again = solve(scattered, { solved: state });
   check("a sketch is solved from its last solved state, wherever its points stand", again.ok && again.value.points.every(([x, y], i) => near(x, solved.value.points[i]![0]) && near(y, solved.value.points[i]![1])), again.ok ? undefined : again);
@@ -148,7 +156,7 @@ if (solved.ok) {
 const fixedLine = bar({ k1: { kind: "horizontal", curve: "l" } }), known = kernel.run({ op: "sketchDetermined", sketch: fixedLine }), moves = kernel.run({ op: "sketchFreedoms", sketch: fixedLine });
 check("a level line's end moves along x alone", known.ok && !known.value.points.includes("q") && moves.ok && JSON.stringify(moves.value) === JSON.stringify({ points: [{ point: "q", x: true, y: false }], radii: [] }), [known, moves]);
 
-const nothing = kernel.run({ op: "sketchFreedoms", sketch: bar({ k1: { kind: "length", curve: "l", value: 30 }, k2: { kind: "length", curve: "l", value: 40 } }) });
+const nothing = kernel.run({ op: "sketchFreedoms", sketch: contradiction });
 check("a sketch that does not solve has no answer for what is free in it", why(nothing) === "notBuilt", nothing);
 
 /** The failure of `request`, saved as a file and asked again on a fresh kernel. */
@@ -157,8 +165,7 @@ async function reproduced(request: SketchRequest, r: SketchResult<unknown>): Pro
   const file: SketchReproduction = readReproduction(JSON.stringify(kernel.reproduction(request, r.failure)));
   return told((await SketchKernel.load(module)).run(file.request)) === told({ ok: false, failure: file.failure }) && file.build.id === kernel.build.id;
 }
-const contradiction: Solve = { op: "solveSketch", sketch: bar({ k1: { kind: "length", curve: "l", value: 30 }, k2: { kind: "length", curve: "l", value: 40 } }) };
-check("a reproduction file fails the same way in a fresh instance", await reproduced(contradiction, kernel.run(contradiction)));
+check("a reproduction file fails the same way in a fresh instance", await reproduced({ op: "solveSketch", sketch: contradiction }, both));
 
 // Crashes.
 const plainly = told(solve(pinned));

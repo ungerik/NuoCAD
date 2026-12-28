@@ -55,7 +55,7 @@ const recordedToo = !only || ["sessions/", "demos/"].some((d) => d.startsWith(on
 if (!args.includes("--no-sessions") || (!args.includes("--no-set") && recordedToo)) {
   const kernel = await initReplicadKernel();
   let file = "";
-  const taking: SketchSolver = { solve: (m, o) => (solves.push({ file, model: structuredClone(m), ...(o ? { options: structuredClone(o) } : {}) }), planegcs.solve(m, o)), determined: (m) => planegcs.determined(m), freedoms: (m, d) => planegcs.freedoms(m, d) };
+  const taking: SketchSolver = { solve: (m, { solved, ...o } = {}) => (solves.push({ file, model: structuredClone(m), options: structuredClone(o) }), planegcs.solve(m, { ...o, ...(solved ? { solved } : {}) })), determined: (m) => planegcs.determined(m), freedoms: (m, d) => planegcs.freedoms(m, d) };
   for (file of recordings) {
     const { entries, assets } = load(file);
     const player = new LogPlayer(kernel, taking, assets);

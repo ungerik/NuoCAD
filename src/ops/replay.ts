@@ -601,10 +601,9 @@ interface Ctx {
  *  another, `{error}` when the tree cannot be followed or disagrees with the kernel's bodies (the import comes in flat). */
 export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly notes: readonly string[]; readonly paints: readonly (StepPaint | null)[]; readonly plan: StepPlan | { readonly error: string } | null };
 
-/** A sketch as it was last solved (Replayer.lastSolved), its hash, and what holds it (heldBy). */
+/** A sketch as it was last solved (Replayer.lastSolved), and what holds it (heldBy). */
 interface LastSolved {
   readonly model: SketchModel;
-  readonly hash: string;
   readonly held: string;
 }
 
@@ -4986,13 +4985,16 @@ export class Replayer {
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
     // so the steps after an amended one find what the amend's dry run built.
     // So does the last solved state a solve started from, where it asked for one: the key does not hold it.
-    let from: AskedSolved[] = [];
-    const solvedAs = (held: string) => {
+    const from: AskedSolved[] = [];
+    const ask = (held: string) => {
       const last = this.lastSolved(step, target.stepId, folded, held);
-      from.push({ held, hash: last?.hash ?? null });
-      return last?.model;
+      return { model: last?.model, asked: { held, hash: last && modelHash(last.model) } };
     };
-    const solved = () => solvedAs(heldBy(target.model));
+    const solved = () => {
+      const { model, asked } = ask(heldBy(target.model));
+      from.push(asked);
+      return model;
+    };
     const chain = (d: SketchDecision | undefined, status: StepStatus, aborted: boolean) => hash([d ? keyOf(d, undefined) : key, status, aborted, ...from.flatMap(({ hash }) => hash ?? [])]);
     // A trim along a path records the curves it trimmed when it landed; one that now trims others fails rather than cut
     // whatever an earlier change moved under its path. The check is not memoised: the memo keeps the run itself.
@@ -5011,15 +5013,16 @@ export class Replayer {
     const markUnstable = (r: StepResult, d: SketchDecision | undefined) => {
       if (r.status === "ok" && !d) for (const id of r.sketch?.created?.curves ?? []) unstable.add(id);
     };
-    let hit = this.memoGet(step.stepId, key);
-    if (hit?.from) {
+    /** Whether a solve that asked would be given the same state again. */
+    const still = ({ held, hash }: AskedSolved): boolean => {
       try {
-        for (const { held } of hit.from) solvedAs(held);
+        return ask(held).asked.hash === hash;
       } catch {
-        from = [];
+        return false;
       }
-      if (canonical(from) !== canonical(hit.from)) [hit, from] = [undefined, []];
-    }
+    };
+    const known = this.memoGet(step.stepId, key), hit = known?.from?.every(still) === false ? undefined : known;
+    from.push(...(hit?.from ?? []));
     const hitWrong = hit && hit.result.status === "ok" ? retrimmed(hit.trimmed) : null;
     if (hit && hitWrong) {
       target.hash = chain(decided, "failed", false);
@@ -5889,7 +5892,7 @@ export class Replayer {
     const path = folded.path ?? [];
     const made = path.findIndex(({ entry: e }) => e.kind === "op" && e.stepId === step.stepId);
     if (made < 0) return null;
-    const { whole, own } = ownSteps(folded.steps, step.stepId, sketch);
+    const { whole, own } = this.ownSteps(folded, step.stepId, sketch);
     const waiting: (readonly LogEntry[])[] = [];
     let reaches = false, last: LastSolved | null = null;
     for (let i = path.length - 1; i > made && !last; i--) {
@@ -5917,22 +5920,31 @@ export class Replayer {
     if (!known) this.earlierSketches.set(end, (known = new Map()));
     const there = known.get(step);
     if (there !== undefined) return there;
-    const { requirements: _requirements, ...was } = foldPath(path);
+    const was = foldPath(path);
     const at = was.steps.findIndex((s) => s.stepId === step);
-    const { whole, own } = ownSteps(was.steps, step, sketch);
+    const { whole, own } = this.ownSteps(was, step, sketch);
     const back = this.fork();
     if (unaided) back.unaided = { asked: false };
     // The parameters hold for the whole design, wherever they were made.
-    const steps = was.steps.filter((s, i) => (i <= at ? whole || own.has(s.stepId) : isParameterCommand(s.command)));
+    const steps = was.steps.filter((s, i) => own.has(s.stepId) || (whole && i <= at));
     const state = back.replay({ ...was, steps }, []);
     // A solver that starts again says nothing of the sketch: the solve that asked is put off with it. A crash of its own
     // comes again each time, and is an answer.
     if (back.threw instanceof SolverRestarting) throw back.threw;
     if (back.unaided?.asked) return undefined;
     const found = state.sketches.get(sketch), solved = back.threw === undefined && found?.report.status === "ok" && state.steps.find((s) => s.stepId === step)?.status === "ok";
-    const last = solved ? { model: found.model, hash: modelHash(found.model), held: heldBy(found.model) } : null;
+    const last = solved ? { model: found.model, held: heldBy(found.model) } : null;
     known.set(step, last);
     return last;
+  }
+
+  /** The steps whose changes can reach sketch `sketch` as it is after `step`: its own up to there and the parameters. `whole`: all
+   *  steps, since one of its own reads something outside of it (a face it is on, a projected edge, its component). */
+  private ownSteps(folded: Folded, step: string, sketch: string): { readonly whole: boolean; readonly own: ReadonlySet<string> } {
+    const at = folded.steps.findIndex((s) => s.stepId === step);
+    const mine = folded.steps.slice(0, at + 1).filter((s) => s.stepId === sketch || s.params["sketch"] === sketch);
+    const own = new Set([...mine, ...folded.steps.filter((s) => isParameterCommand(s.command))].map((s) => s.stepId));
+    return { whole: mine.some((s) => this.producersOf(s, folded).some((p) => !own.has(p))), own };
   }
 
   /** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the
@@ -9288,17 +9300,6 @@ export class Replayer {
   memoSize(): number {
     return this.memo.size;
   }
-}
-
-/** The steps whose changes can reach sketch `sketch` as it is after `step`: its own up to there and the parameters. `whole`: all
- *  steps, since one of its own reads something outside of it (a face it is on, a projected edge, its component). */
-function ownSteps(steps: readonly FoldedStep[], step: string, sketch: string): { readonly whole: boolean; readonly own: ReadonlySet<string> } {
-  const at = steps.findIndex((s) => s.stepId === step);
-  const mine = steps.slice(0, at + 1).filter((s) => s.stepId === sketch || s.params["sketch"] === sketch);
-  const own = new Set([...mine, ...steps.filter((s) => isParameterCommand(s.command))].map((s) => s.stepId));
-  const others = new Set(steps.flatMap((s) => (own.has(s.stepId) ? [] : [s.stepId])));
-  const names = (v: unknown): boolean => (typeof v === "string" ? others.has(v) : v !== null && typeof v === "object" && Object.values(v).some(names));
-  return { whole: mine.some((s) => s.component !== undefined || names(s.params) || names(s.decided)), own };
 }
 
 /** What holds a sketch: its constraints and what each is between, without the numbers they hold it to. */

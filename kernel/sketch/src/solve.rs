@@ -2,8 +2,8 @@
 
 use crate::fault::Fault;
 use crate::trace;
-use crate::upstream::{Upstream, distance};
-use nuocad_kernel_api::{GrabbedLine, Sketch, SketchConstraintKind, SketchDrag, SketchShape, SolveSketch, SolvedSketch, SolvedState, Vec2};
+use crate::upstream::{Upstream, distance, own_radius, own_radius_mut, shape_radius_mut};
+use nuocad_kernel_api::{GrabbedLine, Sketch, SketchConstraintKind, SketchDrag, SolveSketch, SolvedSketch, SolvedState, Vec2};
 use solidcraft_sketch as up;
 use std::collections::HashSet;
 use up::{Analysis, ConstraintKind, CurveKind, Hold, SolveReport};
@@ -49,9 +49,8 @@ fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fa
     let old = of.old_values(solved);
     let was = of.as_solved(solved);
     let apart = |(a, b): (&up::SPoint, &up::SPoint)| a.pos != b.pos;
-    let radius = |c: &up::Curve| if let CurveKind::Circle { r, .. } | CurveKind::Ellipse { r, .. } = c.kind { Some(r) } else { None };
-    let moved =
-        of.sketch.points.iter().zip(was.points.iter()).any(apart) || of.sketch.curves.iter().zip(was.curves.iter()).any(|(a, b)| radius(a) != radius(b));
+    let resized = |(a, b): (&up::Curve, &up::Curve)| own_radius(&a.kind) != own_radius(&b.kind);
+    let moved = of.sketch.points.iter().zip(was.points.iter()).any(apart) || of.sketch.curves.iter().zip(was.curves.iter()).any(resized);
     if !moved {
         let report = trace::stage("solve", || {
             trace::solve("from the last solved state", || up::solve_after_edit_with_analysis(&mut of.sketch, &old, None, Analysis::Full))
@@ -67,8 +66,8 @@ fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fa
     }
     // Upstream's walk moves the points it takes for fixed; one that a Fix holds is one of them here.
     let mut walk = start.clone();
-    for i in 0..walk.points.len() {
-        walk.points[i].fixed |= of.is_fixed(i);
+    for &p in &of.fixed {
+        walk.points[p].fixed = true;
     }
     let walked = trace::stage("walk", || {
         let way = || up::solve_after_link_move(&mut walk, &was, &old, Analysis::StatusOnly).is_some();
@@ -80,7 +79,7 @@ fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fa
             p.pos = q.pos;
         }
         for (c, d) in there.curves.iter_mut().zip(walk.curves.iter()) {
-            if let (CurveKind::Circle { r, .. } | CurveKind::Ellipse { r, .. }, Some(at)) = (&mut c.kind, radius(d)) {
+            if let Some((r, at)) = own_radius_mut(&mut c.kind).zip(own_radius(&d.kind)) {
                 *r = at;
             }
         }
@@ -104,7 +103,7 @@ fn at_solved(sketch: &Sketch, solved: &SolvedState) -> Sketch {
         p.pos = solved.points.get(&p.id).copied().unwrap_or(p.pos);
     }
     for c in placed.curves.iter_mut().filter(|c| c.linked != Some(true)) {
-        if let (SketchShape::Circle { r, .. } | SketchShape::Ellipse { r, .. }, Some(&at)) = (&mut c.shape, solved.radii.get(&c.id)) {
+        if let Some((r, &at)) = shape_radius_mut(&mut c.shape).zip(solved.radii.get(&c.id)) {
             *r = at;
         }
     }
@@ -165,8 +164,7 @@ impl Drag {
             let ends = to(a).zip(to(b)).ok_or_else(|| Fault::input("a line grabbed at a spot goes with both its ends"))?;
             Ok(Grabbed { line, spot: *spot, to: on_line(ends.0, ends.1, *spot) })
         });
-        let fixed = (0..of.sketch.points.len()).filter(|&p| of.is_fixed(p)).collect();
-        Ok(Self { points, radii, fixed, grabbed: grabbed.transpose()? })
+        Ok(Self { points, radii, fixed: of.fixed.clone(), grabbed: grabbed.transpose()? })
     }
 
     /// Upstream's drag: what is dragged is put where it goes and held there while the rest solves; where that has no
@@ -185,7 +183,7 @@ impl Drag {
             // A linked curve's radius is its source's.
             if there.curves[c].link.is_none()
                 && !held.radii.contains(&c)
-                && let CurveKind::Circle { r, .. } | CurveKind::Ellipse { r, .. } = &mut there.curves[c].kind
+                && let Some(r) = own_radius_mut(&mut there.curves[c].kind)
             {
                 *r = radius;
             }
@@ -196,6 +194,10 @@ impl Drag {
         if report.ok() && !there.curves.iter().any(|c| c.reversed) {
             *sketch = there;
         } else if !self.radii.is_empty() || !self.walk(sketch, held) {
+            // Where only a turned arc speaks against it, that is what the answer has to say.
+            if report.ok() {
+                *sketch = there;
+            }
             return report;
         }
         trace::solve("where the drag ended", || up::solve_with(sketch, held, None, Analysis::Full, None))
@@ -210,8 +212,8 @@ impl Drag {
             sketch.points[p].fixed = true;
         }
         for &c in &held.radii {
-            if let CurveKind::Circle { r, .. } | CurveKind::Ellipse { r, .. } = sketch.curves[c].kind {
-                sketch.constraints.extend(Upstream::probe(&ConstraintKind::Radius { c, value: r }).ok());
+            if let Some(value) = own_radius(&sketch.curves[c].kind) {
+                sketch.constraints.extend(Upstream::probe(ConstraintKind::Radius { c, value }).ok());
             }
         }
         let at = |sketch: &up::Sketch, p: usize| -> Vec2 { [sketch.points[p].pos.x, sketch.points[p].pos.y] };

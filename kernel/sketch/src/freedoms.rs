@@ -3,11 +3,11 @@
 use crate::fault::Fault;
 use crate::solve::solve;
 use crate::trace;
-use crate::upstream::Upstream;
+use crate::upstream::{Upstream, own_radius, shape_radius_mut};
 use nuocad_kernel_api::{Determined, FreePoint, Sketch, SketchFreedoms, SketchShape, SolveSketch, Vec2};
 use solidcraft_sketch as up;
 use std::collections::HashSet;
-use up::{Analysis, ConstraintKind, CurveKind, Hold};
+use up::{Analysis, ConstraintKind, Hold};
 
 /// How far a step off the pose goes, of the largest coordinate.
 const NEARBY_STEP: f64 = 1e-4;
@@ -46,27 +46,35 @@ pub fn freedoms(sketch: &Sketch, known: Option<&Determined>) -> Result<SketchFre
     let known_points: HashSet<&String> = known.iter().flat_map(|k| &k.points).collect();
     let known_curves: HashSet<&String> = known.iter().flat_map(|k| &k.curves).collect();
     let open: Vec<&str> = sketch.points.iter().filter(|p| !p.fixed && !known_points.contains(&p.id)).map(|p| p.id.as_str()).collect();
-    let own_radius = |s: &SketchShape| matches!(s, SketchShape::Circle { .. } | SketchShape::Ellipse { .. });
-    let round: Vec<&str> = sketch.curves.iter().filter(|c| own_radius(&c.shape) && !known_curves.contains(&c.id)).map(|c| c.id.as_str()).collect();
-    let mut here = trace::stage("here", || Reading::of(sketch, &open, &round))?;
-    if here.dof.is_none() {
-        return Err(Fault::not_built("the sketch does not solve, so nothing says what is free in it", []));
+    let round = sketch.curves.iter().filter(|c| matches!(c.shape, SketchShape::Circle { .. } | SketchShape::Ellipse { .. }) && !known_curves.contains(&c.id));
+    let here = trace::stage("here", || Pose::of(sketch))?;
+    let here = here.ok_or_else(|| Fault::not_built("the sketch does not solve, so nothing says what is free in it", []))?;
+    let mut out = SketchFreedoms::default();
+    if here.dof == 0 {
+        return Ok(out);
     }
-    if let Some(near) = trace::stage("nearby", || nearby(sketch)) {
-        let there = trace::stage("there", || Reading::of(&near, &open, &round))?;
-        if there.dof == here.dof {
-            for (a, b) in here.points.iter_mut().zip(there.points) {
-                *a = [a[0] || b[0], a[1] || b[1]];
-            }
-            for (a, b) in here.radii.iter_mut().zip(there.radii) {
-                *a |= b;
+    let near = trace::stage("nearby", || nearby(sketch));
+    let there = near.as_ref().map(|near| trace::stage("there", || Pose::of(near))).transpose()?.flatten();
+    let poses: Vec<Pose> = [Some(here), there].into_iter().flatten().collect();
+    let poses: Vec<&Pose> = poses.iter().filter(|p| p.dof == poses[0].dof).collect();
+    // The second pose is asked only where the first reads as held.
+    let free = |at: &dyn Fn(&Pose) -> Result<bool, Fault>| poses.iter().try_fold(false, |free, pose| Ok::<_, Fault>(free || at(pose)?));
+    trace::stage("probes", || {
+        for id in open {
+            let (x, y) = (
+                free(&|p| p.moves(id, |p, q| ConstraintKind::VerticalPoints { p, q }))?,
+                free(&|p| p.moves(id, |p, q| ConstraintKind::HorizontalPoints { p, q }))?,
+            );
+            if x || y {
+                out.points.push(FreePoint { point: id.to_owned(), x, y });
             }
         }
-    }
-    let points = open.iter().zip(&here.points).filter(|(_, [x, y])| *x || *y);
-    Ok(SketchFreedoms {
-        points: points.map(|(p, &[x, y])| FreePoint { point: (*p).to_owned(), x, y }).collect(),
-        radii: round.iter().zip(&here.radii).filter(|(_, free)| **free).map(|(c, _)| (*c).to_owned()).collect(),
+        for c in round {
+            if free(&|p| p.grows(&c.id))? {
+                out.radii.push(c.id.clone());
+            }
+        }
+        Ok(out)
     })
 }
 
@@ -98,7 +106,7 @@ fn nearby(sketch: &Sketch) -> Option<Sketch> {
         }
     }
     for c in &mut near.curves {
-        if let SketchShape::Circle { r, .. } | SketchShape::Ellipse { r, .. } = &mut c.shape {
+        if let Some(r) = shape_radius_mut(&mut c.shape) {
             *r += off();
         }
     }
@@ -107,53 +115,49 @@ fn nearby(sketch: &Sketch) -> Option<Sketch> {
         p.pos = at;
     }
     for (c, at) in near.curves.iter_mut().zip(solved.radii) {
-        if let (SketchShape::Circle { r, .. } | SketchShape::Ellipse { r, .. }, Some(at)) = (&mut c.shape, at) {
+        if let Some((r, at)) = shape_radius_mut(&mut c.shape).zip(at) {
             *r = at;
         }
     }
     Some(near)
 }
 
-/// What is free at one pose.
-struct Reading {
-    /// None where the sketch does not solve.
-    dof: Option<usize>,
-    points: Vec<[bool; 2]>,
-    radii: Vec<bool>,
+/// A sketch where it stands, and how many degrees of freedom its constraints leave there.
+struct Pose<'a> {
+    of: Upstream<'a>,
+    dof: usize,
 }
 
-impl Reading {
-    fn of(sketch: &Sketch, points: &[&str], radii: &[&str]) -> Result<Self, Fault> {
+impl<'a> Pose<'a> {
+    /// None where the sketch does not solve.
+    fn of(sketch: &'a Sketch) -> Result<Option<Self>, Fault> {
         let of = Upstream::of(sketch)?;
-        let dof = |what: &str, mut sketch: up::Sketch| {
-            let report = trace::solve(what, || up::solve_with(&mut sketch, &Hold::default(), None, Analysis::Freedom, None));
-            report.ok().then_some(report.dof)
-        };
-        let base = dof("the degrees of freedom", of.sketch.clone());
-        let less = |what: &str, sketch: up::Sketch| dof(what, sketch).zip(base).is_some_and(|(with, base)| with < base);
-        let with = |kind: ConstraintKind| -> Result<up::Sketch, Fault> {
-            let mut sketch = of.sketch.clone();
-            sketch.constraints.push(Upstream::probe(&kind)?);
-            Ok(sketch)
-        };
-        let mut out = Self { dof: base, points: Vec::new(), radii: Vec::new() };
-        for id in points {
-            let q = of.point(id)?;
-            let p = of.sketch.points.len();
-            let axis = |kind| -> Result<bool, Fault> {
-                let mut sketch = with(kind)?;
-                sketch.points.push(up::SPoint { id: "#probe".into(), fixed: true, ..of.sketch.points[q].clone() });
-                Ok(less(id, sketch))
-            };
-            out.points.push([axis(ConstraintKind::VerticalPoints { p, q })?, axis(ConstraintKind::HorizontalPoints { p, q })?]);
-        }
-        for id in radii {
-            let c = of.curve(id)?;
-            let (CurveKind::Circle { r, .. } | CurveKind::Ellipse { r, .. }) = of.sketch.curves[c].kind else {
-                return Err(Fault::input("only a circle or an ellipse has a radius of its own"));
-            };
-            out.radii.push(less(id, with(ConstraintKind::Radius { c, value: r })?));
-        }
-        Ok(out)
+        Ok(degrees("the degrees of freedom", of.sketch.clone()).map(|dof| Self { of, dof }))
     }
+
+    /// Whether the point moves against one that is fixed where it stands, when `held` ties the two (new, own).
+    fn moves(&self, id: &str, held: impl Fn(usize, usize) -> ConstraintKind) -> Result<bool, Fault> {
+        let q = self.of.point(id)?;
+        let mut sketch = self.of.sketch.clone();
+        sketch.points.push(up::SPoint { id: "#probe".into(), fixed: true, ..self.of.sketch.points[q].clone() });
+        self.freer(id, sketch, held(self.of.sketch.points.len(), q))
+    }
+
+    /// Whether the circle's or the ellipse's own radius changes.
+    fn grows(&self, id: &str) -> Result<bool, Fault> {
+        let c = self.of.curve(id)?;
+        let value = own_radius(&self.of.sketch.curves[c].kind).ok_or_else(|| Fault::input("only a circle or an ellipse has a radius of its own"))?;
+        self.freer(id, self.of.sketch.clone(), ConstraintKind::Radius { c, value })
+    }
+
+    /// Whether the constraint takes a degree of freedom away.
+    fn freer(&self, what: &str, mut sketch: up::Sketch, kind: ConstraintKind) -> Result<bool, Fault> {
+        sketch.constraints.push(Upstream::probe(kind)?);
+        Ok(degrees(what, sketch).is_some_and(|with| with < self.dof))
+    }
+}
+
+fn degrees(what: &str, mut sketch: up::Sketch) -> Option<usize> {
+    let report = trace::solve(what, || up::solve_with(&mut sketch, &Hold::default(), None, Analysis::Freedom, None));
+    report.ok().then_some(report.dof)
 }

@@ -36,27 +36,46 @@ upstream() { GIT_CONFIG_GLOBAL=/dev/null GIT_LFS_SKIP_SMUDGE=1 git -C "$SOURCE" 
 
 [ -d "$SOURCE/.git" ] || { mkdir -p "$SOURCE" && upstream init -q; }
 
-# What was made last: the commit, its folders and the patches. The index holds the source as it was made, so what differs from it was
-# changed by hand.
-DONE=$SOURCE/.git/nuocad-made
-WANTED=$(echo "$REV"; echo "$FOLDERS"; cd "$PATCHES" 2>/dev/null && for p in *.patch; do [ ! -f "$p" ] || echo "$p $(git hash-object --no-filters "$p")"; done)
-if [ -f "$DONE" ]; then
-  if ! upstream diff --quiet; then
+# What was made last. MADE is there when the source is complete: which solver it is (kernel/sketch/build.rs reads that line),
+# its folders, the patches and the tree. TREE is the source as this script left it, also where a patch did not apply: what differs
+# from it was changed by hand, and stays.
+MADE=$SOURCE/.git/nuocad-made
+TREE=$SOURCE/.git/nuocad-tree
+left() { upstream write-tree --missing-ok > "$TREE"; }
+by_hand() {
+  ! upstream diff --quiet || [ "$(upstream write-tree --missing-ok)" != "$(cat "$TREE")" ] || [ -n "$(upstream ls-files --others --exclude-standard)" ]
+}
+NAMES=
+HASHES=
+for p in "$PATCHES"/*.patch; do
+  [ -f "$p" ] || continue
+  name=${p##*/}
+  NAMES="$NAMES${NAMES:+, }${name%.patch}"
+  HASHES="$HASHES$name $(git hash-object --no-filters "$p")
+"
+done
+WANTED="$REV${NAMES:+ with $NAMES}
+$FOLDERS
+$HASHES"
+if [ -f "$TREE" ]; then
+  if by_hand; then
     echo "kernel/build/solidcraft was changed by hand: make a patch of it in kernel/sketch/patches (kernel/README.md), or delete the folder" >&2
     exit 1
   fi
-  [ "$(cat "$DONE")" != "$WANTED" ] || exit 0
-  rm "$DONE"
+  [ ! -f "$MADE" ] || [ "$(cat "$MADE")" != "$(echo "$WANTED"; cat "$TREE")" ] || exit 0
 fi
+rm -f "$MADE" "$TREE"
 
 upstream config remote.origin.url "$URL"
-if ! upstream cat-file -e "$REV^{commit}" 2>/dev/null; then
+# Without the variable git itself would fetch a commit that is missing, with all that came before it.
+if ! GIT_NO_LAZY_FETCH=1 upstream cat-file -e "$REV^{commit}" 2>/dev/null; then
   echo "fetching solidcraft at $REV" >&2
   upstream fetch -q --depth 1 --filter=blob:none origin "$REV" || { echo "solidcraft cannot be fetched from $URL at $REV" >&2; exit 3; }
 fi
 # shellcheck disable=SC2086 # one argument each
 upstream sparse-checkout set --cone $FOLDERS
 upstream checkout -q --force --detach "$REV" || { echo "solidcraft cannot be checked out at $REV" >&2; exit 3; }
+left
 
 for p in "$PATCHES"/*.patch; do
   [ -f "$p" ] || continue
@@ -69,5 +88,6 @@ for p in "$PATCHES"/*.patch; do
     fi
     exit 1
   fi
+  left
 done
-echo "$WANTED" > "$DONE"
+{ echo "$WANTED"; cat "$TREE"; } > "$MADE"

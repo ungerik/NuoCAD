@@ -51,10 +51,18 @@ scripts/test.sh --kernel                                    # all of it, and bes
 | `43036-one-block-per-offset-piece` | A dimension on an offset's copy no longer takes eight times as long for twice the lines | the pin has the fix of [#43036](https://github.com/tangency-labs/solidcraft/issues/43036) |
 
 `solver-source.sh` applies them in the order of their names to the commit that `sketch/Cargo.toml` names. A patch that
-upstream has taken, or that does not apply any more, ends the build with its name. To make or change one: edit the files
-in `build/solidcraft`, write `git -C kernel/build/solidcraft diff` into a file in `sketch/patches` under a head that says
-why it is there and when it goes, delete `kernel/build/solidcraft` and run the script. The file's name ends up in the
-debug record's build (`SketchBuildInfo.solver`).
+upstream has taken, or that does not apply any more, ends the build with its name. The file's name ends up in the debug
+record's build (`SketchBuildInfo.solver`).
+
+The script leaves the source with the patches staged in git, and never writes over a change made there by hand. In
+`kernel/build/solidcraft`, after the change:
+
+- **A new patch, or one that did not apply:** `git diff` is the whole of it. The patches before it are staged already.
+- **A patch that applied and is to be changed:** `git diff HEAD -- <the files it changes>` is the whole of it, as long as no
+  other patch changes the same files.
+
+Write that into the file in `sketch/patches`, under a head that says why it is there and when it goes. Then run
+`git checkout -- .` there, which takes the change back, and the script, which applies it from the patch.
 
 ## Licence
 
