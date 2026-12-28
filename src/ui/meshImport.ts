@@ -125,7 +125,7 @@ function dialogFor(picked: PickedFile, files: Readonly<Record<string, Uint8Array
   const fields = { kind: "insertMesh" as const, file: picked.name, units: "" as const, gap: "0" };
   const title = (format: string) => formats.find((f) => f.format === format)?.title ?? { gltf: "glTF", zip: "zip" }[format] ?? format;
   if (!made.ok) {
-    if (!made.missing?.length) return { error: `${picked.name}: ${made.error.what}` };
+    if (!made.missing?.length) return { error: made.error.what };
     return { ...fields, bytes: new Uint8Array(), format: "glb", up: "y", converted: { picked, files, source: null, title: "glTF", warnings: [], missing: made.missing, error: `it names files that were not given: ${made.missing.slice(0, 5).join(", ")}${made.missing.length > 5 ? ", …" : ""}. Pick the folder that holds them` } };
   }
   const bytes = made.kept ? picked.bytes : made.bytes;

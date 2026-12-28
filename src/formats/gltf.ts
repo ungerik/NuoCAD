@@ -41,7 +41,7 @@ export async function plainGltf(input: ImportInput): Promise<ImportOutput> {
     return given;
   });
   const lost = missing.filter((u) => json.buffers?.some((b) => b.uri === u));
-  if (lost.length) throw new MissingFiles([...new Set(missing)], `${input.name} keeps its shapes in ${lost.length === 1 ? "another file" : "other files"} (${[...new Set(lost)].join(", ")}): give ${lost.length === 1 ? "it" : "them"} with it`);
+  if (lost.length) throw new MissingFiles([...new Set(missing)], `it keeps its shapes in ${lost.length === 1 ? "another file" : "other files"} (${[...new Set(lost)].join(", ")}): give ${lost.length === 1 ? "it" : "them"} with it`);
   const file: GltfFile = { json, buffers };
   const out = new GlbBuffer();
   let expanded = 0;

@@ -46,7 +46,7 @@ describe("a .blend file", () => {
     for (const bytes of [plain.subarray(0, 40), plain.subarray(0, plain.length >> 1), CHAIR.subarray(0, 5000), gzipSync(new TextEncoder().encode("no Blender file"))]) {
       const r = await convert(bytes);
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.error.what).not.toMatch(/undefined|not a function|RangeError/);
+      if (!r.ok) expect(r.error.what).toMatch(/^[\w-]+\.blend: (?!.*(undefined|not a function|RangeError|must be))/);
     }
   });
 

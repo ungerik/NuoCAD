@@ -60,8 +60,8 @@ const MAX_UNPACKED = 1 << 30;
 const MODEL = /\.(gltf|glb|stl|obj|ply|3mf)$/i;
 
 export async function convertFile(req: ConvertRequest, importers: readonly RegisteredImporter[]): Promise<Converted> {
-  const refused = (what: string): Converted => ({ ok: false, error: badParams("file.convert", "/bytes", what, req.name) });
-  if (typeof req.name !== "string" || !(req.bytes instanceof Uint8Array)) return refused("a file's name and bytes");
+  if (typeof req.name !== "string" || !(req.bytes instanceof Uint8Array)) return { ok: false, error: badParams("file.convert", "/bytes", "a file's bytes, with its name", req.name) };
+  const refused = (why: string): Converted => ({ ok: false, error: unreadable(req.name, why, "take a file NuoCAD reads, or export the model as a .glb") });
   const importerOf = (name: string, bytes: Uint8Array) => importers.find((x) => x.importer.sniff(bytes)) ?? null;
   let { name, bytes } = req, files = req.files ?? {}, packed = false;
   try {
@@ -79,17 +79,22 @@ export async function convertFile(req: ConvertRequest, importers: readonly Regis
     else if ((isGlb(bytes) || isGltfJson(bytes)) && gltfNeedsWork(bytes)) out = await plainGltf(input);
     if (!out) {
       if (!packed) return { ok: true, kept: true };
-      if (!sniffMeshFormat(bytes)) return refused(`a mesh file: ${name} in the zip is none NuoCAD reads`);
+      if (!sniffMeshFormat(bytes)) return refused(`${name} in the zip is no mesh file NuoCAD reads`);
       return { ok: true, kept: false, bytes, name: input.name, from: "zip", warnings: [], missing: [] };
     }
     const model = out.model instanceof Uint8Array ? out.model : writeGlb(out.model);
     return { ok: true, kept: false, bytes: model, name: input.name, from: importer?.importer.format ?? "gltf", ...(importer ? { by: importer.by } : {}), warnings: out.warnings, missing: [...new Set(out.missing ?? [])] };
   } catch (e) {
-    if (e instanceof MissingFiles) return { ok: false, error: badParams("file.convert", "/files", e.message, req.name), missing: e.missing };
+    if (e instanceof MissingFiles) return { ok: false, error: unreadable(req.name, e.message, "put the files it names beside it"), missing: e.missing };
     if (e instanceof ImportError || e instanceof MeshReadError) return refused(e.message);
     // A file an importer did not foresee is the file's fault or the importer's, never the design's.
-    return refused(`a file its importer can read: ${errorText(e)}`);
+    return refused(`it cannot be read: ${errorText(e)}`);
   }
+}
+
+/** The refusal of a file, its reason as the reader words it. */
+function unreadable(name: string, why: string, fix: string): ErrorBase {
+  return { code: "BadParams", what: `${name}: ${why}`, fix, recovery: "nothing was changed", sideEffects: "none", context: { file: name } };
 }
 
 /** The model a zip holds and the files beside it, or null for a zip that is a 3MF or holds no model. */
