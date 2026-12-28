@@ -45,7 +45,7 @@ trap 'rm -f "$OUT" "$KERNEL_ERRORS"' EXIT
 sound() {
   if cat "$OUT" "$KERNEL_ERRORS" 2>/dev/null | grep "runtime error:" | sort | uniq -c | head -40 | grep .; then echo "the sanitizer found undefined behaviour" >&2; exit 1; fi
 }
-if ! bunx vitest run --config scripts/kernel/vitest.config.ts >"$OUT" 2>&1; then cat "$OUT"; exit 1; fi
+if ! bunx vitest run --config scripts/kernel/vitest.config.ts >"$OUT" 2>&1; then cat "$OUT" "$KERNEL_ERRORS" 2>/dev/null || true; exit 1; fi
 cat "$OUT"
 sound
 if [ "$VARIANT" != release ]; then

@@ -70,6 +70,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
     const summary = `${operation} of 1 target and ${tools.length} tool(s)`;
     if (operation !== "join" && operation !== "cut" && operation !== "intersect") this.refuse("boolean", `the operation must be join, cut or intersect, not ${JSON.stringify(operation)}`, summary);
+    // Before anything is said of the target, as today's adapter does.
+    if (!tools.length) this.refuse("boolean", "no tool body to combine with", summary);
     const roled = (x: RoledBody) => ({ body: this.id("boolean", x.body), faceRoles: x.faceRoles });
     const { body, topology, pieces } = this.run({ op: "boolean", operation, target: roled(target), tools: tools.map(roled) }, summary);
     return { body: body && this.body(body), topology, pieces };
@@ -141,7 +143,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     this.alive("readStep");
     const summary = `STEP file of ${bytes.length} bytes, ${up} up${frame === "part" ? ", each in its part's frame" : ""}`;
     if (frame !== "file" && frame !== "part") this.refuse("readStep", `frame must be "file" or "part", not ${JSON.stringify(frame)}`, summary);
-    if (!(bytes instanceof Uint8Array)) this.refuse("readStep", "the file is empty", summary);
+    if (!(bytes instanceof Uint8Array) || !bytes.length) this.refuse("readStep", "the file is empty", summary);
     if (up !== "z" && up !== "y") this.refuse("readStep", `up must be "z" or "y", not ${JSON.stringify(up)}`, summary);
     const { shapes, leftOut } = this.run({ op: "readStep", file: bytes, up, frame }, summary);
     return { shapes: shapes.map((s) => ({ ...s, body: this.body(s.body) })), leftOut };

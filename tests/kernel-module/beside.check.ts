@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { initReplicadKernel } from "../../src/kernel/replicad.js";
 import { KernelFailure, type GeometryKernel, type RoledBody, type Topology } from "../../src/kernel/types.js";
+import { meshBody } from "../../src/kernel/meshbody.js";
 import type { ModuleMethod } from "../../src/kernel/module.js";
 import { at, FLAT } from "./exercise.js";
 import { openModule } from "./module.js";
@@ -46,6 +47,9 @@ describe("beside today's adapter", () => {
       (k, box) => k.faceStays(box, 0, box, 0, [{ body: box, faces: [Number.NaN] }]),
       (k, box) => k.boolean("cut", { body: box, faceRoles: [] }, []),
       (k) => k.readStep(new Uint8Array(), "z"),
+      // Two things wrong: the same one is named.
+      (k) => k.boolean("cut", { body: meshBody({ positions: [], indices: [] } as never), faceRoles: [] }, []),
+      (k) => k.readStep(new Uint8Array(), "x" as never),
     ];
     for (const ask of asked) {
       const [today, module] = both((k) => ask(k, k.primitive({ kind: "box", size: [10, 10, 10] }, FLAT).body));

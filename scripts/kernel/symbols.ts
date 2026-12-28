@@ -25,9 +25,10 @@ export function linesOf(map: string): (place: number) => string | null {
       if (digit < 32) numbers.push(value % 2 ? -(value - 1) / 2 : value / 2), (value = 0), (shift = 1);
     }
     place += numbers[0] ?? 0;
-    if (numbers.length < 4) continue;
-    file += numbers[1]!, line += numbers[2]!;
-    places.push(place), files.push(file), lines.push(line);
+    // An entry with a place alone ends the one before it: from there on the code belongs to no line.
+    const has = numbers.length >= 4;
+    if (has) file += numbers[1]!, line += numbers[2]!;
+    places.push(place), files.push(has ? file : -1), lines.push(line);
   }
   return (at) => {
     let low = 0, high = places.length;
@@ -37,7 +38,7 @@ export function linesOf(map: string): (place: number) => string | null {
       else high = middle;
     }
     // As the container names it: this checkout is /repo there, and OCCT and the shim have names of their own.
-    return low ? `${sources[files[low - 1]!]!.replace(/^(\.\.\/)+(repo\/)?/, "")}:${lines[low - 1]! + 1}` : null;
+    return low && files[low - 1]! >= 0 ? `${sources[files[low - 1]!]!.replace(/^(\.\.\/)+(repo\/)?/, "")}:${lines[low - 1]! + 1}` : null;
   };
 }
 
