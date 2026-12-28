@@ -354,18 +354,15 @@ MCP TypeScript SDK and what it builds on:
   ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
   POSSIBILITY OF SUCH DAMAGE.
 
-The browser app uses Open CASCADE Technology and PlaneGCS. It bundles their
-JavaScript bindings in the worker and loads separate WebAssembly files.
-The nuocad library package leaves both packages as peer dependencies.
-Their licences permit modification and reverse engineering for debugging
-those modifications. NuoCAD's licence does not restrict those rights.
+The browser app uses Open CASCADE Technology. It bundles its JavaScript
+bindings in the worker and loads a separate WebAssembly file. The nuocad
+library package leaves the package as a peer dependency. Its licence permits
+modification and reverse engineering for debugging those modifications.
+NuoCAD's licence does not restrict those rights.
 
 - replicad-opencascadejs 1.2.1 by Steve Genoud (LGPL 2.1) uses Open CASCADE
   Technology 8.0.1, copyright Open CASCADE SAS and contributors, under LGPL
   2.1 with the Open CASCADE exception 1.0. The exception applies to OCCT.
-- @salusoft89/planegcs 1.3.0 includes FreeCAD's PlaneGCS solver, copyright
-  the FreeCAD contributors and package authors. The package declares LGPL
-  2.0 or later. We distribute it under LGPL 2.1.
 
 See licenses/LGPL-2.1.txt, licenses/OCCT-LGPL-exception.txt and
 licenses/sources.txt (also included in the browser app's licences.txt).
@@ -377,12 +374,11 @@ directory. nuocad.com's licences.txt also carries a written offer, valid for
 at least three years, to give its users the same source for no more than the
 cost of the distribution. The pinned upstream URLs follow the licence texts.
 
-  sources/planegcs.tar.gz        Solver, bindings and npm run build:all
   sources/replicad.tar.gz        packages/replicad-opencascadejs, buildSingle
   sources/opencascade-js.tar.gz  Build image v3.1.0, patches and DEPS.json
   sources/occt.tar.gz            OCCT source pinned by that DEPS.json
 
-To replace the libraries, install compatible builds of the two peer packages
-in a NuoCAD checkout after bun install --frozen-lockfile, then run bun run
+To replace the library, install a compatible build of the peer package in a
+NuoCAD checkout after bun install --frozen-lockfile, then run bun run
 build to regenerate the worker and WASM assets together. For redistribution
 update licenses/sources.txt to match any replacement builds.

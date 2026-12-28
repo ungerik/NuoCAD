@@ -23,6 +23,3 @@ export function buildNamed(name = "plain"): Build {
   if (name !== "solidcore" && name !== "plain") throw new Error("--build is solidcore or plain");
   return name;
 }
-
-/** The value of `--build` in `args`. */
-export const buildOf = (args: readonly string[]): Build => buildNamed(args.includes("--build") ? args[args.indexOf("--build") + 1] ?? "" : undefined);

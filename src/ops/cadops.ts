@@ -8447,9 +8447,7 @@ export class PilotCadOps implements CadOps {
       model: sk.model,
       report: sk.report,
       profiles: this.replayer.profiles(sk).profiles,
-      // The display's probe budget (replay.ts DETERMINED_PROBES): measuring past it, one solve per point at two poses,
-      // ran planegcs out of WebAssembly memory near 480 points (/ship adversarial review), and the module does not
-      // recover from that. A larger sketch reports determination: "skipped".
+      // A sketch past replay.ts DETERMINED_MAX reports determination: "skipped".
       determined: this.replayer.determined(sk.model),
       open: !sk.closed,
     });

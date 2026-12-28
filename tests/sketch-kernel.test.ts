@@ -2,6 +2,8 @@
 // (src/sketch/kernel-solver.ts), with stand-ins for the file: building the real one needs cargo, and
 // scripts/kernel/lane-sketch.sh runs it (scripts/kernel/sketch/requests.ts).
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { readReproduction, SketchKernel, writeReproduction, type Instantiate } from "../src/kernel/client/sketch.js";
 import type { Failure, FailureKind } from "../src/kernel/generated/api.js";
@@ -258,5 +260,16 @@ describe("SketchSolver over the sketch solver's file", () => {
     expect(solver.crash).toMatchObject({ count: 2, what: "it crashed" });
     expect(readReproduction(solver.crash!.file).request).toEqual({ op: "solveSketch", sketch: requestSketch(m) });
     expect(m).toEqual(before);
+  });
+});
+
+describe("the crate that answers the sketch requests", () => {
+  it("is at the ledger's pin, and built from the source at that commit with NuoCAD's patches (docs/solidcraft-porting-guide.md §13.4)", () => {
+    const read = (f: string) => readFileSync(path.resolve(import.meta.dirname, "..", f), "utf8");
+    const { pin } = JSON.parse(read("docs/solidcraft-port-ledger.json")) as { pin: string };
+    expect(read("kernel/sketch/Cargo.toml")).toContain(`rev = "${pin}"`);
+    // Without this cargo would build the commit as it is, without the patches, and the lock file would name it.
+    expect(read("kernel/wasm-sketch/Cargo.toml")).toContain('solidcraft-sketch = { path = "../build/solidcraft/crates/sketch" }');
+    expect(read("kernel/wasm-sketch/Cargo.lock")).not.toContain("git+");
   });
 });

@@ -91,8 +91,7 @@ export function endLeg(s: SketchSpline, end: string): { end: string; next: strin
 
 /** The unit direction a fit point spline (not periodic) leaves its end point `end` into its curve (upstream
  *  spline_end_tangent_mode: the natural cubic's derivative there), or null at no end or a degenerate one. It depends on
- *  every fit point (chord-length parameters), which planegcs cannot express: planegcs-freeform.ts holds a Tangent to it
- *  at the direction a solve starts from and solves again until the direction stays. */
+ *  every fit point (chord-length parameters). */
 export function fitEndDirection(m: SketchModel, s: SketchSpline, end: string): Vec2 | null {
   if (s.control || s.periodic) return null;
   const spans = fitSpans(splinePositions(m, s));
@@ -104,12 +103,10 @@ export function fitEndDirection(m: SketchModel, s: SketchSpline, end: string): V
 }
 
 /** Why a constraint on a spline's curve is refused, or null. A spline's points are ordinary solver points and take every
- *  point constraint. Its curve is not in the solver (planegcs has no natural cubic through fit points), so what names
- *  the curve is refused, but where planegcs can hold it: a control point spline leaves its ends along its end legs, so
- *  Tangent to a line, an arc or another control spline at an end they share holds through its end leg; a fit point
- *  spline (not periodic) leaves its ends along a direction the solve holds pass by pass (fitEndDirection), so Tangent to
- *  a line, an arc or a control point spline at an end they share holds too, as upstream's does. Two fit point splines
- *  have no direction the solve can turn, and take no Tangent yet. */
+ *  point constraint. What names its curve is refused, but where NuoCAD has the constraint: Tangent of a control point spline
+ *  to a line, an arc or another control point spline at an end they share, and of a fit point spline (not periodic) to a
+ *  line, an arc or a control point spline there. The solver could hold more, as upstream does (TODOS.md "What the sketch
+ *  solver holds and NuoCAD does not offer"). */
 export function splineRefusal(m: SketchModel, k: ConstraintKind): string | null {
   const curve = (id: string) => m.curves.find((c) => c.id === id);
   const spline = (id: string) => curve(id)?.type === "spline";
@@ -133,9 +130,9 @@ export function splineRefusal(m: SketchModel, k: ConstraintKind): string | null 
   }
 }
 
-/** Upstream Smooth's checks and the pairs planegcs holds exactly (curvature continuity where two curves share an end):
+/** Upstream Smooth's checks and the pairs NuoCAD offers (curvature continuity where two curves share an end):
  *  two lines (collinear), two arcs (one centre), a line and a control point spline (its next two control points on the
- *  line); a line and an arc never are, and a fit point spline, an ellipse or a circle has no curvature planegcs holds. */
+ *  line); a line and an arc never are, and a fit point spline, an ellipse or a circle takes none yet. */
 export function smoothRefusal(m: SketchModel, k: ConstraintKind): string | null {
   if (k.kind !== "smooth") return null;
   const a = m.curves.find((c) => c.id === k.a), b = m.curves.find((c) => c.id === k.b);

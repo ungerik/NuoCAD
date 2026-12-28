@@ -1,15 +1,16 @@
 // Dragging sketch geometry, ported in behaviour from solidcraft's crates/engine/src/cmd/sketch_drag.rs (drag_entity, plan,
-// plan_group, step_count and its step guards) onto planegcs. The grabbed entity follows the cursor where it can: a point
-// moves to it, a line slides by the cursor's move, a circle or arc grabbed on its edge takes the cursor's distance from its
-// centre as its radius (or, where the constraints hold its radius, moves whole by the cursor's move), and `with` slides the rest of a selection along as one. The rest of the sketch moves as little as it
-// can and stays on the solution it started on.
+// plan_group, step_count and its step guards) onto SketchSolver's targets. The grabbed entity follows the cursor where it
+// can: a point moves to it, a line slides by the cursor's move, a circle or arc grabbed on its edge takes the cursor's
+// distance from its centre as its radius (or, where the constraints hold its radius, moves whole by the cursor's move), and
+// `with` slides the rest of a selection along as one. The rest of the sketch moves as little as it can and stays on the
+// solution it started on.
 //
 // Upstream holds the dragged geometry exactly and, where that cannot be solved, halves the way and corrects toward the
-// cursor in a second pass. planegcs has FreeCAD's drag built in instead: `temporary` targets solved as a least-squares
-// subsystem under the constraints (SolveOptions.toward), so a step the constraints cannot follow exactly lands as near as
-// they allow. What upstream's steps are for stays: a long move is walked in short steps, each solved from the last
-// (continuation keeps the elbow of a two-link arm on its side), and a step that shrinks a line or circle to a point, sweeps
-// an arc through its own start, or flings geometry far away is undone and the drag ends before it. A line grabbed alone
+// cursor in a second pass. Here a solve takes the dragged geometry's places as targets (SolveOptions.toward) and does both
+// itself (kernel/sketch/src/solve.rs), so a step the constraints cannot follow exactly lands as near as they allow. What
+// upstream's steps are for stays: a long move is walked in short steps, each solved from the last (continuation keeps the
+// elbow of a two-link arm on its side), and a step that shrinks a line or circle to a point, sweeps an arc through its own
+// start, or flings geometry far away is undone and the drag ends before it. A line grabbed alone
 // keeps the spot it was grabbed at under the cursor (upstream LineGrab): where the walk's slide of both ends leaves that
 // spot short of the cursor (an end held by the constraints), a cursor correction moves the spot on toward it, so a line
 // pinned at one end turns until the grabbed spot is under the cursor (upstream move_line_towards).
@@ -103,13 +104,10 @@ type Grab =
  * approached by halving, and the drag ends at the last step that held; a step whose solve throws counts as one that
  * failed. A sketch whose constraints do not solve at all takes the move unsolved, as upstream leaves a step placed for
  * the edit's ordinary solve to judge. Throws RangeError for an entity the sketch does not have. A drag that moves
- * nothing (to where the grab starts, or geometry its constraints hold) says why in `still`. `redundant`: what the last
- * solve of `m` named redundant, when the caller knows it (replay does); none named spares the drag the solve that would
- * look for them, which every drag preview and replayed drag would otherwise pay.
+ * nothing (to where the grab starts, or geometry its constraints hold) says why in `still`.
  */
-export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve, redundant?: readonly string[]): Dragged {
-  const solve = withoutRedundant(m, solveAll, redundant);
-  const held = t.whole && !t.with?.length ? heldRadius(m, t.entity, solveAll) : null;
+export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged {
+  const held = t.whole && !t.with?.length ? heldRadius(m, t.entity, solve) : null;
   const { path, grab, start } = held ? wholePlan(m, t, held) : plan(m, t);
   const length = pathLength(path);
   // A drag to where the grab starts asks for no move: said as such, not as geometry its constraints hold. A circle or
@@ -249,37 +247,6 @@ function solvedToward(m: SketchModel, toward: Toward, solve: Solve, hold?: reado
   }
 }
 
-/**
- * The drag's solve: the sketch without the constraints the solver reports as redundant (implied by the others), for a
- * sketch that has them. Redundant constraints (a linkage of parallelograms held parallel and equal on both pairs of
- * sides) are dependent only at an exact solution; under the drag's targets planegcs's rank analysis takes them for
- * independent rows and leaves the drag no freedom, so the linkage did not move (upstream #4585, which loosened its own
- * solver's null-space tolerance; planegcs exposes none). The others imply them, so the geometry still meets them; the
- * points and driven values a solve writes are the sketch's own objects. planegcs names a set whose removal leaves the
- * rest independent (one of two duplicate constraints, not both), so the others still imply every one dropped. A sketch
- * whose last solve named none has none: it was solved at an exact solution, where they are dependent and get named.
- */
-function withoutRedundant(m: SketchModel, solve: Solve, known?: readonly string[]): Solve {
-  if (known && !known.length) return solve;
-  // planegcs names a few of them at a time: they go in rounds until it names none (each round one solve of a copy).
-  const redundant = new Set<string>(known?.filter((id) => m.constraints.some((c) => c.id === id)));
-  const lite = () => m.constraints.filter((c) => !redundant.has(c.id));
-  for (let round = 0; round < m.constraints.length; round++) {
-    let named: readonly string[] = [];
-    try {
-      const r = solve(structuredClone({ ...m, constraints: lite() }));
-      named = r.status === "ok" ? r.redundant.filter((id) => !redundant.has(id)) : [];
-    } catch {
-      named = [];
-    }
-    if (!named.length) break;
-    named.forEach((id) => redundant.add(id));
-  }
-  if (!redundant.size) return solve;
-  const constraints = lite();
-  return (sk, o) => (sk === m ? solve({ ...m, constraints }, o) : solve(sk, o));
-}
-
 /** The centre and the free ends of the circle or arc `entity` whose radius cannot change while its centre stays: a radius
  *  or diameter dimension on it, an Equal to a dimensioned circle, or anything else the constraints determine it by. Null
  *  for a free radius (the edge drag sets it), a centre that cannot move, and other entities (upstream held_radius). */
@@ -395,8 +362,8 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
 }
 
 /** The radius across of each ellipse whose centre or major end is among the moved points `pts` (or coincident with one),
- *  held where it is: planegcs solves it as a free radius or from a focus (planegcs-ellipse.ts), so a drag that moves the
- *  ellipse's axis would reshape it otherwise. A circle's radius needs no hold: moving its centre leaves it. */
+ *  held where it is: it is an unknown of its own to the solver, so a drag that moves the ellipse's axis could reshape it
+ *  otherwise. A circle's radius needs no hold: moving its centre leaves it. */
 function ellipseRadii(m: SketchModel, pts: ReadonlySet<string>): [string, number][] {
   const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p;
   const moved = new Set([...pts].map(root));

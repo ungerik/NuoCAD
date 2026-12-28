@@ -1,5 +1,5 @@
-// The SketchSolver seam (plan §7). The report shape follows upstream's SolveReport (dof, redundant,
-// failing) so a second implementation (the ported LM solver, later) is a drop-in.
+// The SketchSolver seam (plan §7), which kernel-solver.ts fills with upstream's own solver. The report's shape follows
+// upstream's SolveReport (dof, redundant, failing).
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SketchModel } from "./model.js";
@@ -15,7 +15,7 @@ export interface SolveReport {
   /** Solver that produced the positions; oracle values that depend on it are tagged with this name. */
   readonly solver: string;
   /** Why a failed solve failed when no constraint conflicts: the solution would put a pattern copy outside the modelling
-   *  range (planegcs.ts). An edit whose solve fails so is refused (replay.ts), since every later solve would fail too. */
+   *  range (kernel-solver.ts). An edit whose solve fails so is refused (replay.ts), since every later solve would fail too. */
   readonly reason?: string;
 }
 

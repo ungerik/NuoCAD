@@ -62,8 +62,8 @@ NuoCAD is built around three pillars:
   with Wingwright Studio as the first embedding app and extension suite — is the exemplar
   customization and dogfood domain, not the scope of the core.
 - **Browser-native stack.** TypeScript over `replicad` / OpenCascade WASM
-  (`replicad-opencascadejs`), `@salusoft89/planegcs` (2D constraint solver), React, and Three.js.
-  The LGPL peer packages retain their own terms under both the BSL and commercial licences.
+  (`replicad-opencascadejs`), solidcraft's sketch solver compiled from Rust to WebAssembly (`kernel/`), React, and
+  Three.js. The LGPL peer package `replicad-opencascadejs` retains its own terms under both the BSL and commercial licences.
   See [Notices](#notices) for distribution instructions.
 
 ## Tracking SolidCraft's CAD Vocabulary
@@ -71,7 +71,8 @@ NuoCAD is built around three pillars:
 Rather than inventing an untested basic CAD surface from scratch, NuoCAD ports the command
 vocabulary, behavioural semantics, oracle test cases, and UI ergonomics of
 [SolidCraft](https://github.com/tangency-labs/solidcraft) (MIT OR Apache-2.0; its geometry kernel solidcore Apache-2.0) — **porting behaviour
-and data, not Rust** — onto NuoCAD's TypeScript, OCCT, `planegcs`, and append-only-log stack.
+and data, not Rust** — onto NuoCAD's TypeScript, OCCT, and append-only-log stack. The one exception is upstream's Rust
+solver for sketches, which NuoCAD builds from upstream's source and runs as it is.
 Upstream progress is tracked systematically against a commit-pinned ledger
 ([docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md)) with automated extraction, sync,
 and documentation checks.
@@ -102,7 +103,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   data. NuoCAD uses Default (1.29 g/cm³) for solids without a material and flags the estimate. Measure shows a
   body's mass (`inspect.measure`), Properties shows a component's mass (`component.properties`) and Center of Mass
   weighs the whole design or selected bodies (`inspect.center_of_mass`).
-- **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
+- **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): solidcraft's Rust solver, with
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
   trim/break/extend/offset/fillet/chamfer/mirror/move/patterns, reference geometry (project,
@@ -276,7 +277,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 ## Quick Start
 
 ```sh
-bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, React, three, replicad, planegcs, fflate, MCP SDK)
+bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, React, three, replicad, fflate, MCP SDK)
+scripts/kernel/sketch-file.sh   # get the sketch solver's WebAssembly file; builds it with cargo where no release has it
 bun run dev                     # launch the browser CAD app at http://localhost:5173
 bun run build:lib               # build the embeddable `nuocad` package and the `nuocad-mcp` and `nuocad-bridge` CLIs into dist/lib and dist/types
 bun run electron                # build and open the desktop app (Electron); electron:dev opens it on the dev server
@@ -286,7 +288,7 @@ bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
 scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
 scripts/test.sh --affected      # run only the vitest files a change can affect while working (does not replace scripts/test.sh)
-scripts/test.sh --kernel        # optional: check the kernel module (kernel/, Docker), and replay sessions and demos with solidcraft's Rust solver beside PlaneGCS
+scripts/test.sh --kernel        # optional: check the kernel module (kernel/, Docker) and the sketch solver from its Rust sources (cargo)
 ```
 
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
@@ -308,10 +310,11 @@ plugin's listing suite, which `bun run test` runs, and `scripts/test.sh --affect
 `cargo` and `rustup` are needed by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
-screenshots and, with `ffmpeg`, crops and clips). The optional `scripts/test.sh --kernel` also needs `cargo` with
-`rustup` for the sketch solver's lane, whose first run downloads about 200 MB of solidcraft's source and spends about 12 minutes
-compiling (later runs take about 2 minutes), and Docker for the lane of the kernel module in `kernel/`, whose Rust and
-Emscripten run inside the container. The app uses neither yet. `uv` is needed only by `scripts/benchcad-lift.py`, which adds
+screenshots and, with `ffmpeg`, crops and clips). `scripts/kernel/sketch-file.sh`, which the app and the tests need once
+for each change of the sketch solver, downloads the solver's built file from this repository's releases, or, where there is
+none for the checkout's sources, builds it: that takes `cargo` with `rustup`, about 200 MB of solidcraft's source and 1 to
+2 minutes. The optional `scripts/test.sh --kernel` builds it too, and needs Docker for the lane of the kernel module in
+`kernel/`, whose Rust and Emscripten run inside the container and which the app does not use yet. `uv` is needed only by `scripts/benchcad-lift.py`, which adds
 BenchCAD test cases.
 TypeScript 7.1.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts`, `tests/browser-input.test.ts` and
@@ -325,10 +328,10 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
-| [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS and upstream's Rust solver, the LGPL, the toolchain |
+| [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS (NuoCAD's until 2026-12-28) and upstream's Rust solver, the LGPL, the toolchain |
 | [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` (not used by the app yet) built and measured against today's adapter |
-| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`, not used by the app yet): the OpenCascade module slice, and solving sketches |
-| [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compares with PlaneGCS on NuoCAD's tests and recordings, which designs move and what was decided about the switch |
+| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver, which the app runs, and the OpenCascade module slice, which it does not use yet |
+| [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compared with PlaneGCS on NuoCAD's tests and recordings before it replaced it, which designs moved and what was decided |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
 | [docs/release.md](docs/release.md) | The version: the `VERSION` file, where it shows, how each merged pull request gets one and is released |

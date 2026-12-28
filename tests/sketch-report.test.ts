@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { DETERMINED_MAX } from "../src/ops/replay.js";
 import { inspectSketch, solvedReport } from "../src/sketch/inspect.js";
 import { emptySketch } from "../src/sketch/model.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
@@ -18,7 +19,7 @@ function sketchOn(ops: PilotCadOps, name?: string) {
 describe("sketch.inspect", () => {
   // Value: protects=the per-entity determination an agent reads to know what still moves; fails_when=a curve whose points
   // the dimensions pin reads as free, or the free circle reads as fixed, or dof drifts from upstream's 3; why_new=the
-  // command is new; seam=PilotCadOps.sketch.inspect over planegcs determined(); no_claim=which order constraints list in.
+  // command is new; seam=PilotCadOps.sketch.inspect over the solver's determined(); no_claim=which order constraints list in.
   it("reports degrees of freedom and which curves the constraints determine (upstream fully_constrained_feedback_is_per_entity)", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -51,7 +52,7 @@ describe("sketch.inspect", () => {
 
   // Value: protects=redundancy reported, not refused, and a fully constrained sketch read as such; fails_when=the
   // redundant horizontal changes dof or vanishes from `redundant`; why_new=the command is new; seam=SolveReport.redundant
-  // as sketch.inspect lists it; no_claim=which of two equivalent constraints planegcs names.
+  // as sketch.inspect lists it; no_claim=which of two equivalent constraints the solver names.
   it("lists a redundant constraint and reads fully constrained once dimensioned (upstream an_explicit_redundant_constraint_keeps_the_dof_and_full_constraint)", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -150,7 +151,7 @@ describe("sketch.inspect", () => {
     expect(curve("e1")).toMatchObject({ fixed: false, fully_constrained: false });
     // Added by the /ship coverage audit of PR #29 (stage 1's `free`).
     // Value: protects=sketch.inspect names an ellipse's radius across as free while only its points are held, and not
-    // once a dimension holds it; fails_when=PlanegcsSolver.freedoms or withReadFields handles circles only (the class of
+    // once a dimension holds it; fails_when=KernelSolver.freedoms or withReadFields handles circles only (the class of
     // slip the change report's `resized` had), or the ellipse's radius probe pins the wrong primitive at the nearby pose;
     // why_new=the `free` tests read circles and points only; seam=PilotCadOps.sketch.inspect; no_claim=a rotated ellipse.
     expect(curve("e1").free).toEqual(["radius"]);
@@ -165,9 +166,9 @@ describe("sketch.inspect", () => {
 
 describe("sketch.inspect with the newer geometry", () => {
   // Value: protects=the per-entity measure of a sketch whose ellipse is patterned: the probe that holds the copy's radius
-  // brings the copy into the solve, as a circle's does; fails_when=the copy stays out of the probe's system and planegcs
+  // brings the copy into the solve, as a circle's does; fails_when=the copy stays out of the probe's system and the solver
   // throws "sketch object e2 not found", so the report says determination "skipped"; why_new=the 2026-11-21 review of the
-  // merged sketch packages (TODOS P1, sketch.inspect (a)); seam=planegcs determinedAt → planegcs-pattern.ts patternPlan;
+  // merged sketch packages (TODOS P1, sketch.inspect (a)); seam=what the solver determines, pattern copies in it;
   // no_claim=none. Expected: the circle's own count, 1 (the radius across, which neither the Fix nor the pattern holds).
   it("measures a fixed ellipse's pattern as it does a circle's", () => {
     for (const shape of ["circle", "ellipse"] as const) {
@@ -213,10 +214,10 @@ describe("sketch.inspect with the newer geometry", () => {
     for (const p of si.points) expect(p.link, p.id).toBe(made.created!.points.includes(p.id) ? link.id : null);
   });
 
-  // Value: protects=`redundant` names constraints, as its doc says: an arc's own rules (planegcs tags them with the arc's
+  // Value: protects=`redundant` names constraints, as its doc says: an arc's own rules (the solver tags them with the arc's
   // id) are no constraint an agent can delete; fails_when=the offset copy of a three-point arc next to an arc_length
-  // dimension is listed (`["a2"]`); why_new=the review's (c); seam=planegcs solve → tags; no_claim=which constraints
-  // planegcs names redundant where several are.
+  // dimension is listed (`["a2"]`); why_new=the review's (c); seam=what the solver names; no_claim=which constraints
+  // the solver names redundant where several are.
   it("lists only constraints as redundant", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -252,17 +253,21 @@ describe("sketch.inspect with the newer geometry", () => {
 });
 
 describe("sketch.inspect on a large sketch", () => {
-  // Value: protects=a sketch past the display's probe budget reports determination "skipped" and the solver keeps working
-  // afterwards; fails_when=the inspect measures past the budget (one solve per point at two poses ran planegcs out of
-  // WebAssembly memory near 480 points, and every later solve then failed: the /ship adversarial finding) or a skipped
-  // sketch claims entities determined; why_new=only the unit path with determined: null ran; seam=none;
-  // no_claim=the exact memory ceiling (161 points stay under it either way).
-  it("skips the per-entity measure past the probe budget and the next edit still solves", () => {
+  // Value: protects=a sketch past DETERMINED_MAX points and radii (replay.ts) reports determination "skipped" and claims
+  // nothing determined, one of several hundred points is measured, and both still solve the next edit; fails_when=the
+  // limit goes, or falls back to the 150 of the solver before; why_new=only the unit path with determined: null ran;
+  // seam=none; no_claim=what the reading costs.
+  it("measures what is constrained up to 1,000 points, skips it past them, and the next edit still solves", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
-    for (let i = 0; i < 40; i++) must(ops.sketch.rectangleTwoPoint({ p0: [i * 30, 0], p1: [i * 30 + 20, 10], connect: false }, meta(ops, `rectangle ${i}`)));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10], connect: false }, meta(ops, "a rectangle")));
+    must(ops.sketch.patternRectangular({ entities: ["l1", "l2", "l3", "l4"], count: 20, spacing: 30, count2: 10, spacing2: 20 }, meta(ops, "a grid of them")));
+    const few = must(ops.sketch.inspect({}));
+    expect(few.points.length).toBeGreaterThan(800);
+    expect(few.determination).toBe("measured");
+    must(ops.sketch.patternRectangular({ entities: ["l1", "l2", "l3", "l4"], count: 20, spacing: -30, count2: 4, spacing2: -20 }, meta(ops, "and another")));
     const si = must(ops.sketch.inspect({}));
-    expect(si.points.length).toBeGreaterThan(150);
+    expect(si.points.length).toBeGreaterThan(DETERMINED_MAX);
     expect(si.determination).toBe("skipped");
     expect(si.points.every((p) => p.fully_constrained === p.fixed)).toBe(true);
     const r = must(ops.sketch.dimension({ entities: ["l1"], value: 25 }, meta(ops, "a width after the inspect")));

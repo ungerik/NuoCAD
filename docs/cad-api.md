@@ -630,7 +630,8 @@ loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths a
   takes angles in degrees, while internal `GeometryKernel` methods take radians or degrees as typed in `src/kernel/types.ts`
   and adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`).
 - `SketchSolver` (`src/sketch/solver.ts`): `solve`, optional `determined` and `freedoms`, with `SolveReport { status, dof, redundant, conflicting,
-  solver, reason? }` (`solveAfterValueEdit` remains in draft `spec/cad-api.ts` only). Implementation: `PlanegcsSolver` first (gate uc2b), the ported LM solver later.
+  solver, reason? }` (`solveAfterValueEdit` remains in draft `spec/cad-api.ts` only). Implementation: `KernelSolver`
+  (`src/sketch/kernel-solver.ts`), solidcraft's Rust solver behind the requests of `kernel/api` (planegcs until 2026-12-28).
 - `ExpressionEvaluator`: `evaluate(expr, parameters)` in mm and degrees, `references(expr)` for the
   memo's input set. Implementation: `expressionEvaluator` (`src/ops/exprFields.ts`) over the ported expression language
   (`src/ops/expr.ts`, step P1 2026-12-20); the design evaluates through its parameter table, and replay's memo keys on
@@ -660,7 +661,7 @@ symbolic references per §5.)
 // tools/call execute  {"id":"sketch.rectangle.two_point","params":{"p0":[0,0],"p1":[40,30]},"intent":"a 40 by 30 plate","expected_revision":1,"operationId":"op-2"}
 //   → {"feature":"01M6…","revision":2,"created":{"points":["p1","p2","p3","p4"],"curves":["l1","l2","l3","l4"],"constraints":["k1","k2","k3","k4","k5"],"dimensions":[]}}
 // tools/call execute  {"id":"sketch.finish","params":{},"intent":"done with the outline","expected_revision":2,"operationId":"op-3"}
-//   → {"feature":"01M7…","revision":3,"evaluation":{"status":"ok","sketch":{"status":"ok","dof":2,"solver":"planegcs"}}}
+//   → {"feature":"01M7…","revision":3,"evaluation":{"status":"ok","sketch":{"status":"ok","dof":2,"solver":"solidcraft"}}}
 // tools/call execute  {"id":"solid.extrude","params":{"distance":20,"name":"Plate"},"intent":"give the plate its thickness","expected_revision":3,"operationId":"op-4"}
 //   → {"feature":"01M8…","revision":4,"name":"Plate","created_bodies":["Plate"],
 //      "faces":[{"index":0,"role":"side:l1"},…,{"index":3,"role":"side:l4"},{"index":4,"role":"bottom"},{"index":5,"role":"top"}],

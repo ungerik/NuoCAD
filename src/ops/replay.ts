@@ -119,9 +119,11 @@ const stepRetracted = (step: StepOf): { result: StepResult } => ({ result: { ste
 
 /** design.md: the memo is bounded (200 entries). Entries the current replay used are never evicted. */
 const MEMO_LIMIT = 200;
-/** The most probes `determined()` runs (one per point and one per circle's radius): each costs a solve, and the
- *  worker answers nothing while it runs. */
-export const DETERMINED_PROBES = 150;
+/** The most points and radii of a sketch whose determined ones are read: that costs about as much as one more solve, seconds
+ *  for a larger sketch that is one connected group, and the worker answers nothing while it runs. */
+export const DETERMINED_MAX = 1000;
+/** The most questions `freedoms()` asks (three per open point and two per open radius): each costs a rank of the whole sketch. */
+export const FREEDOM_PROBES = 150;
 /** Entries kept by the display-only caches of a sketch's profiles and what it determines. */
 const DISPLAY_CACHE_LIMIT = 50;
 /** NuoCAD's own steps that build nothing themselves and own the steps their builder generated, as an extension step
@@ -5058,17 +5060,15 @@ export class Replayer {
     };
     /** What this run decided (a step replayed from its record decides nothing). */
     let made: SketchDecision | undefined;
-    // What the sketch's last solve named redundant, when it held: a drag needs not solve the sketch again to find them.
-    const redundant = target.report.status === "ok" ? target.report.redundant : undefined;
     const apply = (given: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
       const params = whole ? { ...given, whole: true } : given;
       // A drag moves again on every replay; its record keeps only the ids of the constraints its snap added.
-      if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d, redundant) : applyDecision(command, params, target.model, d, read);
+      if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d) : applyDecision(command, params, target.model, d, read);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
       // The 3D drawing commands take world points and keep them in the sketch's component's coordinates.
       const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
-      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, redundant, owner, target.frame);
+      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, owner, target.frame);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
       // An amended constraint's or dimension's links count as they did when it landed: in a design saved before they were
       // marked, as drawn. A sketch.project says it in its params.
@@ -5988,7 +5988,7 @@ export class Replayer {
           const c = trial.curves.find((x) => x.id === id)!;
           if (c.type === "line") return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }];
           // An ellipse keeps its major axis as it is (length and direction: its centre-to-major offset), so with its radius
-          // held it slides whole; planegcs otherwise meets a tangency by stretching or turning the axis.
+          // held it slides whole; the solver otherwise meets a tangency by stretching or turning the axis.
           if (c.type !== "ellipse") return [];
           const o = pointById(trial, c.center).pos, mj = pointById(trial, c.major).pos;
           return [
@@ -6078,27 +6078,25 @@ export class Replayer {
     return null;
   }
 
-  /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
-   *  point and each circle's or ellipse's radius, so a sketch past `budget` (DETERMINED_PROBES; or one the solver throws on) shows none. */
-  determined(model: SketchModel, budget = DETERMINED_PROBES): Determination | null {
+  /** What the constraints of a sketch determine (for display), cached by content. A sketch of more than DETERMINED_MAX points
+   *  and radii, or one the solver throws on, shows none. */
+  determined(model: SketchModel): Determination | null {
     const solver = this.solver;
-    if (!solver.determined || model.points.length + radiusCurves(model) > budget) return null;
+    if (!solver.determined || model.points.length + radiusCurves(model) > DETERMINED_MAX) return null;
     return probeCached(this.determinations, hash(serialiseSketch(model)), () => solver.determined!(structuredClone(model)));
   }
 
   /** Which coordinates and radii of a sketch are free (sketch.inspect), cached by content beside `determined`, whose
-   *  answer it reuses so only what that left undetermined is probed again, at two poses (PlanegcsSolver.freedoms): both
-   *  coordinates at the nearby pose and again here what read held there, so three solves per such point as a rule (an
-   *  open point reads at least one coordinate free off its turning points; four for one that reads held at the nearby
-   *  pose), two per such circle or ellipse, counted at three and two against DETERMINED_PROBES. Null past that, without
-   *  a solver that answers it, or when the solver throws. */
+   *  answer it reuses so only what that left undetermined is asked again, at two poses (kernel/sketch/src/freedoms.rs), counted at
+   *  three per open point and two per open radius against FREEDOM_PROBES. Null past that, without a solver that answers
+   *  it, or when the solver throws. */
   freedoms(model: SketchModel): Freedoms | null {
     const solver = this.solver;
     if (!solver.freedoms) return null;
     const determined = this.determined(model);
     if (!determined) return null;
     const open = 3 * model.points.filter((p) => !p.fixed && !determined.points.has(p.id)).length + 2 * model.curves.filter((c) => (c.type === "circle" || c.type === "ellipse") && !determined.curves.has(c.id)).length;
-    if (open > DETERMINED_PROBES) return null;
+    if (open > FREEDOM_PROBES) return null;
     return probeCached(this.freedomCache, hash(serialiseSketch(model)), () => solver.freedoms!(structuredClone(model), determined));
   }
 

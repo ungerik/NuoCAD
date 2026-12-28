@@ -3,20 +3,17 @@
 //   node --import tsx scripts/kernel/sketch/freeform.ts [--check] [--solidcore]
 //
 // Every kind of spline NuoCAD has (fit and control, open and closed), each constraint that can name one, solved by the file
-// NuoCAD uses, whose curve functions are kernel/sketch-curves, and by PlaneGCS; with --solidcore also by the build with
-// upstream's geometry kernel, whose functions those stand in for. What a solve came to is measured here, from the points it
+// NuoCAD uses, whose curve functions are kernel/sketch-curves; with --solidcore also by the build with upstream's geometry
+// kernel, whose functions those stand in for. What a solve came to is measured here, from the points it
 // gives: how far the point is from the curve, the angle and the bend at a joint.
-// `--check` ends with 1 when the Rust solver, in either build, fails a case that has a solution, or misses it by more than
-// the gate's tolerance. A line that touches a spline away from its ends is not among them: NuoCAD offers no such constraint,
+// `--check` ends with 1 when either build fails a case that has a solution, or misses it by more than TOLERANCE_MM. A line that touches a spline away from its ends is not among them: NuoCAD offers no such constraint,
 // and its check of every answer (kernel-solver.ts) refuses one.
 
 import type { Vec2 } from "../../../src/kernel/types.js";
 import { addLine, addPoint, addSpline, curveById, emptySketch, pointById, type ConstraintKind, type SketchModel, type SketchSpline } from "../../../src/sketch/model.js";
 import { splinePieces } from "../../../src/sketch/spline.js";
 import { collapsed } from "../../../src/ops/sketchops.js";
-import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
-import { TOLERANCE_MM } from "./bar.js";
-import { misses } from "../../../src/sketch/constraint-error.js";
+import { misses, TOLERANCE_MM } from "../../../src/sketch/constraint-error.js";
 import type { SketchSolver } from "../../../src/sketch/solver.js";
 import { loadSolver } from "./built.js";
 
@@ -72,7 +69,7 @@ function least(f: (t: number) => number): number {
 
 interface Case { readonly name: string; readonly open?: true; /** Has no solution with a control spline held: only a fit spline ends without a bend. */ readonly unsolvable?: true; readonly build: (m: SketchModel, s: SketchSpline) => void; readonly missed: (m: SketchModel, curve: Curve) => number }
 const hold = (m: SketchModel, ids: readonly string[]) => void (m.points = m.points.map((p) => (ids.includes(p.id) ? { ...p, fixed: true } : p)));
-/** Without NuoCAD's own check, which refuses what PlaneGCS cannot solve (a point on a spline, splineRefusal). */
+/** Without NuoCAD's own check, which refuses a point on a spline (splineRefusal). */
 const constrain = (m: SketchModel, kind: ConstraintKind) => void (m.constraints = [...m.constraints, { id: `k${m.constraints.length + 1}`, kind, driven: false } as SketchModel["constraints"][number]]);
 const pos = (m: SketchModel, id: string) => pointById(m, id).pos;
 const ends = (m: SketchModel, id: string): [Vec2, Vec2] => { const l = curveById(m, id) as { start: string; end: string }; return [pos(m, l.start), pos(m, l.end)]; };
@@ -105,11 +102,11 @@ const CASES: Case[] = [
 ];
 
 if (process.env["NUOCAD_SKETCH_WASM"]) throw new Error("NUOCAD_SKETCH_WASM names one file, and this may compare two builds");
-const planegcs = await initPlanegcsSolver(), builds = process.argv.includes("--solidcore") ? (["plain", "solidcore"] as const) : (["plain"] as const);
-const solvers: SketchSolver[] = [planegcs, ...(await Promise.all(builds.map(loadSolver)))];
+const builds = process.argv.includes("--solidcore") ? (["plain", "solidcore"] as const) : (["plain"] as const);
+const solvers = await Promise.all(builds.map(loadSolver));
 let wrong = 0;
-console.log("How far the constraint is missed, in mm, by the points each solver gives.\n");
-const columns = ["Curve", "Constraint", "Curve held", "PlaneGCS", ...builds.map((b) => (b === "plain" ? "The Rust solver" : "With upstream's kernel"))];
+console.log("How far the constraint is missed, in mm, by the points the solver gives.\n");
+const columns = ["Curve", "Constraint", "Curve held", ...builds.map((b) => (b === "plain" ? "The file NuoCAD uses" : "With upstream's kernel"))];
 console.log(`| ${columns.join(" | ")} |\n|${"---|".repeat(columns.length)}`);
 for (const kind of KINDS) for (const c of CASES) for (const held of [true, false]) {
   if (c.open && kind.periodic) continue;
@@ -122,23 +119,23 @@ for (const kind of KINDS) for (const c of CASES) for (const held of [true, false
     try {
       const { status, dof } = solver.solve(own);
       if (status !== "ok") {
-        if (solver !== planegcs && !(held && c.unsolvable && kind.control)) wrong++;
+        if (!(held && c.unsolvable && kind.control)) wrong++;
         return "fails";
       }
       // A line of no length has every direction.
       const off = collapsed(m, own) ? Infinity : c.missed(own, curveOf(own, own.curves[0] as SketchSpline));
-      // The gate's own measure has to say the same.
+      // NuoCAD's own measure has to say the same.
       const also = misses(own)[0]?.error ?? 0;
-      if (solver !== planegcs && !(off <= TOLERANCE_MM)) wrong++;
+      if (!(off <= TOLERANCE_MM)) wrong++;
       return `${off.toExponential(1)}${off < 1e-6 !== also < 1e-6 ? ` (${also.toExponential(1)} by constraint-error.ts)` : ""}, ${dof} free`;
     } catch (e) {
-      if (solver !== planegcs) wrong++;
+      wrong++;
       return `throws: ${String(e).slice(0, 80)}`;
     }
   };
   console.log(`| ${kind.name} | ${c.name} | ${held ? "yes" : "no"} | ${solvers.map(shown).join(" | ")} |`);
 }
 if (process.argv.includes("--check") && wrong) {
-  console.log(`\nWRONG: ${wrong} constraints fail on the Rust solver, or are missed by more than the check allows`);
+  console.log(`\nWRONG: ${wrong} constraints fail, or are missed by more than the check allows`);
   process.exitCode = 1;
 }

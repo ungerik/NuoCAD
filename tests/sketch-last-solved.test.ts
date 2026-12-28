@@ -1,5 +1,5 @@
 // The sketch as it was last solved, which a replay gives a solver that cannot solve a changed sketch from where it was drawn
-// (Replayer.lastSolved, SolveOptions.solved). PlaneGCS never asks for it, so a stand-in does here: it gives up on every solve
+// (Replayer.lastSolved, SolveOptions.solved). The solver asks for it only where a sketch does not solve as it stands, so a stand-in asks here: it gives up on every solve
 // whose dimensions are further than 10 mm from what is drawn, as the kernel's solver may, until it is told where to start.
 
 import { describe, expect, it } from "vitest";

@@ -37956,7 +37956,7 @@
               "skipped"
             ],
             "x-kind": "one-of",
-            "description": "whether each curve's and point's fully_constrained was measured (skipped past the probe budget)"
+            "description": "whether each curve's and point's fully_constrained was measured (skipped in a sketch of more than 1000 points and radii)"
           },
           "curves": {
             "type": "array",

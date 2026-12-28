@@ -942,14 +942,13 @@ function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPatte
  *  not fit the sketch; the caller restores the model then. Linked reference geometry (sketch/link.ts) is fixed: an edit
  *  that would change it is refused as upstream's curve_by_id does ("projected from the model — use Break Link"); a copy
  *  of it (Mirror, Move with copy) is built as new, normal geometry. `read`: the references a Project, Intersect or Include 3D step
- *  reads, as replay read them. `redundant`: what the last solve of `m` named redundant, when it held (a drag then skips
- *  finding them again, dragEntity). */
-export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame, plane?: Frame): SketchEdit {
+ *  reads, as replay read them. */
+export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, owner?: Frame, plane?: Frame): SketchEdit {
   if (command === "canvas.to_sketch") return applyTraced(p, m);
   const action = KEEPS_LINKS[command];
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
-  const edit = applyEdit(command, p, m, solve, read, redundant, owner, plane);
+  const edit = applyEdit(command, p, m, solve, read, owner, plane);
   if (linked) {
     const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
     const changed = [...linked].find(([id, was]) => now.get(id) !== was);
@@ -958,7 +957,7 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   return edit;
 }
 
-function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame, plane?: Frame): SketchEdit {
+function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, owner?: Frame, plane?: Frame): SketchEdit {
   const before = sketchIds(m);
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
@@ -1650,7 +1649,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     }
     case "sketch.drag": {
       if (!solve) throw new RangeError("sketch.drag needs the solver");
-      return applyDrag(p, m, solve, undefined, redundant);
+      return applyDrag(p, m, solve);
     }
     case "sketch.pattern.rectangular":
     case "sketch.pattern.circular": {
@@ -1700,7 +1699,7 @@ function applyTraced(p: Record<string, unknown>, m: SketchModel): SketchEdit {
  * (`recorded`), the snap's constraints are placed under the ids it recorded, under the same checks, instead of being
  * minted again.
  */
-export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Solve, recorded?: SketchDecision, redundant?: readonly string[]): SketchEdit {
+export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Solve, recorded?: SketchDecision): SketchEdit {
   const before = sketchIds(m);
   const w = p["with"];
   if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
@@ -1710,7 +1709,7 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
     const grabbed = entitiesOf(m, [str(p["entity"], "entity"), ...(others ?? [])]);
     refuseMovingCopies(m, grabbed.curves, grabbed.points);
   }
-  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}), ...(p["whole"] === true ? { whole: true } : {}) }, solve, redundant);
+  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}), ...(p["whole"] === true ? { whole: true } : {}) }, solve);
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
   const add = recorded ? () => { for (const k of recorded.constraints) placeConstraint(m, structuredClone(k)); return undefined; } : snap ? () => applySketchEdit(snap.command, snap.params, m, solve).constraint : null;
@@ -1805,7 +1804,7 @@ export function conflictsWith(others: readonly string[], before: SketchModel, ad
 }
 
 /** Why an edit is refused that leaves a curve its drawing would have refused: an ellipse with no major axis (its major
- *  end on its centre: addEllipse refuses one drawn so, and planegcs cannot orient it), or a spline whose points no longer
+ *  end on its centre: addEllipse refuses one drawn so, and no solver can orient it), or a spline whose points no longer
  *  make a curve (spline.ts splineDefect); null when every curve is still one. */
 export function degenerateCurve(m: SketchModel): string | null {
   const e = m.curves.find((c) => c.type === "ellipse" && !(dist(pointById(m, c.center).pos, pointById(m, c.major).pos) >= 1e-9));
@@ -2430,11 +2429,11 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
  * (TODOS "An ellipse whose centre is dimensioned to fixed geometry shrinks"). Upstream solves a new dimension with
  * nothing held, by least-change steps in its own variables (an ellipse's centre, major end and minor radius): nothing
  * asks the minor radius to change, so it stays, and an ellipse with its major axis line (its centre bisecting it) moves
- * whole, the axis's midpoint spreading the centre's move over its ends. planegcs solves an ellipse through a hidden
- * focus and its minor radius, where the least change reshapes it (a centre dimensioned 10 mm along shrank the ellipse,
- * or the dimension was refused). So an ellipse with a major axis line moves whole (the mover try that keeps its major
- * axis and radius, holdTries), and one without moves its centre alone, its major end and minor radius held. Undefined
- * when the dimension names no ellipse's centre; a try that does not solve falls back to the ordinary solve.
+ * whole, the axis's midpoint spreading the centre's move over its ends. Without a hold the least change may reshape it (a
+ * centre dimensioned 10 mm along shrank the ellipse, or the dimension was refused). So an ellipse with a major axis line
+ * moves whole (the mover try that keeps its major axis and radius, holdTries), and one without moves its centre alone, its
+ * major end and minor radius held. Undefined when the dimension names no ellipse's centre; a try that does not solve falls
+ * back to the ordinary solve.
  */
 function ellipseCentreHold(m: SketchModel, k: DimensionKind): Hold | undefined {
   const refs = constraintRefs(k);

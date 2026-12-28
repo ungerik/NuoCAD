@@ -149,7 +149,7 @@ describe("faults inside one package", () => {
   // Upstream solves a point-to-circle distance as a signed gap on the side the dimension was placed on (solver.rs
   // point_circle_gap: d − r outside, r − d with `inside`), so the point keeps its side whatever else the solve moves
   // (circle_edge_tests.rs a_point_to_circle_distance_places_the_point_its_gap_from_the_edge: "on the side it was drawn
-  // on"). planegcs's p2cdistance reads |d − r| and takes the side the point is on at each iteration.
+  // on"). The solver's distance of a point to a circle reads |d − r| and takes the side the point is on at each iteration.
   it("a point held 3 mm outside (or inside) a circle keeps its side when a line distance to the circle is added", () => {
     for (const [y, inside] of [[-8, false], [-2, true]] as const) {
       const ops = open();
@@ -187,10 +187,10 @@ describe("faults inside one package", () => {
   });
 
   // Upstream mirror holds each copied point symmetric to its original (sketch_modify.rs mirror: a Symmetric per point
-  // of the point map), an arc's centre and both ends. planegcs keeps an arc's ends at one radius from its centre itself
+  // of the point map), an arc's centre and both ends. The solver keeps an arc's ends at one radius from its centre itself
   // (arc_rules), so the third Symmetric repeats what the other two and the copy's own rules already hold: it was named
   // redundant, and a Move of the arc then failed to solve. The constraints stay upstream's; the solve holds one end of
-  // the copy by the arc's sweep instead (planegcs-mirror.ts).
+  // the copy by the arc's sweep instead.
   it("Mirror of an arc reports nothing redundant, and a Move of the arc then solves with the copy following", () => {
     const arcs: [string, (ops: PilotCadOps) => unknown][] = [
       ["three-point", (ops) => must(ops.sketch.arcThreePoint({ start: [5, 5], through: [10, 10], end: [15, 5] }, meta(ops, "an arc")))],
@@ -221,7 +221,7 @@ describe("faults inside one package", () => {
     }
   });
 
-  // Value: protects=an arc with an end on the mirror line (that end is its own image, shared by the copy: planegcs-mirror
+  // Value: protects=an arc with an end on the mirror line (that end is its own image, shared by the copy: the solver
   // imageOf's `true`, and the chain's held end chosen there) mirrors and then moves with nothing redundant;
   // fails_when=the shared end is not paired, or the sweep relaxes the wrong end; why_new=the test above has no end on the
   // line; seam=none; no_claim=chains of arcs about one centre.
@@ -243,10 +243,10 @@ describe("faults inside one package", () => {
   });
 
   // Value: protects=a circle broken into pieces that share their ends (one cycle of arcs about one centre), mirrored, then
-  // a piece moved: the step lands solved, the copies following; fails_when=planegcs holds every arc by all four of its
+  // a piece moved: the step lands solved, the copies following; fails_when=the solver holds every arc by all four of its
   // rules, so each cycle carries one dependent radius equation and, with the copies' cycle beside the originals', its
   // diagnosis names the arcs conflicting after the Move (TODOS "A mirrored broken circle fails after a Move", reproduced:
-  // status failed, conflicting [c1, a1, a2, a3]); why_new=the tests above mirror one arc, no cycle; seam=planegcs-arcs.ts
+  // status failed, conflicting [c1, a1, a2, a3]); why_new=the tests above mirror one arc, no cycle; seam=the solver
   // cycleClosingArcs; no_claim=arcs joined by Coincident with separate centres (no cycle about one centre).
   it("a circle broken into pieces, mirrored, solves after a Move of any piece, the copies following", () => {
     const axes: [string, [number, number][]][] = [["vertical", [[0, -20], [0, 20]]], ["slanted", [[-20, -20], [20, 20]]]];
@@ -285,7 +285,7 @@ describe("faults inside one package", () => {
 
   // Value: protects=a cycle of arcs about centres a Concentric holds together (two half circles drawn apart, sharing
   // both ends) is found as one centre's cycle: after a Mirror and a Move of one arc the sketch keeps the freedoms it had
-  // before the Mirror (the copies add none); fails_when=planegcs-arcs.ts cycleClosingArcs stops joining a Concentric's
+  // before the Mirror (the copies add none); fails_when=the solver stops joining a Concentric's
   // centres, so the closing arc keeps its dependent radius equation and the Move's report counts one freedom too few
   // (dof 8 for 9, seen by mutation); why_new=the test above breaks one circle, whose pieces' centres a Coincident joins;
   // seam=none; no_claim=the Mirror step's own report (the copies' centres, tied by Symmetric only, form no cycle there).

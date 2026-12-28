@@ -21,7 +21,7 @@ function stair(n: number): SketchModel {
 describe("a large sketch", () => {
   // Value: protects=a group of any size up to the solver's limit solves; fails_when=the solver's file runs out of the work
   // upstream allows one edit, which a 32-bit build cuts from 256e9 to 4.3e9 operations (two rounds at 1,200 unknowns), and
-  // nothing solves it without (kernel/sketch/src/solve.rs after_edit); why_new=step KS3 lifts PlaneGCS's 600; seam=none;
+  // nothing solves it without (kernel/sketch/src/solve.rs after_edit); why_new=step KS3 of docs/plans/2026-12-27-occt-kernel-module.md lifts the limit of 600; seam=none;
   // no_claim=how long it takes (under a second at the limit when written).
   it.each([150, 600, 1999])("solves %i lines in one group", (n) => {
     const m = stair(n);

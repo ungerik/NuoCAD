@@ -1,8 +1,8 @@
 // sketch.inspect (upstream solidcraft 578451de, crates/engine/src/schema/inspect.rs SketchInspected): a sketch read whole,
 // its points, curves, constraints and profiles with their positions. The report is PR #23's (src/sketch/inspect.ts,
 // answered by PilotCadOps with #23's checks: ownChecks); this definition gives it its schemas, and stage 1 of
-// docs/plans/2026-11-21-agent-interface.md adds fields on top (withReadFields): which coordinates are still free (solver
-// probes within DETERMINED_PROBES), the loose ends the sketch view marks, each profile's material and naming pick, each
+// docs/plans/2026-11-21-agent-interface.md adds fields on top (withReadFields): which coordinates are still free (within
+// replay.ts FREEDOM_PROBES), the loose ends the sketch view marks, each profile's material and naming pick, each
 // constraint's redundant flag, whether the sketch is finished, and why it has no profiles. Links (a curve's and a
 // point's `link`, the sketch's `links`) are upstream's keys, read from the link model of #27 (src/sketch/link.ts).
 
@@ -107,7 +107,7 @@ const result = object({
   failing: array(text(), {}, "constraints the solver names as conflicting"),
   redundant: array(text(), {}, "constraints that hold but add nothing"),
   solver: text(),
-  determination: oneOf(["measured", "skipped"], "whether each curve's and point's fully_constrained was measured (skipped past the probe budget)"),
+  determination: oneOf(["measured", "skipped"], "whether each curve's and point's fully_constrained was measured (skipped in a sketch of more than 1000 points and radii)"),
   curves: array(curveSchema),
   points: array(pointSchema),
   constraints: array(constraintRowSchema),

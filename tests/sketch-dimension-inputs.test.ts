@@ -1526,11 +1526,11 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       return view(ops).points;
     };
     expect(slot({ text_at: [-5, 15] })).toEqual(slot({}));
-    // A turned-over distance that only a slot closed up to nothing can hold is refused (closedUp; the kernel's solver finds
-    // that it contradicts the rest).
+    // A turned-over distance that only a slot closed up to nothing can hold is refused: the solver finds that it
+    // contradicts the rest.
     const flat = open();
     must(flat.sketch.slotCenterToCenter({ p0: [-20, -25], p1: [-5, 10], width: 7 }, meta(flat, "a slot")));
-    expect(refused(flat.sketch.dimension({ entities: ["p1", "p2"], value: -28, text_at: [0, -15] }, meta(flat, "along its side")), "BadParams").what).toContain(view(flat).report.solver === "planegcs" ? "shrinking a curve to nothing" : "over-constrain");
+    expect(refused(flat.sketch.dimension({ entities: ["p1", "p2"], value: -28, text_at: [0, -15] }, meta(flat, "along its side")), "BadParams").what).toContain("over-constrain");
     // And the text itself moves, also when the record is kept for the rest.
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [20, 12]], infer: false }, meta(ops, "a line")));

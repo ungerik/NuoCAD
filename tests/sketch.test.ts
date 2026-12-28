@@ -765,7 +765,7 @@ describe("constraints and dimensions", () => {
   // Value: protects=a solver throw while editing: a strict edit (a constraint) is refused naming the abort with nothing
   // appended, a geometry edit lands where it was drawn with a failed report, and once the solver works the next replay
   // solves it (an abort is never cached); fails_when=the throw escapes, a constraint lands unsolved, or the failed report
-  // sticks; why_new=pre-landing coverage audit; seam=a throwing SketchSolver; no_claim=a real planegcs abort.
+  // sticks; why_new=pre-landing coverage audit; seam=a throwing SketchSolver; no_claim=a real crash of the solver.
   it("refuses a strict edit and keeps drawn geometry when the solver throws", () => {
     let broken = true;
     const flaky = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => {
@@ -926,7 +926,7 @@ describe("constraints and dimensions", () => {
   });
 
   // Value: protects=Tangent between a line and a circle or an arc that share no end holds the line at the radius from
-  // the centre, whichever is picked first; fails_when=planegcs.ts loses its order swap (a circle or an arc picked
+  // the centre, whichever is picked first; fails_when=the solver loses its order swap (a circle or an arc picked
   // first throws in the solver, so the edit is refused) or maps the pair to the wrong primitive; why_new=only
   // tangency at a shared end (the slot's angle_via_point) and inferred tangency were exercised; seam=none;
   // no_claim=tangency between two circles or a circle and an arc (tangent_cc, tangent_ca: not exercised).

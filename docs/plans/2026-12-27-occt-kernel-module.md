@@ -1120,7 +1120,29 @@ like the kernel's module.
 |---|---|---|---|
 | **KS0 The solver gate** | Upstream's solver at the pin as a test-only module, fetched by commit, with nothing of it copied into this repository; an adapter that hands it NuoCAD's sketches through `SketchSolver`. The measurements of "KS0 in more detail", and a report for the owner's go or no-go. Its module is not published | the owner's word to start (decision 7), given 2026-12-27. What it must show is the plan's proposal until the owner changes it | M |
 | **KS1 Sketches in the API** | The solve request, its report and the sketch's types in `kernel/api`, with the generated TypeScript. `SketchSolver` becomes an adapter over the request, as `src/kernel/module.ts` is for solids. The debug record and the reproduction file of a solve | KS0's go. `kernel/api` and the generator: from KM1 where the kernel's steps run, and built by KS1 for the sketch part alone where they do not | S |
-| **KS3 The Rust solver** | Upstream's solver behind the same request, published as a release asset with its list of licences. Both solvers run side by side in the kernel lane until they agree or a difference is explained. Then the Rust one is the default, recorded sessions whose positions moved are recorded again with the reason, and PlaneGCS goes with its translation and with everything that names its package: the peer dependency an embedding app installs today, `initPlanegcsSolver`, which `src/lib/index.ts` exports and three scripts call (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), `NOTICE`, its line in `licenses/sources.txt`, `scripts/lgpl-sources.sh`, `scripts/package-check.sh`, the plugin's lock (`scripts/plugin-runtime-lock.sh`, which installs PlaneGCS by name) and the runtime's option for its file. The tests that stand on PlaneGCS's package (`tests/planegcs-restart.test.ts` replaces the package's own functions) get tests on the new file first: a trap on request, a second trap, a load that fails and a solve during the load. NuoCAD's size guards for sketches, the solver's and the drawing import's, change to upstream's limits and are tested. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start | KS0's go; KS1 | L |
+| **KS3 The Rust solver** (built 2026-12-28, "What was built (KS3)") | Upstream's solver behind the same request, published as a release asset with its list of licences. Both solvers run side by side in the kernel lane until they agree or a difference is explained. Then the Rust one is the default, recorded sessions whose positions moved are recorded again with the reason, and PlaneGCS goes with its translation and with everything that names its package: the peer dependency an embedding app installs today, `initPlanegcsSolver`, which `src/lib/index.ts` exports and three scripts call (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), `NOTICE`, its line in `licenses/sources.txt`, `scripts/lgpl-sources.sh`, `scripts/package-check.sh`, the plugin's lock (`scripts/plugin-runtime-lock.sh`, which installs PlaneGCS by name) and the runtime's option for its file. The tests that stand on PlaneGCS's package (`tests/planegcs-restart.test.ts` replaces the package's own functions) get tests on the new file first: a trap on request, a second trap, a load that fails and a solve during the load. NuoCAD's size guards for sketches, the solver's and the drawing import's, change to upstream's limits and are tested. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start | KS0's go; KS1 | L |
+
+**What was built (KS3), 2026-12-28.** The Rust solver solves every sketch, and PlaneGCS is gone with everything that named
+it. Where the step came out differently from its row, or decided something:
+
+- **The small file.** The curve functions the solver asks of upstream's geometry kernel are NuoCAD's own
+  (`kernel/sketch-curves`), so the file holds no solidcore: 1.6 MB, 0.34 MB with Brotli, instead of 1.62 MB with it.
+- **Getting the file.** `scripts/kernel/sketch-file.sh` names it by a hash of its sources, fetches it from the release of
+  that name and builds it where there is none. The regular lane needs no published file for that: in CI one job builds it
+  for the others (`.github/workflows/sketch-solver.yml`). Publishing is by hand, from `main`, with the owner's word.
+- **Every solved sketch is held against its constraints** and refused, by name, where it misses one
+  (`src/sketch/constraint-error.ts`): by more than 0.000001 mm, ten times that for Smooth (the owner's decision). In a sketch
+  wider than a metre the measure grows with its extent, since the positions themselves are coarser there. That also
+  decides about points some 600,000 mm from the origin: a smooth join 0.00001 mm off there is accepted.
+- **Crashes:** the sketch a crash happened on can be saved, by a user (Help › Save Sketch Solver Report) and by an agent
+  (`sketch.solver_report`). A crash names the file and line in the crates' sources, and the saved sketch crashes a build
+  with symbols the same way, so the release build keeps none. The debug record of a solve that merely fails is not kept:
+  the design itself has everything that failed.
+- **Size guards** are upstream's: 4,000 unknowns in one connected group, for a sketch and for a drawing that is imported.
+- **The side-by-side comparison** of both solvers went with PlaneGCS. Its last results are the gate's report and what the
+  recorded sessions' new golden files say.
+- **Open:** a rounded corner that comes out mirrored is refused (`TODOS.md`), and constraints on free-form curves that the
+  solver holds and NuoCAD does not offer yet (`TODOS.md`).
 
 **What runs side by side.** The owner asked on 2026-12-27 for the steps that can run in parallel to be started,
 up to six at a time. From the start that is three pieces of work, because everything else waits for a gate. Six

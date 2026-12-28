@@ -50,7 +50,7 @@ describe("degrees of freedom and redundancy, reported on the oracle sketches", (
   // Value: protects=the solver report an agent reads says what the oracle cases' geometry already shows: every recipe
   // sketch is fully constrained, with nothing redundant or failing; fails_when=sketch.inspect miscounts DOF on arcs,
   // circles, construction or symmetry (a case whose totals pass while its report says it can move), or names a needed
-  // constraint redundant; why_new=the milestone's second clause; seam=planegcs; no_claim=per-entity flags.
+  // constraint redundant; why_new=the milestone's second clause; seam=the solver; no_claim=per-entity flags.
   run(`each recipe sketch reads fully constrained${waits}`, () => {
     for (const name of CASES) {
       const { ops, sketch } = openSketch(name);
@@ -59,7 +59,7 @@ describe("degrees of freedom and redundancy, reported on the oracle sketches", (
   });
 
   // Value: protects=a dimension left out shows as freedom; fails_when=the report reads 0 from the drawn positions instead
-  // of the constraints; why_new=the case above only shows 0; seam=planegcs; no_claim=the exact count per case.
+  // of the constraints; why_new=the case above only shows 0; seam=the solver; no_claim=the exact count per case.
   run(`one dimension left out leaves freedom${waits}`, () => {
     for (const name of CASES) {
       const { ops, sketch } = openSketch(name, (s) => {
@@ -75,7 +75,7 @@ describe("degrees of freedom and redundancy, reported on the oracle sketches", (
 
   // Value: protects=a constraint the sketch holds without is named redundant, and the sketch still reads fully
   // constrained; fails_when=redundancy is not reported, or a redundant constraint makes the solve fail;
-  // why_new=the milestone's second clause; seam=planegcs; no_claim=which of the two equal constraints is named.
+  // why_new=the milestone's second clause; seam=the solver; no_claim=which of the two equal constraints is named.
   run(`a constraint added twice is named redundant${waits}`, () => {
     const { ops, sketch } = openSketch("19-l-bracket-constrained");
     const again = ops.execute("sketch.constraint.horizontal_vertical", { line: "l1", mode: "horizontal" }, meta(ops, "l1 level again"));

@@ -160,7 +160,7 @@ Two more, in descending order of novelty:
 - **No AGPL dependencies.** NuoCAD ships under the Business Source License 1.1 (free personal
   and internal use, including internal tools, evaluation, testing and development; commercial
   licence for any external offering, free or paid; see `LICENSE`).
-  MIT dependencies (replicad, three.js, Pi) and LGPL peers (replicad-opencascadejs, planegcs)
+  MIT dependencies (replicad, three.js, Pi) and an LGPL peer (replicad-opencascadejs; planegcs too until 2026-12-28)
   are both fine. The browser distribution includes notices and sources for the LGPL peers.
   The AGPL rules out reusing Chili3d's application layer. See the sketcher note under Approaches Considered.
 
@@ -747,7 +747,7 @@ opposite answers.
 
 | Component | Solves | License | Verdict |
 |--------------------|--------------------|-------------|--------------------------|
-| PlaneGCS | 2D sketch constraints | LGPL-2.0+ | **Already ported** — `@salusoft89/planegcs`, do not re-port |
+| PlaneGCS | 2D sketch constraints | LGPL-2.0+ | **Already ported** — `@salusoft89/planegcs`, do not re-port *(2026-12-28: replaced by solidcraft's Rust solver)* |
 | OndselSolver | 3D assembly constraints + multibody dynamics | LGPL-2.1 | **Port, later** |
 | ElementMap / TopoShape | Topological naming (Realthunder) | LGPL-2.1+ | **Do not port. Read.** |
 | App::Document recompute | Parametric dependency graph | LGPL-2.1+ | **Do not port. Already have it.** |
@@ -2290,7 +2290,7 @@ Three calls in this document were revised by the owner on 2026-10-18 and confirm
    with planegcs as the first implementation (gate decision uc2b) and solidcraft's own LM solver as a
    later second one. *(2026-12-27: the kernel plan, `docs/plans/2026-12-27-occt-kernel-module.md`, "The sketch
    solver", takes that second one as upstream's Rust compiled to WebAssembly, in PlaneGCS's place, and not as a
-   port to TypeScript; the owner decided so that day.)*
+   port to TypeScript; the owner decided so that day. 2026-12-28: done, PlaneGCS is gone.)*
 3. **Fillet, chamfer, shell, draft, hole, patterns, mirror, loft and sweep are interface methods.**
    Where v1 excluded "fillet and chamfer as a general op surface", the plan puts them in the
    interface; implementation order is the guide's roadmap, which (gate decision uc4c) puts a

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The sketch solver's lane (docs/plans/2026-12-27-occt-kernel-module.md, steps KS0 and KS1): checks that the TypeScript of
-# the kernel's requests is what kernel/api generates, builds upstream's Rust sketch solver behind them as a WebAssembly
-# file, asks it what the app would, and runs it beside PlaneGCS. scripts/test.sh --kernel runs it; it needs cargo and,
-# once, the network: the first run downloads about 200 MB of upstream's source (solver-source.sh, which also applies
-# NuoCAD's fixes to it). It takes about 3 minutes. Nothing it builds is published.
+# The sketch solver's lane (docs/plans/2026-12-27-occt-kernel-module.md, steps KS0 to KS3): checks that the TypeScript of
+# the kernel's requests is what kernel/api generates and how NuoCAD's own Rust is written, builds upstream's Rust sketch
+# solver behind those requests as a WebAssembly file (sketch-build.sh), asks it what the app would, and runs the tests that
+# rest on it. scripts/test.sh --kernel runs it; it needs cargo and, once, the network: the first run downloads about 200 MB
+# of upstream's source (solver-source.sh, which also applies NuoCAD's fixes to it). It takes about 3 minutes.
 # Exit 0 ok · 1 a check failed · 2 usage · 3 environment.
 #
 #   scripts/kernel/lane-sketch.sh [--build-only] [--solidcore]
@@ -37,6 +37,7 @@ if ! grep -qF "rev = \"$PIN\"" "$ROOT/kernel/sketch/Cargo.toml"; then
 fi
 need_tool cargo "https://rustup.rs (rustup reads the version from kernel/rust-toolchain.toml)"
 need_tool node "brew install node (≥ 22)"
+need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
 
 # The generated TypeScript, before anything long is built.
 (cd "$ROOT/kernel" && cargo run --quiet --locked -p xtask -- types --check) || exit 1
@@ -58,52 +59,14 @@ export CARGO_BUILD_WARNINGS=allow
 # shellcheck disable=SC2086
 (cd "$CRATE" && cargo test --quiet --locked --lib $CURVES) || exit 1
 
-# The file goes to others, so it names no folder of this computer: a panic says kernel/sketch/src/solve.rs. That also makes
-# two computers' builds of the same sources alike.
-export RUSTFLAGS="--remap-path-prefix=$ROOT/= --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src/=crates/"
-# The two builds have a target directory each, so that they can run side by side.
-build() { # name, cargo arguments...
-  local name=$1; shift
-  (cd "$CRATE" && CARGO_TARGET_DIR=target/$name cargo build --quiet --release --locked --target wasm32-unknown-unknown "$@")
-}
-BUILDS=plain BUILT=yes
-[ "$SOLIDCORE" = no ] || BUILDS="plain solidcore"
-build plain & plain=$!
-[ "$SOLIDCORE" = no ] || build solidcore --features solidcore || BUILT=no
-wait "$plain" || BUILT=no
-[ "$BUILT" = yes ] || { echo "kernel/wasm-sketch does not build (cargo's message is above)" >&2; exit 1; }
-
-# The file asks its host for the time (clock/), and for nothing else: no JavaScript glue.
-cd "$ROOT"
-for name in $BUILDS; do
-  node --input-type=module -e '
-    import { readFileSync } from "node:fs";
-    import { brotliCompressSync, gzipSync } from "node:zlib";
-    const [name, file] = process.argv.slice(1), bytes = readFileSync(file);
-    const asks = WebAssembly.Module.imports(new WebAssembly.Module(bytes)).map((i) => `${i.module}.${i.name}`).sort();
-    console.log(`${name}: ${bytes.length} bytes, ${gzipSync(bytes, { level: 9 }).length} with gzip, ${brotliCompressSync(bytes).length} with brotli; asks its host for ${asks.join(", ")}`);
-    if (asks.some((a) => a !== "nuocad.now")) { console.error("the file asks its host for something else"); process.exit(1); }
-  ' "$name" "$CRATE/target/$name/wasm32-unknown-unknown/release/nuocad_kernel_wasm_sketch.wasm"
-  if LC_ALL=C grep -aqF -e "$ROOT" -e "$HOME/" "$CRATE/target/$name/wasm32-unknown-unknown/release/nuocad_kernel_wasm_sketch.wasm"; then
-    echo "the file $name names a folder of this computer" >&2
-    exit 1
-  fi
-done
-# Where the app, the tests and the package's build take it from (src/sketch/solver-file.ts).
-mkdir -p kernel/build/sketch
-cp "$CRATE/target/plain/wasm32-unknown-unknown/release/nuocad_kernel_wasm_sketch.wasm" kernel/build/sketch/nuocad-sketch.wasm
+# shellcheck disable=SC2046
+"$HERE/sketch-build.sh" $([ "$SOLIDCORE" = no ] || echo --solidcore)
 [ "$BUILD_ONLY" = no ] || exit 0
 
-OUT=$(mktemp -d "${TMPDIR:-/tmp}/lane-sketch.XXXXXX")
-trap 'rm -rf "$OUT"' EXIT
+cd "$ROOT"
 node --import tsx scripts/kernel/sketch/requests.ts
 # shellcheck disable=SC2046
 node --import tsx scripts/kernel/sketch/freeform.ts --check $([ "$SOLIDCORE" = no ] || echo --solidcore)
-node --import tsx scripts/kernel/sketch/recordings.ts "$OUT" --jobs 4
-node --import tsx scripts/kernel/sketch/summary.ts "$OUT" --check
-# What a solve needs beyond the sketch: the state it was last solved in, the spot a line was grabbed at, and the pattern
-# copies it leaves out. These tests fail without them.
-KS0_MODE=rust bunx vitest run --config scripts/kernel/sketch/vitest.config.ts --reporter=dot \
-  tests/drag.test.ts tests/sketch-pattern.test.ts tests/sketch-offset.test.ts
-KS0_MODE=rust bunx vitest run --config scripts/kernel/sketch/vitest.config.ts --reporter=dot \
-  tests/sketch-dimension-inputs.test.ts -t "takes a text along where|tries the other side for a value it keeps"
+# The tests that rest on the file most. scripts/test.sh --all runs every test on it.
+bunx vitest run --reporter=dot tests/constraint-error.test.ts tests/drag.test.ts tests/sketch-*.test.ts \
+  tests/solver-*.test.ts

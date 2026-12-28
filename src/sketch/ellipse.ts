@@ -77,7 +77,7 @@ export function ellipseOfAxis(m: SketchModel, l: string): string | undefined {
   })?.id;
 }
 
-/** Why a constraint naming an ellipse's curve is refused, or null. planegcs solves its own ellipse: a point on it, a
+/** Why a constraint naming an ellipse's curve is refused, or null. A point on it, a
  *  line tangent to it and its minor radius (a radius dimension, as upstream) are held, and Equal holds two ellipses'
  *  minor radii equal (NuoCAD's own: upstream refuses it, and its Mirror leaves a copied ellipse's radius free);
  *  Concentric, a diameter, Equal to a circle or an arc and tangency to anything but a line are not ported. */

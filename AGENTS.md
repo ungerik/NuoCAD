@@ -56,31 +56,30 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 
 ## Testing
 
-- `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, app and desktop release builds, doc checks, fixtures; no cargo, no network.
+- `bun install --frozen-lockfile` once (network) and `scripts/kernel/sketch-file.sh` (network, or cargo with rustup; once,
+  and again after each change of the sketch solver's sources), then `scripts/test.sh --all`: type check, vitest, app and
+  desktop release builds, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`, and optional `scripts/test.sh --bench` (BenchCAD STEP-comparison cases, run for changes to `src/kernel/` or `src/ops/replay.ts`).
 - While working, `scripts/test.sh --affected` runs only the vitest files that the branch's changes can affect, committed or
   not (`--since HEAD`: only what is not committed yet; `--list`: only names them), and the whole suite when it cannot tell.
   It is no check before a pull request: `scripts/test.sh --all` still is. It cannot see which files a test opens by path:
   `tests/affected.ts` lists those, so a test that comes to open another file gets it added there.
-- The kernel code (`kernel/`, not used by the app) has lanes of its own: `scripts/test.sh --kernel` runs every executable
+- The kernel code (`kernel/`, of which the app uses the sketch solver) has lanes of its own: `scripts/test.sh --kernel` runs every executable
   `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel module's, `lane-occt.sh`, needs Docker and, once, the
   network. Run it for a change to `kernel/` (but `sketch/`, `sketch-curves/` and `wasm-sketch/`), `src/kernel/module.ts`, `src/kernel/client/`,
-  `src/kernel/generated/`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh` and `solver-source.sh`),
+  `src/kernel/generated/`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `solver-source.sh`, `sketch-build.sh` and
+  `sketch-file.sh`),
   `licenses/sources.txt`, `tests/kernel-gate/` or `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`.
 - The sketch solver's lane, `scripts/kernel/lane-sketch.sh`, is for changes to `src/sketch/`, `kernel/sketch/`,
   `kernel/sketch-curves/`, `kernel/wasm-sketch/`, the sketch requests in `kernel/api/`, `kernel/rust-toolchain.toml`, `kernel/Cargo.toml`,
   `kernel/Cargo.lock`, `kernel/xtask/src/types.rs`, `src/kernel/client/sketch.ts` or `src/kernel/generated/sketch.ts`, and
   for changes to what a replay hands a solver (`lastSolved` in `src/ops/replay.ts`). It needs cargo with rustup and network
   access on the first run. For all of these but the last, and for changes to `scripts/kernel/lane-sketch.sh`,
-  `scripts/kernel/solver-source.sh`, `scripts/kernel/sketch/` or the workflow, CI runs it in
+  `scripts/kernel/solver-source.sh`, `scripts/kernel/sketch-build.sh`, `scripts/kernel/sketch/` or the workflow, CI runs it in
   `.github/workflows/kernel-sketch.yml`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
-- The sketch lane names new or re-recorded sessions and demos but skips them in the comparison with
-  `scripts/kernel/sketch/expected.json`. To include them or accept an intentional change in the counts, run
-  `node --import tsx scripts/kernel/sketch/recordings.ts <dir>` after the build with a new or empty directory.
-  Run `bun scripts/kernel/sketch/summary.ts <dir> --write` on those results and review the diff.
-- CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`). A failing share runs the same way locally.
+- CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`), after one that gets the sketch solver's file for them (`sketch-solver.yml`). A failing share runs the same way locally.
 - Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,
   `scripts/bench-startup.ts` (first paint to first solid). Compare only runs made side by side on one machine; a faster
   way must give the same answers (the golden sessions, and the old code beside the new one on recorded sketches).
