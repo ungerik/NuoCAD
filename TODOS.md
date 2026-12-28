@@ -883,7 +883,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   kernel in Rust and TypeScript types generated from it; it replaces replicad and its OCCT build. The Rust API starts
   from today's `GeometryKernel`, may change it, and does not mirror OCCT; the adapter (`src/kernel/replicad.ts`) and
   NuoCAD's own geometry move from TypeScript to Rust. **The slice of KM0 (the kernel gate) is built and measured
-  (`docs/kernel-gate-km0.md`), and its report waits for the owner's go or no-go.** The two gates started on 2026-12-27
+  (`docs/kernel-gate-km0.md`), and the owner said go on 2026-12-28.** The two gates started on 2026-12-27
   (the owner's word, after a first "not now" the same day): KM0 and KS0 run side by side, as three
   pieces of work, and every later step waits for its gate's go, which is the owner's. How step KM0 (the kernel gate) is
   measured is fixed in `docs/kernel-gate-km0-measuring.md` (the slice's 13 methods, the frozen set of tests and

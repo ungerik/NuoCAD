@@ -9,9 +9,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad, and nothing in it changes.
 
 The second piece of work on the gate of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`, step KM0: one slice
-of a kernel module of NuoCAD's own, measured against today's adapter). The report, with what the owner has to decide, is
+of a kernel module of NuoCAD's own, measured against today's adapter). The report is
 `docs/kernel-gate-km0.md`: five of the six results needed for a go are met, while the projected compressed size (+6.3% to
-+17.9% against a bound of +10%) is not decided and is the owner's call.
++17.9% against a bound of +10%) reaches across the bound. The owner said go on 2026-12-28.
 
 - **A kernel module built in this repository** (`kernel/`): OpenCascade at the pinned commit, a thin C++ shim, thirteen
   operations in Rust, and TypeScript types generated from the Rust API. `src/kernel/module.ts` exposes those thirteen
@@ -24,7 +24,7 @@ of a kernel module of NuoCAD's own, measured against today's adapter). The repor
   (`kernel/geom-solidcore` under Apache-2.0 alone, `kernel/occt/patches/` under OpenCascade's LGPL 2.1 with exception), and
   the notices of the code it was translated from are in `kernel/NOTICE`. The licence of NuoCAD itself is unchanged.
 
-## Unreleased: how the kernel gate is measured (2026-12-27)
+## v0.13.2 (2026-12-28): how the kernel gate is measured
 
 This is no port iteration, so it names no solidcraft commit. It adds tests, scripts and a report, and changes nothing in
 the app.
@@ -49,6 +49,17 @@ slice exists. The report is `docs/kernel-gate-km0-measuring.md`.
 - **The OCCT classes today's adapter uses** (`docs/kernel-gate-km0-occt-classes.md`), read from its source and from
   replicad's, and a C++ file that calls their constructors and methods (leaving out 23 unbindable or unused overloads),
   so that the module's size can be measured before its kernel is written.
+
+## v0.13.1 (2026-12-28): faster local test runs
+
+This is no port iteration, so it names no solidcraft commit. Nothing in the app changes.
+
+- **The script checks run at the same time.** `scripts/test.sh --fixtures`, also a part of `--all`, runs the earlier
+  cases, plus new ones for the parts and the new lane, in ten parts side by side. A part that fails, ends early or
+  runs no case fails the stage.
+- **`scripts/test.sh --affected` runs only the tests a change can affect**, for use while working. It prints which
+  files it chose and why, names tests this machine skips, and runs the whole suite when it cannot tell.
+  `scripts/test.sh --all` still runs every check and still comes before every pull request, and CI runs every test.
 
 ## v0.13.0 (2026-12-27): saving to Git, GitHub and the cloud, design links, and Section Analysis
 

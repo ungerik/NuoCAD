@@ -12,7 +12,8 @@ A **recorded session** is a design's steps in a file with the answers they gave 
 the set of bodies one caller holds in it. A **trap** is WebAssembly's word for a crash: the engine ends the module in the
 middle of a call.
 
-This report is for the owner, who decides on go or no-go. Nothing of the next steps has begun.
+This report was written for the owner, who decides on go or no-go. **The owner said go on 2026-12-28,** with the sixth result below
+(the size) open. Nothing of the next steps has begun.
 
 ## The result
 
@@ -27,7 +28,7 @@ Decision 4 of the plan (what the gate must show for a go) names six results:
 | 5 | No step of the timing table is more than 10% slower than today | **Met.** Every step is faster: extrude −39.5%, fillet −14.5%, tessellate −5.1%, amend −15.7% ("Time") |
 | 6 | The compressed size projected for all families is at most 10% above today's 4.85 MB | **Not decided.** The projection is 5.15 to 5.72 MB, +6.3% to +17.9%; the bound of 5.33 MB lies inside it ("Size") |
 
-**What the owner decides:** go or no-go, with the sixth result open. The plan makes a projection that reaches across the
+**What the owner had to decide:** go or no-go, with the sixth result open. The answer was go. The plan makes a projection that reaches across the
 bound the owner's call, like a missed bound and never a pass. What speaks for each side is under "Size".
 
 The other measurements change the plan in one place:

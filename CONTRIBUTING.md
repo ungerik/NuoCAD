@@ -47,7 +47,8 @@ NuoCAD. Third-party material remains subject to its own terms.
 important ones:
 
 - Run `bun install --frozen-lockfile` once, then `scripts/test.sh --all`: type check, unit tests,
-  app build, doc checks and script fixtures. All must pass.
+  app build, doc checks and script fixtures. All must pass. While working,
+  `scripts/test.sh --affected` runs only the tests a change can affect; it does not replace `--all`.
 - A change lands with its test, and a new or changed command lands with a recorded session that
   uses it ([tests/sessions/README.md](tests/sessions/README.md)).
 - Before planning a feature, read [docs/plans/README.md](docs/plans/README.md). The idea is often

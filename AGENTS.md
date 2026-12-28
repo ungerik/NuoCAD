@@ -58,6 +58,10 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 
 - `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, app and desktop release builds, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`, and optional `scripts/test.sh --bench` (BenchCAD STEP-comparison cases, run for changes to `src/kernel/` or `src/ops/replay.ts`).
+- While working, `scripts/test.sh --affected` runs only the vitest files that the branch's changes can affect, committed or
+  not (`--since HEAD`: only what is not committed yet; `--list`: only names them), and the whole suite when it cannot tell.
+  It is no check before a pull request: `scripts/test.sh --all` still is. It cannot see which files a test opens by path:
+  `tests/affected.ts` lists those, so a test that comes to open another file gets it added there.
 - The kernel module (`kernel/`, not used by the app) has a lane of its own, `scripts/test.sh --kernel`: it needs Docker
   and, once, the network, and runs every executable `scripts/kernel/lane-*.sh`. Run it for a change to `kernel/`,
   `src/kernel/module.ts`, `src/kernel/client/`, `src/kernel/generated/`, `scripts/kernel/`, `licenses/sources.txt`,
