@@ -6,7 +6,7 @@
 //
 // Two tests of the set differ then (docs/kernel-gate-km0.md, "Bodies as bytes"), so the kernel's lane does not run it.
 //
-// With KERNEL_INPUTS=1 the bodies stay as they are, and each operation is checked instead for what it does to the bodies it
+// With NUOCAD_KERNEL_INPUTS=1 the bodies stay as they are, and each operation is checked instead for what it does to the bodies it
 // is given: it fails when their bytes are others after it.
 
 import type { Body, GeometryKernel } from "../../src/kernel/types.js";
@@ -28,7 +28,7 @@ function bodies(x: unknown, f: (b: Body) => Body): unknown {
 
 /** `kernel` with the slice's methods as said above. */
 export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
-  const inputs = process.env.KERNEL_INPUTS === "1", written = new WeakMap<Body, Uint8Array>();
+  const inputs = process.env.NUOCAD_KERNEL_INPUTS === "1", written = new WeakMap<Body, Uint8Array>();
   const readBack = (b: Body): Body => {
     if (!inputs) return kernel.readBody(kernel.writeBody(b));
     written.set(b, kernel.writeBody(b));

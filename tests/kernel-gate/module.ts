@@ -15,7 +15,7 @@ export const MODULE_FOLDER = path.resolve(import.meta.dirname, "../..", process.
 export async function moduleFiles(): Promise<{ readonly start: StartModule; readonly source: ModuleSource }> {
   const { default: own } = (await import(/* @vite-ignore */ pathToFileURL(path.join(MODULE_FOLDER, "nuocad-kernel.js")).href)) as { default: StartModule };
   // The sanitizers of the checked builds write what they find there. The lane reads it from a file: a test's console is lost.
-  const errors = process.env.KERNEL_ERRORS;
+  const errors = process.env.NUOCAD_KERNEL_ERRORS;
   const start: StartModule = errors ? (options) => own({ ...options, printErr: (line: string) => fs.appendFileSync(errors, `${line}\n`) }) : own;
   // Read here: in a test's browser environment the module would ask the page's server for its file.
   return { start, source: { module: WebAssembly.compile(fs.readFileSync(path.join(MODULE_FOLDER, "nuocad-kernel.wasm"))) } };

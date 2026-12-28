@@ -40,12 +40,12 @@ export NUOCAD_KERNEL_MODULE=$FOLDER
 step "the module's own checks"
 OUT=$(mktemp)
 # What the module itself writes: a sanitizer's findings, after which the one for undefined behaviour goes on.
-export KERNEL_ERRORS=$OUT.errors
-trap 'rm -f "$OUT" "$KERNEL_ERRORS"' EXIT
+export NUOCAD_KERNEL_ERRORS=$OUT.errors
+trap 'rm -f "$OUT" "$NUOCAD_KERNEL_ERRORS"' EXIT
 sound() {
-  if cat "$OUT" "$KERNEL_ERRORS" 2>/dev/null | grep "runtime error:" | sort | uniq -c | head -40 | grep .; then echo "the sanitizer found undefined behaviour" >&2; exit 1; fi
+  if cat "$OUT" "$NUOCAD_KERNEL_ERRORS" 2>/dev/null | grep "runtime error:" | sort | uniq -c | head -40 | grep .; then echo "the sanitizer found undefined behaviour" >&2; exit 1; fi
 }
-if ! bunx vitest run --config scripts/kernel/vitest.config.ts >"$OUT" 2>&1; then cat "$OUT" "$KERNEL_ERRORS" 2>/dev/null || true; exit 1; fi
+if ! bunx vitest run --config scripts/kernel/vitest.config.ts >"$OUT" 2>&1; then cat "$OUT" "$NUOCAD_KERNEL_ERRORS" 2>/dev/null || true; exit 1; fi
 cat "$OUT"
 sound
 if [ "$VARIANT" != release ]; then
@@ -53,7 +53,7 @@ if [ "$VARIANT" != release ]; then
   [ "$VARIANT" != asan ] || exit 0
   step "the frozen set on this build, and whether an operation changes the bodies it is given"
   AGREES=0
-  KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts || AGREES=1
+  NUOCAD_KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts || AGREES=1
   # Also when the set fails: undefined behaviour may be why.
   sound
   exit "$AGREES"
@@ -64,4 +64,4 @@ bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts
 step "beside today's adapter, unrelated memory allocated before each call"
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --disturb
 step "whether an operation changes the bodies it is given"
-KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts
+NUOCAD_KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts

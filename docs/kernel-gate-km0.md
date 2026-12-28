@@ -21,10 +21,10 @@ Decision 4 of the plan (what the gate must show for a go) names six results:
 | # | Needed for a go | Result |
 |---|---|---|
 | 1 | The module builds in CI with stable toolchains, and the match of Rust and Emscripten is shown, not assumed | **Met.** Rust 1.101.0 with Emscripten 7.0.0, both stable releases. The match is read from the image Rust's own release was built in ("The toolchain") |
-| 2 | The slice agrees with today's adapter on every existing test and recorded session that uses only its methods | **Met.** 2,406 of 2,406 tests, no result differs, also with memory disturbed before each call. Fifteen tests of the set's candidates were left out by name before the slice existed ("The same answers") |
+| 2 | The slice agrees with today's adapter on every existing test and recorded session that uses only its methods | **Met.** 2,406 of 2,406 tests, no result differs, also with memory disturbed before each call. Left out by name before the slice existed: fifteen tests. Not reached: 46 more that start a kernel of their own ("The same answers") |
 | 3 | One request and one response of each form pass through the generated TypeScript types | **Met** ("It runs") |
 | 4 | A failed fillet and a caught panic leave the session with the bodies it had, and the next call works | **Met** ("Failures") |
-| 5 | No step of the timing table is more than 10% slower than today | **Met.** Every step is faster: extrude −39.5%, fillet −13.9%, tessellate −6.2%, amend −16.4% ("Time") |
+| 5 | No step of the timing table is more than 10% slower than today | **Met.** Every step is faster: extrude −39.5%, fillet −14.5%, tessellate −5.1%, amend −15.7% ("Time") |
 | 6 | The compressed size projected for all families is at most 10% above today's 4.85 MB | **Not decided.** The projection is 5.15 to 5.72 MB, +6.3% to +17.9%; the bound of 5.33 MB lies inside it ("Size") |
 
 **What the owner decides:** go or no-go, with the sixth result open. The plan makes a projection that reaches across the
@@ -228,22 +228,22 @@ What the owner can weigh:
 
 `scripts/kernel/timing.ts` builds the plate of the timing table of 2026-11-21 (every edge rounded at 2 mm) on today's adapter and on the
 module, each in a process of its own, taking turns. The table gives milliseconds: warm is the median of ten runs. Apple M5 Pro, 18 cores,
-macOS, Node 24.22.0. The load average was 1.8 before and 2.8 after; the script calls a run fit for a decision up to 2 and 4.
+macOS, Node 24.22.0. The load average was 1.8 before and 2.1 after; the script calls a run fit for a decision up to 2 and 4.
 
 | Step | Today | Module | Warm, against today | Cold, today → module |
 |---|---|---|---|---|
-| Extrude | 3.8 | 2.3 | **−39.5%** | 24.6 → 24.9 |
-| Fillet every edge | 44.9 | 38.7 | **−13.9%** | 80.5 → 73.1 |
-| Tessellate at 0.01 mm | 25.1 | 23.5 | **−6.2%** | 36.1 → 35.2 |
-| Amend the extrude | 48.7 | 40.7 | **−16.4%** | 54.7 → 45.7 |
-| Load the module | 57.1 | 19.9 | −65.1% | 57.2 → 20.3 |
-| Import the adapter's code | 29.4 | 0.9 | −96.9% | 29.7 → 0.9 |
-| An empty call | 0.000099 | 0.000006 | −93.9% | 0.0225 → 0.0390 |
+| Extrude | 3.9 | 2.3 | **−39.5%** | 23.6 → 25.3 |
+| Fillet every edge | 45.6 | 38.9 | **−14.5%** | 80.4 → 72.9 |
+| Tessellate at 0.01 mm | 24.8 | 23.5 | **−5.1%** | 35.9 → 34.9 |
+| Amend the extrude | 48.2 | 40.7 | **−15.7%** | 54.4 → 46.4 |
+| Load the module | 56.4 | 18.2 | −67.7% | 56.5 → 19.4 |
+| Import the adapter's code | 29.4 | 0.9 | −97.0% | 29.7 → 4.9 |
+| An empty call | 0.000103 | 0.000006 | −94.0% | 0.0142 → 0.0110 |
 
 - **The bound of 10% goes by the first four rows, warm.** Both adapters build the same solid: 4,848 vertices, 8,340 triangles, the same volume.
-- **It is no chance:** fifty runs of each step gave −40.3%, −14.0%, −7.3% and −15.3%. For those the processor was at least 82% idle, but the load
+- **It is no chance:** fifty runs of each step, with the timing script as it was before its last review, gave −40.3%, −14.0%, −7.3% and −15.3%. For those the processor was at least 82% idle, but the load
   average was above the script's limit, so they only support the table.
-- **Cold,** the first extrude takes 0.3 ms longer than today and the first empty call 0.02 ms; everything else is faster.
+- **Cold,** the first extrude takes 1.7 ms longer than today; everything else is faster.
 - **The empty call** reads a number that is already there. A real operation also writes its request and answer as JSON, which is in the four rows.
 
 ## The same answers
@@ -258,10 +258,10 @@ The frozen set is 1,986 tests and 57 recorded sessions, which a run passes as 2,
 | In today's place, nothing compared | 2,397 | nine tests look into today's OCCT or replicad themselves (below) |
 
 - **Order:** faces, edges and corners come in the same order in every call.
-- **Bits:** of 3.3 million numbers, 99.97% to 100% are the same bit for bit, by method. The largest difference is 5.3 billionths of what the
+- **Bits:** of 9.9 million numbers, those of the meshes among them, 99.92% to 100% are the same bit for bit, by method. The largest difference is 5.3 billionths of what the
   tolerance allows. The checks under "It runs" give the same bits in Node, Bun and Chrome.
 - **Refusals:** 138 calls are refused by both, with the same sentence.
-- **Meshes:** 2,619 of 2,692 have the same triangles. The other 73 have the same points to the last bit and as many triangles, and cut some
+- **Meshes:** 2,619 of 2,692 have the same triangles. The other 73 have the same points and as many triangles, and cut some
   faces into other triangles between them.
 
 | Method | Calls | Refused by both | Numbers the same bit for bit |
@@ -273,7 +273,7 @@ The frozen set is 1,986 tests and 57 recorded sessions, which a run passes as 2,
 | `transform` | 1,520 | 0 | 99.972% |
 | `measure` | 8,979 | 0 | 99.997% |
 | `topology` | 183 | 0 | 100% |
-| `tessellate` | 2,695 | 3 | 100% |
+| `tessellate` | 2,695 | 3 | 99.921% |
 | `faceSurfaces` | 1,948 | 4 | 100% |
 | `meets` | 1,540 | 0 | yes or no |
 | `facesShare` | 25 | 0 | yes or no |
@@ -284,6 +284,13 @@ The frozen set is 1,986 tests and 57 recorded sessions, which a run passes as 2,
 `tests/kernel-gate/left-out.ts` names each with its reason. Four hand the kernel a body made by hand round a replicad shape
 (`stl-export`, `tessellation`), two reach into today's OCCT instance (`fillet-features`), and those of `ui-datums` share a runtime
 that calls `edgesAt`, a method outside the slice. No test and no session was left out because of the module.
+
+**Not reached:** 46 more tests call only these methods, but on a kernel they start themselves (`OWN_KERNEL` in the same file), as a program
+that embeds NuoCAD does. The harness cannot put another adapter there, so they ran on today's. They run on the module once the app uses it,
+which is step KM3 (the switch).
+
+**The harness became stricter after the slice was built:** the measuring's own reviews added checks, mostly of meshes. The module was not
+changed for them. All numbers here are from the stricter one (commit `d5b98d4d` of the measuring's branch).
 
 **Alone, nine tests fail** that pass beside today's adapter: four of `fillet-features` and four of `primitives` count the objects in
 today's OCCT, and one of `step-import` reads replicad's shape. Step KM1 (the API step, which sorts the tests by kind) deals with
