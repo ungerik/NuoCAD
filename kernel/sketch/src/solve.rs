@@ -32,7 +32,7 @@ pub fn solve(request: &SolveSketch) -> Result<SolvedSketch, Fault> {
         None if held => trace::stage("solve", || trace::solve("with what is held", || up::solve_with(&mut of.sketch, &hold, None, Analysis::Full, None))),
         None => trace::stage("solve", || as_it_stands(&mut of.sketch)),
     };
-    answer(&of, &report, Vec::new())
+    answer(&mut of, &report, Vec::new(), &hold)
 }
 
 /// The solve after an edit, for a sketch whose geometry is taken for its last solved state: each value is measured on it.
@@ -78,14 +78,14 @@ fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fa
     let moved = of.sketch.points.iter().zip(was.points.iter()).any(apart) || of.sketch.curves.iter().zip(was.curves.iter()).any(resized);
     if !moved {
         let report = trace::stage("solve", || after_edit("from the last solved state", &mut of.sketch, &old));
-        return answer(&of, &report, Vec::new());
+        return answer(&mut of, &report, Vec::new(), &Hold::default());
     }
     let start = of.sketch.clone();
     let stored: Vec<_> = was.points.iter().map(|p| p.pos).collect();
     let jump = || up::solve_after_edit_with_analysis(&mut of.sketch, &old, Some(&stored), Analysis::Full);
     let report = trace::stage("solve", || trace::solve("from the last solved state, with what moved since", jump));
     if report.keeps_orientation() && up::flips_from_stored(&of.sketch, &was).is_empty() {
-        return answer(&of, &report, Vec::new());
+        return answer(&mut of, &report, Vec::new(), &Hold::default());
     }
     // Upstream's walk moves the points it takes for fixed; one that a Fix holds is one of them here.
     let mut walk = start.clone();
@@ -110,11 +110,11 @@ fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fa
             trace::stage("solve", || trace::solve("where the walk arrived", || up::solve_with(&mut there, &Hold::default(), None, Analysis::Full, None)));
         if report.keeps_orientation() {
             of.sketch = there;
-            return answer(&of, &report, Vec::new());
+            return answer(&mut of, &report, Vec::new(), &Hold::default());
         }
     }
     let flipped = if report.ok() { up::side_flips_from_stored(&of.sketch, &was) } else { Vec::new() };
-    answer(&of, &report, flipped)
+    answer(&mut of, &report, flipped, &Hold::default())
 }
 
 /// `sketch` with everything a solve may move where `solved` has it.
@@ -133,8 +133,20 @@ fn at_solved(sketch: &Sketch, solved: &SolvedState) -> Sketch {
     placed
 }
 
+/// Brings each line that is tangent to an ellipse from where upstream's polyline of the ellipse has it to the ellipse itself,
+/// with `hold` in place. Where that does not solve, the solution stays as it is.
+fn touch_ellipses(of: &mut Upstream, hold: &Hold) -> Result<(), Fault> {
+    let Some(mut there) = of.touching()? else { return Ok(()) };
+    let report = trace::stage("touch", || trace::solve("onto the ellipses", || up::solve_with(&mut there, hold, None, Analysis::StatusOnly, None)));
+    if report.keeps_orientation() && !there.curves.iter().any(|c| c.reversed) {
+        of.take(&there);
+    }
+    Ok(())
+}
+
 /// What a report says, in the API's names. `flipped`: the numbers of constraints that turned over beside the report's own.
-fn answer(of: &Upstream, report: &SolveReport, flipped: Vec<String>) -> Result<SolvedSketch, Fault> {
+/// `hold`: what the solve held.
+fn answer(of: &mut Upstream, report: &SolveReport, flipped: Vec<String>, hold: &Hold) -> Result<SolvedSketch, Fault> {
     if let Some(n) = report.oversized {
         return Err(Fault::oversized(n));
     }
@@ -147,6 +159,7 @@ fn answer(of: &Upstream, report: &SolveReport, flipped: Vec<String>) -> Result<S
     if !turned.is_empty() {
         return Err(Fault::not_built("the sketch solves only with a part of it turned over", [(TURNED_OVER, of.names(&turned, false))]));
     }
+    touch_ellipses(of, hold)?;
     let (points, radii) = (of.positions(), of.radii());
     if !points.iter().flatten().chain(radii.iter().flatten()).all(|x| x.is_finite()) {
         return Err(Fault::not_built("the sketch solver answered a position that is no number", []));

@@ -82,6 +82,15 @@ export function sharedEnd(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: 
   return null;
 }
 
+/** Whether constraint `k` holds nothing as the sketch stands: a Smooth, or a Tangent with a spline, whose curves no longer
+ *  share an end (their Coincident was deleted, or an edit moved it). It waits there rather than fail every later solve. */
+export function isApart(m: SketchModel, k: ConstraintKind): boolean {
+  if (k.kind !== "smooth" && k.kind !== "tangent") return false;
+  const a = m.curves.find((c) => c.id === k.a), b = m.curves.find((c) => c.id === k.b);
+  if (!a || !b || (k.kind === "tangent" && a.type !== "spline" && b.type !== "spline")) return false;
+  return !sharedEnd(m, a, b);
+}
+
 /** A control spline's end leg at its end `end`: the end point and the next control point, which carry its direction
  *  there (a clamped B-spline leaves along its first leg), and the one after, which with them carries its curvature. */
 export function endLeg(s: SketchSpline, end: string): { end: string; next: string; after?: string } {

@@ -3488,7 +3488,7 @@ export class Replayer {
         ctx.stepHash.set(step.stepId, contentHash);
         ctx.stepHash.set(target.stepId, contentHash);
         target.hash = contentHash;
-        const error = thrown ? `the solver aborted: ${thrown}` : `sketch does not solve: conflicting ${report.conflicting.join(",") || "none"}`;
+        const error = thrown ? `the solver aborted: ${thrown}` : `sketch does not solve: ${report.reason ?? `conflicting ${report.conflicting.join(",") || "none"}`}`;
         const result: StepResult = {
           ...base,
           status: report.status === "ok" ? "ok" : "failed",
@@ -5119,10 +5119,10 @@ export class Replayer {
     }
     const flat = degenerateCurve(target.model);
     if (flat) return failed(flat);
-    // A change that would put a pattern copy out of range (moving a seed, or an offset source a pattern copies) is refused
-    // like a strict one: landed, it would fail every later solve of the sketch.
+    // A change that would put a pattern copy out of range (moving a seed, or an offset source a pattern copies), or make the
+    // sketch too large for the solver, is refused like a strict one: landed, it would fail every later solve of the sketch.
     // A strict edit is refused below anyway, after its reference-dimension fallback (if_redundant) is tried.
-    if (!edit.strict && !aborted && report.status !== "ok" && report.reason && target.report.status === "ok") return failed(report.reason);
+    if (!edit.strict && !aborted && report.status !== "ok" && report.lasting && target.report.status === "ok") return failed(report.reason ?? "the sketch would not solve");
     // A dimensioned shape replayed from its record whose typed value an earlier change now determines otherwise fails, as it
     // was refused when it landed (sketchops.ts drawDimensioned), rather than leave the whole sketch unsolved.
     if (decided && command === "sketch.draw.dimensioned" && !aborted && report.status !== "ok" && target.report.status === "ok") {
@@ -6006,9 +6006,9 @@ export class Replayer {
           // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: once a try that
           // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
           // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
-          // up to nine solves).
+          // up to nine solves). A solution that only misses the tolerance (`reason`) is no conflict: the next try may meet it.
           if (!t.sized) plain ??= solve(structuredClone(model), { solved });
-          if (plain && plain.status !== "ok" && plain.conflicting.length) return plain;
+          if (plain && plain.status !== "ok" && plain.conflicting.length && !plain.reason) return plain;
           continue;
         }
         // The try's solve may also have retired or revived an offset's corner arcs (offset.ts commitConvex): the

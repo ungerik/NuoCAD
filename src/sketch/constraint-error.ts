@@ -10,7 +10,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { refreshOffsets } from "./offset.js";
 import { patternImage } from "./pattern.js";
 import { nearestOnEllipse } from "./ellipse.js";
-import { endLeg, fitEndDirection, sharedEnd, splinePieces } from "./spline.js";
+import { endLeg, fitEndDirection, isApart, sharedEnd, splinePieces } from "./spline.js";
 import { centerOf, curveById, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchArc, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "./model.js";
 
 /**
@@ -143,10 +143,11 @@ function smoothError(m: SketchModel, a: SketchCurve, b: SketchCurve): number {
 /** `x` brought to the nearest whole turn: -π to π. */
 const turn = (x: number) => x - 2 * Math.PI * Math.round(x / (2 * Math.PI));
 
-/** How far the sketch misses constraint `c`, in mm; 0 for a reference (driven) dimension, which holds nothing. */
+/** How far the sketch misses constraint `c`, in mm; 0 for a reference (driven) dimension and for a join whose curves came
+ *  apart (spline.ts isApart), which hold nothing. */
 export function constraintError(m: SketchModel, c: SketchConstraint): number {
   const k = c.kind;
-  if (c.driven && isDimension(k)) return 0;
+  if ((c.driven && isDimension(k)) || isApart(m, k)) return 0;
   switch (k.kind) {
     case "horizontal": return Math.abs(way(m, k.curve)[1]);
     case "vertical": return Math.abs(way(m, k.curve)[0]);

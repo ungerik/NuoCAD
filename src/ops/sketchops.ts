@@ -1781,7 +1781,12 @@ export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: S
   let kept = m.constraints;
   const holds = (constraints: SketchModel["constraints"]) => {
     const t = structuredClone({ ...m, constraints });
-    return solve(t).status === "ok" && !collapsed(m, t);
+    try {
+      return solve(t).status === "ok" && !collapsed(m, t);
+    } catch (e) {
+      if (e instanceof RangeError) return false; // nothing the solver takes: the other probes still tell
+      throw e;
+    }
   };
   try {
     if (holds(kept)) return named;
@@ -1791,7 +1796,7 @@ export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: S
       if (had.has(k.id) && (offset ? !named.includes(k.id) : !holds(without))) kept = without;
     }
   } catch {
-    return named; // the solver crashed on one of them
+    return named; // the solver crashed on one of them, and may not have started again for the next
   }
   const found = kept.flatMap((k) => (had.has(k.id) ? [k.id] : []));
   return found.length ? found : named;

@@ -9,6 +9,8 @@
 //! - An offset's arc shares its source's centre in upstream's sketch and has its own in the API's: the copy's centre is
 //!   read as the source's.
 //! - Upstream holds the radii of circles and ellipses only; an arc's is held by a radius of its own.
+//! - Upstream measures where a line touches an ellipse on a polyline of the ellipse, which leaves up to some 0.0001 mm
+//!   between them. [`Upstream::touching`] gives such a place a point of its own, for which it takes the ellipse itself.
 
 use crate::fault::Fault;
 use nuocad_kernel_api::{Sketch, SketchAxis, SketchConstraintKind as Kind, SketchCurve, SketchShape as Shape, SolvedState, TwoCircles, Vec2};
@@ -19,6 +21,10 @@ use up::{ConstraintKind, CurveKind};
 
 /// How near (mm) a held point has to be to where its Fix puts it.
 const SAME_PLACE: f64 = 1e-6;
+
+/// How far (mm) a line tangent to an ellipse may stay from touching it before its place is solved exactly: a tenth of what
+/// NuoCAD lets a solution miss.
+const TOUCHES: f64 = 1e-7;
 
 /// What stands behind a constraint of upstream's sketch.
 #[derive(Clone, Copy)]
@@ -493,6 +499,79 @@ impl<'a> Upstream<'a> {
         let turned = |c: &usize| self.sketch.curves.get(*c).is_some_and(|c| c.reversed);
         let held = |k: &&up::Constraint| matches!(&k.kind, ConstraintKind::Tangent { a, b } | ConstraintKind::Smooth { a, b } if turned(a) || turned(b));
         self.sketch.constraints.iter().filter(held).map(|k| k.id.clone()).collect()
+    }
+
+    /// Where the line `l` comes nearest to touching the ellipse `e`: the ellipse's point there, the line's direction, and how
+    /// far they are apart. None where either has no size.
+    fn touch(&self, l: usize, e: usize) -> Option<(Vec2, Vec2, f64)> {
+        let (CurveKind::Line { a, b }, CurveKind::Ellipse { c, m, r }) = (&self.sketch.curves[l].kind, &self.sketch.curves[e].kind) else { return None };
+        let [a, b, c, m] = [a, b, c, m].map(|&p| self.position(p));
+        let (length, major) = (distance(a, b), distance(c, m));
+        if !(length > 0.0 && major > 0.0) {
+            return None;
+        }
+        let along = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+        let across = (c[0] - a[0]) * along[1] - (c[1] - a[1]) * along[0];
+        // The line's normal, from the centre toward the line.
+        let side = if across < 0.0 { 1.0 } else { -1.0 };
+        let normal = [side * along[1], -side * along[0]];
+        let u = [m[0] - c[0], m[1] - c[1]];
+        let v = [-u[1] / major * r, u[0] / major * r];
+        let (nu, nv) = (normal[0] * u[0] + normal[1] * u[1], normal[0] * v[0] + normal[1] * v[1]);
+        let reach = nu.hypot(nv);
+        let at = [c[0] + (u[0] * nu + v[0] * nv) / reach, c[1] + (u[1] * nu + v[1] * nv) / reach];
+        (reach > 0.0).then_some((at, along, (across.abs() - reach).abs()))
+    }
+
+    /// The solved sketch with a point where each line touches the ellipse it is tangent to, and a line of a set length from
+    /// there along the line, in place of the Tangent: upstream takes the ellipse itself for a point on it and for the
+    /// direction there. None where every such line touches already.
+    pub fn touching(&self) -> Result<Option<up::Sketch>, Fault> {
+        let mut out = self.sketch.clone();
+        let mut apart = false;
+        let mut helpers = Vec::new();
+        out.constraints.clear();
+        for k in &self.sketch.constraints {
+            let ellipse = |i: usize| matches!(self.sketch.curves[i].kind, CurveKind::Ellipse { .. });
+            let pair = match k.kind {
+                ConstraintKind::Tangent { a, b } if ellipse(b) => self.touch(a, b).map(|t| (a, b, t)),
+                ConstraintKind::Tangent { a, b } if ellipse(a) => self.touch(b, a).map(|t| (b, a, t)),
+                _ => None,
+            };
+            let Some((l, e, (at, along, gap))) = pair else {
+                out.constraints.push(k.clone());
+                continue;
+            };
+            apart |= gap > TOUCHES;
+            let value = self.radius(e).max(1.0);
+            let (p, q, stub) = (out.points.len(), out.points.len() + 1, out.curves.len());
+            out.points.push(point(&format!("#touch.{p}"), at, false));
+            out.points.push(point(&format!("#touch.{q}"), [at[0] + along[0] * value, at[1] + along[1] * value], false));
+            out.curves.push(curve(&format!("#touch.{stub}"), false, CurveKind::Line { a: p, b: q })?);
+            helpers.extend([
+                ConstraintKind::PointOnCurve { p, c: e },
+                ConstraintKind::PointOnCurve { p, c: l },
+                ConstraintKind::PointOnCurve { p: q, c: l },
+                ConstraintKind::Length { l: stub, value },
+                ConstraintKind::Tangent { a: stub, b: e },
+            ]);
+        }
+        for (i, kind) in helpers.into_iter().enumerate() {
+            out.constraints.push(constraint(&format!("#touch.{i}"), kind)?);
+        }
+        Ok(apart.then_some(out))
+    }
+
+    /// Takes the places and radii of a sketch that [`Upstream::touching`] gave.
+    pub fn take(&mut self, touching: &up::Sketch) {
+        for (p, q) in self.sketch.points.iter_mut().zip(touching.points.iter()) {
+            p.pos = q.pos;
+        }
+        for (c, d) in self.sketch.curves.iter_mut().zip(&touching.curves) {
+            if let Some((r, at)) = own_radius_mut(&mut c.kind).zip(own_radius(&d.kind)) {
+                *r = at;
+            }
+        }
     }
 
     /// Where the API's points are now. A copied arc's own centre, which is not in the solve, stays.

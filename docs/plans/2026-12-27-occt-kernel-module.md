@@ -1134,6 +1134,10 @@ it. Where the step came out differently from its row, or decided something:
   (`src/sketch/constraint-error.ts`): by more than 0.000001 mm, ten times that for Smooth (the owner's decision). In a sketch
   wider than a metre the measure grows with its extent, since the positions themselves are coarser there. That also
   decides about points some 600,000 mm from the origin: a smooth join 0.00001 mm off there is accepted.
+- **A line tangent to an ellipse** gets a second, short solve in `kernel/sketch`: the solver measures the ellipse on a
+  polyline of it, which left the two up to 0.0002 mm apart, more than the check above lets pass.
+- **A Smooth, or a spline's Tangent, whose curves no longer share an end** holds nothing, as before and as upstream has the
+  Smooth, instead of failing every later solve.
 - **Crashes:** the sketch a crash happened on can be saved, by a user (Help › Save Sketch Solver Report) and by an agent
   (`sketch.solver_report`). A crash names the file and line in the crates' sources, and the saved sketch crashes a build
   with symbols the same way, so the release build keeps none. The debug record of a solve that merely fails is not kept:

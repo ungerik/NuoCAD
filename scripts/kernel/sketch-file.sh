@@ -32,8 +32,8 @@ no() { echo "$1" >&2; exit 1; }
 
 # Everything the file is built from. solidcraft's source is named by its commit in kernel/sketch/Cargo.toml.
 files() {
-  find kernel/api/Cargo.toml kernel/api/src kernel/rust-toolchain.toml kernel/sketch kernel/sketch-curves kernel/wasm-sketch \
-    scripts/kernel/sketch-build.sh scripts/kernel/solver-source.sh \
+  find kernel/Cargo.toml kernel/api/Cargo.toml kernel/api/src kernel/rust-toolchain.toml kernel/sketch kernel/sketch-curves kernel/wasm-sketch \
+    scripts/kernel/sketch-build.sh scripts/kernel/solver-source.sh scripts/kernel/sketch/licences.mjs \
     -name target -prune -o -type f ! -name .DS_Store -print | sort
 }
 id() { files | while read -r f; do sums "$f"; done | sums | cut -c1-16; }

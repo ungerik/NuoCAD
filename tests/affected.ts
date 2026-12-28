@@ -143,7 +143,7 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
 /** What every test rests on: the dependencies, how vitest and the compiler are set up, and what the setup imports. */
 export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteSolverFile.ts",
   // What the sketch solver's file is built from (scripts/kernel/sketch-file.sh --files).
-  "kernel/api/", "kernel/rust-toolchain.toml", "kernel/sketch/", "kernel/sketch-curves/", "kernel/wasm-sketch/", "scripts/kernel/sketch-build.sh", "scripts/kernel/solver-source.sh"];
+  "kernel/Cargo.toml", "kernel/api/", "kernel/rust-toolchain.toml", "kernel/sketch/", "kernel/sketch-curves/", "kernel/wasm-sketch/", "scripts/kernel/sketch-build.sh", "scripts/kernel/solver-source.sh", "scripts/kernel/sketch/licences.mjs"];
 
 /** What no test reads (what one does read of a folder here is in READS, which goes first, and the module graph is asked
  *  too). The other lanes of scripts/test.sh check much of it. */

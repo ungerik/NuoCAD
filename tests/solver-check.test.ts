@@ -5,10 +5,13 @@
 import { describe, expect, it } from "vitest";
 import type { SketchKernel } from "../src/kernel/client/sketch.js";
 import type { Vec2 } from "../src/kernel/types.js";
-import { constraintError, missedBy } from "../src/sketch/constraint-error.js";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { inTheWay } from "../src/ops/sketchops.js";
+import { constraintError, misses, missedBy } from "../src/sketch/constraint-error.js";
 import { KernelSolver } from "../src/sketch/kernel-solver.js";
-import { addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
-import type { SolveReport } from "../src/sketch/solver.js";
+import { addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
+import type { SketchSolver, SolveOptions, SolveReport } from "../src/sketch/solver.js";
+import { kernel, meta, must, solver } from "./support.js";
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -101,5 +104,89 @@ describe("how far a constraint is missed", () => {
     const m = slanted();
     expect(missedBy(m, NONE)).toMatchObject([{ kind: "horizontal", error: 1 }]);
     expect(missedBy(m, new Set([m.constraints[0]!.id]))).toEqual([]);
+  });
+});
+
+/** The solver, but for the solves that `fails` answers itself. */
+function but(fails: (m: SketchModel, o: SolveOptions) => Partial<SolveReport> | null): SketchSolver {
+  return {
+    solve(m, o = {}) {
+      const failed = fails(m, o);
+      return failed ? { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "test", ...failed } : solver.solve(m, o);
+    },
+    determined: (m) => solver.determined(m),
+    freedoms: (m, d) => solver.freedoms(m, d),
+  };
+}
+
+/** A design with an open sketch of two lines, solved by `using`. */
+function lines(using: SketchSolver) {
+  const ops = new PilotCadOps(kernel, using);
+  must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+  const line = (points: readonly Vec2[]) => ops.execute("sketch.line", { points, infer: false, connect: false }, meta(ops, "a line"));
+  must(line([[0, 0], [30, 0]])), must(line([[0, 10], [30, 14]]));
+  return { ops, line };
+}
+
+describe("a design whose sketch fails for a reason that is no conflict", () => {
+  it("keeps what is drawn next, and Finish Sketch gives the reason", () => {
+    let missed = false;
+    const { ops, line } = lines(but(() => (missed ? { conflicting: ["k1"], reason: "the solution misses k1 by 0.25 mm" } : null)));
+    missed = true;
+    expect(line([[0, 20], [30, 20]])).toMatchObject({ ok: true });
+    expect(ops.sketches()[0]!.curves).toHaveLength(3);
+    ops.sketch.finish({}, meta(ops, "done"));
+    expect(ops.getState().steps.at(-1)).toMatchObject({ status: "failed", error: "sketch does not solve: the solution misses k1 by 0.25 mm" });
+  });
+
+  it("refuses what would fail every later solve as well", () => {
+    let large = false;
+    const { ops, line } = lines(but(() => (large ? { reason: "the sketch is too large", lasting: true } : null)));
+    large = true;
+    expect(line([[0, 20], [30, 20]])).toMatchObject({ ok: false, error: { what: expect.stringContaining("the sketch is too large") } });
+    expect(ops.sketches()[0]!.curves).toHaveLength(2);
+  });
+
+  it("tries the other ways to meet a constraint when one solution only misses the tolerance", () => {
+    const holds: string[] = [];
+    // Nothing solves but with the second line held: the plain solve misses, and names the constraint it misses.
+    const { ops } = lines(but((m, { hold = [] }) => {
+      if (!m.constraints.length || misses(m)[0]!.error < 1e-6) return null;
+      holds.push(hold.join());
+      return hold.includes("l2.start") && !hold.includes("l1.start") ? null : { conflicting: m.constraints.map((c) => c.id), reason: "the solution misses it" };
+    }));
+    expect(ops.execute("sketch.constraint.parallel", { a: "l1", b: "l2" }, meta(ops, "parallel"))).toMatchObject({ ok: true });
+    expect(holds).toContain("");
+  });
+
+  it("finds what a constraint conflicts with although the solver cannot read one of the sketches it tries", () => {
+    const before = slanted(), m = slanted();
+    addConstraint(before, { kind: "fix", point: "p1", at: [0, 0] }), addConstraint(m, { kind: "fix", point: "p1", at: [0, 0] });
+    const added = addConstraint(m, { kind: "vertical", curve: "l1" }).id;
+    const level = m.constraints[0]!.id, fixed = m.constraints.find((c) => c.kind.kind === "fix")!.id;
+    const solve = (x: SketchModel) => {
+      if (!x.constraints.some((c) => c.id === fixed)) throw new RangeError("not a sketch for the solver");
+      return solver.solve(x);
+    };
+    const report: SolveReport = { status: "failed", dof: -1, redundant: [], conflicting: [added], solver: "test" };
+    expect(inTheWay(m, before, report, solve)).toEqual([level]);
+  });
+});
+
+describe("a join whose curves came apart", () => {
+  it.each(["smooth", "tangent"] as const)("holds nothing: %s", (kind) => {
+    const m = emptySketch();
+    const p = ([[0, 0], [10, 0], [10, 0], [15, 3], [20, 8], [30, 9]] as const).map((at, i) => addPoint(m, at, `p${i + 1}`).id);
+    addLine(m, p[0]!, p[1]!, false, "l1");
+    addSpline(m, p.slice(2).map((ref) => ({ ref, pos: pointById(m, ref).pos })), true, 3, false, "s1");
+    const tie = addConstraint(m, { kind: "coincident", a: p[1]!, b: p[2]! }).id;
+    const join = addConstraint(m, { kind, a: "l1", b: "s1" });
+    expect(solver.solve(m)).toMatchObject({ status: "ok" });
+    m.constraints = m.constraints.filter((c) => c.id !== tie);
+    pointById(m, p[5]!).pos = [30, 20], pointById(m, p[3]!).pos = [12, 9];
+    expect(constraintError(m, join)).toBe(0);
+    expect(solver.solve(m)).toMatchObject({ status: "ok" });
+    expect(pointById(m, p[3]!).pos).toEqual([12, 9]);
+    expect(solver.determined(m).points.size).toBeLessThan(2);
   });
 });

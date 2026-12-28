@@ -14,6 +14,7 @@ import { refreshDriven, type ConstraintKind, type SketchCurve as ModelCurve, typ
 import { offsetDetermination, offsetSolveTerms, restoreSolveState, saveSolveState, solveFollowingSources } from "./offset.js";
 import { prunePatterns } from "./pattern.js";
 import { copiesInSolve, writeSolved } from "./pattern-copies.js";
+import { isApart } from "./spline.js";
 import { SolverCrashed, SolverRestarting, type Determination, type SolverCrash, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
 
 /** The name its reports carry: upstream's, whose solver it is. */
@@ -24,12 +25,12 @@ const REPORT = "Help › Save Sketch Solver Report (sketch.solver_report) saves 
 
 const NOTHING: ReadonlySet<string> = new Set();
 
-/** `m` as a request has it, without the ids of `out`. A constraint the offsets answer for (offset.ts) and a dimension that
- *  only measures hold nothing, and stay out as well. */
+/** `m` as a request has it, without the ids of `out`. A constraint the offsets answer for (offset.ts), a dimension that only
+ *  measures and a join whose curves came apart (spline.ts isApart) hold nothing, and stay out as well. */
 export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING): Sketch {
   const { ignored } = offsetSolveTerms(m);
   const constraints: SketchConstraint[] = [];
-  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !out.has(id) && isRequested(kind)) constraints.push({ id, kind });
+  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind });
   const offsets = m.offsets?.map((o) => ({
     sources: o.sources.map(({ curve, forward }) => ({ curve, forward })),
     copies: o.roles ? o.roles.map((r) => (r.retired ? null : r.output)) : [...o.outputs],
@@ -185,7 +186,7 @@ function write(m: SketchModel, sketch: Sketch, { points, radii, dof, redundant }
     for (const p of m.points) p.pos = at.get(p.id) ?? p.pos;
     for (const c of m.curves) if (c.type === "circle" || c.type === "ellipse") c.r = wide.get(c.id) ?? c.r;
   });
-  if (reason) return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: SOLVER_NAME, reason };
+  if (reason) return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: SOLVER_NAME, reason, lasting: true };
   refreshDriven(m);
   return { status: "ok", dof, redundant, conflicting: [], solver: SOLVER_NAME };
 }
@@ -197,8 +198,9 @@ function missReason({ id, kind, error }: Miss, count: number): string {
   return `the sketch solver's solution misses ${id} (${kind.replaceAll("_", " ")})${by}${more}, so it is not used; make the change in smaller steps or another way`;
 }
 
-/** A failure as the report of a solve: the constraints it names, or why it failed when no constraint is at fault. */
+/** A failure as the report of a solve: the constraints it names, or why it failed when no constraint is at fault. A sketch
+ *  too large for the solver (the one refusal that comes here, ask) stays so. */
 function report({ kind, detail }: Failure): SolveReport {
   const conflicting = kind.type === "notBuilt" ? [...new Set(kind.alerts.flatMap((a) => a.parts))] : [];
-  return { status: "failed", dof: -1, redundant: [], conflicting, solver: SOLVER_NAME, ...(conflicting.length ? {} : { reason: detail }) };
+  return { status: "failed", dof: -1, redundant: [], conflicting, solver: SOLVER_NAME, ...(conflicting.length ? {} : { reason: detail }), ...(kind.type === "refused" ? { lasting: true } : {}) };
 }

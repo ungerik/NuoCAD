@@ -60,7 +60,7 @@ need_tool python3 "brew install python (≥ 3.11)"
 need_tool git "brew install git (≥ 2.40)"
 [ -d "$ROOT/node_modules" ] || fail E_PREREQ "run: bun install --frozen-lockfile (network, once)" "node_modules"
 case "$LANE" in
-  docs|fixtures|kernel) ;;
+  docs|kernel) ;;
   *) "$HERE/kernel/sketch-file.sh" --check 2>/dev/null || fail E_PREREQ "run: scripts/kernel/sketch-file.sh (network, once for each change of the solver)" "the sketch solver's file" ;;
 esac
 

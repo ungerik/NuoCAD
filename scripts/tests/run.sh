@@ -378,7 +378,7 @@ expect "solver-source: a commit that is not named in full" 1 "a full rev" -- "$D
 
 # --- the sketch solver's built file, from a folder in the place of GitHub's releases ------------------------
 D=$(scratch sketchfile); mkdir -p "$D/kernel" "$D/kernel/build/sketch"
-for f in api/Cargo.toml api/src rust-toolchain.toml sketch sketch-curves wasm-sketch/Cargo.toml wasm-sketch/src; do mkdir -p "$D/kernel/$(dirname "$f")"; cp -R "$ROOT/kernel/$f" "$D/kernel/$f"; done
+for f in Cargo.toml api/Cargo.toml api/src rust-toolchain.toml sketch sketch-curves wasm-sketch/Cargo.toml wasm-sketch/src; do mkdir -p "$D/kernel/$(dirname "$f")"; cp -R "$ROOT/kernel/$f" "$D/kernel/$f"; done
 FILE="$D/scripts/kernel/sketch-file.sh"; SOLVER=$("$FILE" --id); export NUOCAD_SKETCH_RELEASES="file://$TMP/releases"
 expect "sketch-file: --check without the file says how to get it" 1 "$SOLVER: run scripts/kernel/sketch-file.sh" -- "$FILE" --check
 expect "sketch-file: without a release and without cargo it says what is missing" 1 "https://rustup.rs" -- env PATH=/usr/bin:/bin "$FILE"
