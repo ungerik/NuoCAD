@@ -9,6 +9,8 @@
 //
 // An entry is a file, or a folder with its slash at the end, which stands for all below it ("": every file).
 
+import { OWN_KERNEL } from "./kernel-gate/left-out.js";
+
 const RECORDINGS = ["tests/sessions/", "demos/"];
 const PLATE = "tests/sessions/plate.nuocad";
 const CATALOGUE = ["docs/cad-catalogue.overlay.json", "docs/generated/", "docs/solidcraft-port-ledger.json"];
@@ -128,8 +130,9 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
   "tests/secrets.test.ts": [""],
   "tests/cadops-edges.test.ts": ["src/"],
   "tests/affected.test.ts": ["tests/", "src/"],
-  // They look for the longest tests and the recorded sessions' tests by name.
+  // They look for tests by name: the longest, those with a kernel of their own, the recorded sessions'.
   "tests/shards.test.ts": ["tests/"],
+  "tests/kernel-gate.test.ts": Object.keys(OWN_KERNEL),
   "tests/sessions.test.ts": ["backwards", "golden", "reopen", "rerecord", "undo-runtime"].map((part) => `tests/sessions-${part}.test.ts`),
 };
 
