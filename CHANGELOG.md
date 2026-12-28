@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: open solidcraft designs (2026-12-28)
+## v0.15.0 (2026-12-28): Open solidcraft designs as editable NuoCAD designs
 
 This is no port iteration: no solidcraft code is copied. The files are read as solidcraft writes them at the ledger pin
 (`0b976da3bc2406ccde5b057f049805e1a13a8ab6`). The plan is
