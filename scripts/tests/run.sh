@@ -41,18 +41,9 @@ done
 cd "$ROOT"
 # Always a folder made here, as it is deleted at the end.
 TMP=$(mktemp -d "${3:-${TMPDIR:-/tmp}}/nuocad-fixtures.XXXXXX")
-# An early end waits for the background cases (expect_later): they still write below $TMP. The fake app of an open capture
-# session runs in a process group of its own, so it is closed by its session file.
-clean_up() {
-  trap '' HUP INT TERM
-  local session
-  wait
-  for session in "$TMP"/capture/live/session.json "$TMP"/capture/tmp/solidcraft-app-*/session.json; do
-    [ ! -f "$session" ] || python3 "$S/solidcraft-capture.py" close "${session%/*}" || true
-  done
-  rm -rf "$TMP"
-}
-trap clean_up EXIT
+# An early end waits for the background cases (expect_later): they still write below $TMP. The fake app of the capture cases,
+# in a process group of its own, ends by itself when its folder is gone.
+trap 'trap "" HUP INT TERM; wait; rm -rf "$TMP"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
