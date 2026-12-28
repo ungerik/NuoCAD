@@ -941,11 +941,23 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   half-axes); two slower cases; the 1.62 MB file now, with a try in KS3 at writing the curve functions in NuoCAD's own
   Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere. Still to report to
   solidcraft: the curvature that is a little off (`end_curvature` takes a first derivative that is not exact for a
-  cubic), and the slow dimension on an offset's copy. PlaneGCS still solves every sketch until KS3. [What a go leaves
-  to do](docs/kernel-gate-ks0.md#what-a-go-leaves-to-do) lists the work for KS1 (solving a sketch as a request of the
-  API) and KS3 (replacing PlaneGCS). Pass the last solved state and the spot grabbed in a drag, and keep unused
-  pattern copies out of the solve. Four tests must pass before the switch. Check the returned geometry against its
-  constraints and follow up with upstream on stopping a solve reliably.
+  cubic), and the slow dimension on an offset's copy. PlaneGCS still solves every sketch until KS3.
+  **KS1 (sketches in the API) is built (2026-12-28):** a solve is a request of `kernel/api`, with the last solved state
+  and the spot grabbed in a drag, without the pattern copies nothing refers to, and `src/sketch/kernel-solver.ts` is
+  `SketchSolver` over it. The four tests that waited for that pass on the Rust solver, in the kernel lane only.
+  **What KS3 (replacing PlaneGCS) still has to do:**
+  - publish the sketch solver's file and load it in the app, in Node and in the desktop app, with the licence notices it
+    needs (solidcraft's solver; solidcore with it, Apache-2.0 alone); try the smaller build first (above);
+  - check every solved sketch against its constraints and refuse one that misses them, with more room for smooth joins:
+    the measure is `scripts/kernel/sketch/constraint-error.ts`, and no answer of a request is checked today;
+  - change the tests that hold PlaneGCS's answers ([the list](docs/kernel-gate-ks0.md), "The tests on the Rust solver"),
+    and record the sessions again whose designs move;
+  - offer the user the reproduction file of a crash (`SolverCrashed.file`): nothing shows it yet, neither the app nor an
+    agent's tools, as only the kernel lane runs this solver;
+  - remove PlaneGCS, its guards for its own faults, and its restart after running out of memory.
+
+  Stopping a solve waits for three changes upstream ([the report](docs/kernel-gate-ks0.md), "Stopping a solve"); until
+  then a request has no budget and no deadline.
   The plan dropped KS2 (building PlaneGCS's C++ in this repository).
 - **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
   that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust kernel later. It makes any

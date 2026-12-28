@@ -4,6 +4,25 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: sketches in the kernel's API (2026-12-28)
+
+This is no port iteration. The solver is upstream's at the ledger pin (`0b976da3bc24`), fetched by cargo and not copied.
+Nothing a user sees changes: PlaneGCS still solves every sketch, and the new solver runs in the kernel lane only
+(`scripts/test.sh --kernel`). This is step KS1 (sketches in the API) of the
+[kernel module plan](docs/plans/2026-12-27-occt-kernel-module.md).
+
+- **Solving a sketch is a request** (`kernel/api`), with its answer and its failures as plain data and the TypeScript
+  generated from the Rust types (`src/kernel/generated/`). `src/sketch/kernel-solver.ts` is NuoCAD's solver interface
+  over it. A failure names the sketch's own constraints only.
+- **What the solver was missing goes along:** the state a sketch was last solved in, where it cannot be solved from its
+  drawing, and the spot at which a line is dragged. Pattern copies nothing refers to stay out of the solve on either
+  solver. The four tests that waited for this pass on the new solver.
+- **A crash is a failure like any other.** It is not tried again, a fresh solver starts, and a solve meanwhile is refused
+  by name. Every failure has a debug record and can be saved as a file that fails the same way again
+  (`scripts/kernel/sketch/reproduce.ts`).
+- **The new Rust code under `kernel/`,** and the TypeScript that belongs to it, is under MIT or Apache-2.0 at your choice
+  ([kernel/README.md](kernel/README.md)). It replaces the gate's crate `kernel/gate-sketch`.
+
 ## v0.13.3 (2026-12-28): the sketch solver gate, upstream's Rust solver beside PlaneGCS
 
 This is no port iteration. It runs upstream's code at the ledger pin (`0b976da3bc24`) and copies none of it. Nothing a

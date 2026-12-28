@@ -90,7 +90,18 @@ for curvature continuity (question 2): both solvers can report success wrongly (
 found in today's solver"). Upstream would have to change three small things before a running solve can be stopped
 reliably ("Stopping a solve").
 
+**Done in step KS1 (sketches in the API), 2026-12-28:** the request carries the last solved state and the grabbed spot, the
+guard for pattern copies stands in front of either solver (`src/sketch/pattern-copies.ts`), and the four tests pass on the
+Rust solver. The two slots of "takes a text along…" are others now, which both solvers can turn over. With the guard,
+nine solves of two recordings no longer differ, and `sketch-pattern` ends as the same design on both solvers
+(`expected.json`). Checking every solved sketch against its constraints, and stopping a solve, are left to KS3 and to
+upstream.
+
 ## What was built
+
+What this section names is the gate as it was measured. Step KS1 replaced its crate by `kernel/sketch` and
+`kernel/wasm-sketch`, its adapter by `src/sketch/kernel-solver.ts`, and `stopping.ts` by `requests.ts`, whose crash checks
+stay; the numbers under "Stopping a solve" need the gate's own crate, which is in this file's history.
 
 - `kernel/gate-sketch/`: a small Rust crate that fetches upstream's solver by commit and exports one call, a request and
   an answer as JSON. None of upstream's code is in this repository. `clock/` in it stands in for the crate `web-time`,
