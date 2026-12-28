@@ -15,8 +15,9 @@ export interface SolveReport {
   /** Solver that produced the positions; oracle values that depend on it are tagged with this name. */
   readonly solver: string;
   /** Why a failed solve failed, where that is not a conflict of the constraints named above (kernel-solver.ts): the solution
-   *  misses one of them (`conflicting` names those it misses), puts a pattern copy outside the modelling range, turns a
-   *  part of the sketch over, or the sketch is too large. */
+   *  misses one of them (`conflicting` names those it misses), puts a pattern copy outside the modelling range or has a
+   *  place that is no number, or the sketch is too large. A solution with a part of the sketch turned over has none: it
+   *  names the constraints that turned as conflicting. */
   readonly reason?: string;
   /** Every later solve of the sketch would fail for the same `reason`, whatever is changed next: a pattern copy outside the
    *  modelling range, or a sketch too large for the solver. An edit whose solve fails so is refused (replay.ts). */

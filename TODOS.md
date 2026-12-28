@@ -928,8 +928,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Upstream offers them, and aircraft outlines are free-form.
 - **What to watch:** upstream meets a Tangent that touches a spline away from its ends only to about 0.0001 mm (the gate's
   report, "Free-form curves"), and NuoCAD refuses a solution that misses a Tangent by more than 0.000001 mm
-  (`src/sketch/constraint-error.ts`). So that one needs a tolerance of its own, which is the owner's to accept, or a fix
-  upstream.
+  (`src/sketch/constraint-error.ts`). So that one needs a tolerance of its own, which is the owner's to accept, a fix
+  upstream, or a second solve with the touching point named, as a line tangent to an ellipse gets (`Upstream::touching` in
+  `kernel/sketch/src/upstream.rs`).
+- **Also:** a Smooth, or a spline's Tangent, whose curves no longer share an end (their Coincident was deleted) holds nothing,
+  as it did with PlaneGCS, and nothing says so: the sketch solves and still lists the constraint. Its glyph and the solve's
+  report could show it as inactive (`isApart` in `src/sketch/spline.ts`).
 - **Effort:** CC M. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — A rounded corner that comes out mirrored

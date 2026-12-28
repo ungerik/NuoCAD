@@ -1779,12 +1779,14 @@ export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: S
   const had = new Set(before.constraints.map((k) => k.id)), named = conflicting.filter((c) => had.has(c));
   if (m.constraints.length > MOST_PROBED) return named;
   let kept = m.constraints;
-  const holds = (constraints: SketchModel["constraints"]) => {
+  const unread = new Set<string>();
+  /** Null where the solver takes no such sketch, which says nothing of the constraint left out. */
+  const holds = (constraints: SketchModel["constraints"]): boolean | null => {
     const t = structuredClone({ ...m, constraints });
     try {
       return solve(t).status === "ok" && !collapsed(m, t);
     } catch (e) {
-      if (e instanceof RangeError) return false; // nothing the solver takes: the other probes still tell
+      if (e instanceof RangeError) return null;
       throw e;
     }
   };
@@ -1793,12 +1795,15 @@ export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: S
     for (const k of m.constraints) {
       const without = kept.filter((c) => c !== k);
       const offset = k.kind.kind === "offset_distance";
-      if (had.has(k.id) && (offset ? !named.includes(k.id) : !holds(without))) kept = without;
+      if (!had.has(k.id)) continue;
+      const solves = offset ? named.includes(k.id) : holds(without);
+      if (solves === null) unread.add(k.id);
+      else if (!solves) kept = without;
     }
   } catch {
     return named; // the solver crashed on one of them, and may not have started again for the next
   }
-  const found = kept.flatMap((k) => (had.has(k.id) ? [k.id] : []));
+  const found = kept.flatMap((k) => (had.has(k.id) && !unread.has(k.id) ? [k.id] : []));
   return found.length ? found : named;
 }
 

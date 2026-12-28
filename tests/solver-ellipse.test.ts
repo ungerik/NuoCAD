@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { constraintError } from "../src/sketch/constraint-error.js";
-import { addConstraint, addEllipse, addLine, addPoint, curveById, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
+import { addConstraint, addEllipse, addLine, addPoint, curveById, emptySketch, pointById, type SketchEllipse, type SketchModel } from "../src/sketch/model.js";
 import { solver } from "./support.js";
 
 /** mm: from where on the crate brings the line onto the ellipse, and what it leaves then. */
@@ -26,6 +26,18 @@ function drawn(a: number, b: number, turn: number, side: number, off: number): {
   return { m, e: e.id, l: l.id };
 }
 
+/** How far (mm) the end `end` of a line to `far`, on the ellipse, is from having the ellipse's own direction there: the angle
+ *  between the two, over the ellipse's smaller half-axis. */
+function offTouching(m: SketchModel, id: string, end: string, far: string): number {
+  const e = curveById(m, id) as SketchEllipse, at = (p: string) => pointById(m, p).pos;
+  const c = at(e.center), mj = at(e.major), a = Math.hypot(mj[0] - c[0], mj[1] - c[1]), u = [(mj[0] - c[0]) / a, (mj[1] - c[1]) / a] as const;
+  const p = at(end), q = at(far), d = [p[0] - c[0], p[1] - c[1]] as const;
+  const x = (d[0] * u[0] + d[1] * u[1]) / (a * a), y = (d[1] * u[0] - d[0] * u[1]) / (e.r * e.r);
+  // The ellipse's normal there.
+  const n = [x * u[0] - y * u[1], x * u[1] + y * u[0]] as const, w = [q[0] - p[0], q[1] - p[1]] as const;
+  return (Math.abs(n[0] * w[0] + n[1] * w[1]) / (Math.hypot(...n) * Math.hypot(...w))) * Math.min(a, e.r);
+}
+
 describe("a line tangent to an ellipse", () => {
   it.each([20, 120, 900])("touches it, whatever its shape, up to half-axes of %d mm", (most) => {
     const next = numbers(most);
@@ -40,6 +52,30 @@ describe("a line tangent to an ellipse", () => {
       addConstraint(m, { kind: "radius", curve: e, value: b * (0.7 + 0.6 * next()) });
       expect(solver.solve(m), `${what}, resized`).toMatchObject({ status: "ok" });
       expect(constraintError(m, m.constraints.at(-2)!), `${what}, resized`).toBeLessThan(TOUCHES);
+    }
+  });
+
+  it.each(["itself", "through a Coincident"])("touches it at the line's end where that is held on the ellipse %s, with another tangent line beside it", (how) => {
+    const next = numbers(7);
+    for (let i = 0; i < 25; i++) {
+      const size = [20, 300, 1000][i % 3]!, a = size * (0.3 + 0.7 * next()), b = size * (0.3 + 0.7 * next()), angle = next() * 6;
+      const { m, e, l } = drawn(a, b, next() * 7, next() * 7, 0.8 + 0.5 * next());
+      const near = [a * Math.cos(angle), b * Math.sin(angle)] as const;
+      const end = addPoint(m, [near[0], near[1]]).id, far = addPoint(m, [near[0] - a * Math.sin(angle), near[1] + b * Math.cos(angle)]).id;
+      const other = addLine(m, end, far).id;
+      let held = end;
+      if (how !== "itself") {
+        held = addPoint(m, [near[0], near[1]]).id;
+        addConstraint(m, { kind: "coincident", a: end, b: held });
+      }
+      addConstraint(m, { kind: "point_on_curve", point: held, curve: e });
+      const there = addConstraint(m, { kind: "tangent", a: other, b: e });
+      const beside = addConstraint(m, { kind: "tangent", a: l, b: e });
+      const what = `ellipse ${i}, ${a} by ${b}`;
+      expect(solver.solve(m), what).toMatchObject({ status: "ok" });
+      expect(constraintError(m, beside), what).toBeLessThan(TOUCHES);
+      expect(constraintError(m, there), what).toBeLessThan(TOUCHES);
+      expect(offTouching(m, e, end, far), what).toBeLessThan(TOUCHES);
     }
   });
 

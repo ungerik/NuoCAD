@@ -159,11 +159,14 @@ describe("a design whose sketch fails for a reason that is no conflict", () => {
     expect(holds).toContain("");
   });
 
-  it("finds what a constraint conflicts with although the solver cannot read one of the sketches it tries", () => {
+  it.each([false, true])("finds what a constraint conflicts with although the solver cannot read one of the sketches it tries (tried first: %s)", (first) => {
     const before = slanted(), m = slanted();
-    addConstraint(before, { kind: "fix", point: "p1", at: [0, 0] }), addConstraint(m, { kind: "fix", point: "p1", at: [0, 0] });
+    for (const x of [before, m]) {
+      addConstraint(x, { kind: "fix", point: "p1", at: [0, 0] });
+      if (first) x.constraints = [x.constraints.at(-1)!, ...x.constraints.slice(0, -1)];
+    }
     const added = addConstraint(m, { kind: "vertical", curve: "l1" }).id;
-    const level = m.constraints[0]!.id, fixed = m.constraints.find((c) => c.kind.kind === "fix")!.id;
+    const level = m.constraints.find((c) => c.kind.kind === "horizontal")!.id, fixed = m.constraints.find((c) => c.kind.kind === "fix")!.id;
     const solve = (x: SketchModel) => {
       if (!x.constraints.some((c) => c.id === fixed)) throw new RangeError("not a sketch for the solver");
       return solver.solve(x);

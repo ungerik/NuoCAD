@@ -523,9 +523,48 @@ impl<'a> Upstream<'a> {
         (reach > 0.0).then_some((at, along, (across.abs() - reach).abs()))
     }
 
+    /// A point that the constraints hold on the line `l` and on the ellipse `e`, itself or through Coincident ones: a line
+    /// tangent there can touch nowhere else. With it, whether upstream takes it for the touching point: an end of the line
+    /// that is held on the ellipse itself.
+    fn contact(&self, l: usize, e: usize) -> Option<(usize, bool)> {
+        let CurveKind::Line { a, b } = self.sketch.curves[l].kind else { return None };
+        let kinds = || self.sketch.constraints.iter().map(|k| &k.kind);
+        let is_end = |p: usize| p == a || p == b;
+        let on_line = |p: usize| {
+            is_end(p) || kinds().any(|k| matches!(k, ConstraintKind::PointOnCurve { p: q, c } | ConstraintKind::Midpoint { p: q, l: c } if (*q, *c) == (p, l)))
+        };
+        let on_ellipse: Vec<usize> =
+            kinds().filter_map(|k| if let ConstraintKind::PointOnCurve { p, c } = k { (*c == e).then_some(*p) } else { None }).collect();
+        if let Some(&end) = on_ellipse.iter().find(|&&p| is_end(p)) {
+            return Some((end, true));
+        }
+        on_ellipse.into_iter().find_map(|start| {
+            let mut joined = vec![start];
+            let mut next = 0;
+            while let Some(&p) = joined.get(next) {
+                if on_line(p) {
+                    return Some((p, false));
+                }
+                for k in kinds() {
+                    if let ConstraintKind::Coincident { p: x, q: y } = *k
+                        && (x == p || y == p)
+                    {
+                        let other = if x == p { y } else { x };
+                        if !joined.contains(&other) {
+                            joined.push(other);
+                        }
+                    }
+                }
+                next += 1;
+            }
+            None
+        })
+    }
+
     /// The solved sketch with a point where each line touches the ellipse it is tangent to, and a line of a set length from
     /// there along the line, in place of the Tangent: upstream takes the ellipse itself for a point on it and for the
-    /// direction there. None where every such line touches already.
+    /// direction there. Where the constraints name the touching point, it is that one. None where every such line touches
+    /// already.
     pub fn touching(&self) -> Result<Option<up::Sketch>, Fault> {
         let mut out = self.sketch.clone();
         let mut apart = false;
@@ -542,15 +581,23 @@ impl<'a> Upstream<'a> {
                 out.constraints.push(k.clone());
                 continue;
             };
-            apart |= gap > TOUCHES;
+            let contact = self.contact(l, e);
+            if let Some((_, true)) = contact {
+                out.constraints.push(k.clone());
+                continue;
+            }
+            apart |= contact.map_or(gap, |(p, _)| distance(self.position(p), at)) > TOUCHES;
             let value = self.radius(e).max(1.0);
-            let (p, q, stub) = (out.points.len(), out.points.len() + 1, out.curves.len());
-            out.points.push(point(&format!("#touch.{p}"), at, false));
+            let p = contact.map_or(out.points.len(), |(p, _)| p);
+            if contact.is_none() {
+                out.points.push(point(&format!("#touch.{p}"), at, false));
+                helpers.push(ConstraintKind::PointOnCurve { p, c: l });
+            }
+            let (q, stub) = (out.points.len(), out.curves.len());
             out.points.push(point(&format!("#touch.{q}"), [at[0] + along[0] * value, at[1] + along[1] * value], false));
             out.curves.push(curve(&format!("#touch.{stub}"), false, CurveKind::Line { a: p, b: q })?);
             helpers.extend([
                 ConstraintKind::PointOnCurve { p, c: e },
-                ConstraintKind::PointOnCurve { p, c: l },
                 ConstraintKind::PointOnCurve { p: q, c: l },
                 ConstraintKind::Length { l: stub, value },
                 ConstraintKind::Tangent { a: stub, b: e },

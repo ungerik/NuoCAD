@@ -42,7 +42,7 @@ import { MAX_PATH_POINTS } from "../src/sketch/modify.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease, dragSnapAt, useDragSnap } from "../src/ui/sketch/drag.js";
 import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/dragSnap.js";
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
+import { dialogKeyAction, okState, sketchStatus } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
 import { designNow, mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
@@ -419,6 +419,10 @@ describe("sketch tool logic", () => {
     expect(dofLine("Sketch1", { curves: [], points: [origin, { id: "p1", pos: [5, 5], fixed: false }], report: { ...report, dof: 2 } })).toBe("Sketch1 — 2 degrees of freedom");
     expect(dofLine("Sketch2", sketch)).toBe("Sketch2 — 2 degrees of freedom");
     expect(dofLine("Sketch2", { ...sketch, report: { ...sketch.report, status: "failed" } })).toBe("Sketch2 — constraints conflict");
+    // A solve that failed for another reason than a conflict: the palette's line has it as its tooltip.
+    const missed = { ...sketch, report: { ...sketch.report, status: "failed" as const, reason: "the solution misses k1 by 0.25 mm" } };
+    expect(dofLine("Sketch2", missed)).toBe("Sketch2 — does not solve");
+    expect(sketchStatus(missed as SketchView)).toEqual({ text: "Does not solve", done: false, error: true, reason: "the solution misses k1 by 0.25 mm" });
   });
 
   // Value: protects=viewport.rs pick for sketch entities (points before curves, 8 + 2 px and 6 + 2 px), the profile
