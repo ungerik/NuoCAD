@@ -342,8 +342,15 @@ export class Context {
   }
   /** Leaves the pieces a step parted from `whole` in the component `whole` belongs to, as upstream does. */
   putWith(whole: string, pieces: readonly string[]): void {
-    const owner = this.movedBodies().get(whole);
+    const owner = this.movedBodies().get(whole) ?? builtDesign(this.ops).bodies.get(whole)?.component;
     if (owner !== undefined) this.put(pieces, owner);
+  }
+  /** Whether a body belongs to a component placed elsewhere than the one it stands in here. */
+  strays(body: string): boolean {
+    const stands = builtDesign(this.ops).bodies.get(body)?.component, belongs = this.movedBodies().get(body);
+    if (stands === undefined || belongs === undefined || belongs === stands) return false;
+    const { first } = this.ops.displayPlacements(), at = (id: string) => first.get(id) ?? IDENTITY_MAT;
+    return !isIdentityMat(mulMat(invertRigid(at(stands)), at(belongs)), 1e-9);
   }
   private ownBodies(op: string): Record<string, unknown> {
     const own = this.solidsOf(this.component);

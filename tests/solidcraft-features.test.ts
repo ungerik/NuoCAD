@@ -214,7 +214,11 @@ describe("a round with a radius per edge", () => {
     expect(what((await at([[0, -5, 10], [5, 0, 10]])).report)).toEqual([expect.stringContaining("meet at a corner")]);
     expect((await at([[0, -5, 10], [0, 5, 10]])).report.changed).toEqual([]);
     // One radius, written in two ways.
-    expect((await converted(documentOf([PLATE, round({ edges: [[0, -5, 10], [5, 0, 10]], edge_radii: ["1", "0.5 + 0.5"] })]))).report.changed).toEqual([]);
+    const alike = (radii: string[]) => converted(documentOf([PLATE, round({ edges: [[0, -5, 10], [5, 0, 10]], edge_radii: radii })], { params: [{ name: "r", expr: "1" }] }));
+    const same = await alike(["1", "1"]), sum = await alike(["1", "0.5 + 0.5"]), named = await alike(["1", "r"]);
+    expect([sum.volumes["P"], named.volumes["P"]]).toEqual([same.volumes["P"], same.volumes["P"]]);
+    expect([...what(same.report), ...what(sum.report)]).toEqual([]);
+    expect(what(named.report)).toEqual([expect.stringContaining("share one: 1, no longer r")]);
   });
 
   it("rounds the edges of a face it picks too", async () => {
@@ -343,6 +347,10 @@ describe("where things stand", () => {
     const back = await converted(documentOf([Q, { id: 2, type: "body_transfer", name: "Move", bodies: ["Q"], to: 0 }], places));
     expect(back.report.left_out).toEqual([]);
     expect(at(back)["Q"]).not.toBe("Arm");
+    expect(back.report.changed).toEqual([]);
+    const up = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 50, 1]];
+    const far = await converted(documentOf([Q, { id: 2, type: "body_transfer", name: "Move", bodies: ["Q"], from: 1, to: 0, transform: up }], { ...places, occurrences: [{ ...places.occurrences[0]!, transform: up }] }));
+    expect(what(far.report)).toEqual([expect.stringContaining("placed elsewhere")]);
   });
 
   it("takes from the projected halves of a circle the one the file has", async () => {

@@ -326,22 +326,22 @@ const fillet: Converter = (c, x) => {
   // Read by no edge where each has a radius of its own.
   idle(x, "radius");
   for (const g of edgesByBody(c, x)) {
-    const byRadius = new Map<Expression, { refs: PickRef[]; indices: number[] }>();
+    // By how large the radius is, however it is written: edges of one size are rounded together.
+    const bySize = new Map<number, { radius: Expression; refs: PickRef[]; indices: number[] }>();
     g.refs.forEach((ref, k) => {
-      const i = g.indices[k]!, own = each[i], r = present(own) && own !== "" ? c.expr(own) : c.expr(x["radius"]);
-      const same = byRadius.get(r) ?? { refs: [], indices: [] };
+      const i = g.indices[k]!, own = each[i], radius = present(own) && own !== "" ? c.expr(own) : c.expr(x["radius"]), size = Math.round(c.num(radius) * 1e6);
+      const same = bySize.get(size) ?? { radius, refs: [], indices: [] };
+      if (radius !== same.radius && (c.varies(radius) || c.varies(same.radius))) c.note(`edges whose radii are equal now share one: ${same.radius}, no longer ${radius}`);
       same.refs.push(ref);
       same.indices.push(i);
-      byRadius.set(r, same);
+      bySize.set(size, same);
     });
     // One step per radius, each after the first finding its edges on the body as the one before left it. The edges of a
     // picked face have no place of their own to be found by again, so their radius goes first.
     // Of the others the largest is first: a smaller round ends on a larger one, not the other way round.
     const ofFaces = (r: { readonly indices: readonly number[] }) => (r.indices.includes(-1) ? 0 : 1);
-    const byValue = new Map<number, PickRef[]>();
-    for (const [r, { refs }] of byRadius) byValue.set(c.num(r), [...(byValue.get(c.num(r)) ?? []), ...refs]);
-    if (c.picks.meet([...byValue.values()])) c.note("its rounds of different radii meet at a corner, and NuoCAD makes one after the other: the corner and the edges that run on from it are shaped differently");
-    [...byRadius].sort(([p, a], [q, b]) => ofFaces(a) - ofFaces(b) || c.num(q) - c.num(p)).forEach(([radius, { refs, indices }], step) => {
+    if (c.picks.meet([...bySize.values()].map((r) => r.refs))) c.note("its rounds of different radii meet at a corner, and NuoCAD makes one after the other: the corner and the edges that run on from it are shaped differently");
+    [...bySize].sort(([p, a], [q, b]) => ofFaces(a) - ofFaces(b) || q - p).forEach(([, { radius, refs, indices }], step) => {
       c.run("solid.fillet", { edges: step === 0 ? refs : unique(indices.map((i) => c.edge(list(x["edges"])[i], list(x["edge_names"])[i], x["body"]))), radius });
     });
   }
@@ -618,7 +618,8 @@ const bodyTransfer: Converter = (c, x) => {
   idle(x, "from", "transform");
   const component = c.componentOf(x["to"]), names = c.bodies(x["bodies"]), built = builtDesign(c.ops).bodies;
   // One the file records elsewhere stands in its feature's component until the end of the conversion.
-  const bodies = names.filter((n) => built.get(n)!.component !== component);
+  const bodies = names.filter((n) => built.get(n)!.component !== component), stray = names.filter((n) => c.strays(n));
+  if (stray.length) c.note(`${stray.join(", ")} came from a component that is placed elsewhere, which NuoCAD could not move it into: it stands where its feature made it`);
   if (bodies.length || !names.length) c.run("component.move_bodies", { bodies, component });
   c.put(names, component);
 };
