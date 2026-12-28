@@ -21,7 +21,6 @@ on:
       - "src/kernel/module.ts"
       - "src/kernel/replicad.ts"
       - "src/kernel/types.ts"
-      - "scripts/test.sh"
       - "tests/kernel-gate/**"
       - "tests/kernel-module/**"
       - ".github/workflows/kernel-occt.yml"
@@ -89,8 +88,8 @@ jobs:
           path: ${{ steps.occt.outputs.folder }}/${{ steps.occt.outputs.key }}
           key: ${{ steps.occt.outputs.key }}-${{ runner.arch }}
       - name: Build and check the module
-        run: |
-          if [ "${{ matrix.variant }}" = release ]; then scripts/test.sh --kernel; else scripts/kernel/lane-occt.sh --checked ${{ matrix.variant }}; fi
+        # Not scripts/test.sh --kernel, which runs the sketch solver's lane as well: kernel-sketch.yml has that one.
+        run: scripts/kernel/lane-occt.sh ${{ matrix.variant != 'release' && format('--checked {0}', matrix.variant) || '' }}
       - name: Sizes
         if: matrix.variant == 'release'
         run: |

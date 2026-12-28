@@ -286,7 +286,7 @@ bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
 scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
 scripts/test.sh --affected      # run only the vitest files a change can affect while working (does not replace scripts/test.sh)
-scripts/test.sh --kernel        # optional: replay sessions and demos with solidcraft's Rust solver beside PlaneGCS
+scripts/test.sh --kernel        # optional: check the kernel module (kernel/, Docker), and replay sessions and demos with solidcraft's Rust solver beside PlaneGCS
 ```
 
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
