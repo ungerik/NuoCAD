@@ -7,7 +7,8 @@ kernel in Rust. Before that work starts, a part of it ("the slice", 13 of the ke
 measured against today's adapter, `src/kernel/replicad.ts`. How it is measured was fixed apart from it, in
 [kernel-gate-km0-measuring.md](kernel-gate-km0-measuring.md).
 
-Four words used throughout: **the lane** is `scripts/test.sh --kernel`, which builds the module and checks it, and which CI runs.
+Four words used throughout: **the lane** is `scripts/kernel/lane-occt.sh`, which builds the module and checks it, and which CI runs
+(`scripts/test.sh --kernel` runs it beside the sketch solver's).
 A **recorded session** is a design's steps in a file with the answers they gave (`tests/sessions/`). A **session of the module** is
 the set of bodies one caller holds in it. A **trap** is WebAssembly's word for a crash: the engine ends the module in the
 middle of a call.

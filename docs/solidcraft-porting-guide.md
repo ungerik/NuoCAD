@@ -16,8 +16,8 @@ GitHub redirects that address, so an older checkout still fetches. To switch one
 
 ## 0. First ten minutes
 
-Three commands, from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7; cargo only for the
-upstream extractor):
+Run these three commands from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7). The upstream extractor
+and the sketch solver comparison in §13.4 also need cargo with rustup.
 
 ```sh
 bun install --frozen-lockfile
@@ -1072,6 +1072,10 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`; `bun scripts/gen-ui-assets.ts --repo <path>`
    and `bun scripts/gen-theme-tokens.ts --repo <path>` (the UI's icons, command list and theme tokens at the new
    pin, §11).
+   Set `rev` for `solidcraft-sketch` in `kernel/gate-sketch/Cargo.toml` to the new commit. Match the Rust version in
+   `kernel/gate-sketch/rust-toolchain.toml` to upstream's at that commit. Run `cargo update -p solidcraft-sketch`
+   in `kernel/gate-sketch/` to update `Cargo.lock`. The test in `tests/kernel-sketch-gate.test.ts` fails if the
+   manifest or lock file names a different commit from the ledger.
 6. Each ported unit: `reconcile` the ones whose change you read and decided, `advance` the ones the
    report did not list (13.3 step 7).
 7. Update the pin facts: `scripts/check-port-docs.sh` (`E_STALE_PIN_FACT`) names every sentence that
@@ -1079,11 +1083,15 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    `docs/cad-api.md`'s registry, scope and token-budget figures) and every `ATTRIBUTION.md` row for
    `docs/generated/`; re-run `bun scripts/count-tool-tokens.ts --dry-run` for the token figures.
 8. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema, pin facts).
+   Also run `scripts/test.sh --kernel` from the repository root to compare the new solver with PlaneGCS. If its
+   counts moved, look at each difference, then write `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing).
 9. Add a `CHANGELOG.md` entry naming the new pin's full SHA and the units ported or reconciled at it
    (AGENTS.md: every port iteration names its solidcraft commit).
 10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, the
-   regenerated UI assets (`src/ui/assets/icons`, `src/ui/generated`) and any affected examples
-   **together**; ports of upstream changes go in their own commits after it.
+   regenerated UI assets (`src/ui/assets/icons`, `src/ui/generated`), any affected examples and the changes to
+   `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml` in `kernel/gate-sketch/` (and `expected.json`, step 8)
+   **together**.
+   Ports of upstream changes go in their own commits after it.
 
 ### 13.5 Error code reference
 

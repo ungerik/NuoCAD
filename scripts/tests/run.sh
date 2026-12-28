@@ -305,6 +305,11 @@ expect "gen-ledger-units: a feature kind's stale line makes the ledger stale" 1 
 D=$(scratch mcptut); printf '\n// stale\n' >> "$D/src/ui/generated/mcp-tutorial.ts"
 expect_later "check-port-docs: stale mcp-tutorial render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
+# --- the sketch solver gate (no cargo: the pin is checked before it is looked for) -----------------------
+D=$(scratch kspin); mkdir -p "$D/kernel/gate-sketch"; cp "$ROOT/kernel/gate-sketch/Cargo.toml" "$ROOT/kernel/gate-sketch/Cargo.lock" "$D/kernel/gate-sketch/"
+jq '.pin = "0000000000000000000000000000000000000000"' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
+expect "lane-sketch: a crate at another commit than the ledger's pin" 1 "not at the ledger's pin" -- "$D/scripts/kernel/lane-sketch.sh" --build-only
+
 elif part 3; then
 # --- D12 redaction and dry run ----------------------------------------------------------------------------
 expect "count-tool-tokens: --dry-run needs no key" 0 "dry run:" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts" --dry-run
@@ -319,7 +324,7 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # were covered; seam=none; no_claim=the wording of each usage text.
 # gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
 # rsvg-convert and magick, so both cases pass on a runner that has neither.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
@@ -1485,6 +1490,8 @@ cp "$ROOT/.gitignore" "$ROOT/VERSION" "$ROOT/bun.lock" "$ROOT/"tsconfig*.json "$
 $COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude-plugin" "$ROOT/.github" "$ROOT/.gstack" "$D/"
 # Not the rest of .claude, where agents keep whole worktrees.
 mkdir "$D/.claude"; $COPY "$ROOT/.claude/skills" "$D/.claude/"
+# Nor what cargo built under kernel/, which is several GB.
+mkdir -p "$D/kernel/gate-sketch"; for f in "$ROOT/kernel/gate-sketch/"*; do [ "${f##*/}" = target ] || $COPY "$f" "$D/kernel/gate-sketch/"; done
 ag() { git -C "$D" -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null "$@"; }
 ag init -q -b main && ag add -A && ag commit -q -m "fixture: the base" && ag checkout -q -b work
 affected() { "$D/scripts/test.sh" --affected --since main "$@"; }

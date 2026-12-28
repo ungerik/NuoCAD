@@ -15,6 +15,7 @@ its first step, the gate: 13 of the operations, built to be measured against tod
 | `ops` | The operations: names, refusals and checks |
 | `wasm` | What JavaScript calls; the other side is `src/kernel/client/` |
 | `xtask` | The build tool |
+| `gate-sketch` | Not part of this workspace: upstream's Rust sketch solver as a test build, for the sketch solver's gate ([docs/kernel-gate-ks0.md](../docs/kernel-gate-ks0.md)) |
 
 Everything builds in a container that holds the pinned Rust and Emscripten toolchains (`kernel/Dockerfile`). On the host
 you need Docker, Bun, Node and, for the browser-worker check, Chrome (skipped when absent; `CHROME` sets its path). The
@@ -25,13 +26,13 @@ scripts/kernel/container.sh cargo run -p xtask -- occt                 # once, 4
 scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module
 bunx vitest run --config scripts/kernel/vitest.config.ts               # its own checks
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against today's adapter
-scripts/test.sh --kernel                                               # the release lane (crates, checks, comparisons)
+scripts/kernel/lane-occt.sh                                            # the release lane (crates, checks, comparisons)
 scripts/kernel/lane-occt.sh --checked assert|asan|ubsan                # a checked build (also run in CI)
 bun scripts/kernel/symbols.ts <module folder> < stack.txt              # turn a crash's stack into names and source lines
 ```
 
-`scripts/test.sh --kernel` builds and checks only the release build. The three checked builds (assertions, address
-sanitizer and undefined behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
+`scripts/test.sh --kernel` runs that lane and the sketch solver's. Without `--checked` only the release build is built and
+checked. The three checked builds (assertions, address sanitizer and undefined behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
 (`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run the frozen
 comparison set. `bun scripts/kernel/symbols.ts <module folder>` reads a crash stack from standard input and turns its
 WebAssembly function numbers into names and source lines using the symbols file and source map beside the module.

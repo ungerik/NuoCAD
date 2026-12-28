@@ -102,6 +102,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/web.test.ts": ["tests/fixtures/web-grids.json"],
 
   // Single files.
+  "tests/kernel-sketch-gate.test.ts": ["kernel/gate-sketch/Cargo.toml", "kernel/gate-sketch/Cargo.lock", "docs/solidcraft-port-ledger.json"],
   "tests/secrets.test.ts": [".gitignore", "vite.config.ts", "vite.electron.config.ts"],
   "tests/version.test.ts": ["VERSION"],
 

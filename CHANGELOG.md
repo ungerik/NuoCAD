@@ -16,13 +16,30 @@ of a kernel module of NuoCAD's own, measured against today's adapter). The repor
 - **A kernel module built in this repository** (`kernel/`): OpenCascade at the pinned commit, a thin C++ shim, thirteen
   operations in Rust, and TypeScript types generated from the Rust API. `src/kernel/module.ts` exposes those thirteen
   methods on today's `GeometryKernel` interface; methods outside the slice are not defined on it.
-- **A lane of its own,** `scripts/test.sh --kernel`, which needs Docker. `scripts/test.sh --all` still needs no cargo and no
+- **A lane of its own,** `scripts/kernel/lane-occt.sh`, a part of `scripts/test.sh --kernel`, which needs Docker. `scripts/test.sh --all` still needs no cargo and no
   network. CI builds the module when `kernel/`, its scripts or OpenCascade's pin change, once as it would ship and three times
   with checks on (assertions, and the sanitizers for addresses and for undefined behaviour); the builds with assertions and
   for undefined behaviour also run the frozen comparison set. The module stays inside each job and is not published.
 - **NuoCAD's code in `kernel/`, `src/kernel/client/` and `src/kernel/generated/` is under "MIT OR Apache-2.0"**
   (`kernel/geom-solidcore` under Apache-2.0 alone, `kernel/occt/patches/` under OpenCascade's LGPL 2.1 with exception), and
   the notices of the code it was translated from are in `kernel/NOTICE`. The licence of NuoCAD itself is unchanged.
+
+## v0.13.3 (2026-12-28): the sketch solver gate, upstream's Rust solver beside PlaneGCS
+
+This is no port iteration. It runs upstream's code at the ledger pin (`0b976da3bc24`) and copies none of it. Nothing a
+user sees changes: PlaneGCS still solves every sketch.
+
+- **The [report](docs/kernel-gate-ks0.md)** covers step KS0 (the sketch solver's gate) of the
+  [kernel module plan](docs/plans/2026-12-27-occt-kernel-module.md). Upstream solidcraft's Rust sketch solver ran on
+  NuoCAD's sketch tests and on all 230 recorded sessions and demos beside PlaneGCS. The report explains where the
+  solvers differ, which requirements the Rust solver meets and what was decided: the Rust solver replaces
+  PlaneGCS in a later step.
+- **`scripts/test.sh --kernel`** runs the new kernel lane. It needs cargo and, once, the network. It builds
+  the solver as WebAssembly (`kernel/gate-sketch/`) and replays every recording on both solvers. It checks the
+  differences against `scripts/kernel/sketch/expected.json` and lists new or re-recorded files without checking
+  their counts. CI runs it for changes to sketch code or the gate (`.github/workflows/kernel-sketch.yml`).
+  `scripts/test.sh --all` still needs neither cargo nor the network.
+- **Faults the comparison found in today's sketch solver** are in `TODOS.md`, not fixed here.
 
 ## v0.13.2 (2026-12-28): how the kernel gate is measured
 

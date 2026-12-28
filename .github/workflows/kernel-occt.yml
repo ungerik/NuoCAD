@@ -10,6 +10,10 @@ on:
     paths: &paths
       - "kernel/**"
       - "scripts/kernel/**"
+      # The sketch solver's gate has a workflow of its own (kernel-sketch.yml).
+      - "!kernel/gate-sketch/**"
+      - "!scripts/kernel/sketch/**"
+      - "!scripts/kernel/lane-sketch.sh"
       - "licenses/sources.txt"
       - "src/kernel/client/**"
       - "src/kernel/generated/**"

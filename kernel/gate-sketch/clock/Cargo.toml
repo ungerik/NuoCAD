@@ -1,0 +1,8 @@
+# Stands in for the crate `web-time` (Cargo.toml's [patch]), which upstream's kernel reads its clock from: the real one asks
+# the browser through wasm-bindgen, whose glue the module would then need. This one has the same names over one import.
+[package]
+name = "web-time"
+version = "1.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
