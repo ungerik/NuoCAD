@@ -79,6 +79,17 @@ class Reader {
     this.warnings.set(what, all);
   }
 
+  /** Takes back what is said from now on: it may not hold for the next try. */
+  private saying(): () => void {
+    const said = [...this.warnings].map(([what, about]) => [what, [...about]] as const);
+    return () => {
+      this.warnings.clear();
+      for (const [what, about] of said) this.warnings.set(what, [...about]);
+      // An object's place is worked out once, and said to be uncertain then.
+      this.worlds.clear();
+    };
+  }
+
   private said(): string[] {
     return [...this.warnings].map(([what, about]) => {
       if (!about.length) return what;
@@ -115,12 +126,10 @@ class Reader {
     }
     // Subdivided as Blender shows it, or each by a level less until the whole fits a design.
     const smooth = this.file.holds("SubsurfModifierData");
-    const said = [...this.warnings].map(([what, about]) => [what, [...about]] as const);
+    const unsay = this.saying();
     let made = this.build(meshes, smooth ? 0 : MOST_LESS);
     for (let less = 1; smooth && made.triangles > MAX_TRIANGLES && less <= MOST_LESS; less++) {
-      // What was said of the try before may not hold for this one.
-      this.warnings.clear();
-      for (const [what, about] of said) this.warnings.set(what, [...about]);
+      unsay();
       made = this.build(meshes, less);
       this.warn("its smooth surfaces have fewer faces than in Blender: the file is larger than a design can hold");
     }
@@ -141,7 +150,6 @@ class Reader {
   private build(from: readonly Item[], less: number): { nodes: GlbNode[]; meshes: GlbMesh[]; triangles: number } {
     const nodes: GlbNode[] = [], meshes: GlbMesh[] = [], known = new Map<string, { mesh: number; triangles: number } | null>();
     let triangles = 0;
-    this.joining.pairs = MAX_PAIRS;
     const units = scaling(this.unit());
     for (const { place, name, data, slots } of from) {
       // Objects that share a mesh, its materials and no modifier of their own share it here too.
@@ -305,11 +313,13 @@ class Reader {
 
   /** The mesh with its modifiers, subdivided `less` or as much less as it takes to fit. */
   private fitting(object: View, mesh: () => Poly, slots: number, less: number, name: string): Poly {
+    const unsay = this.saying();
     for (let own = less; ; own++) {
       try {
         return this.modified(object, mesh(), slots, own, name);
       } catch (e) {
         if (!(e instanceof TooLarge)) throw e;
+        unsay();
         this.warn(COARSER, name);
       }
     }

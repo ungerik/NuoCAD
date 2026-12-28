@@ -216,6 +216,15 @@ describe("a made-up .blend file", () => {
     // without an end.
     const picture = [[258, 3, 1, 8], [259, 3, 1, 1], [262, 3, 1, 1], [273, 4, 1, 8 + 2 + 12 * 10 + 4], [277, 3, 1, 1], [279, 4, 1, 4], [330, 4, 1, 8], [40_000, 3, 0xffffffff, 8]] as const;
     expect(await said("a.tif", tiff(2, 4, 1, picture, 8))).toBe("");
+    // Tiles without a width, and strips longer than the file, would be gone through for ever.
+    const strips = [[258, 3, 1, 8], [259, 3, 1, 1], [262, 3, 1, 1], [273, 4, 2, 40], [277, 3, 1, 1], [279, 4, 2, 2]] as const;
+    expect(await said("a.tif", tiff(2, 4, 1, [...picture.slice(0, 6), [322, 3, 1, 0], [323, 3, 1, 16], [324, 4, 1, 8], [325, 4, 1, 4]]))).toMatch(/its header is damaged/);
+    expect(await said("a.tif", tiff(2, 4, 1, strips))).toMatch(/its header is damaged/);
+    expect(await said("a.tif", tiff(2, 4, 1, [[258, 9, 1, 2000], ...picture.slice(1, 6)]))).toMatch(/its header is damaged/);
+    // The bytes given stay as they are, a Buffer's too.
+    const given = Buffer.from(tiff(2, 4, 1, picture, 8)), before = Buffer.from(given);
+    await said("a.tif", given);
+    expect(given.equals(before)).toBe(true);
     expect(await said("a.tif", tiff(8000, 4, 1, [[258, 3, 1, 64], [277, 3, 1, 60_000]]))).toMatch(/its header is damaged/);
     // A small window in a comment, 40 KB of it, then the window that counts.
     const attribute = (name: string, type: string, value: Uint8Array) => [...Buffer.from(`${name}\0${type}\0`), ...new Uint8Array(Uint32Array.of(value.length).buffer), ...value];
@@ -312,13 +321,18 @@ describe("a made-up .blend file", () => {
 
   // Two Mirrors make 64 of each face: too many after six levels of subdivision, not after five.
   it("subdivides a mesh less that its other modifiers would make too large", async () => {
-    const w = new BlendWriter(), mirrors = [0, 1].map(() => w.add("MirrorModifierData", { modifier: { mode: 1 }, flag: 8 | 16 | 32 }));
+    const w = new BlendWriter(), guide = w.object("Guide", undefined, { constraints: w.list([w.add("bConstraint")]) });
+    const mirrors = [guide, undefined].map((mirror_ob) => w.add("MirrorModifierData", { modifier: { mode: 1 }, flag: 8 | 16 | 32, mirror_ob }));
     const mesh = w.mesh("Large", CORNERS, [...FACES, ...FACES, ...FACES]);
     w.scene([w.object("Large", mesh, { modifiers: w.list([w.add("SubsurfModifierData", { modifier: { mode: 1 }, subdivType: 1, levels: 6 }), ...mirrors], "modifier") }),
       w.object("Ball", cubeIn(w), { modifiers: w.list([w.add("SubsurfModifierData", { modifier: { mode: 1 }, subdivType: 0, levels: 5 })], "modifier"), loc: [9, 0, 0] })]);
     const r = await convert(w.file());
     if (!r.ok || r.kept) throw new Error(JSON.stringify(r));
-    expect(r.warnings).toEqual(["`Large`: its smooth surface has fewer faces than in Blender: it is larger than a design can hold"]);
+    expect([...r.warnings].sort()).toEqual(["`Guide`: a constraint that places it is not worked out: it may stand elsewhere", "`Large`: its smooth surface has fewer faces than in Blender: it is larger than a design can hold"]);
+    // What was said of the try that did not fit is taken back: all copies are there.
+    const u = new BlendWriter(), row = u.add("ArrayModifierData", { modifier: { mode: 1 }, offset_type: 1, offset: [9, 0, 0], count: 100 }), across = u.add("MirrorModifierData", { modifier: { mode: 1 }, flag: 8 | 16 | 32 });
+    u.scene([u.object("Row", cubeIn(u), { modifiers: u.list([u.add("SubsurfModifierData", { modifier: { mode: 1 }, subdivType: 1, levels: 6 }), row, across], "modifier") })]);
+    expect((await convert(u.file()) as { warnings?: string[] }).warnings).toEqual(["`Row`: its smooth surface has fewer faces than in Blender: it is larger than a design can hold"]);
     // The others keep theirs, and one that no subdivision made large is left out at once.
     expect(importMeshFile(readMeshFile(r.bytes, "glb", "x"), { gap: 0 }).meshes.map((m) => m.mesh.indices.length / 3)).toContain(2 * 6 * 4 ** 5);
     const v = new BlendWriter(), grid = v.mesh("Grid", CORNERS, Array.from({ length: 50_000 }, (_, k) => FACES[k % 6]!));
@@ -403,6 +417,8 @@ describe("Blender's modifiers", () => {
     for (let i = 0; i < side * side; i++) fine.push((i % side) / side, Math.floor(i / side) / side, 0);
     const tiny = repeat(poly(fine, [[0, 1, side + 1, side]]), { count: 400, step: translation(1, 0, 0), merge: 2 }, left);
     expect([tiny.count, tiny.apart, left.pairs < 0]).toEqual([400, true, true]);
+    // It leaves the next one enough for its own few.
+    expect(new Set(repeat(square(), { count: 4, step: translation(1, 0, 0), merge: 0.01 }, left).mesh.corners).size).toBe(10);
     // Points no face uses count too: a mesh of one face among millions of them is not repeated a million times.
     const heavy = { ...square(), points: new Float64Array(3 * 2_500_000) };
     expect(repeat(heavy, { count: 1_000_000, step: translation(1, 0, 0) }).count).toBe(2);

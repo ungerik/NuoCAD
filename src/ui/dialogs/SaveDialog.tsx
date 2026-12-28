@@ -90,6 +90,8 @@ export function SaveDialog() {
   const [name, setName] = useState(doc.name || "Untitled");
   const [opfsFormat, setOpfsFormat] = useState<"directory" | "zip">("directory");
   const [busy, setBusy] = useState(false);
+  /** A screenshot is being taken: a Save waits for it. */
+  const [shooting, setShooting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{ readonly target: string; readonly own: boolean } | null>(null);
   /** Ends the save under way: a service that doesn't answer must not hold the dialog. */
@@ -209,13 +211,23 @@ export function SaveDialog() {
   if (!open) return null;
 
   const captureShot = async (setAsPreview: boolean) => {
+    setShooting(true);
+    try {
+      await takeShot(setAsPreview);
+    } finally {
+      setShooting(false);
+    }
+  };
+
+  const takeShot = async (setAsPreview: boolean) => {
+    // The view as it is now: it may be turned while images load.
+    const cam = previewRef.current?.getCamera(), view = cam ? { camera: cam } : {};
     const { designs } = useStore.getState(), another = () => useStore.getState().designs !== designs;
-    const fullPng = await previewRef.current?.capturePng(FULL_SHOT_WIDTH, FULL_SHOT_HEIGHT, TEXTURES_MS);
+    const fullPng = await previewRef.current?.capturePng(FULL_SHOT_WIDTH, FULL_SHOT_HEIGHT, { ...view, texturesMs: TEXTURES_MS });
     if (another()) return setError("another design was opened meanwhile, so no picture was taken");
     if (!fullPng) return setError("Could not capture a preview image from the current viewport.");
-    const previewPng = setAsPreview ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? fullPng) : undefined;
+    const previewPng = setAsPreview ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT, view)) ?? fullPng) : undefined;
     if (another()) return setError("another design was opened meanwhile, so no picture was taken");
-    const cam = previewRef.current?.getCamera();
     const res = addOpenDesignScreenshot({
       pngBytes: fullPng,
       width: FULL_SHOT_WIDTH,
@@ -250,7 +262,7 @@ export function SaveDialog() {
       // Another design opened meanwhile, by another client: the place chosen is not for it.
       if (useStore.getState().designs !== designs) return setError("another design was opened meanwhile, so nothing was written");
       if (tab === "local-file") {
-        const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng });
+        const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng, design: designs });
         if (ok) close();
         return;
       }
@@ -402,8 +414,8 @@ export function SaveDialog() {
             </div>
             <PreviewViewport ref={previewRef} width={440} height={275} />
             <div className="save-shot-actions">
-              <button type="button" className="btn" onClick={() => void captureShot(false)}>Add Screenshot</button>
-              <button type="button" className="btn" onClick={() => void captureShot(true)}>Capture &amp; Pin Preview</button>
+              <button type="button" className="btn" disabled={shooting} onClick={() => void captureShot(false)}>Add Screenshot</button>
+              <button type="button" className="btn" disabled={shooting} onClick={() => void captureShot(true)}>Capture &amp; Pin Preview</button>
               {shotsState.preview.mode === "pinned" && (
                 <button type="button" className="btn" onClick={resetOpenDesignAutoPreview}>Use Live View</button>
               )}
@@ -610,7 +622,7 @@ export function SaveDialog() {
                 <div>{error}</div>
                 {conflict?.target === target && (
                   <div className="storage-row" style={{ marginTop: 6 }}>
-                    <button type="button" className="btn" disabled={busy} onClick={() => void handleSave(true)}>
+                    <button type="button" className="btn" disabled={busy || shooting} onClick={() => void handleSave(true)}>
                       Force Overwrite
                     </button>
                     {conflict.own && (
@@ -627,7 +639,7 @@ export function SaveDialog() {
 
         <div className="storage-footer">
           <button type="button" className="btn" onClick={dismiss}>Cancel</button>
-          <button type="button" className="btn ok" disabled={busy} onClick={() => void handleSave(false)}>
+          <button type="button" className="btn ok" disabled={busy || shooting} onClick={() => void handleSave(false)}>
             {busy ? "Saving…" : "Save"}
           </button>
         </div>

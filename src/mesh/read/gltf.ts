@@ -199,7 +199,8 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       const uv = own?.uv ? looks(p.attributes![`TEXCOORD_${own.uv.set}`], `mesh ${m}`, count) : null;
       const place = uv && uv.width === 2 && uv.values.length === 2 * count ? uv.values : null;
       if (own?.uv && !place) {
-        if (p.attributes![`TEXCOORD_${own.uv.set}`] === undefined) unplaced++;
+        // Those that cannot be read are counted already.
+        if (uv || p.attributes![`TEXCOORD_${own.uv.set}`] === undefined) unplaced++;
         if (!bared.has(own)) bared.set(own, bare(own));
         own = bared.get(own)!;
       }
@@ -281,7 +282,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   if (stray) warnings.push(`${stray} index(es) after the last whole triangle were left out`);
   if (hidden) warnings.push(`${hidden} node(s) the file hides were left out, with what is under them`);
   if (unread) warnings.push(`the colours or image places of ${unread} primitive(s) cannot be read: they show their material's plain colour`);
-  if (unplaced) warnings.push(`${unplaced} primitive(s) have no places on their material's images: they show its plain colour`);
+  if (unplaced) warnings.push(`${unplaced} primitive(s) have no place for each corner on their material's images: they show its plain colour`);
   const missing = missingImages(json, mimeOf);
   if (missing.length) warnings.push(`the image(s) ${missing.join(", ")} cannot be shown: their surfaces have their plain colour`);
   const apart = materials.filter((m) => m.apart).map((m) => m.material.name);

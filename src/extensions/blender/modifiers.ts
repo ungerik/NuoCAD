@@ -201,10 +201,12 @@ export function arrayOf(md: View, mesh: Poly, offsetObject: Mat | null): Repeat 
 /** The most pairs of points compared to join copies: a few seconds. A mesh smaller than the distance it merges at compares
  *  each of its points with each. */
 export const MAX_PAIRS = 300_000_000;
-/** How many of them are left, for the modifiers of a file together. */
+/** How many of them are left for the modifiers of a file together, tries that came to nothing included. */
 export interface Pairs {
   pairs: number;
 }
+/** What each modifier may compare in any case, so that one mesh does not keep all after it from being joined. */
+const OWN_PAIRS = 1_000_000;
 
 /** The copies, and how many there are: fewer than asked where they would grow past MAX_CORNERS. `apart`: they are too many
  *  and too fine to be joined. */
@@ -235,9 +237,11 @@ export function repeat(m: Poly, how: Repeat, left: Pairs = { pairs: MAX_PAIRS })
   const all: Poly = { points, starts, corners: tiled(m.corners, n), slots: tiled(m.slots), uvs: m.uvs && tiled(m.uvs), colors: m.colors && tiled(m.colors), creases, corner };
   if (how.merge === undefined || count < 2) return { mesh: all, count };
   const to = Int32Array.from({ length: n * count }, (_, i) => i);
-  for (let k = 1; k < count; k++) joinCopies(points, n, k - 1, k, how.merge, to, left);
-  if (how.mergeEnds && count > 2) joinCopies(points, n, count - 1, 0, how.merge, to, left, true);
-  if (left.pairs < 0) return { mesh: all, count, apart: true };
+  const had = Math.max(0, left.pairs), own = { pairs: had + OWN_PAIRS };
+  for (let k = 1; k < count; k++) joinCopies(points, n, k - 1, k, how.merge, to, own);
+  if (how.mergeEnds && count > 2) joinCopies(points, n, count - 1, 0, how.merge, to, own, true);
+  left.pairs = Math.min(had, own.pairs);
+  if (own.pairs < 0) return { mesh: all, count, apart: true };
   return { mesh: welded(all, to), count };
 }
 

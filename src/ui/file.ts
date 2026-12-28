@@ -212,8 +212,9 @@ export async function loadCommand(): Promise<boolean> {
   return false;
 }
 
-/** Save (or Save As…, `as`): the design to its file (or its active StorageBackend when opened from one). */
-export async function saveDesign(as = false, override?: { readonly name?: string | undefined; readonly previewPng?: Uint8Array | null | undefined }): Promise<boolean> {
+/** Save (or Save As…, `as`): the design to its file (or its active StorageBackend when opened from one). `design`: the
+ *  one a name and preview were given for (AppState.designs), when no other may be written under them. */
+export async function saveDesign(as = false, override?: { readonly name?: string | undefined; readonly previewPng?: Uint8Array | null | undefined; readonly design?: number }): Promise<boolean> {
   // When saving directly (not Save As) in the real browser (no test FileIO stand-in) for a design loaded from a
   // StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3), save back to that backend.
   const hooks = getStorageHooks();
@@ -227,6 +228,7 @@ export async function saveDesign(as = false, override?: { readonly name?: string
   if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
   // The design the log is of: an Open or New Design queued before this Save has landed by now, so both name it.
   const design = openNow();
+  if (override?.design !== undefined && override.design !== design) return s.say("Save: another design was opened meanwhile, so nothing was written", true), false;
   const doc = useStore.getState().doc;
   // The session track of this sitting goes in beside the log (sessions/<id>.jsonl); earlier sittings' stay as they were.
   const files = new Map(doc.project?.files ?? []);

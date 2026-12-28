@@ -8,10 +8,12 @@ import { opfsLocator, StorageError, StorageRegistry, type SaveOptions, type Stor
 
 /** What the picture of a preview does; how long each waited for images. */
 let picture: () => Uint8Array | null = () => null;
-const waits: (number | undefined)[] = [];
+let loading: Promise<unknown> = Promise.resolve();
+const waits: (number | undefined)[] = [], views: unknown[] = [];
+let turned = 0;
 vi.mock("../src/ui/viewport/PreviewViewport", () => ({
   PreviewViewport: forwardRef((_props: object, ref) => {
-    useImperativeHandle(ref, () => ({ capturePng: async (_w: number, _h: number, ms?: number) => (waits.push(ms), picture()), getCamera: () => null, fitView: () => undefined }));
+    useImperativeHandle(ref, () => ({ capturePng: async (_w: number, _h: number, o?: { texturesMs?: number; camera?: { yaw: number } }) => (waits.push(o?.texturesMs), views.push(o?.camera?.yaw), await loading, picture()), getCamera: () => ({ yaw: turned }), fitView: () => undefined }));
     return null;
   }),
 }));
@@ -36,6 +38,8 @@ const typeName = (from: string, to: string) => act(async () => {
 beforeEach(async () => {
   saves.splice(0);
   waits.splice(0);
+  views.splice(0);
+  loading = Promise.resolve();
   picture = () => null;
   hangs = false;
   const registry = new StorageRegistry();
@@ -117,6 +121,30 @@ describe("a design opened by another client while the picture is taken", () => {
     expect(document.querySelector(".storage-error")!.textContent).toContain("so no picture was taken");
     // A Save's file picker cannot wait for images; a screenshot can.
     expect(waits).toEqual([undefined, 5000]);
+  });
+
+  it("is not written to a local file either, when it lands while the log is read", async () => {
+    const said = vi.fn(), { say } = useStore.getState();
+    useStore.setState({ say: said, fetchLog: async () => (useStore.setState({ designs: useStore.getState().designs + 1 }), { ok: true, log: "", assets: {}, revision: 0 }) as never });
+    const { saveDesign } = await import("../src/ui/file.js");
+    expect(await saveDesign(true, { name: "bracket", design: useStore.getState().designs })).toBe(false);
+    expect(said).toHaveBeenCalledWith("Save: another design was opened meanwhile, so nothing was written", true);
+    useStore.setState({ say });
+  });
+});
+
+describe("a screenshot whose images are loading", () => {
+  it("keeps the view it was asked for, and Save waits for it", async () => {
+    let loaded = (): void => undefined;
+    loading = new Promise<void>((r) => (loaded = r));
+    turned = 1;
+    await click("Capture & Pin Preview");
+    turned = 2;
+    expect(button("Save")!.disabled).toBe(true);
+    picture = () => new Uint8Array(1);
+    await act(async () => (loaded(), await new Promise((r) => setTimeout(r, 20))));
+    expect(views).toEqual([1, 1]);
+    expect(button("Save")!.disabled).toBe(false);
   });
 });
 

@@ -160,7 +160,10 @@ describe("a glTF's looks and poses", () => {
     const [m] = file.meshes[0]!.paint!.materials;
     expect(m).toMatchObject({ name: "T", color: "#ff0000", alphaCutoff: 0.5 });
     expect([m!.colorMap, m!.emissiveMap, m!.emissive]).toEqual([undefined, undefined, undefined]);
-    expect(file.warnings.join()).toMatch(/1 primitive\(s\) have no places on their material's images/);
+    expect(file.warnings.join()).toMatch(/1 primitive\(s\) have no place for each corner on their material's images/);
+    // Places for two of the four corners are none.
+    const short = readMeshFile(gltf({ materials: [textured], textures: [{ source: 0 }], images: [image], ...PLACED, accessors: [...PLACED.accessors.slice(0, 2), { bufferView: 2, componentType: 5126, count: 2, type: "VEC2" }] }, new Uint8Array(UVS.buffer)), "gltf", "x");
+    expect(short.warnings.join()).toMatch(/1 primitive\(s\) have no place for each corner/);
   });
 
   // The bones of a figure are often under a node that is hidden; the figure still hangs on them.

@@ -177,13 +177,15 @@ const EXR_LENGTHS: Readonly<Record<string, number>> = { box2i: 16, chromaticitie
 
 /** The bytes of a value of a TIFF's types 1 to 13. */
 const TIFF_BYTES = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4];
+/** Those of one whole number above 0. */
+const TIFF_NUMBERS = [256, 257, 258, 277, 278, 322, 323];
 /** What a TIFF's picture needs of its directory: size, samples, colours, compression, strips and tiles. */
 const TIFF_TAGS = new Set([256, 257, 258, 259, 262, 266, 273, 277, 278, 279, 284, 292, 293, 317, 320, 322, 323, 324, 325, 338, 339, 347, 512, 513, 514, 515, 519, 520, 521, 529, 530, 532]);
 
 /** The file with its header checked, as the packages that read OpenEXR, TIFF and TGA files believe theirs: they make room
  *  for any size and follow any list, however long or endless. Throws at a header that is out of order. */
 function checked({ bytes, kind }: Read): Uint8Array<ArrayBuffer> {
-  const out = bytes.slice(), v = new DataView(out.buffer);
+  const out = new Uint8Array(bytes), v = new DataView(out.buffer);
   const damaged = (): never => {
     throw new Error("its header is damaged");
   };
@@ -221,6 +223,7 @@ function checked({ bytes, kind }: Read): Uint8Array<ArrayBuffer> {
     } else {
       const little = out[0] === 0x49, directory = v.getUint32(4, little), entries = v.getUint16(directory, little);
       const number = new Map<number, number>();
+      let parts = 0, taken = 0;
       for (let k = 0, at = directory + 2; k < entries; k++, at += 12) {
         const tag = v.getUint16(at, little), type = v.getUint16(at + 2, little), count = v.getUint32(at + 4, little), length = (TIFF_BYTES[type] ?? 0) * count;
         if (!TIFF_TAGS.has(tag)) {
@@ -232,8 +235,14 @@ function checked({ bytes, kind }: Read): Uint8Array<ArrayBuffer> {
         }
         const from = length <= 4 ? at + 8 : v.getUint32(at + 8, little);
         if (!length || from + length > out.length) damaged();
-        number.set(tag, type === 3 ? v.getUint16(from, little) : type === 4 ? v.getUint32(from, little) : 0);
+        const whole = (at: number) => (type === 3 ? v.getUint16(from + 2 * at, little) : type === 4 ? v.getUint32(from + 4 * at, little) : 0);
+        number.set(tag, whole(0));
+        // The bytes of each strip or tile, which its reader goes through one by one.
+        if (tag === 279 || tag === 325) for (let i = 0; i < count; i++) parts++, (taken += whole(i));
       }
+      if (TIFF_NUMBERS.some((tag) => number.get(tag) === 0)) damaged();
+      // The length of a single part that is not packed is worked out from the picture's size instead.
+      if ((parts > 1 || (number.get(259) ?? 1) !== 1) && taken > out.length) damaged();
       // The first picture alone is shown: no other follows.
       const next = directory + 2 + 12 * entries;
       if (next + 4 <= out.length) v.setUint32(next, 0, little);
