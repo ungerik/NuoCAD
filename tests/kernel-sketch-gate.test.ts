@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Beside, run, solvesDiffer } from "../scripts/kernel/sketch/compare.js";
-import { constraintError, misses, offsetMisses, offSpline } from "../scripts/kernel/sketch/constraint-error.js";
+import { constraintError, misses, offsetMisses, offSpline } from "../src/sketch/constraint-error.js";
 import { timingSet, unknownsOf } from "../scripts/kernel/sketch/timing-set.js";
 import { addArc, addCircle, addConstraint, addLine, addPoint, curvePoints, emptySketch, type ConstraintKind, type SketchModel } from "../src/sketch/model.js";
 import { applyOffset } from "../src/sketch/offset.js";

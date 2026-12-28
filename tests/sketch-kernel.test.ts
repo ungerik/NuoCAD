@@ -141,12 +141,12 @@ describe("the sketch solver's file", () => {
   });
 });
 
-/** A line from (0, 0) to (30, 1) whose start is fixed, 30 long, and a circle of radius 5. */
-function drawn(length = 30): SketchModel {
+/** A line from (0, 0) to (30, 1) whose start is fixed and whose end is 30 to the right, and a circle of radius 5. */
+function drawn(right = 30): SketchModel {
   const m = emptySketch(), a = addPoint(m, [0, 0], "a", true).id, b = addPoint(m, [30, 1], "b").id;
   addLine(m, a, b, false, "l1");
   addCircle(m, { pos: [50, 0] }, 5, "c1");
-  addConstraint(m, { kind: "length", curve: "l1", value: length });
+  addConstraint(m, { kind: "distance_x", a, b, value: right });
   return m;
 }
 const failure = (kind: FailureKind, detail = "why"): Failure => ({ operation: "solveSketch", kind, detail, input: "", debug: DEBUG });
@@ -174,7 +174,7 @@ describe("SketchSolver over the sketch solver's file", () => {
     addConstraint(m, { kind: "radius", curve: "c1", value: 5 }, true);
     const { asked, solver } = solverOf(2);
     expect(solver.solve(m)).toEqual({ status: "ok", dof: 4, redundant: ["k9"], conflicting: [], solver: "solidcraft" });
-    expect(asked[0]!.sketch.constraints.map((c) => c.kind.kind)).toEqual(["length"]);
+    expect(asked[0]!.sketch.constraints.map((c) => c.kind.kind)).toEqual(["distance_x"]);
     expect(Object.keys(asked[0]!)).toEqual(["op", "sketch"]);
     expect([pointById(m, "a").pos, pointById(m, "b").pos]).toEqual([[0, 0], [30, 3]]);
     expect(m.curves.find((c) => c.id === "c1")).toMatchObject({ r: 7 });

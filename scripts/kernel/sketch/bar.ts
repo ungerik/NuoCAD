@@ -2,24 +2,9 @@
 // comparison of the two solvers, so that no result is reached by choosing what counts. A change to a number here after
 // that commit is named in the report.
 
-import type { SketchModel } from "../../../src/sketch/model.js";
-
-/**
- * How far a solved sketch may miss one of its own constraints, and how far a fully constrained sketch may come out from
- * where it did, in mm: upstream's solver accepts a solution at this largest residual (`ACCEPT` in its solver.rs) and
- * NuoCAD connects two points this close (`CONNECT_TOL` in src/sketch/model.ts).
- */
-export const TOLERANCE_MM = 1e-6;
-
-/** Past this extent (mm) the tolerance grows with the sketch, one part in 10^9 of it: a coordinate has about 16 digits. */
-export const TOLERANCE_EXTENT_MM = 1000;
-
-/** The tolerance for sketch `m`: TOLERANCE_MM, or a part in 10^9 of its largest coordinate where that is more. */
-export function toleranceOf(m: SketchModel): number {
-  let extent = 0;
-  for (const p of m.points) extent = Math.max(extent, Math.abs(p.pos[0]), Math.abs(p.pos[1]));
-  return TOLERANCE_MM * Math.max(1, extent / TOLERANCE_EXTENT_MM);
-}
+/** How far a solved sketch may miss one of its own constraints, and how far a fully constrained sketch may come out from where
+ *  it did. The app holds the solver's answers against the same measure. */
+export { TOLERANCE_EXTENT_MM, TOLERANCE_MM, toleranceOf } from "../../../src/sketch/constraint-error.js";
 
 /**
  * A point of a fully constrained sketch that is past the tolerance but within this (mm) is reported as "the same place,

@@ -21,7 +21,7 @@ import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
 import type { SketchSolver } from "../../../src/sketch/solver.js";
 import { toleranceOf } from "./bar.js";
 import { apart, Beside } from "./compare.js";
-import { misses } from "./constraint-error.js";
+import { misses } from "../../../src/sketch/constraint-error.js";
 import { buildOf, loadSolver, type Build } from "./built.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");

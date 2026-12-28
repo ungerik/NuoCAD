@@ -9,8 +9,9 @@
 import { writeReproduction, type SketchKernel, type SketchAnswerTo, type SketchResult } from "../kernel/client/sketch.js";
 import type { Failure } from "../kernel/generated/api.js";
 import type { Sketch, SketchConstraint, SketchConstraintKind, SketchCurve, SketchRequest, SolvedState, SolveSketch } from "../kernel/generated/sketch.js";
+import { missedBy, type Miss } from "./constraint-error.js";
 import { refreshDriven, type ConstraintKind, type SketchCurve as ModelCurve, type SketchModel } from "./model.js";
-import { offsetDetermination, offsetSolveTerms, solveFollowingSources } from "./offset.js";
+import { offsetDetermination, offsetSolveTerms, restoreSolveState, saveSolveState, solveFollowingSources } from "./offset.js";
 import { prunePatterns } from "./pattern.js";
 import { copiesInSolve, writeSolved } from "./pattern-copies.js";
 import { SolverCrashed, SolverRestarting, type Determination, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
@@ -69,7 +70,16 @@ export class KernelSolver implements SketchSolver {
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
     prunePatterns(model);
-    return model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.once(m, o)) : this.once(model, options);
+    const before = saveSolveState(model), { constraints } = model;
+    const report = model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.once(m, o)) : this.once(model, options);
+    if (report.status !== "ok") return report;
+    // Held against the constraints here and not in each round: an offset's copies are where they belong only now.
+    const missed = missedBy(model, offsetSolveTerms(model).ignored);
+    if (!missed[0]) return report;
+    restoreSolveState(model, before);
+    model.constraints = constraints;
+    const own = new Set(constraints.map((c) => c.id));
+    return { status: "failed", dof: -1, redundant: [], conflicting: missed.flatMap(({ id }) => (own.has(id) ? [id] : [])), solver: SOLVER_NAME, reason: missReason(missed[0], missed.length) };
   }
 
   private once(model: SketchModel, options: SolveOptions): SolveReport {
@@ -142,6 +152,13 @@ function write(m: SketchModel, sketch: Sketch, { points, radii, dof, redundant }
   if (reason) return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: SOLVER_NAME, reason };
   refreshDriven(m);
   return { status: "ok", dof, redundant, conflicting: [], solver: SOLVER_NAME };
+}
+
+/** Why a solution that misses something is not taken, whatever the solver says of it. */
+function missReason({ id, kind, error }: Miss, count: number): string {
+  const by = Number.isFinite(error) ? ` by ${Number(error.toPrecision(2))} mm` : "";
+  const more = count > 1 ? ` and ${count - 1} more` : "";
+  return `the sketch solver's solution misses ${id} (${kind.replaceAll("_", " ")})${by}${more}, so it is not used; make the change in smaller steps or another way`;
 }
 
 /** A failure as the report of a solve: the constraints it names, or why it failed when no constraint is at fault. */

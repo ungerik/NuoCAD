@@ -1,18 +1,37 @@
 // How far a sketch's geometry misses each of its constraints, in mm, computed from the positions and radii alone by
-// NuoCAD's own code: neither solver's residual is read. The sketch solver gate holds every solved sketch against it
-// (docs/plans/2026-12-27-occt-kernel-module.md, "KS0 in more detail").
+// NuoCAD's own code: no residual of the solver is read. Every answer of the sketch solver is held against it and refused
+// when it misses (kernel-solver.ts), and so is every solved sketch of the recordings in the kernel lane (scripts/kernel/sketch/).
 //
 // Everything is a length. A direction that is off by an angle counts as the way the far end of the shorter curve is off:
 // the angle times that curve's length (an arc's or a circle's radius). A curvature counts as how far two curves of these
 // curvatures part over the shorter one's length.
 
-import type { Vec2 } from "../../../src/kernel/types.js";
-import { refreshOffsets } from "../../../src/sketch/offset.js";
-import { patternImage } from "../../../src/sketch/pattern.js";
-import { endLeg, fitEndDirection, sharedEnd } from "../../../src/sketch/spline.js";
-import { nearestOnEllipse } from "../../../src/sketch/ellipse.js";
-import { splinePieces } from "../../../src/sketch/spline.js";
-import { centerOf, curveById, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "../../../src/sketch/model.js";
+import type { Vec2 } from "../kernel/types.js";
+import { refreshOffsets } from "./offset.js";
+import { patternImage } from "./pattern.js";
+import { nearestOnEllipse } from "./ellipse.js";
+import { endLeg, fitEndDirection, sharedEnd, splinePieces } from "./spline.js";
+import { centerOf, curveById, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchArc, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "./model.js";
+
+/**
+ * How far a solved sketch may miss one of its own constraints, in mm: upstream's solver accepts a solution at this largest
+ * residual (`ACCEPT` in its solver.rs) and NuoCAD connects two points this close (`CONNECT_TOL` in model.ts).
+ */
+export const TOLERANCE_MM = 1e-6;
+
+/** Past this extent (mm) the tolerance grows with the sketch, one part in 10^9 of it: a coordinate has about 16 digits. */
+export const TOLERANCE_EXTENT_MM = 1000;
+
+/** How many times the tolerance a smooth join may miss, which is 0.00001 mm in a sketch of up to 1 m (the owner's decision of
+ *  2026-12-28, docs/kernel-gate-ks0.md question 2): a curvature is read off second derivatives. */
+export const SMOOTH_FACTOR = 10;
+
+/** The tolerance for sketch `m`: TOLERANCE_MM, or a part in 10^9 of its largest coordinate where that is more. */
+export function toleranceOf(m: SketchModel): number {
+  let extent = 0;
+  for (const p of m.points) extent = Math.max(extent, Math.abs(p.pos[0]), Math.abs(p.pos[1]));
+  return TOLERANCE_MM * Math.max(1, extent / TOLERANCE_EXTENT_MM);
+}
 
 const at = (m: SketchModel, id: string): Vec2 => pointById(m, id).pos;
 const cross = (a: Vec2, b: Vec2) => a[0] * b[1] - a[1] * b[0];
@@ -22,6 +41,8 @@ const way = (m: SketchModel, line: string): Vec2 => {
   const [a, b] = lineEnds(m, curveById(m, line));
   return [b[0] - a[0], b[1] - a[1]];
 };
+
+const majorOf = (m: SketchModel, e: SketchEllipse): number => dist(at(m, e.center), at(m, e.major));
 
 /** The angle between two directions as lines (0 to π/2): which way either runs does not matter. */
 function between(a: Vec2, b: Vec2): number {
@@ -41,7 +62,7 @@ function reach(m: SketchModel, c: SketchCurve, end?: string): number {
     const leg = endLeg(c, end ?? c.points[0]!);
     return dist(at(m, leg.end), at(m, leg.next));
   }
-  if (c.type === "ellipse") return Math.min(c.r, dist(at(m, c.center), at(m, c.major)));
+  if (c.type === "ellipse") return Math.min(c.r, majorOf(m, c));
   return radiusOf(m, c);
 }
 
@@ -154,7 +175,11 @@ export function constraintError(m: SketchModel, c: SketchConstraint): number {
     case "smooth": return smoothError(m, curveById(m, k.a), curveById(m, k.b));
     case "equal": {
       const a = curveById(m, k.a), b = curveById(m, k.b);
-      return a.type === "line" ? Math.abs(norm(way(m, a.id)) - norm(way(m, b.id))) : Math.abs(radiusOf(m, a) - radiusOf(m, b));
+      if (a.type === "line") return Math.abs(norm(way(m, a.id)) - norm(way(m, b.id)));
+      const minor = Math.abs(radiusOf(m, a) - radiusOf(m, b));
+      // Two ellipses are equal when both half-axes are (upstream's meaning).
+      if (a.type === "ellipse" && b.type === "ellipse") return Math.max(minor, Math.abs(majorOf(m, a) - majorOf(m, b)));
+      return minor;
     }
     case "concentric": {
       const a = curveById(m, k.a), b = curveById(m, k.b);
@@ -236,12 +261,35 @@ function measured(m: SketchModel, c: SketchConstraint): number {
   }
 }
 
+/** How far an arc misses its own rule, that both its ends are on one circle about its centre, in mm. */
+const arcError = (m: SketchModel, c: SketchArc): number => Math.abs(dist(at(m, c.center), at(m, c.start)) - dist(at(m, c.center), at(m, c.end)));
+
+/**
+ * What a solved sketch misses by more than the tolerance, the farthest first: its constraints but those of `except` and
+ * those that only measure, and its arcs' own rule. Where a point's place is no number, those points alone. An error that is
+ * no number is a miss.
+ */
+export function missedBy(m: SketchModel, except: ReadonlySet<string>): Miss[] {
+  // Such a point has no extent to measure the tolerance by.
+  const nowhere = m.points.filter((p) => !p.pos.every(Number.isFinite));
+  if (nowhere.length) return nowhere.map((p) => ({ id: p.id, kind: "point", error: NaN }));
+  const tolerance = toleranceOf(m), out: Miss[] = [];
+  const hold = (id: string, kind: string, error: number, most: number) => {
+    if (!(error <= most)) out.push({ id, kind, error });
+  };
+  for (const c of m.constraints) if (!c.driven && !except.has(c.id)) hold(c.id, c.kind.kind, measured(m, c), c.kind.kind === "smooth" ? SMOOTH_FACTOR * tolerance : tolerance);
+  for (const c of m.curves) if (c.type === "arc") hold(c.id, "arc", arcError(m, c), tolerance);
+  return out.sort(farthestFirst);
+}
+
+const farthestFirst = (a: Miss, b: Miss) => (Number.isNaN(a.error) ? -1 : Number.isNaN(b.error) ? 1 : b.error - a.error);
+
 /** Every constraint of the sketch with how far it is missed, every arc whose two ends are not on one circle about its
  *  centre (`<arc>#arc`), which is the arc's own rule, and every offset's copies. The largest first. */
 export function misses(m: SketchModel): Miss[] {
   const out: Miss[] = m.constraints.map((c) => ({ id: c.id, kind: c.kind.kind, error: measured(m, c) }));
-  for (const c of m.curves) if (c.type === "arc") out.push({ id: `${c.id}#arc`, kind: "arc", error: Math.abs(dist(at(m, c.center), at(m, c.start)) - dist(at(m, c.center), at(m, c.end))) });
+  for (const c of m.curves) if (c.type === "arc") out.push({ id: `${c.id}#arc`, kind: "arc", error: arcError(m, c) });
   out.push(...offsetMisses(m));
-  return out.sort((a, b) => (Number.isNaN(a.error) ? -1 : Number.isNaN(b.error) ? 1 : b.error - a.error));
+  return out.sort(farthestFirst);
 }
 

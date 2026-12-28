@@ -9,7 +9,7 @@ import { collapsed } from "../../../src/ops/sketchops.js";
 import { curveById, curvePoints, dist, pointById, radiusOf, type SketchModel } from "../../../src/sketch/model.js";
 import type { Determination, Freedoms, SketchSolver, SolveOptions, SolveReport } from "../../../src/sketch/solver.js";
 import { SAME_PLACE_MM, toleranceOf } from "./bar.js";
-import { misses, type Miss } from "./constraint-error.js";
+import { misses, type Miss } from "../../../src/sketch/constraint-error.js";
 
 /** What a solver made of a sketch. */
 export interface Outcome {
