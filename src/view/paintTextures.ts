@@ -9,6 +9,11 @@ import { linearHex, linearOf, linearRgb, texturesOf, wrapped, type MeshMaterial,
 
 /** The widest an image is kept at; a picture an agent takes is rarely wider. */
 const MAX_SIDE = 1024;
+/** The most one image may take while it is decoded: 8192 by 8192 pixels. */
+const MAX_DECODED = 256 * 2 ** 20;
+
+/** A model's image decoded; a larger one than that is refused, as a small file can claim any size. */
+export const decodedPaint = (bytes: Uint8Array): Rgba8 => decodeImage(bytes, MAX_DECODED);
 
 /** An image and its halvings, down to one pixel. */
 export interface PaintImage {
@@ -60,12 +65,13 @@ export const colorMaps = (m: MeshMaterial): readonly MeshTexture[] => (m.colorMa
  *  them. */
 export class PaintStore {
   private readonly held = new Map<string, { image: PaintImage | null; readonly loaded: Promise<void> }>();
-  constructor(private readonly load: (asset: string, image: number) => Promise<Uint8Array | null>, private readonly decode: (bytes: Uint8Array) => Promise<Rgba8> | Rgba8 = decodeImage) {}
+  constructor(private readonly load: (asset: string, image: number) => Promise<Uint8Array | null>, private readonly decode: (bytes: Uint8Array) => Promise<Rgba8> | Rgba8 = decodedPaint) {}
 
   readonly get: PaintImages = (asset, image) => this.held.get(`${asset}#${image}`)?.image ?? null;
 
-  /** Loads the images of the paints that `only` names, and drops those of other paints. */
-  async want(paints: Iterable<TessellationPaint>, only: (m: MeshMaterial) => readonly MeshTexture[] = texturesOf): Promise<void> {
+  /** Loads the images of the paints that `only` names, and drops those of other paints. Answers these paints' images,
+   *  which stay with who asked: another `want` meanwhile, for another design, drops them here alone. */
+  async want(paints: Iterable<TessellationPaint>, only: (m: MeshMaterial) => readonly MeshTexture[] = texturesOf): Promise<PaintImages> {
     const kept = new Set<string>(), loads: Promise<void>[] = [];
     for (const { asset, materials } of paints) {
       if (!asset) continue;
@@ -75,7 +81,9 @@ export class PaintStore {
       }
     }
     for (const key of this.held.keys()) if (!kept.has(key)) this.held.delete(key);
+    const mine = new Map(this.held);
     await Promise.all(loads);
+    return (asset, image) => mine.get(`${asset}#${image}`)?.image ?? null;
   }
 
   private loaded(asset: string, image: number): Promise<void> {

@@ -8,7 +8,7 @@ import type { Snapshot } from "../../runtime/protocol";
 import { THUMB_HEIGHT, THUMB_WIDTH } from "../../runtime/thumbnail";
 import { renderScene } from "../../view/render";
 import { sceneOfSnapshot, type ViewScene } from "../../view/scene";
-import { paintPixels, paintsReady } from "../paints";
+import { paintPixels, paintsReady, texturesReady } from "../paints";
 import { useStore } from "../store";
 import { agentCanvasReady, drawModel } from "./agentCanvas";
 import type { OrbitCamera } from "./camera";
@@ -52,6 +52,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array |
 export async function capturePreview(cam: OrbitCamera, width = THUMB_WIDTH, height = THUMB_HEIGHT): Promise<Uint8Array | null> {
   if (agentCanvasReady()) {
     try {
+      await texturesReady();
       const drawn = drawModel(cam, { width, height, grid: false, axes: false, ids: null, cleanModel: true });
       const bytes = await canvasToPngBytes(drawn.canvas);
       if (bytes && bytes.length > 0) return bytes;

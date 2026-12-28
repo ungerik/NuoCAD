@@ -76,13 +76,16 @@ export async function convertFile(req: ConvertRequest, importers: readonly Regis
     const able = readers.filter((x) => x.importer.sniff(bytes));
     return able.find((x) => extensionRank(name, x.importer.extensions) < x.importer.extensions.length) ?? able[0];
   };
-  let { name, bytes } = req, files = req.files ?? {}, packed = false, title: string | undefined;
+  let { name, bytes } = req, find = fileFinder(req.files ?? {}), packed = false, title: string | undefined;
   try {
     let reader = readerOf(name, bytes);
     if (!reader && isZip(bytes)) {
       const inside = unpack(bytes, modelExtensions(importers.map((x) => x.importer)));
       if (!inside) return { ok: true, kept: true };
-      ({ name, bytes, files } = inside);
+      ({ name, bytes } = inside);
+      // What the zip does not hold may lie beside it.
+      const packedWith = fileFinder(inside.files), beside = find;
+      find = (path) => packedWith(path) ?? beside(path);
       packed = true;
       reader = readerOf(name, bytes);
     }
@@ -102,7 +105,7 @@ export async function convertFile(req: ConvertRequest, importers: readonly Regis
       return made(bytes, "zip", "zip");
     }
     title = reader.importer.title;
-    const out = await reader.importer.convert({ name: file, bytes, file: fileFinder(files) });
+    const out = await reader.importer.convert({ name: file, bytes, file: find });
     return made(out.model instanceof Uint8Array ? out.model : writeGlb(out.model), reader.importer.format, title, out.warnings, out.missing);
   } catch (e) {
     if (e instanceof ImportError && e.missing.length) return { ok: false, error: unreadable(req.name, e.message, "put the files it names beside it"), missing: e.missing, ...(title !== undefined ? { title } : {}) };

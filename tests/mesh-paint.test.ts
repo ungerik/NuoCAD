@@ -9,11 +9,13 @@ import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
-import { nodeMeshReader } from "../src/lib/mcp-server.js";
+import { nodeFileHandlers, nodeMeshReader } from "../src/lib/mcp-server.js";
 import { writeGlb, type GlbScene } from "../src/formats/glb.js";
 import { decodeImage } from "../src/image/decode.js";
-import { shownPaint } from "../src/mesh/paint.js";
+import { shownPaint, type TessellationPaint } from "../src/mesh/paint.js";
 import { headlessViewEndpoint, imageOf, snapshotOf } from "../src/view/headless.js";
+import { decodedPaint, PaintStore } from "../src/view/paintTextures.js";
+import { crc32 } from "../src/util/crc32.js";
 import { renderRequest } from "../src/mcp/view.js";
 import { paintGroups } from "../src/ui/viewport/looks.js";
 import { encodePng } from "./image-fixtures.js";
@@ -118,6 +120,45 @@ describe("an imported mesh's materials", () => {
     expect(right[1]).toBeGreaterThan(3 * right[0]);
   });
 
+  // Two designs, or one before and after a change, are drawn at once: each picture keeps the images it asked for.
+  it("stay with the picture that asked for them while another asks for others", async () => {
+    const image = encodePng(2, 2, new Uint8Array(16).fill(200)), waiting: (() => void)[] = [];
+    const store = new PaintStore((asset) => new Promise((resolve) => (asset === "a.glb" ? waiting.push(() => resolve(image)) : resolve(image))));
+    const paint = (asset: string) => ({ asset, materials: [{ name: "M", color: "#ffffff", opacity: 1, metallic: 0, roughness: 1, colorMap: { image: 0, wrapS: "repeat" as const, wrapT: "repeat" as const } }], faceMaterial: Uint32Array.of(0) }) as unknown as TessellationPaint;
+    const first = store.want([paint("a.glb")]);
+    const second = await store.want([paint("b.glb")]);
+    waiting.forEach((go) => go());
+    expect((await first)("a.glb", 0)).not.toBeNull();
+    expect(second("b.glb", 0)).not.toBeNull();
+    expect(store.get("a.glb", 0)).toBeNull();
+  });
+
+  it("are not decoded when they claim more pixels than a computer holds", () => {
+    const image = encodePng(2, 2, new Uint8Array(16).fill(200)).slice();
+    new DataView(image.buffer).setUint32(16, 30_000);
+    new DataView(image.buffer).setUint32(20, 30_000);
+    const body = image.subarray(12, 29);
+    new DataView(image.buffer).setUint32(29, crc32(body));
+    expect(() => decodedPaint(image)).toThrow();
+  });
+
+  it("are in the preview an agent's save writes", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-preview-"));
+    cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));
+    const d = await design();
+    const saved = await nodeFileHandlers({ root })["file.save"]!({ path: "block", format: "directory" }, d.ctx);
+    expect(saved.error).toBeUndefined();
+    const img = decodeImage(new Uint8Array(fs.readFileSync(path.join(root, (saved.structured as { path: string }).path, "preview.png"))));
+    let red = 0, green = 0;
+    for (let i = 0; i < img.rgba.length; i += 4) {
+      const [r, g, b] = [img.rgba[i]!, img.rgba[i + 1]!, img.rgba[i + 2]!];
+      if (r > 3 * g && r > 3 * b) red++;
+      if (g > 3 * r && g > 3 * b) green++;
+    }
+    // Home shows the top, red on one half and green on the other.
+    expect([red > 1000, green > 1000]).toEqual([true, true]);
+  });
+
   it("go into a 3MF as one colour each: the mean of the image on its triangles", async () => {
     const d = await design();
     const file = await d.read("file.save_mesh", { format: "3mf" });
@@ -150,6 +191,13 @@ describe("an imported mesh's materials", () => {
 });
 
 describe("an agent's import of a file by its path", () => {
+  // Another program's adapter to the runtime may be older than conversions are (docs/library.md): it reads what it did.
+  it("takes a mesh file as it is through an adapter that converts nothing", async () => {
+    const rt = await loadCadRuntime();
+    const ctx = toolContext({ handle: (r, s) => rt.handle(r, s), connect: (p) => rt.connect(p), disconnect: (s) => rt.disconnect(s) });
+    expect(await ctx.request({ kind: "file.convert", name: "block.glb", bytes: painted() })).toMatchObject({ ok: true, kept: true });
+  });
+
   it("converts it with the files beside it, inside the folder served and no farther, and notes where it came from", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-paint-"));
     cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));

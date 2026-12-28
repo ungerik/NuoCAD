@@ -15,7 +15,7 @@ import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
 import { renderScene, renderTransparent } from "./render.js";
-import { colorMaps, PaintStore } from "./paintTextures.js";
+import { colorMaps, PaintStore, type PaintImages } from "./paintTextures.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
 import { marksIn, type Marks } from "./refs.js";
 import { pictureScene } from "./shown.js";
@@ -50,21 +50,21 @@ export class HeadlessView {
     this.paints = image ? new PaintStore(image) : null;
   }
 
-  /** Fetches the images `snapshot` is drawn with: a picture taken after it shows them. `only`: the live 3D view's scene
-   *  needs the colour images alone. */
-  async ready(snapshot: Snapshot, only?: typeof colorMaps): Promise<void> {
-    await this.paints?.want(Object.values(snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : [])), only);
+  /** The images `snapshot` is drawn with, for `render` and `sceneAnswer`. `only`: the live 3D view's scene needs the colour
+   *  images alone. */
+  async images(snapshot: Snapshot, only?: typeof colorMaps): Promise<PaintImages | undefined> {
+    return this.paints?.want(Object.values(snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : [])), only);
   }
 
-  private scene(snapshot: Snapshot): ViewScene {
-    const s: ViewScene = { ...sceneOfSnapshot(snapshot), ...(this.paints ? { textures: this.paints.get } : {}) };
+  private scene(snapshot: Snapshot, textures?: PaintImages): ViewScene {
+    const s: ViewScene = { ...sceneOfSnapshot(snapshot), ...(textures ? { textures } : {}) };
     this.bounds = sceneBounds(s);
     return s;
   }
 
-  render(snapshot: Snapshot, r: RenderRequest): RenderAnswer {
+  render(snapshot: Snapshot, r: RenderRequest, images?: PaintImages): RenderAnswer {
     if (r.source === "viewport") throw noUser("there is no user's view to take", "take your own picture: source \"model\" (the default)");
-    const design = this.scene(snapshot), s = pictureScene(design, r.shown);
+    const design = this.scene(snapshot, images), s = pictureScene(design, r.shown);
     let c = this.cameras.get(r.session);
     if (r.camera) c = orbitCamera(r.camera);
     else if (r.view) c = turned(c, r.view, r.width / r.height, this.bounds);
@@ -148,8 +148,8 @@ export class HeadlessView {
   }
 
   /** The scene the live 3D view draws, the marks, and whether the design has changes no file holds. */
-  sceneAnswer(snapshot: Snapshot, since: string | null, unsaved?: boolean): SceneAnswer {
-    return sceneAnswer(this.scene(snapshot), this.marks, since, "headless", unsaved);
+  sceneAnswer(snapshot: Snapshot, since: string | null, unsaved?: boolean, images?: PaintImages): SceneAnswer {
+    return sceneAnswer(this.scene(snapshot, images), this.marks, since, "headless", unsaved);
   }
 }
 
@@ -197,8 +197,7 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { image, d
   return {
     render: async (r) => {
       const snapshot = await design();
-      await view.ready(snapshot);
-      return view.render(snapshot, r);
+      return view.render(snapshot, r, await view.images(snapshot));
     },
     state: async (session) => view.state(await design(), session),
     selection: async () => (view.selects ? view.selection(await polled()) : { count: 0, items: [], dialog: null }),
@@ -215,8 +214,8 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { image, d
     },
     ...(liveView ? { scene: async (since: string | null) => {
       const snapshot = await polled();
-      await view.ready(snapshot, colorMaps);
-      return view.sceneAnswer(snapshot, since, unsaved?.());
+      const images = await view.images(snapshot, colorMaps);
+      return view.sceneAnswer(snapshot, since, unsaved?.(), images);
     } } : {}),
   };
 }

@@ -108,8 +108,28 @@ function shownPaints(s: Pick<ReturnType<typeof useStore.getState>, "snapshot" | 
 }
 
 /** Loads the pixels of what is on show, for a view that draws no textures; at once when they are there. */
-export function paintsReady(): Promise<void> {
-  return paintPixels.want(shownPaints(useStore.getState()), colorMaps);
+export async function paintsReady(): Promise<void> {
+  await paintPixels.want(shownPaints(useStore.getState()), colorMaps);
+}
+
+const wantTextures = (paints: readonly TessellationPaint[]) => textures.want(paints.flatMap((p) => p.materials.flatMap((m) => texturesOf(m).map((t) => keyOf(p.asset!, t)))));
+
+/** The longest a picture waits for its images. */
+const TEXTURES_MS = 5000;
+
+/** Whether the viewport draws the bodies on show with their images, waiting for those still loading: a picture taken right
+ *  after an import would show plain colours otherwise. */
+export async function texturesReady(ms = TEXTURES_MS): Promise<boolean> {
+  wantTextures(shownPaints(useStore.getState()));
+  const loading = textures.loading();
+  if (!loading) return true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ms)));
+  const there = await Promise.race([loading.then(() => true), late]);
+  clearTimeout(timer);
+  // React puts them into the scene; a hidden tab draws no frame to wait for.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  return there;
 }
 
 /** Keeps the images of the bodies on show loaded while the viewport is mounted. */
@@ -117,7 +137,7 @@ export function PaintImages(): null {
   const snapshot = useStore((s) => s.snapshot), meshes = useStore((s) => s.meshes), preview = useStore((s) => s.preview);
   useEffect(() => {
     const paints = shownPaints({ snapshot, meshes, preview });
-    textures.want(paints.flatMap((p) => p.materials.flatMap((m) => texturesOf(m).map((t) => keyOf(p.asset!, t)))));
+    wantTextures(paints);
     // The pixels are loaded by what needs them; those of what is gone go.
     void paintPixels.want(paints, () => []);
   }, [snapshot, meshes, preview]);

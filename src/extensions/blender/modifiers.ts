@@ -8,8 +8,8 @@ import type { View } from "./file.js";
 import { apply, inverse, mul, translation, type Mat } from "./matrix.js";
 import { edgeEnds, edgeKey, faceCount, type Poly } from "./mesh.js";
 
-/** A mesh that would grow past this many corners is subdivided less. */
-const MAX_CORNERS = 6_000_000;
+/** A mesh that would grow past this many corners is subdivided less, and repeated fewer times. */
+export const MAX_CORNERS = 6_000_000;
 
 /** Faces gathered one by one, each corner with its vertex and its values taken from corners of another mesh. */
 class Faces {
@@ -157,7 +157,18 @@ function clip(mesh: Poly, axis: number, negative: boolean, snap: number): Poly {
     if (cut !== undefined) creases.set(edgeKey(distance(a) >= 0 ? a : b, cut), s);
     else if (distance(a) >= 0 && distance(b) >= 0) creases.set(key, s);
   }
-  return out.mesh(Float64Array.from(points), creases, m.corner);
+  return packed(out.mesh(Float64Array.from(points), creases, m.corner), (v) => v >= m.points.length / 3 || distance(v) >= 0);
+}
+
+/** The mesh without the points `keep` refuses, none of which a face has: what comes after measures them too. */
+function packed(m: Poly, keep: (v: number) => boolean): Poly {
+  const to = new Int32Array(m.points.length / 3).fill(-1), points: number[] = [];
+  for (let v = 0; v < to.length; v++) if (keep(v)) to[v] = points.push(m.points[3 * v]!, m.points[3 * v + 1]!, m.points[3 * v + 2]!) / 3 - 1;
+  const creases = new Map([...m.creases].map(([key, s]) => {
+    const [a, b] = edgeEnds(key);
+    return [edgeKey(to[a]!, to[b]!), s] as const;
+  }));
+  return { ...m, points: Float64Array.from(points), corners: m.corners.map((v) => to[v]!), creases, corner: new Map([...m.corner].filter(([v]) => to[v]! >= 0).map(([v, s]) => [to[v]!, s])) };
 }
 
 // Array
@@ -187,9 +198,10 @@ export function arrayOf(md: View, mesh: Poly, offsetObject: Mat | null): Repeat 
   return { count: Math.max(1, count), step, ...(flags & 1 ? { merge: md.num("merge_dist"), mergeEnds: (flags & 2) !== 0 } : {}) };
 }
 
-export function repeat(m: Poly, how: Repeat): Poly {
+/** The copies, and how many there are: fewer than asked where they would grow past MAX_CORNERS. */
+export function repeat(m: Poly, how: Repeat): { mesh: Poly; count: number } {
   const n = m.points.length / 3, corners = m.corners.length, faces = faceCount(m);
-  const count = Math.min(how.count, Math.max(1, Math.floor(MAX_CORNERS / Math.max(1, corners))));
+  const count = Math.min(how.count, Math.max(1, Math.floor(MAX_CORNERS / Math.max(1, corners, n))));
   const points = new Float64Array(3 * n * count);
   let by: Mat = translation(0, 0, 0);
   for (let k = 0; k < count; k++) {
@@ -212,11 +224,11 @@ export function repeat(m: Poly, how: Repeat): Poly {
     for (const [v, s] of m.corner) corner.set(v + k * n, s);
   }
   const all: Poly = { points, starts, corners: tiled(m.corners, n), slots: tiled(m.slots), uvs: m.uvs && tiled(m.uvs), colors: m.colors && tiled(m.colors), creases, corner };
-  if (how.merge === undefined || count < 2) return all;
+  if (how.merge === undefined || count < 2) return { mesh: all, count };
   const to = Int32Array.from({ length: n * count }, (_, i) => i);
   for (let k = 1; k < count; k++) joinCopies(points, n, k - 1, k, how.merge, to);
   if (how.mergeEnds && count > 2) joinCopies(points, n, count - 1, 0, how.merge, to, true);
-  return welded(all, to);
+  return { mesh: welded(all, to), count };
 }
 
 /** Maps each vertex of copy `b` onto the nearest of copy `a` within `gap`. */
@@ -288,6 +300,7 @@ export interface Thickness {
   readonly offset: number;
   readonly even: boolean;
   readonly rim: boolean;
+  /** The second side; without it ("Only Rim") the mesh keeps its faces and gets a rim. */
   readonly shell: boolean;
   readonly flip: boolean;
   readonly slot: number;
@@ -296,7 +309,7 @@ export interface Thickness {
 
 export function thicknessOf(md: View): Thickness {
   const flag = md.num("flag");
-  return { thickness: md.num("offset"), offset: md.num("offset_fac", -1), even: (flag & 2) !== 0, rim: (flag & 1) !== 0, shell: !(flag & 16), flip: (flag & 8) !== 0, slot: md.num("mat_ofs", 0), rimSlot: md.num("mat_ofs_rim", 0) };
+  return { thickness: md.num("offset"), offset: md.num("offset_fac", -1), even: (flag & 2) !== 0, rim: (flag & 1) !== 0, shell: (flag & 17) !== 17, flip: (flag & 8) !== 0, slot: md.num("mat_ofs", 0), rimSlot: md.num("mat_ofs_rim", 0) };
 }
 
 /** `slots`: how many materials the mesh has, which a shell's own material stays within. */
@@ -359,15 +372,15 @@ export function solidify(m: Poly, how: Thickness, slots: number): Poly {
       if (use) use.count++;
       else uses.set(key, { count: 1, c, d, f });
     }
-    if (!how.shell) continue;
     const shell = (inner: boolean) => {
+      // The side that is the mesh's own keeps its material, the new one may have another.
+      const isNew = inner === how.offset <= 0;
+      if (isNew && !how.shell) return;
       // The inner side faces the other way.
       for (let i = 0; i < e - s; i++) {
         const c = inner !== turned ? e - 1 - i : s + i;
         faces.corner(m.corners[c]! + (inner ? n : 0), c);
       }
-      // The side that is the mesh's own keeps its material, the new one may have another.
-      const isNew = inner === how.offset <= 0;
       faces.close(isNew ? slotOf(m.slots[f]!, how.slot) : m.slots[f]!);
     };
     shell(false);

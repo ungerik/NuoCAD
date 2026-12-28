@@ -247,6 +247,10 @@ describe("textures and image bytes", () => {
     book.want(["a", "b"]);
     expect(loads).toEqual(["a", "b"]);
     expect(book.get("a")).toEqual({ state: "loading" });
+    // A picture waits for what is loading: until the last has arrived or turned out missing.
+    const both = book.loading();
+    let there = false;
+    void both!.then(() => (there = true));
     pending.get("a")!("tex-a");
     await Promise.resolve();
     expect(book.get("a")).toEqual({ state: "ready", texture: "tex-a" });
@@ -254,8 +258,11 @@ describe("textures and image bytes", () => {
     book.want(["b"]); // a goes: its texture is freed
     expect(freed).toEqual(["tex-a"]);
     book.want([]); // b goes while loading: freed when it arrives
+    expect(book.loading()).toBeNull();
+    expect(there).toBe(false);
     pending.get("b")!("tex-b");
-    await Promise.resolve();
+    await both;
+    expect(there).toBe(true);
     expect(freed).toEqual(["tex-a", "tex-b"]);
     expect(book.keys()).toEqual([]);
     // A missing image stays missing until asked again.

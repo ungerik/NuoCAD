@@ -34,6 +34,8 @@ export const COMPONENTS: Readonly<Record<number, { size: number; read: (v: DataV
 const WIDTH: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 /** An index list holds at most three per triangle. */
 const MAX_INDICES = 3 * MAX_FILE_TRIANGLES;
+/** The most points all shape keys together may move: each key costs as much as the mesh, whatever little the file holds. */
+const MAX_MOVED = 4 * MAX_FILE_POINTS;
 /** Extensions a file may require: read here, or changing only how it looks (every other KHR_materials_* too). */
 const KNOWN = new Set(["KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "KHR_node_visibility", "KHR_lights_punctual", "EXT_texture_webp", "EXT_texture_avif", "KHR_texture_basisu", "KHR_animation_pointer", "KHR_xmp_json_ld"]);
 /** Compression that src/formats/gltf.ts undoes as a file is inserted. */
@@ -46,6 +48,8 @@ interface ReadMaterial {
   readonly material: MeshMaterial;
   /** The images' UV set and transform (2×3, column by column); null: no image. */
   readonly uv: { readonly set: number; readonly m: readonly number[] } | null;
+  /** An image is left out because it lies otherwise than the first. */
+  readonly apart: boolean;
 }
 
 export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshReading = MESH_READING): { meshes: FileMesh[]; warnings: string[] } {
@@ -60,14 +64,15 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
     if (b.uri !== undefined && !b.uri.startsWith("data:")) throw new MeshReadError(`the glTF file keeps buffer ${k} in another file (${b.uri}): insert it together with that file, as a .glb, or with its buffers embedded`);
   }
   /** Accessor `index`'s values, refused when it holds more than `most` elements (checked before anything is allocated),
-   *  and for an index list (`indices`) unless it is whole numbers, one per element. */
-  const accessor = (index: number, what: string, most: number, indices = false): { values: Float64Array; width: number } => {
+   *  and for an index list unless it is whole numbers, one per element. */
+  const accessor = (index: number, what: string, most: number, as: "numbers" | "indices" | "positions" = "numbers"): { values: Float64Array; width: number } => {
     const a = json.accessors?.[index];
     if (!a) throw new MeshReadError(`${what}: no accessor ${index}`);
     const c = COMPONENTS[a.componentType], width = WIDTH[a.type];
     if (!c || !width) throw new MeshReadError(`${what}: accessor ${index} has a type NuoCAD does not read`);
     if (!Number.isSafeInteger(a.count) || a.count < 0) throw new MeshReadError(`${what}: accessor ${index} has the count ${a.count}`);
     if (a.count > most) throw new MeshReadError(`glTF with more than ${most === MAX_INDICES ? MAX_FILE_TRIANGLES + " triangles" : MAX_FILE_POINTS + " points"}`);
+    const indices = as === "indices";
     if (indices && (width !== 1 || (a.componentType !== 5121 && a.componentType !== 5123 && a.componentType !== 5125))) throw new MeshReadError(`${what}: the index accessor ${index} is not a list of whole numbers`);
     /** `count` elements of `per` numbers at a buffer view's bytes, given to `take`. */
     const each = (view: number, offset: number, type: { size: number; read: (v: DataView, at: number) => number }, per: number, count: number, tight: boolean, take: (i: number, k: number, v: number) => void) => {
@@ -80,8 +85,9 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       if (count && base + stride * (count - 1) + type.size * per > Math.min(buf.byteLength, (bv.byteOffset ?? 0) + bv.byteLength)) throw new MeshReadError(`${what}: accessor ${index} reaches past its buffer`);
       for (let i = 0; i < count; i++) for (let k = 0; k < per; k++) take(i, k, type.read(data, base + i * stride + k * type.size));
     };
-    // Whole numbers that stand for 0 to 1 (or -1 to 1), as quantized files store UVs, colours and positions.
-    const scale = a.normalized && !indices ? c.scale : 1;
+    // Whole numbers that stand for 0 to 1 (or -1 to 1), as quantized files store UVs, colours and positions. The first
+    // reading took positions as the numbers they are, and a design made with it keeps its size.
+    const scale = a.normalized && !indices && !(as === "positions" && reading === 1) ? c.scale : 1;
     const read = (v: number) => (scale === 1 ? v : Math.max(v / scale, -1));
     // Without a buffer view its values are zeros, which only a sparse accessor fills.
     if (a.bufferView === undefined && !a.sparse) throw new MeshReadError(`${what}: accessor ${index} has no buffer view`);
@@ -107,7 +113,18 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   const materials = readMaterials(json, mimeOf);
   const meshes: FileMesh[] = [];
   const warnings: string[] = [];
-  let total = 0, points = 0, placements = 0, leftOut = 0, degenerate = 0, stray = 0, hidden = 0;
+  let total = 0, points = 0, moved = 0, placements = 0, leftOut = 0, degenerate = 0, stray = 0, hidden = 0, unread = 0;
+  /** What a surface alone needs, its colours or its places on the images: null when it cannot be read. The mesh is read
+   *  without it, as it was before NuoCAD read colours, so no design made then loses its body. */
+  const looks = (index: number | undefined, what: string, count: number): ReturnType<typeof accessor> | null => {
+    if (index === undefined) return null;
+    try {
+      return accessor(index, what, count);
+    } catch {
+      unread++;
+      return null;
+    }
+  };
   /** Bones' matrices for a skin, per joint: where the joint stands now times where it was when the mesh was bound. */
   const bones = new Map<number, number[][] | null>();
   const world = new Map<number, number[]>();
@@ -149,7 +166,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       const at = p.attributes?.POSITION;
       if (at === undefined) continue;
       // Points are counted per use: each primitive, and each node placing the mesh, copies all of its POSITION accessor.
-      const pos = accessor(at, `mesh ${m}`, MAX_FILE_POINTS - points);
+      const pos = accessor(at, `mesh ${m}`, MAX_FILE_POINTS - points, "positions");
       if (pos.width !== 3) throw new MeshReadError(`mesh ${m}: POSITION is not VEC3`);
       points += pos.values.length / 3;
       const base = positions.length / 3, before = triangles.length;
@@ -157,8 +174,9 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       weights.forEach((w, k) => {
         const target = w ? p.targets?.[k]?.["POSITION"] : undefined;
         if (target === undefined) return;
-        const moved = accessor(target, `mesh ${m}`, count);
-        if (moved.values.length === pos.values.length) for (let i = 0; i < moved.values.length; i++) pos.values[i]! += w * moved.values[i]!;
+        if ((moved += count) > MAX_MOVED) throw new MeshReadError(`glTF whose shape keys move points more than ${MAX_MOVED} times`);
+        const by = accessor(target, `mesh ${m}`, count);
+        if (by.values.length === pos.values.length) for (let i = 0; i < by.values.length; i++) pos.values[i]! += w * by.values[i]!;
       });
       const bound = matrices && bindings(p.attributes!, count, (a) => accessor(a, `mesh ${m}`, count));
       for (let i = 0; i < count; i++) {
@@ -166,14 +184,13 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
         const q = bound ? hung(bound, matrices!, i, x, y, z) : null;
         positions.push(...(q ?? transformPoint(xf, x, y, z)));
       }
-      const idx = p.indices !== undefined ? Array.from(accessor(p.indices, `mesh ${m}`, MAX_INDICES, true).values) : Array.from({ length: count }, (_, i) => i);
+      const idx = p.indices !== undefined ? Array.from(accessor(p.indices, `mesh ${m}`, MAX_INDICES, "indices").values) : Array.from({ length: count }, (_, i) => i);
       if (idx.some((i) => !(i >= 0 && i < count))) throw new MeshReadError(`mesh ${m}: an index names a vertex the primitive does not have`);
       // The primitive's material, its corners' places on the images and their colours.
       const own = p.material !== undefined ? (materials[p.material] ?? null) : null;
-      const color = p.attributes!["COLOR_0"] !== undefined ? accessor(p.attributes!["COLOR_0"], `mesh ${m}`, count) : null;
+      const color = looks(p.attributes!["COLOR_0"], `mesh ${m}`, count);
       const tint = color && color.width >= 3 && color.values.length === color.width * count ? color : null;
-      const uvAt = own?.uv ? p.attributes![`TEXCOORD_${own.uv.set}`] : undefined;
-      const uv = uvAt !== undefined ? accessor(uvAt, `mesh ${m}`, count) : null;
+      const uv = own?.uv ? looks(p.attributes![`TEXCOORD_${own.uv.set}`], `mesh ${m}`, count) : null;
       const place = uv && uv.width === 2 && uv.values.length === 2 * count ? uv.values : null;
       let number = numberOf.get(own);
       if (number === undefined) numberOf.set(own, (number = used.push(own?.material ?? PLAIN_MATERIAL) - 1));
@@ -222,16 +239,17 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   };
   /** Each node the scene places, with its transform; the meshes are read after, as bones may come later in the tree. */
   const placed: { readonly n: number; readonly xf: number[] }[] = [];
-  const visit = (n: number, parent: number[], depth: number) => {
+  const visit = (n: number, parent: number[], depth: number, out = false) => {
     const node = json.nodes?.[n];
     if (!node) throw new MeshReadError(`no node ${n}`);
     if (depth > 64) throw new MeshReadError("nodes nest deeper than 64 (or contain themselves)");
     if (++placements > MAX_FILE_PLACEMENTS) throw new MeshReadError(`glTF places nodes more than ${MAX_FILE_PLACEMENTS} times`);
-    if (reading > 1 && node.extensions?.KHR_node_visibility?.visible === false) return void hidden++;
+    // A hidden node is not placed, nor what is under it; but a bone among them still holds the mesh that hangs on it.
+    if (!out && reading > 1 && node.extensions?.KHR_node_visibility?.visible === false) (out = true), hidden++;
     const xf = multiply(parent, local(node));
     world.set(n, xf);
-    if (node.mesh !== undefined) placed.push({ n, xf });
-    for (const c of node.children ?? []) visit(c, xf, depth + 1);
+    if (node.mesh !== undefined && !out) placed.push({ n, xf });
+    for (const c of node.children ?? []) visit(c, xf, depth + 1, out);
   };
   const scene = json.scenes?.[json.scene ?? 0];
   if (scene) {
@@ -251,8 +269,12 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   if (degenerate) warnings.push(`${degenerate} triangle(s) with a repeated corner were left out`);
   if (stray) warnings.push(`${stray} index(es) after the last whole triangle were left out`);
   if (hidden) warnings.push(`${hidden} node(s) the file hides were left out, with what is under them`);
+  if (unread) warnings.push(`the colours or image places of ${unread} primitive(s) cannot be read: they show their material's plain colour`);
   const missing = missingImages(json, mimeOf);
   if (missing.length) warnings.push(`the image(s) ${missing.join(", ")} cannot be shown: their surfaces have their plain colour`);
+  const apart = materials.filter((m) => m.apart).map((m) => m.material.name);
+  if (apart.length) warnings.push(`images that lie on the mesh in another way than the first image of their material are left out (${apart.slice(0, 5).join(", ")}${apart.length > 5 ? ", …" : ""})`);
+  if (materials.some((m) => m.material.colorMap && /webp|avif/.test(mimeOf(m.material.colorMap.image) ?? ""))) warnings.push("its colour images are WebP or AVIF, which only the app shows: a picture made without a browser and a 3MF export have the materials' plain colours");
   if (!meshes.length) throw new MeshReadError("the glTF file has no triangles");
   return { meshes, warnings };
 }
@@ -315,9 +337,9 @@ function sourceOf(json: Gltf, texture: number, mime: (image: number) => string |
 /** Images a material's textures name that cannot be shown, by name. */
 function missingImages(json: Gltf, mime: (image: number) => string | null): string[] {
   const out = new Set<string>();
-  for (const m of json.materials ?? []) {
-    const gloss = m.extensions?.KHR_materials_pbrSpecularGlossiness;
-    for (const ref of [m.pbrMetallicRoughness?.baseColorTexture, gloss?.diffuseTexture, m.pbrMetallicRoughness?.metallicRoughnessTexture, m.normalTexture, m.emissiveTexture, m.occlusionTexture]) {
+  for (const m of Array.isArray(json.materials) ? json.materials : []) {
+    const gloss = m?.extensions?.KHR_materials_pbrSpecularGlossiness;
+    for (const ref of [m?.pbrMetallicRoughness?.baseColorTexture, gloss?.diffuseTexture, m?.pbrMetallicRoughness?.metallicRoughnessTexture, m?.normalTexture, m?.emissiveTexture, m?.occlusionTexture]) {
       if (!ref || sourceOf(json, ref.index, mime) !== null) continue;
       const t = json.textures?.[ref.index], image = json.images?.[t?.source ?? t?.extensions?.KHR_texture_basisu?.source ?? -1];
       const uri = image?.uri?.startsWith("data:") ? undefined : image?.uri;
@@ -328,7 +350,15 @@ function missingImages(json: Gltf, mime: (image: number) => string | null): stri
 }
 
 function readMaterials(json: Gltf, mime: (image: number) => string | null): ReadMaterial[] {
-  return (json.materials ?? []).map((m, k) => readMaterial(json, m, k, mime));
+  if (!Array.isArray(json.materials)) return [];
+  return json.materials.map((m, k) => {
+    try {
+      return readMaterial(json, m, k, mime);
+    } catch {
+      // A damaged material costs the mesh its look, not its shape.
+      return { material: { ...PLAIN_MATERIAL, name: `Material ${k + 1}` }, uv: null, apart: false };
+    }
+  });
 }
 
 function readMaterial(json: Gltf, m: GltfMaterial, k: number, mime: (image: number) => string | null): ReadMaterial {
@@ -337,7 +367,7 @@ function readMaterial(json: Gltf, m: GltfMaterial, k: number, mime: (image: numb
   const base = gloss?.diffuseFactor ?? pbr.baseColorFactor ?? [];
   const baseRef = gloss ? gloss.diffuseTexture : pbr.baseColorTexture;
   /** The first texture's UV set and transform: a mesh carries one place per corner, so the others must lie as it does. */
-  let uv: ReadMaterial["uv"] = null;
+  let uv: ReadMaterial["uv"] = null, apart = false;
   const map = (ref: GltfTextureRef | undefined): MeshTexture | null => {
     if (!ref) return null;
     const image = sourceOf(json, ref.index, mime);
@@ -345,7 +375,7 @@ function readMaterial(json: Gltf, m: GltfMaterial, k: number, mime: (image: numb
     const t = ref.extensions?.KHR_texture_transform;
     const own = { set: t?.texCoord ?? ref.texCoord ?? 0, m: uvMatrix(t) };
     if (!uv) uv = own;
-    else if (uv.set !== own.set || uv.m.some((v, i) => Math.abs(v - own.m[i]!) > 1e-6)) return null;
+    else if (uv.set !== own.set || uv.m.some((v, i) => Math.abs(v - own.m[i]!) > 1e-6)) return (apart = true), null;
     const s = json.samplers?.[json.textures![ref.index]!.sampler ?? -1];
     return { image, wrapS: WRAP[s?.wrapS ?? 10497] ?? "repeat", wrapT: WRAP[s?.wrapT ?? 10497] ?? "repeat" };
   };
@@ -353,17 +383,18 @@ function readMaterial(json: Gltf, m: GltfMaterial, k: number, mime: (image: numb
   const strength = m.extensions?.KHR_materials_emissive_strength?.emissiveStrength;
   const glow = (m.emissiveFactor ?? []).map((v) => share(v, 0) * (typeof strength === "number" && Number.isFinite(strength) ? Math.max(0, strength) : 1));
   const glows = glow.length >= 3 && glow.some((v) => v > 0);
-  const blend = m.alphaMode === "BLEND";
+  const blend = m.alphaMode === "BLEND", solid = share(base[3], 1), cutoff = share(m.alphaCutoff, 0.5);
   const through = 1 - TRANSMITTED * share(m.extensions?.KHR_materials_transmission?.transmissionFactor, 0);
   const material: MeshMaterial = {
     name: m.name?.trim() || `Material ${k + 1}`,
     color: linearHex(share(base[0], 1), share(base[1], 1), share(base[2], 1)),
-    opacity: (blend ? share(base[3], 1) : 1) * through,
+    opacity: (blend ? solid : 1) * through,
     metallic: gloss ? 0 : share(pbr.metallicFactor, 1),
     roughness: gloss ? 1 - share(gloss.glossinessFactor, 1) : share(pbr.roughnessFactor, 1),
     ...(glows ? { emissive: linearHex(glow[0]!, glow[1]!, glow[2]!) } : {}),
     ...(m.extensions?.KHR_materials_unlit ? { unlit: true as const } : {}),
-    ...(m.alphaMode === "MASK" ? { alphaCutoff: share(m.alphaCutoff, 0.5) } : {}),
+    // What is not cut away is opaque, so the material's own alpha moves the cut (past 1: all of it goes).
+    ...(m.alphaMode === "MASK" ? { alphaCutoff: cutoff === 0 ? 0 : Math.min(2, (cutoff * through) / solid) } : {}),
     ...(blend ? { blend: true as const } : {}),
     ...(colorMap ? { colorMap } : {}),
     ...(normalMap ? { normalMap: { ...normalMap, scale: typeof m.normalTexture?.scale === "number" ? m.normalTexture.scale : 1 } } : {}),
@@ -371,7 +402,7 @@ function readMaterial(json: Gltf, m: GltfMaterial, k: number, mime: (image: numb
     ...(emissiveMap && glows ? { emissiveMap } : {}),
     ...(occlusionMap ? { occlusionMap: { ...occlusionMap, strength: share(m.occlusionTexture?.strength, 1) } } : {}),
   };
-  return { material, uv };
+  return { material, uv, apart };
 }
 
 /** KHR_texture_transform as a 2×3 matrix, column by column: scaled, turned, then moved. */

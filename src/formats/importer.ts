@@ -88,22 +88,32 @@ export function pathParts(path: string): string[] {
   return parts;
 }
 
-/** Looks files up as ImportInput.file does, among `files` by their paths below the folder of the file read. */
+/** Looks files up as ImportInput.file does, among `files` by their paths below the folder of the file read: as they are
+ *  written, else with capitals and small letters alike where that names one file alone. */
 export function fileFinder(files: Readonly<Record<string, Uint8Array>>): (path: string) => Uint8Array | null {
-  const byPath = new Map<string, Uint8Array>(), byName = new Map<string, Uint8Array | null>();
-  for (const [name, bytes] of Object.entries(files)) {
-    const parts = pathParts(name).map((p) => p.toLowerCase());
-    if (!parts.length) continue;
-    byPath.set(parts.join("/"), bytes);
-    const last = parts[parts.length - 1]!;
-    byName.set(last, byName.has(last) ? null : bytes);
-  }
+  const as = [index(files, (p) => p), index(files, (p) => p.toLowerCase())];
   return (path) => {
-    const parts = pathParts(path).map((p) => p.toLowerCase());
-    for (let from = 0; from < parts.length; from++) {
-      const hit = byPath.get(parts.slice(from).join("/"));
+    const parts = pathParts(path);
+    for (const { byPath, spelt } of as)
+      for (let from = 0; from < parts.length; from++) {
+        const hit = byPath.get(parts.slice(from).map(spelt).join("/"));
+        if (hit) return hit;
+      }
+    for (const { byName, spelt } of as) {
+      const hit = byName.get(spelt(parts.at(-1) ?? ""));
       if (hit) return hit;
     }
-    return byName.get(parts[parts.length - 1] ?? "") ?? null;
+    return null;
   };
+}
+
+/** The files by path and by name, each as `spelt`; null where several have it. */
+function index(files: Readonly<Record<string, Uint8Array>>, spelt: (part: string) => string) {
+  const byPath = new Map<string, Uint8Array | null>(), byName = new Map<string, Uint8Array | null>();
+  for (const [name, bytes] of Object.entries(files)) {
+    const parts = pathParts(name).map(spelt);
+    if (!parts.length) continue;
+    for (const [map, key] of [[byPath, parts.join("/")], [byName, parts.at(-1)!]] as const) map.set(key, map.has(key) ? null : bytes);
+  }
+  return { byPath, byName, spelt };
 }

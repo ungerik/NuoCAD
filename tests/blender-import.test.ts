@@ -1,5 +1,5 @@
 // The Blender extension (src/extensions/blender/, "Blender files" in docs/plans/2026-11-18-extensions-mesh-assemblies.md):
-// a real .blend against its publisher's glTF, damaged files, and the four modifiers against shapes worked out by hand.
+// a real .blend against its publisher's glTF, damaged files, files made up for one question each (blend-fixture.ts), and the four modifiers against shapes worked out by hand.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -13,6 +13,7 @@ import { edgeKey, faceCount, type Poly } from "../src/extensions/blender/mesh.js
 import { mirror, repeat, solidify, subdivide, type Mirror } from "../src/extensions/blender/modifiers.js";
 import { importMeshFile, readMeshFile } from "../src/mesh/import.js";
 import { meshBox } from "../src/mesh/trimesh.js";
+import { BlendWriter, NodeTree, type Block, type Values } from "./blend-fixture.js";
 import { encodePng } from "./image-fixtures.js";
 
 const CHAIR = new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, "fixtures/blender/plastic_monobloc_chair_01.blend")));
@@ -61,6 +62,89 @@ describe("a .blend file", () => {
   }, 60_000);
 });
 
+const FACES = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+const CORNERS = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1]);
+
+/** What a made-up file comes to: its meshes in mm, Z up, and what the import says. */
+async function made(w: BlendWriter, files: Record<string, Uint8Array> = {}) {
+  const r = await convert(w.file(), files);
+  if (!r.ok || r.kept) throw new Error(JSON.stringify(r));
+  const file = readMeshFile(r.bytes, "glb", "x");
+  return { file, meshes: importMeshFile(file, { gap: 0 }).meshes, warnings: r.warnings.join("\n"), missing: r.missing };
+}
+const cubeIn = (w: BlendWriter, materials: readonly Block[] = []) => w.mesh("Cube", CORNERS, FACES, materials);
+
+describe("a made-up .blend file", () => {
+  it("places what its scene shows, and says what lies in another file", async () => {
+    const w = new BlendWriter(), cube = cubeIn(w);
+    const set = w.collection("Set", [w.object("Inner", cube, { loc: [3, 0, 0] })]);
+    w.scene([w.object("Cube", cube), w.object("Copy", undefined, { transflag: 256, instance_collection: set, loc: [0, 5, 0] }), w.add("ID", { name: "OBLibrary part" }, "ID")]);
+    const m = await made(w);
+    expect(m.meshes.map((x) => meshBox(x.mesh).min.map(Math.round))).toEqual([[-1000, -1000, -1000], [2000, 4000, -1000]]);
+    expect(m.warnings).toMatch(/`Library part`: lies in another \.blend file/);
+  });
+
+  // A file of a few kilobytes can name more places, or more ways to a node, than could ever be walked.
+  it("whose collections hold each other many times over is refused at once", async () => {
+    const w = new BlendWriter(), cube = cubeIn(w);
+    let c = w.collection("C0", []);
+    for (let k = 1; k <= 40; k++) c = w.collection(`C${k}`, [], [c, c]);
+    w.scene([w.object("Cube", cube), w.object("Many", undefined, { transflag: 256, instance_collection: c })]);
+    const r = await convert(w.file());
+    expect(!r.ok && r.error.what).toMatch(/collections hold each other too many times/);
+  }, 20_000);
+
+  it("works a node out once, however many ways lead to it", async () => {
+    const w = new BlendWriter(), t = new NodeTree();
+    let from = w.node(t, "ShaderNodeMixRGB", { Fac: 0.5, Color1: [1, 0, 0, 1], Color2: [1, 0, 0, 1] });
+    for (let k = 0; k < 40; k++) from = w.node(t, "ShaderNodeMixRGB", { Fac: 0.5, Color1: from, Color2: from });
+    w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": from, Metallic: 1, Roughness: 0.25 }) }, { flag: 64 });
+    // Groups two of which are in each one around them, forty deep.
+    let group = new NodeTree();
+    w.node(group, "NodeGroupOutput", { Color: [0, 1, 0, 1] }, { flag: 64 });
+    for (let k = 0; k < 40; k++) {
+      const id = w.tree(group), outer = new NodeTree();
+      const twice = [0, 1].map(() => w.node(outer, "ShaderNodeGroup", {}, { id }));
+      w.node(outer, "NodeGroupOutput", { Color: w.node(outer, "ShaderNodeMixRGB", { Fac: 0.5, Color1: twice[0]!, Color2: twice[1]! }) }, { flag: 64 });
+      group = outer;
+    }
+    const nested = new NodeTree();
+    w.node(nested, "ShaderNodeOutputMaterial", { Surface: w.node(nested, "ShaderNodeBsdfPrincipled", { "Base Color": w.node(nested, "ShaderNodeGroup", {}, { id: w.tree(group) }) }) }, { flag: 64 });
+    const red = w.material("Red", { use_nodes: 1, nodetree: w.tree(t) }), deep = w.material("Deep", { use_nodes: 1, nodetree: w.tree(nested) });
+    w.scene([w.object("Cube", cubeIn(w, [red, deep]))]);
+    const m = await made(w);
+    expect(m.file.meshes[0]!.paint!.materials).toMatchObject([{ name: "Red", color: "#ff0000", metallic: 1, roughness: 0.25 }, { name: "Deep" }]);
+    expect(m.warnings).toMatch(/`Deep`: its nodes cannot be read \(they hold each other too many times over\)/);
+  }, 20_000);
+
+  it("names a modifier it does not apply, a Multiresolution's too", async () => {
+    const w = new BlendWriter();
+    w.scene([w.object("Face", cubeIn(w), { modifiers: w.list([w.add("MultiresModifierData", { modifier: { mode: 1 } })], "modifier") })]);
+    expect((await made(w)).warnings).toMatch(/`Face`: comes without its Multires modifier/);
+  });
+
+  // An Array's step is as long as the mesh before it, which no longer has what a Bisect cut away.
+  it("repeats a mesh by its size after the modifiers before", async () => {
+    const w = new BlendWriter(), plate = w.mesh("Plate", [[-5, 0, 0], [2, 0, 0], [2, 1, 0], [-5, 1, 0]], [[0, 1, 2, 3]]);
+    const halved = w.add("MirrorModifierData", { modifier: { mode: 1 }, flag: 8 | 256, tolerance: 0.001, bisect_threshold: 0.001 });
+    const twice = w.add("ArrayModifierData", { modifier: { mode: 1 }, offset_type: 2, scale: [1, 0, 0], count: 2 } satisfies Values);
+    w.scene([w.object("Plate", plate, { modifiers: w.list([halved, twice], "modifier") })]);
+    const { min, max } = meshBox((await made(w)).meshes[0]!.mesh);
+    expect([min[0], max[0]].map(Math.round)).toEqual([-2000, 6000]);
+  });
+
+  it("does not open an image that claims more pixels than a computer holds", async () => {
+    const w = new BlendWriter(), t = new NodeTree();
+    const image = w.add("Image", { id: { name: "IMHuge" }, filepath: "//huge.tga", source: 1 }, "IM");
+    w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": w.node(t, "ShaderNodeTexImage", {}, { id: image }) }) }, { flag: 64 });
+    w.scene([w.object("Cube", cubeIn(w, [w.material("Skin", { use_nodes: 1, nodetree: w.tree(t) })]))]);
+    const huge = new Uint8Array(64);
+    huge.set([0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 32, 0]);
+    expect((await made(w)).missing).toEqual(["huge.tga"]);
+    expect((await made(w, { "huge.tga": huge })).warnings).toMatch(/image `Huge` cannot be read \(it has more than 67 million pixels\)/);
+  });
+});
+
 /** Faces over points, without images, colours or creases. */
 function poly(points: number[], faces: number[][]): Poly {
   const starts = [0];
@@ -68,8 +152,7 @@ function poly(points: number[], faces: number[][]): Poly {
   return { points: Float64Array.from(points), starts: Int32Array.from(starts), corners: Int32Array.from(faces.flat()), slots: new Int32Array(faces.length), uvs: null, colors: null, creases: new Map(), corner: new Map() };
 }
 /** A cube of side 2 about the origin, its faces facing out. */
-const cube = () =>
-  poly([0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1]), [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]);
+const cube = () => poly(CORNERS.flat(), FACES);
 const square = (x0 = 0) => poly([x0, 0, 0, x0 + 1, 0, 0, x0 + 1, 1, 0, x0, 1, 0], [[0, 1, 2, 3]]);
 
 const points = (m: Poly) => m.points.length / 3;
@@ -120,14 +203,17 @@ describe("Blender's modifiers", () => {
   });
 
   it("Array sets copies in a row and merges those that touch", () => {
-    const row = repeat(square(), { count: 4, step: translation(1, 0, 0) });
+    const { mesh: row } = repeat(square(), { count: 4, step: translation(1, 0, 0) });
     expect([faceCount(row), points(row), Math.max(...row.points)]).toEqual([4, 16, 4]);
     // A point merged into another stays in the list, used by no face.
-    const joined = repeat(square(), { count: 4, step: translation(1, 0, 0), merge: 0.01 });
+    const { mesh: joined } = repeat(square(), { count: 4, step: translation(1, 0, 0), merge: 0.01 });
     expect(new Set(joined.corners).size).toBe(10);
     const smooth = subdivide(joined, { levels: 2, smooth: true, useCreases: true, keepCorners: true }).mesh;
     expect(faceCount(smooth)).toBe(4 * 16);
     expect(smooth.points.every(Number.isFinite)).toBe(true);
+    // Points no face uses count too: a mesh of one face among millions of them is not repeated a million times.
+    const heavy = { ...square(), points: new Float64Array(3 * 2_500_000) };
+    expect(repeat(heavy, { count: 1_000_000, step: translation(1, 0, 0) }).count).toBe(2);
   });
 
   it("Solidify gives a sheet a closed shell of the thickness named", () => {
@@ -139,6 +225,10 @@ describe("Blender's modifiers", () => {
     expect([Math.min(...z), Math.max(...z)]).toEqual([-0.1, 0]);
     const middle = [...solidify(square(), { ...shell, offset: 0 }, 1).points].filter((_, i) => i % 3 === 2);
     expect([Math.min(...middle), Math.max(...middle)]).toEqual([-0.05, 0.05]);
+    // Only Rim: the sheet as it is and a wall along each of its edges, without the second side.
+    const walls = solidify(square(), { ...shell, shell: false }, 1);
+    expect(faceCount(walls)).toBe(5);
+    expect([...walls.corners.subarray(0, 4)].sort()).toEqual([0, 1, 2, 3]);
   });
 
   // A corner v of n faces lies on Catmull and Clark's surface at (n²·v + 4·Σe + Σf) / (n·(n + 5)), with e the far ends of

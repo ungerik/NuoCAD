@@ -85,6 +85,39 @@ export class GlbBuffer {
 
 const bytesOf = (a: Float32Array | Uint32Array | Uint8Array): Uint8Array => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
 
+type Vertices = Pick<GlbMesh, "positions" | "uvs" | "colors">;
+
+/** Gives a part of `m` the vertices it uses and no others: every reader copies all that a part names, so a mesh in fifty
+ *  materials would otherwise be read fifty times over. */
+function ownVertices(m: GlbMesh): (part: GlbMesh["parts"][number]) => GlbMesh["parts"][number] & Vertices {
+  const place = new Int32Array(m.positions.length / 3).fill(-1);
+  return (part) => {
+    const used: number[] = [];
+    const indices = part.indices.map((v) => (place[v]! >= 0 ? place[v]! : (place[v] = used.push(v) - 1)));
+    for (const v of used) place[v] = -1;
+    const taken = <T extends Float32Array | Uint8Array>(from: T, width: number, out: T): T => {
+      used.forEach((v, i) => { for (let k = 0; k < width; k++) out[width * i + k] = from[width * v + k]!; });
+      return out;
+    };
+    return {
+      ...part,
+      indices,
+      positions: taken(m.positions, 3, new Float32Array(3 * used.length)),
+      ...(m.uvs ? { uvs: taken(m.uvs, 2, new Float32Array(2 * used.length)) } : {}),
+      ...(m.colors ? { colors: taken(m.colors, 3, new Uint8Array(3 * used.length)) } : {}),
+    };
+  };
+}
+
+function extent(positions: Float32Array): { min: number[]; max: number[] } {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i++) {
+    min[i % 3] = Math.min(min[i % 3]!, positions[i]!);
+    max[i % 3] = Math.max(max[i % 3]!, positions[i]!);
+  }
+  return { min, max };
+}
+
 export function writeGlb(scene: GlbScene): Uint8Array {
   const out = new GlbBuffer();
   const accessors: object[] = [];
@@ -136,18 +169,17 @@ export function writeGlb(scene: GlbScene): Uint8Array {
     };
   });
   const meshes = scene.meshes.map((m) => {
-    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < m.positions.length; i++) {
-      min[i % 3] = Math.min(min[i % 3]!, m.positions[i]!);
-      max[i % 3] = Math.max(max[i % 3]!, m.positions[i]!);
-    }
-    const attributes = {
-      POSITION: accessor(m.positions, "VEC3", 34962, m.positions.length ? { min, max } : {}),
-      ...(m.uvs ? { TEXCOORD_0: accessor(m.uvs, "VEC2", 34962) } : {}),
-      // Linear, as glTF has a vertex's colour, in floats: a byte would lose the dark ones.
-      ...(m.colors ? { COLOR_0: accessor(Float32Array.from(m.colors, linearOf), "VEC3", 34962) } : {}),
-    };
-    return { ...(m.name ? { name: m.name } : {}), primitives: m.parts.filter((p) => p.indices.length).map((p) => ({ attributes, indices: accessor(p.indices, "SCALAR", 34963), ...(p.material !== undefined ? { material: p.material } : {}) })) };
+    const parts = m.parts.filter((p) => p.indices.length);
+    return { ...(m.name ? { name: m.name } : {}), primitives: (parts.length > 1 ? parts.map(ownVertices(m)) : parts.map((p) => ({ ...m, ...p }))).map((p) => ({
+      attributes: {
+        POSITION: accessor(p.positions, "VEC3", 34962, p.positions.length ? extent(p.positions) : {}),
+        ...(p.uvs ? { TEXCOORD_0: accessor(p.uvs, "VEC2", 34962) } : {}),
+        // Linear, as glTF has a vertex's colour, in floats: a byte would lose the dark ones.
+        ...(p.colors ? { COLOR_0: accessor(Float32Array.from(p.colors, linearOf), "VEC3", 34962) } : {}),
+      },
+      indices: accessor(p.indices, "SCALAR", 34963),
+      ...(p.material !== undefined ? { material: p.material } : {}),
+    })) };
   });
   const nodes = (scene.nodes ?? scene.meshes.map((m, k): GlbNode => ({ mesh: k, ...(m.name ? { name: m.name } : {}) }))).map((n) => ({ ...(n.name ? { name: n.name } : {}), mesh: n.mesh, ...(n.matrix ? { matrix: [...n.matrix] } : {}) }));
   const needed = [...used].filter((x) => x.startsWith("EXT_texture_"));

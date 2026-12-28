@@ -24,6 +24,8 @@ import { turned } from "../view/cameras.js";
 import { DEFAULT_CAMERA } from "../view/orbit.js";
 import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
+import { imageOf } from "../view/headless.js";
+import { PaintStore } from "../view/paintTextures.js";
 import { LOG_FILE, MANIFEST_FILE } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
@@ -300,7 +302,9 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
           if (snapRes.kind === "snapshot" && snapRes.snapshot.state.revision === r.revision) {
             autoPreviewComputed = true;
             if (snapRes.snapshot.bodies.length > 0) {
-              const scene = sceneOfSnapshot(snapRes.snapshot);
+              const paints = Object.values(snapRes.snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : []));
+              const textures = await new PaintStore((asset, n) => imageOf(ctx, asset, n)).want(paints);
+              const scene = { ...sceneOfSnapshot(snapRes.snapshot), textures };
               const cam = turned(DEFAULT_CAMERA, "home", PREVIEW_WIDTH / PREVIEW_HEIGHT, sceneBounds(scene));
               const { img } = renderScene(scene, cam, PREVIEW_WIDTH, PREVIEW_HEIGHT, null, { grid: false, axes: false });
               autoPreviewPng = encodeMaxPng(img.data, PREVIEW_WIDTH, PREVIEW_HEIGHT);

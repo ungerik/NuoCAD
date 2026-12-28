@@ -8,20 +8,25 @@ import { ImageBook } from "./images.js";
 import { MaterialReader, type BlendMaterial, type Placement } from "./materials.js";
 import { IDENTITY, inverse, local, mul, scaling, stored, translation, type Mat } from "./matrix.js";
 import { faceCount, readMesh, type LayerWish, type Poly } from "./mesh.js";
-import { arrayOf, mirror, mirrorOf, repeat, solidify, subdivide, subdivisionOf, thicknessOf } from "./modifiers.js";
+import { arrayOf, MAX_CORNERS, mirror, mirrorOf, repeat, solidify, subdivide, subdivisionOf, thicknessOf } from "./modifiers.js";
 
 /** The most triangles the model may have (a design's own limit is 5 million a file). Past it, smooth surfaces are
  *  subdivided less. */
 const MAX_TRIANGLES = 4_500_000;
+/** The most corners or points a mesh may have between two modifiers. */
+const MAX_GROWN = 3 * MAX_CORNERS;
 /** The most levels a smooth surface is subdivided less. */
 const MOST_LESS = 6;
 const MAX_PLACES = 100_000;
+/** The most steps the walks over a file's collections may take. Collections may hold each other, so a file of a few
+ *  kilobytes can name more places than could ever be visited. */
+const MAX_STEPS = 1_000_000;
 
 /** What an object is, when it is no mesh; those without a word of their own hold nothing to show. */
 const OTHER: Record<number, string> = { 2: "curve", 3: "surface", 4: "text", 5: "metaball", 26: "grease pencil drawing", 27: "hair", 28: "point cloud", 29: "volume" };
 
-/** Modifiers that change how a mesh is lit or split and not its shape. */
-const HARMLESS = /^(EdgeSplit|WeightedNormal|Triangulate|NormalEdit|UVProject|UVWarp|DataTransfer|WeightVG\w+|Weld|Collision|Multires)ModifierData$/;
+/** Modifiers that change how a mesh is lit or split, and neither its shape nor where its images lie. */
+const HARMLESS = /^(EdgeSplit|WeightedNormal|Triangulate|NormalEdit|DataTransfer|WeightVG\w+|Collision)ModifierData$/;
 
 /** Blender: z up. glTF: y up. */
 const Y_UP: Mat = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
@@ -51,6 +56,7 @@ class Reader {
   private readonly materials: BlendMaterial[] = [];
   private readonly materialOf = new Map<number, number>();
   private readonly worlds = new Map<number, Mat>();
+  private steps = 0;
 
   constructor(private readonly file: BlendFile, private readonly input: ImportInput) {
     this.images = new ImageBook((path) => input.file(path), (w) => this.warn(w));
@@ -168,7 +174,7 @@ class Reader {
     if (!scene) return this.file.kind("OB").map((object) => ({ object, at: this.world(object) }));
     const seen = new Set<number>();
     const add = (o: View | null) => {
-      if (!o || o.code !== "OB" || seen.has(o.key) || this.hidden(o)) return;
+      if (!o || seen.has(o.key) || !this.here(o) || this.hidden(o)) return;
       seen.add(o.key);
       this.place(o, this.world(o), out, 0);
     };
@@ -178,7 +184,7 @@ class Reader {
       const walk = (c: View, depth: number) => {
         const flag = c.num("flag"), collection = c.ref("collection");
         if (flag & (16 | 128) || !collection || collection.num("flag", 0) & 1 || depth > 64) return;
-        for (const o of collection.list("gobject")) {
+        for (const o of this.objectsOf(collection)) {
           const ob = o.ref("ob");
           if (ob && !eye.has(ob.key)) add(ob);
         }
@@ -193,6 +199,20 @@ class Reader {
     return out;
   }
 
+  /** The objects of a collection, each counted as a step. */
+  private objectsOf(collection: View): View[] {
+    const all = collection.list("gobject");
+    if ((this.steps += 1 + all.length) > MAX_STEPS) throw new ImportError("its collections hold each other too many times over to be read: export a .glb from Blender");
+    return all;
+  }
+
+  /** Whether the object is in this file; one of another file is only named here. */
+  private here(o: View): boolean {
+    if (o.code === "OB") return true;
+    this.warn("lies in another .blend file, which is not read: make it local in Blender (Object > Relations > Make Local > All)", o.has("name") ? o.text("name").slice(2) : "an object");
+    return false;
+  }
+
   private hidden(o: View): boolean {
     const flag = o.num("visibility_flag", o.num("restrictflag", 0));
     // Hidden in the view; or left out of pictures and drawn as a wire or a box: a helper, such as what a cut is made with.
@@ -200,7 +220,7 @@ class Reader {
   }
 
   private place(o: View, at: Mat, out: Place[], depth: number): void {
-    if (out.length >= MAX_PLACES) return;
+    if (out.length >= MAX_PLACES) return this.warn(`the file places more than ${MAX_PLACES} objects: the first ones are read`);
     out.push({ object: o, at });
     const flag = o.num("transflag", 0), group = o.ref(o.has("instance_collection") ? "instance_collection" : "dup_group");
     if (flag & (16 | 512)) this.warn("the copies it makes at its corners or faces are not read", o.name);
@@ -210,9 +230,9 @@ class Reader {
     const base = mul(at, translation(-from[0]!, -from[1]!, -from[2]!));
     const walk = (c: View, d: number) => {
       if (d > 64 || c.num("flag", 0) & 1) return;
-      for (const x of c.list("gobject")) {
+      for (const x of this.objectsOf(c)) {
         const ob = x.ref("ob");
-        if (ob && !this.hidden(ob) && ob.key !== o.key) this.place(ob, mul(base, this.world(ob)), out, depth + 1);
+        if (ob && this.here(ob) && !this.hidden(ob) && ob.key !== o.key) this.place(ob, mul(base, this.world(ob)), out, depth + 1);
       }
       for (const child of c.list("children")) {
         const inner = child.ref("collection");
@@ -269,21 +289,31 @@ class Reader {
 
   private modified(object: View, mesh: Poly, slots: number, less: number, name: string): Poly {
     let m = mesh;
+    /** A chain of modifiers that each double a mesh soon has more than a computer holds. */
+    const fits = (times: number) => {
+      if (times * Math.max(m.corners.length, m.points.length / 3) > MAX_GROWN) throw new BlendError("with its modifiers it is larger than a design can hold");
+    };
     for (const md of object.list("modifiers", "ModifierData")) {
       const kind = md.struct.name;
       // 1: shown in the view.
       if (!(md.as("ModifierData").num("mode") & 1) || HARMLESS.test(kind)) continue;
       if (kind === "MirrorModifierData") {
         const at = md.ref("mirror_ob"), back = at && inverse(this.world(at));
-        m = mirror(m, mirrorOf(md, back ? mul(back, this.world(object)) : IDENTITY));
+        const how = mirrorOf(md, back ? mul(back, this.world(object)) : IDENTITY);
+        fits(2 ** how.axes.filter(Boolean).length);
+        m = mirror(m, how);
       } else if (kind === "ArrayModifierData") {
         const at = md.ref("offset_ob"), back = at && inverse(this.world(object));
         const how = arrayOf(md, m, at && back ? mul(back, this.world(at)) : null);
         if (md.ref("start_cap") || md.ref("end_cap")) this.warn("the caps of its Array modifier are left out", name);
-        if (how) m = repeat(m, how);
-        else this.skipped("Array along a curve", name);
+        if (how) {
+          const done = repeat(m, how);
+          if (done.count < how.count) this.warn(`its Array modifier makes ${how.count} copies in Blender and ${done.count} here: more are larger than a design can hold`, name);
+          m = done.mesh;
+        } else this.skipped("Array along a curve", name);
       } else if (kind === "SolidifyModifierData") {
         if (md.text("defgrp_name")) this.warn("a vertex group that varies the thickness of its Solidify modifier is left out", name);
+        fits(2);
         m = solidify(m, thicknessOf(md), slots);
       } else if (kind === "SubsurfModifierData") {
         const how = subdivisionOf(md), levels = Math.max(Math.min(1, how.levels), how.levels - less);

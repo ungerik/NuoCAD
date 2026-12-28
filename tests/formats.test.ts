@@ -57,6 +57,23 @@ describe("a written .glb", () => {
     expect([...mesh.paint!.uvs!.slice(12, 18)]).toEqual([1, 0, 0, 1, 1, 1]);
   });
 
+  // Every reader copies all the vertices a part names: a mesh in many materials names each part's own alone.
+  it("gives each material's triangles their own vertices", () => {
+    const n = 50, own = (from: Float32Array, width: number) => Float32Array.from({ length: n * from.length }, (_, i) => from[i % from.length]! + (width === 3 && i % 3 === 0 ? Math.floor(i / from.length) * 2 : 0));
+    const bytes = writeGlb({
+      meshes: [{ positions: own(POSITIONS, 3), uvs: own(UVS, 2), parts: Array.from({ length: n }, (_, k) => ({ indices: INDICES.map((v) => v + 4 * k), material: k })) }],
+      materials: Array.from({ length: n }, (_, k) => ({ name: `M${k}`, color: "#808080", opacity: 1, metallic: 0, roughness: 1, colorMap: { image: 0, wrapS: "repeat" as const, wrapT: "repeat" as const } })),
+      images: [{ bytes: png(1, 2, 3) }],
+    });
+    const { json } = openGltf(bytes);
+    expect(json.meshes![0]!.primitives!.map((p) => json.accessors![p.attributes!["POSITION"]!]!.count)).toEqual(new Array(n).fill(4));
+    const mesh = readMeshFile(bytes, "glb", "x").meshes[0]!;
+    expect(mesh.triangles).toHaveLength(12 * n);
+    const last = 3 * mesh.triangles.at(-1)!;
+    expect([...mesh.positions.subarray(last, last + 3)]).toEqual([2 * (n - 1), 1, 0]);
+    expect([...mesh.paint!.uvs!.slice(-2)]).toEqual([0, 1]);
+  });
+
   // The paint is held per triangle corner, so whatever changes the triangles has to carry it along.
   it("keeps each triangle's material and image places through the weld and a mirror", () => {
     const { mesh } = importMeshFile(readMeshFile(writeGlb(twoMaterials()), "glb", "x"), { gap: 0, up: "z", units: "mm" }).meshes[0]!;
@@ -70,6 +87,83 @@ describe("a written .glb", () => {
     const mirrored = mapMesh(mesh, (x, y, z) => [-x, y, z], true);
     expect(uvAt(mirrored)).toEqual(expected);
     expect([...mirrored.paint!.materialOf]).toEqual([...mesh.paint!.materialOf]);
+  });
+});
+
+/** A glTF of the tetrahedron in one file; `more` changes or adds to it, `extra` bytes follow the positions and indices. */
+const gltf = (more: Record<string, unknown> = {}, extra = new Uint8Array(0)) => {
+  const bytes = new Uint8Array(96 + extra.length);
+  bytes.set(new Uint8Array(POSITIONS.buffer));
+  bytes.set(new Uint8Array(INDICES.buffer), 48);
+  bytes.set(extra, 96);
+  return text({
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, name: "Tetra" }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }],
+    materials: [{ name: "M" }],
+    buffers: [{ byteLength: bytes.length, uri: `data:application/octet-stream;base64,${base64(bytes)}` }],
+    bufferViews: [{ buffer: 0, byteLength: 48 }, { buffer: 0, byteOffset: 48, byteLength: 48 }, ...(extra.length ? [{ buffer: 0, byteOffset: 96, byteLength: extra.length }] : [])],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3" }, { bufferView: 1, componentType: 5125, count: 12, type: "SCALAR" }],
+    ...more,
+  });
+};
+const POSITION = { bufferView: 0, componentType: 5126, count: 4, type: "VEC3" }, INDEX = { bufferView: 1, componentType: 5125, count: 12, type: "SCALAR" };
+
+describe("a glTF's looks and poses", () => {
+  // The first reading took normalized positions as the whole numbers they are; a design made with it keeps its size.
+  it("read normalized positions as fractions, but for designs made before", () => {
+    const shorts = new Int16Array(16);
+    [0, 0, 0, 32767, 0, 0, 0, 32767, 0, 0, 0, 32767].forEach((v, i) => (shorts[4 * Math.floor(i / 3) + (i % 3)] = v));
+    const file = gltf({ accessors: [{ bufferView: 2, componentType: 5122, normalized: true, count: 4, type: "VEC3" }, INDEX], bufferViews: [{ buffer: 0, byteLength: 48 }, { buffer: 0, byteOffset: 48, byteLength: 48 }, { buffer: 0, byteOffset: 96, byteLength: 32, byteStride: 8 }] }, new Uint8Array(shorts.buffer));
+    const reach = (reading?: 1 | 2) => Math.max(...readMeshFile(file, "gltf", "x", reading).meshes[0]!.positions);
+    expect([reach(1), reach(2), reach()]).toEqual([32767, 1, 1]);
+  });
+
+  it("cost a mesh with unreadable colours its colours alone", () => {
+    const file = readMeshFile(gltf({ meshes: [{ primitives: [{ attributes: { POSITION: 0, COLOR_0: 2 }, indices: 1, material: 0 }] }], accessors: [POSITION, INDEX, { componentType: 5126, count: 4, type: "VEC3" }] }), "gltf", "x");
+    expect(file.meshes[0]!.triangles).toHaveLength(12);
+    expect(file.warnings.join()).toMatch(/colours or image places of 1 primitive/);
+  });
+
+  it("cost a mesh with a damaged material that material alone", () => {
+    const file = readMeshFile(gltf({ materials: [{ name: "M", pbrMetallicRoughness: { baseColorTexture: { index: 0, extensions: { KHR_texture_transform: { offset: 5 } } } } }], textures: [{ source: 0 }], images: [{ uri: `data:image/png;base64,${base64(png(1, 2, 3))}` }] }), "gltf", "x");
+    expect(file.meshes[0]!.paint!.materials).toMatchObject([{ name: "Material 1" }]);
+  });
+
+  // glTF compares the image's alpha times the material's own with the cutoff; what is left is opaque.
+  it("cut a masked material where the image's alpha times its own is below the cutoff", () => {
+    const cutoff = (alpha: number) => readMeshFile(gltf({ materials: [{ alphaMode: "MASK", alphaCutoff: 0.4, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, alpha] } }] }), "gltf", "x").meshes[0]!.paint!.materials[0]!;
+    expect(cutoff(1)).toMatchObject({ alphaCutoff: 0.4, opacity: 1 });
+    expect(cutoff(0.5)).toMatchObject({ alphaCutoff: 0.8, opacity: 1 });
+    expect(cutoff(0).alphaCutoff).toBeGreaterThan(1);
+  });
+
+  it("leave out an image that lies otherwise than the first, and say so", () => {
+    const image = { uri: `data:image/png;base64,${base64(png(1, 2, 3))}` };
+    const file = readMeshFile(gltf({ materials: [{ name: "Tiles", pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, normalTexture: { index: 0, texCoord: 1 } }], textures: [{ source: 0 }], images: [image] }), "gltf", "x");
+    expect(file.meshes[0]!.paint!.materials[0]).toMatchObject({ colorMap: { image: 0 } });
+    expect(file.meshes[0]!.paint!.materials[0]!.normalMap).toBeUndefined();
+    expect(file.warnings.join()).toMatch(/lie on the mesh in another way.*Tiles/);
+  });
+
+  // The bones of a figure are often under a node that is hidden; the figure still hangs on them.
+  it("hold a mesh on bones the file hides", () => {
+    const joints = new Uint8Array(16), weights = new Float32Array(16);
+    for (let v = 0; v < 4; v++) weights[4 * v] = 1;
+    const extra = new Uint8Array(80);
+    extra.set(joints);
+    extra.set(new Uint8Array(weights.buffer), 16);
+    const file = readMeshFile(gltf({
+      extensionsUsed: ["KHR_node_visibility"],
+      scenes: [{ nodes: [0, 1] }],
+      nodes: [{ mesh: 0, skin: 0 }, { name: "Rig", extensions: { KHR_node_visibility: { visible: false } }, children: [2, 3] }, { name: "Bone", translation: [0, 0, 7] }, { mesh: 0, name: "Helper" }],
+      skins: [{ joints: [2] }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 2, WEIGHTS_0: 3 }, indices: 1 }] }],
+      accessors: [POSITION, INDEX, { bufferView: 2, componentType: 5121, count: 4, type: "VEC4" }, { bufferView: 2, byteOffset: 16, componentType: 5126, count: 4, type: "VEC4" }],
+    }, extra), "gltf", "x");
+    expect(file.meshes).toHaveLength(1);
+    expect(Math.min(...file.meshes[0]!.positions.filter((_, i) => i % 3 === 2))).toBe(7);
   });
 });
 
@@ -163,6 +257,10 @@ describe("a glTF that a design cannot keep as it is", () => {
   it("is taken out of a zip with the files beside it", async () => {
     const zip = zipSync({ "chair/readme.txt": text("hi"), "chair/part.gltf": text(separate()), "chair/part.bin": bin, "chair/textures/blue plate.png": png(0, 0, 255), "__MACOSX/chair/._part.gltf": text("x") });
     expect(made(await convertFile({ name: "chair.zip", bytes: zip }, []))).toMatchObject({ source: { file: "part.gltf", format: "gltf" }, missing: [] });
+    // What the zip lacks may lie beside it, as a person adds it in the dialog.
+    const without = zipSync({ "part.gltf": text(separate()), "part.bin": bin });
+    expect(made(await convertFile({ name: "chair.zip", bytes: without }, [])).missing).toEqual(["textures/blue%20plate.png"]);
+    expect(made(await convertFile({ name: "chair.zip", bytes: without, files: { "blue plate.png": png(0, 0, 255) } }, [])).missing).toEqual([]);
     // A 3MF is a zip too, and stays one.
     expect(await convertFile({ name: "a.3mf", bytes: zipSync({ "[Content_Types].xml": text("<x/>"), "3D/3dmodel.model": text("<model/>") }) }, [])).toEqual({ ok: true, kept: true });
   });
@@ -207,5 +305,8 @@ describe("an extension's importer", () => {
     expect(find("oak.png")).toBe(a);
     expect(find("ash.png")).toBeNull();
     expect(find("other/ash.png")).toBe(b);
+    // Two files whose names differ in their capitals alone are told apart, and neither stands for a third spelling.
+    const both = fileFinder({ "Oak.png": a, "oak.png": b });
+    expect([both("Oak.png"), both("oak.png"), both("OAK.png")]).toEqual([a, b, null]);
   });
 });

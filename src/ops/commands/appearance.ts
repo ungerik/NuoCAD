@@ -28,7 +28,7 @@ export const appearanceLibrary = defineCommand({
   params: libraryParams,
   result: object({ appearances: array(object({ name: string(), color: string(), opacity: number(), category: string() })) }),
   supported: ["upstream's twenty plain appearances (library.rs)"],
-  rejected: ["the six PBR finishes and the forty starter recipes: NuoCAD draws no PBR (extensions plan, decision 60)"],
+  rejected: ["the six PBR finishes and the forty starter recipes: NuoCAD's looks take no PBR response (extensions plan, decision 60)"],
   read: () => ok({ appearances: LIBRARY.map((l) => ({ ...l, category: category(l.name) })) }),
 });
 

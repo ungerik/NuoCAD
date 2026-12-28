@@ -5,7 +5,7 @@
 // and either is said. Written from Blender's manual and the structures a file describes itself; no code of Blender's.
 
 import { errorText, linearHex, type MeshMaterial, type MeshTexture, type TextureWrap } from "../../lib/sdk.js";
-import type { View } from "./file.js";
+import { BlendError, type View } from "./file.js";
 import type { ImageBook } from "./images.js";
 
 /** Where an image lies on a mesh. */
@@ -47,6 +47,13 @@ interface Graph {
   readonly links: ReadonlyMap<number, { node: View; socket: View }>;
   /** The group node this graph is inside of. */
   readonly outside?: { readonly graph: Graph; readonly node: View };
+  /** How many groups it is inside of. */
+  readonly level: number;
+  /** What has been worked out in it, by the input's place in the file (the group's node's for a graph inside it): each
+   *  input once, however many ways lead to it. */
+  readonly inks: Map<number, Ink>;
+  readonly surfaces: Map<number, Surface | null>;
+  readonly inside: Map<number, Graph>;
 }
 
 /** What a shader comes to. */
@@ -67,6 +74,10 @@ interface Surface {
 const constant = (...value: number[]): Ink => ({ value });
 const WHITE = constant(1, 1, 1, 1);
 const MAX_DEPTH = 64;
+/** The most groups inside each other, and the most nodes and links read for one material. */
+const MAX_LEVEL = 32;
+const MAX_STEPS = 500_000;
+const GREY = constant(0.5, 0.5, 0.5, 1);
 
 const kind = (n: View): string => (n.has("idname") ? n.text("idname") : "").replace(/^Undefined\[(\w+)\]$/, "$1");
 
@@ -76,25 +87,26 @@ function graphOf(tree: View, outside?: Graph["outside"]): Graph {
     const node = l.ref("fromnode"), socket = l.ref("fromsock"), to = l.ref("tosock");
     if (node && socket && to) links.set(to.key, { node, socket });
   }
-  return { nodes: tree.list("nodes"), links, ...(outside ? { outside } : {}) };
+  return { nodes: tree.list("nodes"), links, ...(outside ? { outside } : {}), level: outside ? outside.graph.level + 1 : 0, inks: new Map(), surfaces: new Map(), inside: new Map() };
 }
 
 /** Reads one material; `say` hears what could not be taken over, in words. */
 export class MaterialReader {
   private depth = 0;
+  private steps = 0;
   private notes = new Set<string>();
 
   constructor(private readonly images: ImageBook, private readonly say: (what: string) => void) {}
 
   async read(ma: View): Promise<BlendMaterial> {
     this.notes = new Set();
-    this.depth = 0;
+    this.depth = this.steps = 0;
     const name = ma.name || "Material";
     let surface: Surface | null = null;
     const tree = ma.num("use_nodes", 0) ? ma.ref("nodetree") : null;
     if (tree) {
       try {
-        const graph = graphOf(tree);
+        const graph = this.opened(tree);
         const outputs = graph.nodes.filter((n) => kind(n) === "ShaderNodeOutputMaterial");
         const output = outputs.find((n) => n.num("flag") & 64) ?? outputs[0];
         const input = output && this.input(output, "Surface");
@@ -107,6 +119,12 @@ export class MaterialReader {
     const out = await this.finish(name, surface, ma);
     if (this.notes.size) this.say(`material \`${name}\`: ${[...this.notes].join("; ")}`);
     return out;
+  }
+
+  private opened(tree: View, outside?: Graph["outside"]): Graph {
+    const graph = graphOf(tree, outside);
+    if ((this.steps += graph.nodes.length + graph.links.size) > MAX_STEPS) throw new BlendError("they hold each other too many times over");
+    return graph;
   }
 
   private input(node: View, name: string): View | null {
@@ -127,8 +145,9 @@ export class MaterialReader {
         s = inner;
       } else if (type === "ShaderNodeGroup" || (type === "" && from.node.num("type") === 2)) {
         const tree = from.node.ref("id");
-        if (!tree) return { graph: g, value: s };
-        const inside = graphOf(tree, { graph: g, node: from.node });
+        if (!tree || g.level >= MAX_LEVEL) return { graph: g, value: s };
+        let inside = g.inside.get(from.node.key);
+        if (!inside) g.inside.set(from.node.key, (inside = this.opened(tree, { graph: g, node: from.node })));
         const outputs = inside.nodes.filter((n) => kind(n) === "NodeGroupOutput");
         const out = outputs.find((n) => n.num("flag") & 64) ?? outputs[0];
         const inner = out?.list("inputs").find((x) => x.text("identifier") === from.socket.text("identifier"));
@@ -158,10 +177,15 @@ export class MaterialReader {
   }
 
   private inkOf(graph: Graph, socket: View): Ink {
-    if (++this.depth > MAX_DEPTH) return (this.depth--, constant(0.5, 0.5, 0.5, 1));
+    const known = graph.inks.get(socket.key);
+    if (known) return known;
+    if (++this.depth > MAX_DEPTH) return (this.depth--, GREY);
+    graph.inks.set(socket.key, GREY); // an input that leads back to itself
     try {
       const from = this.source(graph, socket);
-      return "value" in from ? this.own(from.value) : this.inkFrom(from.graph, from.node, from.socket);
+      const ink = "value" in from ? this.own(from.value) : this.inkFrom(from.graph, from.node, from.socket);
+      graph.inks.set(socket.key, ink);
+      return ink;
     } finally {
       this.depth--;
     }
@@ -232,7 +256,7 @@ export class MaterialReader {
   /** The mean of the colours a procedural texture mixes, or a middle grey. */
   private pattern(graph: Graph, node: View): Ink {
     const colors = ["Color1", "Color2"].map((n) => this.input(node, n)).filter((s) => s !== null).map((s) => this.inkOf(graph, s));
-    return colors.length === 2 ? { value: [0, 1, 2, 3].map((k) => ((colors[0]!.value[k] ?? 1) + (colors[1]!.value[k] ?? 1)) / 2) } : constant(0.5, 0.5, 0.5, 1);
+    return colors.length === 2 ? { value: [0, 1, 2, 3].map((k) => ((colors[0]!.value[k] ?? 1) + (colors[1]!.value[k] ?? 1)) / 2) } : GREY;
   }
 
   /** The first of the named inputs that has an image, else the first there is. */
@@ -245,7 +269,7 @@ export class MaterialReader {
       if (i.image || i.layer !== undefined) return i;
       first ??= i;
     }
-    return first ?? constant(0.5, 0.5, 0.5, 1);
+    return first ?? GREY;
   }
 
   private math(graph: Graph, node: View): Ink {
@@ -332,10 +356,15 @@ export class MaterialReader {
   }
 
   private surface(graph: Graph, socket: View): Surface | null {
+    const known = graph.surfaces.get(socket.key);
+    if (known !== undefined) return known;
     if (++this.depth > MAX_DEPTH) return (this.depth--, null);
+    graph.surfaces.set(socket.key, null);
     try {
       const from = this.source(graph, socket);
-      return "value" in from ? null : this.shader(from.graph, from.node);
+      const surface = "value" in from ? null : this.shader(from.graph, from.node);
+      graph.surfaces.set(socket.key, surface);
+      return surface;
     } finally {
       this.depth--;
     }

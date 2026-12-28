@@ -11,7 +11,7 @@ import { ImportError, type FileImporter, type ImportInput, type ImportOutput } f
 
 const DRACO = "KHR_draco_mesh_compression";
 const MESHOPT = ["EXT_meshopt_compression", "KHR_meshopt_compression"] as const;
-/** The most bytes the decompressed parts may take: past it the .glb would not fit in a design either. */
+/** The most bytes the parts may take in the .glb, decompressed: past it the .glb would not fit in a design either. */
 const MAX_EXPANDED = 1 << 30;
 
 /** NuoCAD reads a glTF itself; this makes one a design cannot keep as it is into one it can. */
@@ -57,7 +57,7 @@ async function plainGltf(input: ImportInput): Promise<ImportOutput> {
   let expanded = 0;
   const grow = (n: number) => {
     expanded += n;
-    if (!(expanded <= MAX_EXPANDED)) throw new MeshReadError("the glTF's parts expand to more than 1 GB");
+    if (!(expanded <= MAX_EXPANDED)) throw new MeshReadError("the glTF's parts take more than 1 GB");
   };
 
   // The buffer views, decompressed where meshopt packed them, in one buffer.
@@ -70,6 +70,8 @@ async function plainGltf(input: ImportInput): Promise<ImportOutput> {
     const keep = { ...(v.byteStride !== undefined ? { byteStride: v.byteStride } : {}), ...(v.target !== undefined ? { target: v.target } : {}) };
     if (!packed) {
       const own = viewBytes(file, k);
+      // Views may name the same bytes again and again.
+      if (own) grow(own.length);
       return out.view(own ?? new Uint8Array(0), keep);
     }
     const source = buffers[packed.buffer]?.subarray(packed.byteOffset ?? 0, (packed.byteOffset ?? 0) + packed.byteLength);
@@ -96,6 +98,7 @@ async function plainGltf(input: ImportInput): Promise<ImportOutput> {
     // An image that was not given keeps its name, so the import says which it was.
     if (!bytes || !mimeType) return i.uri.startsWith("data:") ? { name: i.name ?? `image ${k}` } : { name: i.name ?? i.uri, uri: i.uri };
     const { uri, ...rest } = i;
+    grow(bytes.length);
     return { ...rest, ...(i.name === undefined && !uri.startsWith("data:") ? { name: uri } : {}), mimeType, bufferView: out.view(bytes) };
   });
   const undone = new Set<string>([DRACO, ...MESHOPT]);

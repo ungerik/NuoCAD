@@ -8,6 +8,8 @@ import type { View } from "./file.js";
 
 /** The widest a composed or converted image gets; a view shows no more. */
 const MAX_SIDE = 2048;
+/** The most pixels an image is decoded at (8192 × 8192): a small file can claim any number. */
+const MAX_PIXELS = 2 ** 26;
 
 /** One channel of a composed image: from an image, or null for the whole of it (255). */
 export type Part = { readonly image: View; readonly channel: 0 | 1 | 2 | 3; readonly invert?: boolean; readonly color?: boolean } | null;
@@ -159,11 +161,43 @@ function kindOf(b: Uint8Array, path: string): Read["kind"] | null {
   return null;
 }
 
+/** What a package of three.js gives. A host without the editor may leave three out (docs/library.md), and is told so. */
+async function three<T>(load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch {
+    throw new Error("OpenEXR, TIFF and TGA images need the package `three`, which is not installed here");
+  }
+}
+
+/** How many pixels an OpenEXR, TIFF or TGA file says it has; 0 when it does not say, which its reader refuses. */
+function claimed({ bytes, kind }: Read): number {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  try {
+    if (kind === "tga") return v.getUint16(12, true) * v.getUint16(14, true);
+    if (kind === "exr") {
+      const head = String.fromCharCode(...bytes.subarray(0, 32768)), window = "dataWindow\0box2i\0", at = head.indexOf(window);
+      if (at < 0) return 0;
+      const [x0, y0, x1, y1] = [0, 4, 8, 12].map((k) => v.getInt32(at + window.length + 4 + k, true)) as [number, number, number, number];
+      return (x1 - x0 + 1) * (y1 - y0 + 1);
+    }
+    const little = bytes[0] === 0x49, tags = v.getUint32(4, little), size = new Map<number, number>();
+    for (let k = 0; k < v.getUint16(tags, little); k++) {
+      const at = tags + 2 + 12 * k;
+      size.set(v.getUint16(at, little), v.getUint16(at + 2, little) === 3 ? v.getUint16(at + 8, little) : v.getUint32(at + 8, little));
+    }
+    return (size.get(256) ?? 0) * (size.get(257) ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
 async function decoded(r: Read, color: boolean): Promise<Rgba8> {
-  if (r.kind === "png" || r.kind === "jpeg") return decodeImage(r.bytes);
+  if (r.kind === "png" || r.kind === "jpeg") return decodeImage(r.bytes, 4 * MAX_PIXELS);
+  if (claimed(r) > MAX_PIXELS) throw new Error("it has more than 67 million pixels");
   const buffer = r.bytes.slice().buffer;
   if (r.kind === "exr") {
-    const [{ EXRLoader }, { FloatType, RedFormat }] = await Promise.all([import("three/examples/jsm/loaders/EXRLoader.js"), import("three")]);
+    const [{ EXRLoader }, { FloatType, RedFormat }] = await three(() => Promise.all([import("three/examples/jsm/loaders/EXRLoader.js"), import("three")]));
     const loader = new EXRLoader();
     loader.setDataType(FloatType);
     const t = loader.parse(buffer) as unknown as { width: number; height: number; data: Float32Array; format: number };
@@ -178,7 +212,7 @@ async function decoded(r: Read, color: boolean): Promise<Rgba8> {
       }
     return { width: t.width, height: t.height, rgba };
   }
-  const loader = r.kind === "tga" ? new (await import("three/examples/jsm/loaders/TGALoader.js")).TGALoader() : new (await import("three/examples/jsm/loaders/TIFFLoader.js")).TIFFLoader();
+  const loader = r.kind === "tga" ? new (await three(() => import("three/examples/jsm/loaders/TGALoader.js"))).TGALoader() : new (await three(() => import("three/examples/jsm/loaders/TIFFLoader.js"))).TIFFLoader();
   const t = loader.parse(buffer) as unknown as { width: number; height: number; data: Uint8Array };
   if (!(t.width > 0) || t.data.length < 4 * t.width * t.height) throw new Error("it holds no picture");
   return { width: t.width, height: t.height, rgba: new Uint8Array(t.data) };

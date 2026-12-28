@@ -3,7 +3,7 @@
 // moves the user's view. Pictures come from the viewport's renderer (viewport/agentCanvas.ts); picks, labels and refs
 // from the view core (src/view/), which the headless endpoint shares.
 
-import { paintPixels, paintsReady } from "../paints";
+import { paintPixels, paintsReady, texturesReady } from "../paints";
 import { VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type PickAnswer, type PickRequest, type MoveRequest, type RenderAnswer, type RenderRequest, type ViewEndpoint } from "../../mcp/view.js";
 import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "../viewport/agentCanvas.js";
 import { camera } from "../viewport/camera.js";
@@ -73,9 +73,11 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       if (!agentCanvasReady()) throw new Error("the viewport is not mounted");
       const behind = !(await caughtUp(r.revision));
       const stale = behind ? `the tab did not show revision ${r.revision} within ${WAIT_MS / 1000} s: the picture may show the design before your last change` : null;
+      const plain = (await texturesReady()) ? null : "the images of the imported materials are still loading: they show in plain colours";
+      const late = [stale, plain].filter((w) => w !== null);
       if (r.source === "viewport") {
         const canvas = await drawViewport(Math.max(r.width, r.height));
-        return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [], ...(stale ? { warning: stale } : {}) };
+        return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [], ...(late.length ? { warning: late.join("; ") } : {}) };
       }
       // The cut faces of a section of the picture's own are in the mean colour of their body's images.
       if (r.shown) await paintsReady();
@@ -97,7 +99,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       const { labelled, unlabelled, more, hidden } = labelAnswer(r.labels, s, pixels, screenFor(c, r.width, r.height), (tag, at) => writeLabel(ctx, tag, at, taken));
       const warning =
         [
-          stale,
+          ...late,
           s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : null,
         ]
           .filter((w) => w !== null)

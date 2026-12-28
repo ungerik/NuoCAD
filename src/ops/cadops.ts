@@ -11707,7 +11707,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
   ...MOTION_LEFT_OUT,
   ...PATTERN_LEFT_OUT,
   "appearance.assign": {
-    pbr: "absent: NuoCAD's looks are a colour, an opacity and a name; it draws no PBR (its viewport has no PBR renderer)",
+    pbr: "absent: NuoCAD's looks are a colour, an opacity and a name, without a PBR response (only an imported model keeps the metalness, roughness and images of its own materials)",
   },
   "solid.extrude": {
     to2: "absent: a second side To Object is not ported; give the second side distance2 or through_all2",
