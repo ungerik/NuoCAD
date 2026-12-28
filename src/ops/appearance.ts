@@ -38,6 +38,12 @@ export function drawnOpacity(opacity: number): number {
   return opacity >= SEE_THROUGH ? 1 : Math.max(opacity, MIN_ALPHA);
 }
 
+/** Whether a material is drawn see-through, where a picture leaves `fade` of its opacity: it is less than opaque, or its
+ *  image's alpha shows what is behind (`blend`). */
+export function seeThrough(m: { readonly opacity: number; readonly blend?: true }, fade = 1): boolean {
+  return m.blend === true || drawnOpacity(m.opacity) * fade < 1;
+}
+
 /** Upstream's built-in plain appearances (library.rs LIBRARY): names, sRGB colours and opacity. */
 const LIBRARY_VALUES: readonly (readonly [string, readonly [number, number, number], number])[] = [
   ["Aluminum - Satin", [204, 208, 214], 1.0],
@@ -62,7 +68,7 @@ const LIBRARY_VALUES: readonly (readonly [string, readonly [number, number, numb
   ["Paint - Gloss White", [246, 246, 244], 1.0],
 ];
 
-/** Upstream's opaque PBR finishes (opaque_finishes.rs): refused by name, NuoCAD draws no PBR (decision 60). */
+/** Upstream's opaque PBR finishes (opaque_finishes.rs): refused by name, as NuoCAD's looks take no PBR response (decision 60). */
 const PBR_FINISHES: readonly string[] = ["Steel - Satin PBR", "Aluminum - Satin PBR", "Copper - Clean PBR", "ABS - Molded PBR", "PLA - Smooth PBR", "Wood - Oak Uniform PBR Preview"];
 
 /** The twenty plain looks `appearance.assign` takes by name, in upstream's order. */
@@ -133,7 +139,7 @@ const COLOR_EXPECTED = '`color` must be "#rrggbb" or [r, g, b] with values 0–2
 /** Why an `appearance` name is no look NuoCAD has: a PBR finish or starter recipe (decision 60), or no such name. */
 export function unknownAppearance(name: string): LookRefusal {
   if (name.startsWith("starter.") || PBR_FINISHES.includes(name)) {
-    return { pointer: "/appearance", expected: `a plain look from appearance.library: \`${name}\` is a PBR finish or starter recipe, and NuoCAD draws no PBR (its viewport has no PBR renderer); give its colour instead`, got: name };
+    return { pointer: "/appearance", expected: `a plain look from appearance.library: \`${name}\` is a PBR finish or starter recipe, which NuoCAD's looks do not take (only an imported model keeps the metalness, roughness and images of its own materials); give its colour instead`, got: name };
   }
   return { pointer: "/appearance", expected: `no appearance \`${name}\` in the library (appearance.library)`, got: name };
 }
@@ -345,6 +351,11 @@ export interface BodyLooks {
   /** The design's entry each face shows (absent: none of the design's, or the file's colour): a clear on any piece of
    *  a face a later step split takes the entry away. */
   readonly faceEntries?: ReadonlyMap<number, FaceLook>;
+}
+
+/** Whether the design gives the body its look, so that it covers what an imported mesh's file painted it with. */
+export function designGivesLook(looks: BodyLooks | undefined): boolean {
+  return Boolean(looks?.body) && looks!.source !== "imported";
 }
 
 /** The name of a colour a file gave without one (upstream unnamed_colour): `Custom(R,G,B)` when it is opaque, else

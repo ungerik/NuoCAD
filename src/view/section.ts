@@ -86,6 +86,16 @@ const reaches = new WeakMap<DisplayTessellation, Vec3>();
  *  along the plane they lie, nor the point the plane is given by. */
 const across = (cut: SectionCut, p: Vec3): number => Math.abs(cut.normal[0] * p[0]) + Math.abs(cut.normal[1] * p[1]) + Math.abs(cut.normal[2] * p[2]) + Math.abs(dot(cut.normal, cut.origin));
 
+const NONE: readonly number[] = [];
+
+/** `list` with `more` after it. */
+function joined<T extends Float32Array | Uint8Array>(list: T, more: readonly number[], Kind: new (length: number) => T): T {
+  const out = new Kind(list.length + more.length);
+  out.set(list);
+  out.set(more, list.length);
+  return out;
+}
+
 /** `mesh` as `cuts` leave it, closed where they cut when it is `closed` (a solid; a surface body has nothing inside to
  *  close). The mesh itself when no plane reaches it. */
 export function cutMesh(mesh: DisplayTessellation, cuts: readonly SectionCut[], closed: boolean): CutBody {
@@ -115,12 +125,15 @@ export function cutMesh(mesh: DisplayTessellation, cuts: readonly SectionCut[], 
   positions.data.set(P), normals.data.set(N);
   positions.length = P.length, normals.length = N.length;
   const indices: number[] = [];
-  /** A corner of a triangle being cut: its place, its normal and its index in the output. */
-  type Corner = { readonly p: Vec3; readonly n: Vec3; at: number };
-  const corner = (i: number): Corner => ({ p: [P[3 * i]!, P[3 * i + 1]!, P[3 * i + 2]!], n: [N[3 * i]!, N[3 * i + 1]!, N[3 * i + 2]!], at: i });
+  // An imported mesh's places on its images and colours (paint.ts), for the corners the cut makes too.
+  const uvs = mesh.paint?.uvs, colors = mesh.paint?.colors;
+  const moreUvs: number[] = [], moreColors: number[] = [];
+  /** A corner of a triangle being cut: its place, its normal, what it has of the paint and its index in the output. */
+  type Corner = { readonly p: Vec3; readonly n: Vec3; readonly uv: readonly number[]; readonly rgb: readonly number[]; at: number };
+  const corner = (i: number): Corner => ({ p: [P[3 * i]!, P[3 * i + 1]!, P[3 * i + 2]!], n: [N[3 * i]!, N[3 * i + 1]!, N[3 * i + 2]!], uv: uvs ? [uvs[2 * i]!, uvs[2 * i + 1]!] : NONE, rgb: colors ? [colors[3 * i]!, colors[3 * i + 1]!, colors[3 * i + 2]!] : NONE, at: i });
   const between = (h: Corner, k: Corner, dh: number, dk: number): Corner => {
-    const t = dh / (dh - dk);
-    return { p: along(h.p, k.p, t), n: along(h.n, k.n, t), at: -1 };
+    const t = dh / (dh - dk), mixed = (a: readonly number[], b: readonly number[]) => (a.length ? a.map((v, i) => v + (b[i]! - v) * t) : NONE);
+    return { p: along(h.p, k.p, t), n: along(h.n, k.n, t), uv: mixed(h.uv, k.uv), rgb: mixed(h.rgb, k.rgb), at: -1 };
   };
   const faces = mesh.faces.map((f) => {
     const start = indices.length;
@@ -158,6 +171,8 @@ export function cutMesh(mesh: DisplayTessellation, cuts: readonly SectionCut[], 
           q.at = positions.length / 3;
           positions.push3(...q.p);
           normals.push3(...q.n);
+          moreUvs.push(...q.uv);
+          moreColors.push(...q.rgb);
         }
       for (let k = 2; k < poly.length; k++) indices.push(poly[0]!.at, poly[k - 1]!.at, poly[k]!.at);
     }
@@ -219,7 +234,7 @@ export function cutMesh(mesh: DisplayTessellation, cuts: readonly SectionCut[], 
       for (let i = 0; i < normals.length; i += 3) normals.set(cut.normal, i);
       caps.push({ plane: cut.id, normal: cut.normal, positions: at, normals, indices: Uint32Array.from(tris), outline });
     }
-  return { mesh: { ...mesh, positions: positions.done(), normals: normals.done(), indices: Uint32Array.from(indices), faces, lines: lines.done(), edges }, caps, lines: drawn.done() };
+  return { mesh: { ...mesh, positions: positions.done(), normals: normals.done(), indices: Uint32Array.from(indices), faces, lines: lines.done(), edges, ...(mesh.paint ? { paint: { ...mesh.paint, ...(uvs ? { uvs: joined(uvs, moreUvs, Float32Array) } : {}), ...(colors ? { colors: joined(colors, moreColors, Uint8Array) } : {}) } } : {}) }, caps, lines: drawn.done() };
 }
 
 const along = (a: Vec3, b: Vec3, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];

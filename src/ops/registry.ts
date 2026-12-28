@@ -5,6 +5,7 @@
 // The map of definitions is built in src/ops/commands/index.ts, not here: a definition file imports defineCommand
 // from this module, so this module imports no definition (an import cycle would leave the map half built).
 
+import { importerError, type FileImporter } from "../formats/importer.js";
 import type { SectionState } from "./section.js";
 import type { SectionPlanes } from "./sectionCalls.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT, type Folded } from "../log/document.js";
@@ -191,13 +192,16 @@ export class BuildRefused extends Error {
   }
 }
 
-/** An extension: an id in reverse-domain form (`studio.wingwright.wing`), a semantic version, and its commands, each
- *  named `<extension id>/<command>` (the extensions plan's recommended grammar, apart from upstream's dotted ids). */
+/** An extension: an id in reverse-domain form (`studio.wingwright.wing`), a semantic version, its commands, each
+ *  named `<extension id>/<command>` (the extensions plan's recommended grammar, apart from upstream's dotted ids), and
+ *  the file formats it reads. It has at least one of either. */
 export interface ExtensionDef {
   readonly id: string;
   readonly version: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  readonly commands: readonly CommandDef<any, any>[];
+  readonly commands?: readonly CommandDef<any, any>[];
+  /** File formats it brings in, each made into a .glb the design keeps (src/formats/importer.ts). */
+  readonly importers?: readonly FileImporter[];
 }
 
 const EXTENSION_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
@@ -208,8 +212,15 @@ const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 export function extensionError(ext: ExtensionDef): string | null {
   if (typeof ext?.id !== "string" || !EXTENSION_ID.test(ext.id)) return `extension id ${JSON.stringify(ext?.id)}: reverse-domain, lower case (studio.wingwright.wing)`;
   if (typeof ext.version !== "string" || !SEMVER.test(ext.version)) return `extension ${ext.id}: version ${JSON.stringify(ext.version)} is no semantic version (1.2.3)`;
-  if (!Array.isArray(ext.commands) || ext.commands.length === 0) return `extension ${ext.id}: no commands`;
-  for (const def of ext.commands) {
+  if (ext.commands !== undefined && !Array.isArray(ext.commands)) return `extension ${ext.id}: commands is no list`;
+  if (ext.importers !== undefined && !Array.isArray(ext.importers)) return `extension ${ext.id}: importers is no list`;
+  const commands = ext.commands ?? [], importers = ext.importers ?? [];
+  if (!commands.length && !importers.length) return `extension ${ext.id}: no commands and no importers`;
+  for (const x of importers) {
+    const bad = importerError(ext.id, x);
+    if (bad) return bad;
+  }
+  for (const def of commands) {
     const name = typeof def?.id === "string" && def.id.startsWith(`${ext.id}/`) ? def.id.slice(ext.id.length + 1) : null;
     if (name === null || !COMMAND_NAME.test(name)) return `extension ${ext.id}: command id ${JSON.stringify(def?.id)} is not ${ext.id}/<name> (a lower-case name)`;
     if (typeof def.summary !== "string" || !def.summary) return `${def.id}: no summary`;
@@ -234,7 +245,7 @@ export function extensionError(ext: ExtensionDef): string | null {
         return `${def.id}: effects ${JSON.stringify(def.effects)}: an extension adds steps (mutating), reads (read-only) or external commands`;
     }
   }
-  const ids = ext.commands.map((d) => d.id);
+  const ids = commands.map((d) => d.id);
   const twice = ids.find((id, i) => ids.indexOf(id) !== i);
   return twice ? `extension ${ext.id}: two commands are named ${twice}` : null;
 }

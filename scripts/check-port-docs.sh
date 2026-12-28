@@ -7,7 +7,7 @@
 #
 # Checks: command ids in D2/D3/D4 docs exist in the committed D8 JSON (grammar below, allowlist
 # scripts/port-docs-allowlist.txt, `<prefix>.*` passes when a catalogue id has that prefix); relative
-# links and #fragments in D1–D6, README and the plans index resolve; every file in docs/plans/ has a line in
+# links and #fragments in D2–D6, README and the plans index resolve; every file in docs/plans/ has a line in
 # docs/plans/README.md; rendered markdown (generated tables, ledger,
 # tool table) is fresh; the ledger validates (schema + discipline); the §9 companion table's keys equal
 # the ledger's featureKinds; the overlay's keys equal the scope and every canonicalId is in the
@@ -98,7 +98,7 @@ else
 fi
 
 # ---- 2. relative links and fragments --------------------------------------------------------------
-LINK_DOCS="docs/solidcraft-investigation.md docs/solidcraft-porting-guide.md docs/cad-api.md docs/solidcraft-port-ledger.md docs/design.md docs/mcp-tutorial.md README.md docs/plans/README.md"
+LINK_DOCS="docs/solidcraft-porting-guide.md docs/cad-api.md docs/solidcraft-port-ledger.md docs/design.md docs/mcp-tutorial.md README.md docs/plans/README.md"
 python3 -I - "$ROOT" $LINK_DOCS <<'PY' > "$TMP/links" 2> "$TMP/links.err" || true
 import re, sys, os
 root, *docs = sys.argv[1:]

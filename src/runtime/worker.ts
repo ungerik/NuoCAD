@@ -8,9 +8,11 @@
 import occt from "replicad-opencascadejs/wasm?url";
 import { compileWasm } from "../kernel/client/compile.js";
 import { initSketchSolver } from "../sketch/load-solver.js";
+import { registerBundledExtensions } from "../extensions/index.js";
 import { serveLoading } from "./answer.js";
 import type { GeometryKernel } from "../kernel/types.js";
 
+registerBundledExtensions();
 const solver = initSketchSolver();
 // The .wasm is asked for now, not once the chunk that uses it has run: it is by far the largest download.
 const module = compileWasm(occt);

@@ -2,6 +2,7 @@
 // so a bundler sees every one. Importing this module loads no WASM and touches no DOM (scripts/gen-catalogue.ts
 // imports it). The map by id lives here rather than in registry.ts, which the definitions import.
 
+import type { RegisteredImporter } from "../../formats/convert.js";
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
 import { inspectCenterOfMass } from "./inspect.center_of_mass.js";
 import { materialDirectional, materialInspect, materialList, materialValidate } from "./material.js";
@@ -117,7 +118,8 @@ const extensions = new Map<string, ExtensionDef>();
 let registrations = DEFINITIONS.length;
 const listeners = new Set<(count: number) => void>();
 
-/** How many commands were registered, NuoCAD's own included: a client keeps the command list it got per count. */
+/** How many commands and file importers were registered, NuoCAD's own included: a client keeps the lists it got per
+ *  count. */
 export function registryCount(): number {
   return registrations;
 }
@@ -129,7 +131,7 @@ export function onRegistered(listen: (count: number) => void): () => void {
 }
 
 /**
- * Registers an extension's commands (steps, reads, external commands) in this process, where its runtime runs: an
+ * Registers an extension's commands (steps, reads, external commands) and file importers in this process, where its runtime runs: an
  * embedding app calls it in its worker before serving the runtime, so the first document can use them. Every runtime of
  * the process sees them, and each pushes the new count to its clients, whose tool descriptions refresh. Throws on a
  * malformed extension or an id already registered: nothing of it is registered then.
@@ -138,15 +140,24 @@ export function registerExtension(ext: ExtensionDef): void {
   const bad = extensionError(ext);
   if (bad) throw new Error(bad);
   if (extensions.has(ext.id)) throw new Error(`extension ${ext.id} is registered already (version ${extensions.get(ext.id)!.version})`);
-  const taken = ext.commands.find((d) => registry.has(d.id));
+  const commands = ext.commands ?? [];
+  const taken = commands.find((d) => registry.has(d.id));
   if (taken) throw new Error(`command ${taken.id} is registered already`);
+  const known = registeredImporters();
+  const read = ext.importers?.find((x) => known.some((k) => k.importer.format === x.format));
+  if (read) throw new Error(`file format ${read.format} is read already, by ${known.find((k) => k.importer.format === read.format)!.by.id}`);
   extensions.set(ext.id, ext);
-  for (const def of ext.commands) registry.set(def.id, { ...def, extension: { id: ext.id, version: ext.version } });
-  registrations += ext.commands.length;
+  for (const def of commands) registry.set(def.id, { ...def, extension: { id: ext.id, version: ext.version } });
+  registrations += commands.length + (ext.importers?.length ?? 0);
   for (const listen of [...listeners]) listen(registrations);
 }
 
 /** The extensions registered in this process. */
 export function registeredExtensions(): readonly { id: string; version: string }[] {
   return [...extensions.values()].map((e) => ({ id: e.id, version: e.version }));
+}
+
+/** The file importers of the extensions registered in this process, with the extension each came with. */
+export function registeredImporters(): readonly RegisteredImporter[] {
+  return [...extensions.values()].flatMap((e) => (e.importers ?? []).map((importer) => ({ importer, by: { id: e.id, version: e.version } })));
 }

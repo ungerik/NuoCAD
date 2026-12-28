@@ -11,12 +11,15 @@
 
 import type { Measures, Vec3 } from "../kernel/types.js";
 import { edgeDefects, weldPoints } from "../kernel/tessellation.js";
+import { keepTriangles, turnCorners, type MeshPaint } from "./paint.js";
 
 export interface TriMesh {
   /** x, y, z per vertex, in mm. */
   readonly positions: Float64Array;
   /** Three vertex indices per triangle; a triangle's corners in this order face its outside (right hand). */
   readonly indices: Uint32Array;
+  /** The materials its file gave it (paint.ts), one per triangle; absent: none. */
+  readonly paint?: MeshPaint;
 }
 
 /** `body`: closed and consistently oriented (a `MeshBody`); `surface`: anything else (a `MeshSurface`). */
@@ -92,13 +95,17 @@ function undirectedSides(indices: Uint32Array): Map<number, { a: number; b: numb
 
 /** Welds `positions` (x, y, z per point) within `gap` mm and indexes `triangles` (three point indices each) onto the
  *  welded vertices, dropping a triangle that collapses (two corners at one vertex). Vertices no triangle uses are
- *  left out, and the rest keep the order they are first used in. */
-export function weldMesh(positions: ArrayLike<number>, triangles: ArrayLike<number>, gap: number): TriMesh {
+ *  left out, and the rest keep the order they are first used in. `paint`: the triangles' materials, kept with them. */
+export function weldMesh(positions: ArrayLike<number>, triangles: ArrayLike<number>, gap: number, paint?: MeshPaint): TriMesh {
   const { points, vertexOf } = weldPoints(positions, gap);
   const kept: number[] = [];
+  const from: number[] = [];
   for (let t = 0; 3 * t + 2 < triangles.length; t++) {
     const a = vertexOf[triangles[3 * t]!]!, b = vertexOf[triangles[3 * t + 1]!]!, c = vertexOf[triangles[3 * t + 2]!]!;
-    if (a !== b && b !== c && c !== a) kept.push(a, b, c);
+    if (a !== b && b !== c && c !== a) {
+      kept.push(a, b, c);
+      if (paint) from.push(t);
+    }
   }
   // Renumber in order of first use, so a vertex every triangle dropped leaves no gap.
   const renumber = new Int32Array(points.length / 3).fill(-1);
@@ -114,7 +121,7 @@ export function weldMesh(positions: ArrayLike<number>, triangles: ArrayLike<numb
     const w = renumber[v]!;
     if (w >= 0) out.set(points.subarray(3 * v, 3 * v + 3), 3 * w);
   }
-  return { positions: out, indices };
+  return { positions: out, indices, ...(paint ? { paint: keepTriangles(paint, from) } : {}) };
 }
 
 /** The mesh with each connected sheet's triangles turned to agree with each other, keeping whichever way most of the
@@ -181,6 +188,10 @@ export function orientMesh(mesh: TriMesh): { mesh: TriMesh; turned: number } {
   if (meshKind(oriented) === "body" && signedVolume(oriented).volume < 0) {
     oriented = { positions: mesh.positions, indices: turnedInsideOut(out) };
     turned = count - turned;
+  }
+  if (mesh.paint) {
+    const now = oriented.indices;
+    oriented = { ...oriented, paint: turned ? turnCorners(mesh.paint, (t) => now[3 * t + 1] !== indices[3 * t + 1]) : mesh.paint };
   }
   return { mesh: oriented, turned };
 }
@@ -267,5 +278,6 @@ export function mapMesh(mesh: TriMesh, f: (x: number, y: number, z: number) => V
     out[i + 1] = q[1];
     out[i + 2] = q[2];
   }
-  return { positions: out, indices: mirrors ? turnedInsideOut(mesh.indices) : mesh.indices };
+  const paint = mesh.paint && (mirrors ? turnCorners(mesh.paint, () => true) : mesh.paint);
+  return { positions: out, indices: mirrors ? turnedInsideOut(mesh.indices) : mesh.indices, ...(paint ? { paint } : {}) };
 }

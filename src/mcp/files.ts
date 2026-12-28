@@ -24,6 +24,8 @@ import { turned } from "../view/cameras.js";
 import { DEFAULT_CAMERA } from "../view/orbit.js";
 import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
+import { imageOf } from "../view/headless.js";
+import { PaintStore } from "../view/paintTextures.js";
 import { LOG_FILE, MANIFEST_FILE } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
@@ -300,7 +302,9 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
           if (snapRes.kind === "snapshot" && snapRes.snapshot.state.revision === r.revision) {
             autoPreviewComputed = true;
             if (snapRes.snapshot.bodies.length > 0) {
-              const scene = sceneOfSnapshot(snapRes.snapshot);
+              const paints = Object.values(snapRes.snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : []));
+              const textures = await new PaintStore((asset, n) => imageOf(ctx, asset, n)).want(paints);
+              const scene = { ...sceneOfSnapshot(snapRes.snapshot), textures };
               const cam = turned(DEFAULT_CAMERA, "home", PREVIEW_WIDTH / PREVIEW_HEIGHT, sceneBounds(scene));
               const { img } = renderScene(scene, cam, PREVIEW_WIDTH, PREVIEW_HEIGHT, null, { grid: false, axes: false });
               autoPreviewPng = encodeMaxPng(img.data, PREVIEW_WIDTH, PREVIEW_HEIGHT);
@@ -644,9 +648,37 @@ export function nodeStepReader(options: { readonly root: string; readonly projec
 }
 
 /** Reads a mesh file (STL, OBJ, PLY, 3MF, glTF, GLB) for file.insert_mesh, confined to `root` as the file handlers are
- *  (nuocadTools' `meshFiles`): the server puts its bytes in the design's assets and the command names the asset. */
+ *  (nuocadTools' `meshFiles`): the server puts its bytes in the design's assets and the command names the asset. The files the
+ *  mesh file names are read through the answer's `beside`. */
 export function nodeMeshReader(options: { readonly root: string }): ImageReader {
-  return nodeFileReader(options.root, MAX_MESH_BYTES, "a mesh file", (size) => `the file has ${size} bytes, more than the ${MAX_MESH_BYTES} a design keeps`, "give a smaller mesh file; nothing was changed");
+  const root = fs.realpathSync(options.root);
+  const read = nodeFileReader(options.root, MAX_MESH_BYTES, "a mesh file", (size) => `the file has ${size} bytes, more than the ${MAX_MESH_BYTES} a design keeps`, "give a smaller mesh file; nothing was changed");
+  return async (given) => {
+    const r = await read(given);
+    return "error" in r ? r : { ...r, beside: async (named) => readBeside(root, path.dirname(r.file!), named) };
+  };
+}
+
+/** A file a mesh file in `folder` names (a glTF's .bin, a Blender file's images), confined to `root`: where the file says,
+ *  from its own folder; else by the name alone there, or in a folder `textures` beside it, since a file moved from the
+ *  computer it was made on names paths of that one. Null: not there. */
+function readBeside(root: string, folder: string, named: string): Uint8Array | null {
+  const spellings = [named];
+  try {
+    spellings.unshift(decodeURIComponent(named));
+  } catch {
+    // Not a URI: the name as it is.
+  }
+  for (const spelling of new Set(spellings)) {
+    const parts = spelling.replace(/^[A-Za-z]:/, "").split(/[\\/]+/).filter((p) => p && p !== ".");
+    const last = parts.at(-1);
+    if (last === undefined || last === "..") continue;
+    for (const at of [path.join(folder, ...parts), path.join(folder, last), path.join(folder, "textures", last)]) {
+      const r = readConfined(root, at, MAX_MESH_BYTES);
+      if ("bytes" in r) return r.bytes;
+    }
+  }
+  return null;
 }
 
 /** Reads a design file (.nuocad, or a .jsonl log) for inspect.compare_designs, confined to `root` as the file handlers are

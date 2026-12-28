@@ -96,6 +96,7 @@ import { compareBodies, type BodyComparison, type CompareBodiesOptions } from ".
 import { isMeshBody, meshBody } from "../kernel/meshbody.js";
 import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshReading, type MeshUnit } from "../mesh/import.js";
 import type { TriMesh } from "../mesh/trimesh.js";
+import { plainLook } from "../mesh/paint.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
 import { mitredPath, mitresHold } from "../kernel/mitre.js";
@@ -132,7 +133,7 @@ export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", 
 /** The steps an import generates, one body each: a STEP file's (file.import_body) and a mesh file's (file.import_mesh). */
 export const IMPORT_COMMANDS: ReadonlySet<string> = new Set(["file.import_body", "file.import_mesh"]);
 
-/** The way a file.import_mesh step reads its OBJ's or PLY's faces: what it recorded when it landed (`decided.reading`),
+/** The way a file.import_mesh step reads its OBJ's or PLY's faces and its glTF's nodes: what it recorded when it landed (`decided.reading`),
  *  1 for a step made before there was a second way. */
 export function meshReadingOf(decided: Decided | undefined): MeshReading {
   return decided?.["reading"] === 2 ? 2 : 1;
@@ -796,7 +797,7 @@ export class Replayer {
     if (!format || !bytes) return { error: `the design holds no mesh file ${name}: put its bytes in first (the runtime's asset.add request)` };
     let read: MeshImport | { readonly error: string };
     try {
-      read = importMeshFile(readMeshFile(bytes, format, "", reading), options);
+      read = importMeshFile(readMeshFile(bytes, format, "", reading), options, name);
     } catch (e) {
       if (!(e instanceof MeshReadError)) throw e;
       read = { error: e.message };
@@ -3729,7 +3730,10 @@ export class Replayer {
           // What the file's reading left out (a build item naming no object, a mesh the weld emptied) is said once, on
           // the step of the file's first mesh, so file.insert_mesh's result carries it.
           const warnings = [...(read.meshes[0] === m ? read.warnings : []), meshWarning(name, m)].filter((w): w is string => !!w);
-          return { changes: [{ name, maker: step.stepId, body, topology: this.kernel.topology(body) }], primary: name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+          // A mesh all of one plain material is a body of that look, as a STEP file's colour is one (decision 70); one with
+          // images or several materials is drawn from its paint, which the mesh carries.
+          const look = m.mesh.paint && plainLook(m.mesh.paint);
+          return { changes: [{ name, maker: step.stepId, body, topology: this.kernel.topology(body) }], primary: name, ...(warnings.length ? { warning: warnings.join("; ") } : {}), ...(look ? { paint: { body: look, faces: [] } } : {}) };
         });
       }
       case "mesh.convert": {

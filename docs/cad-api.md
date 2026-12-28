@@ -318,6 +318,20 @@ an imported body does, so a sketch or a fillet can take them.
 A mesh file holds at most 5 million triangles and 5 million points (upstream: 20 million; a V8 Map holds 2^24 entries,
 and the import's edge checks keep one per triangle side) and places its objects or nodes at most a million times
 (`src/mesh/read/types.ts`); past these, and on a malformed file, `file.insert_mesh` refuses at `/path` with the reason.
+A file of another format is made into a `.glb` asset as it is inserted (2026-12-28; two runtime requests, `formats` and
+`ConvertRequest` in `src/formats/convert.ts`): a Blender file, a glTF with files beside it or compressed (Draco,
+meshopt), or a `.zip` of a model. Several limits apply. A `.zip` or an unpacked glTF expands to at most 1 GB
+(`src/formats/convert.ts`, `src/formats/gltf.ts`). A compressed `.blend` expands to at most 2 GB
+(`src/extensions/blender/file.ts`). In a Blender model, an object whose modifiers make it too large is subdivided less
+on its own, smooth surfaces are subdivided less above 4.5 million triangles, and files above 5 million triangles are
+refused (`src/extensions/blender/convert.ts`). Model images decode up to 8192 × 8192 pixels (2^26 pixels); larger
+images and those with a damaged header are left out with a warning (`src/image/decode.ts`,
+`src/extensions/blender/imageHeaders.ts`). Each file added as a mesh asset or read through MCP is capped at 256 MB
+(`src/ops/assets.ts`, `src/mcp/files.ts`). The
+app and the MCP server do it, and `source` on `file.insert_mesh` names the file it was. The step keeps the glTF reading
+it was made with in its `decided`, so an older import keeps its shape. A mesh body carries its file's materials;
+`appearance.list` with `body` lists them (`materials`) and says whether they show (`materials_shown`): a look the design
+gives the body, its component or its material covers them.
 A construction plane (`construct.plane.offset` and `construct.plane.at_angle`, built 2026-12-22, upstream `b01cd951`;
 `src/ops/constructplane.ts`) is a plane at a distance from, or turned about an axis from, an origin plane, a construction
 plane or a flat face; `construct.plane.offset` also takes a sketch's plane. Since 2026-12-25 `reverse: true` turns

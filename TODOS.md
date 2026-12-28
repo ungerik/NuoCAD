@@ -285,7 +285,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, `CHANGELOG.md`). Left:
   - `mesh.convert`'s `method: reconstruct` (primitive fitting) and `repair`, and upstream's recognition of straight
     extrusions; `mesh.reduce` and `mesh.section_stack`.
-  - OpenUSD files, `geometry: exact`, `origin`, `crease_angle_degrees` and the materials' looks on import.
+  - OpenUSD files, `geometry: exact`, `origin` and `crease_angle_degrees`.
   - Clearance and interference skip a pair with a mesh body (listed in `unchecked`, with the reason): OCCT measures
     distance between solids only.
   - The app's Edit Feature on a mesh import (an agent amends `units`, `gap` and `up`; the app refuses the edit).
@@ -301,6 +301,46 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     Key the cache by the unit and up axis the import took.
 - **Why:** scans and downloaded parts come as meshes; reconstruct turns them into editable features.
 - **Effort:** CC L for reconstruct, CC S to M for the rest.
+
+## P2 — Blender files and imported materials: what step E10 left (2026-12-28)
+
+- **What:** `.blend` import, materials and images on imported meshes, and file formats as extensions landed (step E10 of
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, "Blender files", "Imported materials", "File formats"). Left:
+  - **An installed Blender converts what the reader leaves out** (other modifiers, Geometry Nodes, curves, text): run it
+    in the background with the file's scripts off and take the `.glb` it exports, in the desktop app, the MCP server and
+    the bridge. Needs a computer with Blender to try it on; none was at hand. Effort: CC M.
+  - Modifiers worked out here next, by how often models have them unapplied: Bevel, Armature (the rest pose is shown),
+    Curve, Boolean.
+  - Materials on import from OBJ (`.mtl`) and 3MF (`basematerials`, textures): both come in without colour today and are
+    dropped silently without a warning.
+  - A second set of image places (`TEXCOORD_1` or a different texture transform on part of a material's images in glTF,
+    left out with a warning), and glTF clearcoat and sheen material extensions.
+  - Decoding WebP (and AVIF) images without a browser: in headless agent pictures, 3MF mean colours and combining WebP
+    images in Blender materials, only PNG and JPEG decode without a browser today (WebP and AVIF show plain colours
+    there, with a warning).
+  - KTX2 (Basis) images in glTF: their surfaces keep a plain colour, with a warning.
+  - 3MF export writes one mean colour per material, not the image.
+- **Why:** downloaded models come with these; most are left out with a warning that names them (OBJ and 3MF materials,
+  clearcoat and sheen are dropped silently).
+
+## P3 — Blender TIFF image edge cases (`src/extensions/blender/imageHeaders.ts`, 2026-12-28)
+
+- **What:** Five rare TIFF edge cases left open from the step E10 review:
+  - A badly damaged Group 4 fax image takes long in three.js's decoder (32 KB of zeros takes about 1.9 s, growing with
+    the square of the input size). Reproduce by decoding a Group 4 fax TIFF whose strip is 32 KB of zero bytes through
+    `images.ts` and `imageHeaders.ts`.
+  - Fill order 2 (`FillOrder = 2`, tag 266) is read wrongly for unpacked and PackBits images, matching three.js's
+    UTIF.js behaviour (NuoCAD reverses bits for LZW and Zip only). Reproduce with an unpacked or PackBits TIFF that sets
+    tag 266 to 2.
+  - An LZW-compressed TIFF with thousands of strips takes about 0.3 s more because `unpackLzw` allocates its lookup
+    tables anew for each strip. Reproduce by passing a multi-thousand-strip LZW TIFF to `checked("tiff", bytes)`.
+  - An LZW strip or tile that ends before its picture is full leaves the rest black without a warning, matching
+    three.js's behaviour. Reproduce by cutting the packed bytes of an LZW strip short before calling `checked("tiff", bytes)`.
+  - ThunderScan-compressed TIFFs (compression 32809) are left out with a warning although three.js can read them,
+    because `TIFF_PACKINGS` omits 32809. Reproduce with a TIFF whose compression tag (259) is 32809.
+- **Why:** Rare in real Blender textures; addressing them avoids slow decodes on malformed fax streams and improves
+  compliance for uncommon TIFF encodings.
+- **Effort:** CC S.
 
 ## DONE (2026-12-20, step A3a) — STEP: carry references across a changed file
 
@@ -2366,11 +2406,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
-- **What:** Open issues on `tangency-labs/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both); the SVG reader (`crates/io/src/svg.rs` at `54dafd85`, found by NuoCAD's SVG fuzzer, 2026-12-13) reads an arc's flags written with nothing after them (`a1 1 0 011 1`, SVG's path grammar, as svgo writes them) as one number `011`, so the arc is dropped; and its reference work cap (`MAX_USE_WORK`) counts elements only, so a fan of references to a group holding much text (or, upstream, comments, which it parses again on every read) runs for minutes while the element count stays under the cap (NuoCAD counts text pieces too). Receipts: `docs/solidcraft-investigation.md` §16.
+- **What:** Open issues on `tangency-labs/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both); the SVG reader (`crates/io/src/svg.rs` at `54dafd85`, found by NuoCAD's SVG fuzzer, 2026-12-13) reads an arc's flags written with nothing after them (`a1 1 0 011 1`, SVG's path grammar, as svgo writes them) as one number `011`, so the arc is dropped; and its reference work cap (`MAX_USE_WORK`) counts elements only, so a fan of references to a group holding much text (or, upstream, comments, which it parses again on every read) runs for minutes while the element count stays under the cap (NuoCAD counts text pieces too). The first ones were read at `f9342aa8`; what each means for a port is in `docs/solidcraft-porting-guide.md` §14.
 - **Why:** Good citizenship toward the project whose code NuoCAD takes; fixes flow back into the vocabulary NuoCAD ports.
 - **Pros:** Cheap; builds a relationship with upstream.
 - **Cons:** Outward-facing; the owner decides tone and timing.
-- **Context:** Found in the 2026-10-18 investigation (`docs/solidcraft-investigation.md`, section "Inconsistencies").
+- **Context:** Found when upstream was read at `f9342aa8` (2026-10-19). The full list is kept outside this repository, in the owner's private research.
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** owner approval.
 
 ## P3 — Attribution checker

@@ -54,6 +54,7 @@ import { EmbossHandles } from "./EmbossHandles";
 import { SketchMoveHandles } from "./SketchMoveHandles";
 import { InsertSvgGhost } from "./InsertSvgGhost";
 import { CanvasImages } from "./CanvasImages";
+import { PaintImages } from "../paints";
 import { CanvasPointsOverlay } from "./CanvasPointsOverlay";
 import { TraceRegionOverlay } from "./TraceRegionOverlay";
 import { canvasAt, canvasDragCancel, canvasDragging, canvasDragMove, canvasDragPress, canvasDragRelease, canvasInFront, canvasPointsClick, canvasPointsMove } from "./canvasPick";
@@ -1399,6 +1400,7 @@ export function Viewport() {
           <ConstructionPlanes xray={planesXray} />
           <ConstructionLines xray={isPlaneDialog(dialog) || (picksLine(dialog) && dialog.active === "axis")} />
           <CanvasImages />
+          <PaintImages />
         </group>
         {bodies.map(({ view: b, tint, added }) => {
           const m = drawn?.bodies.get(b)?.mesh ?? meshOf(b.meshId);

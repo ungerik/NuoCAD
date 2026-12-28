@@ -358,7 +358,7 @@ Fornjot was a kernel written from scratch in Rust by one author. Read on 2026-12
 - The author estimated "another 2-3 years to put the foundation in place". He names a muddled scope (a generic
   kernel, not a focused tool), prototyping too late, and selling sponsors "a dream" in place of a product.
 - Its site recommends next.BREP.io, whose licence asks for copyright assignment of modifications
-  (`cad-landscape.md` lists it under "ideas only").
+  (the CAD landscape survey lists it under "ideas only").
 
 For a port, the lesson is scale. A port has what Fornjot lacked: a reference implementation, an oracle to test
 against, and an app that sets the scope. None of that shrinks the work.
@@ -367,7 +367,7 @@ Other Rust kernels, *published* state on 2026-12-27:
 
 | Kernel | Licence | State |
 |---|---|---|
-| truck | Apache-2.0 | Last release 0.6.0 on 2024-09-20; the main branch is active with one main author. Unreleased work lists "Fillet for a single edge". Booleans still fail on some inputs ("Some coplanar configurations still return `None`"). solidcraft built on it (`cad-landscape.md`) and has since replaced it with solidcore |
+| truck | Apache-2.0 | Last release 0.6.0 on 2024-09-20; the main branch is active with one main author. Unreleased work lists "Fillet for a single edge". Booleans still fail on some inputs ("Some coplanar configurations still return `None`"). solidcraft built on it and has since replaced it with solidcore |
 | solidcore | Apache-2.0 | A Rust port of NVIDIA's SMLib, in safe Rust, and the kernel of upstream solidcraft today. The next section has it |
 | OCCT-Rust | LGPL 2.1 only, with OCCT's exception | "A pure-Rust port of Open CASCADE Technology (OCCT) 8.0.2", 39 crates, published December 2026. "Earlier research on OCCT itself" has it |
 | springrep | MIT or Apache-2.0 | "An exact boundary-representation (B-rep) geometry kernel, in safe Rust with no dependencies", published November 2026 |
@@ -403,8 +403,8 @@ means an Emscripten port of ~970k lines and giving up replicad."
 - **Upstream's kernel interface** (`crates/kernel-api`, 17,861 lines) is a contract crate: one `Backend` trait in
   families, the operations it covers, their inputs, and one typed error that every adapter maps its kernel's
   failures into. A router picks the adapter for each operation, and a build's kernels are chosen at compile time. It
-  grew out of the boundary that `solidcraft-investigation.md` §8 ("Kernel boundary") described: an opaque body, no
-  kernel type in the public API, panics caught into a typed error.
+  grew out of the boundary that NuoCAD's reading of upstream on 2026-10-19 (kept outside this repository) described:
+  an opaque body, no kernel type in the public API, panics caught into a typed error.
 
 What follows from it:
 
@@ -422,9 +422,9 @@ What follows from it:
 - **A later Rust kernel behind NuoCAD's API need not be a port of OCCT.** solidcore behind the same API, one family
   at a time, is the other candidate.
 - **It does not change the choice for now.** NuoCAD's recorded sessions were made on OCCT, STEP exchange and three
-  decades of fixes come with it, and solidcore calls its own API experimental. `solidcraft-investigation.md` §17
-  ("Build versus wrap") decided against wrapping upstream's engine. Using its kernel library behind NuoCAD's own API
-  is a different thing and was not looked at there. *(2026-12-27: the owner decided that solidcore is measured on
+  decades of fixes come with it, and solidcore calls its own API experimental. NuoCAD's reading of
+  upstream on 2026-10-19 (kept outside this repository) decided against wrapping upstream's engine. Using its kernel
+  library behind NuoCAD's own API is a different thing and was not looked at there. *(2026-12-27: the owner decided that solidcore is measured on
   NuoCAD's own parts once the kernel plan's first gate says go; the plan's decision 9 and step KR0.)*
 
 ## What the LGPL 2.1 allows
@@ -623,8 +623,7 @@ What follows from it:
 - **It cannot be used or copied.** The files may not be modified or redistributed, and there is no binary.
 - **The open-source OCCT may get less of the vendor's attention,** or the new kernel may become where fixes land
   first. That is a risk for any plan that relies on upstream's bug fixes, and it is not known.
-- **CascadeWorkspace is a competitor** to NuoCAD's app. `cad-landscape.md` has it only as a note under "Kernels:
-  OCCT, truck, Fornjot" that points here.
+- **CascadeWorkspace is a competitor** to NuoCAD's app.
 
 ## Earlier research on OCCT itself (2026-12-23)
 
@@ -825,7 +824,7 @@ repositories, and nothing in upstream's checkout was changed.
   the feature `solidcore` some of those calls refuse ("this build has no geometry kernel") and others answer with
   nothing or a fallback value. Lines, circles and arcs do not need them. Only a sketch without splines was run.
 - **How fast it changes.** 102 commits touched those thirteen files from 2026-11-27 to 2026-12-27, and 838 the
-  crate. `solver.rs` had 2,430 lines when NuoCAD first read it (`solidcraft-investigation.md`).
+  crate. `solver.rs` had 2,430 lines when NuoCAD first read it (2026-10-19).
 - **How it fits NuoCAD's sketches.** NuoCAD's sketch model is a port of upstream's. By name, 31 of NuoCAD's 33 kinds
   of constraint (`ConstraintKind` in `src/sketch/model.ts`) are among upstream's 39; `circle_distance` looks like
   upstream's `CircleCircleDistance`, and `radius_gap` has no counterpart. Upstream's interface has points held for one
@@ -923,8 +922,8 @@ repository.
 
 NuoCAD, at `931f6cd2` and again at `c7d1004c`: `src/kernel/` (the adapter, the seam and the helpers),
 `src/ops/step.ts`, `src/ops/stepAssembly.ts`, `src/mesh/step.ts`, `src/runtime/load.ts`, `TODOS.md`, `design.md`,
-`cad-landscape.md`, `plans/2026-11-21-remote-runtime-findings.md`, `solidcraft-investigation.md`, `licenses/`,
-`NOTICE`, `deploy.md`.
+`plans/2026-11-21-remote-runtime-findings.md`, `licenses/`, `NOTICE`, `deploy.md`, and two documents kept outside
+this repository: the CAD landscape survey and the reading of upstream solidcraft of 2026-10-19.
 
 Upstream solidcraft, a local checkout at the ledger pin `0b976da3bc24`: `solidcore/README.md`, `solidcore/NOTICE`,
 `ATTRIBUTION.md`, `CONTRIBUTING.md`, `crates/kernel-api/src/lib.rs`, `crates/kernel/Cargo.toml`.

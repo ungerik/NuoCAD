@@ -1,12 +1,22 @@
 // @vitest-environment happy-dom
 // The Save dialog in a page (src/ui/dialogs/SaveDialog.tsx): what it offers after a save ran into another design.
 
-import { act, createElement } from "react";
+import { act, createElement, forwardRef, useImperativeHandle } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { opfsLocator, StorageError, StorageRegistry, type SaveOptions, type StorageBackend } from "../src/storage/index.js";
 
-vi.mock("../src/ui/viewport/PreviewViewport", () => ({ PreviewViewport: () => null }));
+/** What the picture of a preview does; how long each waited for images. */
+let picture: () => Uint8Array | null = () => null;
+let loading: Promise<unknown> = Promise.resolve();
+const waits: (number | undefined)[] = [], views: unknown[] = [];
+let turned = 0;
+vi.mock("../src/ui/viewport/PreviewViewport", () => ({
+  PreviewViewport: forwardRef((_props: object, ref) => {
+    useImperativeHandle(ref, () => ({ capturePng: async (_w: number, _h: number, o?: { texturesMs?: number; camera?: { yaw: number } }) => (waits.push(o?.texturesMs), views.push(o?.camera?.yaw), await loading, picture()), getCamera: () => ({ yaw: turned }), fitView: () => undefined }));
+    return null;
+  }),
+}));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { SaveDialog } = await import("../src/ui/dialogs/SaveDialog.js");
@@ -15,6 +25,8 @@ const { useStore } = await import("../src/ui/store.js");
 
 let root: Root;
 let hangs = false;
+/** What happens while the place answers. */
+let late = (): void => undefined;
 const saves: { readonly path: string; readonly force: boolean }[] = [];
 
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>(".save-modal button")].find((b) => b.textContent === text) ?? null;
@@ -27,7 +39,12 @@ const typeName = (from: string, to: string) => act(async () => {
 
 beforeEach(async () => {
   saves.splice(0);
+  waits.splice(0);
+  views.splice(0);
+  loading = Promise.resolve();
+  picture = () => null;
   hangs = false;
+  late = () => undefined;
   const registry = new StorageRegistry();
   registry.register({
     id: OPFS_BACKEND_ID,
@@ -36,6 +53,7 @@ beforeEach(async () => {
     save: async (loc: { displayPath: string }, _p: unknown, o?: SaveOptions) => {
       saves.push({ path: loc.displayPath, force: o?.force === true });
       if (hangs) await new Promise(() => undefined);
+      late();
       throw new StorageError("Conflict", `There is already a design at ${loc.displayPath}`);
     },
   } as unknown as StorageBackend, { isDefault: true });
@@ -96,11 +114,65 @@ describe("Reload Latest", () => {
   });
 });
 
+describe("a design opened by another client while the picture is taken", () => {
+  it("is not written to the place chosen for the one before, nor given its screenshot", async () => {
+    picture = () => (useStore.setState({ designs: useStore.getState().designs + 1 }), new Uint8Array(1));
+    await click("Save");
+    expect(saves).toEqual([]);
+    expect(document.querySelector(".storage-error")!.textContent).toContain("another design was opened meanwhile, so nothing was written");
+    const shot = [...document.querySelectorAll<HTMLButtonElement>(".save-modal button")].find((b) => /screenshot/i.test(b.textContent ?? ""))!;
+    await act(async () => (shot.click(), await new Promise((r) => setTimeout(r, 20))));
+    expect(document.querySelector(".storage-error")!.textContent).toContain("so no picture was taken");
+    // A Save's file picker cannot wait for images; a screenshot can.
+    expect(waits).toEqual([undefined, 5000]);
+  });
+
+  it("is not written to a local file either, when it lands while the log is read", async () => {
+    const said = vi.fn(), { say } = useStore.getState();
+    useStore.setState({ say: said, fetchLog: async () => (useStore.setState({ designs: useStore.getState().designs + 1 }), { ok: true, log: "", assets: {}, revision: 0 }) as never });
+    const { saveDesign } = await import("../src/ui/file.js");
+    expect(await saveDesign(true, { name: "bracket", design: useStore.getState().designs })).toBe(false);
+    expect(said).toHaveBeenCalledWith("Save: another design was opened meanwhile, so nothing was written", true);
+    useStore.setState({ say });
+  });
+});
+
+describe("a place found taken", () => {
+  it("is not overwritten with a design opened since", async () => {
+    await click("Save");
+    expect(button("Force Overwrite")).not.toBeNull();
+    await act(async () => useStore.setState({ designs: useStore.getState().designs + 1 }));
+    expect(button("Force Overwrite")).toBeNull();
+    // Nor when the place answers only after the other design was opened.
+    late = () => useStore.setState({ designs: useStore.getState().designs + 1 });
+    await click("Save");
+    expect(document.querySelector(".storage-error")!.textContent).toContain("There is already a design");
+    expect(button("Force Overwrite")).toBeNull();
+  });
+});
+
+describe("a screenshot whose images are loading", () => {
+  it("keeps the view it was asked for, and Save waits for it", async () => {
+    let loaded = (): void => undefined;
+    loading = new Promise<void>((r) => (loaded = r));
+    turned = 1;
+    await click("Capture & Pin Preview");
+    turned = 2;
+    expect(button("Save")!.disabled).toBe(true);
+    picture = () => new Uint8Array(1);
+    await act(async () => (loaded(), await new Promise((r) => setTimeout(r, 20))));
+    expect(views).toEqual([1, 1]);
+    expect(button("Save")!.disabled).toBe(false);
+  });
+});
+
 describe("a save that doesn't end", () => {
   it("is cancelled by Cancel, which leaves the dialog open, and then closes it", async () => {
     hangs = true;
     await click("Save");
     expect(button("Saving…")).not.toBeNull();
+    // A screenshot taken now would miss the file.
+    expect(button("Add Screenshot")!.disabled).toBe(true);
     await click("Cancel");
     expect(document.querySelector(".storage-error")!.textContent).toContain("cancelled");
     expect(button("Save")).not.toBeNull();

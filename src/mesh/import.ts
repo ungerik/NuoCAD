@@ -32,7 +32,7 @@ export function sniffMeshFormat(bytes: Uint8Array): MeshFormat | null {
 }
 
 /** The file's meshes as written; `defaultName` names a mesh the file leaves unnamed (an STL's, a PLY's);
- *  `reading`: the way an OBJ's or PLY's faces are read (MeshReading), default today's. */
+ *  `reading`: the way an OBJ's or PLY's faces and a glTF's nodes are read (MeshReading), default today's. */
 export function readMeshFile(bytes: Uint8Array, format: MeshFormat, defaultName: string, reading = MESH_READING): MeshFile {
   try {
     return readMeshFileAs(bytes, format, defaultName, reading);
@@ -60,7 +60,7 @@ function readMeshFileAs(bytes: Uint8Array, format: MeshFormat, defaultName: stri
     }
     case "gltf":
     case "glb":
-      return { format, ...readGltf(bytes, defaultName), unit: "m", up: "y" };
+      return { format, ...readGltf(bytes, defaultName, reading), unit: "m", up: "y" };
   }
 }
 
@@ -120,7 +120,8 @@ export interface MeshImport {
   readonly warnings: readonly string[];
 }
 
-export function importMeshFile(file: MeshFile, options: MeshImportOptions): MeshImport {
+/** `asset`: the design asset the file is, where its materials' images are read from later (paint.ts). */
+export function importMeshFile(file: MeshFile, options: MeshImportOptions, asset?: string): MeshImport {
   const unit = options.units ?? file.unit;
   if (!unit) throw new MeshReadError(`a ${file.format.toUpperCase()} file states no unit: name the unit its coordinates are in`);
   if (!(options.gap >= 0 && Number.isFinite(options.gap))) throw new MeshReadError(`the gap must be 0 or more mm, not ${options.gap}`);
@@ -140,7 +141,7 @@ export function importMeshFile(file: MeshFile, options: MeshImportOptions): Mesh
       if (up === "y") positions.set([x, 0 - z, y], i);
       else positions.set([x, y, z], i);
     }
-    const welded = weldMesh(positions, m.triangles, options.gap);
+    const welded = weldMesh(positions, m.triangles, options.gap, m.paint && (asset !== undefined ? { ...m.paint, asset } : m.paint));
     const collapsed = m.triangles.length / 3 - welded.indices.length / 3;
     if (!welded.indices.length) {
       warnings.push(`${label} has no triangles left after welding within ${options.gap} mm and was left out`);

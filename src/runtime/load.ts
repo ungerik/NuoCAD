@@ -3,6 +3,7 @@
 // the solver's file its bundler finds by itself (src/sketch/solver-file.ts).
 
 import { initReplicadKernel } from "../kernel/replicad.js";
+import { registerBundledExtensions } from "../extensions/index.js";
 import type { OpsOptions } from "../ops/cadops.js";
 import { initSketchSolver } from "../sketch/load-solver.js";
 import { CadRuntime } from "./runtime.js";
@@ -18,6 +19,7 @@ export interface WasmLocations {
 
 /** OCCT and the sketch solver, both loading: what a CadRuntime is made of. */
 export function loadParts({ occt, sketch }: WasmLocations = {}): { readonly kernel: ReturnType<typeof initReplicadKernel>; readonly solver: ReturnType<typeof initSketchSolver> } {
+  registerBundledExtensions();
   return {
     kernel: initReplicadKernel(occt === undefined ? undefined : { locateFile: () => occt }),
     solver: initSketchSolver(sketch === undefined ? {} : { wasm: sketch }),

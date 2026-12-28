@@ -6,7 +6,10 @@
 // appearance.paste then gives: the ops keep it for the session (cadops.ts), never in the log.
 
 import { ROOT_COMPONENT } from "../../log/document.js";
-import { category, DEFAULT_LOOK, LIBRARY, lookParam, sameLook, type Look } from "../appearance.js";
+import { isMeshBody } from "../../kernel/meshbody.js";
+import type { Body } from "../../kernel/types.js";
+import { category, DEFAULT_LOOK, designGivesLook, LIBRARY, lookParam, sameLook, type BodyLooks, type Look } from "../appearance.js";
+import { importedMaterials } from "../importedPaint.js";
 import { chainParams, copyParams, favoriteParams, libraryParams, listParams, paintParams, pickUpParams, type ChainTarget } from "../appearance-params.js";
 import { resolveComponent } from "../components.js";
 import { badParams, fail, ok, type Result } from "../errors.js";
@@ -25,7 +28,7 @@ export const appearanceLibrary = defineCommand({
   params: libraryParams,
   result: object({ appearances: array(object({ name: string(), color: string(), opacity: number(), category: string() })) }),
   supported: ["upstream's twenty plain appearances (library.rs)"],
-  rejected: ["the six PBR finishes and the forty starter recipes: NuoCAD draws no PBR (extensions plan, decision 60)"],
+  rejected: ["the six PBR finishes and the forty starter recipes: NuoCAD's looks take no PBR response (extensions plan, decision 60)"],
   read: () => ok({ appearances: LIBRARY.map((l) => ({ ...l, category: category(l.name) })) }),
 });
 
@@ -151,6 +154,16 @@ export const appearanceFavorite = defineCommand({
   },
 });
 
+const importedMaterial = object({
+  name: string(),
+  color: string('"#rrggbb"; multiplies the colour image where there is one'),
+  opacity: number(),
+  metalness: number("0 to 1"),
+  roughness: number("0 (a mirror) to 1 (matt)"),
+  images: array(oneOf(["color", "normal", "surface", "emissive", "occlusion"]), {}, "what images draw: its colour, its bumps, its roughness and metalness, its glow, its shaded corners"),
+  triangles: number("how many of the body's triangles have it"),
+});
+
 const inDesign = object({
   name: string(),
   color: string(),
@@ -164,6 +177,12 @@ const inDesign = object({
   imported_faces: array(object({ body: string(), face: number() })),
 });
 
+/** The materials a mesh body's file gave it, and whether they show. */
+function materialsOf(body: Body, shown: BodyLooks | undefined) {
+  if (!isMeshBody(body) || !body.mesh.paint) return {};
+  return { materials: importedMaterials(body.mesh), materials_shown: !designGivesLook(shown) };
+}
+
 export const appearanceList = defineCommand({
   id: "appearance.list",
   effects: "read-only",
@@ -175,9 +194,9 @@ export const appearanceList = defineCommand({
     faces: array(object({ body: string(), point: tuple([number(), number(), number()]), appearance: lookReply })),
     components: array(object({ component: string(), appearance: lookReply })),
     inactive_bodies: optional(array(string())),
-    body: optional(object({ name: string(), appearance: nullable(lookReply), faces: array(object({ face: number(), appearance: lookReply })) })),
+    body: optional(object({ name: string(), appearance: nullable(lookReply), faces: array(object({ face: number(), appearance: lookReply })), materials: optional(array(importedMaterial, {}, "an imported mesh's own materials, as its file gave them")), materials_shown: optional(flag("whether the body is drawn in them: a look the design gives it covers them")) })),
   }),
-  supported: ["body, active_only"],
+  supported: ["body, active_only", "materials of an imported mesh (NuoCAD's)"],
   rejected: ["a placed copy's name (no occurrences yet)"],
   read: (p, doc) => {
     const st = doc.state, a = st.appearances;
@@ -222,7 +241,7 @@ export const appearanceList = defineCommand({
       return { ...x.look, sources, bodies: x.bodies, faces: x.faces, components: x.components, material_bodies: material, imported_bodies: from?.bodies ?? [], imported_faces: from?.faces ?? [] };
     });
     const shown = p.body != null ? st.looks.get(p.body) : undefined;
-    const body = p.body != null ? { name: p.body, appearance: shown?.body ?? null, faces: [...(shown?.faces ?? new Map<number, Look>())].sort((x, y) => x[0] - y[0]).map(([face, look]) => ({ face, appearance: look })) } : undefined;
+    const body = p.body != null ? { name: p.body, appearance: shown?.body ?? null, faces: [...(shown?.faces ?? new Map<number, Look>())].sort((x, y) => x[0] - y[0]).map(([face, look]) => ({ face, appearance: look })), ...materialsOf(st.bodies.get(p.body)!.body, shown) } : undefined;
     return ok({ in_design, bodies, faces, components, ...(inactive.length && !activeOnly ? { inactive_bodies: inactive } : {}), ...(body ? { body } : {}) });
   },
 });

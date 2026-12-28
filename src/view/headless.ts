@@ -15,6 +15,7 @@ import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
 import { renderScene, renderTransparent } from "./render.js";
+import { colorMaps, PaintStore, type PaintImages } from "./paintTextures.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
 import { marksIn, type Marks } from "./refs.js";
 import { pictureScene } from "./shown.js";
@@ -42,15 +43,28 @@ export class HeadlessView {
   /** What the agents selected (select.*), and the design they selected it in: no one looks, so it is theirs. */
   private selected: { readonly items: readonly Sel[]; readonly on: Snapshot } | null = null;
 
-  private scene(snapshot: Snapshot): ViewScene {
-    const s = sceneOfSnapshot(snapshot);
+  /** The images the design's imported materials are drawn with; without `image` none are, and their plain colours show. */
+  private readonly paints: PaintStore | null;
+
+  constructor(image?: HeadlessViewOptions["image"]) {
+    this.paints = image ? new PaintStore(image) : null;
+  }
+
+  /** The images `snapshot` is drawn with, for `render` and `sceneAnswer`. `only`: the live 3D view's scene needs the colour
+   *  images alone. */
+  async images(snapshot: Snapshot, only?: typeof colorMaps): Promise<PaintImages | undefined> {
+    return this.paints?.want(Object.values(snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : [])), only);
+  }
+
+  private scene(snapshot: Snapshot, textures?: PaintImages): ViewScene {
+    const s: ViewScene = { ...sceneOfSnapshot(snapshot), ...(textures ? { textures } : {}) };
     this.bounds = sceneBounds(s);
     return s;
   }
 
-  render(snapshot: Snapshot, r: RenderRequest): RenderAnswer {
+  render(snapshot: Snapshot, r: RenderRequest, images?: PaintImages): RenderAnswer {
     if (r.source === "viewport") throw noUser("there is no user's view to take", "take your own picture: source \"model\" (the default)");
-    const design = this.scene(snapshot), s = pictureScene(design, r.shown);
+    const design = this.scene(snapshot, images), s = pictureScene(design, r.shown);
     let c = this.cameras.get(r.session);
     if (r.camera) c = orbitCamera(r.camera);
     else if (r.view) c = turned(c, r.view, r.width / r.height, this.bounds);
@@ -134,13 +148,19 @@ export class HeadlessView {
   }
 
   /** The scene the live 3D view draws, the marks, and whether the design has changes no file holds. */
-  sceneAnswer(snapshot: Snapshot, since: string | null, unsaved?: boolean): SceneAnswer {
-    return sceneAnswer(this.scene(snapshot), this.marks, since, "headless", unsaved);
+  sceneAnswer(snapshot: Snapshot, since: string | null, unsaved?: boolean, images?: PaintImages): SceneAnswer {
+    return sceneAnswer(this.scene(snapshot, images), this.marks, since, "headless", unsaved);
   }
 }
 
 /** Where a headless highlight shows: no app is open on the design. */
 const SHOWN_IN = "in the live 3D view show_design draws, where the client shows MCP Apps; no NuoCAD app is open on this design";
+
+/** An image of a mesh asset of the design `context` holds (HeadlessViewOptions.image). */
+export async function imageOf(context: Pick<ToolContext, "request">, asset: string, image: number): Promise<Uint8Array | null> {
+  const r = await context.request({ kind: "asset.image", name: asset, image });
+  return r.kind === "asset.image" && r.ok ? r.bytes : null;
+}
 
 /** The design `context` holds, every mesh in it. */
 export async function snapshotOf(context: Pick<ToolContext, "request">): Promise<Snapshot> {
@@ -150,6 +170,9 @@ export async function snapshotOf(context: Pick<ToolContext, "request">): Promise
 }
 
 export interface HeadlessViewOptions {
+  /** An image of a mesh asset by its number there (the runtime's `asset.image`), or null when there is none. Absent:
+   *  imported materials show their plain colours. */
+  readonly image?: (asset: string, image: number) => Promise<Uint8Array | null>;
   /** A key that changes with what the design draws (CadRuntime.drawnKey), null when nothing says: while it holds, the live
    *  3D view's polls ask for no snapshot, which takes tens of milliseconds in a design of some hundred steps. Absent: each
    *  asks for one. */
@@ -163,8 +186,8 @@ export interface HeadlessViewOptions {
 }
 
 /** A view endpoint over the design `design` gives (the runtime's snapshot, every mesh in it). */
-export function headlessViewEndpoint(design: () => Promise<Snapshot>, { drawn, unsaved, liveView = true }: HeadlessViewOptions = {}): ViewEndpoint {
-  const view = new HeadlessView();
+export function headlessViewEndpoint(design: () => Promise<Snapshot>, { image, drawn, unsaved, liveView = true }: HeadlessViewOptions = {}): ViewEndpoint {
+  const view = new HeadlessView(image);
   let last: { readonly key: string | null; readonly snapshot: Snapshot } | null = null;
   const polled = async (): Promise<Snapshot> => {
     const key = drawn?.() ?? null;
@@ -172,7 +195,10 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { drawn, u
     return last.snapshot;
   };
   return {
-    render: async (r) => view.render(await design(), r),
+    render: async (r) => {
+      const snapshot = await design();
+      return view.render(snapshot, r, await view.images(snapshot));
+    },
     state: async (session) => view.state(await design(), session),
     selection: async () => (view.selects ? view.selection(await polled()) : { count: 0, items: [], dialog: null }),
     select: async (id, params, edges) => {
@@ -186,7 +212,11 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { drawn, u
       if (!liveView) throw noUser("there is no one to light entities for", "take a screenshot with labels to see where they are");
       return view.highlight(await design(), refs, note);
     },
-    ...(liveView ? { scene: async (since: string | null) => view.sceneAnswer(await polled(), since, unsaved?.()) } : {}),
+    ...(liveView ? { scene: async (since: string | null) => {
+      const snapshot = await polled();
+      const images = await view.images(snapshot, colorMaps);
+      return view.sceneAnswer(snapshot, since, unsaved?.(), images);
+    } } : {}),
   };
 }
 

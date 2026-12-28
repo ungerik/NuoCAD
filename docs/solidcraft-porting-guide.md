@@ -1,10 +1,12 @@
 # solidcraft porting guide
 
 Deliverable D2 of `docs/plans/2026-10-18-solidcraft-port-plan.md`. Status: **complete for the
-pilot scope, draft for the rest** (2026-10-19). The findings this guide rests on are in
-`docs/solidcraft-investigation.md` (D1); the generated tables it links are in `docs/generated/`
-(D8); the ledger is `docs/solidcraft-port-ledger.json` (D4); the interface is `spec/cad-api.ts`
-and `docs/cad-api.md` (D3).
+pilot scope, draft for the rest** (2026-10-19). The findings this guide rests on
+(D1, a reading of upstream at the commit below) have been kept in the owner's private research
+repository since 2026-12-28 (not public; ask the owner if you have no access). The guide can be
+followed without them. The generated tables it links are in `docs/generated/` (D8); the ledger is
+`docs/solidcraft-port-ledger.json` (D4); the interface is `spec/cad-api.ts` and `docs/cad-api.md`
+(D3).
 
 Written against solidcraft `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, version 0.16.2):
 receipts `path:line` and every count "at the pin" in this guide refer to that commit. The current
@@ -245,8 +247,7 @@ means an asset.
 ## 3. Layer map
 
 Rust crate → TypeScript home. The npm scope `@<org>` is a placeholder: no identifier carries the
-product name while a rename is under consideration (gate uc5a). Line counts are at the pin
-(`docs/solidcraft-investigation.md` §2).
+product name while a rename is under consideration (gate uc5a). Line counts are at the pin.
 
 | Upstream crate | Lines | NuoCAD | How |
 |---|---|---|---|
@@ -570,7 +571,7 @@ Also measured in the pilot, worth stating as rules:
 
 ## 8. Sketch model and solver seam
 
-**Module map of `crates/sketch/src`** (21,598 lines, 40 files; `docs/solidcraft-investigation.md` §6)
+**Module map of `crates/sketch/src`** (21,598 lines, 40 files)
 and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
@@ -639,7 +640,7 @@ For each in-scope `FeatureKind` variant: its **fields and referenced types with 
 the generated table** `generated/solidcraft-features.md` (D8; 115 variants and 104 same-file types at `0b976da3`);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
-it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
+it needs (upstream's `crates/kernel` functions, mapped to
 the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the ledger's
 `featureKinds`; `scripts/check-port-docs.sh` checks that (`E_FEATUREKINDS`).
 
@@ -679,7 +680,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Remove` | `solid.remove` (`features_more.rs`) | none | `op solid.remove {bodies, body_features}`; the body leaves the state, the step stays on the path |
 | `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, body_features, translate, axis, angle, origin \| about, matrix, tolerance, copy, name}` (2026-12-22); vectors in the world; each copy is a step of its own |
 | `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (`readStep`: OCCT's STEP reader via replicad) | `op file.insert_step {path: "assets/<sha256>.step", name, up, body_index}`, owning one `op file.import_body {path, solid, name, up}` per body (step X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); an assembly comes in as nested components, `component.create` per part, `occurrence.copy` per further placement and `file.import_body` with `frame: part` (that plan's "STEP assemblies (after A1)", 2026-12-20; `flatten: true` brings it in flat); face roles `f1`, `f2`… in the file's order, edges and corners by their faces; the asset is immutable and travels with the log (§3) |
-| `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body (`src/kernel/meshbody.ts`; no kernel call: the file is read and welded in `src/mesh/`) | `op file.insert_mesh {path: "assets/<sha256>.<ext>", name, units, gap, up}`, owning one `op file.import_mesh {path, mesh, name, units, gap, up}` per mesh (step M3 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); the file is read again on every replay (decision 42); a mesh body names no faces; `op mesh.convert {body, tolerance}` (`meshToSolid`, the faceted solid only, decision 44) makes it a solid, bound in its decision to the step that made the mesh |
+| `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body (`src/kernel/meshbody.ts`; no kernel call: the file is read and welded in `src/mesh/`) | `op file.insert_mesh {path: "assets/<sha256>.<ext>", name, units, gap, up, source?}`, owning one `op file.import_mesh {path, mesh, name, units, gap, up}` per mesh (step M3 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20; `source` added in step E10, 2026-12-28, to record the original file when converted from `.blend`, multi-file or compressed glTF, or `.zip`); the file is read again on every replay (decision 42); a mesh body names no faces; `op mesh.convert {body, tolerance}` (`meshToSolid`, the faceted solid only, decision 44) makes it a solid, bound in its decision to the step that made the mesh |
 | `Cone` | `solid.cone` (`features.rs`, `edit.rs`, `file.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.cone` |
 | `Dome` | `solid.dome` (`features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.dome` |
 | `Emboss` | `solid.emboss` (`features.rs`, `features_more.rs`) | `extrude` of the placed profiles + `boolean join`/`cut` (no face); `faceSlab` (`faceSlab`, the picked flat face swept along its normal) + `extrude` prisms + `boolean intersect`/`cut`, then `boolean join`/`cut` (a face); `faceSurfaces` for the tangent-wall check | `op solid.emboss {sketch, profiles, depth, mode, targets, face: {step, role|index}, offset_x, offset_y, angle}`; flat faces (2026-12-13) and cylinder walls: `wrap` (the profiles on a `Geom_CylindricalSurface`) + `boolean join`/`cut`, or each profile's prism cut to the wall's ring; other curved faces refused as not ported (2026-12-14) |
@@ -847,7 +848,7 @@ default layout only.
 
 ## 12. MCP, control protocol and skills
 
-**Keep from upstream's MCP** (`docs/solidcraft-investigation.md` §9):
+**Keep from upstream's MCP** (`crates/mcp/src/`):
 
 - Tool annotations that tell the whole truth (`readOnlyHint`/`destructiveHint`/`openWorldHint` by
   effect class; `idempotentHint` for reads), with a test that pins them.
@@ -1104,7 +1105,7 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 **What:** a doc names a command id absent from the committed D8 JSON; the nearest id is given. **Fix:** a typo → use the nearest id; upstream-only → add to `scripts/port-docs-allowlist.txt`; a new upstream id → run `scripts/solidcraft-sync.sh`. Exit 1.
 
 #### E_BROKEN_LINK
-**What:** a relative link or `#fragment` in D1–D6 or `README.md` does not resolve. **Fix:** fix the path or the heading. Exit 1.
+**What:** a relative link or `#fragment` in D2–D6 or `README.md` does not resolve. **Fix:** fix the path or the heading. Exit 1.
 
 #### E_STALE_RENDER
 **What:** a rendered file (`docs/generated/*.md`, `docs/solidcraft-port-ledger.md`, `docs/generated/cad-tools.md`) differs from a fresh render of its JSON; the diff and the re-render command are printed. **Fix:** run the command. Exit 1.
@@ -1165,8 +1166,8 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 
 ## 14. Known upstream problems not to inherit
 
-The list, with receipts, is `docs/solidcraft-investigation.md` §16; filing them upstream is a
-`TODOS.md` item. What each means for a port:
+Found when upstream was read at `f9342aa8`; filing them upstream is a `TODOS.md` item, which names
+the files. What each means for a port:
 
 1. **Descriptions that lie about the renderer** ("CPU render" for a GPU path): NuoCAD's tool
    descriptions are generated from the catalogue and tested against the implementation's declared

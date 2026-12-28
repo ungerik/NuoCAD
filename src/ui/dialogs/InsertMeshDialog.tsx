@@ -4,8 +4,8 @@
 
 import { useEffect, useState } from "react";
 import type { MeshPreview } from "../../mesh/import";
-import { Input } from "../components/ui/index.js";
-import { forgetMeshFile, insertMeshPreview, landInsertMesh, MESH_UNIT_CHOICES, statesUnit, type InsertMeshState } from "../meshImport";
+import { Button, Input } from "../components/ui/index.js";
+import { addMissingFiles, forgetMeshFile, insertMeshPreview, landInsertMesh, MESH_UNIT_CHOICES, statesUnit, type InsertMeshState } from "../meshImport";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
 
@@ -16,7 +16,8 @@ const mm = (v: number) => Number(v.toFixed(v >= 100 ? 1 : 3)).toLocaleString("en
 
 export function InsertMeshDialog({ d }: { d: InsertMeshState }) {
   const s = useStore.getState();
-  const key = `${d.units}\u0000${d.gap}\u0000${d.up}`;
+  // The bytes change when missing files are added.
+  const key = `${d.units}\u0000${d.gap}\u0000${d.up}\u0000${Object.keys(d.converted?.files ?? {}).length}\u0000${d.bytes.length}`;
   const [preview, setPreview] = useState<{ key: string; value: MeshPreview | { error: string } } | null>(null);
   useEffect(() => {
     const t = setTimeout(() => setPreview({ key, value: insertMeshPreview(d) }), SETTLE_MS);
@@ -31,7 +32,7 @@ export function InsertMeshDialog({ d }: { d: InsertMeshState }) {
   return (
     <Frame title="INSERT MESH" okLabel="Insert" ok={{ enabled: current !== null && error === null, current: true, run: () => void landInsertMesh(d) }}>
       <span className="lbl">File</span>
-      <span className="value" title={d.file}>{`${d.file} (${d.format.toUpperCase()})`}</span>
+      <span className="value" title={d.file}>{`${d.file} (${d.converted?.title ?? d.format.toUpperCase()})`}</span>
       <span className="lbl">Units</span>
       <select
         value={d.units}
@@ -74,6 +75,23 @@ export function InsertMeshDialog({ d }: { d: InsertMeshState }) {
           }${m.collapsed ? `, ${m.collapsed} triangles collapse` : ""}`}
         </span>
       ))}
+      {d.converted?.warnings.map((w) => (
+        <span key={w} className="hint full">
+          {w}
+        </span>
+      ))}
+      {d.converted && d.converted.missing.length > 0 && (
+        <>
+          {!d.converted.error && (
+            <span className="hint full warn" title={d.converted.missing.join("\n")}>
+              {`${d.converted.missing.length === 1 ? "1 file it names was" : `${d.converted.missing.length} files it names were`} not given: ${d.converted.missing.slice(0, 3).join(", ")}${d.converted.missing.length > 3 ? ", …" : ""}`}
+            </span>
+          )}
+          <Button variant="unstyled" size="unstyled" className="btn full" title="choose the folder that holds the missing files: those it names are read, no others" onClick={() => void addMissingFiles(d)}>
+            Add from Folder…
+          </Button>
+        </>
+      )}
       {current && "warnings" in current && current.warnings.slice(0, 3).map((w) => (
         <span key={w} className="hint full">
           {w}
