@@ -8,9 +8,11 @@
 import occt from "replicad-opencascadejs/wasm?url";
 import planegcs from "@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm?url";
 import { initPlanegcsSolver } from "../sketch/planegcs.js";
+import { registerBundledExtensions } from "../extensions/index.js";
 import { serveLoading } from "./answer.js";
 import type { GeometryKernel } from "../kernel/types.js";
 
+registerBundledExtensions();
 const solver = initPlanegcsSolver({ locateFile: () => planegcs });
 // The .wasm is asked for now, not once the chunk that uses it has run: it is by far the largest download.
 const module = compiled(occt);

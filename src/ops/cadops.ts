@@ -142,7 +142,7 @@ import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
 import { MATERIAL_KEYS, MATERIAL_LEFT_OUT, MATERIAL_PARAMS } from "./material-params.js";
 import { materialCall, type MaterialResult } from "./materialops.js";
 import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, gramsOf, isMaterialStep, materialOf, type MaterialRef, type MaterialStep } from "./materials.js";
-import { applyAppearanceStep, cloneAppearances, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
+import { applyAppearanceStep, cloneAppearances, designGivesLook, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
 import { MAX_FIT_POINTS, MIN_CONTROL_POINTS, type WireExact } from "../sketch/wireGeom.js";
@@ -452,6 +452,9 @@ export interface DisplayBody {
 export interface BodyLookView {
   readonly body: Look | null;
   readonly faces: readonly (readonly [number, Look])[];
+  /** On a mesh body: the design gives it its look (its own, its component's or its material's), so its file's materials do not
+   *  show under it (src/mesh/paint.ts shownPaint). */
+  readonly given?: true;
 }
 
 /** A 3D sketch curve as the UI draws and picks it: its polyline and its fit points (world coordinates); an exact arc, or
@@ -11618,11 +11621,11 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
   return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
 }
 
-/** What a file.import_mesh step records of the way it reads its file: an OBJ's or PLY's faces, where there are two ways
- *  (MeshReading); nothing for the first way or another format. */
+/** What a file.import_mesh step records of the way it reads its file: an OBJ's or PLY's faces and a glTF's nodes, where
+ *  there are two ways (MeshReading); nothing for the first way or another format. */
 function meshReadingDecision(path: string, reading: MeshReading): Decided | undefined {
   const format = meshAssetFormat(path);
-  return reading > 1 && (format === "obj" || format === "ply") ? { reading } : undefined;
+  return reading > 1 && (format === "obj" || format === "ply" || format === "gltf" || format === "glb") ? { reading } : undefined;
 }
 
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
@@ -11704,7 +11707,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
   ...MOTION_LEFT_OUT,
   ...PATTERN_LEFT_OUT,
   "appearance.assign": {
-    pbr: "absent: NuoCAD's looks are a colour, an opacity and a name; it draws no PBR (its viewport has no PBR renderer)",
+    pbr: "absent: NuoCAD's looks are a colour, an opacity and a name, without a PBR response (only an imported model keeps the metalness, roughness and images of its own materials)",
   },
   "solid.extrude": {
     to2: "absent: a second side To Object is not ported; give the second side distance2 or through_all2",
@@ -13129,7 +13132,7 @@ function displayBodiesOf(state: ReplayState, replayer: Pick<Replayer, "measure">
     const s = steps.get(b.step);
     const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
     const looks = state.looks.get(name);
-    return { name, step: b.step, maker: b.maker, body: b.body, ...(replayer.measure(b.body).closed ? {} : { open: true as const }), ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]) } } : {}) };
+    return { name, step: b.step, maker: b.maker, body: b.body, ...(replayer.measure(b.body).closed ? {} : { open: true as const }), ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]), ...(isMeshBody(b.body) && designGivesLook(looks) ? { given: true as const } : {}) } } : {}) };
   });
 }
 

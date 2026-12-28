@@ -6,6 +6,7 @@
 // upstream reduces it before tracing.
 
 import { decodeJpeg } from "./jpeg.js";
+import { imageHeader } from "./orientation.js";
 import { decodePng, ImageDecodeError, isPng, type Rgba8 } from "./png.js";
 
 export { ImageDecodeError, type Rgba8 };
@@ -15,6 +16,17 @@ export function decodeImage(bytes: Uint8Array, maxBytes = Infinity): Rgba8 {
   if (isPng(bytes)) return decodePng(bytes, maxBytes);
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) return decodeJpeg(bytes, maxBytes);
   throw new ImageDecodeError("only PNG and JPEG images are read");
+}
+
+/** The most pixels an image of a model is decoded at: 8192 by 8192. */
+const MODEL_PIXELS = 2 ** 26;
+
+/** An image of a model decoded; a larger one is refused, as a small file can claim any size. */
+export function decodeModelImage(bytes: Uint8Array): Rgba8 {
+  const [width, height] = imageHeader(bytes)?.stored ?? [0, 0];
+  if (width * height > MODEL_PIXELS) throw new ImageDecodeError(`the picture (${width} × ${height}) is larger than the decoder takes`);
+  // The cap counts bytes, and a PNG may have two a sample (its header's depth).
+  return decodeImage(bytes, MODEL_PIXELS * 4 * (isPng(bytes) && bytes[24] === 16 ? 2 : 1));
 }
 
 const f32 = Math.fround;

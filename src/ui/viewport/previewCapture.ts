@@ -8,6 +8,7 @@ import type { Snapshot } from "../../runtime/protocol";
 import { THUMB_HEIGHT, THUMB_WIDTH } from "../../runtime/thumbnail";
 import { renderScene } from "../../view/render";
 import { sceneOfSnapshot, type ViewScene } from "../../view/scene";
+import { paintPixels, paintsReady, texturesReady } from "../paints";
 import { useStore } from "../store";
 import { agentCanvasReady, drawModel } from "./agentCanvas";
 import type { OrbitCamera } from "./camera";
@@ -25,7 +26,7 @@ export function softwareScene(): ViewScene | null {
   }
   if (Object.keys(meshes).length === 0) return null;
   const snap: Snapshot = { ...s.snapshot, bodies: visibleBodies, sketches: [], meshes };
-  return sceneOfSnapshot(snap);
+  return { ...sceneOfSnapshot(snap), textures: paintPixels.get };
 }
 
 async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array | null> {
@@ -47,9 +48,16 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array |
   return null;
 }
 
-/** The design as `cam` sees it, as max-compressed PNG bytes; null when nothing is on show or it can't be drawn. */
-export async function capturePreview(cam: OrbitCamera, width = THUMB_WIDTH, height = THUMB_HEIGHT): Promise<Uint8Array | null> {
+/** The longest a Save's preview waits for its images: the file picker opens only within seconds of the click. */
+export const SAVE_TEXTURES_MS = 700;
+
+/** The design as `cam` sees it, as max-compressed PNG bytes; null when nothing is on show, it can't be drawn or another
+ *  design was opened while its images loaded, for `texturesMs` at most. */
+export async function capturePreview(cam: OrbitCamera, width = THUMB_WIDTH, height = THUMB_HEIGHT, texturesMs = SAVE_TEXTURES_MS): Promise<Uint8Array | null> {
+  const design = useStore.getState().designs, left = () => useStore.getState().designs !== design;
   if (agentCanvasReady()) {
+    await texturesReady(texturesMs);
+    if (left()) return null;
     try {
       const drawn = drawModel(cam, { width, height, grid: false, axes: false, ids: null, cleanModel: true });
       const bytes = await canvasToPngBytes(drawn.canvas);
@@ -58,6 +66,8 @@ export async function capturePreview(cam: OrbitCamera, width = THUMB_WIDTH, heig
       // Fall through to software renderer
     }
   }
+  await paintsReady(texturesMs);
+  if (left()) return null;
   const scene = softwareScene();
   if (!scene) return null;
   const { img } = renderScene(scene, cam, width, height, null, { grid: false, axes: false });

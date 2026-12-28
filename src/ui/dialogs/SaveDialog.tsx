@@ -21,6 +21,7 @@ import {
 } from "../../storage/index";
 import { errorText } from "../../util/error";
 import { saveDesign } from "../file";
+import { TEXTURES_MS } from "../paints";
 import { useStore } from "../store";
 import {
   addOpenDesignScreenshot,
@@ -83,12 +84,15 @@ export function SaveDialog() {
   const credentialsRead = useStorageUI((s) => s.credentialsRead);
   const secretsPlain = useStorageUI((s) => s.secretsPlain);
   const doc = useStore((s) => s.doc);
+  const designs = useStore((s) => s.designs);
 
   const previewRef = useRef<PreviewViewportHandle>(null);
   const [tab, setTab] = useState<TargetTab>(OPFS_BACKEND_ID);
   const [name, setName] = useState(doc.name || "Untitled");
   const [opfsFormat, setOpfsFormat] = useState<"directory" | "zip">("directory");
   const [busy, setBusy] = useState(false);
+  /** A screenshot is being taken: a Save waits for it. */
+  const [shooting, setShooting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{ readonly target: string; readonly own: boolean } | null>(null);
   /** Ends the save under way: a service that doesn't answer must not hold the dialog. */
@@ -124,6 +128,8 @@ export function SaveDialog() {
     setConflict(null);
     if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as TargetTab);
   }, [open, doc.name, activeBackend]);
+  // A place found taken was asked for the design open then: Force Overwrite must not write another one there.
+  useEffect(() => setConflict(null), [designs]);
 
   /** A new name moves the paths made from the old one along, or the Save would replace the design kept under that. */
   const rename = (to: string) => {
@@ -208,10 +214,23 @@ export function SaveDialog() {
   if (!open) return null;
 
   const captureShot = async (setAsPreview: boolean) => {
-    const fullPng = await previewRef.current?.capturePng(FULL_SHOT_WIDTH, FULL_SHOT_HEIGHT);
+    setShooting(true);
+    try {
+      await takeShot(setAsPreview);
+    } finally {
+      setShooting(false);
+    }
+  };
+
+  const takeShot = async (setAsPreview: boolean) => {
+    // The view as it is now: it may be turned while images load.
+    const cam = previewRef.current?.getCamera(), view = cam ? { camera: cam } : {};
+    const from = useStore.getState().designs, another = () => useStore.getState().designs !== from;
+    const fullPng = await previewRef.current?.capturePng(FULL_SHOT_WIDTH, FULL_SHOT_HEIGHT, { ...view, texturesMs: TEXTURES_MS });
+    if (another()) return setError("another design was opened meanwhile, so no picture was taken");
     if (!fullPng) return setError("Could not capture a preview image from the current viewport.");
-    const previewPng = setAsPreview ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? fullPng) : undefined;
-    const cam = previewRef.current?.getCamera();
+    const previewPng = setAsPreview ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT, view)) ?? fullPng) : undefined;
+    if (another()) return setError("another design was opened meanwhile, so no picture was taken");
     const res = addOpenDesignScreenshot({
       pngBytes: fullPng,
       width: FULL_SHOT_WIDTH,
@@ -224,13 +243,14 @@ export function SaveDialog() {
     if (!res.ok) setError(res.error);
   };
 
-  const applySaveResult = (r: { readonly ok: boolean; readonly error?: string | undefined; readonly code?: string | undefined; readonly own?: boolean | undefined }) => {
+  /** `saved`: the design the save was of (AppState.designs). */
+  const applySaveResult = (saved: number, r: { readonly ok: boolean; readonly error?: string | undefined; readonly code?: string | undefined; readonly own?: boolean | undefined }) => {
     if (r.ok) {
       setConflict(null);
       close();
     } else {
       setError(r.error ?? "Save failed");
-      setConflict(r.code === "Conflict" ? { target, own: r.own === true } : null);
+      setConflict(r.code === "Conflict" && useStore.getState().designs === saved ? { target, own: r.own === true } : null);
     }
   };
 
@@ -241,10 +261,12 @@ export function SaveDialog() {
     const { signal } = (stopRef.current = new AbortController());
     try {
       // A picture that could not be taken keeps the design's; a design without a body has none.
-      const none = useStore.getState().snapshot?.bodies.length ? undefined : null;
+      const { snapshot, designs: saved } = useStore.getState(), none = snapshot?.bodies.length ? undefined : null;
       const previewPng = shotsState.preview.mode === "auto" ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? none) : undefined;
+      // Another design opened meanwhile, by another client: the place chosen is not for it.
+      if (useStore.getState().designs !== saved) return setError("another design was opened meanwhile, so nothing was written");
       if (tab === "local-file") {
-        const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng });
+        const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng, design: saved });
         if (ok) close();
         return;
       }
@@ -255,7 +277,7 @@ export function SaveDialog() {
       }
       if (tab === OPFS_BACKEND_ID) {
         const loc = opfsLocator(name || "Untitled", opfsFormat);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === GITHUB_BACKEND_ID) {
@@ -293,7 +315,7 @@ export function SaveDialog() {
               signal,
             );
           // Its name may be taken: there is nothing to overwrite then, only another name or an existing repository.
-          applySaveResult(r.ok ? r : { ok: false, error: r.error });
+          applySaveResult(saved, r.ok ? r : { ok: false, error: r.error });
           return;
         }
         const parts = ghSelectedRepo.split("/");
@@ -304,6 +326,7 @@ export function SaveDialog() {
           name.trim() || parts[1]!,
         );
         applySaveResult(
+          saved,
           await saveDesignToBackend(loc, {
             previewPng,
             commitMessage: ghCommitMsg.trim() || `Save ${name.trim() || parts[1]!}`,
@@ -315,7 +338,7 @@ export function SaveDialog() {
       }
       if (tab === DROPBOX_BACKEND_ID) {
         const loc = dropboxLocator(cloudPath.trim() || `/${name.trim() || "Untitled"}.nuocad`, name.trim() || "Untitled");
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === GDRIVE_BACKEND_ID) {
@@ -328,18 +351,18 @@ export function SaveDialog() {
             ? currentSaved.locator.params["fileId"]
             : undefined;
         const loc = gdriveLocator({ name: targetName, ...(existingFileId ? { fileId: existingFileId } : {}) });
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === ONEDRIVE_BACKEND_ID) {
         const loc = onedriveLocator(cloudPath.trim().replace(/^\/+/, "") || `${name.trim() || "Untitled"}.nuocad`);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === S3_BACKEND_ID) {
         const key = `${settings.s3.prefix ?? ""}${name.trim() || "Untitled"}.nuocad`;
         const loc = s3Locator(key, settings.s3.bucket, settings.s3.endpoint);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
       }
     } finally {
       setBusy(false);
@@ -396,8 +419,8 @@ export function SaveDialog() {
             </div>
             <PreviewViewport ref={previewRef} width={440} height={275} />
             <div className="save-shot-actions">
-              <button type="button" className="btn" onClick={() => void captureShot(false)}>Add Screenshot</button>
-              <button type="button" className="btn" onClick={() => void captureShot(true)}>Capture &amp; Pin Preview</button>
+              <button type="button" className="btn" disabled={busy || shooting} onClick={() => void captureShot(false)}>Add Screenshot</button>
+              <button type="button" className="btn" disabled={busy || shooting} onClick={() => void captureShot(true)}>Capture &amp; Pin Preview</button>
               {shotsState.preview.mode === "pinned" && (
                 <button type="button" className="btn" onClick={resetOpenDesignAutoPreview}>Use Live View</button>
               )}
@@ -604,7 +627,7 @@ export function SaveDialog() {
                 <div>{error}</div>
                 {conflict?.target === target && (
                   <div className="storage-row" style={{ marginTop: 6 }}>
-                    <button type="button" className="btn" disabled={busy} onClick={() => void handleSave(true)}>
+                    <button type="button" className="btn" disabled={busy || shooting} onClick={() => void handleSave(true)}>
                       Force Overwrite
                     </button>
                     {conflict.own && (
@@ -621,7 +644,7 @@ export function SaveDialog() {
 
         <div className="storage-footer">
           <button type="button" className="btn" onClick={dismiss}>Cancel</button>
-          <button type="button" className="btn ok" disabled={busy} onClick={() => void handleSave(false)}>
+          <button type="button" className="btn ok" disabled={busy || shooting} onClick={() => void handleSave(false)}>
             {busy ? "Saving…" : "Save"}
           </button>
         </div>

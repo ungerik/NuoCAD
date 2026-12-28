@@ -46,6 +46,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/ui-design-links.test.ts": ["demos/"],
   "tests/dxf-fuzz.test.ts": ["tests/sessions/dxf-insert.calls.json"],
   "tests/extrude-arrow.test.ts": ["tests/sessions/extrude-arrow.calls.json"],
+  "tests/blender-import.test.ts": ["tests/fixtures/blender/"],
+  "tests/mesh-paint.test.ts": ["tests/fixtures/blender/"],
   "tests/mcp-design-links.test.ts": [PLATE],
   "tests/mcp-export-paths.test.ts": [PLATE],
   "tests/ui-replay-input.test.ts": ["tests/sessions/amend-current-names.calls.json", "tests/sessions/amend-current-names.golden.json"],

@@ -41,6 +41,12 @@ export interface FileAccept {
 export interface FileIO extends FolderIO {
   /** Asks for a file to open (a design, or the kind `accept` names); null when the user cancels. */
   pick(accept?: FileAccept): Promise<PickedFile | null>;
+  /** Asks for a file and what lies beside it, several picked at once (a glTF with its .bin and images); null when the user
+   *  cancels. Without it, `pick` is asked for the one. */
+  pickMany?(accept: FileAccept): Promise<readonly PickedFile[] | null>;
+  /** Asks for a folder and reads the files in it and below that have one of the names (each a file's name without its
+   *  folder, lower case), by their paths below it; null when the user cancels. */
+  filesIn?(names: ReadonlySet<string>): Promise<Readonly<Record<string, Uint8Array>> | null>;
   /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
    *  the user cancels. `type`: the kind of file the picker offers (an export's), default a NuoCAD project. */
   save(suggestedName: string, bytes: Uint8Array, handle: unknown, type?: FileAccept): Promise<{ name: string; handle: unknown } | null>;
@@ -108,10 +114,28 @@ export function writeOff(project: Project): Promise<Uint8Array> {
  *  when another design was opened while the picker waited, which the status line says. */
 export async function pickFile(accept: FileAccept): Promise<PickedFile | null> {
   const design = openNow();
-  const picked = await fileIO().pick(accept);
-  if (!picked || design === openNow()) return picked;
+  return ofDesign(design, await fileIO().pick(accept));
+}
+
+/** Asks for a file and those that belong to it (FileIO.pickMany); null as pickFile's. */
+export async function pickFiles(accept: FileAccept): Promise<readonly PickedFile[] | null> {
+  const design = openNow(), io = fileIO();
+  if (io.pickMany) return ofDesign(design, await io.pickMany(accept));
+  const one = ofDesign(design, await io.pick(accept));
+  return one && [one];
+}
+
+/** What was picked for `design`, or null when another was opened meanwhile, which the status line says. */
+function ofDesign<T>(design: number, picked: T | null): T | null {
+  if (picked === null || design === openNow()) return picked;
   useStore.getState().say("The file was not brought in: another design was opened meanwhile", true);
   return null;
+}
+
+/** Asks for a folder and reads the named files in it (FileIO.filesIn); null when the user cancels or no folder can be
+ *  asked for. */
+export async function filesInFolder(names: ReadonlySet<string>): Promise<Readonly<Record<string, Uint8Array>> | null> {
+  return (await fileIO().filesIn?.(names)) ?? null;
 }
 
 /** An export's file (an STL, a DXF), saved where the person picks (a download where the browser has no picker): the
@@ -188,8 +212,9 @@ export async function loadCommand(): Promise<boolean> {
   return false;
 }
 
-/** Save (or Save As…, `as`): the design to its file (or its active StorageBackend when opened from one). */
-export async function saveDesign(as = false, override?: { readonly name?: string | undefined; readonly previewPng?: Uint8Array | null | undefined }): Promise<boolean> {
+/** Save (or Save As…, `as`): the design to its file (or its active StorageBackend when opened from one). `design`: the
+ *  one a name and preview were given for (AppState.designs), when no other may be written under them. */
+export async function saveDesign(as = false, override?: { readonly name?: string | undefined; readonly previewPng?: Uint8Array | null | undefined; readonly design?: number }): Promise<boolean> {
   // When saving directly (not Save As) in the real browser (no test FileIO stand-in) for a design loaded from a
   // StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3), save back to that backend.
   const hooks = getStorageHooks();
@@ -203,6 +228,7 @@ export async function saveDesign(as = false, override?: { readonly name?: string
   if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
   // The design the log is of: an Open or New Design queued before this Save has landed by now, so both name it.
   const design = openNow();
+  if (override?.design !== undefined && override.design !== design) return s.say("Save: another design was opened meanwhile, so nothing was written", true), false;
   const doc = useStore.getState().doc;
   // The session track of this sitting goes in beside the log (sessions/<id>.jsonl); earlier sittings' stay as they were.
   const files = new Map(doc.project?.files ?? []);
@@ -475,6 +501,20 @@ function aborted(e: unknown): boolean {
   return e instanceof Error && e.name === "AbortError";
 }
 
+const bytesOf = async (f: File): Promise<Uint8Array> => new Uint8Array(await f.arrayBuffer());
+
+/** The files a file input set up by `how` gives; null when the person cancels. */
+function chosen(how: (input: HTMLInputElement) => unknown): Promise<File[] | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    how(input);
+    input.onchange = () => resolve([...(input.files ?? [])]);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
 function browserIO(): FileIO {
   const w = globalThis as unknown as FsWindow;
   return {
@@ -491,17 +531,23 @@ function browserIO(): FileIO {
           throw e;
         }
       }
-      return new Promise((resolve) => {
-        const input = document.createElement("input");
-        input.type = "file";
-        input.accept = accept ? accept.extensions.join(",") : `${PROJECT_EXTENSION},.jsonl,.zip`;
-        input.onchange = async () => {
-          const f = input.files?.[0];
-          resolve(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null);
-        };
-        input.oncancel = () => resolve(null);
-        input.click();
+      const f = (await chosen((input) => (input.accept = accept ? accept.extensions.join(",") : `${PROJECT_EXTENSION},.jsonl,.zip`)))?.[0];
+      return f ? { name: f.name, bytes: await bytesOf(f) } : null;
+    },
+    async pickMany(accept) {
+      const files = await chosen((input) => {
+        input.multiple = true;
+        input.accept = accept.extensions.join(",");
       });
+      return files?.length ? Promise.all(files.map(async (f) => ({ name: f.name, bytes: await bytesOf(f) }))) : null;
+    },
+    async filesIn(names) {
+      const files = await chosen((input) => (input.webkitdirectory = true));
+      if (!files) return null;
+      const out: Record<string, Uint8Array> = {};
+      // The path starts with the folder's own name, which the file naming these does not know.
+      for (const f of files) if (names.has(f.name.toLowerCase())) out[f.webkitRelativePath.split("/").slice(1).join("/") || f.name] = await bytesOf(f);
+      return out;
     },
     async save(suggestedName, bytes, handle, type) {
       if (w.showSaveFilePicker) {

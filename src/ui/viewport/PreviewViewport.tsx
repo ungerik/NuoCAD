@@ -23,8 +23,9 @@ import type { StickyMode } from "./NavBar";
 import { drawnCamera, useViewSettings } from "./viewSettings";
 
 export interface PreviewViewportHandle {
-  /** Captures the currently framed 3D preview as max-compressed PNG bytes (default 640×400). */
-  capturePng(width?: number, height?: number): Promise<Uint8Array | null>;
+  /** Captures the currently framed 3D preview as max-compressed PNG bytes (default 640×400). `texturesMs`: how long it
+   *  waits for images still loading; `camera`: another view than the one framed now. */
+  capturePng(width?: number, height?: number, options?: { readonly texturesMs?: number; readonly camera?: OrbitCamera }): Promise<Uint8Array | null>;
   /** Returns the current orbit camera state of the preview window. */
   getCamera(): OrbitCamera;
   /** Fits the preview camera to the visible design bodies. */
@@ -153,7 +154,7 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
   useImperativeHandle(
     ref,
     () => ({
-      capturePng: (outW, outH) => capturePreview(controller.get(), outW, outH),
+      capturePng: (outW, outH, options) => capturePreview(options?.camera ?? controller.get(), outW, outH, options?.texturesMs),
       getCamera() {
         return controller.get();
       },

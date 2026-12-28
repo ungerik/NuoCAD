@@ -224,6 +224,7 @@ export function placeTessellation(mesh: DisplayTessellation, placement: Mat34): 
     normals,
     indices: mesh.indices,
     faces: mesh.faces.map((f) => ({ ...f, center: applyPoint(m, f.center) })),
+    ...(mesh.paint ? { paint: mesh.paint } : {}),
     lines: points(mesh.lines),
     edges: mesh.edges.map((e) => ({ ...e, midpoint: applyPoint(m, e.midpoint) })),
   };

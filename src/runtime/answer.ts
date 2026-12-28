@@ -126,6 +126,11 @@ function answer(runtime: CadRuntime, held: Held, end: WorkerScope | PortEnd): vo
         post(end, { nuocad: PROTOCOL, id, body: { kind: "failed", error: internal(errorText(err)) } } satisfies Envelope<Response>);
       }
     };
+    const aside = runtime.aside(body);
+    if (aside) {
+      const failed = (err: unknown): Response => ({ kind: "failed", error: internal(errorText(err)) });
+      return void aside.catch(failed).then((r) => post(end, { nuocad: PROTOCOL, id, body: r } satisfies Envelope<Response>));
+    }
     if (body.kind === "disconnect") leave();
     else if (held.due) {
       const needs = needsKernel(body);

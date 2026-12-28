@@ -67,6 +67,9 @@ export function needsKernel(req: Request): boolean {
     case "check":
     case "log":
     case "asset":
+    case "asset.image":
+    case "formats":
+    case "file.convert":
     case "asset.drop":
     case "new":
     case "disconnect":

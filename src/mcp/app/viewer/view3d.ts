@@ -184,7 +184,12 @@ export class View3D {
       // One material per look: the body's, and each face's own (appearance.*), by groups over the faces' ranges.
       const materials: Material[] = [bodyMaterial(b.color, b.opacity)];
       const looks = new Map<number, number>();
-      for (const [k, color, opacity] of b.faceLooks ?? []) looks.set(k, materials.push(bodyMaterial(color, opacity)) - 1);
+      const made = new Map<string, number>();
+      for (const [k, color, opacity] of b.faceLooks ?? []) {
+        const key = `${color} ${opacity}`;
+        if (!made.has(key)) made.set(key, materials.push(bodyMaterial(color, opacity)) - 1);
+        looks.set(k, made.get(key)!);
+      }
       // Faces side by side with one look are one group: each group is a draw of its own, on every frame.
       m.faces.forEach(([start, count], k) => {
         const look = looks.get(k) ?? 0, last = g.groups.at(-1);

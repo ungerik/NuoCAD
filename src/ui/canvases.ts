@@ -198,7 +198,7 @@ export type TextureEntry<T> = { readonly state: "loading" } | { readonly state: 
  * arrives). `changed` is called when a texture arrives or turns out missing, so the view redraws.
  */
 export class TextureBook<T> {
-  private readonly entries = new Map<string, { entry: TextureEntry<T>; gen: number }>();
+  private readonly entries = new Map<string, { entry: TextureEntry<T>; gen: number; loaded: Promise<void> }>();
   private gen = 0;
   constructor(
     private readonly load: (key: string) => Promise<T | null>,
@@ -217,8 +217,9 @@ export class TextureBook<T> {
     for (const key of wanted) {
       if (this.entries.has(key)) continue;
       const gen = ++this.gen;
-      this.entries.set(key, { entry: { state: "loading" }, gen });
-      void this.load(key).then(
+      const held = { entry: { state: "loading" } as TextureEntry<T>, gen, loaded: Promise.resolve() };
+      this.entries.set(key, held);
+      held.loaded = this.load(key).then(
         (t) => this.arrived(key, gen, t),
         () => this.arrived(key, gen, null),
       );
@@ -238,6 +239,12 @@ export class TextureBook<T> {
 
   get(key: string): TextureEntry<T> | undefined {
     return this.entries.get(key)?.entry;
+  }
+
+  /** When every texture wanted now has arrived or turned out missing; null when none is loading. */
+  loading(): Promise<unknown> | null {
+    const loads = [...this.entries.values()].filter((e) => e.entry.state === "loading").map((e) => e.loaded);
+    return loads.length ? Promise.all(loads) : null;
   }
 
   /** Forgets the keys found missing, so the next `want` of them loads again (another design opened). */

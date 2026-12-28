@@ -1,0 +1,154 @@
+{
+  "description": "Imported materials and converted files (step E10 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decisions 69 to 71): a .glb as the Blender extension makes one, a cube blue on its sides with a picture on its top, inserted with where it came from; its materials read; a picture of it from the top; its colours in a 3MF; a look of the design's own over them and taken away again; the import amended to another unit without losing its materials.",
+  "assets": [
+    "Z2xURgIAAACMCAAAsAUAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAiLCJnZW5lcmF0b3IiOiJOdW9DQUQifSwic2NlbmUiOjAsInNjZW5lcyI6W3sibm9kZXMiOlswXX1dLCJub2RlcyI6W3sibmFtZSI6IkJsb2NrIiwibWVzaCI6MH1dLCJtZXNoZXMiOlt7Im5hbWUiOiJCbG9jayIsInByaW1pdGl2ZXMiOlt7ImF0dHJpYnV0ZXMiOnsiUE9TSVRJT04iOjAsIlRFWENPT1JEXzAiOjF9LCJpbmRpY2VzIjoyLCJtYXRlcmlhbCI6MH0seyJhdHRyaWJ1dGVzIjp7IlBPU0lUSU9OIjowLCJURVhDT09SRF8wIjoxfSwiaW5kaWNlcyI6MywibWF0ZXJpYWwiOjF9XX1dLCJhY2Nlc3NvcnMiOlt7ImJ1ZmZlclZpZXciOjEsImNvbXBvbmVudFR5cGUiOjUxMjYsImNvdW50IjoyNCwidHlwZSI6IlZFQzMiLCJtaW4iOlstMC4wMDk5OTk5OTk3NzY0ODI1ODIsMCwtMC4wMDk5OTk5OTk3NzY0ODI1ODJdLCJtYXgiOlswLjAwOTk5OTk5OTc3NjQ4MjU4MiwwLjAxOTk5OTk5OTU1Mjk2NTE2NCwwLjAwOTk5OTk5OTc3NjQ4MjU4Ml19LHsiYnVmZmVyVmlldyI6MiwiY29tcG9uZW50VHlwZSI6NTEyNiwiY291bnQiOjI0LCJ0eXBlIjoiVkVDMiJ9LHsiYnVmZmVyVmlldyI6MywiY29tcG9uZW50VHlwZSI6NTEyNSwiY291bnQiOjMwLCJ0eXBlIjoiU0NBTEFSIn0seyJidWZmZXJWaWV3Ijo0LCJjb21wb25lbnRUeXBlIjo1MTI1LCJjb3VudCI6NiwidHlwZSI6IlNDQUxBUiJ9XSwibWF0ZXJpYWxzIjpbeyJuYW1lIjoiQmx1ZSBwYWludCIsInBick1ldGFsbGljUm91Z2huZXNzIjp7ImJhc2VDb2xvckZhY3RvciI6WzAuMDA2OTk1LDAuMDIxMjE5LDAuNTc3NTgsMV0sIm1ldGFsbGljRmFjdG9yIjowLCJyb3VnaG5lc3NGYWN0b3IiOjAuNn19LHsibmFtZSI6IkxhYmVsIiwicGJyTWV0YWxsaWNSb3VnaG5lc3MiOnsiYmFzZUNvbG9yRmFjdG9yIjpbMSwxLDEsMV0sIm1ldGFsbGljRmFjdG9yIjowLCJyb3VnaG5lc3NGYWN0b3IiOjEsImJhc2VDb2xvclRleHR1cmUiOnsiaW5kZXgiOjB9fX1dLCJpbWFnZXMiOlt7Im1pbWVUeXBlIjoiaW1hZ2UvcG5nIiwiYnVmZmVyVmlldyI6MH1dLCJ0ZXh0dXJlcyI6W3sic2FtcGxlciI6MCwic291cmNlIjowfV0sInNhbXBsZXJzIjpbeyJ3cmFwUyI6MTA0OTcsIndyYXBUIjoxMDQ5N31dLCJidWZmZXJzIjpbeyJieXRlTGVuZ3RoIjo3MDR9XSwiYnVmZmVyVmlld3MiOlt7ImJ1ZmZlciI6MCwiYnl0ZU9mZnNldCI6MCwiYnl0ZUxlbmd0aCI6Nzd9LHsiYnVmZmVyIjowLCJieXRlT2Zmc2V0Ijo4MCwiYnl0ZUxlbmd0aCI6Mjg4LCJ0YXJnZXQiOjM0OTYyfSx7ImJ1ZmZlciI6MCwiYnl0ZU9mZnNldCI6MzY4LCJieXRlTGVuZ3RoIjoxOTIsInRhcmdldCI6MzQ5NjJ9LHsiYnVmZmVyIjowLCJieXRlT2Zmc2V0Ijo1NjAsImJ5dGVMZW5ndGgiOjEyMCwidGFyZ2V0IjozNDk2M30seyJidWZmZXIiOjAsImJ5dGVPZmZzZXQiOjY4MCwiYnl0ZUxlbmd0aCI6MjQsInRhcmdldCI6MzQ5NjN9XX0gwAIAAEJJTgCJUE5HDQoaCgAAAA1JSERSAAAABAAAAAQIBgAAAKnxnn4AAAAUSURBVHicY7ijYfMfhOUWQDAZAgB50CHB79yAwwAAAABJRU5ErkJgggAAAArXI7wAAAAACtcjPArXI7wAAAAACtcjvArXIzwAAAAACtcjvArXIzwAAAAACtcjPArXI7wK16M8CtcjPArXIzwK16M8CtcjPArXIzwK16M8CtcjvArXI7wK16M8CtcjvArXI7wAAAAACtcjPArXIzwAAAAACtcjPArXIzwK16M8CtcjPArXI7wK16M8CtcjPArXI7wAAAAACtcjvArXI7wK16M8CtcjvArXIzwK16M8CtcjvArXIzwAAAAACtcjvArXI7wAAAAACtcjPArXI7wK16M8CtcjPArXI7wK16M8CtcjvArXI7wAAAAACtcjvArXIzwAAAAACtcjPArXIzwAAAAACtcjvArXIzwK16M8CtcjvArXIzwK16M8CtcjPAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAAAAAACAPwAAAAAAAIA/AACAPwAAAAABAAAAAgAAAAAAAAACAAAAAwAAAAgAAAAJAAAACgAAAAgAAAAKAAAACwAAAAwAAAANAAAADgAAAAwAAAAOAAAADwAAABAAAAARAAAAEgAAABAAAAASAAAAEwAAABQAAAAVAAAAFgAAABQAAAAWAAAAFwAAAAQAAAAFAAAABgAAAAQAAAAGAAAABwAAAA=="
+  ],
+  "calls": [
+    {
+      "intent": "the block modelled in Blender",
+      "call": {
+        "op": "execute",
+        "id": "file.insert_mesh",
+        "params": {
+          "path": "assets/9ae0dd182fa58633f115b4249e8adbcd15c5fdcc4dab9391451da134d95023d3.glb",
+          "name": "Block",
+          "gap": 0,
+          "source": {
+            "file": "block.blend",
+            "format": "blend",
+            "by": "com.nuocad.blender 1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "intent": "what it is painted with",
+      "read": "appearance.list",
+      "params": {
+        "body": "Block"
+      },
+      "expect": {
+        "body": {
+          "materials_shown": true,
+          "materials": [
+            {
+              "name": "Blue paint",
+              "color": "#1428c8",
+              "images": [],
+              "triangles": 10
+            },
+            {
+              "name": "Label",
+              "images": [
+                "color"
+              ],
+              "triangles": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "intent": "its label from above",
+      "read": "view.render",
+      "params": {
+        "view": "top",
+        "width": 96,
+        "height": 96
+      },
+      "expect": {
+        "width": 96,
+        "height": 96,
+        "source": "model"
+      }
+    },
+    {
+      "intent": "a 3MF with a colour per material",
+      "read": "file.save_mesh",
+      "params": {
+        "format": "3mf"
+      },
+      "expect": {
+        "format": "ThreeMf",
+        "triangles": 12,
+        "warnings": []
+      }
+    },
+    {
+      "intent": "paint it over in orange",
+      "call": {
+        "op": "execute",
+        "id": "appearance.assign",
+        "params": {
+          "bodies": [
+            "Block"
+          ],
+          "color": "#ff8800"
+        }
+      }
+    },
+    {
+      "intent": "its own materials are covered",
+      "read": "appearance.list",
+      "params": {
+        "body": "Block"
+      },
+      "expect": {
+        "body": {
+          "materials_shown": false,
+          "appearance": {
+            "color": "#ff8800"
+          }
+        }
+      }
+    },
+    {
+      "intent": "take the orange off",
+      "call": {
+        "op": "execute",
+        "id": "appearance.assign",
+        "params": {
+          "bodies": [
+            "Block"
+          ],
+          "color": null
+        }
+      }
+    },
+    {
+      "intent": "its own materials again",
+      "read": "appearance.list",
+      "params": {
+        "body": "Block"
+      },
+      "expect": {
+        "body": {
+          "materials_shown": true,
+          "appearance": null
+        }
+      }
+    },
+    {
+      "intent": "it was drawn in centimetres",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "units": "cm"
+        }
+      }
+    },
+    {
+      "intent": "still painted",
+      "read": "appearance.list",
+      "params": {
+        "body": "Block"
+      },
+      "expect": {
+        "body": {
+          "materials_shown": true
+        }
+      }
+    }
+  ]
+}

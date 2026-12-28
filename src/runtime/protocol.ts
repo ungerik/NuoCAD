@@ -14,6 +14,7 @@ import type { SketchEditCommand } from "../ops/sketchops.js";
 import type { SketchInspected } from "../ops/commands/sketch.inspect.js";
 import type { Effects } from "../ops/registry.js";
 import type { Asset } from "../ops/assets.js";
+import type { Converted, ConvertRequest, FormatInfo } from "../formats/convert.js";
 import type { Built } from "../view/names.js";
 
 /** A sketch edit: the command and its params (CadOps' typed sketch methods). */
@@ -236,6 +237,15 @@ export type Request =
     }
   /** An asset's bytes by name, for the viewport to draw a canvas's image. */
   | { readonly kind: "asset"; readonly name: string }
+  /** The file formats the extensions registered read, beside NuoCAD's own (src/formats/convert.ts). */
+  | { readonly kind: "formats" }
+  /** A file made into one a design can keep, without touching the design: by the importer an extension registered, or a
+   *  glTF in several files, or compressed, into one plain .glb. The answer may take a while and may come after those of
+   *  later requests. */
+  | ({ readonly kind: "file.convert" } & ConvertRequest)
+  /** An image a mesh asset's file holds, by its number there (src/mesh/paint.ts MeshTexture.image), for a viewport to draw
+   *  an imported mesh's materials. */
+  | { readonly kind: "asset.image"; readonly name: string; readonly image: number }
   /** Replaces the document with an empty one (New Design). */
   | { readonly kind: "new" }
   /** Starts a replay (docs/plans/2026-11-18-construction-replay.md step 3) of the open document's log, or of a log file
@@ -325,6 +335,10 @@ export type Response =
   | { readonly kind: "asset.dropped"; readonly dropped: boolean }
   | { readonly kind: "asset"; readonly ok: true; readonly name: string; readonly bytes: Uint8Array }
   | { readonly kind: "asset"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "formats"; readonly formats: readonly FormatInfo[] }
+  | ({ readonly kind: "file.converted" } & Converted)
+  | { readonly kind: "asset.image"; readonly ok: true; readonly bytes: Uint8Array; readonly mime: string }
+  | { readonly kind: "asset.image"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "opened"; readonly ok: true; readonly snapshot: Snapshot; readonly warnings: readonly string[] }
   | { readonly kind: "opened"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "replay.begun"; readonly ok: true; readonly histories: Readonly<Record<History, readonly ReplayEntry[]>>; readonly warnings: readonly string[] }
