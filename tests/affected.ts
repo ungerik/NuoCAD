@@ -4,7 +4,8 @@
 // that neither the graph nor a list here knows runs the full suite.
 //
 // The lists were taken from a run of the whole suite that logged each file its tests opened and each program they started
-// (2026-12-28). tests/affected.test.ts fails when a test that opens files or starts programs has no entry in READS.
+// (2026-12-28). tests/affected.test.ts fails when a test that opens files or starts programs has no entry in
+// READS or SCANS.
 //
 // An entry is a file, or a folder with its slash at the end, which stands for all below it ("": every file).
 
@@ -15,7 +16,7 @@ const APP = ["src/", "demos/", "vite.config.ts", "licenses/", "LICENSE", "NOTICE
 
 /** Stands for every file the agents' live 3D view is bundled from (scripts/lib/mcpAppViewer.ts, a virtual module, which the
  *  module graph does not look into). */
-const VIEWER_PAGE = "the live view's page";
+export const VIEWER_PAGE = "the live view's page";
 
 /** What each test reads by its path, itself or in a program it starts, without what it writes itself and what it (or
  *  a program's entry it imports) imports. Empty: it opens only files of its own making. */
@@ -133,14 +134,14 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
 /** What every test rests on: the dependencies, how vitest and the compiler are set up, and what the setup imports. */
 export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts"];
 
-/** What no test reads (what one does read of a folder here is in READS, which goes first). Of these, only what could be
- *  imported is looked up in the module graph. The other lanes of scripts/test.sh check much of it. */
+/** What no test reads (what one does read of a folder here is in READS, which goes first, and the module graph is asked
+ *  too). The other lanes of scripts/test.sh check much of it. */
 export const UNREAD: readonly string[] = [
   "docs/", "scripts/", "spec/", "site/", "parts/", ".github/", ".claude/", ".gstack/", ".ship-request.json", ".gitattributes",
   "AGENTS.md", "CHANGELOG.md", "CLA.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", "TODOS.md",
 ];
 
-/** More changed files than this are not looked up in the graph one by one: the full suite runs. */
+/** With more changed files than this that tests may import, the full suite runs. */
 export const MOST_LOOKUPS = 60;
 
 /** The suite as it stands in the working tree. */
@@ -166,8 +167,8 @@ export interface Choice {
 }
 
 const covers = (entries: readonly string[], file: string): boolean => entries.some((e) => (e === "" || e.endsWith("/") ? file.startsWith(e) : file === e));
-/** Whether to ask the module graph for the tests that import `file`. */
-const lookedUp = (file: string): boolean => !covers(UNREAD, file) || /\.(?:[cm]?[jt]sx?|json|css)$/.test(file);
+/** Whether a test may well import `file`: such files count for MOST_LOOKUPS, and one that is gone needs the full suite. */
+const importable = (file: string): boolean => !covers(UNREAD, file) || /\.(?:[cm]?[jt]sx?|json|css)$/.test(file);
 const listed = (lists: Readonly<Record<string, readonly string[]>>, file: string): string[] => Object.keys(lists).filter((test) => covers(lists[test]!, file));
 
 /** The tests that `changed` can affect. */
@@ -182,20 +183,20 @@ export async function choose(changed: readonly string[], suite: Suite): Promise<
   for (const file of changed) {
     if (covers(EVERYTHING, file) || suite.config.includes(file)) full.push(`${file}: every test rests on it`);
   }
-  const lookups = changed.filter(lookedUp).length;
+  const lookups = changed.filter(importable).length;
   if (!full.length && lookups > MOST_LOOKUPS) full.push(`${lookups} changed files that tests may import, more than are looked up one by one (${MOST_LOOKUPS})`);
   if (full.length) return { full, tests, unread };
   for (const file of changed) {
-    const gone = !suite.exists(file), test = /^tests\/[^/]+\.test\.ts$/.test(file);
+    const gone = !suite.exists(file), test = /^tests\/.+\.test\.ts$/.test(file);
     if (gone) add(["tests/affected.test.ts"], file); // it checks that what the lists here name exists
     // The graph holds what is there now: not what imported a deleted file, by its name or with its whole folder (the
     // demos, the icons).
-    if (gone && !test && lookedUp(file)) {
+    if (gone && !test && importable(file)) {
       full.push(`${file}: it is gone, and the module graph cannot say what imported it`);
       continue;
     }
     const readers = [...listed(READS, file), ...(suite.viewer.includes(file) ? listed(READS, VIEWER_PAGE) : [])];
-    const importers = !gone && lookedUp(file) ? [...(await suite.importing(file))] : [];
+    const importers = !gone ? [...(await suite.importing(file))] : [];
     for (const [folder, module] of Object.entries(PATTERNS)) if (file.startsWith(folder)) importers.push(...(await suite.importing(module)));
     add([...new Set([...readers, ...importers, ...listed(SCANS, file)])].filter((t) => !tests.get(t)?.includes(file)), file);
     // A test file that is gone has nothing left to run; the tests that look for test files by name are in SCANS.

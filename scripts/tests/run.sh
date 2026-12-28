@@ -13,7 +13,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 S="$ROOT/scripts"
-PARTS=$(grep -cE '^(el)?if part [0-9]+; then$' "$HERE/run.sh")
+PARTS=$(grep -cE '^(el)?if part [0-9]' "$HERE/run.sh")
 CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 if [ $# -eq 0 ]; then
   # The checks look for some files from the repository's root (tsx, for scripts/electron-package.ts).
@@ -37,9 +37,20 @@ for key in commit.gpgsign tag.gpgsign; do
   export "GIT_CONFIG_KEY_$((GIT_CONFIG_COUNT - 1))=$key" "GIT_CONFIG_VALUE_$((GIT_CONFIG_COUNT - 1))=false"
 done
 cd "$ROOT"
-TMP=${3:-$(mktemp -d "${TMPDIR:-/tmp}/nuocad-fixtures.XXXXXX")}
-# An early end waits for the background cases (expect_later): they still write below $TMP.
-trap 'wait; rm -rf "$TMP"' EXIT
+# Always a folder made here, as it is deleted at the end.
+TMP=$(mktemp -d "${3:-${TMPDIR:-/tmp}}/nuocad-fixtures.XXXXXX")
+# An early end waits for the background cases (expect_later): they still write below $TMP. The fake app of an open capture
+# session runs in a process group of its own, so it is closed by its session file.
+clean_up() {
+  trap '' INT TERM
+  local session
+  wait
+  for session in "$TMP"/capture/live/session.json "$TMP"/capture/tmp/solidcraft-app-*/session.json; do
+    [ ! -f "$session" ] || python3 "$S/solidcraft-capture.py" close "${session%/*}" || true
+  done
+  rm -rf "$TMP"
+}
+trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 PASS=0 FAIL=0
@@ -355,7 +366,13 @@ for _ in $(seq 1 40); do [ "$(cat "$TMP/parts/term/"*.log 2>/dev/null | grep -c 
 BELOW=$(pgrep -P "$RUNNING" | tr '\n' ' ')
 kill -TERM "$RUNNING"; GOT=0; wait "$RUNNING" || GOT=$?
 expect "run_parts: TERM ends the run and its parts" 0 "" -- sh -c "test '$GOT' = 143 && test \$(echo $BELOW | wc -w) -eq 2 && for p in $BELOW; do ! kill -0 \$p 2>/dev/null || exit 1; done"
-expect "run_parts: ... and each part has removed its folder" 0 "" -- sh -c "! test -e '$TMP/parts/term/1' && ! test -e '$TMP/parts/term/2'"
+expect "run_parts: ... and each part has removed its folder" 0 "" -- sh -c "! test -e '$TMP/parts/term/1/own' && ! test -e '$TMP/parts/term/2/own'"
+mkdir -p "$TMP/parts/early"
+KINDS="hangs hangs" "$HERE/fake-parts.sh" "$TMP/parts/early" 2>/dev/null &
+RUNNING=$!; sleep 0.02; SINCE=$SECONDS; kill -TERM "$RUNNING"; wait "$RUNNING" || true
+expect "run_parts: TERM while the parts are starting does not wait for them" 0 "" -- test "$((SECONDS - SINCE))" -lt 30
+mkdir -p "$TMP/given"; : > "$TMP/given/kept"
+expect "run.sh: a part that ends at once leaves the folder it is given" 0 "" -- sh -c "! GIT_DIR=/dev/null '$HERE/run.sh' --part 4 '$TMP/given' 2>/dev/null && test -f '$TMP/given/kept'"
 expect "run.sh: an unknown part exits 2 with usage" 2 "usage: scripts/tests/run.sh" -- "$HERE/run.sh" --part 0
 
 # --- benchcad-lift.py: the notes in selection.md, and the download ------------------------------------------
@@ -1470,8 +1487,8 @@ cp "$ROOT/.gitignore" "$ROOT/VERSION" "$ROOT/bun.lock" "$ROOT/"tsconfig*.json "$
 $COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude-plugin" "$ROOT/.github" "$ROOT/.gstack" "$D/"
 # Not the rest of .claude, where agents keep whole worktrees.
 mkdir "$D/.claude"; $COPY "$ROOT/.claude/skills" "$D/.claude/"
-AG="git -C $D -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null"
-$AG init -q -b main && $AG add -A && $AG commit -q -m "fixture: the base" && $AG checkout -q -b work
+ag() { git -C "$D" -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null "$@"; }
+ag init -q -b main && ag add -A && ag commit -q -m "fixture: the base" && ag checkout -q -b work
 affected() { "$D/scripts/test.sh" --affected --since main "$@"; }
 # Keeps what the lane says, for the cases after it.
 affected_list() { affected --list 2> "$TMP/affected.txt" || return; cat "$TMP/affected.txt"; }
@@ -1481,8 +1498,8 @@ expect "test.sh --affected: nothing changed is no pass" 0 "NO TEST RAN: nothing 
 expect "test.sh --affected: unknown flag exits 2 with usage" 2 "usage: scripts/test.sh --affected" -- affected --no-such-flag
 expect "test.sh --all --affected: usage, as --affected would skip the rest" 2 "--affected goes with no other lane or option" -- "$D/scripts/test.sh" --all --affected
 expect "test.sh --affected: an unknown --since exits 2" 2 "no merge base of HEAD with no-such-ref" -- "$D/scripts/test.sh" --affected --since no-such-ref
-$AG mv docs/themes.md docs/themes-moved.md && $AG commit -q -m "fixture: a renamed document"
-printf '\n' >> "$D/tests/web.test.ts" && $AG add tests/web.test.ts
+ag mv docs/themes.md docs/themes-moved.md && ag commit -q -m "fixture: a renamed document"
+printf '\n' >> "$D/tests/web.test.ts" && ag add tests/web.test.ts
 printf '\n' >> "$D/plugins/nuocad/package.json"
 printf 'import { expect, it } from "vitest";\nit("runs", () => expect(1).toBe(1));\n' > "$D/tests/new.test.ts"
 expect "test.sh --affected --list: committed, staged, unstaged and new files, a renamed one twice" 0 "affected tests: 5 changed files" -- affected_list
@@ -1491,7 +1508,7 @@ expect "test.sh --affected --list: ... a new test" 0 "" -- said "  tests/new.tes
 expect "test.sh --affected --list: ... a test that reads a changed file by its path" 0 "" -- said "  tests/agent-plugin.test.ts  ← plugins/nuocad/package.json"
 expect "test.sh --affected --list: ... what no test reads" 0 "" -- said "no test reads: docs/themes-moved.md, docs/themes.md"
 expect "test.sh --affected --list: ... and that nothing ran" 0 "" -- said "--list: nothing ran"
-$AG reset -q --hard
+ag reset -q --hard
 expect "test.sh --affected: runs what it chose, and says that is not --all" 0 "test files passed. Before a pull request, scripts/test.sh --all" -- affected_run
 expect "test.sh --affected: ... without the words of a passed --all" 1 "" -- grep -q "all stages passed" "$TMP/affected.txt"
 printf 'import { expect, it } from "vitest";\nit("runs", () => expect(1).toBe(2));\n' > "$D/tests/new.test.ts"
@@ -1499,7 +1516,7 @@ expect "test.sh --affected: a chosen test that fails exits 1" 1 "expected 1 to b
 rm "$D/tests/new.test.ts"; printf 'const = ;\n' >> "$D/src/mcp/app/viewer/main.ts"
 expect "test.sh --affected --list: a source of the live 3D view that does not build chooses the view's tests" 0 "" -- affected_list
 expect "test.sh --affected --list: ... also the one that opens the page" 0 "" -- said "  tests/browser-live-view.test.ts  ← src/mcp/app/viewer/main.ts"
-$AG checkout -q -- src; printf 'x\n' > "$D/unheard-of.txt"
+ag checkout -q -- src; printf 'x\n' > "$D/unheard-of.txt"
 expect "test.sh --affected --list: a file nobody knows is the full suite" 0 "unheard-of.txt: no test imports it and no rule in tests/affected.ts names it" -- affected_list
 expect "test.sh --affected --list: ... and says so" 0 "" -- grep -q "^FULL SUITE (" "$TMP/affected.txt"
 fi

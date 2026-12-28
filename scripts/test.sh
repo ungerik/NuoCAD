@@ -13,7 +13,7 @@
 # the vitest suite, or one of n shares of it (tests/shards.ts), and every other stage.
 # --affected runs only the vitest files that what differs from the merge base with origin/main (or <ref>) can affect, for
 # use while working; --list only names them. It prints which and why, and runs the whole suite for a change it cannot
-# place (scripts/affected-tests.ts, tests/affected.ts). It is no check before a pull request: --all is.
+# place, that every test rests on or that is too large (tests/affected.ts). It is no check before a pull request: --all is.
 # --bench runs only the optional BenchCAD cases, which no other lane does: by hand, nightly, or for a change to
 # src/kernel/ or src/ops/replay.ts (tests/bench/run.ts; docs/plans/2026-12-21-benchcad-corpus.md, "Run time").
 # --integration additionally runs scripts/solidcraft-sync.sh --head <pin> against a real checkout and
@@ -68,7 +68,10 @@ stage() { # name, command...
 
 cd "$ROOT"
 # No stage: what it ran, if anything, is not all of a stage, and it says so itself.
-[ "$LANE" != affected ] || exec node --import tsx scripts/affected-tests.ts "$@"
+if [ "$LANE" = affected ]; then
+  need_tool node "https://nodejs.org (≥ 22)"
+  exec node --import tsx scripts/affected-tests.ts "$@"
+fi
 case "$LANE" in
   unit|all|no-vitest) stage "type check (tsc)" bun run --silent check ;;
 esac

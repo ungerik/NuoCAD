@@ -4,11 +4,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { choose, EVERYTHING, MOST_LOOKUPS, PATTERNS, READS, SCANS, type Suite, UNREAD } from "./affected.js";
+import { choose, EVERYTHING, MOST_LOOKUPS, PATTERNS, READS, SCANS, type Suite, UNREAD, VIEWER_PAGE } from "./affected.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const files = fs.readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts")).map((f) => `tests/${f.replaceAll("\\", "/")}`);
-const tests = files.filter((f) => /^tests\/[^/]+\.test\.ts$/.test(f));
+const tests = files.filter((f) => f.endsWith(".test.ts"));
 const textOf = new Map(files.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]));
 
 /** A call that opens or lists files, or starts a program, which the module graph does not show. */
@@ -56,7 +56,7 @@ describe("the rules for affected tests", () => {
 
   it("name tests and files that exist", () => {
     for (const t of [...Object.keys(READS), ...Object.keys(SCANS)]) expect(tests, t).toContain(t);
-    const paths = [...Object.values(READS).flat(), ...Object.values(SCANS).flat(), ...Object.entries(PATTERNS).flat(), ...EVERYTHING, ...UNREAD].filter((p) => p && !p.includes(" "));
+    const paths = [...Object.values(READS).flat(), ...Object.values(SCANS).flat(), ...Object.entries(PATTERNS).flat(), ...EVERYTHING, ...UNREAD].filter((p) => p && p !== VIEWER_PAGE);
     for (const p of paths) expect(fs.existsSync(path.join(ROOT, p)), p).toBe(true);
   });
 });
@@ -94,7 +94,8 @@ describe("the choice of affected tests", () => {
 
   it("is no test but the search for secrets for a file none reads", async () => {
     expect(await chosen(["docs/design.md"])).toEqual({ full: null, tests: ["tests/secrets.test.ts"], unread: ["docs/design.md"] });
-    // ... unless a test has come to import it.
+    // ... unless a test has come to import it, in whatever way.
+    expect(await chosen(["docs/design.md"], suite({ "docs/design.md": ["tests/hole.test.ts"] }))).toEqual({ full: null, tests: ["tests/hole.test.ts", "tests/secrets.test.ts"], unread: [] });
     expect(await chosen(["spec/cad-api.ts"], suite({ "spec/cad-api.ts": ["tests/hole.test.ts"] }))).toEqual({ full: null, tests: ["tests/hole.test.ts", "tests/secrets.test.ts"], unread: [] });
   });
 

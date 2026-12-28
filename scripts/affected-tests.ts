@@ -119,7 +119,12 @@ try {
     await vitest.standalone(); // starts the reporters
     const r = await vitest.runTestSpecifications(specs, specs.length === all.length);
     failed = r.unhandledErrors.length > 0 || r.testModules.length < specs.length || r.testModules.some((m) => !m.ok());
-    if (!failed) say(choice.full ? "the full suite passed" : `${specs.length} of ${all.length} test files passed. Before a pull request, scripts/test.sh --all runs every test and check.`);
+    // Vitest counts a skipped test (no Chrome, no Electron) as ok, and a file of nothing else too.
+    const skips = r.testModules.map((m) => ({ name: nameOf(m.moduleId), count: [...m.children.allTests("skipped")].length })).filter((m) => m.count);
+    if (skips.length) say(`skipped here, so not tested: ${skips.map((m) => `${m.count} in ${m.name}`).sort().join(", ")}`);
+    const ran = r.testModules.filter((m) => m.state() !== "skipped").length;
+    if (!failed && !ran) say("NO TEST RAN: every chosen test is skipped here. This is no pass.");
+    else if (!failed) say(`${choice.full ? "the full suite passed: " : ""}${ran} of ${all.length} test files passed. Before a pull request, scripts/test.sh --all runs every test and check.`);
   }
 } finally {
   await vitest.close();
