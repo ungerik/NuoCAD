@@ -55,7 +55,7 @@ Answered on 2026-12-28, each as this report recommended. The questions stand as 
 4. **Are two slow cases acceptable?** A dimension placed on the *copy* side of an offset with 56 lines takes 0.12 s
    instead of 0.015 s, and refusing a contradicting distance in a chain of 50 lines takes 0.022 s instead of about 0.001
    s, just past the 0.02 s that are free. Yes: every other case is within the bar, and nobody notices either wait after
-   an edit. No: the offset's equations need exact derivatives in upstream's code. *Recommended: yes,* and report the
+   an edit. No: upstream has to split the offset's equations ("Size and speed"). *Recommended: yes,* and report the
    first upstream. **Answer: yes.**
 5. **How is the solver's use of upstream's kernel paid for?** Free-form curves need it, and it makes the file four times
    as large: 1.62 MB compressed instead of 0.38 MB (PlaneGCS: 0.14 MB). Either NuoCAD ships the large file, or step KS3
@@ -365,8 +365,11 @@ that differ by less than 4%.
 
 The two past the bar gave about the same in five earlier runs (115 to 122 ms, and 22 to 24 ms).
 
-- `offset-held-56`: upstream works out an offset's derivatives by trying small steps, for every unknown, in each of
-  eight iterations. With the length on the source instead (`offset-56`) it takes 1 ms.
+- `offset-held-56`: upstream gives the solver the whole offset as one block of equations that reads every unknown, so its
+  sparse matrix is full. Laying it out (`Pattern::new`) takes about 70% of the time, and twice the lines take eight times
+  as long. With the length on the source instead (`offset-56`) it takes 1 ms. (Corrected on 2026-12-28: this report first
+  blamed the derivatives by small steps, which take about 3%. With one block for each line, tried in a scratch copy of
+  upstream's `main`, 114 lines take 8 ms instead of 520.)
 - `stairs-50-conflict`: upstream's solve after an edit walks to the new value in steps before it gives up. Its plain
   solve takes 7 ms.
 

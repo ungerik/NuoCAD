@@ -940,11 +940,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   recommendations: smooth joins off by up to 0.00001 mm; solidcraft's meaning of Equal for two ellipses (both
   half-axes); two slower cases; the 1.62 MB file now, with a try in KS3 at writing the curve functions in NuoCAD's own
   Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere. Still to report to
-  solidcraft: an exact formula for curvature, and the slow dimension on an offset's copy. PlaneGCS still solves every
-  sketch until KS3. [What a go leaves to do](docs/kernel-gate-ks0.md#what-a-go-leaves-to-do) lists the work for KS1 (solving a
-  sketch as a request of the API) and KS3 (replacing PlaneGCS). Pass the last solved state and the spot grabbed in
-  a drag, and keep unused pattern copies out of the solve. Four tests must pass before the switch. Check the returned
-  geometry against its constraints and follow up with upstream on stopping a solve reliably.
+  solidcraft: the curvature that is a little off (`end_curvature` takes a first derivative that is not exact for a
+  cubic), and the slow dimension on an offset's copy. PlaneGCS still solves every sketch until KS3. [What a go leaves
+  to do](docs/kernel-gate-ks0.md#what-a-go-leaves-to-do) lists the work for KS1 (solving a sketch as a request of the
+  API) and KS3 (replacing PlaneGCS). Pass the last solved state and the spot grabbed in a drag, and keep unused
+  pattern copies out of the solve. Four tests must pass before the switch. Check the returned geometry against its
+  constraints and follow up with upstream on stopping a solve reliably.
   The plan dropped KS2 (building PlaneGCS's C++ in this repository).
 - **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
   that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust kernel later. It makes any
