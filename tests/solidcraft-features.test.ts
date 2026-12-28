@@ -135,6 +135,8 @@ describe("where an extrude runs", () => {
   it("refuses a surface that ends at an object or the next body, and extrudes one by a distance", async () => {
     const surface = (over: Json) => converted(documentOf([outlines(1, XY, square(0, 0, 2)), { id: 2, type: "surface_extrude", name: "Wall", sketch: 1, curves: ["l0"], extent: { distance: "3", direction: "negative" }, body_names: ["S"], ...over }]));
     expect((await surface({})).measures["S"]!.bbox.min[2]).toBeCloseTo(-3, 9);
+    expect((await surface({ extent: { distance: "3", distance2: "1", taper: "0", taper2: "0", direction: "positive" } })).report.left_out[0]!.why, "a second taper of nothing is none").toContain("two ways by different distances");
+    expect((await surface({ extent: { distance: "3", distance2: "0", taper: "0", taper2: "0" } })).report.left_out).toEqual([]);
     expect(why((await surface({ to_next: true })).report)).toEqual([expect.stringContaining("next body")]);
     expect(why((await surface({ extent: { distance: "3", direction: "positive", to: [0, 0, 5] } })).report)).toEqual([expect.stringContaining("to an object")]);
   });
@@ -192,6 +194,26 @@ describe("what a feature picks", () => {
     // Two bodies share the place: the named one is rounded.
     const twin = await converted(documentOf([PLATE, box(2, "Q", [5, -5, 0], [10, 10, 10]), round([5, 0, 10], { body: "Q" })]));
     expect(twin.volumes).toEqual({ P: expect.closeTo(1000, 6), Q: expect.closeTo(CORNER, 6) });
+  });
+});
+
+describe("a round with a radius per edge", () => {
+  const Q = box(2, "Q", [20, -5, 0], [10, 10, 10]);
+  const round = (over: Json): Json => ({ id: 9, type: "fillet", name: "Round", radius: "1", ...over });
+  /** What a round of radius `r` takes off an edge of 10 mm. */
+  const off = (r: number) => (1 - Math.PI / 4) * r * r * 10;
+
+  it("rounds the edges of each body it is on", async () => {
+    const { report, volumes } = await converted(documentOf([PLATE, Q, round({ edges: [[-5, -5, 5], [5, 5, 5], [20, -5, 5], [30, 5, 5]], edge_radii: ["1", "2", "1", "2"] })]));
+    expect(report).toMatchObject({ left_out: [], changed: [] });
+    expect(volumes).toEqual({ P: expect.closeTo(1000 - off(1) - off(2), 6), Q: expect.closeTo(1000 - off(1) - off(2), 6) });
+  });
+
+  it("rounds the edges of a face it picks too", async () => {
+    const of = async (over: Json) => (await converted(documentOf([PLATE, round(over)]))).volumes["P"]!;
+    const top = await of({ edges: [], faces: [[0, 0, 10]] });
+    expect(top).toBeLessThan(1000 - 3 * off(1));
+    expect(await of({ edges: [[0, -5, 0]], edge_radii: ["2"], faces: [[0, 0, 10]] })).toBeCloseTo(top - off(2), 6);
   });
 });
 
@@ -261,6 +283,40 @@ describe("where things stand", () => {
     expect(report.changed).toEqual([{ feature: "Arm", what: expect.stringContaining("mirrored or scaled") }]);
   });
 
+  it("says that a component below a missing one is left out, and where its features stand", async () => {
+    const { report, volumes } = await converted(documentOf([box(1, "Part", [0, 0, 0], [1, 1, 1], { component: 2 })], { components: [{ id: 2, name: "Hand", parent: 9 }] }));
+    expect(report.left_out).toEqual([{ feature: "Hand", type: "component", why: expect.stringContaining("not in the design") }]);
+    expect(report.changed).toEqual([{ feature: "Box1", what: expect.stringContaining("its component is not in the design") }]);
+    expect(volumes["Part"]).toBeCloseTo(1, 9);
+  });
+
+  it("cuts and drills the bodies of the component a feature is scoped to, and no other", async () => {
+    const arm = { components: [{ id: 1, name: "Arm", parent: 0 }], occurrences: [{ id: 1, component: 1, parent: 0 }] }, scope = { component: 1, participants: ["*component:1"], body_names: [] };
+    const { report, volumes } = await converted(
+      documentOf([PLATE, box(2, "Q", [-5, -5, 0], [10, 10, 10], { component: 1 }), box(3, "", [0, 0, 0], [2, 2, 2], { operation: "cut", ...scope }), { id: 4, type: "hole", name: "Hole", position: [-3, -3, 10], direction: [0, 0, -1], diameter: "2", hole: { type: "simple" }, ...scope }], arm),
+    );
+    expect(report.left_out).toEqual([]);
+    expect(volumes).toEqual({ P: expect.closeTo(1000, 6), Q: expect.closeTo(1000 - 8 - 10 * Math.PI, 6) });
+  });
+
+  it("takes from the projected halves of a circle the one the file has", async () => {
+    const points = (link: Json) => [{ id: "origin", pos: [0, 0], fixed: true }, { id: "q0", pos: [2, 0], ...link }, { id: "q1", pos: [-2, 0], ...link }];
+    const arcs = (link: Json) => [{ id: "low", type: "arc", c: 0, a: 2, b: 1, ...link }, { id: "high", type: "arc", c: 0, a: 1, b: 2, ...link }];
+    const from = { link: "L" };
+    const { report, measures } = await converted(
+      documentOf([
+        { id: 1, type: "sketch", name: "Halves", plane: XY, sketch: { points: points({}), curves: arcs({}), constraints: [] } },
+        extrude(2, 1, { distance: "3" }, "Rod"),
+        { id: 3, type: "sketch", name: "Top", plane: { type: "offset", base: XY, distance: "3" }, sketch: { points: points(from), curves: [...arcs(from).reverse(), { id: "chord", type: "line", a: 1, b: 2 }], constraints: [], links: [{ id: "L", kind: "project", source: { type: "face", at: [0, 0, 3] } }] } },
+        extrude(4, 3, { distance: "1" }, "Low", { profiles: { type: "curves", loops: [["low", "chord"]] } }),
+        extrude(5, 3, { distance: "1" }, "High", { profiles: { type: "curves", loops: [["high", "chord"]] } }),
+      ]),
+    );
+    expect(report.left_out).toEqual([]);
+    expect([measures["Low"]!.bbox.min[1], measures["Low"]!.bbox.max[1]]).toEqual([expect.closeTo(-2, 6), expect.closeTo(0, 6)]);
+    expect([measures["High"]!.bbox.min[1], measures["High"]!.bbox.max[1]]).toEqual([expect.closeTo(0, 6), expect.closeTo(2, 6)]);
+  });
+
   it("puts a body in the component it was moved into", async () => {
     const put = (transform: number[][]) => converted(documentOf([PLATE, box(2, "Q", [20, 0, 0], [1, 1, 1])], { components: [{ id: 1, name: "Arm", parent: 0 }], occurrences: [{ id: 1, component: 1, parent: 0, transform }], body_components: { Q: 1, Lost: 1, P: 0 } }));
     const { ops, report } = await put([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]);
@@ -302,6 +358,17 @@ describe("files a design holds", () => {
     expect(Object.keys(volumes)).toEqual(["One"]);
     const many = await made({ body_names: Array.from({ length: 5000 }, (_, i) => `N${i}`) });
     expect(what(many.report)).toEqual([expect.stringMatching(/^only \d of its 5000 bodies/)]);
+  });
+
+  it("turns a canvas as far as the file has it, in the component it is in", async () => {
+    const png = read("images/palette.png"), picture = nameOf(png, "png");
+    // solidcraft keeps the angle in radians.
+    const canvas = { name: "Plan", image_blob: picture, plane: XY, center: [0, 0], width: 40, angle: Math.PI / 2, height: 3, visible: false, component: 1 };
+    const { ops, report } = await converted(packed([], { [picture]: png }, { canvases: [canvas], components: [{ id: 1, name: "Arm", parent: 0 }], occurrences: [{ id: 1, component: 1, parent: 0 }] }));
+    const made = ops.getState().canvases![0]!;
+    expect(made.angle).toBeCloseTo(90, 9);
+    expect(made.component).toBe(ops.getState().components!.find((c) => c.name === "Arm")!.id);
+    expect(what(report)).toEqual([expect.stringContaining("stretched"), expect.stringContaining("hidden")]);
   });
 
   it("brings in a mesh and a canvas", async () => {

@@ -323,24 +323,25 @@ const fillet: Converter = (c, x) => {
   if (x["tangent_chain"] === false) c.note("it also rounds the edges that run smoothly on from the ones picked");
   if (x["fit"] === "reduce") c.note("solidcraft makes this round smaller where it does not fit, NuoCAD keeps its radius");
   const each = list(x["edge_radii"]);
+  // Read by no edge where each has a radius of its own.
+  idle(x, "radius");
   for (const g of edgesByBody(c, x)) {
-    const byRadius = new Map<Expression, PickRef[]>();
+    const byRadius = new Map<Expression, { refs: PickRef[]; indices: number[] }>();
     g.refs.forEach((ref, k) => {
-      const own = each[g.indices[k]!], r = present(own) && own !== "" ? c.expr(own) : c.expr(x["radius"]);
-      byRadius.set(r, [...(byRadius.get(r) ?? []), ref]);
+      const i = g.indices[k]!, own = each[i], r = present(own) && own !== "" ? c.expr(own) : c.expr(x["radius"]);
+      const same = byRadius.get(r) ?? { refs: [], indices: [] };
+      same.refs.push(ref);
+      same.indices.push(i);
+      byRadius.set(r, same);
     });
-    if (byRadius.size === 1) c.run("solid.fillet", { edges: g.refs, radius: [...byRadius.keys()][0] });
-    else perSize(c, x, [...byRadius.keys()].map((radius) => ({ radius })), "solid.fillet", (k) => (present(each[k]) && each[k] !== "" ? c.expr(each[k]) : c.expr(x["radius"])));
+    // One step per radius, each after the first finding its edges on the body as the one before left it. The edges of a
+    // picked face have no place of their own to be found by again, so their radius goes first.
+    const ofFaces = (r: { readonly indices: readonly number[] }) => (r.indices.includes(-1) ? 0 : 1);
+    [...byRadius].sort(([, a], [, b]) => ofFaces(a) - ofFaces(b)).forEach(([radius, { refs, indices }], step) => {
+      c.run("solid.fillet", { edges: step === 0 ? refs : unique(indices.map((i) => c.edge(list(x["edges"])[i], list(x["edge_names"])[i], x["body"]))), radius });
+    });
   }
 };
-
-/** Rounds with a radius per edge: one step per radius, each finding its edges on the body as the one before left it. */
-function perSize(c: Context, x: Json, sizes: readonly { readonly radius: Expression }[], command: string, sizeOf: (i: number) => Expression): void {
-  for (const { radius } of sizes) {
-    const edges = unique(list(x["edges"]).flatMap((at, i) => (sizeOf(i) === radius ? [c.edge(at, list(x["edge_names"])[i], x["body"])] : [])));
-    if (edges.length) c.run(command, { edges, radius });
-  }
-}
 
 const chamfer: Converter = (c, x) => {
   if (x["tangent_chain"] === false) c.note("it also bevels the edges that run smoothly on from the ones picked");
@@ -385,7 +386,7 @@ const hole: Converter = (c, x) => {
     if (x["from_position"] === true) params["from_position"] = true;
   }
   const only = strings(x["participants"]);
-  if (only.length && only[0] !== "*") params["targets"] = c.bodies(only);
+  if (only.length && only[0] !== "*") params["targets"] = c.participants(only);
   c.run("solid.hole", params);
 };
 
@@ -752,7 +753,7 @@ const staysSurface = (x: Json): Params => (x["stays_surface"] === true ? { stays
 
 const surfaceExtrude: Converter = (c, x) => {
   without(x, { to_next: "surface extrude to the next body" });
-  const { taper, ...extent } = extentOf(c, isObject(x["extent"]) ? x["extent"] : {}, "new_body", true);
+  const { taper, taper2, ...extent } = extentOf(c, isObject(x["extent"]) ? x["extent"] : {}, "new_body", true);
   c.make("surface.extrude", { ...drawnOf(c, x), ...extent });
 };
 const surfaceRevolve: Converter = (c, x) => {

@@ -298,12 +298,23 @@ export class Context {
     if (op === "join" && this.bodyNames.some((n) => n !== undefined && !this.makers.has(n))) return { operation: "new" };
     if (targets.length) return { operation: op, targets: this.bodies(targets) };
     if (features.length) return { operation: op, target_features: this.stepsOf(features) };
-    if (participants.length && participants[0] !== "*") return { operation: op, targets: this.bodies(participants) };
+    if (participants.length && participants[0] !== "*") return { operation: op, targets: this.participants(participants) };
     if (participants[0] === "*" || this.components.size === 1) return { operation: op, ...(op === "join" ? this.ownBodies("join") : {}) };
     return { operation: op, ...this.ownBodies(op) };
   }
+  /** The bodies `participants` names: by name, or `*component:<id>` for every solid body of that component. */
+  participants(names: readonly string[]): string[] {
+    const part = names.length === 1 ? /^\*component:(\d+)$/.exec(names[0]!) : null;
+    if (!part) return this.bodies(names);
+    const component = this.components.get(Number(part[1])), own = component === undefined ? [] : this.solidsOf(component);
+    if (!own.length) throw new LeftOut("the component it applies to has no solid body");
+    return own;
+  }
+  private solidsOf(component: string): string[] {
+    return [...builtDesign(this.ops).bodies].filter(([, b]) => b.component === component && this.kernel.openEdges(b.body) === 0).map(([n]) => n);
+  }
   private ownBodies(op: string): Record<string, unknown> {
-    const own = [...builtDesign(this.ops).bodies].filter(([, b]) => b.component === this.component && this.kernel.openEdges(b.body) === 0).map(([n]) => n);
+    const own = this.solidsOf(this.component);
     if (own.length) return { targets: own };
     if (op === "join") return { operation: "new" };
     throw new LeftOut("its component has no solid body it could apply to");

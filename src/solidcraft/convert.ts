@@ -39,6 +39,8 @@ type LeftOutEntry = SolidcraftReport["left_out"][number];
 const DRIFT = 1e-3;
 /** How near a projected point or curve must lie to upstream's to be the same one (mm). */
 const SAME = 1e-3;
+/** Degrees in a radian: solidcraft keeps a canvas's angle in radians, canvas.insert takes degrees. */
+const DEG = 180 / Math.PI;
 
 /** How long to wait for a sketch solver that ran out of memory to be there again (ms), and how often to look. */
 const SOLVER_WAIT = 25, SOLVER_LOOKS = 200;
@@ -106,7 +108,10 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
     if (i >= marker) leave(nameOf(x), type, "it is rolled back in solidcraft: the design stands before it");
     else if (x["suppressed"] === true) leave(nameOf(x), type, "it is suppressed in solidcraft");
     else if (!Object.hasOwn(CONVERTERS, type) && type !== "sketch") leave(nameOf(x), type, `NuoCAD has no ${type.replaceAll("_", " ")} yet`);
-    else if (await feature(x, type, convert!)) converted++;
+    else if (await feature(x, type, convert!)) {
+      converted++;
+      if (typeof x["component"] === "number" && !c.components.has(x["component"])) c.note("its component is not in the design: it stands in the design itself, unplaced");
+    }
     else if (typeof x["id"] === "number" && c.steps.get(x["id"])?.length) c.note("only a part of it was built", x);
   }
 
@@ -177,6 +182,12 @@ function addComponents(c: Context, part: Part): void {
         if (first && isSet(first["transform"]) && !placed) c.note("it is mirrored or scaled, which a placement in NuoCAD cannot be: it stands at its parent's origin", { name: text(k["name"]) ?? "Component" });
       });
       return false;
+    });
+  }
+  // Below a component that is not there, or in one another.
+  for (const k of waiting) {
+    part(text(k["name"]) ?? "Component", "component", () => {
+      throw new LeftOut("the component it lies in is not in the design");
     });
   }
 }
@@ -306,13 +317,20 @@ function leaveTheRest(c: Context, leave: (feature: string, type: string, why: st
 
 function addCanvases(c: Context, part: Part): void {
   for (const k of objects(c.document["canvases"])) {
-    part(text(k["name"]) ?? "Canvas", "canvas", () => {
+    const name = text(k["name"]) ?? "Canvas";
+    part(name, "canvas", () => {
+      // Its plane is in its component's coordinates.
+      c.current = { name, component: k["component"] };
       const blob = text(k["image_blob"]), bytes = blob ? c.file.blob(blob) : { what: "its image is not in the file" };
       if ("what" in bytes) throw new LeftOut(bytes.what);
       const center = Array.isArray(k["center"]) ? { x: Number(k["center"][0]), y: Number(k["center"][1]) } : null;
-      c.run("canvas.insert", { path: c.asset(bytes), plane: c.plane(k["plane"]), ...(center ? { center } : {}), ...(typeof k["width"] === "number" ? { width: k["width"] } : {}), ...(typeof k["angle"] === "number" ? { angle: k["angle"] } : {}), ...(k["flip"] === true ? { flip: true } : {}), ...(typeof k["opacity"] === "number" ? { opacity: k["opacity"] } : {}), ...(text(k["name"]) ? { name: k["name"] } : {}) });
+      c.run("canvas.insert", { path: c.asset(bytes), plane: c.plane(k["plane"]), ...(center ? { center } : {}), ...(typeof k["width"] === "number" ? { width: k["width"] } : {}), ...(typeof k["angle"] === "number" ? { angle: k["angle"] * DEG } : {}), ...(k["flip"] === true ? { flip: true } : {}), ...(typeof k["opacity"] === "number" ? { opacity: k["opacity"] } : {}), ...(text(k["name"]) ? { name: k["name"] } : {}) });
+      if (typeof k["height"] === "number") c.note("it is stretched in solidcraft, and keeps its image's shape here");
+      if (isSet(k["anchor"])) c.note("it stays where it was: it follows the points of its sketch no longer");
+      if (k["visible"] === false) c.note("it is hidden in solidcraft, and shows here");
     });
   }
+  c.current = {};
 }
 
 /** Compares the bodies with those the file says the design has, where it does. */
@@ -344,6 +362,11 @@ function closeSketch(c: Context, step: string): void {
   const open = () => builtDesign(c.ops).sketches.get(step)?.closed === false;
   if (open()) c.attempt("sketch.finish", { sketch: step });
   while (open() && c.undo());
+  if (builtDesign(c.ops).sketches.has(step)) return;
+  // Taken back whole: nothing later finds it.
+  const id = Number(c.current["id"]), steps = c.steps.get(id) ?? [];
+  c.sketches.delete(id);
+  c.steps.set(id, steps.slice(0, Math.max(0, steps.indexOf(step))));
 }
 
 function drawSketch(c: Context, x: Json, step: string, sketch: Json, drawn: DrawnSketch): void {
@@ -528,7 +551,8 @@ function match(link: SketchSource, model: Readonly<SketchModel>, made: ReadonlyS
     const hit = [...free].find((m) => {
       if (k.type === "line" && m.type === "line") return (same(k.start, m.start) && same(k.end, m.end)) || (same(k.start, m.end) && same(k.end, m.start));
       if (k.type === "circle" && m.type === "circle") return same(k.center, m.center) && Math.abs(k.radius - m.r) < SAME;
-      if (k.type === "arc" && m.type === "arc") return same(k.center, m.center) && ((same(k.start, m.start) && same(k.end, m.end)) || (same(k.start, m.end) && same(k.end, m.start)));
+      // Both run counter-clockwise from start to end: with its ends the other way round it is the rest of the circle.
+      if (k.type === "arc" && m.type === "arc") return same(k.center, m.center) && same(k.start, m.start) && same(k.end, m.end);
       return false;
     });
     if (!hit) continue;
