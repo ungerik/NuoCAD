@@ -2,9 +2,9 @@
 // 55, "Matching bodies and faces when the file changes"): when an import's file changes (Update Links, Relink, an amend
 // of its `path`), its parts, placements, bodies and faces are matched old to new by what they are, not numbered again in
 // the new file's order, so a reference to a face found again is rebound to it and a sketch, fillet or hole on it stays
-// there. Never silently the wrong entity (after brepjs's shapeRef, docs/cad-landscape.md "Topological naming: eleven
-// answers"): every tier matches one to one, a best candidate must be clearly ahead of the second, and what is ambiguous
-// or not found is left unmatched, so the reference stays a conflict the user answers by picking.
+// there. Never silently the wrong entity (after brepjs's shapeRef): every tier matches one to one, a best candidate must
+// be clearly ahead of the second, and what is ambiguous or not found is left unmatched, so the reference stays a conflict
+// the user answers by picking.
 //
 // Pure: the core (cadops.ts applyLinkUpdate) reads both files through the kernel and hands this module what it read
 // (BodyDesc, FaceDesc); this module decides and the core writes the decisions as values.

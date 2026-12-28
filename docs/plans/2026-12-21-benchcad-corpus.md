@@ -32,7 +32,7 @@ are in `TODOS.md` (2026-12-21), each with the records it lands with. All four de
 
 ## Where this came from
 
-- **`docs/cad-landscape.md` §5 "Research and benchmarks"** (2026-10-14): BenchCAD 1.0 in its table; "the field is
+- **The CAD landscape survey, §5 "Research and benchmarks"** (2026-10-14, kept outside this repository): BenchCAD 1.0 in its table; "the field is
   converging on CadQuery or build123d code plus executable checks"; HF CADGenBench as the external benchmark NuoCAD
   could submit to ("Ideas worth taking", the row "Later: submit to an external benchmark"). The verification table
   there puts "reference suites against analytic and FreeCAD values" (solidcraft's oracle) one level below NuoCAD's
@@ -40,7 +40,7 @@ are in `TODOS.md` (2026-12-21), each with the records it lands with. All four de
 - **design.md premise 6** ("deterministic verification is mandatory"; renders alone cannot resolve dimensional error):
   why the tests compare measures and volumes, never pictures.
 - **design.md P8 evidence** ("External evidence for premises that were argued rather than measured") and
-  `cad-landscape.md` §0 point 4: both cite BenchCAD for "about 64% of nominally successful LLM edits silently corrupt
+  the CAD landscape survey's summary, point 4: both cite BenchCAD for "about 64% of nominally successful LLM edits silently corrupt
   unrelated features". **That figure could not be found** on 2026-12-21: not in the arXiv abstract (v1, v2), not in
   the paper's full text (v2 HTML), not on benchcad.com's 1.0 post. The nearest the paper has is a "non-target
   preservation" check on the region outside the edited feature (Appendix A and N) and, for one model, "on 49% of the
