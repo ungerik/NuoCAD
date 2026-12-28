@@ -35,7 +35,7 @@ FOLDERS="crates solidcore xtask tests/step-conformance tests/step-regressions"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 upstream() { GIT_CONFIG_GLOBAL=/dev/null GIT_LFS_SKIP_SMUDGE=1 git -C "$SOURCE" --git-dir="$SOURCE/.git" --work-tree="$SOURCE" -c advice.detachedHead=false -c core.autocrlf=false "$@"; }
 
-[ -n "$(ls -A "$SOURCE" 2>/dev/null)" ] || git init -q "$SOURCE"
+[ -n "$(ls -A "$SOURCE" 2>/dev/null)" ] || GIT_CONFIG_GLOBAL=/dev/null git init -q --template= "$SOURCE"
 upstream rev-parse --git-dir >/dev/null 2>&1 || { echo "kernel/build/solidcraft is not a whole git repository: delete the folder" >&2; exit 1; }
 
 # What was made last. MADE is there when the source is complete: which solver it is (kernel/sketch/build.rs reads that line),

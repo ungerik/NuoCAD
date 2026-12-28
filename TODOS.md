@@ -970,8 +970,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - decide whether to keep the debug record of failures that are not crashes: `SketchSolver` drops it today, and only a
     crash carries a reproduction file (`SolverCrashed.file`);
   - measure the search for the last solved state (`lastSolved` in `src/ops/replay.ts`) on long designs, since it has no
-    limit on how far back it looks; it also passes over an Edit Sketch of a sketch that a projection is from, as it stops
-    only at amends, retracts, resolutions and parameters;
+    limit on how far back it looks;
   - remove PlaneGCS, its guards for its own faults, and its restart after running out of memory.
 
   Stopping a solve waits for three changes upstream ([the report](docs/kernel-gate-ks0.md), "Stopping a solve"); until

@@ -129,10 +129,10 @@ struct Pose<'a> {
 }
 
 impl<'a> Pose<'a> {
-    /// None where the sketch does not solve.
+    /// None where the sketch does not solve; a fault where it is more than the solver takes.
     fn of(sketch: &'a Sketch) -> Result<Option<Self>, Fault> {
         let of = Upstream::of(sketch)?;
-        Ok(degrees("the degrees of freedom", of.sketch.clone()).map(|dof| Self { of, dof }))
+        Ok(degrees("the degrees of freedom", of.sketch.clone())?.map(|dof| Self { of, dof }))
     }
 
     /// Whether the point moves against one that is fixed where it stands, when `held` ties the two (new, own).
@@ -153,11 +153,14 @@ impl<'a> Pose<'a> {
     /// Whether the constraint takes a degree of freedom away.
     fn freer(&self, what: &str, mut sketch: up::Sketch, kind: ConstraintKind) -> Result<bool, Fault> {
         sketch.constraints.push(Upstream::probe(kind)?);
-        Ok(degrees(what, sketch).is_some_and(|with| with < self.dof))
+        Ok(degrees(what, sketch)?.is_some_and(|with| with < self.dof))
     }
 }
 
-fn degrees(what: &str, mut sketch: up::Sketch) -> Option<usize> {
+fn degrees(what: &str, mut sketch: up::Sketch) -> Result<Option<usize>, Fault> {
     let report = trace::solve(what, || up::solve_with(&mut sketch, &Hold::default(), None, Analysis::Freedom, None));
-    report.ok().then_some(report.dof)
+    match report.oversized {
+        Some(n) => Err(Fault::oversized(n)),
+        None => Ok(report.ok().then_some(report.dof)),
+    }
 }

@@ -141,6 +141,25 @@ describe("the last solved state of a sketch", () => {
     for (const s of states) expect(centre(s)).toEqual([0, 70]);
   });
 
+  it("is the one before the sketch a projection is from was edited, not one further back", () => {
+    const asked: Asked = [], ops = new PilotCadOps(kernel, asked10(asked));
+    const from = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch"))).feature!;
+    const circle = must(ops.sketch.circleCenter({ center: [0, 40], radius: 3 }, meta(ops, "a circle"))).created!.curves[0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "another sketch")));
+    must(ops.sketch.project({ refs: [{ sketch: from, curve: circle }] }, meta(ops, "the circle")));
+    const line = must(ops.sketch.line({ points: [[5, 5], [25, 5]], infer: false, connect: false }, meta(ops, "a line"))).created!.curves[0]!;
+    const length = must(ops.sketch.dimension({ entities: [line], type: "length", value: 20 }, meta(ops, "its length"))).feature!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    for (const value of [28, 36]) must(ops.amend(length, { value }, meta(ops, "longer")));
+    must(ops.sketch.edit({ sketch: from }, meta(ops, "the first again")));
+    asked.length = 0;
+    must(ops.sketch.move({ entities: [circle], translate: [0, 30] }, meta(ops, "further up")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    // The length is 36 just before the edit; 28 is the state two changes back.
+    expect(asked.at(-1)).toBe(36);
+  });
+
   it("is none for a new dimension, and none that other constraints held", () => {
     const asked: Asked = [], { ops } = dimensioned(asked);
     must(ops.sketch.line({ points: [[5, 50], [25, 50]], infer: false, connect: false }, meta(ops, "another line")));

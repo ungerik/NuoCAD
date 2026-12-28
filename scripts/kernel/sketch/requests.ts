@@ -174,6 +174,15 @@ check("a level line's end moves along x alone", known.ok && !known.value.points.
 const nothing = kernel.run({ op: "sketchFreedoms", sketch: contradiction });
 check("a sketch that does not solve has no answer for what is free in it", why(nothing) === "notBuilt", nothing);
 
+// 4,001 lines in a chain, each with its length given: one group of more unknowns than upstream takes.
+const long: Sketch = {
+  points: Array.from({ length: 4002 }, (_, i) => point(`p${i}`, i, 0)),
+  curves: Array.from({ length: 4001 }, (_, i) => line(`l${i}`, `p${i}`, `p${i + 1}`)),
+  constraints: Array.from({ length: 4001 }, (_, i) => ({ id: `k${i}`, kind: { kind: "length", curve: `l${i}`, value: 1 } as const })),
+};
+const large = [solve(long), kernel.run({ op: "sketchDetermined", sketch: long }), kernel.run({ op: "sketchFreedoms", sketch: long })];
+check("a sketch of more unknowns than the solver takes is refused as that, whatever is asked of it", large.every((r) => why(r) === "unsupported"), large);
+
 /** The failure of `request`, saved as a file and asked again on a fresh kernel. */
 async function reproduced(request: SketchRequest, r: SketchResult<unknown>): Promise<boolean> {
   if (r.ok) return false;

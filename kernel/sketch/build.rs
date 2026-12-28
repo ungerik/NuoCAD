@@ -56,7 +56,9 @@ fn main() {
     let rust = rust.map_or_else(|_| "unknown".into(), |o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
     let set = |name: &str| env::var(name).unwrap_or_default();
     let kernel = if env::var_os("CARGO_FEATURE_SOLIDCORE").is_some() { "with" } else { "without" };
-    let flags = format!("{} opt-level={} {kernel} solidcore", set("TARGET"), set("OPT_LEVEL"));
+    // RUSTFLAGS and the like, which cargo hands on with a separator of its own.
+    let given: String = set("CARGO_ENCODED_RUSTFLAGS").split('\x1f').filter(|f| !f.is_empty()).map(|f| format!(" {f}")).collect();
+    let flags = format!("{} opt-level={} {kernel} solidcore{given}", set("TARGET"), set("OPT_LEVEL"));
     hash.eat(rust.as_bytes());
     hash.eat(flags.as_bytes());
     let made = fs::read_to_string(MADE).unwrap_or_default();

@@ -5897,7 +5897,8 @@ export class Replayer {
     let reaches = false, last: LastSolved | null = null;
     for (let i = path.length - 1; i > made && !last; i--) {
       const e = path[i]!.entry;
-      reaches ||= e.kind === "op" ? isParameterCommand(e.command) : e.kind === "amend" || e.kind === "retract" ? whole || own.has(e.stepId) : e.kind === "resolution" && whole;
+      // A step made after this one reaches it as a parameter, or in the sketch a projection is from (ownSteps).
+      reaches ||= e.kind === "op" ? isParameterCommand(e.command) || own.has(e.stepId) : e.kind === "amend" || e.kind === "retract" ? whole || own.has(e.stepId) : e.kind === "resolution" && whole;
       // The entries of one change are one step back.
       if (!reaches || (e.unit !== undefined && i - 1 > made && path[i - 1]!.entry.unit === e.unit)) continue;
       reaches = false;
