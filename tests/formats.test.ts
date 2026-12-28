@@ -160,6 +160,7 @@ describe("a glTF's looks and poses", () => {
     const [m] = file.meshes[0]!.paint!.materials;
     expect(m).toMatchObject({ name: "T", color: "#ff0000", alphaCutoff: 0.5 });
     expect([m!.colorMap, m!.emissiveMap, m!.emissive]).toEqual([undefined, undefined, undefined]);
+    expect(file.warnings.join()).toMatch(/1 primitive\(s\) have no places on their material's images/);
   });
 
   // The bones of a figure are often under a node that is hidden; the figure still hangs on them.

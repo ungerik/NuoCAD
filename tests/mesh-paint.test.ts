@@ -144,15 +144,17 @@ describe("an imported mesh's materials", () => {
   });
 
   it("are not decoded when they claim more pixels than a computer holds", () => {
-    const claims = (side: number, depth: number) => {
+    const claims = (side: number, depth: number, color = 6) => {
       const image = encodePng(2, 2, new Uint8Array(16).fill(200)).slice(), v = new DataView(image.buffer);
       v.setUint32(16, side);
       v.setUint32(20, side);
       image[24] = depth;
+      image[25] = color;
       v.setUint32(29, crc32(image.subarray(12, 29)));
       return () => decodeModelImage(image);
     };
     expect(claims(30_000, 8)).toThrow(/larger than the decoder takes/);
+    expect(claims(16_000, 8, 0)).toThrow(/larger than the decoder takes/);
     expect(claims(8193, 16)).toThrow(/larger than the decoder takes/);
     // The largest is taken with either depth: what is wrong with it here is that its pixels are missing.
     for (const depth of [8, 16]) expect(claims(8192, depth)).toThrow(/^(?!.*larger than the decoder takes)/);

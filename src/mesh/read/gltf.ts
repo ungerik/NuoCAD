@@ -119,7 +119,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   const materials = readMaterials(json, mimeOf), bared = new Map<ReadMaterial, ReadMaterial>();
   const meshes: FileMesh[] = [];
   const warnings: string[] = [];
-  let total = 0, points = 0, moved = 0, placements = 0, leftOut = 0, degenerate = 0, stray = 0, hidden = 0, unread = 0;
+  let total = 0, points = 0, moved = 0, placements = 0, leftOut = 0, degenerate = 0, stray = 0, hidden = 0, unread = 0, unplaced = 0;
   /** What a surface alone needs, its colours or its places on the images: null when it cannot be read. The mesh is read
    *  without it, as it was before NuoCAD read colours, so no design made then loses its body. */
   const looks = (index: number | undefined, what: string, count: number): ReturnType<typeof accessor> | null => {
@@ -199,6 +199,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       const uv = own?.uv ? looks(p.attributes![`TEXCOORD_${own.uv.set}`], `mesh ${m}`, count) : null;
       const place = uv && uv.width === 2 && uv.values.length === 2 * count ? uv.values : null;
       if (own?.uv && !place) {
+        if (p.attributes![`TEXCOORD_${own.uv.set}`] === undefined) unplaced++;
         if (!bared.has(own)) bared.set(own, bare(own));
         own = bared.get(own)!;
       }
@@ -280,6 +281,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   if (stray) warnings.push(`${stray} index(es) after the last whole triangle were left out`);
   if (hidden) warnings.push(`${hidden} node(s) the file hides were left out, with what is under them`);
   if (unread) warnings.push(`the colours or image places of ${unread} primitive(s) cannot be read: they show their material's plain colour`);
+  if (unplaced) warnings.push(`${unplaced} primitive(s) have no places on their material's images: they show its plain colour`);
   const missing = missingImages(json, mimeOf);
   if (missing.length) warnings.push(`the image(s) ${missing.join(", ")} cannot be shown: their surfaces have their plain colour`);
   const apart = materials.filter((m) => m.apart).map((m) => m.material.name);

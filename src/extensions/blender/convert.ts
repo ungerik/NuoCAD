@@ -8,7 +8,7 @@ import { ImageBook } from "./images.js";
 import { MaterialReader, type BlendMaterial, type Placement } from "./materials.js";
 import { IDENTITY, inverse, local, mul, scaling, stored, translation, type Mat } from "./matrix.js";
 import { faceCount, readMesh, type LayerWish, type Poly } from "./mesh.js";
-import { arrayOf, MAX_CORNERS, mirror, mirrorOf, repeat, solidify, subdivide, subdivisionOf, thicknessOf } from "./modifiers.js";
+import { arrayOf, MAX_CORNERS, MAX_PAIRS, mirror, mirrorOf, repeat, solidify, subdivide, subdivisionOf, thicknessOf, type Pairs } from "./modifiers.js";
 
 /** The most triangles the model may have (a design's own limit is 5 million a file). Past it, smooth surfaces are
  *  subdivided less. */
@@ -30,7 +30,9 @@ const OTHER: Record<number, string> = { 2: "curve", 3: "surface", 4: "text", 5: 
 /** Modifiers that change how a mesh is lit or split, and neither its shape nor where its images lie. */
 const HARMLESS = /^(EdgeSplit|WeightedNormal|Triangulate|NormalEdit|DataTransfer|WeightVG\w+|Collision)ModifierData$/;
 
-/** A mesh its modifiers make too large; subdivided less it may fit. */
+const COARSER = "its smooth surface has fewer faces than in Blender: it is larger than a design can hold";
+
+/** A mesh its modifiers make too large, which subdivided less may fit. */
 class TooLarge extends BlendError {}
 
 /** Blender: z up. glTF: y up. */
@@ -62,6 +64,8 @@ class Reader {
   private readonly materialOf = new Map<number, number>();
   private readonly worlds = new Map<number, Mat>();
   private steps = 0;
+  /** What the Array modifiers of the whole file may compare. */
+  private readonly joining: Pairs = { pairs: MAX_PAIRS };
 
   constructor(private readonly file: BlendFile, private readonly input: ImportInput) {
     this.images = new ImageBook((path) => input.file(path), (w) => this.warn(w));
@@ -111,8 +115,12 @@ class Reader {
     }
     // Subdivided as Blender shows it, or each by a level less until the whole fits a design.
     const smooth = this.file.holds("SubsurfModifierData");
+    const said = [...this.warnings].map(([what, about]) => [what, [...about]] as const);
     let made = this.build(meshes, smooth ? 0 : MOST_LESS);
     for (let less = 1; smooth && made.triangles > MAX_TRIANGLES && less <= MOST_LESS; less++) {
+      // What was said of the try before may not hold for this one.
+      this.warnings.clear();
+      for (const [what, about] of said) this.warnings.set(what, [...about]);
       made = this.build(meshes, less);
       this.warn("its smooth surfaces have fewer faces than in Blender: the file is larger than a design can hold");
     }
@@ -133,6 +141,7 @@ class Reader {
   private build(from: readonly Item[], less: number): { nodes: GlbNode[]; meshes: GlbMesh[]; triangles: number } {
     const nodes: GlbNode[] = [], meshes: GlbMesh[] = [], known = new Map<string, { mesh: number; triangles: number } | null>();
     let triangles = 0;
+    this.joining.pairs = MAX_PAIRS;
     const units = scaling(this.unit());
     for (const { place, name, data, slots } of from) {
       // Objects that share a mesh, its materials and no modifier of their own share it here too.
@@ -141,11 +150,10 @@ class Reader {
       if (own === undefined) {
         own = null;
         try {
-          const poly = this.modified(place.object, readMesh(data, place.object, this.wish(slots), (w) => this.warn(w, name)), slots.length, less, name);
+          const poly = this.fitting(place.object, () => readMesh(data, place.object, this.wish(slots), (w) => this.warn(w, name)), slots.length, less, name);
           const mesh = this.glb(name, poly, slots);
           if (mesh) own = { mesh: meshes.push(mesh) - 1, triangles: mesh.parts.reduce((n, p) => n + p.indices.length / 3, 0) };
         } catch (e) {
-          if (e instanceof TooLarge && less < MOST_LESS) return { nodes, meshes, triangles: Infinity };
           this.left(e, name);
         }
         known.set(key, own);
@@ -295,11 +303,25 @@ class Reader {
 
   // Modifiers
 
+  /** The mesh with its modifiers, subdivided `less` or as much less as it takes to fit. */
+  private fitting(object: View, mesh: () => Poly, slots: number, less: number, name: string): Poly {
+    for (let own = less; ; own++) {
+      try {
+        return this.modified(object, mesh(), slots, own, name);
+      } catch (e) {
+        if (!(e instanceof TooLarge)) throw e;
+        this.warn(COARSER, name);
+      }
+    }
+  }
+
   private modified(object: View, mesh: Poly, slots: number, less: number, name: string): Poly {
     let m = mesh;
+    /** Whether a subdivision so far can do with a level less. */
+    let finer = false;
     /** A chain of modifiers that each double a mesh soon has more than a computer holds. */
     const fits = (times: number) => {
-      if (times * Math.max(m.corners.length, m.points.length / 3) > MAX_GROWN) throw new TooLarge("with its modifiers it is larger than a design can hold");
+      if (times * Math.max(m.corners.length, m.points.length / 3) > MAX_GROWN) throw new (finer ? TooLarge : BlendError)("with its modifiers it is larger than a design can hold");
     };
     for (const md of object.list("modifiers", "ModifierData")) {
       const kind = md.struct.name;
@@ -315,7 +337,7 @@ class Reader {
         const how = arrayOf(md, m, at && back ? mul(back, this.world(at)) : null);
         if (md.ref("start_cap") || md.ref("end_cap")) this.warn("the caps of its Array modifier are left out", name);
         if (how) {
-          const done = repeat(m, how);
+          const done = repeat(m, how, this.joining);
           if (done.count < how.count) this.warn(`its Array modifier makes ${how.count} copies in Blender and ${done.count} here: more are larger than a design can hold`, name);
           if (done.apart) this.warn("the copies its Array modifier makes are not joined where they touch: they have too many points", name);
           m = done.mesh;
@@ -325,9 +347,10 @@ class Reader {
         fits(2);
         m = solidify(m, thicknessOf(md), slots);
       } else if (kind === "SubsurfModifierData") {
-        const how = subdivisionOf(md), levels = Math.max(Math.min(1, how.levels), how.levels - less);
+        const how = subdivisionOf(md), least = Math.min(1, how.levels), levels = Math.max(least, how.levels - less);
+        finer ||= levels > least;
         const done = subdivide(m, { ...how, levels });
-        if (done.levels < levels) this.warn("its smooth surface has fewer faces than in Blender: it is larger than a design can hold", name);
+        if (done.levels < levels) this.warn(COARSER, name);
         m = done.mesh;
       } else if (kind === "NodesModifierData") {
         const group = md.ref("node_group")?.name ?? "";

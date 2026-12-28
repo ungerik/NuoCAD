@@ -10,6 +10,8 @@ import type { View } from "./file.js";
 const MAX_SIDE = 2048;
 /** The most pixels an image is decoded at (8192 × 8192, as decodeModelImage has it): a small file can claim any number. */
 const MAX_PIXELS = 2 ** 26;
+/** The most bytes the samples of a TIFF may take: twice the largest picture with four of 16 bits a pixel. */
+const MAX_SAMPLES = 2 ** 30;
 
 /** One channel of a composed image: from an image, or null for the whole of it (255). */
 export type Part = { readonly image: View; readonly channel: 0 | 1 | 2 | 3; readonly invert?: boolean; readonly color?: boolean } | null;
@@ -170,54 +172,87 @@ async function three<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 
-/** How many pixels an OpenEXR, TIFF or TGA file says it has; null when that cannot be read. The packages that read them
- *  make room for as many without a question. */
-function claimed({ bytes, kind }: Read): number | null {
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let width: number | undefined, height: number | undefined;
+/** The attributes of an OpenEXR header whose reader takes a fixed length, whatever the file says. */
+const EXR_LENGTHS: Readonly<Record<string, number>> = { box2i: 16, chromaticities: 32, compression: 1, envmap: 1, float: 4, int: 4, lineOrder: 1, rational: 8, tiledesc: 9, timecode: 8, v2f: 8, v3f: 12 };
+
+/** The bytes of a value of a TIFF's types 1 to 13. */
+const TIFF_BYTES = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4];
+/** What a TIFF's picture needs of its directory: size, samples, colours, compression, strips and tiles. */
+const TIFF_TAGS = new Set([256, 257, 258, 259, 262, 266, 273, 277, 278, 279, 284, 292, 293, 317, 320, 322, 323, 324, 325, 338, 339, 347, 512, 513, 514, 515, 519, 520, 521, 529, 530, 532]);
+
+/** The file with its header checked, as the packages that read OpenEXR, TIFF and TGA files believe theirs: they make room
+ *  for any size and follow any list, however long or endless. Throws at a header that is out of order. */
+function checked({ bytes, kind }: Read): Uint8Array<ArrayBuffer> {
+  const out = bytes.slice(), v = new DataView(out.buffer);
+  const damaged = (): never => {
+    throw new Error("its header is damaged");
+  };
+  let width = 0, height = 0;
   try {
     if (kind === "tga") [width, height] = [v.getUint16(12, true), v.getUint16(14, true)];
     else if (kind === "exr") {
-      // The header is a list of attributes: a name, a type, a length and the value; an empty name ends it.
-      let at = 8;
+      // A list of attributes: a name, a type, a length and the value; an empty name ends it. A file of several parts has
+      // such a list for each, and an empty one after the last.
+      let at = 8, more = true;
       const text = () => {
         const from = at;
         while (v.getUint8(at)) at++;
-        return String.fromCharCode(...bytes.subarray(from, Math.min(at++, from + 256)));
+        return String.fromCharCode(...out.subarray(from, Math.min(at++, from + 256)));
       };
-      for (let name = text(); name; name = text()) {
-        text();
-        const size = v.getUint32(at, true);
-        at += 4;
-        if (name === "dataWindow") [width, height] = [0, 4].map((k) => v.getInt32(at + 8 + k, true) - v.getInt32(at + k, true) + 1);
-        at += size;
+      while (more) {
+        more = false;
+        for (let name = text(); name; name = text()) {
+          more = (out[5]! & 16) !== 0;
+          const type = text(), size = v.getUint32(at, true), end = (at += 4) + size;
+          if (size !== (EXR_LENGTHS[type] ?? size)) damaged();
+          if (type === "chlist") {
+            // Channels: a name and 16 bytes each, and an empty name.
+            while (text()) at += 16;
+            if (at !== end) damaged();
+          }
+          if (type === "box2i" && name === "dataWindow") {
+            const [w, h] = [0, 4].map((k) => v.getInt32(at + 8 + k, true) - v.getInt32(at + k, true) + 1) as [number, number];
+            if (!(w > 0 && h > 0)) damaged();
+            if (w * h > width * height) [width, height] = [w, h];
+          }
+          at = end;
+        }
       }
     } else {
-      const little = bytes[0] === 0x49, tags = v.getUint32(4, little);
-      // A directory cut short still counts as far as it goes, for its reader too.
-      for (let k = 0, at = tags + 2; k < v.getUint16(tags, little) && at + 12 <= bytes.length; k++, at += 12) {
-        const tag = v.getUint16(at, little), type = v.getUint16(at + 2, little);
-        if (tag !== 256 && tag !== 257) continue;
-        // One number of 16 or 32 bits, which stands in the entry itself.
-        const value = v.getUint32(at + 4, little) !== 1 ? undefined : type === 3 ? v.getUint16(at + 8, little) : type === 4 ? v.getUint32(at + 8, little) : undefined;
-        if (value === undefined) return null;
-        if (tag === 256) width = value;
-        else height = value;
+      const little = out[0] === 0x49, directory = v.getUint32(4, little), entries = v.getUint16(directory, little);
+      const number = new Map<number, number>();
+      for (let k = 0, at = directory + 2; k < entries; k++, at += 12) {
+        const tag = v.getUint16(at, little), type = v.getUint16(at + 2, little), count = v.getUint32(at + 4, little), length = (TIFF_BYTES[type] ?? 0) * count;
+        if (!TIFF_TAGS.has(tag)) {
+          // Further directories, a camera's notes: emptied, as they are read too.
+          v.setUint16(at, 0, little);
+          v.setUint16(at + 2, 1, little);
+          v.setUint32(at + 4, 0, little);
+          continue;
+        }
+        const from = length <= 4 ? at + 8 : v.getUint32(at + 8, little);
+        if (!length || from + length > out.length) damaged();
+        number.set(tag, type === 3 ? v.getUint16(from, little) : type === 4 ? v.getUint32(from, little) : 0);
       }
+      // The first picture alone is shown: no other follows.
+      const next = directory + 2 + 12 * entries;
+      if (next + 4 <= out.length) v.setUint32(next, 0, little);
+      const samples = number.get(277) ?? 1, bits = number.get(258) ?? 1;
+      [width, height] = [number.get(256) ?? 0, number.get(257) ?? 0];
+      if ((width * height * samples * bits) / 8 > MAX_SAMPLES || (number.get(322) ?? 0) * (number.get(323) ?? 0) > MAX_PIXELS) damaged();
     }
   } catch {
-    return null;
+    damaged();
   }
-  return width !== undefined && height !== undefined && width > 0 && height > 0 ? width * height : null;
+  if (!(width > 0 && height > 0)) damaged();
+  if (width * height > MAX_PIXELS) throw new Error("it has more than 67 million pixels");
+  return out;
 }
 
 async function decoded(r: Read, color: boolean): Promise<Rgba8> {
   if (r.kind === "png" || r.kind === "jpeg") return decodeModelImage(r.bytes);
   if (r.kind === "webp") throw new Error("NuoCAD does not put a WebP image together with others: save it as PNG");
-  const pixels = claimed(r);
-  if (pixels === null) throw new Error("it does not say how large it is");
-  if (pixels > MAX_PIXELS) throw new Error("it has more than 67 million pixels");
-  const buffer = r.bytes.slice().buffer;
+  const { buffer } = checked(r);
   if (r.kind === "exr") {
     const [{ EXRLoader }, { FloatType, RedFormat }] = await three(() => Promise.all([import("three/examples/jsm/loaders/EXRLoader.js"), import("three")]));
     const loader = new EXRLoader();

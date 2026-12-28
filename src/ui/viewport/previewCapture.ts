@@ -48,15 +48,15 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array |
   return null;
 }
 
-/** The longest a preview waits for its textures: a Save's file picker opens only within seconds of the click. */
-const TEXTURES_MS = 700;
+/** The longest a Save's preview waits for its images: the file picker opens only within seconds of the click. */
+export const SAVE_TEXTURES_MS = 700;
 
 /** The design as `cam` sees it, as max-compressed PNG bytes; null when nothing is on show, it can't be drawn or another
- *  design was opened while its images loaded. */
-export async function capturePreview(cam: OrbitCamera, width = THUMB_WIDTH, height = THUMB_HEIGHT): Promise<Uint8Array | null> {
+ *  design was opened while its images loaded, for `texturesMs` at most. */
+export async function capturePreview(cam: OrbitCamera, width = THUMB_WIDTH, height = THUMB_HEIGHT, texturesMs = SAVE_TEXTURES_MS): Promise<Uint8Array | null> {
   const design = useStore.getState().designs, left = () => useStore.getState().designs !== design;
   if (agentCanvasReady()) {
-    await texturesReady(TEXTURES_MS);
+    await texturesReady(texturesMs);
     if (left()) return null;
     try {
       const drawn = drawModel(cam, { width, height, grid: false, axes: false, ids: null, cleanModel: true });
@@ -66,7 +66,7 @@ export async function capturePreview(cam: OrbitCamera, width = THUMB_WIDTH, heig
       // Fall through to software renderer
     }
   }
-  await paintsReady();
+  await paintsReady(texturesMs);
   if (left()) return null;
   const scene = softwareScene();
   if (!scene) return null;

@@ -21,6 +21,7 @@ import {
 } from "../../storage/index";
 import { errorText } from "../../util/error";
 import { saveDesign } from "../file";
+import { TEXTURES_MS } from "../paints";
 import { useStore } from "../store";
 import {
   addOpenDesignScreenshot,
@@ -208,9 +209,12 @@ export function SaveDialog() {
   if (!open) return null;
 
   const captureShot = async (setAsPreview: boolean) => {
-    const fullPng = await previewRef.current?.capturePng(FULL_SHOT_WIDTH, FULL_SHOT_HEIGHT);
+    const { designs } = useStore.getState(), another = () => useStore.getState().designs !== designs;
+    const fullPng = await previewRef.current?.capturePng(FULL_SHOT_WIDTH, FULL_SHOT_HEIGHT, TEXTURES_MS);
+    if (another()) return setError("another design was opened meanwhile, so no picture was taken");
     if (!fullPng) return setError("Could not capture a preview image from the current viewport.");
     const previewPng = setAsPreview ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? fullPng) : undefined;
+    if (another()) return setError("another design was opened meanwhile, so no picture was taken");
     const cam = previewRef.current?.getCamera();
     const res = addOpenDesignScreenshot({
       pngBytes: fullPng,
@@ -241,8 +245,10 @@ export function SaveDialog() {
     const { signal } = (stopRef.current = new AbortController());
     try {
       // A picture that could not be taken keeps the design's; a design without a body has none.
-      const none = useStore.getState().snapshot?.bodies.length ? undefined : null;
+      const { snapshot, designs } = useStore.getState(), none = snapshot?.bodies.length ? undefined : null;
       const previewPng = shotsState.preview.mode === "auto" ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? none) : undefined;
+      // Another design opened meanwhile, by another client: the place chosen is not for it.
+      if (useStore.getState().designs !== designs) return setError("another design was opened meanwhile, so nothing was written");
       if (tab === "local-file") {
         const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng });
         if (ok) close();

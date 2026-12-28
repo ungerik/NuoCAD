@@ -107,15 +107,17 @@ function shownPaints(s: Pick<ReturnType<typeof useStore.getState>, "snapshot" | 
   return [...out];
 }
 
-/** Loads the pixels of what is on show, for a view that draws no textures; at once when they are there. */
-export async function paintsReady(): Promise<void> {
-  await paintPixels.want(shownPaints(useStore.getState()), colorMaps);
+/** Loads the pixels of what is on show, for a view that draws no textures; at once when they are there. `ms`: the longest
+ *  to wait for them. */
+export async function paintsReady(ms?: number): Promise<void> {
+  const loaded = paintPixels.want(shownPaints(useStore.getState()), colorMaps);
+  await (ms === undefined ? loaded : Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, ms))]));
 }
 
 const wantTextures = (paints: readonly TessellationPaint[]) => textures.want(paints.flatMap((p) => p.materials.flatMap((m) => texturesOf(m).map((t) => keyOf(p.asset!, t)))));
 
 /** The longest a picture waits for its images. */
-const TEXTURES_MS = 5000;
+export const TEXTURES_MS = 5000;
 
 /** Whether the viewport draws the bodies on show with their images, waiting for those still loading: a picture taken right
  *  after an import would show plain colours otherwise. */
@@ -130,7 +132,7 @@ export async function texturesReady(ms = TEXTURES_MS): Promise<boolean> {
   clearTimeout(timer);
   // React puts them into the scene; a hidden tab draws no frame to wait for.
   await new Promise((resolve) => setTimeout(resolve, 50));
-  return !left;
+  return !loading();
 }
 
 /** Keeps the images of the bodies on show loaded while the viewport is mounted. */

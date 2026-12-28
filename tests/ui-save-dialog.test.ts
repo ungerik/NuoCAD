@@ -1,12 +1,20 @@
 // @vitest-environment happy-dom
 // The Save dialog in a page (src/ui/dialogs/SaveDialog.tsx): what it offers after a save ran into another design.
 
-import { act, createElement } from "react";
+import { act, createElement, forwardRef, useImperativeHandle } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { opfsLocator, StorageError, StorageRegistry, type SaveOptions, type StorageBackend } from "../src/storage/index.js";
 
-vi.mock("../src/ui/viewport/PreviewViewport", () => ({ PreviewViewport: () => null }));
+/** What the picture of a preview does; how long each waited for images. */
+let picture: () => Uint8Array | null = () => null;
+const waits: (number | undefined)[] = [];
+vi.mock("../src/ui/viewport/PreviewViewport", () => ({
+  PreviewViewport: forwardRef((_props: object, ref) => {
+    useImperativeHandle(ref, () => ({ capturePng: async (_w: number, _h: number, ms?: number) => (waits.push(ms), picture()), getCamera: () => null, fitView: () => undefined }));
+    return null;
+  }),
+}));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { SaveDialog } = await import("../src/ui/dialogs/SaveDialog.js");
@@ -27,6 +35,8 @@ const typeName = (from: string, to: string) => act(async () => {
 
 beforeEach(async () => {
   saves.splice(0);
+  waits.splice(0);
+  picture = () => null;
   hangs = false;
   const registry = new StorageRegistry();
   registry.register({
@@ -93,6 +103,20 @@ describe("Reload Latest", () => {
     expect(asked).toHaveBeenCalledOnce();
     expect(document.querySelector(".save-modal")).not.toBeNull();
     expect(useStore.getState().doc.changed).toBe(true);
+  });
+});
+
+describe("a design opened by another client while the picture is taken", () => {
+  it("is not written to the place chosen for the one before, nor given its screenshot", async () => {
+    picture = () => (useStore.setState({ designs: useStore.getState().designs + 1 }), new Uint8Array(1));
+    await click("Save");
+    expect(saves).toEqual([]);
+    expect(document.querySelector(".storage-error")!.textContent).toContain("another design was opened meanwhile, so nothing was written");
+    const shot = [...document.querySelectorAll<HTMLButtonElement>(".save-modal button")].find((b) => /screenshot/i.test(b.textContent ?? ""))!;
+    await act(async () => (shot.click(), await new Promise((r) => setTimeout(r, 20))));
+    expect(document.querySelector(".storage-error")!.textContent).toContain("so no picture was taken");
+    // A Save's file picker cannot wait for images; a screenshot can.
+    expect(waits).toEqual([undefined, 5000]);
   });
 });
 

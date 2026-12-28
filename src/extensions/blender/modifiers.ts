@@ -200,11 +200,15 @@ export function arrayOf(md: View, mesh: Poly, offsetObject: Mat | null): Repeat 
 
 /** The most pairs of points compared to join copies: a few seconds. A mesh smaller than the distance it merges at compares
  *  each of its points with each. */
-const MAX_PAIRS = 300_000_000;
+export const MAX_PAIRS = 300_000_000;
+/** How many of them are left, for the modifiers of a file together. */
+export interface Pairs {
+  pairs: number;
+}
 
 /** The copies, and how many there are: fewer than asked where they would grow past MAX_CORNERS. `apart`: they are too many
  *  and too fine to be joined. */
-export function repeat(m: Poly, how: Repeat): { mesh: Poly; count: number; apart?: true } {
+export function repeat(m: Poly, how: Repeat, left: Pairs = { pairs: MAX_PAIRS }): { mesh: Poly; count: number; apart?: true } {
   const n = m.points.length / 3, corners = m.corners.length, faces = faceCount(m);
   const count = Math.min(how.count, Math.max(1, Math.floor(MAX_CORNERS / Math.max(1, corners, n))));
   const points = new Float64Array(3 * n * count);
@@ -231,7 +235,6 @@ export function repeat(m: Poly, how: Repeat): { mesh: Poly; count: number; apart
   const all: Poly = { points, starts, corners: tiled(m.corners, n), slots: tiled(m.slots), uvs: m.uvs && tiled(m.uvs), colors: m.colors && tiled(m.colors), creases, corner };
   if (how.merge === undefined || count < 2) return { mesh: all, count };
   const to = Int32Array.from({ length: n * count }, (_, i) => i);
-  const left = { pairs: MAX_PAIRS };
   for (let k = 1; k < count; k++) joinCopies(points, n, k - 1, k, how.merge, to, left);
   if (how.mergeEnds && count > 2) joinCopies(points, n, count - 1, 0, how.merge, to, left, true);
   if (left.pairs < 0) return { mesh: all, count, apart: true };
@@ -239,7 +242,7 @@ export function repeat(m: Poly, how: Repeat): { mesh: Poly; count: number; apart
 }
 
 /** Maps each vertex of copy `b` onto the nearest of copy `a` within `gap`. */
-function joinCopies(p: Float64Array, n: number, a: number, b: number, gap: number, to: Int32Array, left: { pairs: number }, ends = false): void {
+function joinCopies(p: Float64Array, n: number, a: number, b: number, gap: number, to: Int32Array, left: Pairs, ends = false): void {
   const cell = Math.max(gap, 1e-9), key = (x: number, y: number, z: number) => `${x} ${y} ${z}`;
   const at = (i: number) => [0, 1, 2].map((k) => Math.floor(p[3 * i + k]! / cell)) as [number, number, number];
   const grid = new Map<string, number[]>();
@@ -383,9 +386,9 @@ export function solidify(m: Poly, how: Thickness, slots: number): Poly {
       else uses.set(key, { count: 1, c, d, f });
     }
     const shell = (inner: boolean) => {
-      // The side that is the mesh's own keeps its material, the new one may have another. A negative thickness grows the
-      // other way, so the mesh's own side is then the inner one.
-      const isNew = inner === (how.offset <= 0 === how.thickness > 0);
+      // The mesh's own faces are the outer side, or with Flip the inner one, whichever way the thickness goes. The other
+      // side is new and may have another material.
+      const isNew = inner !== turned;
       if (isNew && !how.shell) return;
       // The inner side faces the other way.
       for (let i = 0; i < e - s; i++) {

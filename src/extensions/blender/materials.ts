@@ -75,12 +75,19 @@ const constant = (...value: number[]): Ink => ({ value });
 const WHITE = constant(1, 1, 1, 1);
 /** The longest way from a material's output to a colour, in nodes: each input is worked out once, so only this bounds it. */
 const MAX_DEPTH = 500;
-/** The most groups inside each other, and the most nodes and links read for all of a file's materials. */
+/** The most groups inside each other, and the most nodes, links and inputs read for all of a file's materials. */
 const MAX_LEVEL = 32;
 const MAX_STEPS = 2_000_000;
 const GREY = constant(0.5, 0.5, 0.5, 1);
 
 const kind = (n: View): string => (n.has("idname") ? n.text("idname") : "").replace(/^Undefined\[(\w+)\]$/, "$1");
+
+/** A node's inputs, in order and by what they are called; the first of a name counts. */
+interface Inputs {
+  readonly all: readonly View[];
+  readonly ids: ReadonlyMap<string, View>;
+  readonly names: ReadonlyMap<string, View>;
+}
 
 function graphOf(tree: View, outside?: Graph["outside"]): Graph {
   const links = new Map<number, { node: View; socket: View }>();
@@ -97,6 +104,7 @@ export class MaterialReader {
   private depth = 0;
   private steps = 0;
   private notes = new Set<string>();
+  private readonly inputsOf = new Map<number, Inputs>();
 
   constructor(private readonly images: ImageBook, private readonly say: (what: string) => void) {}
 
@@ -125,8 +133,22 @@ export class MaterialReader {
 
   private opened(tree: View, outside?: Graph["outside"]): Graph {
     const graph = graphOf(tree, outside);
-    if ((this.steps += graph.nodes.length + graph.links.size) > MAX_STEPS) throw new BlendError("they hold each other too many times over");
+    this.count(graph.nodes.length + graph.links.size);
     return graph;
+  }
+
+  private count(steps: number): void {
+    if ((this.steps += steps) > MAX_STEPS) throw new BlendError("they hold each other too many times over");
+  }
+
+  private inputs(node: View): Inputs {
+    let own = this.inputsOf.get(node.key);
+    if (!own) {
+      const all = node.list("inputs"), by = (name: string) => new Map(all.map((s) => [s.text(name), s] as const).reverse());
+      this.count(all.length);
+      this.inputsOf.set(node.key, (own = { all, ids: by("identifier"), names: by("name") }));
+    }
+    return own;
   }
 
   /** One node further from the output. A way cut short would give a colour that is not the material's. */
@@ -135,8 +157,8 @@ export class MaterialReader {
   }
 
   private input(node: View, name: string): View | null {
-    const all = node.list("inputs");
-    return all.find((s) => s.text("identifier") === name) ?? all.find((s) => s.text("name") === name) ?? null;
+    const { ids, names } = this.inputs(node);
+    return ids.get(name) ?? names.get(name) ?? null;
   }
 
   /** What an input is linked to, through reroutes and in and out of groups; null for an input with its own value. */
@@ -149,12 +171,12 @@ export class MaterialReader {
       if (from.node.num("flag", 0) & 512) {
         // A node switched off (muted) hands on its first input of the output's kind, a linked one before others; never the
         // factor of a Mix.
-        const alike = from.node.list("inputs").filter((x) => x.num("type", 0) === from.socket.num("type", 0) && !x.text("identifier").startsWith("Factor"));
+        const alike = this.inputs(from.node).all.filter((x) => x.num("type", 0) === from.socket.num("type", 0) && !x.text("identifier").startsWith("Factor"));
         const inner = alike.find((x) => g.links.has(x.key)) ?? alike[0];
         if (!inner) return { graph: g, value: s };
         s = inner;
       } else if (type === "NodeReroute") {
-        const inner = from.node.list("inputs")[0];
+        const inner = this.inputs(from.node).all[0];
         if (!inner) return { graph: g, value: s };
         s = inner;
       } else if (type === "ShaderNodeGroup" || (type === "" && from.node.num("type") === 2)) {
@@ -164,13 +186,13 @@ export class MaterialReader {
         if (!inside) g.inside.set(from.node.key, (inside = this.opened(tree, { graph: g, node: from.node })));
         const outputs = inside.nodes.filter((n) => kind(n) === "NodeGroupOutput");
         const out = outputs.find((n) => n.num("flag") & 64) ?? outputs[0];
-        const inner = out?.list("inputs").find((x) => x.text("identifier") === from.socket.text("identifier"));
+        const inner = out && this.inputs(out).ids.get(from.socket.text("identifier"));
         if (!inner) return { graph: g, value: s };
         g = inside;
         s = inner;
       } else if (type === "NodeGroupInput" && g.outside) {
         const { graph: outer, node } = g.outside;
-        const inner = node.list("inputs").find((x) => x.text("identifier") === from.socket.text("identifier"));
+        const inner = this.inputs(node).ids.get(from.socket.text("identifier"));
         if (!inner) return { graph: g, value: s };
         g = outer;
         s = inner;
@@ -236,10 +258,10 @@ export class MaterialReader {
       case "ShaderNodeMath":
         return this.math(graph, node);
       case "ShaderNodeMixRGB":
-        return this.mix(this.ink(graph, node, "Fac", constant(0.5)), this.ink(graph, node, "Color1", WHITE), this.ink(graph, node, "Color2", WHITE), node.num("custom1", 0));
+        return this.mix(this.ink(graph, node, "Fac", constant(0.5)), () => this.ink(graph, node, "Color1", WHITE), () => this.ink(graph, node, "Color2", WHITE), node.num("custom1", 0));
       case "ShaderNodeMix": {
         const storage = node.ref("storage"), data = storage?.num("data_type", 2) ?? 2, end = data === 0 ? "Float" : data === 1 ? "Vector" : "Color";
-        return this.mix(this.ink(graph, node, "Factor_Float", constant(0.5)), this.ink(graph, node, `A_${end}`, WHITE), this.ink(graph, node, `B_${end}`, WHITE), data === 2 ? storage?.num("blend_type", 0) ?? 0 : 0);
+        return this.mix(this.ink(graph, node, "Factor_Float", constant(0.5)), () => this.ink(graph, node, `A_${end}`, WHITE), () => this.ink(graph, node, `B_${end}`, WHITE), data === 2 ? storage?.num("blend_type", 0) ?? 0 : 0);
       }
       case "ShaderNodeValToRGB": {
         const inner = this.ink(graph, node, "Fac", constant(0.5));
@@ -277,7 +299,7 @@ export class MaterialReader {
   private firstInput(graph: Graph, node: View, names: readonly string[]): Ink {
     let first: Ink | undefined;
     for (const n of names) {
-      const s = node.list("inputs").find((x) => x.text("name") === n);
+      const s = this.inputs(node).names.get(n);
       if (!s) continue;
       const i = this.inkOf(graph, s);
       if (i.image || i.layer !== undefined) return i;
@@ -287,7 +309,7 @@ export class MaterialReader {
   }
 
   private math(graph: Graph, node: View): Ink {
-    const [a, b] = node.list("inputs").map((s) => this.inkOf(graph, s)) as [Ink?, Ink?];
+    const [a, b] = this.inputs(node).all.slice(0, 2).map((s) => this.inkOf(graph, s)) as [Ink?, Ink?];
     if (!a || !b) return a ?? constant(0.5);
     const x = a.value[0] ?? 0, y = b.value[0] ?? 0, op = node.num("custom1", 0);
     // 0 add, 1 subtract, 2 multiply, 3 divide, 10 power.
@@ -302,11 +324,13 @@ export class MaterialReader {
     return image;
   }
 
-  private mix(fac: Ink, a: Ink, b: Ink, blend: number): Ink {
+  /** A side the factor leaves out is not read. */
+  private mix(fac: Ink, first: () => Ink, second: () => Ink, blend: number): Ink {
     const t = fac.image ? 0.5 : Math.max(0, Math.min(1, fac.value[0] ?? 0.5));
     const loaded = (i: Ink) => i.image !== undefined || i.layer !== undefined;
-    if (!fac.image && t === 0) return a;
-    if (!fac.image && t === 1 && blend === 0) return b;
+    if (!fac.image && t === 0) return first();
+    if (!fac.image && t === 1 && blend === 0) return second();
+    const a = first(), b = second();
     const pair = (f: (x: number, y: number) => number) => [0, 1, 2, 3].map((k) => (k === 3 ? 1 : f(a.value[k] ?? a.value[0] ?? 1, b.value[k] ?? b.value[0] ?? 1)));
     if (blend === 2 && !(a.image && b.image) && !(a.layer !== undefined && b.layer !== undefined)) {
       // Multiplied: the images' or the mesh's colours by the other's colour, as far as the factor says.
@@ -343,7 +367,7 @@ export class MaterialReader {
       if (type === "ShaderNodeTexCoord") return from.socket.text("name") === "UV" ? done(null) : null;
       if (type === "ShaderNodeNewGeometry") return null;
       if (type === "ShaderNodeMapping") map = after(map, this.mapping(from.graph, from.node));
-      const inner = this.input(from.node, "Vector") ?? from.node.list("inputs")[0];
+      const inner = this.input(from.node, "Vector") ?? this.inputs(from.node).all[0];
       if (!inner) return done(null);
       if (type !== "ShaderNodeMapping") this.notes.add("a change to where its image lies is left out");
       g = from.graph;
@@ -422,7 +446,7 @@ export class MaterialReader {
       case "ShaderNodeHoldout":
         return { ...rest, color: color(), metallic: none, roughness: one, alpha: none, invisible: true };
       case "ShaderNodeMixShader": {
-        const [fac, first, second] = node.list("inputs");
+        const [fac, first, second] = this.inputs(node).all;
         if (!fac || !first || !second) return null;
         const a = this.surface(graph, first), b = this.surface(graph, second), t = this.inkOf(graph, fac);
         if (!a || !b) return a ?? b;
@@ -437,7 +461,7 @@ export class MaterialReader {
         return known && t.value[0]! > 0.5 ? b : a;
       }
       case "ShaderNodeAddShader": {
-        const [first, second] = node.list("inputs");
+        const [first, second] = this.inputs(node).all;
         const a = first ? this.surface(graph, first) : null, b = second ? this.surface(graph, second) : null;
         if (!a || !b) return a ?? b;
         const [base, light] = a.unlit ? [b, a] : [a, b];
@@ -523,7 +547,7 @@ export class MaterialReader {
       metallic: value(metal, 0),
       roughness: value(rough, 0.5),
       ...(s.unlit ? { unlit: true as const } : {}),
-      ...(cut ? { alphaCutoff: method === 3 ? ma.num("alpha_threshold", 0.5) : 0.5 * opacity } : alphaMapped || opacity < 1 ? { blend: true as const } : {}),
+      ...(cut ? { alphaCutoff: method === 3 ? ma.num("alpha_threshold", 0.5) : 0.5 * opacity || 0.5 } : alphaMapped || opacity < 1 ? { blend: true as const } : {}),
       ...(colorMap ? { colorMap } : {}),
       ...(normalMap ? { normalMap: { ...normalMap, scale: s.normal!.strength } } : {}),
       ...(surfaceMap ? { surfaceMap } : {}),

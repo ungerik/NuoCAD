@@ -195,29 +195,38 @@ describe("a made-up .blend file", () => {
       w.scene([w.object("Cube", cubeIn(w, [w.material("Skin", { use_nodes: 1, nodetree: w.tree(t) })]))]);
       return (await made(w, { [name]: bytes })).warnings;
     };
-    // The directory names one entry more than the file has room for.
-    const tiff = (type: number, count = 1) => {
-      const b = new Uint8Array(8 + 2 + 24), v = new DataView(b.buffer);
-      b.set([0x49, 0x49, 0x2a, 0, 8]);
-      v.setUint16(8, 3, true);
-      [256, 257].forEach((tag, i) => {
-        v.setUint16(10 + 12 * i, tag, true);
-        v.setUint16(12 + 12 * i, type, true);
-        v.setUint32(14 + 12 * i, count, true);
-        v.setUint32(18 + 12 * i, 12_000, true);
+    // A directory of a TIFF; `more`: further entries. The next one follows at `next`.
+    const tiff = (side: number, type = 4, count = 1, more: readonly (readonly [tag: number, type: number, count: number, value: number])[] = [], next = 0) => {
+      const entries = [[256, type, count, side], [257, type, count, side], ...more] as const;
+      const b = new Uint8Array(8 + 2 + 12 * entries.length + 4 + 16).fill(200), v = new DataView(b.buffer);
+      b.set([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]);
+      v.setUint16(8, entries.length, true);
+      entries.forEach((e, i) => {
+        v.setUint16(10 + 12 * i, e[0], true);
+        v.setUint16(12 + 12 * i, e[1], true);
+        v.setUint32(14 + 12 * i, e[2], true);
+        v.setUint32(18 + 12 * i, e[3], true);
       });
+      v.setUint32(b.length - 20, next, true);
       return b;
     };
-    expect(await said("a.tif", tiff(4))).toMatch(/more than 67 million pixels/);
-    expect(await said("a.tif", tiff(12))).toMatch(/does not say how large it is/);
-    expect(await said("a.tif", tiff(4, 2))).toMatch(/does not say how large it is/);
+    expect(await said("a.tif", tiff(12_000))).toMatch(/more than 67 million pixels/);
+    for (const bytes of [tiff(12_000, 12), tiff(12_000, 4, 2), tiff(2).subarray(0, 30)]) expect(await said("a.tif", bytes)).toMatch(/its header is damaged/);
+    // A whole picture is shown, though its directory names itself as the next one, and as one inside it, and has a list
+    // without an end.
+    const picture = [[258, 3, 1, 8], [259, 3, 1, 1], [262, 3, 1, 1], [273, 4, 1, 8 + 2 + 12 * 10 + 4], [277, 3, 1, 1], [279, 4, 1, 4], [330, 4, 1, 8], [40_000, 3, 0xffffffff, 8]] as const;
+    expect(await said("a.tif", tiff(2, 4, 1, picture, 8))).toBe("");
+    expect(await said("a.tif", tiff(8000, 4, 1, [[258, 3, 1, 64], [277, 3, 1, 60_000]]))).toMatch(/its header is damaged/);
     // A small window in a comment, 40 KB of it, then the window that counts.
     const attribute = (name: string, type: string, value: Uint8Array) => [...Buffer.from(`${name}\0${type}\0`), ...new Uint8Array(Uint32Array.of(value.length).buffer), ...value];
     const box = (side: number) => new Uint8Array(Int32Array.of(0, 0, side - 1, side - 1).buffer);
-    const comment = new Uint8Array(40_000);
+    const comment = new Uint8Array(40_000), start = [0x76, 0x2f, 0x31, 0x01, 2, 0, 0, 0];
     comment.set(attribute("dataWindow", "box2i", box(2)));
-    const exr = Uint8Array.from([0x76, 0x2f, 0x31, 0x01, 2, 0, 0, 0, ...attribute("comments", "string", comment), ...attribute("dataWindow", "box2i", box(20_000)), 0]);
+    const exr = Uint8Array.from([...start, ...attribute("comments", "string", comment), ...attribute("dataWindow", "box2i", box(20_000)), 0]);
     expect(await said("a.exr", exr)).toMatch(/more than 67 million pixels/);
+    // Its reader takes four bytes of a whole number however long the file says it is: the window hides in the rest.
+    const hidden = new Uint8Array(Buffer.concat([new Uint8Array(4), Uint8Array.from(attribute("dataWindow", "box2i", box(20_000)))]));
+    expect(await said("a.exr", Uint8Array.from([...start, ...attribute("count", "int", hidden), ...attribute("dataWindow", "box2i", box(2)), 0]))).toMatch(/its header is damaged/);
   });
 
   it("shows a cut-out in glass, and cuts it at half of what the image leaves", async () => {
@@ -228,10 +237,14 @@ describe("a made-up .blend file", () => {
       return w.material(`Leaf ${blend_method}`, { use_nodes: 1, nodetree: w.tree(t), blend_method, ...own });
     };
     const glass = { "Transmission Weight": 1 };
-    w.scene([w.object("Cube", cubeIn(w, [leaf(0, glass), leaf(4, glass), leaf(3, glass, { alpha_threshold: 0.75 }), leaf(5, glass)]))]);
+    // An image's alpha times nothing: not there at all.
+    const gone = new NodeTree(), none = w.node(gone, "ShaderNodeMath", { Value: w.node(gone, "ShaderNodeTexImage", {}, { id: w.add("Image", { id: { name: "IMLeaf" }, filepath: "//leaf.png", source: 1 }, "IM") }), Value_001: 0 }, { custom1: 2 });
+    w.node(gone, "ShaderNodeOutputMaterial", { Surface: w.node(gone, "ShaderNodeBsdfPrincipled", { Alpha: none }) }, { flag: 64 });
+    w.scene([w.object("Cube", cubeIn(w, [leaf(0, glass), leaf(4, glass), leaf(3, glass, { alpha_threshold: 0.75 }), leaf(5, glass), w.material("Gone", { use_nodes: 1, nodetree: w.tree(gone), blend_method: 4 })]))]);
     const { materials } = (await made(w, { "leaf.png": encodePng(2, 2, new Uint8Array(16).fill(255)) })).file.meshes[0]!.paint!;
     for (const m of materials.slice(0, 3)) expect(m.alphaCutoff).toBeLessThan(m.opacity);
-    expect(materials.map((m) => m.alphaCutoff)).toEqual([0.5, 0.5, 0.75, undefined]);
+    expect(materials.slice(0, 4).map((m) => m.alphaCutoff)).toEqual([0.5, 0.5, 0.75, undefined]);
+    expect(materials[4]!.alphaCutoff).toBeGreaterThan(materials[4]!.opacity);
     expect(materials[3]).toMatchObject({ opacity: 0.25, blend: true });
   });
 
@@ -244,8 +257,15 @@ describe("a made-up .blend file", () => {
       w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": from }) }, { flag: 64 });
       return w.material(`Chain ${n}`, { use_nodes: 1, nodetree: w.tree(t) });
     };
-    w.scene([w.object("Cube", cubeIn(w, [chain(200), chain(600)]))]);
+    // What a factor of 0 leaves out may be as long as it likes.
+    const t = new NodeTree();
+    let long = w.node(t, "ShaderNodeInvert", { Color: [1, 0, 0, 1] });
+    for (let k = 0; k < 600; k++) long = w.node(t, "ShaderNodeInvert", { Color: long });
+    w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": w.node(t, "ShaderNodeMixRGB", { Fac: 0, Color1: [0, 1, 0, 1], Color2: long }) }) }, { flag: 64 });
+    w.scene([w.object("Cube", cubeIn(w, [chain(200), chain(600), w.material("Aside", { use_nodes: 1, nodetree: w.tree(t) })]))]);
     const m = await made(w);
+    expect(m.file.meshes[0]!.paint!.materials[2]).toMatchObject({ name: "Aside", color: "#00ff00" });
+    expect(m.warnings).not.toMatch(/Aside/);
     expect(m.file.meshes[0]!.paint!.materials[0]).toMatchObject({ name: "Chain 200", color: "#ff0000" });
     expect(m.warnings).toMatch(/`Chain 600`: its nodes cannot be read \(they lie more than 500 deep\)/);
     expect(m.warnings).not.toMatch(/Chain 200/);
@@ -294,11 +314,20 @@ describe("a made-up .blend file", () => {
   it("subdivides a mesh less that its other modifiers would make too large", async () => {
     const w = new BlendWriter(), mirrors = [0, 1].map(() => w.add("MirrorModifierData", { modifier: { mode: 1 }, flag: 8 | 16 | 32 }));
     const mesh = w.mesh("Large", CORNERS, [...FACES, ...FACES, ...FACES]);
-    w.scene([w.object("Large", mesh, { modifiers: w.list([w.add("SubsurfModifierData", { modifier: { mode: 1 }, subdivType: 1, levels: 6 }), ...mirrors], "modifier") })]);
+    w.scene([w.object("Large", mesh, { modifiers: w.list([w.add("SubsurfModifierData", { modifier: { mode: 1 }, subdivType: 1, levels: 6 }), ...mirrors], "modifier") }),
+      w.object("Ball", cubeIn(w), { modifiers: w.list([w.add("SubsurfModifierData", { modifier: { mode: 1 }, subdivType: 0, levels: 5 })], "modifier"), loc: [9, 0, 0] })]);
     const r = await convert(w.file());
     if (!r.ok || r.kept) throw new Error(JSON.stringify(r));
-    expect(r.warnings.join()).toMatch(/smooth surfaces have fewer faces than in Blender/);
-    expect(r.warnings.join()).not.toMatch(/Large/);
+    expect(r.warnings).toEqual(["`Large`: its smooth surface has fewer faces than in Blender: it is larger than a design can hold"]);
+    // The others keep theirs, and one that no subdivision made large is left out at once.
+    expect(importMeshFile(readMeshFile(r.bytes, "glb", "x"), { gap: 0 }).meshes.map((m) => m.mesh.indices.length / 3)).toContain(2 * 6 * 4 ** 5);
+    const v = new BlendWriter(), grid = v.mesh("Grid", CORNERS, Array.from({ length: 50_000 }, (_, k) => FACES[k % 6]!));
+    const thrice = [0, 1, 2].map(() => v.add("MirrorModifierData", { modifier: { mode: 1 }, flag: 8 | 16 | 32 }));
+    const smooth = () => v.list([v.add("SubsurfModifierData", { modifier: { mode: 1 }, subdivType: 0, levels: 3 })], "modifier");
+    v.scene([v.object("Grid", grid, { modifiers: v.list(thrice, "modifier") }), v.object("Ball", cubeIn(v), { modifiers: smooth() })]);
+    const m = await made(v);
+    expect(m.warnings).toBe("`Grid`: is left out: with its modifiers it is larger than a design can hold");
+    expect(m.meshes.map((x) => x.mesh.indices.length / 3)).toEqual([2 * 6 * 4 ** 3]);
   }, 60_000);
 });
 
@@ -370,10 +399,10 @@ describe("Blender's modifiers", () => {
     expect(smooth.points.every(Number.isFinite)).toBe(true);
     expect(repeat(square(), { count: 4, step: translation(1, 0, 0), merge: 0.01 }).apart).toBeUndefined();
     // A mesh smaller than the distance it merges at would have each of its points compared with each.
-    const side = 80, fine: number[] = [];
+    const side = 80, fine: number[] = [], left = { pairs: 1_000_000 };
     for (let i = 0; i < side * side; i++) fine.push((i % side) / side, Math.floor(i / side) / side, 0);
-    const tiny = repeat(poly(fine, [[0, 1, side + 1, side]]), { count: 400, step: translation(1, 0, 0), merge: 2 });
-    expect([tiny.count, tiny.apart]).toEqual([400, true]);
+    const tiny = repeat(poly(fine, [[0, 1, side + 1, side]]), { count: 400, step: translation(1, 0, 0), merge: 2 }, left);
+    expect([tiny.count, tiny.apart, left.pairs < 0]).toEqual([400, true, true]);
     // Points no face uses count too: a mesh of one face among millions of them is not repeated a million times.
     const heavy = { ...square(), points: new Float64Array(3 * 2_500_000) };
     expect(repeat(heavy, { count: 1_000_000, step: translation(1, 0, 0) }).count).toBe(2);
@@ -392,10 +421,14 @@ describe("Blender's modifiers", () => {
     const walls = solidify(square(), { ...shell, shell: false }, 1);
     expect(faceCount(walls)).toBe(5);
     expect([...walls.corners.subarray(0, 4)].sort()).toEqual([0, 1, 2, 3]);
-    // A negative thickness grows to the other side, and the sheet itself stays there too.
-    for (const [offset, thickness] of [[-1, -0.1], [1, 0.1], [1, -0.1]] as const) {
-      const other = solidify(square(), { ...shell, offset, thickness, shell: false }, 1);
-      expect([...other.corners.subarray(0, 4)].map((v) => other.points[3 * v + 2]! + 0), `${offset} ${thickness}`).toEqual([0, 0, 0, 0]);
+    // The sheet's own faces are the outer side, with Flip the inner one, whichever way the thickness goes; the other side
+    // is new, turned over, and has the material the modifier names.
+    for (const [offset, thickness, flip, own] of [[-1, 0.1, false, 0], [-1, -0.1, false, 0.1], [1, 0.1, false, 0.1], [1, -0.1, false, 0], [-1, 0.1, true, -0.1], [1, 0.1, true, 0]] as const) {
+      const how = { ...shell, offset, thickness, flip, slot: 1 }, both = solidify(square(), how, 2), one = solidify(square(), { ...how, shell: false }, 2);
+      const heights = (s: Poly, f: number) => [...new Set([...s.corners.subarray(4 * f, 4 * f + 4)].map((v) => s.points[3 * v + 2]! + 0))];
+      const at = both.slots.indexOf(0), what = `${offset} ${thickness} ${flip}`;
+      expect([heights(one, 0), heights(both, at), [...both.slots.subarray(0, 2)].sort()], what).toEqual([[own], [own], [0, 1]]);
+      expect([...one.corners.subarray(0, 4)].map((v) => v % 4), what).toEqual([0, 1, 2, 3]);
     }
   });
 
