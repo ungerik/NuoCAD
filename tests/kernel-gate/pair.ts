@@ -1,6 +1,6 @@
 // Two adapters of GeometryKernel as one, for tests: every call runs on today's adapter and on the second, and the two
 // results are compared (compare.ts). The caller gets today's result and today's bodies, so a test goes on as it does
-// without the harness, and what differs is kept until the test ends (tests/support.ts fails it then): a refusal thrown
+// without the harness, and what differs is kept until the test ends (switch.ts fails it then): a refusal thrown
 // here instead would be caught by the code under test, as a kernel's own refusal is.
 //
 // Bodies are kept in pairs: each body today's adapter returns is remembered with the second adapter's body from the same
@@ -23,6 +23,8 @@ export interface MethodTally extends Tally {
   different: number;
 }
 
+export const newMethodTally = (): MethodTally => ({ ...newTally(), calls: 0, refused: 0, bodies: 0, different: 0 });
+
 /** What a run compared, by method. */
 export type Tallies = Partial<Record<Method, MethodTally>>;
 
@@ -37,7 +39,7 @@ export class Watch {
   private differences: string[] = [];
 
   of(method: Method): MethodTally {
-    return (this.tallies[method] ??= { ...newTally(), calls: 0, refused: 0, bodies: 0, different: 0 });
+    return (this.tallies[method] ??= newMethodTally());
   }
 
   report(line: string): void {
@@ -124,10 +126,10 @@ export function pair<K extends GeometryKernel>(today: K, second: SecondAdapter, 
       const b = outcomeOf(() => their.apply(second.kernel, handed.value as unknown[]));
       if (sameEnd(c, a, b)) {
         const x = (a as { value: unknown }).value;
-        const mine = bodiesIn(x), its = new Map(bodiesIn(b.value).map((y) => [y.path, y.body]));
-        for (const { path, body } of mine) if (its.has(path) && !theirs.has(body)) theirs.set(body, its.get(path)!);
         // A result of another form than the interface's must not throw into the command that asked: it is a difference.
         const compared = outcomeOf(() => {
+          const mine = bodiesIn(x), its = new Map(bodiesIn(b.value).map((y) => [y.path, y.body]));
+          for (const { path, body } of mine) if (its.has(path) && !theirs.has(body)) theirs.set(body, its.get(path)!);
           rule(c, x, b.value, args);
           for (const { path, body } of mine) {
             const twin = its.get(path);

@@ -2,8 +2,6 @@
 // replicad functions it calls, and what the bindings declare of them (docs/kernel-gate-km0-measuring.md, "The OCCT
 // classes today's adapter uses").
 //
-//   bun scripts/kernel/occt-classes.ts [--check]
-//
 // Writes docs/kernel-gate-km0-occt-classes.md, the list, and scripts/kernel/occt-classes.cpp: one C++ function that calls
 // each constructor and method the adapter calls, itself never called. Linked once into the new kernel module, it brings in
 // what the whole kernel needs of OCCT, so that its size can be measured before the kernel is written. --check only says
@@ -12,6 +10,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseAst } from "rolldown/parseAst";
+import { readFlags } from "./args.js";
+
+const USAGE = `usage: bun scripts/kernel/occt-classes.ts [--check]
+  writes docs/kernel-gate-km0-occt-classes.md and scripts/kernel/occt-classes.cpp
+  --check    writes nothing; exit 1 when they are not what would be written now`;
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const BINDINGS = "node_modules/replicad-opencascadejs/dist/replicad_single.d.ts";
@@ -108,8 +111,8 @@ function declaring(b: Bindings, name: string, member: string): Bound | undefined
 // ---- replicad's source, as its source maps carry it ----
 
 /** replicad's own source files by name. */
-export function replicadSource(dir = path.join(ROOT, REPLICAD)): Map<string, string> {
-  const files = new Map<string, string>();
+export function replicadSource(): Map<string, string> {
+  const files = new Map<string, string>(), dir = path.join(ROOT, REPLICAD);
   for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".js.map")).sort()) {
     const map = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as { sources: string[]; sourcesContent?: (string | null)[] };
     map.sources.forEach((s, i) => {
@@ -173,7 +176,7 @@ export function reachedIn(files: ReadonlyMap<string, string>, from: Uses): Uses 
 
 export interface Used {
   readonly name: string;
-  /** Named in the adapter's own source: the files and lines. */
+  /** Named in the adapter's own source: the files and lines, each line once. */
   readonly inAdapter: readonly string[];
   /** Named by a function of replicad that the adapter reaches. */
   readonly inReplicad: boolean;
@@ -265,7 +268,7 @@ function argument(b: Bindings, type: string): { text: string; needs: string[] } 
 }
 
 /** Calls the bindings declare otherwise than OCCT 8.0.1 has them. */
-const LEFT_OUT: readonly { readonly call: RegExp; readonly why: string }[] = [
+const NOT_CALLED: readonly { readonly call: RegExp; readonly why: string }[] = [
   { call: /^TCollection_ExtendedString\.SetValue\(/, why: "not called (the arrays have a method of this name), and its string is a single character in C++" },
 ];
 /** What the C++ of the bindings' build is known to need of OCCT though its source is not in the package: replicad's
@@ -290,7 +293,7 @@ export function cpp(b: Bindings, r: Report): { text: string; skipped: string[] }
       const key = `${on}.${m.name}(${m.params.map((p) => p.type).join(", ")})`;
       if (written.has(key)) continue;
       written.add(key);
-      const why = LEFT_OUT.find((l) => l.call.test(key))?.why;
+      const why = NOT_CALLED.find((l) => l.call.test(key))?.why;
       if (why) {
         skipped.push(`${key}: ${why}`);
         continue;
@@ -359,7 +362,7 @@ class an object is, so a method counts for every class that has one of its name:
 
 ## Named in the adapter: ${adapter.length} classes
 
-The number is how many times the adapter's source names the class.
+The number is how many lines of the adapter's source name the class.
 
 ${table(adapter, true)}
 
@@ -393,10 +396,10 @@ export function fromRepository(): { report: Report; cpp: string; list: string } 
 }
 
 if (import.meta.main) {
-  const made = fromRepository();
+  const { given } = readFlags(USAGE, { "--check": false }, false), made = fromRepository();
   for (const [file, text] of [[LIST, made.list], [CPP, made.cpp]] as const) {
     const at = path.join(ROOT, file);
-    if (!process.argv.includes("--check")) fs.writeFileSync(at, text);
+    if (!given.has("--check")) fs.writeFileSync(at, text);
     else if (!fs.existsSync(at) || fs.readFileSync(at, "utf8") !== text) {
       console.error(`${file} is not what scripts/kernel/occt-classes.ts writes now`);
       process.exitCode = 1;

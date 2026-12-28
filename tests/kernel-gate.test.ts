@@ -10,11 +10,15 @@ import { KernelFailure, type Body, type BooleanResult, type DisplayTessellation,
 import { meshBody } from "../src/kernel/meshbody.js";
 import type { SecondAdapter } from "./kernel-gate/adapter.js";
 import { bodiesIn, exchangeBodies } from "./kernel-gate/bodies.js";
-import { frozenSet, inFrozenSet, recordingOf } from "./kernel-gate/frozen.js";
+import { Comparison } from "./kernel-gate/compare.js";
+import { frozenSet, inFrozenSet, recordingOf, type FrozenSet } from "./kernel-gate/frozen.js";
+import { LEFT_OUT, OWN_KERNEL } from "./kernel-gate/left-out.js";
 import { METHODS, SLICE, type Method, type SliceMethod } from "./kernel-gate/methods.js";
-import { alone, pair, Watch } from "./kernel-gate/pair.js";
+import { alone, newMethodTally, pair, Watch } from "./kernel-gate/pair.js";
 import { CallRecorder } from "./kernel-gate/recorder.js";
+import { gateFromEnvironment, type GateReport } from "./kernel-gate/switch.js";
 import { behindHandles, disturbance } from "./kernel-gate/today.js";
+import { verdictOf, type VitestResult } from "./kernel-gate/verdict.js";
 import { kernel, meta, must, solver } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
@@ -67,6 +71,9 @@ describe("two adapters that agree", () => {
     expect(watch.take()).toBeNull();
     expect(watch.of("fillet")).toMatchObject({ calls: 2, refused: 1, bodies: 1, different: 0 });
     expect(watch.of("tessellate")).toMatchObject({ meshes: 10, sameMeshes: 10 });
+    const mesh = watch.of("tessellate");
+    expect(mesh.values).toBeGreaterThan(1000);
+    expect(mesh.identical).toBe(mesh.values);
     const t = watch.of("primitive");
     expect(t.values).toBeGreaterThan(100);
     expect(t.identical).toBe(t.values);
@@ -178,7 +185,7 @@ describe("an adapter with one thing wrong is caught:", () => {
   it("a mesh inside out, one with a face missing, and one off its body", () => {
     const mesh = (k: GeometryKernel) => void k.tessellate(box(k).body, "display", 0.1);
     const display = (change: (m: DisplayTessellation) => Partial<DisplayTessellation>) => wrong({ tessellate: (m) => ({ ...m, ...change(m as DisplayTessellation) }) });
-    expect(found(display((m) => ({ indices: m.indices.slice().reverse(), faces: m.faces.map((f) => ({ ...f, start: m.indices.length - f.start - f.count })) })), mesh)).toContain("the mesh encloses 8000.0000 mm³, the second adapter's -8000.0000");
+    expect(found(display((m) => ({ indices: m.indices.slice().reverse(), faces: m.faces.map((f) => ({ ...f, start: m.indices.length - f.start - f.count })) })), mesh)).toContain("meshed face 0 faces (-400, 0, 0) with 400.000 mm², the second adapter's (400, 0, 0)");
     expect(found(display((m) => ({ faces: m.faces.map((f, i) => (i === 2 ? { ...f, count: 0 } : f)) })), mesh)).toContain("some belong to none");
     expect(found(display((m) => ({ indices: m.indices.map((v, i) => (i < m.faces[0]!.count - 3 ? v : i < m.faces[0]!.count ? m.indices[0]! : v)) })), mesh)).toMatch(/meshed face 0/);
     expect(found(display((m) => ({ positions: m.positions.map((x) => x + 0.5) })), mesh)).toMatch(/meshed face 0 spans/);
@@ -198,6 +205,21 @@ describe("an adapter with one thing wrong is caught:", () => {
     }
   });
 
+  // Such a wall's triangles add up to nothing as vectors, whichever way it faces, and beside a long pin or a large plate
+  // what it encloses is little.
+  it("the round wall of a long pin or of a small hole turned over, its normals with it", () => {
+    const pin = (r: number, height: number, origin: Vec3 = [0, 0, 0]) => kernel.primitive({ kind: "cylinder", radius: r, height }, at(origin));
+    const plate = kernel.boolean("cut", roled(kernel.primitive({ kind: "box", size: [300, 200, 10] }, XY)), [roled(pin(3, 30, [150, 100, -5]))]).body!;
+    for (const [body, tolerance] of [[pin(1, 60).body, 0.1], [pin(1, 250).body, 0.01], [pin(0.5, 60).body, 0.1], [plate, 0.01], [plate, 0.1]] as const) for (const purpose of ["display", "print"] as const) {
+      const m = kernel.tessellate(body, purpose, tolerance), wall = kernel.faceSurfaces(body).findIndex((s) => s.kind === "cylinder"), { start, count } = m.faces[wall]!;
+      const isIn = (i: number) => i >= start && i < start + count, points = new Set(m.indices.filter((_, i) => isIn(i)));
+      const turned = { ...m, indices: m.indices.map((v, i) => (isIn(i) ? m.indices[i - (i % 3) + (2 - (i % 3))]! : v)), ...(m.purpose === "display" ? { normals: m.normals.map((x, i) => (points.has(Math.floor(i / 3)) ? -x : x)) } : {}) };
+      const c = new Comparison();
+      c.mesh(m, turned, tolerance);
+      expect(c.lines.join("\n")).toContain(`meshed face ${wall} faces the other way`);
+    }
+  });
+
   it("a mesh of no numbers, of points that are not there, and one coarser than asked for", () => {
     const mesh = (k: GeometryKernel) => void k.tessellate(k.primitive({ kind: "cylinder", radius: 10, height: 20 }, XY).body, "display", 0.01);
     expect(found(wrong({ tessellate: (m) => ({ ...m, positions: m.positions.map(() => NaN) }) }), mesh)).toContain("its points are no numbers");
@@ -207,11 +229,90 @@ describe("an adapter with one thing wrong is caught:", () => {
     expect(found({ name: "coarse", methods: SLICE, kernel: coarse as Partial<GeometryKernel> }, mesh)).toMatch(/\d+ triangles, the second adapter \d+/);
   });
 
+  // Each keeps every face's box, area and facing, or the whole's volume: what tells is how the triangles hang together.
+  it("a print mesh that is not welded, and a triangle twice in place of its neighbour", () => {
+    const mesh = (purpose: "display" | "print") => (k: GeometryKernel) => void k.tessellate(box(k).body, purpose, 0.1);
+    const unwelded = wrong({ tessellate: (m) => ({ ...m, positions: Float32Array.from(m.indices.length ? [...m.indices].flatMap((v) => [...m.positions.slice(3 * v, 3 * v + 3)]) : []), indices: m.indices.map((_, i) => i) }) });
+    expect(found(unwelded, mesh("print"))).toContain("open edges of the print mesh: 0, the second adapter 36");
+    const twice = wrong({ tessellate: (m) => ({ ...m, indices: m.indices.map((v, i) => (i >= 3 && i < 6 ? m.indices[i - 3]! : v)) }) });
+    expect(found(twice, mesh("print"))).toContain("open edges of the print mesh: 0");
+    expect(found(twice, mesh("display"))).toContain("edges of the mesh that two triangles run the same way: 0, the second adapter 3");
+  });
+
+  it("normals on the wrong side, and edge lines that are coarse or take another way", () => {
+    const mesh = (k: GeometryKernel) => void k.tessellate(k.primitive({ kind: "cylinder", radius: 10, height: 20 }, XY).body, "display", 0.01);
+    const display = (change: (m: DisplayTessellation) => Partial<DisplayTessellation>) => wrong({ tessellate: (m) => ({ ...m, ...change(m as DisplayTessellation) }) });
+    expect(found(display((m) => ({ normals: m.normals.map((x) => -x) })), mesh)).toMatch(/\d+ of its \d+ corners have a normal that points away/);
+    // A triangle may be ten thousand times as long as wide and still have its sides.
+    expect(found(display((m) => ({ normals: m.normals.map((x) => -x) })), (k) => void k.tessellate(k.primitive({ kind: "cylinder", radius: 1, height: 2000 }, XY).body, "display", 0.1))).toMatch(/meshed face 0: 252 of its 252 corners have a normal that points away/);
+    // One corner of a flat face is enough.
+    expect(found(display((m) => ({ normals: m.normals.map((x, i) => (i < 3 ? -x : x)) })), (k) => void k.tessellate(box(k).body, "display", 0.1))).toMatch(/meshed face 0: \d of its 6 corners have a normal that points away/);
+    expect(found(display((m) => ({ normals: m.normals.map((x, i) => (i < 3 ? 0 : x)) })), mesh)).toMatch(/\d of its \d+ corners have a normal that is not of length 1/);
+    // A circle as a square on its tip: the same box, the same number of pieces, up to 2.9 mm inside.
+    const square = display((m) => ({ lines: m.lines.map((x, i) => { const k = i - (i % 3), r = Math.abs(m.lines[k]!) + Math.abs(m.lines[k + 1]!); return i % 3 === 2 ? x : (10 * x) / r; }) }));
+    expect(found(square, mesh)).toMatch(/meshed edge \d: the two lines lie up to 2\.\d+ mm apart/);
+    // Every other point of the lines left out.
+    const coarse = display((m) => {
+      const lines: number[] = [], edges = m.edges.map((e) => {
+        const start = lines.length / 3;
+        for (let k = e.start; k < e.start + e.count; k += 4) lines.push(...m.lines.slice(3 * k, 3 * k + 3), ...m.lines.slice(3 * Math.min(k + 3, e.start + e.count - 1), 3 * Math.min(k + 3, e.start + e.count - 1) + 3));
+        return { ...e, start, count: lines.length / 3 - start };
+      });
+      return { lines: Float32Array.from(lines), edges };
+    });
+    // One piece left out of the middle of each edge: its ends still lie on the pieces beside it.
+    const gap = display((m) => {
+      const lines: number[] = [], edges = m.edges.map((e) => {
+        const start = lines.length / 3, middle = e.start + 2 * Math.floor(e.count / 4);
+        for (let k = e.start; k < e.start + e.count; k += 2) if (k !== middle) lines.push(...m.lines.slice(3 * k, 3 * k + 6));
+        return { ...e, start, count: lines.length / 3 - start };
+      });
+      return { lines: Float32Array.from(lines), edges };
+    });
+    expect(found(gap, mesh)).toMatch(/meshed edge \d: 62\.8\d* mm of line, the second adapter 6[12]\.\d+/);
+    const loose = display((m) => ({ lines: Float32Array.from([...m.lines, 0, 0, 0, 50, 0, 0]) }));
+    expect(found(loose, mesh)).toContain("points of line that belong to no edge: 0, the second adapter 2");
+    expect(found(coarse, mesh)).toMatch(/\d+ pieces of line for edge \d, the second adapter \d+/);
+  });
+
+  // An open surface encloses nothing of its own; what is counted for it must not depend on which corner comes first.
+  it("but not an open sheet whose triangles start at other corners", () => {
+    const m = kernel.tessellate(kernel.primitive({ kind: "cylinder", radius: 10, height: 20 }, at([300, 0, 0])).body, "display", 0.1);
+    const wall = m.faces.reduce((f, g) => (g.count > f.count ? g : f));
+    const sheet = { ...m, indices: m.indices.slice(wall.start, wall.start + wall.count), faces: [{ ...wall, start: 0 }] };
+    const c = new Comparison();
+    c.mesh(sheet, { ...sheet, indices: sheet.indices.map((_, i) => sheet.indices[i - (i % 3) + ((i + 1) % 3)]!) }, 0.1);
+    expect(c.lines).toEqual([]);
+  });
+
+  // JSON and other languages know null where the type says number; JavaScript would count with it as 0.
+  it("null for a number, and a surface with the name of another kind", () => {
+    expect(found(wrong({ primitive: (r) => ({ ...r, topology: { ...r.topology, faces: r.topology.faces.map((f) => ({ ...f, center: f.center.map((x) => x || null) })) } }) }), (k) => void box(k))).toContain("faces lie elsewhere");
+    expect(found(wrong({ measure: (m) => ({ ...m, bbox: { ...m.bbox, min: [null, null, null] } }) }), (k) => void box(k))).toContain("bounding box, its least corner");
+    // null is what an open shell's volume is; NaN is no volume at all.
+    const c = new Comparison(), open = { ...kernel.measure(box(kernel).body), volume_mm3: null };
+    c.measures(open, { ...open, volume_mm3: NaN });
+    expect(c.lines).toEqual(['volume: null, the second adapter "NaN"']);
+    expect(found(wrong({ faceSurfaces: (s) => s.map(() => ({ kind: "other", type: "plane", marks: [], sizes: [] })) }), (k) => void box(k))).toContain("its surface's kind: \"plane\", the second adapter \"other\"");
+  });
+
+  // The app tries a failed boolean again tool by tool only after a KernelFailure.
+  it("the right sentence in a failure of another class", () => {
+    const right = wrong({}), fillet = right.kernel.fillet!;
+    const second: SecondAdapter = { ...right, kernel: { ...right.kernel, fillet: (...args) => { try { return fillet(...args); } catch (e) { const { message, detail, inputSummary } = e as KernelFailure; throw Object.assign(new Error(message), { detail, inputSummary }); } } } };
+    const said = found(second, (k) => void expect(() => k.fillet(box(k).body, "all", 50)).toThrow(KernelFailure));
+    expect(said).toContain("the failure is a KernelFailure of src/kernel/types.ts, the second adapter's is not");
+    expect(said).not.toContain("the failure: ");
+  });
+
   // The error must be the harness's to report: thrown into a command it would look like a refusal, which a test may expect.
   it("a result of another form, which reaches no caller", () => {
     const make = (k: GeometryKernel) => void expect(box(k).topology.faces).toHaveLength(6);
     expect(found(wrong({ primitive: ({ body }) => ({ body }) }), make)).toContain("can't be compared");
     expect(found(wrong({ faceSurfaces: () => undefined }), make)).toContain("can't be compared");
+    const round: Record<string, unknown> = {};
+    round.itself = round;
+    expect(found(wrong({ primitive: (r) => ({ ...r, round }) }), make)).toContain("can't be compared");
     expect(found(wrong({ primitive: (r) => ({ ...r, body: { id: 0 } }) }), make)).toContain('a body is an object with __brand: "Body"');
   });
 
@@ -235,6 +336,15 @@ describe("values within the tolerance", () => {
     const t = watch.of("measure");
     expect(t.values - t.identical).toBe(1);
     expect(t.worst).toBeCloseTo(0.5, 3);
+  });
+
+  it("are told from others by the most of its tolerance a number used up", () => {
+    const watch = new Watch();
+    pair(kernel, wrong({ measure: (m) => ({ ...m, volume_mm3: m.volume_mm3! * (1 + 3e-6) }) }), watch).measure(box(kernel).body);
+    // The body came from outside the pair, so nothing is compared yet.
+    expect(watch.of("measure").worst).toBe(0);
+    box(pair(kernel, wrong({ measure: (m) => ({ ...m, volume_mm3: m.volume_mm3! * (1 + 3e-6) }) }), watch));
+    expect(watch.of("primitive").worst).toBeCloseTo(3, 3);
   });
 });
 
@@ -316,5 +426,81 @@ describe("the frozen set", () => {
     const [file, tests] = Object.entries(set.tests)[0]!;
     expect(inFrozenSet(set, file, Object.keys(tests)[0]!)).toBe(true);
     expect(inFrozenSet(set, file, "another test")).toBe(false);
+  });
+
+  it("names every check of its sessions, and leaves tests out that are there", () => {
+    expect(Object.keys(set.checks).sort()).toEqual(Object.keys(set.sessions).sort());
+    for (const [recording, files] of Object.entries(set.checks)) for (const [file, names] of Object.entries(files)) {
+      expect(names.length).toBeGreaterThan(0);
+      for (const name of names) expect(recordingOf(file, name)).toBe(recording);
+    }
+    // A title is written in the source as it is, or put together there: its file at the least must exist, and no test
+    // stands both in the set and in a list of those that can't be compared.
+    for (const { file, name } of LEFT_OUT) expect(Object.keys(set.tests[file] ?? {}).filter((t) => t.startsWith(name)), file).toEqual([]);
+    for (const [file, names] of Object.entries(OWN_KERNEL)) {
+      const source = fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
+      for (const name of names) {
+        expect(source).toContain(name.split(" > ").at(-1));
+        expect(inFrozenSet(set, file, name)).toBe(false);
+      }
+    }
+  });
+});
+
+// A run that compared nothing must not look like one that found nothing.
+describe("the switches", () => {
+  it.each([
+    [{ KERNEL: "both " }, "KERNEL is today, second, both"],
+    [{ KERNEL_SET: "all" }, "KERNEL_SET is frozen or not set"],
+    [{ KERNEL_SECOND: "x.ts" }, "KERNEL_SECOND without KERNEL=second or KERNEL=both compares nothing"],
+    [{ KERNEL: "today", KERNEL_DISTURB: "1", KERNEL_REPORT: "x" }, "KERNEL_DISTURB, KERNEL_REPORT without KERNEL=second or KERNEL=both"],
+    [{ KERNEL: "both", KERNEL_DISTURB: "true" }, "KERNEL_DISTURB is 1 or not set, not true"],
+    [{ KERNEL: "both", KERNEL_RECORD: "x" }, "KERNEL_RECORD records today's adapter"],
+  ])("refuse %j", (env, why) => {
+    expect(() => gateFromEnvironment(env)).toThrow(why);
+  });
+
+  it("do nothing when none is set", () => {
+    expect(gateFromEnvironment({})).toBeNull();
+  });
+});
+
+describe("the outcome of a run of the set", () => {
+  const set: FrozenSet = { ...frozenSet(), tests: { "tests/a.test.ts": { "a > one": "measure", "a > two": "measure" }, "tests/b.test.ts": { "b > one": "extrude" } }, sessions: { "s.nuocad": "extrude" }, checks: { "s.nuocad": { "tests/s.test.ts": ["s.nuocad > builds", "s.nuocad > replays"] } } };
+  const file = (name: string, status: string, tests: Record<string, string>, message = "") => ({ name: `/repo/${name}`, status, message, assertionResults: Object.entries(tests).map(([fullName, s]) => ({ fullName, status: s, failureMessages: s === "failed" ? ["expected 1 to be 2"] : [] })) });
+  const A = file("tests/a.test.ts", "passed", { "a one": "passed", "a two": "passed", "a three": "skipped" }), B = file("tests/b.test.ts", "passed", { "b one": "passed" }), S = file("tests/s.test.ts", "passed", { "s.nuocad builds": "passed", "s.nuocad replays": "passed" });
+  const report = (differs: string | null = null): GateReport => ({ file: "tests/a.test.ts", second: "x", tests: [{ name: "a > one", differs }, { name: "a > two", differs: null }], tallies: { measure: { ...newMethodTally(), calls: 2, values: 10, worst: 0.5 } } });
+  /** What the harness reports of the other files, where nothing differs. */
+  const others: GateReport[] = [["tests/b.test.ts", "b > one"], ["tests/s.test.ts", "s.nuocad > builds", "s.nuocad > replays"]].map(([file, ...names]) => ({ file: file!, second: "x", tests: names.map((name) => ({ name, differs: null })), tallies: {} }));
+  const verdict = (files: VitestResult["testResults"], reports = [report(), ...others], named: string[] = [], exit = 0) => verdictOf(set, { testResults: files }, reports, named, "/repo", exit);
+
+  it("is agreement when every member ran and passed", () => {
+    expect(verdict([A, B, S], [report(), ...others, { ...report(), tallies: { measure: { ...newMethodTally(), calls: 3, worst: 0.2 } } }])).toMatchObject({ ok: true, passed: 5, failed: [], notRun: [], methods: { measure: { calls: 5, values: 10, worst: 0.5 } } });
+  });
+
+  it("is none when a member did not run: renamed, skipped, in a file that is gone, or one check of a session", () => {
+    expect(verdict([file("tests/a.test.ts", "passed", { "a one": "passed", "a second": "passed" }), B, S])).toMatchObject({ ok: false, notRun: ["tests/a.test.ts: a > two"] });
+    expect(verdict([file("tests/a.test.ts", "passed", { "a one": "passed", "a two": "skipped" }), B, S]).notRun).toEqual(["tests/a.test.ts: a > two"]);
+    expect(verdict([A, S]).notRun).toEqual(["tests/b.test.ts: b > one"]);
+    expect(verdict([A, B, file("tests/s.test.ts", "passed", { "s.nuocad builds": "passed" })]).notRun).toEqual(["tests/s.test.ts: s.nuocad > replays"]);
+  });
+
+  it("is none when a test failed, a file did not start, vitest did not end well, or a result differs", () => {
+    expect(verdict([file("tests/a.test.ts", "failed", { "a one": "failed", "a two": "passed" }), B, S])).toMatchObject({ ok: false, failed: [{ file: "tests/a.test.ts", name: "a one", why: "expected 1 to be 2" }], filesFailed: [] });
+    expect(verdict([A, file("tests/b.test.ts", "failed", {}, "no module"), S])).toMatchObject({ ok: false, filesFailed: [{ file: "tests/b.test.ts", message: "no module" }] });
+    expect(verdict([A, B, S], [report(), ...others], [], 1).ok).toBe(false);
+    expect(verdict([A, B, S], [report("volume"), ...others])).toMatchObject({ ok: false, differing: [{ name: "a > one", differs: "volume" }] });
+  });
+
+  it("is none when a member passed and the harness reports nothing of it", () => {
+    expect(verdict([A, B, S], [report(), others[1]!])).toMatchObject({ ok: false, failed: [], notRun: [], notCompared: ["tests/b.test.ts: b > one"] });
+    expect(verdict([A, B, S], []).notCompared).toHaveLength(5);
+  });
+
+  it("counts only the files asked for, their sessions too, and is none when they hold no member", () => {
+    expect(verdict([A], [report()], ["tests/a.test.ts"])).toMatchObject({ ok: true, notRun: [] });
+    expect(verdict([file("tests/s.test.ts", "passed", {})], [], ["tests/s.test.ts"]).notRun).toHaveLength(2);
+    expect(verdict([], [], ["tests/none.test.ts"])).toMatchObject({ ok: false, notRun: [], noMember: ["tests/none.test.ts"] });
+    expect(verdict([A], [report()], ["tests/a.test.ts", "tests/tpyo.test.ts"])).toMatchObject({ ok: false, noMember: ["tests/tpyo.test.ts"] });
   });
 });

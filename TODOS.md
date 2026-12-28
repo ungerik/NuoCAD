@@ -885,7 +885,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   NuoCAD's own geometry move from TypeScript to Rust. **The slice of KM0 (the kernel gate) is built and measured
   (`docs/kernel-gate-km0.md`), and its report waits for the owner's go or no-go.** The two gates started on 2026-12-27
   (the owner's word, after a first "not now" the same day): KM0 and KS0 run side by side, as three
-  pieces of work, and every later step waits for its gate's go, which is the owner's. The steps: KM0 (a gate: a
+  pieces of work, and every later step waits for its gate's go, which is the owner's. How step KM0 (the kernel gate) is
+  measured is fixed in `docs/kernel-gate-km0-measuring.md` (the slice's 13 methods, the frozen set of tests and
+  recorded sessions, the side-by-side harness, the timing script, and the OCCT class list with its C++ file). The steps: KM0 (a gate: a
   slice of about ten methods end to end, measured against today's adapter, with the owner's go or no-go), KM1 (the API
   as types, and the changes to today's interface), KM2 (the operations in six families, each checked against today's
   adapter call by call), KM3 (the switch), KM4 (remove replicad), KM5 (the procedure for a new OCCT release), KM7 (the

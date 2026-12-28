@@ -1,5 +1,5 @@
-// The environment switches of the kernel gate, for the kernel that tests/support.ts shares (docs/kernel-gate-km0-measuring.md
-// "Running the harness"):
+// The environment switches of the kernel gate, for the kernel that tests/support.ts shares (docs/kernel-gate-km0-measuring.md,
+// "Running two adapters side by side"):
 //
 //   KERNEL=today|second|both   which adapter the tests get: today's (as without the switch), the second in its place, or
 //                              both, each call compared; a test whose calls differ fails when it ends
@@ -8,6 +8,8 @@
 //   KERNEL_DISTURB=1           unrelated memory is allocated before every call
 //   KERNEL_REPORT=<directory>  what was compared, one file per test file
 //   KERNEL_RECORD=<directory>  which methods each test calls, one file per test file (recorder.ts)
+//
+// scripts/kernel/compare.ts sets them, and KERNEL_APART for itself (today-apart.ts).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -16,7 +18,7 @@ import type { ReplicadKernel } from "../../src/kernel/replicad.js";
 import { openSecond } from "./adapter.js";
 import { frozenSet, inFrozenSet } from "./frozen.js";
 import { alone, pair, Watch, type Tallies } from "./pair.js";
-import { CallRecorder } from "./recorder.js";
+import { CallRecorder, reportName } from "./recorder.js";
 
 /** What one test file's run compared. */
 export interface GateReport {
@@ -33,6 +35,10 @@ export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { ker
   const { KERNEL: which = "today", KERNEL_SET: only, KERNEL_REPORT: report, KERNEL_RECORD: record } = env;
   if (!ADAPTERS.includes(which as never)) throw new Error(`KERNEL is ${ADAPTERS.join(", ")}, not ${which}`);
   if (only !== undefined && only !== "frozen") throw new Error(`KERNEL_SET is frozen or not set, not ${only}`);
+  if (env.KERNEL_DISTURB !== undefined && env.KERNEL_DISTURB !== "1") throw new Error(`KERNEL_DISTURB is 1 or not set, not ${env.KERNEL_DISTURB}`);
+  // Set by hand without KERNEL, each of these would leave a green run that compared nothing.
+  const idle = which === "today" ? ["KERNEL_SECOND", "KERNEL_DISTURB", "KERNEL_REPORT"].filter((k) => env[k] !== undefined) : [];
+  if (idle.length) throw new Error(`${idle.join(", ")} without KERNEL=second or KERNEL=both compares nothing`);
   if (which === "today" && !only && !record) return null;
   if (record && which !== "today") throw new Error("KERNEL_RECORD records today's adapter: not together with KERNEL");
   const disturb = env.KERNEL_DISTURB === "1";
@@ -44,7 +50,7 @@ export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { ker
     async kernel(today) {
       if (recorder) return recorder.watch(today);
       if (which === "today") return today;
-      const second = await openSecond();
+      const second = await openSecond(env.KERNEL_SECOND);
       name = second.name;
       if (disturb && !second.disturb) throw new Error(`KERNEL_DISTURB: ${name} has no disturb (tests/kernel-gate/adapter.ts)`);
       if (which === "second") return alone(second, watch, disturb) as ReplicadKernel;
@@ -71,7 +77,7 @@ export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { ker
         if (recorder) recorder.write(record!, file());
         if (report && which !== "today") {
           fs.mkdirSync(report, { recursive: true });
-          fs.writeFileSync(path.join(report, `${file().replace(/[\\/]/g, "__")}.json`), JSON.stringify({ file: file(), second: name, tests, tallies: watch.tallies } satisfies GateReport));
+          fs.writeFileSync(path.join(report, reportName(file())), JSON.stringify({ file: file(), second: name, tests, tallies: watch.tallies } satisfies GateReport));
         }
         const differs = watch.take();
         if (differs) throw new Error(differs);

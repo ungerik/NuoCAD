@@ -25,6 +25,9 @@ export interface TestCalls {
   readonly calls: Readonly<Partial<Record<Method, number>>>;
 }
 
+/** The name of the JSON file that holds what a test file did. */
+export const reportName = (file: string): string => `${file.replace(/[\\/]/g, "__")}.json`;
+
 type Counts = Partial<Record<Method, number>>;
 
 /** `kernel` with `before` called ahead of each call from outside. The adapter's own calls to itself stay its own, and
@@ -65,6 +68,6 @@ export class CallRecorder {
 
   write(dir: string, file: string): void {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${file.replace(/[\\/]/g, "__")}.json`), JSON.stringify(this.of(file)));
+    fs.writeFileSync(path.join(dir, reportName(file)), JSON.stringify(this.of(file)));
   }
 }

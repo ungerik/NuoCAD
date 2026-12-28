@@ -3,8 +3,6 @@
 // 2 mm, the body tessellated at 0.01 mm, the extrude's distance changed (which builds the fillet again); and loading, and
 // one empty call into the module (docs/kernel-gate-km0-measuring.md, "The timing script").
 //
-//   node --import tsx scripts/kernel/timing.ts [--second <file>]... [--runs <n>] [--json <file>]
-//
 // Each --second names an adapter (tests/kernel-gate/adapter.ts). Every adapter has a process of its own, so that none finds
 // the operations' JavaScript warmed by another, and only one process works at a time: the first run of each is cold, then
 // the adapters take turns for the warm ones (ten). Compare only numbers of one run, on a machine that does nothing else.
@@ -15,25 +13,46 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Body, GeometryKernel } from "../../src/kernel/types.js";
+import { readFlags } from "./args.js";
+
+const USAGE = `usage: node --import tsx scripts/kernel/timing.ts [--second <file>]... [--runs <n>] [--json <file>]
+  --second <file>  an adapter to time beside today's (tests/kernel-gate/adapter.ts)
+  --runs <n>       warm runs of each adapter, 10 without it
+  --json <file>    writes the times as data
+  exit 1 when an adapter fails or built something else than today's, which leaves its times nothing to say`;
 
 /** Milliseconds a step took: altogether, and inside the adapter's methods. */
 interface Time { readonly total: number; readonly kernel: number }
 const STEPS = ["extrude", "fillet every edge", "tessellate at 0.01 mm", "amend the extrude"] as const;
 type Loaded = { readonly name: string; readonly importing: number; readonly loading: number };
 type Ran = { readonly steps: readonly Time[]; readonly emptyCall: number | null; readonly made: Made };
-/** What the run built, to see that the adapters did the same work. */
-interface Made { readonly volume: number; readonly amended: number; readonly vertices: number; readonly triangles: number }
+/** What a run built, to see that every run of every adapter did the same work. */
+interface Made {
+  readonly volume: number;
+  readonly amended: number;
+  readonly vertices: number;
+  readonly triangles: number;
+  /** Points of the mesh with a normal, and pieces of line along the edges: a mesh without them is less work. */
+  readonly normals: number;
+  readonly lines: number;
+}
 
 const TODAY = "today";
 const EMPTY_CALLS = 100_000;
+/** The environment variable that makes this script the process of the adapter it names. */
+const CHILD = "KERNEL_TIMING_ADAPTER";
 
-if (process.send) await child(process.argv[2]!);
+// Told by a variable and not by the channel: whatever starts this script may give it a channel of its own.
+if (process.env[CHILD]) await child(process.env[CHILD]);
 else await main();
 
 // ---- One adapter, in a process of its own ----
 
 async function child(file: string): Promise<void> {
   const reply = (m: Loaded | Ran | { readonly error: string }) => process.send!(m);
+  // Whatever an adapter leaves running, such as a timer, must not keep the process from ending when it is told to, nor
+  // when the adapter failed to open.
+  process.on("disconnect", () => process.exit());
   try {
     const { loaded, run } = await open(file);
     process.on("message", (first: boolean) => {
@@ -53,6 +72,8 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
   const { PilotCadOps } = await import("../../src/ops/cadops.js");
   const { initPlanegcsSolver } = await import("../../src/sketch/planegcs.js");
   const solver = await initPlanegcsSolver();
+  // What an adapter's missing methods were asked for: the app takes some refusals for an answer and goes on.
+  let missed: () => string | null = () => null;
   let name = "today's adapter", kernel: GeometryKernel, emptyCall: (() => void) | undefined, importing: number, loading: number;
   if (file === TODAY) {
     const t0 = performance.now();
@@ -71,7 +92,9 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
     const second = await openAdapter();
     loading = performance.now() - t1;
     importing = t1 - t0;
-    kernel = alone(second, new Watch());
+    const watch = new Watch();
+    kernel = alone(second, watch);
+    missed = () => watch.take();
     ({ name, emptyCall } = second);
   }
 
@@ -130,6 +153,11 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
       if (r.evaluation.status === "failed") throw new Error(`amend: ${r.evaluation.error?.what}`);
     });
 
+    const { volume_mm3: volume } = kernel.measure(filleted), { volume_mm3: amended } = kernel.measure(body()), m = mesh.value;
+    const without = missed();
+    if (without) throw new Error(without);
+    if (volume === null || amended === null) throw new Error("the body has no volume");
+
     let empty: number | null = null;
     if (emptyCall) {
       const calls = first ? 1 : EMPTY_CALLS;
@@ -140,7 +168,7 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
     return {
       steps: [extrude.time, fillet.time, mesh.time, amend.time],
       emptyCall: empty,
-      made: { volume: kernel.measure(filleted).volume_mm3!, amended: kernel.measure(body()).volume_mm3!, vertices: mesh.value.positions.length / 3, triangles: mesh.value.indices.length / 3 },
+      made: { volume, amended, vertices: m.positions.length / 3, triangles: m.indices.length / 3, normals: m.normals.length / 3, lines: m.lines.length / 6 },
     };
   };
   return { loaded: { name, importing, loading }, run };
@@ -151,15 +179,11 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
 interface Row { readonly what: string; readonly unit: "ms" | "µs"; readonly cold: number; readonly warm: readonly number[] }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const files = [TODAY];
-  let runs = 10, json: string | undefined;
-  while (args.length) {
-    const a = args.shift(), v = args.shift();
-    if (a === "--second" && v) files.push(v);
-    else if (a === "--runs" && Number(v) > 0) runs = Number(v);
-    else if (a === "--json" && v) json = v;
-    else throw new Error("usage: node --import tsx scripts/kernel/timing.ts [--second <file>]... [--runs <n>] [--json <file>]");
+  const { given } = readFlags(USAGE, { "--second": true, "--runs": true, "--json": true }, false);
+  const files = [TODAY, ...(given.get("--second") ?? [])], runs = Number(given.get("--runs")?.at(-1) ?? 10), json = given.get("--json")?.at(-1);
+  if (!Number.isInteger(runs) || runs < 1) {
+    console.error(`--runs takes a whole number from 1\n${USAGE}`);
+    process.exit(2);
   }
 
   const load = os.loadavg()[0]!;
@@ -168,14 +192,14 @@ async function main(): Promise<void> {
   for (const f of files) kept.push(await start(f)); // the first process of each: loading, cold
   const ran: Ran[][] = files.map(() => []);
   for (let i = 0; i <= runs; i++) for (const [a, k] of kept.entries()) ran[a]!.push(await k.ask<Ran>(i === 0));
-  for (const k of kept) k.stop();
+  for (const k of kept) await k.stop();
   // An adapter loads once in a process, so a warm load is one in a new process, its files in the system's cache.
   const loads: Loaded[][] = kept.map((k) => [k.loaded]);
   for (let i = 0; i < runs; i++) {
     for (const [a, f] of files.entries()) {
       const p = await start(f);
       loads[a]!.push(p.loaded);
-      p.stop();
+      await p.stop();
     }
   }
 
@@ -189,7 +213,7 @@ async function main(): Promise<void> {
       row(`  of it in the adapter`, "ms", ran[a]!.map((r) => r.steps[s]!.kernel));
     }
     if (ran[a]!.every((r) => r.emptyCall !== null)) row("an empty call", "µs", ran[a]!.map((r) => r.emptyCall! * 1000));
-    return { file, name: kept[a]!.loaded.name, made: ran[a]!.at(-1)!.made, rows };
+    return { file, name: kept[a]!.loaded.name, made: ran[a]!.map((r) => r.made), rows };
   });
 
   const after = os.loadavg()[0]!;
@@ -197,9 +221,9 @@ async function main(): Promise<void> {
   // The script's own process keeps the load at 1 to 2, a little more while a module is compiled.
   if (load > 2 || after > 4) console.log("SOMETHING ELSE IS RUNNING (a load average above 2 before the first run, or above 4 after the last): these numbers are unfit for a decision");
   console.log(`cold: the first run; warm: the median of ${runs}, and the fastest and slowest\n`);
-  const today = adapters[0]!;
+  const today = adapters[0]!, right = today.made[0]!;
   for (const a of adapters) {
-    console.log(`${a.name}${a.file === TODAY ? "" : ` (${a.file})`}: ${a.made.vertices} vertices, ${a.made.triangles} triangles, ${a.made.volume.toFixed(3)} mm³, amended ${a.made.amended.toFixed(3)} mm³`);
+    console.log(`${a.name}${a.file === TODAY ? "" : ` (${a.file})`}: ${a.made[0]!.vertices} vertices, ${a.made[0]!.triangles} triangles, ${a.made[0]!.volume.toFixed(3)} mm³, amended ${a.made[0]!.amended.toFixed(3)} mm³`);
     console.log(`${"".padEnd(28)}${"cold".padStart(10)}${"warm".padStart(10)}${"fastest".padStart(10)}${"slowest".padStart(10)}      ${a === today ? "" : "beside today's, warm"}`);
     for (const r of a.rows) {
       const beside = today.rows.find((t, i) => t.what === r.what && i === a.rows.indexOf(r));
@@ -209,17 +233,20 @@ async function main(): Promise<void> {
     console.log();
   }
   if (json) fs.writeFileSync(json, `${JSON.stringify({ machine: { ...machine, loadAfter: after }, node: process.versions.node, runs, adapters }, null, 1)}\n`);
-  for (const a of adapters.slice(1)) {
-    const off = (["volume", "amended"] as const).some((k) => Math.abs(a.made[k] - today.made[k]) > 1e-6 * today.made[k]);
-    if (off) {
-      console.log(`${a.name} built other bodies than today's adapter: its times compare nothing`);
+  // Every run, not only the last: one that built something else took another time.
+  for (const a of adapters) {
+    const wrong = a.made.flatMap((m, i) => otherWork(m, right).map((what) => `run ${i + 1}: ${what}`));
+    if (wrong.length) {
+      console.log(`${a.name} did other work than today's adapter in its first run, so its times compare nothing:\n  ${wrong.slice(0, 5).join("\n  ")}`);
       process.exitCode = 1;
-    }
-    // Fewer triangles are less work, and a coarser mesh than was asked for.
-    const other = Math.abs(a.made.triangles - today.made.triangles);
-    if (other) console.log(`${a.name} made ${a.made.triangles} triangles, today's adapter ${today.made.triangles}: ${other > 0.01 * today.made.triangles ? "the times of the tessellation compare nothing" : "the times of the tessellation compare with that in mind"}`);
-    if (other > 0.01 * today.made.triangles) process.exitCode = 1;
+    } else if (a.made.some((m) => m.triangles !== right.triangles)) console.log(`${a.name} made another number of triangles than today's adapter, by less than 1%: compare the times of the tessellation with that in mind`);
   }
+}
+
+/** In what a run's result is not today's: other bodies, or a mesh of more or less work. */
+function otherWork(m: Made, right: Made): string[] {
+  const off = (k: keyof Made, share: number) => (Math.abs(m[k] - right[k]) <= share * right[k] ? [] : [`${k} ${m[k]}, today's ${right[k]}`]);
+  return [...off("volume", 1e-6), ...off("amended", 1e-6), ...off("vertices", 0.01), ...off("triangles", 0.01), ...off("lines", 0.01), ...(m.normals === m.vertices ? [] : [`${m.normals} normals for ${m.vertices} vertices`])];
 }
 
 function median(all: readonly number[]): number {
@@ -227,8 +254,8 @@ function median(all: readonly number[]): number {
   return s.length % 2 ? s[half]! : (s[half - 1]! + s[half]!) / 2;
 }
 
-async function start(file: string): Promise<{ loaded: Loaded; ask: <T>(m: boolean) => Promise<T>; stop: () => void }> {
-  const p: ChildProcess = fork(fileURLToPath(import.meta.url), [file], { execPath: process.versions.bun ? "node" : process.execPath, execArgv: ["--import", "tsx", "--expose-gc"], cwd: path.resolve(import.meta.dirname, "..", "..") });
+async function start(file: string): Promise<{ loaded: Loaded; ask: <T>(m: boolean) => Promise<T>; stop: () => Promise<void> }> {
+  const p: ChildProcess = fork(fileURLToPath(import.meta.url), [], { execPath: process.versions.bun ? "node" : process.execPath, execArgv: ["--import", "tsx", "--expose-gc"], cwd: path.resolve(import.meta.dirname, "..", ".."), env: { ...process.env, [CHILD]: file } });
   const answer = <T>() => new Promise<T>((done, failed) => {
     const gone = (code: number | null) => failed(new Error(`${file}: its process ended with ${code}`));
     p.once("exit", gone);
@@ -241,5 +268,10 @@ async function start(file: string): Promise<{ loaded: Loaded; ask: <T>(m: boolea
     });
   });
   const loaded = await answer<Loaded>();
-  return { loaded, ask: <T>(m: boolean) => { const a = answer<T>(); p.send(m); return a; }, stop: () => p.disconnect() };
+  return {
+    loaded,
+    ask: <T>(m: boolean) => { const a = answer<T>(); p.send(m); return a; },
+    // Waited for, so that the next process does not work beside one that is ending.
+    stop: () => new Promise((done) => { p.once("exit", () => done()); p.disconnect(); }),
+  };
 }
