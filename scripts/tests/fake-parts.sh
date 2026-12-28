@@ -9,13 +9,15 @@ read -ra kinds <<<"$KINDS"
 if [ "$1" != --part ]; then
   # shellcheck source=../lib/parts.sh
   . "$HERE/../lib/parts.sh"
+  trap 'stop_parts; exit 129' HUP
+  trap 'stop_parts; exit 130' INT
   trap 'stop_parts; exit 143' TERM
   run_parts "$1" "${#kinds[@]}" 3 "$HERE/fake-parts.sh" || exit 1
   exit 0
 fi
 kind=${kinds[$(($2 - 1))]}
 # Before the line that says it is there: the test ends the run as soon as it reads that.
-[ "$kind" != hangs ] || { mkdir "$3/own"; trap 'trap "" TERM; rm -rf "$3/own"' EXIT; trap 'exit 143' TERM; }
+[ "$kind" != hangs ] || { mkdir "$3/own"; trap 'trap "" HUP INT TERM; rm -rf "$3/own"' EXIT; trap 'exit 143' HUP INT TERM; }
 echo "  part $2 $kind" >&2
 case "$kind" in
   ok) sleep "0.$((9 - $2))"; echo "2 0" >"$3.counts" ;; # an earlier part ends later

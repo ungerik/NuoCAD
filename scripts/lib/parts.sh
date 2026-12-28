@@ -21,16 +21,22 @@ processes_below() {
 # part's shell handles the signal only when its running command ends, so that command gets the signal as well. (Ctrl-C
 # does not reach a part: a shell script's background processes ignore it.)
 stop_parts() {
-  local pid below running
+  # A second signal must not cut this short.
+  trap '' HUP INT TERM
+  local pid below running=yes
   # Only what still runs, as the system reuses the number of a part that ended; and again until none is left, as a part that
-  # is just starting can miss the signal. A part ignores it while it cleans up (its EXIT trap).
-  while running=$(jobs -rp) && [ -n "$running" ]; do
-    for pid in $running; do
+  # is just starting can miss the signal. A part ignores it while it cleans up (its EXIT trap). A subshell of run_parts that
+  # a signal to the whole process group reaches comes here too: its list of jobs never changes, hence kill -0.
+  while [ -n "$running" ]; do
+    running=
+    for pid in $(jobs -rp); do
+      kill -0 "$pid" 2>/dev/null || continue
+      running=yes
       below=$(processes_below "$pid")
       # shellcheck disable=SC2086
       kill -TERM "$pid" $below 2>/dev/null || true
     done
-    sleep 0.3
+    [ -z "$running" ] || sleep 0.3
   done
   wait
 }
