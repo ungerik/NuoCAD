@@ -24,14 +24,14 @@ without confirming or changing it.
 
 | The bar (the plan's words, shortened) | Result | Numbers |
 |---|---|---|
-| Every test that does not depend on the solver passes, or its difference is explained by upstream's behaviour | **Met, except for four tests that wait for work on NuoCAD's side** | 9,331 of 9,399 tests pass on the Rust solver. The 66 that fail are listed with their causes under "The tests on the Rust solver". The four are under "What a go leaves to do" |
+| Every test that does not depend on the solver passes, or its difference is explained by upstream's behaviour | **Met, except for four tests that wait for work on NuoCAD's side** | 9,335 of 9,403 tests pass on the Rust solver. The 66 that fail are listed with their causes under "The tests on the Rust solver". The four are under "What a go leaves to do" |
 | Every solved sketch meets its own constraints within 0.000001 mm, at every entry that solves | **Not met for one constraint, met for all others** | Curvature continuity (Smooth) is missed by up to 0.00001 mm: 41 of 1,486 different solves of the recordings. The same holds when every solve builds on the Rust solver's own earlier ones. PlaneGCS misses on 17, by up to 5.5 mm |
 | A fully constrained sketch comes out where it did | **Not met in three cases** | 8 solves of the recordings and 9 of the tests, all with curvature continuity, up to 0.00006 mm away (question 2). In the tests also a linkage pulled straight, 0.00017 mm away, and a line that ends on an ellipse it touches, 0.000016 mm away (question 6). None at another valid answer |
 | No difference in status, degrees of freedom, redundant or conflicting constraints, what is determined, or free coordinates stays unexplained | **Met** | Section 3, "The same answers" |
 | No recorded session ends at other bodies, except where explained and wanted | **Explained; whether it is wanted is the owner's** | 4 of 230. In all four the sketch is not fully constrained, and one also depends on the question about Equal |
 | Constraints on free-form curves work in the build that would ship | **Met with upstream's kernel in the file, not met without it** | "Free-form curves". Two kinds are met less exactly than the tolerance: curvature continuity (question 2), and a tangent that touches a spline away from its ends, up to 0.0001 mm, which NuoCAD does not offer today |
-| The recorded sessions' solves take at most twice as long | **Met** | 260 ms against 357 ms for all 2,334 solves: 0.73 times |
-| No single solve of the timing set takes more than five times as long, unless under 20 ms | **Not met for two of the 43 compared** | An offset dimensioned on its copy: 121 ms against 16 ms (7.7 times). A chain of 50 lines with a distance that contradicts it: 23 to 24 ms against 0.9 to 1.6 ms before it is refused |
+| The recorded sessions' solves take at most twice as long | **Met** | 252 ms against 345 ms for all 2,334 solves: 0.73 times |
+| No single solve of the timing set takes more than five times as long, unless under 20 ms | **Not met for two of the 43 compared** | An offset dimensioned on its copy: 115 ms against 15 ms (7.7 times). A chain of 50 lines with a distance that contradicts it: 22 ms against 0.9 ms before it is refused |
 
 ## What the owner has to decide
 
@@ -50,7 +50,7 @@ without confirming or changing it.
    Keeping NuoCAD's meaning needs a small addition beside upstream's solver. *Recommended: upstream's meaning,* because
    NuoCAD follows upstream elsewhere.
 4. **Are two slow cases acceptable?** A dimension placed on the *copy* side of an offset with 56 lines takes 0.12 s
-   instead of 0.015 s, and refusing a contradicting distance in a chain of 50 lines takes 0.024 s instead of about 0.001
+   instead of 0.015 s, and refusing a contradicting distance in a chain of 50 lines takes 0.022 s instead of about 0.001
    s, just past the 0.02 s that are free. Yes: every other case is within the bar, and nobody notices either wait after
    an edit. No: the offset's equations need exact derivatives in upstream's code. *Recommended: yes,* and report the
    first upstream.
@@ -105,14 +105,15 @@ Upstream would have to change three small things before a running solve can be s
 
 Three things in the gate are the gate's and not upstream's. The adapter ties a second Fix of one point to a helper
 point. It holds an arc's radius with a radius constraint, because upstream's solver holds the radii of circles and
-ellipses only. And it adds a helper circle for a gap of radii between circles whose centres may part.
+ellipses only. And it adds a helper circle for a gap of radii between circles whose centres may part, or that start with
+equal radii.
 
 ## 1. The builds, and how the crate would be taken
 
 | File | Raw, bytes | gzip | brotli | Build time here |
 |---|---|---|---|---|
-| Rust solver without upstream's kernel | 2,035,128 | 520,161 | 379,911 | 41 s |
-| Rust solver with it | 8,208,293 | 2,331,875 | 1,615,020 | 11 to 13 min |
+| Rust solver without upstream's kernel | 2,042,433 | 522,749 | 381,477 | 41 s |
+| Rust solver with it | 8,216,020 | 2,334,570 | 1,616,470 | 11 to 13 min |
 | PlaneGCS today | 484,003 | 174,322 | 136,626 | (a package) |
 
 Both compile without a change to upstream's code, are pinned by `Cargo.lock` and `rust-toolchain.toml` (1.99.1), and ask
@@ -144,7 +145,7 @@ All 33 kinds of constraint and all five kinds of curve of NuoCAD's sketch model 
 | Distances from a line, a point or a circle to a circle's near or far edge | The same (`circle_distance` is upstream's `CircleCircleDistance`) | Directly |
 | Equal | The same name | Differs for two ellipses: question 3 above |
 | Fix | Fix | NuoCAD's says where, upstream's holds the point where it is: the point is put there first. A second Fix of one point becomes a tie to a fixed helper point |
-| `radius_gap` | None | Upstream's distance of two nested circles, which for one centre is the gap of the radii. Where the centres may part, a helper circle about the first one's centre stands in for the second |
+| `radius_gap` | None | Upstream's distance of two nested circles, which for one centre is the gap of the radii. Where the centres may part, or the radii start equal, a helper circle about the first one's centre stands in for the second. A gap of zero is Equal |
 | Pattern copies (`pattern_point`, `pattern_radius`) | The same | Directly; NuoCAD places the copies exactly afterwards, as today |
 | Offset distance | An offset's own distance | Handled by NuoCAD's offset code around the solve, as today. Upstream's offset arc shares its source's centre and NuoCAD's has its own |
 | Line, circle, arc, ellipse, spline (fit, control point, periodic) | The same | Directly |
@@ -165,7 +166,7 @@ handles, and infinite lines.
 - *A budget, a cancel token, and how much to analyse.* KS1 (solving in the API) should carry the last two.
 
 **A drag that cannot be met** is upstream's other gap. Its solver walks a point or a line as near as the constraints
-allow. A circle whose radius is given, or a drag beside held points, just fails, where PlaneGCS answers with the nearest
+allow. A circle dragged by its edge while its radius is given just fails, where PlaneGCS answers with the nearest
 position. NuoCAD's drag command takes both as "cannot move" (`drag.test.ts` passes except for the grabbed spot).
 
 ## 3. The same answers
@@ -173,18 +174,19 @@ position. NuoCAD's drag command takes both as "cannot move" (`drag.test.ts` pass
 Every input went to both solvers: all solves of the 230 recordings replayed entry by entry (2,334 solves, 1,486
 different ones), and all solves of the test suite (78,349 solves, 17,174 different ones, the recordings the tests replay
 among them). After every solve that holds and drags nothing, both also said which points and curves are determined and
-which coordinates are free (1,298 and 1,294 different sketches of the recordings, 14,619 and 14,606 of the tests;
-sketches with more than 100 points are left out). A row counts different inputs. Three more inputs of the tests made
-PlaneGCS throw, in tests of its size limits and of its memory running out; there was no answer to compare.
+which coordinates are free (1,298 and 1,294 different sketches of the recordings, 14,619 and 14,606 of the tests; these
+numbers are for sketches of up to 100 points). Of the tests' 363 sketches with more points, up to 2,005, 360 were
+compared in a run of their own, and none differs. A row counts different inputs. Among them are five that made PlaneGCS
+throw, in tests of its size limits and of its memory running out, where there is no answer to compare.
 
 | What differs | Recordings | Tests | Why |
 |---|---|---|---|
-| Status | 1 | 96 | Equal of two ellipses (question 3); an offset whose sources came out in a shape NuoCAD cannot build the copies for; lines shrunk to nothing by one solver and refused by the other; drags that cannot be met ("The mapping"); sweeps and curvature that only the Rust solver solves; twisted slots; a tangent to a circle whose centre lies on the line |
+| Status | 1 | 95 | Equal of two ellipses (question 3); an offset whose sources came out in a shape NuoCAD cannot build the copies for; lines shrunk to nothing by one solver and refused by the other; drags that cannot be met ("The mapping"); sweeps and curvature that only the Rust solver solves; twisted slots; a tangent to a circle whose centre lies on the line; two inputs of a test that breaks PlaneGCS on purpose |
 | Degrees of freedom | 14 | 46 | Equal of two ellipses; a distance of zero; poses where PlaneGCS counts wrong; patterns of arcs, where the Rust solver counts wrong |
 | Redundant constraints | 79 | 572 | Which of several constraints that say the same is named (below) |
 | Conflicting constraints | 24 | 412 | Which of the constraints in conflict are named (below) |
 | Determined points and curves | 0 | 29 | Below |
-| Free coordinates | 23 | 103 | Of the recordings' 23, 12 are curvature continuity and 11 are wrong in PlaneGCS. The tests' are below |
+| Free coordinates | 23 | 104 | Of the recordings' 23, 12 are curvature continuity and 11 are wrong in PlaneGCS. The tests' are below |
 | Positions, fully constrained | 8 | 2, and 11 up to 0.00006 mm | Curvature continuity, and the special cases below |
 | Positions, not fully constrained | 138 | 1,202 | Many answers are valid, and the plan accepts another (decision 11, what happens to saved designs) |
 | A constraint missed by PlaneGCS | 17 | 19 | A fault in today's NuoCAD (end of this report) |
@@ -195,12 +197,12 @@ PlaneGCS one. Upstream is right.
 
 **What is determined and what is free.** To tell who is right, each coordinate that only one solver calls free was moved
 by 0.05 mm and the sketch solved around it, with both solvers. The coordinate is free when either gives a sketch that
-meets its constraints by NuoCAD's own measure. What the 29 and 103 sketches of the tests are:
+meets its constraints by NuoCAD's own measure. What the 29 and 104 sketches of the tests are:
 
 - *A distance of zero:* 15 and 16. The Rust solver is right.
 - *Curvature continuity:* 4 and 58. PlaneGCS is right in all but 2: the Rust solver's finite step reads a coordinate as
   free that is held.
-- *Other sketches where the Rust solver is right:* 6 and 21. PlaneGCS calls coordinates free that are held, or the other
+- *Other sketches where the Rust solver is right:* 6 and 22. PlaneGCS calls coordinates free that are held, or the other
   way round.
 - *Other sketches where PlaneGCS is right:* 1 and 8. Two circles whose centres are level (one of each), two patterns of
   arcs, four sketches that the Rust solver refuses to solve and so says nothing about, and an end of an arc that is as
@@ -249,7 +251,7 @@ did. NuoCAD's commands check for it (`collapsed`) and refuse such an answer from
 solver. With `KS0_MODE=beside KS0_OUT=<an existing folder>` PlaneGCS answers and the Rust solver gets a copy of every
 input.
 
-With the Rust solver in PlaneGCS's place, 9,331 of the 9,399 tests pass, 66 fail and 2 are skipped (with PlaneGCS the
+With the Rust solver in PlaneGCS's place, 9,335 of the 9,403 tests pass, 66 fail and 2 are skipped (with PlaneGCS the
 same 2 are skipped and none fails). Every one was looked at:
 
 | Tests | Why they fail |
@@ -284,7 +286,7 @@ a tangent away from a curve's ends is allowed 0.001 mm and a bend 0.00002 mm.
 
 | | With upstream's kernel | Without it |
 |---|---|---|
-| A point on a fit, control point, periodic or weighted spline | On it, to 1e-14 mm | Fit and periodic splines fail |
+| A point on a fit, control point, periodic or weighted spline | On it, to 1e-13 mm | Fit, periodic and weighted splines fail |
 | Tangent at a spline's end | To 1e-12 mm | **Reported solved but 9.5 mm off** (fit), 7.5 mm (weighted) |
 | Tangent to a line away from its ends | To between 1e-15 and 1e-4 mm, so past the tolerance: upstream measures it on a polyline of the curve. NuoCAD refuses this constraint today | Wrong as above |
 | Curvature continuity (Smooth) | To 1e-6 mm, weighted 8e-6, and up to 1e-5 in the recordings (question 2) | Wrong as above |
@@ -297,62 +299,62 @@ spline.
 ## 6. Size and speed
 
 `node --import tsx scripts/kernel/sketch/timing.ts` takes these times. Both solvers on one machine (Apple M5 Pro, Node
-24, the build with upstream's kernel), by the rules fixed before the run. The sizes are under "The builds". The computer
-was not idle: its load was 18 when the run began and 9 at its end, on 18 cores.
+24, the build with upstream's kernel), by the rules fixed before the run. The sizes are under "The builds". Its load was
+6 when the run began and 3 at its end, on 18 cores.
 
-**All solves of the recorded sessions:** PlaneGCS 357 ms, the Rust solver 260 ms, **0.73 times**; medians of five passes
-that differ by less than 10%.
+**All solves of the recorded sessions:** PlaneGCS 345 ms, the Rust solver 252 ms, **0.73 times**; medians of five passes
+that differ by less than 2%.
 
 | Sketch | Unknowns | PlaneGCS, ms | Rust, ms | Rust / PlaneGCS | Bar |
 |---|---|---|---|---|---|
-| `stairs-50` | 100 | 0.91 | 0.69 | 0.76 |  |
-| `stairs-150` | 300 | 9.39 | 1.21 | 0.13 |  |
-| `stairs-290` | 580 | 55.20 | 2.11 | 0.04 |  |
-| `stairs-150-shaken` | 300 | 10.98 | 1.07 | 0.10 |  |
-| `wave-50` | 100 | 1.14 | 0.95 | 0.84 |  |
-| `wave-150` | 300 | 13.03 | 2.54 | 0.19 |  |
-| `wave-angles-50` | 100 | 2.67 | 0.53 | 0.20 |  |
-| `wave-angles-150` | 300 | 68.02 | 1.38 | 0.02 |  |
-| `rectangles-36` | 288 | 1.38 | 0.83 | 0.60 |  |
-| `rectangles-225` | 1800 | 10.81 | 5.20 | 0.48 |  |
-| `rectangles-60-shaken` | 480 | 6.82 | 1.59 | 0.23 |  |
+| `stairs-50` | 100 | 0.78 | 0.53 | 0.68 |  |
+| `stairs-150` | 300 | 8.91 | 1.14 | 0.13 |  |
+| `stairs-290` | 580 | 51.62 | 1.90 | 0.04 |  |
+| `stairs-150-shaken` | 300 | 9.64 | 1.03 | 0.11 |  |
+| `wave-50` | 100 | 0.88 | 0.68 | 0.77 |  |
+| `wave-150` | 300 | 12.39 | 1.99 | 0.16 |  |
+| `wave-angles-50` | 100 | 2.50 | 0.49 | 0.20 |  |
+| `wave-angles-150` | 300 | 64.63 | 1.34 | 0.02 |  |
+| `rectangles-36` | 288 | 1.24 | 0.81 | 0.65 |  |
+| `rectangles-225` | 1800 | 9.38 | 4.81 | 0.51 |  |
+| `rectangles-60-shaken` | 480 | 6.29 | 1.41 | 0.22 |  |
 | `redundant-9` | 72 | 1.30 | 0.41 | 0.32 |  |
-| `redundant-45` | 360 | 72.16 | 1.92 | 0.03 |  |
-| `redundant-strip-5` | 40 | 0.58 | 0.25 | 0.43 |  |
-| `redundant-strip-20` | 160 | 15.94 | 1.11 | 0.07 |  |
-| `offset-16` | 34 | 0.37 | 0.37 | 1.01 |  |
-| `offset-held-16` | 34 | 1.31 | 5.75 | 4.38 |  |
-| `offset-56` | 114 | 1.66 | 1.03 | 0.62 |  |
-| `offset-held-56` | 114 | 15.76 | 120.62 | 7.65 | past the bar |
-| `pattern-5x5` | 225 | 0.23 | 0.87 | 3.76 |  |
-| `pattern-10x10` | 900 | 0.78 | 3.42 | 4.38 |  |
-| `pattern-5x5-held` | 227 | 0.19 | 0.82 | 4.23 |  |
-| `pattern-round-36` | 182 | 0.19 | 3.12 | 16.79 |  |
-| `drawing-60` | 1080 | 2.12 | 1.28 | 0.60 |  |
-| `drawing-12-fixed` | 216 | 0.91 | 0.33 | 0.36 |  |
-| `meander-6` | 40 | 0.64 | 0.68 | 1.06 |  |
-| `meander-24` | 148 | 14.36 | 4.76 | 0.33 |  |
-| `meander-24-shaken` | 148 | 12.45 | 5.48 | 0.44 |  |
-| `freeform` | 60 | 1.55 | 0.71 | 0.46 |  |
-| `stairs-50-conflict` | 100 | 0.85 | 23.02 | 27.12 | past the bar |
-| `wave-50-dragged` | 100 | 9.26 | 0.65 | 0.07 |  |
-| `rectangles-36-dragged` | 288 | 1.26 | 0.84 | 0.67 |  |
-| `meander-6-held` | 40 | 1.40 | 0.71 | 0.51 |  |
-| `stairs-500` | 1000 | - | 3.12 | - |  |
-| `stairs-1500` | 3000 | - | 9.59 | - |  |
-| `rectangles-600` | 4800 | - | 13.44 | - |  |
-| `sessions/sketch-draw 22` | 187 | 0.92 | 0.54 | 0.59 |  |
-| `demos/sketch-editing 33` | 162 | 4.57 | 0.75 | 0.16 |  |
-| `demos/shapes-and-curves 16` | 132 | 1.16 | 0.36 | 0.31 |  |
-| `sessions/sketch-pattern 8` | 112 | 0.20 | 1.04 | 5.23 |  |
-| `sessions/constraints-wider 46` | 100 | 1.11 | 0.23 | 0.21 |  |
-| `sessions/canvas-trace 1` | 86 | 0.05 | 0.09 | 1.87 |  |
-| `sessions/dimension-edits 15` | 63 | 0.42 | 0.27 | 0.64 |  |
-| `sessions/splines 18` | 62 | 0.27 | 0.31 | 1.12 |  |
-| `sessions/sketch-offset-shared 26` | 52 | 0.35 | 0.25 | 0.72 |  |
-| `sessions/sketch-offset-modify 11` | 51 | 0.35 | 0.22 | 0.62 |  |
+| `redundant-45` | 360 | 69.15 | 1.87 | 0.03 |  |
+| `redundant-strip-5` | 40 | 0.57 | 0.25 | 0.43 |  |
+| `redundant-strip-20` | 160 | 15.58 | 1.13 | 0.07 |  |
+| `offset-16` | 34 | 0.35 | 0.37 | 1.07 |  |
+| `offset-held-16` | 34 | 1.37 | 5.63 | 4.12 |  |
+| `offset-56` | 114 | 1.64 | 1.04 | 0.64 |  |
+| `offset-held-56` | 114 | 14.87 | 115.20 | 7.75 | past the bar |
+| `pattern-5x5` | 225 | 0.23 | 0.86 | 3.71 |  |
+| `pattern-10x10` | 900 | 0.70 | 3.11 | 4.43 |  |
+| `pattern-5x5-held` | 227 | 0.18 | 0.77 | 4.22 |  |
+| `pattern-round-36` | 182 | 0.16 | 2.95 | 18.02 |  |
+| `drawing-60` | 1080 | 1.98 | 1.08 | 0.55 |  |
+| `drawing-12-fixed` | 216 | 0.86 | 0.32 | 0.37 |  |
+| `meander-6` | 40 | 0.60 | 0.68 | 1.12 |  |
+| `meander-24` | 148 | 13.16 | 4.49 | 0.34 |  |
+| `meander-24-shaken` | 148 | 11.96 | 4.99 | 0.42 |  |
+| `freeform` | 60 | 1.58 | 0.70 | 0.45 |  |
+| `stairs-50-conflict` | 100 | 0.85 | 22.13 | 26.15 | past the bar |
+| `wave-50-dragged` | 100 | 8.08 | 0.63 | 0.08 |  |
+| `rectangles-36-dragged` | 288 | 1.15 | 0.73 | 0.63 |  |
+| `meander-6-held` | 40 | 1.18 | 0.65 | 0.55 |  |
+| `stairs-500` | 1000 | - | 2.90 | - |  |
+| `stairs-1500` | 3000 | - | 9.32 | - |  |
+| `rectangles-600` | 4800 | - | 13.10 | - |  |
+| `sessions/sketch-draw 22` | 187 | 0.84 | 0.52 | 0.62 |  |
+| `demos/sketch-editing 33` | 162 | 4.48 | 0.78 | 0.17 |  |
+| `demos/shapes-and-curves 16` | 132 | 1.23 | 0.33 | 0.27 |  |
+| `sessions/sketch-pattern 8` | 112 | 0.19 | 0.98 | 5.08 |  |
+| `sessions/constraints-wider 46` | 100 | 1.11 | 0.24 | 0.21 |  |
+| `sessions/canvas-trace 1` | 86 | 0.05 | 0.09 | 1.83 |  |
+| `sessions/dimension-edits 15` | 63 | 0.40 | 0.26 | 0.65 |  |
+| `sessions/splines 18` | 62 | 0.27 | 0.30 | 1.12 |  |
+| `sessions/sketch-offset-shared 26` | 52 | 0.40 | 0.25 | 0.61 |  |
+| `sessions/sketch-offset-modify 11` | 51 | 0.35 | 0.20 | 0.59 |  |
 
-The two past the bar gave the same in three more runs (121 to 122 ms, and 23.7 to 24.0 ms).
+The two past the bar gave about the same in four earlier runs on a busier computer (121 to 122 ms, and 23 to 24 ms).
 
 - `offset-held-56`: upstream works out an offset's derivatives by trying small steps, for every unknown, in each of
   eight iterations. With the length on the source instead (`offset-56`) it takes 1 ms.
@@ -378,22 +380,23 @@ The loop that moves offset copies after their sources stays as long as an offset
 ## 7. Stopping a solve
 
 `node --import tsx scripts/kernel/sketch/stopping.ts` measures it, on both builds with the same result. "Runs on" is the
-time from the stop to the answer. Two sketches are stopped: the offset with 56 lines and a length on its copy (130 to
-160 ms), and a lattice of 1,800 unknowns in one group (1.2 to 1.7 s).
+time from the stop to the answer. Two sketches are stopped: the offset with 56 lines and a length on its copy (0.12 s),
+and a lattice of 1,800 unknowns in one group (1.3 s).
 
 | Case | Does it work in the build that would ship? | How long the solve runs on |
 |---|---|---|
 | A budget of work that runs out | **No, not one a caller can set.** The public budget limits only the preparation. A second public number, for numerical work, changed nothing on the offset, and made the lattice fail without ending it much sooner. The budget that stops iterations is private to upstream's crate and has a fixed size | - |
-| A token that cancels after a chosen number of reads | **Yes with the plain solve. After an edit it stops the solve, but takes longer than letting it finish** | Plain: the answer comes after 60 to 120 ms of the offset's 155, and after 130 ms of the lattice's 1,600. After an edit: 350 to 630 ms, for a solve that takes 130 to 160 |
-| A stop from outside, while the solve runs | **In part.** Upstream's token is a flag and reads no clock. The gate lets the module's memory allocator ask the host, which needs no change upstream | Plain, while it iterates: stopped 9 of 9 times, ran on 10 to 70 ms (median). After an edit: stopped 9 of 9 times, ran on about 400 ms. In the last reading of degrees of freedom and redundant constraints, which never looks at the token: 0 of 9 |
+| A token that cancels after a chosen number of reads | **Yes with the plain solve. After an edit it stops the solve, but takes longer than letting it finish** | Plain: the answer comes after 43 to 64 ms of the offset's 118, and after about 100 ms of the lattice's 1,300. After an edit: 330 to 350 ms, for a solve that takes 119 |
+| A stop from outside, while the solve runs | **In part.** Upstream's token is a flag and reads no clock. The gate lets the module's memory allocator ask the host, which needs no change upstream | Plain, while it iterates: stopped 9 of 9 times, ran on 32 to 36 ms (median). After an edit: stopped 9 of 9 times, ran on 322 ms. In the last reading of degrees of freedom and redundant constraints, which never looks at the token: 0 of 9 |
 
-**Why a stop after an edit is slow.** Upstream takes a cancelled solve for one that failed. It then tries the edit again
-in 2, 4, 8 and 16 steps, and this loop looks at its budget and not at the token. Each try does its preparation before it
-notices the stop. The app would call this solve for every edit.
+**Why a stop after an edit is slow.** Upstream takes a cancelled solve for one that failed. It then walks from the old
+value to the new one, and halves its step each time that fails: six more runs (`continue_values` in
+`crates/sketch/src/solver.rs`). This loop looks at its budget and not at the token, and each run works out all
+derivatives once before it notices the stop. The app would call this solve for every edit.
 
 So the API can promise neither a work budget nor a deadline on upstream's crate as it is. Three small changes upstream
-would give both: a public budget for the iterations, a look at the token before each new try, and one in the last
-reading. Until then only ending the instance, in a worker of its own, stops a solve at once.
+would give both: a public budget for the iterations, a look at the token in that loop, and one in the last reading.
+Until then only ending the instance, in a worker of its own, stops a solve at once.
 
 ## 8. A panic
 
@@ -416,10 +419,10 @@ All four sketches have degrees of freedom left (18, 13, 81 and 5), so both resul
 
 ## 10. What it took
 
-One agent, on the evening of 2026-12-27: about three hours, with the reviews and what they changed. The plan's estimate
-was "CC M". Much of it was waiting: the build with upstream's kernel (11 to 13 minutes, three times) and the test suite
-on both solvers (10 to 20 minutes for each full comparison). It added about 470 lines of Rust and 2,100 lines of
-TypeScript, tests and measurements included.
+One agent, from the evening of 2026-12-27 into the night: about five hours, with the reviews and what they changed. The
+plan's estimate was "CC M". Much of it was waiting: the build with upstream's kernel (11 to 13 minutes, three times) and
+the test suite on both solvers (10 to 20 minutes for each full comparison). It added about 480 lines of Rust and 2,200
+lines of TypeScript, tests and measurements included.
 
 ## Licences that travel with the built file
 
@@ -477,9 +480,12 @@ again. The tolerance and the timing set did not change. Neither did any count of
   0.000005 mm that were not there. They are exact now. The check had allowed 0.001 mm for every case and says now which
   two may miss the tolerance.
 - *Stopping* had been measured on the plain solve only, and not on the solve after an edit.
-- *The adapter* answered four rare requests in another way than PlaneGCS: dragging a circle that is projected from
-  elsewhere, holding a point where its Fix does not put it, holding a radius during a drag, and a gap of radii between
-  circles whose centres part.
+- *The adapter* answered a few rare requests in another way than PlaneGCS: dragging a circle that is projected from
+  elsewhere, holding a point where its Fix does not put it, dragging beside held points and radii, and a gap of radii
+  that is zero, that starts from equal circles, or whose centres part.
+- *The check in the lane* let three kinds of wrong answer pass: an earlier solve of a recording with the same input as a
+  later one, a position that is no number, and a held point that moved. No recording or test had one of them.
+- *The times* were taken again on the last build.
 
 ## Fixed before the run
 

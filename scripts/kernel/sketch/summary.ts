@@ -107,15 +107,10 @@ if (flag === "--check" || flag === "--write") {
   for (const call of ["solve", "determined", "freedoms"] as const) {
     const of = records.filter((r) => r.call === call);
     if (!of.length) continue;
-    const distinct = new Map(of.map((r) => [r.input, r]));
-    console.log(`${call}: ${of.length} calls, ${distinct.size} different inputs, ${new Set(of.map((r) => r.where)).size} places`);
-    const count = (rs: Iterable<Compared>) => {
-      const n = new Map<string, number>();
-      for (const r of rs) for (const d of r.differs) n.set(d, (n.get(d) ?? 0) + 1);
-      return n;
-    };
-    const all = count(of), inputs = count(distinct.values());
-    for (const [d, n] of [...all].sort((a, b) => b[1] - a[1])) console.log(`  ${d}: ${n} calls, ${inputs.get(d)} inputs`);
+    console.log(`${call}: ${of.length} calls, ${new Set(of.map((r) => r.input)).size} different inputs, ${new Set(of.map((r) => r.where)).size} places`);
+    const calls = new Map<string, string[]>();
+    for (const r of of) for (const d of r.differs) calls.set(d, [...(calls.get(d) ?? []), r.input]);
+    for (const [d, inputs] of [...calls].sort((a, b) => b[1].length - a[1].length)) console.log(`  ${d}: ${inputs.length} calls, ${new Set(inputs).size} inputs`);
     if (call === "solve") {
       const ms = (who: "planegcs" | "rust") => of.reduce((s, r) => s + (r[who]?.ms ?? 0), 0);
       console.log(`  time: planegcs ${ms("planegcs").toFixed(0)} ms, rust ${ms("rust").toFixed(0)} ms`);

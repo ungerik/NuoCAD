@@ -159,7 +159,9 @@ export class Beside implements SketchSolver {
     const pg = run(this.planegcs, model, options, (e) => (thrown = e));
     const rs = run(this.rust, beside, options);
     const found = solvesDiffer(pg, rs, model, beside);
-    const loose = [...(pg.report?.status === "ok" && letsGo(input, model, options) ? ["planegcs lets go"] : []), ...(rs.report?.status === "ok" && letsGo(input, beside, options) ? ["rust lets go"] : [])];
+    // Where both do, NuoCAD's own step after a solve moved it: an offset's copy follows its source.
+    const [a, b] = [pg.report?.status === "ok" && letsGo(input, model, options), rs.report?.status === "ok" && letsGo(input, beside, options)];
+    const loose = a === b ? [] : [a ? "planegcs lets go" : "rust lets go"];
     this.record("solve", input, options, { planegcs: pg, rust: rs, ...found, differs: [...found.differs, ...loose] });
     if (!pg.report) throw thrown;
     if (pg.report.status === "ok" && !options?.toward && !options?.hold?.length && !options?.holdRadii?.length && model.points.length <= this.determine) this.both(model);
