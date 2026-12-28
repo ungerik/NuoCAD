@@ -29,14 +29,14 @@ case "${1:-}" in
 esac
 
 ID=$("$HERE/module-id.sh")
-HAS=$(cat "$FOLDER/nuocad-kernel.id" 2>/dev/null || true)
-is_there() { [ -f "$FOLDER/nuocad-kernel.wasm" ] && [ -f "$FOLDER/nuocad-kernel.js" ] && case "$HAS" in "$ID") true ;; "$ID"-*) [ $CHECK = 1 ] ;; *) false ;; esac; }
+is_there() { HAS=$(cat "$FOLDER/nuocad-kernel.id" 2>/dev/null || true); [ -f "$FOLDER/nuocad-kernel.wasm" ] && [ -f "$FOLDER/nuocad-kernel.js" ] && case "$HAS" in "$ID") true ;; "$ID"-*) [ $CHECK = 1 ] ;; *) false ;; esac; }
 if [ $CHECK = 1 ]; then
   is_there && exit 0
   echo "$FOLDER has ${HAS:+module $HAS, and }not the kernel module of this checkout's sources, $ID: build it with scripts/kernel/dev.sh" >&2
   exit 1
 fi
-if is_there && { [ $SYMBOLS = 0 ] || [ -f "$FOLDER/nuocad-kernel.js.symbols" ]; }; then exit 0; fi
+is_enough() { is_there && { [ $SYMBOLS = 0 ] || [ -f "$FOLDER/nuocad-kernel.js.symbols" ]; }; }
+if is_enough; then exit 0; fi
 
 need_tool curl "brew install curl"
 FROM=${NUOCAD_KERNEL_RELEASES:-https://github.com/ungerik/NuoCAD/releases/download}/kernel-$ID
@@ -58,11 +58,13 @@ for name in "nuocad-kernel-$ID.tar.gz" $([ $SYMBOLS = 0 ] || echo "nuocad-kernel
   tar -xzf "$STAGE/$name" -C "$STAGE/module"
 done
 [ "$(cat "$STAGE/module/nuocad-kernel.id" 2>/dev/null)" = "$ID" ] || { echo "$FROM holds another module than its name says" >&2; exit 1; }
+# Another run may have put it there meanwhile, and with the symbols.
+if is_enough; then exit 0; fi
 [ ! -d "$FOLDER" ] || mv "$FOLDER" "$STAGE/old"
 mv "$STAGE/module" "$FOLDER"
-# Where another run put the same module there in between, `mv` has put this one inside it. Only one may have the symbols.
+# Where it did so only now, `mv` has put this one inside it: a third run may be tidying the same up.
 if [ -d "$FOLDER/module" ]; then
-  mv "$FOLDER/module/"* "$FOLDER/"
-  rmdir "$FOLDER/module"
+  mv "$FOLDER/module/"* "$FOLDER/" 2>/dev/null || true
+  rm -rf "$FOLDER/module"
 fi
 echo "kernel module $ID in $FOLDER" >&2

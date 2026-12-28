@@ -45,7 +45,7 @@ function saved(request: Request): SavedRequest | null {
 export function reproductionOf(session: KernelSession, request: Request, failure: Failure, budget: Budget = {}): Reproduction {
   const all = session.trace?.before ?? [], own = saved(request);
   if (!own) throw new Error("the request was never sent: it holds a number that is not finite");
-  if (session.late) throw new Error("the request came after its session was closed: a file is replayed in an open one");
+  if (session.isLate(failure)) throw new Error("the request came after its session was closed: a file is replayed in an open one");
   // The last call of the trace is the one that failed. Nothing is traced once the instance has ended.
   const last = all.at(-1), before = all.slice(0, -1);
   if (session.trace && JSON.stringify(last?.request) !== JSON.stringify(own)) throw new Error("the request is not the last one the session ran: a traced session's file is of its last request");

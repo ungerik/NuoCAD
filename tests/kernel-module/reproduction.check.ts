@@ -106,6 +106,8 @@ describe("a reproduction file", () => {
     s.close();
     expect(reproductionOf(s, request, failure).complete).toBe(true);
     expect(() => reproductionOf(s, late, failed(s, late))).toThrow("came after its session was closed");
+    // The one before it still has its file.
+    expect((await again(filed(reproductionOf(s, request, failure)))).kind).toEqual(failure.kind);
   });
 
   it("has the deadline a request was stopped at, from the trace or from the caller", async () => {

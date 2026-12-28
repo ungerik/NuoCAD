@@ -1701,6 +1701,12 @@ printf '#!/bin/sh\ncase $1 in */fetch.*/module) mkdir "$2"; cp "$1"/* "$2/"; rm 
 expect "fetch: two at a time lose no symbols" 0 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh" --symbols
 two() { [ -s "$D/kernel/build/module/nuocad-kernel.js.symbols" ] && [ ! -e "$D/kernel/build/module/module" ]; }
 expect "fetch: ... and leave one folder" 0 "" -- two
+# Another run that brings the symbols while this one, which asks for none, is still loading.
+cp -R "$D/kernel/build/module" "$TMP/with-symbols"; rm -rf "$D/kernel/build/module"
+printf '#!/bin/sh\n[ -d "%s" ] || cp -R "%s" "%s"\nexec "%s" "$@"\n' "$D/kernel/build/module" "$TMP/with-symbols" "$D/kernel/build/module" "$(command -v curl)" > "$TMP/mvbin/curl"
+rm "$TMP/mvbin/mv"; chmod +x "$TMP/mvbin/curl"
+expect "fetch: a run without symbols leaves those of another" 0 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh"
+expect "fetch: ... where they are" 0 "" -- two
 rm -rf "$D/kernel/build/module"; echo more >> "$TMP/releases/kernel-$KID/nuocad-kernel-$KID.tar.gz"
 expect "fetch: refuses a file with another hash than the release says" 1 "SHA-256 mismatch for nuocad-kernel-$KID.tar.gz" -- "$K/fetch.sh"
 expect "fetch: ... and puts nothing in the module's place" 1 "" -- test -e "$D/kernel/build/module"

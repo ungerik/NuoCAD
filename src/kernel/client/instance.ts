@@ -194,7 +194,7 @@ export class KernelInstance {
 
 export class KernelSession {
   private closed = false;
-  private asked = false;
+  private readonly after = new WeakSet<Failure>();
 
   constructor(private readonly instance: KernelInstance, private readonly id: number, readonly trace: Trace | null = null) {}
 
@@ -202,17 +202,18 @@ export class KernelSession {
     return this.instance.build;
   }
 
-  /** Whether it was asked anything after it was closed. */
-  get late(): boolean {
-    return this.asked;
+  /** Whether `failure` came of a request it was asked after it was closed. */
+  isLate(failure: Failure): boolean {
+    return this.after.has(failure);
   }
 
   /** Runs one operation. `input` is what a crash says it was given. */
   run<R extends Request>(request: R, budget: Budget = {}, input = ""): KernelResult<AnswerTo<R>> {
     // What an instance is asked after its end does nothing, and the trace stays the way to the crash.
-    this.asked ||= this.closed;
     const had = this.instance.crash, result = this.untraced(request, budget, input);
-    if (!had) this.trace?.ran(request, budget, result);
+    if (had) return result;
+    if (!this.closed) this.trace?.ran(request, budget, result);
+    else if (!result.ok) this.after.add(result.failure);
     return result;
   }
 

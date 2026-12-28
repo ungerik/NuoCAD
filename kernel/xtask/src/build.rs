@@ -183,9 +183,7 @@ impl Build {
     /// Whether OCCT's libraries are there, and with every patch unless one may be left out.
     pub fn is_built(&self) -> Outcome<bool> {
         let done = self.installed()?;
-        // Libraries built before they had the list themselves have it in the source only.
-        let left_out = || Ok::<_, String>(done.join(LEFT_OUT).is_file() || self.source_folder()?.join(LEFT_OUT).is_file());
-        Ok(done.join("complete").is_file() && (may_leave_out() || !left_out()?))
+        Ok(done.join("complete").is_file() && (may_leave_out() || !done.join(LEFT_OUT).is_file()))
     }
 
     pub fn occt(&self) -> Outcome {

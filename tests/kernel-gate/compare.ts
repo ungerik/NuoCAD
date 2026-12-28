@@ -178,7 +178,9 @@ export class Comparison {
     const display = a.purpose === "display" && b.purpose === "display" ? { a, b } : null;
     this.bits(a.positions, b.positions);
     if (display) this.bits(display.a.normals, display.b.normals), this.bits(display.a.lines, display.b.lines);
-    const close = (x: Places, y: Places, t: number) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]!) <= Math.max(t, 1e-6 * Math.abs(v)));
+    // 32-bit places are off by up to 1e-7 of their size.
+    const rounding = a.positions instanceof Float64Array && b.positions instanceof Float64Array ? 1e-12 : 1e-6;
+    const close = (x: Places, y: Places, t: number) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]!) <= Math.max(t, rounding * Math.abs(v)));
     if (close(a.positions, b.positions, TOLERANCES.mm) && a.indices.length === b.indices.length && a.indices.every((v, i) => v === b.indices[i]) && (!display || (close(display.a.normals, display.b.normals, 1e-4) && close(display.a.lines, display.b.lines, TOLERANCES.mm)))) this.tally.sameMeshes++;
 
     // The same OCCT meshes alike. Far fewer triangles are a mesh coarser than was asked for, which nothing below sees.
@@ -189,8 +191,7 @@ export class Comparison {
     if (a.purpose === "print") this.exact("open edges of the print mesh", p.open, q.open);
     this.exact("edges of the mesh that two triangles run the same way", p.overShared, q.overShared);
 
-    // A mesh lies within `tolerance` of its surface, and 32-bit places are off by up to 1e-7 of their size.
-    const rounding = a.positions instanceof Float64Array && b.positions instanceof Float64Array ? 1e-12 : 1e-6;
+    // A mesh lies within `tolerance` of its surface.
     const reach = (p: readonly number[]) => 2 * tolerance + TOLERANCES.mm + rounding * Math.max(...p.map(Math.abs));
     const spans = (what: string, x: Part, y: Part, xs: (k: number) => Point, ys: (k: number) => Point): number[] | null => {
       this.mm(`${what}, its middle`, x.middle, y.middle);
