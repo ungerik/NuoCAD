@@ -41,6 +41,12 @@ export interface FileAccept {
 export interface FileIO extends FolderIO {
   /** Asks for a file to open (a design, or the kind `accept` names); null when the user cancels. */
   pick(accept?: FileAccept): Promise<PickedFile | null>;
+  /** Asks for a file and what lies beside it, several picked at once (a glTF with its .bin and images); null when the user
+   *  cancels. Without it, `pick` is asked for the one. */
+  pickMany?(accept: FileAccept): Promise<readonly PickedFile[] | null>;
+  /** Asks for a folder and reads the files in it and below that have one of the names (each a file's name without its
+   *  folder, lower case), by their paths below it; null when the user cancels. */
+  filesIn?(names: ReadonlySet<string>): Promise<Readonly<Record<string, Uint8Array>> | null>;
   /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
    *  the user cancels. `type`: the kind of file the picker offers (an export's), default a NuoCAD project. */
   save(suggestedName: string, bytes: Uint8Array, handle: unknown, type?: FileAccept): Promise<{ name: string; handle: unknown } | null>;
@@ -112,6 +118,25 @@ export async function pickFile(accept: FileAccept): Promise<PickedFile | null> {
   if (!picked || design === openNow()) return picked;
   useStore.getState().say("The file was not brought in: another design was opened meanwhile", true);
   return null;
+}
+
+/** Asks for a file and those that belong to it (FileIO.pickMany); null as pickFile's. */
+export async function pickFiles(accept: FileAccept): Promise<readonly PickedFile[] | null> {
+  const design = openNow(), io = fileIO();
+  const one = async () => {
+    const f = await io.pick(accept);
+    return f && [f];
+  };
+  const picked = await (io.pickMany ? io.pickMany(accept) : one());
+  if (!picked?.length || design === openNow()) return picked?.length ? picked : null;
+  useStore.getState().say("The file was not brought in: another design was opened meanwhile", true);
+  return null;
+}
+
+/** Asks for a folder and reads the named files in it (FileIO.filesIn); null when the user cancels or no folder can be
+ *  asked for. */
+export async function filesInFolder(names: ReadonlySet<string>): Promise<Readonly<Record<string, Uint8Array>> | null> {
+  return (await fileIO().filesIn?.(names)) ?? null;
 }
 
 /** An export's file (an STL, a DXF), saved where the person picks (a download where the browser has no picker): the
@@ -498,6 +523,36 @@ function browserIO(): FileIO {
         input.onchange = async () => {
           const f = input.files?.[0];
           resolve(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null);
+        };
+        input.oncancel = () => resolve(null);
+        input.click();
+      });
+    },
+    pickMany(accept) {
+      return new Promise((resolve, reject) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.multiple = true;
+        input.accept = accept.extensions.join(",");
+        input.onchange = () => void Promise.all([...(input.files ?? [])].map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))).then((all) => resolve(all.length ? all : null), reject);
+        input.oncancel = () => resolve(null);
+        input.click();
+      });
+    },
+    filesIn(names) {
+      return new Promise((resolve, reject) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.webkitdirectory = true;
+        input.onchange = async () => {
+          try {
+            const out: Record<string, Uint8Array> = {};
+            // The path starts with the folder's own name, which the file naming these does not know.
+            for (const f of input.files ?? []) if (names.has(f.name.toLowerCase())) out[f.webkitRelativePath.split("/").slice(1).join("/") || f.name] = new Uint8Array(await f.arrayBuffer());
+            resolve(out);
+          } catch (e) {
+            reject(e instanceof Error ? e : new Error(String(e)));
+          }
         };
         input.oncancel = () => resolve(null);
         input.click();

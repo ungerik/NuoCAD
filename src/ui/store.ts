@@ -4,6 +4,7 @@
 // asked for while another is in flight waits for its snapshot, so it never carries a revision that is already stale.
 
 import { create } from "zustand";
+import type { Converted, ConvertRequest, FormatInfo } from "../formats/convert";
 import type { DisplayTessellation } from "../kernel/types";
 import { type EntityRef } from "../log/document";
 import type { OpResult, State as DesignState } from "../ops/cadops";
@@ -760,6 +761,12 @@ export interface AppState {
   /** An asset's bytes by name (a canvas's image, for the viewport to draw), answered by the runtime, not queued behind
    *  the mutations: an asset never changes once added. */
   asset(name: string): Promise<Result<Uint8Array>>;
+  /** An image of a mesh asset by its number there: what an imported material is drawn with. */
+  assetImage(name: string, image: number): Promise<Result<Uint8Array>>;
+  /** The file formats extensions read, beside NuoCAD's own. */
+  formats(): Promise<readonly FormatInfo[]>;
+  /** A picked mesh file as a design can keep it (the runtime's file.convert). It takes no turn among the edits. */
+  convertFile(file: ConvertRequest): Promise<Converted>;
   /** The latest entries of the design's history, oldest first (Compare Designs offers the design as it was after each);
    *  none when the runtime cannot say. */
   history(): Promise<readonly HistoryLine[]>;
@@ -1355,6 +1362,23 @@ export const useStore = create<AppState>()((set, get) => {
       const r = await c.request({ kind: "asset", name });
       if (r.kind === "asset") return r.ok ? { ok: true as const, value: r.bytes } : { ok: false as const, error: r.error };
       return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+    },
+
+    async assetImage(name, image) {
+      const r = await client?.request({ kind: "asset.image", name, image });
+      if (r?.kind === "asset.image") return r.ok ? { ok: true as const, value: r.bytes } : { ok: false as const, error: r.error };
+      return { ok: false as const, error: r?.kind === "failed" ? r.error : internalError("the CAD runtime is not connected") };
+    },
+
+    async formats() {
+      const r = await client?.request({ kind: "formats" });
+      return r?.kind === "formats" ? r.formats : [];
+    },
+
+    async convertFile(file) {
+      const r = await client?.request({ kind: "file.convert", ...file });
+      if (r?.kind === "file.converted") return r;
+      return { ok: false as const, error: r?.kind === "failed" ? r.error : internalError("the CAD runtime is not connected") };
     },
 
     async history() {

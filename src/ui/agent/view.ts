@@ -3,6 +3,7 @@
 // moves the user's view. Pictures come from the viewport's renderer (viewport/agentCanvas.ts); picks, labels and refs
 // from the view core (src/view/), which the headless endpoint shares.
 
+import { paintPixels, paintsReady } from "../paints";
 import { VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type PickAnswer, type PickRequest, type MoveRequest, type RenderAnswer, type RenderRequest, type ViewEndpoint } from "../../mcp/view.js";
 import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "../viewport/agentCanvas.js";
 import { camera } from "../viewport/camera.js";
@@ -154,8 +155,9 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     // A tab still behind answers the older design with its revision, which show_design compares; the view asks again.
     async scene(since, revision) {
       await caughtUp(revision);
+      await paintsReady();
       const s = useStore.getState();
-      return { ...sceneAnswer(s, useAgentMarks.getState().marks, since, "tab", unsaved(s)), ...(s.replay ? { replaying: true as const } : {}) };
+      return { ...sceneAnswer({ ...s, textures: paintPixels.get }, useAgentMarks.getState().marks, since, "tab", unsaved(s)), ...(s.replay ? { replaying: true as const } : {}) };
     },
 
     async state(session: string | null): Promise<Record<string, unknown>> {

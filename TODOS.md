@@ -285,7 +285,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, `CHANGELOG.md`). Left:
   - `mesh.convert`'s `method: reconstruct` (primitive fitting) and `repair`, and upstream's recognition of straight
     extrusions; `mesh.reduce` and `mesh.section_stack`.
-  - OpenUSD files, `geometry: exact`, `origin`, `crease_angle_degrees` and the materials' looks on import.
+  - OpenUSD files, `geometry: exact`, `origin` and `crease_angle_degrees`.
   - Clearance and interference skip a pair with a mesh body (listed in `unchecked`, with the reason): OCCT measures
     distance between solids only.
   - The app's Edit Feature on a mesh import (an agent amends `units`, `gap` and `up`; the app refuses the edit).
@@ -301,6 +301,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     Key the cache by the unit and up axis the import took.
 - **Why:** scans and downloaded parts come as meshes; reconstruct turns them into editable features.
 - **Effort:** CC L for reconstruct, CC S to M for the rest.
+
+## P2 — Blender files and imported materials: what step E10 left (2026-12-28)
+
+- **What:** `.blend` import, materials and images on imported meshes, and file formats as extensions landed (step E10 of
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, "Blender files", "Imported materials", "File formats"). Left:
+  - **An installed Blender converts what the reader leaves out** (other modifiers, Geometry Nodes, curves, text): run it
+    in the background with the file's scripts off and take the `.glb` it exports, in the desktop app, the MCP server and
+    the bridge. Needs a computer with Blender to try it on; none was at hand. Effort: CC M.
+  - Modifiers worked out here next, by how often models have them unapplied: Bevel, Armature (the rest pose is shown),
+    Curve, Boolean.
+  - Materials on import from OBJ (`.mtl`) and 3MF (`basematerials`, textures); both come in without colour today.
+  - KTX2 (Basis) images in glTF: their surfaces keep a plain colour, with a warning.
+  - 3MF export writes one mean colour per material, not the image.
+- **Why:** downloaded models come with these; each is now left out with a warning that names it.
 
 ## DONE (2026-12-20, step A3a) — STEP: carry references across a changed file
 

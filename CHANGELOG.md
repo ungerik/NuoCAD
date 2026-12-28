@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Blender files, and imported models in their own materials (2026-12-28)
+
+The `.blend` reader ports parts of upstream's at solidcraft `0b976da3bc24`, the ledger pin, which stays where it is:
+the block walk and layouts (`crates/io/src/blend/dna.rs`), the mesh layouts of each version (`blend/mesh.rs`,
+`mesh/shapes.rs`) and the Mirror modifier (`mesh/mirror.rs`). The rest is NuoCAD's own (step E10 of
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md`, decisions 69 to 72).
+
+- **Insert Mesh reads Blender files** (`.blend`, also compressed): the meshes the scene shows, with their placements,
+  linked copies and collection instances, the modifiers Mirror, Array, Solidify and Subdivision Surface, and the
+  materials. What it leaves out (other modifiers, curves, text, Geometry Nodes) is named in the result with what to do in
+  Blender. No Blender has to be installed, and none of its code is used.
+- **Imported models show their materials:** colour, opacity, metalness, roughness, glow, and images for colour, bumps,
+  roughness and shaded corners, from glTF and Blender files, in the viewport, in agents' pictures and in the design's
+  preview. A look given to the body covers them, and clearing it brings them back. `appearance.list` with a `body` lists
+  them, and a 3MF export carries one mean colour per material.
+- **glTF import reads more:** a `.gltf` with its `.bin` and images beside it, Draco and meshopt compression, a `.zip` of a
+  model, sparse and quantised numbers, vertex colours, texture transforms, and models posed by bones, shape keys and
+  instances. When files are missing, the dialog names them and "Add from Folder…" finds them; the MCP server looks for them
+  beside the model. Designs with a glTF import made before keep its shape and now show its materials.
+- **File formats come in through extensions:** an extension may register an importer (`importers`, `nuocad/sdk`), as the
+  bundled Blender extension does. The file is converted once and the design keeps a `.glb`, so it opens without the
+  extension. `file.insert_mesh` takes an optional `source` naming the file a mesh was made from.
+
 ## v0.13.5 (2026-12-28): sketches in the kernel's API
 
 This is no port iteration. The solver is upstream's at the ledger pin (`0b976da3bc24`), fetched for a build and not copied.

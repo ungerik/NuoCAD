@@ -2,6 +2,7 @@
 // (sectionCap.ts has their material). They are drawn beside the bodies, not in them: a see-through or faded body's cut
 // stays solid, as upstream's.
 
+import { paintColor, usePaints } from "../paints";
 import { memo, useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
@@ -50,13 +51,14 @@ export function capObject(view: BodyView, cut: Pick<CutBody, "caps" | "lines">, 
 /** A body's cut faces as one picture of the agent's shows them (agentCanvas.ts): in its own look, nothing selected. */
 export function capsForPicture(view: BodyView, cut: CutBody, hatch: number | null, style: VisualStyle): ReturnType<typeof capObject> {
   const { theme, themeId } = useStore.getState(), t = activeCadTokens(theme, themeId), draws = styleDraws(style);
-  return capObject(view, cut, { base: srgb(view.looks?.body?.color ?? t.body), hatch, faces: draws.faces, edges: draws.edges, line: draws.faces ? t.body_edge : THEMES[theme].text });
+  return capObject(view, cut, { base: srgb(paintColor(view, useStore.getState().meshes.get(view.meshId)) ?? view.looks?.body?.color ?? t.body), hatch, faces: draws.faces, edges: draws.edges, line: draws.faces ? t.body_edge : THEMES[theme].text });
 }
 
 /** One body's cut faces in the viewport, in the colour the body shows: its own or, selected, hovered or previewed, that. */
 export const SectionCaps = memo(function SectionCaps({ view, cut, hatch, tint, lit, style }: { view: BodyView; cut: CutBody; hatch: number | null; tint: BodyTint; lit: "selected" | "hover" | null; style: VisualStyle }) {
   const t = useCadTokens(), ink = THEMES[useStore((s) => s.theme)].text;
-  const css = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : (view.looks?.body?.color ?? t.body);
+  const mesh = useStore((s) => s.meshes.get(view.meshId)), painted = usePaints(() => paintColor(view, mesh));
+  const css = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : (painted ?? view.looks?.body?.color ?? t.body);
   const caps = useMemo(() => {
     const draws = styleDraws(style);
     const base = lit === "selected" ? srgb(FIXED.body_selected) : lit === "hover" ? lifted(css, FIXED.hover_face_lift) : srgb(css);

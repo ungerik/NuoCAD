@@ -15,6 +15,7 @@ import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
 import { renderScene, renderTransparent } from "./render.js";
+import { PaintStore } from "./paintTextures.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
 import { marksIn, type Marks } from "./refs.js";
 import { pictureScene } from "./shown.js";
@@ -42,8 +43,20 @@ export class HeadlessView {
   /** What the agents selected (select.*), and the design they selected it in: no one looks, so it is theirs. */
   private selected: { readonly items: readonly Sel[]; readonly on: Snapshot } | null = null;
 
+  /** The images the design's imported materials are drawn with; without `image` none are, and their plain colours show. */
+  private readonly paints: PaintStore | null;
+
+  constructor(image?: HeadlessViewOptions["image"]) {
+    this.paints = image ? new PaintStore(image) : null;
+  }
+
+  /** Fetches the images `snapshot` is drawn with: a picture or a scene taken after it shows them. */
+  async ready(snapshot: Snapshot): Promise<void> {
+    await this.paints?.want(Object.values(snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : [])));
+  }
+
   private scene(snapshot: Snapshot): ViewScene {
-    const s = sceneOfSnapshot(snapshot);
+    const s: ViewScene = { ...sceneOfSnapshot(snapshot), ...(this.paints ? { textures: this.paints.get } : {}) };
     this.bounds = sceneBounds(s);
     return s;
   }
@@ -142,6 +155,12 @@ export class HeadlessView {
 /** Where a headless highlight shows: no app is open on the design. */
 const SHOWN_IN = "in the live 3D view show_design draws, where the client shows MCP Apps; no NuoCAD app is open on this design";
 
+/** An image of a mesh asset of the design `context` holds (HeadlessViewOptions.image). */
+export async function imageOf(context: Pick<ToolContext, "request">, asset: string, image: number): Promise<Uint8Array | null> {
+  const r = await context.request({ kind: "asset.image", name: asset, image });
+  return r.kind === "asset.image" && r.ok ? r.bytes : null;
+}
+
 /** The design `context` holds, every mesh in it. */
 export async function snapshotOf(context: Pick<ToolContext, "request">): Promise<Snapshot> {
   const r = await context.request({ kind: "snapshot" });
@@ -150,6 +169,9 @@ export async function snapshotOf(context: Pick<ToolContext, "request">): Promise
 }
 
 export interface HeadlessViewOptions {
+  /** An image of a mesh asset by its number there (the runtime's `asset.image`), or null when there is none. Absent:
+   *  imported materials show their plain colours. */
+  readonly image?: (asset: string, image: number) => Promise<Uint8Array | null>;
   /** A key that changes with what the design draws (CadRuntime.drawnKey), null when nothing says: while it holds, the live
    *  3D view's polls ask for no snapshot, which takes tens of milliseconds in a design of some hundred steps. Absent: each
    *  asks for one. */
@@ -163,8 +185,8 @@ export interface HeadlessViewOptions {
 }
 
 /** A view endpoint over the design `design` gives (the runtime's snapshot, every mesh in it). */
-export function headlessViewEndpoint(design: () => Promise<Snapshot>, { drawn, unsaved, liveView = true }: HeadlessViewOptions = {}): ViewEndpoint {
-  const view = new HeadlessView();
+export function headlessViewEndpoint(design: () => Promise<Snapshot>, { image, drawn, unsaved, liveView = true }: HeadlessViewOptions = {}): ViewEndpoint {
+  const view = new HeadlessView(image);
   let last: { readonly key: string | null; readonly snapshot: Snapshot } | null = null;
   const polled = async (): Promise<Snapshot> => {
     const key = drawn?.() ?? null;
@@ -172,7 +194,11 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { drawn, u
     return last.snapshot;
   };
   return {
-    render: async (r) => view.render(await design(), r),
+    render: async (r) => {
+      const snapshot = await design();
+      await view.ready(snapshot);
+      return view.render(snapshot, r);
+    },
     state: async (session) => view.state(await design(), session),
     selection: async () => (view.selects ? view.selection(await polled()) : { count: 0, items: [], dialog: null }),
     select: async (id, params, edges) => {
@@ -186,7 +212,11 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { drawn, u
       if (!liveView) throw noUser("there is no one to light entities for", "take a screenshot with labels to see where they are");
       return view.highlight(await design(), refs, note);
     },
-    ...(liveView ? { scene: async (since: string | null) => view.sceneAnswer(await polled(), since, unsaved?.()) } : {}),
+    ...(liveView ? { scene: async (since: string | null) => {
+      const snapshot = await polled();
+      await view.ready(snapshot);
+      return view.sceneAnswer(snapshot, since, unsaved?.());
+    } } : {}),
   };
 }
 

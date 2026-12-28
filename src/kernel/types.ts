@@ -4,6 +4,7 @@
 
 import type { Frame, Vec2, Vec3 } from "../geom/types.js";
 import type { FairOptions, FairReport } from "./fair.js";
+import type { TessellationPaint } from "../mesh/paint.js";
 
 export type { Frame, Vec2, Vec3 };
 
@@ -193,6 +194,8 @@ export interface DisplayTessellation extends TessellationBase {
   readonly lines: Float32Array;
   /** Per edge: the range of points in `lines` (start, count) its segments occupy. */
   readonly edges: readonly { readonly start: number; readonly count: number; readonly midpoint: Vec3 }[];
+  /** A mesh body's materials, as its file gave them (src/mesh/paint.ts): shown while the design gives the body no look. */
+  readonly paint?: TessellationPaint;
 }
 
 /** A body's triangles as one closed mesh for print output. It has no normals or edge lines, so the type keeps it out

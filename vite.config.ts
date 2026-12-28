@@ -192,7 +192,9 @@ export default defineConfig({
   // The WASM packages locate their .wasm through the URLs the worker passes; pre-bundling would move them. replicad is
   // named because the worker imports it late (src/runtime/worker.ts), where the dev server's scan does not look: found
   // only then, it would be bundled while the page loads, and every library the page is loading answers 504.
-  optimizeDeps: { include: ["replicad"], exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },
+  // What the worker alone loads, and later (the readers of packed and compressed model files), is named here: found only as
+  // a file is inserted, the dev server would bundle it then and reload the page under the user.
+  optimizeDeps: { include: ["replicad", "fzstd", "meshoptimizer/decoder", "three/examples/jsm/loaders/EXRLoader.js", "three/examples/jsm/loaders/TGALoader.js", "three/examples/jsm/loaders/TIFFLoader.js"], exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },
   build: { outDir: "../../dist/app", emptyOutDir: true, target: "es2022" },
   server: { port: 5173, strictPort: false },
 });

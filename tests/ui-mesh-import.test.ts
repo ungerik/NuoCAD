@@ -5,7 +5,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { setFileIO } from "../src/ui/file";
-import { forgetMeshFile, insertMesh, insertMeshParams, insertMeshPreview, landInsertMesh, type InsertMeshState } from "../src/ui/meshImport";
+import { addMissingFiles, forgetMeshFile, insertMesh, insertMeshParams, insertMeshPreview, landInsertMesh, type InsertMeshState } from "../src/ui/meshImport";
 import { write3mf } from "../src/ops/threemf";
 import { disabledReason, start } from "../src/ui/actions";
 import { embossCall, shownScope } from "../src/ui/dialogs/calls";
@@ -14,6 +14,7 @@ import type { OpCall } from "../src/runtime/protocol";
 import { featureList } from "../src/ui/shell/features";
 import { stlBinary } from "../src/ops/stl";
 import { weldMesh } from "../src/mesh/trimesh";
+import { MATERIALS_GLTF } from "./gltf-fixture";
 import { connected, mutated } from "./ui-support";
 
 afterEach(() => setFileIO(null));
@@ -66,6 +67,48 @@ describe("Insert Mesh in the app", () => {
     expect(after.bodies.find((b) => b.name === "Bracket")!.mesh).toBeUndefined();
     expect(featureList(after).map((f) => f.name)).toEqual(["Mesh1", "MeshConvert1"]);
     expect(disabledReason("mesh.convert")).toContain("select a mesh body");
+  });
+
+  // A glTF in several files: picked alone it cannot be read, so the dialog says what is missing and takes the folder that
+  // holds it; the design then keeps one .glb and where it came from.
+  it("asks for the folder of a glTF's other files, and inserts it with its materials", async () => {
+    await connected();
+    const { gltf, bin, image } = MATERIALS_GLTF();
+    const asked: string[][] = [];
+    setFileIO({
+      pick: async () => ({ name: "Plate.gltf", bytes: gltf }),
+      filesIn: async (names) => (asked.push([...names].sort()), asked.length === 1 ? {} : { "plate.bin": bin, "textures/plate.png": image }),
+      save: async () => null,
+      confirm: () => true,
+    });
+    await insertMesh();
+    const dialog = () => useStore.getState().dialog as InsertMeshState;
+    expect(dialog().converted).toMatchObject({ missing: ["plate.bin", "textures/plate.png"], error: expect.stringContaining("plate.bin") });
+    expect(insertMeshPreview(dialog())).toMatchObject({ error: expect.stringContaining("Pick the folder") });
+    // The wrong folder changes nothing and says so.
+    await addMissingFiles(dialog());
+    expect(useStore.getState().dialogError).toContain("none of the missing files");
+    useStore.getState().patchDialog({ gap: "0.01" });
+    await addMissingFiles(dialog());
+    expect(asked[0]).toEqual(["plate.bin", "plate.png"]);
+    expect(dialog()).toMatchObject({ format: "glb", gap: "0.01", converted: { missing: [] } });
+    expect(dialog().converted!.error).toBeUndefined();
+    expect(insertMeshPreview(dialog())).toMatchObject({ meshes: [{ kind: "body", triangles: 4 }] });
+    await landInsertMesh(dialog());
+    const s = useStore.getState();
+    expect(s.dialog).toBeNull();
+    const view = s.snapshot!.bodies[0]!;
+    expect(s.meshes.get(view.meshId)!.paint!.materials.map((m) => [m.name, m.colorMap !== undefined])).toEqual([["Plate", true]]);
+    expect(s.snapshot!.state.steps.some((x) => x.command === "file.insert_mesh")).toBe(true);
+  });
+
+  it("takes files picked together as the model and those beside it", async () => {
+    await connected();
+    const { gltf, bin, image } = MATERIALS_GLTF();
+    setFileIO({ pick: async () => null, pickMany: async () => [{ name: "plate.png", bytes: image }, { name: "plate.bin", bytes: bin }, { name: "Plate.gltf", bytes: gltf }], save: async () => null, confirm: () => true });
+    await insertMesh();
+    expect(useStore.getState().dialog).toMatchObject({ kind: "insertMesh", file: "Plate.gltf", converted: { missing: [] } });
+    useStore.getState().openDialog(null);
   });
 
   // Value: protects=upstream op_auto_tests.rs a_deboss_beside_a_mesh_names_only_the_solid (#36141): with a body hidden, a

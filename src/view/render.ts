@@ -13,7 +13,10 @@ import { toWorld } from "../geom/frame.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { BodyLookView } from "../ops/cadops.js";
+import { linearOf, shownPaint, srgbByte, type MeshMaterial, type MeshTexture, type TessellationPaint } from "../mesh/paint.js";
 import { drawnOpacity } from "../ops/appearance.js";
+import { shadePaint } from "./paintShade.js";
+import { plainPaint, sampled, type PaintImages } from "./paintTextures.js";
 import { entityPixels, labelledSketches, layeredPixels, type EntityPixels, type IdKind } from "./labels.js";
 import { screenFor, type Screen } from "./project.js";
 import type { Rgba } from "./font.js";
@@ -119,38 +122,41 @@ function inFront(screen: Screen, p: Vec3, q: Vec3, near: number): [Vec3, Vec3] |
 const vertex = (m: Pick<DisplayTessellation, "positions">, i: number): Vec3 => [m.positions[3 * i]!, m.positions[3 * i + 1]!, m.positions[3 * i + 2]!];
 const lineEnd = (m: DisplayTessellation, i: number): Vec3 => [m.lines[3 * i]!, m.lines[3 * i + 1]!, m.lines[3 * i + 2]!];
 
+const WHOLE: readonly [Vec3, Vec3, Vec3] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+
 /** A triangle crossing the near plane leaves either a triangle or a quad. Cut in world space before
- *  projecting, interpolating the normals at each new corner. The colour and id passes use the same cut. */
+ *  projecting, interpolating the normals at each new corner. The colour and id passes use the same cut. `shares`: how
+ *  much of the whole triangle's three corners each corner drawn is. */
 function meshTriangle(r: Raster, screen: Screen, near: number, m: Pick<DisplayTessellation, "positions" | "normals" | "indices">, k: number,
-  draw: (a: P, b: P, c: P, na: Vec3, nb: Vec3, nc: Vec3) => void): void {
+  draw: (a: P, b: P, c: P, na: Vec3, nb: Vec3, nc: Vec3, shares: readonly [Vec3, Vec3, Vec3]) => void): void {
   const ia = m.indices[k]!, ib = m.indices[k + 1]!, ic = m.indices[k + 2]!;
   const normal = (i: number): Vec3 => [m.normals[3 * i]!, m.normals[3 * i + 1]!, m.normals[3 * i + 2]!];
   const p = vertex(m, ia), q = vertex(m, ib), t = vertex(m, ic);
   const a = r.at(p), b = r.at(q), c = r.at(t);
   if (a && b && c && (!r.perspective || Math.min(a[2], b[2], c[2]) > near)) {
-    draw(a, b, c, normal(ia), normal(ib), normal(ic));
+    draw(a, b, c, normal(ia), normal(ib), normal(ic), WHOLE);
     return;
   }
   if (!a && !b && !c) return;
   const corners = [
-    { p, n: normal(ia), projected: a, depth: screen.depth(p) },
-    { p: q, n: normal(ib), projected: b, depth: screen.depth(q) },
-    { p: t, n: normal(ic), projected: c, depth: screen.depth(t) },
+    { p, n: normal(ia), s: WHOLE[0], projected: a, depth: screen.depth(p) },
+    { p: q, n: normal(ib), s: WHOLE[1], projected: b, depth: screen.depth(q) },
+    { p: t, n: normal(ic), s: WHOLE[2], projected: c, depth: screen.depth(t) },
   ];
-  const polygon: { p: P; n: Vec3 }[] = [];
+  const polygon: { p: P; n: Vec3; s: Vec3 }[] = [];
   let prev = corners[2]!;
   for (const cur of corners) {
     if ((prev.depth > near) !== (cur.depth > near)) {
       const u = (near - prev.depth) / (cur.depth - prev.depth);
       const cut = r.at(mix(prev.p, cur.p, u));
-      if (cut) polygon.push({ p: cut, n: mix(prev.n, cur.n, u) });
+      if (cut) polygon.push({ p: cut, n: mix(prev.n, cur.n, u), s: mix(prev.s, cur.s, u) });
     }
-    if (cur.depth > near && cur.projected) polygon.push({ p: cur.projected, n: cur.n });
+    if (cur.depth > near && cur.projected) polygon.push({ p: cur.projected, n: cur.n, s: cur.s });
     prev = cur;
   }
   for (let i = 2; i < polygon.length; i++) {
     const x = polygon[0]!, y = polygon[i - 1]!, z = polygon[i]!;
-    draw(x.p, y.p, z.p, x.n, y.n, z.n);
+    draw(x.p, y.p, z.p, x.n, y.n, z.n, [x.s, y.s, z.s]);
   }
 }
 
@@ -172,19 +178,105 @@ function shown(s: ViewScene): Shown[] {
   });
 }
 
-/** Each triangle's colour and opacity (looks.ts, as the viewport draws them): its face's look, else its body's, else
- *  the theme's body colour, times what the picture leaves of it (`fade`). Null: the body colour, solid. */
-function triangleLooks(m: DisplayTessellation, looks: BodyLookView | undefined, base: RGB, fade: number): { rgb: RGB; a: number }[] | null {
+/** What a triangle is drawn in: a colour and an opacity, or a material of its file whose images may change both. */
+interface TriangleLook {
+  readonly rgb: RGB;
+  readonly a: number;
+  readonly material?: MeshMaterial;
+  /** See-through somewhere: drawn after the opaque ones. */
+  readonly glass: boolean;
+}
+
+/** Each triangle's colour and opacity (looks.ts, as the viewport draws them): its face's look, else its body's, else the
+ *  material it came with (paint.ts), else the theme's body colour, times what the picture leaves of it (`fade`). Null:
+ *  the body colour, solid. */
+function triangleLooks(m: DisplayTessellation, looks: BodyLookView | undefined, base: RGB, fade: number): TriangleLook[] | null {
+  const paint = shownPaint(m, looks);
+  if (paint) {
+    const of = paint.materials.map((x): TriangleLook => ({ rgb: rgb(x.color), a: drawnOpacity(x.opacity) * fade, material: x, glass: x.blend === true || drawnOpacity(x.opacity) * fade < 1 }));
+    const out: TriangleLook[] = new Array(m.indices.length / 3);
+    m.faces.forEach((f, k) => out.fill(of[paint.faceMaterial[k]!]!, f.start / 3, (f.start + f.count) / 3));
+    return out;
+  }
   if (fade === 1 && (!looks || (!looks.body && !looks.faces.length))) return null;
   const own = new Map(looks?.faces ?? []);
-  const out: { rgb: RGB; a: number }[] = new Array(m.indices.length / 3).fill({ rgb: base, a: fade });
+  const out: TriangleLook[] = new Array(m.indices.length / 3).fill({ rgb: base, a: fade, glass: fade < 1 });
   m.faces.forEach((f, k) => {
     const l = own.get(k) ?? looks?.body;
     if (!l) return;
-    const look = { rgb: rgb(l.color), a: drawnOpacity(l.opacity) * fade };
+    const a = drawnOpacity(l.opacity) * fade, look: TriangleLook = { rgb: rgb(l.color), a, glass: a < 1 };
     for (let t = f.start / 3; t < (f.start + f.count) / 3; t++) out[t] = look;
   });
   return out;
+}
+
+/** Works out a triangle's samples in the material its file gave it, lit as the viewport lights it (paintShade.ts). */
+function paintedTriangle(m: DisplayTessellation, k: number, paint: TessellationPaint, x: MeshMaterial, images: PaintImages | undefined) {
+  const v = [m.indices[k]!, m.indices[k + 1]!, m.indices[k + 2]!] as const, { uvs, colors } = paint;
+  const image = (t: MeshTexture | undefined) => (t && uvs && paint.asset ? (images?.(paint.asset, t.image) ?? null) : null);
+  const colorMap = image(x.colorMap), normalMap = image(x.normalMap), surfaceMap = image(x.surfaceMap), emissiveMap = image(x.emissiveMap), occlusionMap = image(x.occlusionMap);
+  const linear = (hex: string) => [1, 3, 5].map((i) => linearOf(parseInt(hex.slice(i, i + 2), 16))) as [number, number, number];
+  const base = linear(x.color), glow = x.emissive && (!x.emissiveMap || emissiveMap) ? linear(x.emissive) : null;
+  const between = (a: ArrayLike<number>, width: number, j: number, s0: number, s1: number, s2: number) => s0 * a[width * v[0] + j]! + s1 * a[width * v[1] + j]! + s2 * a[width * v[2] + j]!;
+  // The directions u and v run in over the triangle, for the bumps.
+  let tangent: Vec3 | null = null, bitangent: Vec3 | null = null;
+  if (normalMap && uvs) {
+    const [p, q, t] = v.map((i) => vertex(m, i)) as [Vec3, Vec3, Vec3];
+    const du1 = uvs[2 * v[1]]! - uvs[2 * v[0]]!, dv1 = uvs[2 * v[1] + 1]! - uvs[2 * v[0] + 1]!, du2 = uvs[2 * v[2]]! - uvs[2 * v[0]]!, dv2 = uvs[2 * v[2] + 1]! - uvs[2 * v[0] + 1]!;
+    const det = du1 * dv2 - du2 * dv1;
+    if (Math.abs(det) > 1e-14) {
+      const e: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], g: Vec3 = [t[0] - p[0], t[1] - p[1], t[2] - p[2]];
+      tangent = norm([0, 1, 2].map((j) => (e[j]! * dv2 - g[j]! * dv1) / det) as unknown as Vec3);
+      // glTF counts v downwards, and the image's green is up.
+      bitangent = norm([0, 1, 2].map((j) => -(g[j]! * du1 - e[j]! * du2) / det) as unknown as Vec3);
+    }
+  }
+  return {
+    /** How many times the images are halved for the size the triangle is drawn at. */
+    level(a: P, b: P, c: P, shares: readonly [Vec3, Vec3, Vec3]): number {
+      const any = colorMap ?? normalMap ?? surfaceMap;
+      if (!any || !uvs) return 0;
+      const [p, q, t] = shares.map((s) => [between(uvs, 2, 0, ...s), between(uvs, 2, 1, ...s)] as const) as [readonly [number, number], readonly [number, number], readonly [number, number]];
+      const texels = Math.abs((q[0] - p[0]) * (t[1] - p[1]) - (q[1] - p[1]) * (t[0] - p[0])) * any.levels[0]!.width * any.levels[0]!.height;
+      const samples = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+      return texels > samples && samples > 0 ? 0.5 * Math.log2(texels / samples) : 0;
+    },
+    /** The colour (0 to 255) and opacity (0 to 1) at a point, or null where the material has a hole. */
+    at(s0: number, s1: number, s2: number, level: number, normal: Vec3, eyeAt: Vec3 | null, back: Vec3, key: Vec3): [number, number, number, number] | null {
+      const tu = uvs ? between(uvs, 2, 0, s0, s1, s2) : 0, tv = uvs ? between(uvs, 2, 1, s0, s1, s2) : 0;
+      const c: [number, number, number] = [...base];
+      let alpha = 1;
+      if (colorMap) {
+        const t = sampled(colorMap, x.colorMap!, tu, tv, level);
+        for (let j = 0; j < 3; j++) c[j]! *= linearOf(t[j]!);
+        alpha = t[3] / 255;
+      }
+      if (x.alphaCutoff !== undefined && alpha * x.opacity < x.alphaCutoff) return null;
+      if (colors) for (let j = 0; j < 3; j++) c[j]! *= linearOf(between(colors, 3, j, s0, s1, s2));
+      const own = c.map((l) => srgbByte(l) / 255) as [number, number, number];
+      const through = x.blend ? alpha : 1;
+      if (x.unlit) return [own[0] * 255, own[1] * 255, own[2] * 255, through];
+      let n = normal, view = back;
+      if (eyeAt) {
+        const p = [0, 1, 2].map((j) => between(m.positions, 3, j, s0, s1, s2)) as unknown as Vec3;
+        view = norm([eyeAt[0] - p[0], eyeAt[1] - p[1], eyeAt[2] - p[2]]);
+      }
+      if (dot(n, view) < 0) n = [-n[0], -n[1], -n[2]];
+      if (normalMap && tangent && bitangent) {
+        const t = sampled(normalMap, x.normalMap!, tu, tv, level), by = x.normalMap!.scale;
+        const a = (t[0] / 127.5 - 1) * by, b = (t[1] / 127.5 - 1) * by, d = Math.max(0.05, t[2] / 127.5 - 1);
+        n = norm([0, 1, 2].map((j) => n[j]! * d + tangent![j]! * a + bitangent![j]! * b) as unknown as Vec3);
+      }
+      const s = surfaceMap && sampled(surfaceMap, x.surfaceMap!, tu, tv, level);
+      const reach = occlusionMap ? 1 + x.occlusionMap!.strength * (sampled(occlusionMap, x.occlusionMap!, tu, tv, level)[0] / 255 - 1) : 1;
+      const lit = shadePaint(own, s ? (x.metallic * s[2]) / 255 : x.metallic, s ? (x.roughness * s[1]) / 255 : x.roughness, reach, n, view, 0.45, key);
+      if (glow) {
+        const t = emissiveMap && sampled(emissiveMap, x.emissiveMap!, tu, tv, level);
+        for (let j = 0; j < 3; j++) lit[j]! += srgbByte(glow[j]! * (t ? linearOf(t[j]!) : 1)) / 255;
+      }
+      return [Math.min(255, lit[0] * 255), Math.min(255, lit[1] * 255), Math.min(255, lit[2] * 255), through];
+    },
+  };
 }
 
 export interface SoftwarePicture {
@@ -272,14 +364,34 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
   const lit = (rgbOf: RGB, lk: number): RGB => [Math.min(255, rgbOf[0] * lk), Math.min(255, rgbOf[1] * lk), Math.min(255, rgbOf[2] * lk)];
   const triangles = draws.faces ? bodies.map(({ mesh, looks, fade }) => triangleLooks(mesh, looks, body, fade)) : [];
   // How near the nearest edge drawn at a sample is: a see-through face at that depth or behind it leaves the edge alone.
-  const edgeDepth = triangles.some((tris) => tris?.some((x) => x.a < 1)) ? new Float32Array(r.W * r.H).fill(Infinity) : null;
-  const drawFaces = (glass: boolean) => bodies.forEach(({ mesh: m }, at) => {
-    const I = m.indices;
+  const edgeDepth = triangles.some((tris) => tris?.some((x) => x.glass)) ? new Float32Array(r.W * r.H).fill(Infinity) : null;
+  const eyeAt = perspective ? eye(c) : null;
+  const drawFaces = (glass: boolean) => bodies.forEach(({ mesh: m, looks }, at) => {
+    const I = m.indices, paint = shownPaint(m, looks);
     const tris = triangles[at];
     if (glass && !tris) return;
     for (let k = 0; k + 2 < I.length; k += 3) {
-      const look = tris?.[k / 3] ?? { rgb: body, a: 1 };
-      if (glass !== look.a < 1) continue;
+      const look = tris?.[k / 3] ?? { rgb: body, a: 1, glass: false };
+      if (glass !== look.glass) continue;
+      if (look.material && paint) {
+        const surface = paintedTriangle(m, k, paint, look.material, s.textures);
+        meshTriangle(r, screen, near, m, k, (a, bb, cc, na, nb, nc, shares) => {
+          const level = surface.level(a, bb, cc, shares);
+          triangle(r, a, bb, cc, (px, d, w0, w1, w2) => {
+            if (d >= depth[px]! || (glass && d >= edgeDepth![px]! - bias)) return;
+            // On a slanting triangle in perspective the nearer corner has more of the sample than the screen says.
+            const s0 = perspective ? (w0 * d) / a[2] : w0, s1 = perspective ? (w1 * d) / bb[2] : w1, s2 = 1 - s0 - s1;
+            const share = (j: 0 | 1 | 2) => s0 * shares[0][j] + s1 * shares[1][j] + s2 * shares[2][j];
+            const n = norm([w0 * na[0] + w1 * nb[0] + w2 * nc[0], w0 * na[1] + w1 * nb[1] + w2 * nc[1], w0 * na[2] + w1 * nb[2] + w2 * nc[2]]);
+            const c = surface.at(share(0), share(1), share(2), level, n, eyeAt, back, key);
+            if (!c) return;
+            const a4 = glass ? c[3] * look.a : 1;
+            if (!glass) depth[px] = d;
+            for (let j = 0; j < 3; j++) color[3 * px + j] = color[3 * px + j]! * (1 - a4) + c[j]! * a4;
+          });
+        });
+        continue;
+      }
       meshTriangle(r, screen, near, m, k, (a, bb, cc, na, nb, nc) => {
         triangle(r, a, bb, cc, (px, d, w0, w1, w2) => {
           if (d >= depth[px]! || (glass && d >= edgeDepth![px]! - bias)) return;
@@ -298,9 +410,9 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
   if (draws.faces) {
     drawFaces(false);
     // The faces that close a section's cuts are material: solid, unshaded and hatched, on a see-through body too.
-    for (const { looks, cut } of bodies)
+    for (const { mesh, looks, cut } of bodies)
       for (const cap of cut?.caps ?? []) {
-        const own: RGB = looks?.body ? rgb(looks.body.color) : body;
+        const paint = shownPaint(mesh, looks), own: RGB = paint ? rgb(plainPaint(mesh, paint, s.textures).color) : looks?.body ? rgb(looks.body.color) : body;
         const plain = !s.section!.state.hatch, colour = plain ? own : capColour(own, cut!.hatch), line = mix([0, 0, 0], colour, HATCH_SHADE);
         const [ax, ay] = hatchAcross(cap, cut!.hatch, right, up);
         for (let k = 0; k + 2 < cap.indices.length; k += 3)

@@ -373,16 +373,91 @@ describe("glTF and 3MF reader paths", () => {
     expect(f.warnings).toEqual(["1 primitive(s) of points or lines were left out"]);
   });
 
-  it("refuses compression, a buffer in another file, sparse accessors and an accessor past its buffer", () => {
+  it("refuses compression, a buffer in another file, a sparse accessor without its indices and an accessor past its buffer", () => {
     const cases: [object, RegExp][] = [
-      [{ extensionsRequired: ["KHR_draco_mesh_compression"] }, /needs KHR_draco_mesh_compression, which NuoCAD does not read/],
+      [{ extensionsRequired: ["KHR_draco_mesh_compression"] }, /is compressed \(KHR_draco_mesh_compression\): insert it from its file/],
       [{ buffers: [{ byteLength: 60, uri: "part.bin" }] }, /keeps buffer 0 in another file \(part\.bin\)/],
-      [{ accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3", sparse: { count: 1 } }] }, /sparse accessors are not read/],
+      [{ accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3", sparse: { count: 1 } }] }, /accessor 0 is sparse in a way NuoCAD does not read/],
       [{ accessors: [{ bufferView: 0, componentType: 5126, count: 5, type: "VEC3" }] }, /accessor 0 reaches past its buffer/],
     ];
     for (const [json, message] of cases) {
       expect(() => readMeshFile(gltf(square, [0, 1, 2], { json }), "gltf", "x"), String(message)).toThrow(message);
     }
+  });
+
+  /** A .gltf whose accessors are `data`, each its numbers and type in a buffer view of its own. */
+  const gltfOf = (json: object, data: readonly { readonly a: Float32Array | Uint32Array | Uint8Array; readonly type: string; readonly more?: object }[]) => {
+    const parts = data.map((d) => new Uint8Array(d.a.buffer)), at: number[] = [];
+    let length = 0;
+    for (const x of parts) at.push(length), (length += Math.ceil(x.length / 4) * 4);
+    const bin = new Uint8Array(length);
+    parts.forEach((x, k) => bin.set(x, at[k]!));
+    const width = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 } as Record<string, number>;
+    return enc(JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: length, uri: `data:application/octet-stream;base64,${btoa(String.fromCharCode(...bin))}` }],
+      bufferViews: parts.map((x, k) => ({ buffer: 0, byteOffset: at[k], byteLength: x.length })),
+      accessors: data.map((d, k) => ({ bufferView: k, componentType: d.a instanceof Float32Array ? 5126 : d.a instanceof Uint32Array ? 5125 : 5121, count: d.a.length / width[d.type]!, type: d.type, ...d.more })),
+      scenes: [{ nodes: [0] }],
+      ...json,
+    }));
+  };
+  const corner = { a: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), type: "VEC3" };
+  const reach = (m: { positions: Float64Array }) => [0, 1, 2].map((k) => Math.max(...[...m.positions].filter((_, i) => i % 3 === k)));
+
+  it("fills a sparse accessor in from its few values", () => {
+    const f = readMeshFile(gltfOf(
+      { nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }] },
+      [{ ...corner, more: { sparse: { count: 1, indices: { bufferView: 1, componentType: 5125 }, values: { bufferView: 2 } } } }, { a: new Uint32Array([1]), type: "SCALAR" }, { a: new Float32Array([5, 0, 0]), type: "VEC3" }],
+    ), "gltf", "x");
+    expect([...f.meshes[0]!.positions]).toEqual([0, 0, 0, 5, 0, 0, 0, 1, 0]);
+  });
+
+  // The second way a glTF's nodes are read; a design saved before keeps the first, so what it holds does not move.
+  it("poses a mesh by its bones and shapes, repeats an instanced one and leaves a hidden one out, for new imports only", () => {
+    const moved = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const posed = gltfOf(
+      { nodes: [{ children: [1, 2] }, { mesh: 0, skin: 0, translation: [100, 0, 0] }, { translation: [0, 0, 7] }], skins: [{ joints: [2], inverseBindMatrices: 3 }], meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }] },
+      [corner, { a: new Uint8Array(12), type: "VEC4" }, { a: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), type: "VEC4" }, { a: new Float32Array(moved), type: "MAT4" }],
+    );
+    expect(reach(readMeshFile(posed, "gltf", "x").meshes[0]!)).toEqual([1, 1, 7]);
+    expect(reach(readMeshFile(posed, "gltf", "x", 1).meshes[0]!)).toEqual([101, 1, 0]);
+
+    const shaped = gltfOf({ nodes: [{ mesh: 0 }], meshes: [{ weights: [0.5], primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }] }] }] }, [corner, { a: new Float32Array([0, 0, 4, 0, 0, 4, 0, 0, 4]), type: "VEC3" }]);
+    expect(reach(readMeshFile(shaped, "gltf", "x").meshes[0]!)).toEqual([1, 1, 2]);
+    expect(reach(readMeshFile(shaped, "gltf", "x", 1).meshes[0]!)).toEqual([1, 1, 0]);
+
+    const many = gltfOf(
+      { nodes: [{ children: [1, 2] }, { name: "Bolt", mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 1 } } } }, { mesh: 0, extensions: { KHR_node_visibility: { visible: false } } }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }] },
+      [corner, { a: new Float32Array([0, 0, 0, 10, 0, 0, 20, 0, 0]), type: "VEC3" }],
+    );
+    const now = readMeshFile(many, "gltf", "x");
+    expect(now.meshes.map((m) => [m.name, reach(m)[0]])).toEqual([["Bolt 1", 1], ["Bolt 2", 11], ["Bolt 3", 21]]);
+    expect(now.warnings).toEqual(["1 node(s) the file hides were left out, with what is under them"]);
+    expect(readMeshFile(many, "gltf", "x", 1).meshes).toHaveLength(2);
+  });
+
+  it("reads a material's values, the way its image is turned, and vertex colours", () => {
+    const image = `data:image/png;base64,${btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0))}`;
+    const f = readMeshFile(gltfOf(
+      {
+        nodes: [{ mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, material: 0 }, { attributes: { POSITION: 0, COLOR_0: 2 }, material: 1 }] }],
+        materials: [
+          { name: "Tiles", alphaMode: "MASK", alphaCutoff: 0.3, pbrMetallicRoughness: { metallicFactor: 0.2, roughnessFactor: 0.7, baseColorTexture: { index: 0, extensions: { KHR_texture_transform: { offset: [0.5, 0], scale: [2, 4] } } } } },
+          { pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 0.5] }, alphaMode: "BLEND" },
+        ],
+        textures: [{ source: 0, sampler: 0 }],
+        samplers: [{ wrapS: 33071, wrapT: 33648 }],
+        images: [{ uri: image }],
+      },
+      [corner, { a: new Float32Array([0, 0, 1, 0, 0, 1]), type: "VEC2" }, { a: new Float32Array([1, 0, 0, 0, 1, 0, 1, 1, 1]), type: "VEC3" }],
+    ), "gltf", "x");
+    const paint = f.meshes[0]!.paint!;
+    expect(paint.materials[0]).toMatchObject({ name: "Tiles", metallic: 0.2, roughness: 0.7, alphaCutoff: 0.3, colorMap: { image: 0, wrapS: "clamp", wrapT: "mirror" } });
+    expect(paint.materials[1]).toMatchObject({ color: "#0000ff", opacity: 0.5, blend: true });
+    expect([...paint.uvs!]).toEqual([0.5, 0, 2.5, 0, 0.5, 4, 0, 0, 0, 0, 0, 0]);
+    expect([...paint.colors!]).toEqual([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0, 255, 255, 255]);
   });
 
   const tri = (id: string, name = "") =>

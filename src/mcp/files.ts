@@ -37,7 +37,7 @@ import { exportedBytes, PATH_EXPORTS, stemName, withoutFile } from "../ops/expor
 import { isUnmet } from "../ops/requirements.js";
 import type { State } from "../ops/cadops.js";
 import type { ToolContext } from "./context.js";
-import type { CommandHandler, ImageReader } from "./tools.js";
+import type { CommandHandler, CompanionReader, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
 import { MAX_MESH_BYTES, MAX_STEP_BYTES } from "../ops/assets.js";
 import { errorText } from "../util/error.js";
@@ -645,6 +645,32 @@ export function nodeStepReader(options: { readonly root: string; readonly projec
  *  (nuocadTools' `meshFiles`): the server puts its bytes in the design's assets and the command names the asset. */
 export function nodeMeshReader(options: { readonly root: string }): ImageReader {
   return nodeFileReader(options.root, MAX_MESH_BYTES, "a mesh file", (size) => `the file has ${size} bytes, more than the ${MAX_MESH_BYTES} a design keeps`, "give a smaller mesh file; nothing was changed");
+}
+
+/** Finds the files a mesh file names beside itself (a glTF's .bin, a Blender file's images), confined to `root` as the file
+ *  handlers are (nuocadTools' `companions`): where the file says, from its own folder; else by the name alone there, or
+ *  in a folder `textures` beside it, since a file moved from the computer it was made on names paths of that one. */
+export function nodeCompanionReader(options: { readonly root: string }): CompanionReader {
+  const root = fs.realpathSync(options.root);
+  return async (file, named) => {
+    const folder = path.dirname(path.resolve(root, file));
+    const spellings = [named];
+    try {
+      spellings.unshift(decodeURIComponent(named));
+    } catch {
+      // Not a URI: the name as it is.
+    }
+    for (const spelling of new Set(spellings)) {
+      const parts = spelling.replace(/^[A-Za-z]:/, "").split(/[\\/]+/).filter((p) => p && p !== ".");
+      const last = parts.at(-1);
+      if (last === undefined || last === "..") continue;
+      for (const at of [path.join(folder, ...parts), path.join(folder, last), path.join(folder, "textures", last)]) {
+        const r = readConfined(root, at, MAX_MESH_BYTES);
+        if ("bytes" in r) return r.bytes;
+      }
+    }
+    return null;
+  };
 }
 
 /** Reads a design file (.nuocad, or a .jsonl log) for inspect.compare_designs, confined to `root` as the file handlers are

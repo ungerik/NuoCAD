@@ -869,7 +869,8 @@
       "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "body, active_only"
+        "body, active_only",
+        "materials of an imported mesh (NuoCAD's)"
       ],
       "rejectedModes": [
         "a placed copy's name (no occurrences yet)"
@@ -1312,6 +1313,75 @@
                   "x-kind": "object"
                 },
                 "x-kind": "array"
+              },
+              "materials": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "color": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "\"#rrggbb\"; multiplies the colour image where there is one"
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "metalness": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "0 to 1"
+                    },
+                    "roughness": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "0 (a mirror) to 1 (matt)"
+                    },
+                    "images": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "color",
+                          "normal",
+                          "surface",
+                          "emissive",
+                          "occlusion"
+                        ],
+                        "x-kind": "one-of"
+                      },
+                      "x-kind": "array",
+                      "description": "what images draw: its colour, its bumps, its roughness and metalness, its glow, its shaded corners"
+                    },
+                    "triangles": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how many of the body's triangles have it"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "color",
+                    "opacity",
+                    "metalness",
+                    "roughness",
+                    "images",
+                    "triangles"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "an imported mesh's own materials, as its file gave them"
+              },
+              "materials_shown": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "whether the body is drawn in them: a look the design gives it covers them"
               }
             },
             "required": [
@@ -17392,7 +17462,8 @@
         "name (the component's)",
         "units mm|cm|m|in|ft (required for STL, OBJ and PLY; overrides a 3MF's or glTF's own)",
         "gap (required: the weld's)",
-        "up z|y (glTF)"
+        "up z|y (glTF)",
+        "source (NuoCAD's: the file a converted asset was made from, kept for people and agents to read; it changes nothing built)"
       ],
       "rejectedModes": [
         "OpenUSD files (.usd, .usda, .usdc, .usdz) and geometry: exact",
@@ -17409,7 +17480,7 @@
             "minLength": 1,
             "maxLength": 200,
             "x-kind": "text",
-            "description": "the mesh file: an asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb (the runtime's asset.add puts a file's bytes in and names it; the MCP server does it for a file path)"
+            "description": "the mesh file: an asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb (the runtime's asset.add puts a file's bytes in and names it). The MCP server takes a file path here too, a Blender file's (.blend) as well, a glTF with its .bin and images beside it, or a .zip of one: it converts what needs it and names the asset"
           },
           "name": {
             "type": "string",
@@ -17452,6 +17523,47 @@
             ],
             "x-kind": "one-of",
             "description": "glTF only: y (default: the format's own, turned a quarter turn about X so Y becomes Z) or z (the file's axes are kept)"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "x-kind": "text",
+                    "description": "the name of the file it was"
+                  },
+                  "format": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16,
+                    "x-kind": "text",
+                    "description": "its format (blend, gltf, zip)"
+                  },
+                  "by": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "the extension that read it, with its version"
+                  }
+                },
+                "required": [
+                  "file",
+                  "format"
+                ],
+                "x-kind": "object",
+                "description": "what the asset was made from, when it was converted from another file; a note that changes nothing built (the app and the MCP server give it)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           }
         },
         "required": [

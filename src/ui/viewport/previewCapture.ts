@@ -8,6 +8,7 @@ import type { Snapshot } from "../../runtime/protocol";
 import { THUMB_HEIGHT, THUMB_WIDTH } from "../../runtime/thumbnail";
 import { renderScene } from "../../view/render";
 import { sceneOfSnapshot, type ViewScene } from "../../view/scene";
+import { paintPixels, paintsReady } from "../paints";
 import { useStore } from "../store";
 import { agentCanvasReady, drawModel } from "./agentCanvas";
 import type { OrbitCamera } from "./camera";
@@ -25,7 +26,7 @@ export function softwareScene(): ViewScene | null {
   }
   if (Object.keys(meshes).length === 0) return null;
   const snap: Snapshot = { ...s.snapshot, bodies: visibleBodies, sketches: [], meshes };
-  return sceneOfSnapshot(snap);
+  return { ...sceneOfSnapshot(snap), textures: paintPixels.get };
 }
 
 async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array | null> {

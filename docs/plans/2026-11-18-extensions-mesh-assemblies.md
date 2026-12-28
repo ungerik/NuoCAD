@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components, decisions 61 to 63) built 2026-12-20 with its frame mapping and the STEP case, K5 (solid patterns) built 2026-12-25, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components, decisions 61 to 63) built 2026-12-20 with its frame mapping and the STEP case, K5 (solid patterns) built 2026-12-25, E10 (file formats as extensions, imported materials, Blender files) built 2026-12-28, the rest not built.
 A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57); A3a built 2026-12-20 ("A3a as built"), A3b planned in full 2026-12-20 (decisions 64 to 67, decided the same day), not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
@@ -285,7 +285,8 @@ recommendation. Numbered in this branch's reserved block, 58 to 60 (the table be
     colours (`STEPCAFControl_Writer`, `XCAFDoc_ColorTool`, `Quantity_ColorRGBA`) but not `STEPCAFControl_Reader`, the one
     OpenCascade reads them with. NuoCAD reads `STYLED_ITEM` → `COLOUR_RGB` and `SURFACE_STYLE_TRANSPARENT` itself, as
     upstream's own reader does, and matches a face by its place in its shell's face list. No WASM build of NuoCAD's own.
-60. **A look is a colour, an opacity and a name; no PBR.** The twenty plain named looks of upstream's library come along
+60. *(2026-12-28: still so for the looks a design gives; imported meshes show their file's materials, decision 69.)*
+    **A look is a colour, an opacity and a name; no PBR.** The twenty plain named looks of upstream's library come along
     ("ABS - Red", "Glass - Clear" at 25 % opacity). The `pbr` key, the six PBR finishes and the forty starter recipes
     are refused by name with the reason: NuoCAD's viewport has no PBR renderer.
 
@@ -319,6 +320,26 @@ reserved for open branches" below.
     refusing a body moved in; all of upstream), the owner chose all of upstream, in #78: frozen snapshots, outside
     changes brought in or frozen, folding, and the check of the copy ("Paste New of moved work, as upstream" under
     "References across components (A2)").
+
+## Decisions (owner, 2026-12-28): Blender files, imported materials, file formats
+
+Asked when Blender import was planned (step E10). The owner approved 69 and that new file formats come in through the
+extension mechanism (71), and asked for the glTF import to be as good as possible with the new materials (72); 70 and
+the details of 71 and 72 follow from those and were settled while building.
+
+69. **An imported mesh shows the materials its file gave it,** an exception to decision 60: base colour, opacity,
+    metalness, roughness, glow, and the images for them, for bumps and for shaded corners. Not all that Blender or glTF
+    can say, and none of it can be given to a body in NuoCAD: a look stays a colour, an opacity and a name.
+70. **The file's materials show unless the design gives the body a look** (its own, its component's or its physical
+    material's); clearing the look brings them back. A mesh that is one plain material all over has that as its imported
+    look instead, as an imported STEP body does, so it is exported and listed as any coloured body.
+71. **A file format is an importer of an extension, and a file is converted once, as it is inserted,** into a `.glb`
+    the design keeps. So a design opens and rebuilds without the extension, a replay never reads the old format, and an
+    importer may take its time or name companion files it misses. NuoCAD's own formats (decision 43) stay in the core.
+72. **What a better reader changes in an existing design is recorded, not applied:** the improved glTF reading (posed
+    bones, shape keys, instances, hidden nodes) holds for new imports; one made before keeps the shape it had.
+
+The next free decision number is 73.
 
 ## Decision numbers reserved for open branches (2026-12-20)
 
@@ -2001,6 +2022,9 @@ the point it was given at as a fallback) and per component (by id). None of it i
 component and the body's physical material (`appearance.chain`); a colour the body was imported with shows where none
 of the four has one. A body never given one is drawn in the theme's body colour.
 
+*(2026-12-28, decisions 69 and 70: an imported mesh also shows the materials and images of its file; "Imported materials"
+below.)*
+
 **In NuoCAD's log.** A look given or cleared is a property step (as `document.metadata.set` and the intended contacts
 are): an `op` entry that builds no geometry, has no row in the timeline, replays, undoes and saves with the rest, and
 is refused by an amend. Its params are what the call sent, so a log reads like upstream's calls; what it bound is in its
@@ -2043,6 +2067,59 @@ A later step on the same target wins, as upstream's later entry does. A clear re
 
 Not taken: PBR (decision 60), the local libraries (`library.*`, decision 58), looks per configuration (NuoCAD has no
 configurations), and the identification colours of `component.set_color` (another namespace).
+
+### Imported materials
+
+*Built 2026-12-28 as part of step E10 (decisions 69, 70 and 72).* `src/mesh/paint.ts` holds a mesh's paint: its materials, which
+triangle has which, where each corner lies on the images, and colours per corner. The mesh carries it through the weld,
+moves, mirrors and copies. The images stay in the `.glb` the design keeps and are read from there; nothing is stored twice.
+
+- **Drawn** by the viewport (WebGL, `src/ui/viewport/materials.ts`), by the picture renderer that agents use without a
+  browser (`src/view/render.ts`), and in the design's preview picture. A selected or hovered body keeps its images under
+  the highlight. The cut face of a section has the mean colour of what is cut.
+- **For agents:** `appearance.list` with a `body` answers its `materials` and whether they show (`materials_shown`).
+- **3MF export** writes one mean colour per material. 3MF's own textures are not written.
+- **glTF** also reads sparse accessors, normalised and quantised numbers, unlit and transmission materials, texture
+  transforms, WebP images, bones, shape keys and instances. Animations are not played.
+- **Not taken:** KTX2 (Basis) images, a second texture layout for part of a material's images, clearcoat, sheen, and
+  OBJ's `.mtl` and 3MF's colours on import (`TODOS.md`).
+
+### File formats
+
+*Built 2026-12-28 as part of step E10 (decision 71).* An extension's definition may list `importers` (`FileImporter` in `nuocad/sdk`,
+`src/formats/importer.ts`): a format id and title, the file extensions, `sniff` over the bytes, and `convert`, which is
+given the file and a way to ask for files beside it, and returns a scene (`GlbScene`) or a finished `.glb`, warnings in
+words, and the companion files it missed. It sees bytes only: no disk, no network.
+
+- The runtime's requests `file.formats` and `file.convert` serve both the app and the MCP server; the result goes into
+  the design by the ordinary `asset.add` and `file.insert_mesh`, whose `source` records the file's name, its format and
+  the extension that read it.
+- **Missing files:** the app offers "Add from Folder…"; the MCP server looks below the model's folder, inside the
+  directory it may read (`nodeCompanionReader`).
+- **glTF in several files,** compressed glTF (Draco, meshopt) and a `.zip` of a model go the same way, in the core
+  (`src/formats/gltf.ts`, `src/formats/convert.ts`).
+- Later parts of the extension mechanism apply here as to any extension: loading one from a zip (E5) and its signature
+  (E6). Until then an importer is registered in code (`registerExtension`), as Blender's is.
+
+### Blender files
+
+*Built 2026-12-28 as part of step E10.* `src/extensions/blender/`, the extension `com.nuocad.blender` that comes with NuoCAD, made
+with nothing but `nuocad/sdk`. A `.blend` describes its own memory layout (SDNA), so fields are read by name in any
+version. The block walk, the mesh layouts and Mirror are ported from upstream (`crates/io/src/blend/` at
+`0b976da3bc24`), which reads subdivision cages of quads alone. No code of Blender's was used: it is under the GPL.
+
+- **Read:** the meshes the file's scene shows, with their parents' placements, linked copies and collection instances,
+  the scene's unit scale, compressed files (gzip and Zstandard); the modifiers Mirror, Array, Solidify and Subdivision
+  Surface; materials built on Principled, Diffuse, Glossy, Glass, Emission and mixes of them; packed images and those
+  beside the file, TGA, TIFF and OpenEXR made into PNG.
+- **Named in a warning and left out:** other modifiers (Bevel, Boolean, Geometry Nodes, Armature…), curves, text and
+  metaballs, objects of other `.blend` files, patterns Blender works out, constraints. The warning says what helps:
+  apply the modifier, or export a `.glb`.
+- **Planned, not built: an installed Blender converts what this reader leaves out.** Where Blender is on the computer
+  (the desktop app, the MCP server, the bridge), it would run in the background and export a `.glb` with every modifier
+  applied: `blender --background --factory-startup --disable-autoexec <file> --python-expr …`. Scripts inside the file
+  stay off. The importer interface already allows a slow, asynchronous conversion. It was not built because no Blender
+  was on the computer it was developed on, so it could not be tried.
 
 ### Materials of bodies
 
@@ -2187,6 +2264,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E7** | The SDK's UI: generated dialogs, context-menu entries that trigger an action of the extension on the selected step, part or assembly, widgets as data, canvases of the extension's own | E3 | L |
 | **E8** | Read-only viewport built as `nuocad/viewer` (2026-12-22, “Reusable components for embedding apps”). Embedding editing tools still depends on the choice of app shell | E7 | L |
 | **E9** | Scripts: the script as a user extension inside the file, the type stripper, the editor | E5 | M |
+| **E10** | File formats as extensions, imported materials, Blender files. **Done** 2026-12-28 (`CHANGELOG.md`; decisions 69 to 72; "Imported materials", "File formats", "Blender files" under "Design"): `importers` in an extension's definition, `file.formats` and `file.convert`; the Blender extension; a mesh's materials and images in the viewport, pictures, `appearance.list` and 3MF; glTF in several files, Draco, meshopt, zips. Tests: `tests/formats.test.ts`, `tests/blender-import.test.ts`, `tests/mesh-paint.test.ts`, session `tests/sessions/mesh-materials`. Left: conversion by an installed Blender | E2, M3 | L |
 | **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals. **Done** 2026-12-20 (`CHANGELOG.md`): `src/mesh/` (`TriMesh`, the weld, orientation, defects, display regions split at a 30° crease) and `src/kernel/meshbody.ts`; measure counts triangles as faces and distinct sides as edges, volume only when closed; a picked face selects the body and a tool that wants a face refuses it in upstream's words; fillet, booleans, thicken, sketch on face and distance refuse a mesh body. Clearance and interference with a mesh body come back unchecked (the distance refuses it) | M1 | M |
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview. **Done** 2026-12-20 (`CHANGELOG.md`): the readers (STL, OBJ, PLY, 3MF, glTF, GLB; `src/mesh/read/`) and the import pipeline (`src/mesh/import.ts`); `file.insert_mesh`, an owner step as `file.insert_step` is, with one locked `file.import_mesh` step per mesh in a component of its own, the file a design asset read again on every replay (decision 42); `units` required for STL, OBJ and PLY and overriding the unit a 3MF or glTF states (decision 45), `gap` required (decision 14), `up` for glTF; the app's Insert Mesh dialog with its per-mesh preview; the MCP server reads a file path; `mesh.convert` (the faceted solid, decision 44) from the app's face menu (Convert Mesh) or an agent. Open (`TODOS.md`): reconstruct and repair, OpenUSD, the app's Edit Feature on an import, a demo; agents have no read for the dialog's preview (an agent inserts, reads the steps' warnings and undoes) | M2 | M |

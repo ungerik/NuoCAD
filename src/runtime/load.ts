@@ -2,6 +2,7 @@
 // Under Node or Bun each package finds its own .wasm; a browser bundle passes the URLs its bundler emitted.
 
 import { initReplicadKernel } from "../kernel/replicad.js";
+import { registerBundledExtensions } from "../extensions/index.js";
 import type { OpsOptions } from "../ops/cadops.js";
 import { initPlanegcsSolver } from "../sketch/planegcs.js";
 import { CadRuntime } from "./runtime.js";
@@ -16,6 +17,7 @@ export interface WasmLocations {
 
 /** OCCT and planegcs, both loading: what a CadRuntime is made of. */
 export function loadParts({ occt, planegcs }: WasmLocations = {}): { readonly kernel: ReturnType<typeof initReplicadKernel>; readonly solver: ReturnType<typeof initPlanegcsSolver> } {
+  registerBundledExtensions();
   return {
     kernel: initReplicadKernel(occt === undefined ? undefined : { locateFile: () => occt }),
     solver: initPlanegcsSolver(planegcs === undefined ? undefined : { locateFile: () => planegcs }),

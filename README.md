@@ -138,7 +138,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   files with `component.links`, `component.update_links`, `component.relink`, `component.break_link`, and File › Update
   Links…, matching parts, placements, bodies and faces by geometry when a file changes while keeping the design
   buildable from its saved copy when the file is gone), mesh bodies
-  (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset;
+  (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset; Blender
+  files, glTF in several files or compressed and zipped models converted as they are inserted; a glTF's and a Blender
+  file's materials and images shown on the bodies;
   `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files carry them as AP242 tessellated geometry
   both ways; `file.stl_to_step` converts an STL file).
 - **Parameters and expressions** (`src/ops/expr.ts`, `src/ops/parameters.ts`, `src/ops/exprFields.ts`; step P1 of

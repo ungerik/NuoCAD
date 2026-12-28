@@ -394,6 +394,21 @@ void serveRuntime({ occt, planegcs });
   written, the text included.
 - **A read** (`read-only`, with `read`) answers through `read`. **An external command** has schemas only: the host's
   handler runs it through the `external` tool, after the runtime checked its params.
+- **A file format** (`importers`, 2026-12-28): an extension teaches Insert Mesh and the MCP server a format NuoCAD
+  does not read, as the Blender extension that comes with NuoCAD does (`src/extensions/blender/`):
+
+  ```ts
+  registerExtension({ id: "my.formats", version: "1.0.0", importers: [{
+    format: "off", title: "Object File Format", extensions: [".off"],
+    sniff: (bytes) => bytes[0] === 0x4f && bytes[1] === 0x46 && bytes[2] === 0x46, // "OFF"
+    convert: async ({ bytes, file }) => ({ model: readOff(bytes), warnings: [] }), // file("wood.png"): a file beside it
+  }] });
+  ```
+
+  `model` is a `GlbScene` (meshes, materials, images, nodes; metres, Y up, as glTF has them) or a finished `.glb`'s
+  bytes. The file is converted once, as it is inserted, and the design keeps the `.glb`, so it opens without the
+  extension. `missing` names companion files that were not given: the app asks for their folder, the MCP server looks
+  for them below the model's. Throw an `ImportError` with the reason for a file that cannot be read.
 - A command registered after clients connected reaches them: the runtime pushes the new count and an MCP server sends
   `tools/list_changed`. A design file holding an extension's steps opens only where that extension is registered.
 
@@ -446,7 +461,9 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   The commands `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
   (else the working directory). A `canvas.insert`, `file.insert_step` or `file.insert_mesh` may name an image, a STEP
   file or a mesh file by its path in that directory too (`nodeImageReader`, `nodeStepReader`, `nodeMeshReader`): the
-  server puts its bytes in the design's assets, and names an import after its file when the call gives no `name`. A side
+  server puts its bytes in the design's assets, and names an import after its file when the call gives no `name`. A model of
+  another format (`.blend`, a glTF in several files, a `.zip`) is converted first; the files it names are looked for
+  below its folder, inside the same directory (`nodeCompanionReader`, given to `nuocadTools` as `companions`). A side
   of `inspect.compare_designs` may name another design by its path there (`nodeDesignReader`, given to `nuocadTools` as
   `designFiles`): it is read for that one comparison and never kept in the design. STEP
   files read by path default to linked (`link: false` opts out, and amending an unlinked import keeps it unlinked
