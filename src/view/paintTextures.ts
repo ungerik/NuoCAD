@@ -4,16 +4,11 @@
 
 import type { DisplayTessellation } from "../kernel/types.js";
 import { triangleArea } from "../mesh/display.js";
-import { decodeImage, resizeTriangle, type Rgba8 } from "../image/decode.js";
+import { decodeModelImage, resizeTriangle, type Rgba8 } from "../image/decode.js";
 import { linearHex, linearOf, linearRgb, texturesOf, wrapped, type MeshMaterial, type MeshTexture, type TessellationPaint } from "../mesh/paint.js";
 
 /** The widest an image is kept at; a picture an agent takes is rarely wider. */
 const MAX_SIDE = 1024;
-/** The most one image may take while it is decoded: 8192 by 8192 pixels. */
-const MAX_DECODED = 256 * 2 ** 20;
-
-/** A model's image decoded; a larger one than that is refused, as a small file can claim any size. */
-export const decodedPaint = (bytes: Uint8Array): Rgba8 => decodeImage(bytes, MAX_DECODED);
 
 /** An image and its halvings, down to one pixel. */
 export interface PaintImage {
@@ -65,7 +60,7 @@ export const colorMaps = (m: MeshMaterial): readonly MeshTexture[] => (m.colorMa
  *  them. */
 export class PaintStore {
   private readonly held = new Map<string, { image: PaintImage | null; readonly loaded: Promise<void> }>();
-  constructor(private readonly load: (asset: string, image: number) => Promise<Uint8Array | null>, private readonly decode: (bytes: Uint8Array) => Promise<Rgba8> | Rgba8 = decodedPaint) {}
+  constructor(private readonly load: (asset: string, image: number) => Promise<Uint8Array | null>, private readonly decode: (bytes: Uint8Array) => Promise<Rgba8> | Rgba8 = decodeModelImage) {}
 
   readonly get: PaintImages = (asset, image) => this.held.get(`${asset}#${image}`)?.image ?? null;
 

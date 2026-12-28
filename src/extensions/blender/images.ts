@@ -3,12 +3,12 @@
 // TGA) are made into PNG. glTF keeps roughness and metalness in one image and opacity in the colour's, so images that
 // Blender has apart are put together here.
 
-import { decodeImage, encodePng, errorText, imageMime, linearOf, resizeImage, srgbByte, type Rgba8 } from "../../lib/sdk.js";
+import { decodeModelImage, encodePng, errorText, imageMime, linearOf, resizeImage, srgbByte, type Rgba8 } from "../../lib/sdk.js";
 import type { View } from "./file.js";
 
 /** The widest a composed or converted image gets; a view shows no more. */
 const MAX_SIDE = 2048;
-/** The most pixels an image is decoded at (8192 × 8192): a small file can claim any number. */
+/** The most pixels an image is decoded at (8192 × 8192, as decodeModelImage has it): a small file can claim any number. */
 const MAX_PIXELS = 2 ** 26;
 
 /** One channel of a composed image: from an image, or null for the whole of it (255). */
@@ -170,32 +170,53 @@ async function three<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 
-/** How many pixels an OpenEXR, TIFF or TGA file says it has; 0 when it does not say, which its reader refuses. */
-function claimed({ bytes, kind }: Read): number {
+/** How many pixels an OpenEXR, TIFF or TGA file says it has; null when that cannot be read. The packages that read them
+ *  make room for as many without a question. */
+function claimed({ bytes, kind }: Read): number | null {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let width: number | undefined, height: number | undefined;
   try {
-    if (kind === "tga") return v.getUint16(12, true) * v.getUint16(14, true);
-    if (kind === "exr") {
-      const head = String.fromCharCode(...bytes.subarray(0, 32768)), window = "dataWindow\0box2i\0", at = head.indexOf(window);
-      if (at < 0) return 0;
-      const [x0, y0, x1, y1] = [0, 4, 8, 12].map((k) => v.getInt32(at + window.length + 4 + k, true)) as [number, number, number, number];
-      return (x1 - x0 + 1) * (y1 - y0 + 1);
+    if (kind === "tga") [width, height] = [v.getUint16(12, true), v.getUint16(14, true)];
+    else if (kind === "exr") {
+      // The header is a list of attributes: a name, a type, a length and the value; an empty name ends it.
+      let at = 8;
+      const text = () => {
+        const from = at;
+        while (v.getUint8(at)) at++;
+        return String.fromCharCode(...bytes.subarray(from, Math.min(at++, from + 256)));
+      };
+      for (let name = text(); name; name = text()) {
+        text();
+        const size = v.getUint32(at, true);
+        at += 4;
+        if (name === "dataWindow") [width, height] = [0, 4].map((k) => v.getInt32(at + 8 + k, true) - v.getInt32(at + k, true) + 1);
+        at += size;
+      }
+    } else {
+      const little = bytes[0] === 0x49, tags = v.getUint32(4, little);
+      // A directory cut short still counts as far as it goes, for its reader too.
+      for (let k = 0, at = tags + 2; k < v.getUint16(tags, little) && at + 12 <= bytes.length; k++, at += 12) {
+        const tag = v.getUint16(at, little), type = v.getUint16(at + 2, little);
+        if (tag !== 256 && tag !== 257) continue;
+        // One number of 16 or 32 bits, which stands in the entry itself.
+        const value = v.getUint32(at + 4, little) !== 1 ? undefined : type === 3 ? v.getUint16(at + 8, little) : type === 4 ? v.getUint32(at + 8, little) : undefined;
+        if (value === undefined) return null;
+        if (tag === 256) width = value;
+        else height = value;
+      }
     }
-    const little = bytes[0] === 0x49, tags = v.getUint32(4, little), size = new Map<number, number>();
-    for (let k = 0; k < v.getUint16(tags, little); k++) {
-      const at = tags + 2 + 12 * k;
-      size.set(v.getUint16(at, little), v.getUint16(at + 2, little) === 3 ? v.getUint16(at + 8, little) : v.getUint32(at + 8, little));
-    }
-    return (size.get(256) ?? 0) * (size.get(257) ?? 0);
   } catch {
-    return 0;
+    return null;
   }
+  return width !== undefined && height !== undefined && width > 0 && height > 0 ? width * height : null;
 }
 
 async function decoded(r: Read, color: boolean): Promise<Rgba8> {
-  if (r.kind === "png" || r.kind === "jpeg") return decodeImage(r.bytes, 4 * MAX_PIXELS);
+  if (r.kind === "png" || r.kind === "jpeg") return decodeModelImage(r.bytes);
   if (r.kind === "webp") throw new Error("NuoCAD does not put a WebP image together with others: save it as PNG");
-  if (claimed(r) > MAX_PIXELS) throw new Error("it has more than 67 million pixels");
+  const pixels = claimed(r);
+  if (pixels === null) throw new Error("it does not say how large it is");
+  if (pixels > MAX_PIXELS) throw new Error("it has more than 67 million pixels");
   const buffer = r.bytes.slice().buffer;
   if (r.kind === "exr") {
     const [{ EXRLoader }, { FloatType, RedFormat }] = await three(() => Promise.all([import("three/examples/jsm/loaders/EXRLoader.js"), import("three")]));

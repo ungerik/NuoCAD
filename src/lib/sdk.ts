@@ -41,7 +41,7 @@ export type { GlbMesh, GlbNode, GlbScene } from "../formats/glb.js";
 export { linearHex, linearOf, srgbByte, texturesOf, type MeshMaterial, type MeshTexture, type TextureWrap } from "../mesh/paint.js";
 export { imageMime } from "../mesh/read/gltfFile.js";
 export { beyondAFan } from "../mesh/read/polygon.js";
-export { decodeImage, resizeTriangle as resizeImage, type Rgba8 } from "../image/decode.js";
+export { decodeImage, decodeModelImage, resizeTriangle as resizeImage, type Rgba8 } from "../image/decode.js";
 export { encodePng } from "../project/png.js";
 export { errorText } from "../util/error.js";
 export type { BatchStep, OpResult, State } from "../ops/cadops.js";

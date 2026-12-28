@@ -13,6 +13,8 @@ import { arrayOf, MAX_CORNERS, mirror, mirrorOf, repeat, solidify, subdivide, su
 /** The most triangles the model may have (a design's own limit is 5 million a file). Past it, smooth surfaces are
  *  subdivided less. */
 const MAX_TRIANGLES = 4_500_000;
+/** Past this many the file is refused. */
+const MOST_TRIANGLES = 5_000_000;
 /** The most corners or points a mesh may have between two modifiers. */
 const MAX_GROWN = 3 * MAX_CORNERS;
 /** The most levels a smooth surface is subdivided less. */
@@ -27,6 +29,9 @@ const OTHER: Record<number, string> = { 2: "curve", 3: "surface", 4: "text", 5: 
 
 /** Modifiers that change how a mesh is lit or split, and neither its shape nor where its images lie. */
 const HARMLESS = /^(EdgeSplit|WeightedNormal|Triangulate|NormalEdit|DataTransfer|WeightVG\w+|Collision)ModifierData$/;
+
+/** A mesh its modifiers make too large; subdivided less it may fit. */
+class TooLarge extends BlendError {}
 
 /** Blender: z up. glTF: y up. */
 const Y_UP: Mat = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
@@ -140,6 +145,7 @@ class Reader {
           const mesh = this.glb(name, poly, slots);
           if (mesh) own = { mesh: meshes.push(mesh) - 1, triangles: mesh.parts.reduce((n, p) => n + p.indices.length / 3, 0) };
         } catch (e) {
+          if (e instanceof TooLarge && less < MOST_LESS) return { nodes, meshes, triangles: Infinity };
           this.left(e, name);
         }
         known.set(key, own);
@@ -147,6 +153,7 @@ class Reader {
       if (!own) continue;
       triangles += own.triangles;
       if (triangles > MAX_TRIANGLES && less < MOST_LESS) break;
+      if (triangles > MOST_TRIANGLES) throw new ImportError(`its model has more than ${MOST_TRIANGLES / 1e6} million triangles, more than a design can hold`);
       const m = mul(Y_UP, mul(units, place.at));
       nodes.push({ name, mesh: own.mesh, matrix: Array.from({ length: 16 }, (_, i) => m[4 * (i % 4) + Math.floor(i / 4)]!) });
     }
@@ -292,7 +299,7 @@ class Reader {
     let m = mesh;
     /** A chain of modifiers that each double a mesh soon has more than a computer holds. */
     const fits = (times: number) => {
-      if (times * Math.max(m.corners.length, m.points.length / 3) > MAX_GROWN) throw new BlendError("with its modifiers it is larger than a design can hold");
+      if (times * Math.max(m.corners.length, m.points.length / 3) > MAX_GROWN) throw new TooLarge("with its modifiers it is larger than a design can hold");
     };
     for (const md of object.list("modifiers", "ModifierData")) {
       const kind = md.struct.name;
@@ -310,6 +317,7 @@ class Reader {
         if (how) {
           const done = repeat(m, how);
           if (done.count < how.count) this.warn(`its Array modifier makes ${how.count} copies in Blender and ${done.count} here: more are larger than a design can hold`, name);
+          if (done.apart) this.warn("the copies its Array modifier makes are not joined where they touch: they have too many points", name);
           m = done.mesh;
         } else this.skipped("Array along a curve", name);
       } else if (kind === "SolidifyModifierData") {

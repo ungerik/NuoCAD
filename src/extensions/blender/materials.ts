@@ -73,10 +73,11 @@ interface Surface {
 
 const constant = (...value: number[]): Ink => ({ value });
 const WHITE = constant(1, 1, 1, 1);
-const MAX_DEPTH = 64;
-/** The most groups inside each other, and the most nodes and links read for one material. */
+/** The longest way from a material's output to a colour, in nodes: each input is worked out once, so only this bounds it. */
+const MAX_DEPTH = 500;
+/** The most groups inside each other, and the most nodes and links read for all of a file's materials. */
 const MAX_LEVEL = 32;
-const MAX_STEPS = 500_000;
+const MAX_STEPS = 2_000_000;
 const GREY = constant(0.5, 0.5, 0.5, 1);
 
 const kind = (n: View): string => (n.has("idname") ? n.text("idname") : "").replace(/^Undefined\[(\w+)\]$/, "$1");
@@ -101,7 +102,7 @@ export class MaterialReader {
 
   async read(ma: View): Promise<BlendMaterial> {
     this.notes = new Set();
-    this.depth = this.steps = 0;
+    this.depth = 0;
     const name = ma.name || "Material";
     let surface: Surface | null = null;
     const tree = ma.num("use_nodes", 0) ? ma.ref("nodetree") : null;
@@ -128,6 +129,11 @@ export class MaterialReader {
     return graph;
   }
 
+  /** One node further from the output. A way cut short would give a colour that is not the material's. */
+  private deeper(): void {
+    if (++this.depth > MAX_DEPTH) throw new BlendError(`they lie more than ${MAX_DEPTH} deep`);
+  }
+
   private input(node: View, name: string): View | null {
     const all = node.list("inputs");
     return all.find((s) => s.text("identifier") === name) ?? all.find((s) => s.text("name") === name) ?? null;
@@ -141,8 +147,9 @@ export class MaterialReader {
       if (!from) return { graph: g, value: s };
       const type = kind(from.node);
       if (from.node.num("flag", 0) & 512) {
-        // A node switched off (muted) hands on its first input of the output's kind, a linked one before others.
-        const alike = from.node.list("inputs").filter((x) => x.num("type", 0) === from.socket.num("type", 0));
+        // A node switched off (muted) hands on its first input of the output's kind, a linked one before others; never the
+        // factor of a Mix.
+        const alike = from.node.list("inputs").filter((x) => x.num("type", 0) === from.socket.num("type", 0) && !x.text("identifier").startsWith("Factor"));
         const inner = alike.find((x) => g.links.has(x.key)) ?? alike[0];
         if (!inner) return { graph: g, value: s };
         s = inner;
@@ -186,7 +193,7 @@ export class MaterialReader {
   private inkOf(graph: Graph, socket: View): Ink {
     const known = graph.inks.get(socket.key);
     if (known) return known;
-    if (++this.depth > MAX_DEPTH) return (this.depth--, GREY);
+    this.deeper();
     graph.inks.set(socket.key, GREY); // an input that leads back to itself
     try {
       const from = this.source(graph, socket);
@@ -365,7 +372,7 @@ export class MaterialReader {
   private surface(graph: Graph, socket: View): Surface | null {
     const known = graph.surfaces.get(socket.key);
     if (known !== undefined) return known;
-    if (++this.depth > MAX_DEPTH) return (this.depth--, null);
+    this.deeper();
     graph.surfaces.set(socket.key, null);
     try {
       const from = this.source(graph, socket);
@@ -423,7 +430,7 @@ export class MaterialReader {
         if (b.invisible && !a.invisible) return { ...a, alpha: t.image ? { ...t, invert: !t.invert } : constant(1 - (t.value[0] ?? 0)) };
         // A body colour under a shine: the colour's shader, as shiny as the other. Else the one there is more of.
         // A linked factor that comes to 0 is one not worked out here (Fresnel); one typed in as 0 is the first shader.
-        const known = !t.image && (t.value[0]! > 0 || !graph.links.has(fac.key));
+        const known = !t.image && (t.value[0]! > 0 || "value" in this.source(graph, fac));
         const shine = (s: Surface) => s.metallic.value[0] === 1 && !s.metallic.image;
         if (!known && shine(a) !== shine(b)) return shine(a) ? { ...b, roughness: a.roughness } : { ...a, roughness: b.roughness };
         if (!known || (t.value[0]! > 0 && t.value[0]! < 1)) this.notes.add("of the shaders it mixes, the main one is taken");
@@ -491,7 +498,6 @@ export class MaterialReader {
       colorMap = on(await images.composed([null, null, null, part(s.alpha)]), s.alpha.image);
       alphaMapped = colorMap !== undefined;
     }
-    if (s.clear) opacity *= 1 - 0.75 * s.clear;
 
     const rough = s.roughness, metal = s.metallic;
     const roughImage = rough.image?.placement ? rough.image : undefined, metalImage = metal.image?.placement ? metal.image : undefined;
@@ -508,6 +514,8 @@ export class MaterialReader {
     // or blended.
     const method = ma.num("blend_method", 5);
     const cut = alphaMapped && (method === 3 || method === 4 || method === 0);
+    // Glass lets light through what the cut leaves too, which glTF has no words for: the cut alone is kept.
+    if (s.clear && !cut) opacity *= 1 - 0.75 * s.clear;
     const material: MeshMaterial = {
       name,
       color: linearHex(...color),
@@ -515,7 +523,7 @@ export class MaterialReader {
       metallic: value(metal, 0),
       roughness: value(rough, 0.5),
       ...(s.unlit ? { unlit: true as const } : {}),
-      ...(cut ? { alphaCutoff: method === 3 ? ma.num("alpha_threshold", 0.5) : 0.5 } : alphaMapped || opacity < 1 ? { blend: true as const } : {}),
+      ...(cut ? { alphaCutoff: method === 3 ? ma.num("alpha_threshold", 0.5) : 0.5 * opacity } : alphaMapped || opacity < 1 ? { blend: true as const } : {}),
       ...(colorMap ? { colorMap } : {}),
       ...(normalMap ? { normalMap: { ...normalMap, scale: s.normal!.strength } } : {}),
       ...(surfaceMap ? { surfaceMap } : {}),

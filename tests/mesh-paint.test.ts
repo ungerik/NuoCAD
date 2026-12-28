@@ -11,10 +11,10 @@ import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers, nodeMeshReader } from "../src/lib/mcp-server.js";
 import { writeGlb, type GlbScene } from "../src/formats/glb.js";
-import { decodeImage } from "../src/image/decode.js";
+import { decodeImage, decodeModelImage } from "../src/image/decode.js";
 import { shownPaint, type TessellationPaint } from "../src/mesh/paint.js";
 import { headlessViewEndpoint, imageOf, snapshotOf } from "../src/view/headless.js";
-import { decodedPaint, PaintStore } from "../src/view/paintTextures.js";
+import { PaintStore } from "../src/view/paintTextures.js";
 import { crc32 } from "../src/util/crc32.js";
 import { renderRequest } from "../src/mcp/view.js";
 import { paintGroups } from "../src/ui/viewport/looks.js";
@@ -144,12 +144,18 @@ describe("an imported mesh's materials", () => {
   });
 
   it("are not decoded when they claim more pixels than a computer holds", () => {
-    const image = encodePng(2, 2, new Uint8Array(16).fill(200)).slice();
-    new DataView(image.buffer).setUint32(16, 30_000);
-    new DataView(image.buffer).setUint32(20, 30_000);
-    const body = image.subarray(12, 29);
-    new DataView(image.buffer).setUint32(29, crc32(body));
-    expect(() => decodedPaint(image)).toThrow();
+    const claims = (side: number, depth: number) => {
+      const image = encodePng(2, 2, new Uint8Array(16).fill(200)).slice(), v = new DataView(image.buffer);
+      v.setUint32(16, side);
+      v.setUint32(20, side);
+      image[24] = depth;
+      v.setUint32(29, crc32(image.subarray(12, 29)));
+      return () => decodeModelImage(image);
+    };
+    expect(claims(30_000, 8)).toThrow(/larger than the decoder takes/);
+    expect(claims(8193, 16)).toThrow(/larger than the decoder takes/);
+    // The largest is taken with either depth: what is wrong with it here is that its pixels are missing.
+    for (const depth of [8, 16]) expect(claims(8192, depth)).toThrow(/^(?!.*larger than the decoder takes)/);
   });
 
   it("are in the preview an agent's save writes", async () => {

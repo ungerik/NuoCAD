@@ -120,16 +120,17 @@ const TEXTURES_MS = 5000;
 /** Whether the viewport draws the bodies on show with their images, waiting for those still loading: a picture taken right
  *  after an import would show plain colours otherwise. */
 export async function texturesReady(ms = TEXTURES_MS): Promise<boolean> {
-  wantTextures(shownPaints(useStore.getState()));
-  const loading = textures.loading();
-  if (!loading) return true;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ms)));
-  const there = await Promise.race([loading.then(() => true), late]);
+  const loading = () => (wantTextures(shownPaints(useStore.getState())), textures.loading());
+  let left: Promise<unknown> | null = loading();
+  if (!left) return true;
+  let timer: ReturnType<typeof setTimeout> | undefined, late = false;
+  const end = new Promise<void>((resolve) => (timer = setTimeout(() => resolve(void (late = true)), ms)));
+  // What is on show may change meanwhile, to a body with images of its own.
+  for (; left && !late; left = loading()) await Promise.race([left, end]);
   clearTimeout(timer);
   // React puts them into the scene; a hidden tab draws no frame to wait for.
   await new Promise((resolve) => setTimeout(resolve, 50));
-  return there;
+  return !left;
 }
 
 /** Keeps the images of the bodies on show loaded while the viewport is mounted. */

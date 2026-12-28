@@ -10,6 +10,8 @@ import { write3mf } from "../src/ops/threemf";
 import { disabledReason, start } from "../src/ui/actions";
 import { embossCall, shownScope } from "../src/ui/dialogs/calls";
 import { useStore, type Dialog } from "../src/ui/store";
+import { camera } from "../src/ui/viewport/camera";
+import { capturePreview } from "../src/ui/viewport/previewCapture";
 import type { OpCall } from "../src/runtime/protocol";
 import { featureList } from "../src/ui/shell/features";
 import { stlBinary } from "../src/ops/stl";
@@ -113,6 +115,11 @@ describe("Insert Mesh in the app", () => {
     expect(s.dialog).toBeNull();
     const view = s.snapshot!.bodies[0]!;
     expect(s.meshes.get(view.meshId)!.paint!.materials.map((m) => [m.name, m.colorMap !== undefined])).toEqual([["Plate", true]]);
+    // A preview waits for the images: a design opened meanwhile is not pictured as the one saved.
+    expect(await capturePreview(camera.get(), 32, 24)).toBeInstanceOf(Uint8Array);
+    const late = capturePreview(camera.get(), 32, 24);
+    useStore.setState({ designs: useStore.getState().designs + 1 });
+    expect(await late).toBeNull();
     expect(s.snapshot!.state.steps.some((x) => x.command === "file.insert_mesh")).toBe(true);
   });
 

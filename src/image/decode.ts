@@ -17,6 +17,15 @@ export function decodeImage(bytes: Uint8Array, maxBytes = Infinity): Rgba8 {
   throw new ImageDecodeError("only PNG and JPEG images are read");
 }
 
+/** The most pixels an image of a model is decoded at: 8192 by 8192. */
+const MODEL_PIXELS = 2 ** 26;
+
+/** An image of a model decoded; a larger one is refused, as a small file can claim any size. */
+export function decodeModelImage(bytes: Uint8Array): Rgba8 {
+  // The cap counts bytes, and a PNG may have two a sample (its header's depth).
+  return decodeImage(bytes, MODEL_PIXELS * 4 * (isPng(bytes) && bytes[24] === 16 ? 2 : 1));
+}
+
 const f32 = Math.fround;
 
 /** The taps of one output sample: the first input index and the normalised weights. */

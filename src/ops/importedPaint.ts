@@ -4,8 +4,9 @@
 
 import type { TriMesh } from "../mesh/trimesh.js";
 import type { MeshMaterial } from "../mesh/paint.js";
+import { decodeModelImage } from "../image/decode.js";
 import { gltfImage } from "../mesh/read/gltfFile.js";
-import { decodedPaint, meanColor, paintImage, type PaintImage, type PaintImages } from "../view/paintTextures.js";
+import { meanColor, paintImage, type PaintImage, type PaintImages } from "../view/paintTextures.js";
 
 /** A material as appearance.list answers it. */
 export interface ImportedMaterial {
@@ -46,7 +47,7 @@ export function assetImages(asset: (name: string) => Uint8Array | undefined): Pa
       made = null;
       try {
         const bytes = asset(name), found = bytes && gltfImage(bytes, index);
-        if (found) made = paintImage(decodedPaint(found.bytes));
+        if (found) made = paintImage(decodeModelImage(found.bytes));
       } catch {
         // Not an image this decodes.
       }

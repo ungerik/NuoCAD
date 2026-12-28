@@ -52,6 +52,12 @@ interface ReadMaterial {
   readonly apart: boolean;
 }
 
+/** The material for corners without places on its images, which would all show the images' first pixel. */
+function bare(m: ReadMaterial): ReadMaterial {
+  const { colorMap: _c, normalMap: _n, surfaceMap: _s, emissiveMap, occlusionMap: _o, emissive, ...rest } = m.material;
+  return { material: { ...rest, ...(emissive && !emissiveMap ? { emissive } : {}) }, uv: null, apart: false };
+}
+
 export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshReading = MESH_READING): { meshes: FileMesh[]; warnings: string[] } {
   const file = openGltf(bytes);
   const { json, buffer } = file;
@@ -110,7 +116,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
     if (mime === undefined) mimes.set(image, (mime = imageOf(file, image)?.mime ?? null));
     return mime;
   };
-  const materials = readMaterials(json, mimeOf);
+  const materials = readMaterials(json, mimeOf), bared = new Map<ReadMaterial, ReadMaterial>();
   const meshes: FileMesh[] = [];
   const warnings: string[] = [];
   let total = 0, points = 0, moved = 0, placements = 0, leftOut = 0, degenerate = 0, stray = 0, hidden = 0, unread = 0;
@@ -187,11 +193,15 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       const idx = p.indices !== undefined ? Array.from(accessor(p.indices, `mesh ${m}`, MAX_INDICES, "indices").values) : Array.from({ length: count }, (_, i) => i);
       if (idx.some((i) => !(i >= 0 && i < count))) throw new MeshReadError(`mesh ${m}: an index names a vertex the primitive does not have`);
       // The primitive's material, its corners' places on the images and their colours.
-      const own = p.material !== undefined ? (materials[p.material] ?? null) : null;
+      let own = p.material !== undefined ? (materials[p.material] ?? null) : null;
       const color = looks(p.attributes!["COLOR_0"], `mesh ${m}`, count);
       const tint = color && color.width >= 3 && color.values.length === color.width * count ? color : null;
       const uv = own?.uv ? looks(p.attributes![`TEXCOORD_${own.uv.set}`], `mesh ${m}`, count) : null;
       const place = uv && uv.width === 2 && uv.values.length === 2 * count ? uv.values : null;
+      if (own?.uv && !place) {
+        if (!bared.has(own)) bared.set(own, bare(own));
+        own = bared.get(own)!;
+      }
       let number = numberOf.get(own);
       if (number === undefined) numberOf.set(own, (number = used.push(own?.material ?? PLAIN_MATERIAL) - 1));
       if (tint && !shaded) {

@@ -186,6 +186,120 @@ describe("a made-up .blend file", () => {
     expect((await made(w)).missing).toEqual(["huge.tga"]);
     expect((await made(w, { "huge.tga": huge })).warnings).toMatch(/image `Huge` cannot be read \(it has more than 67 million pixels\)/);
   });
+
+  // A header can hide its size from a quick look, but not from the package that reads the picture and makes room for it.
+  it("does not open an image whose size is hidden in a damaged header", async () => {
+    const said = async (name: string, bytes: Uint8Array) => {
+      const w = new BlendWriter(), t = new NodeTree(), image = w.add("Image", { id: { name: "IMHuge" }, filepath: `//${name}`, source: 1 }, "IM");
+      w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": w.node(t, "ShaderNodeTexImage", {}, { id: image }) }) }, { flag: 64 });
+      w.scene([w.object("Cube", cubeIn(w, [w.material("Skin", { use_nodes: 1, nodetree: w.tree(t) })]))]);
+      return (await made(w, { [name]: bytes })).warnings;
+    };
+    // The directory names one entry more than the file has room for.
+    const tiff = (type: number, count = 1) => {
+      const b = new Uint8Array(8 + 2 + 24), v = new DataView(b.buffer);
+      b.set([0x49, 0x49, 0x2a, 0, 8]);
+      v.setUint16(8, 3, true);
+      [256, 257].forEach((tag, i) => {
+        v.setUint16(10 + 12 * i, tag, true);
+        v.setUint16(12 + 12 * i, type, true);
+        v.setUint32(14 + 12 * i, count, true);
+        v.setUint32(18 + 12 * i, 12_000, true);
+      });
+      return b;
+    };
+    expect(await said("a.tif", tiff(4))).toMatch(/more than 67 million pixels/);
+    expect(await said("a.tif", tiff(12))).toMatch(/does not say how large it is/);
+    expect(await said("a.tif", tiff(4, 2))).toMatch(/does not say how large it is/);
+    // A small window in a comment, 40 KB of it, then the window that counts.
+    const attribute = (name: string, type: string, value: Uint8Array) => [...Buffer.from(`${name}\0${type}\0`), ...new Uint8Array(Uint32Array.of(value.length).buffer), ...value];
+    const box = (side: number) => new Uint8Array(Int32Array.of(0, 0, side - 1, side - 1).buffer);
+    const comment = new Uint8Array(40_000);
+    comment.set(attribute("dataWindow", "box2i", box(2)));
+    const exr = Uint8Array.from([0x76, 0x2f, 0x31, 0x01, 2, 0, 0, 0, ...attribute("comments", "string", comment), ...attribute("dataWindow", "box2i", box(20_000)), 0]);
+    expect(await said("a.exr", exr)).toMatch(/more than 67 million pixels/);
+  });
+
+  it("shows a cut-out in glass, and cuts it at half of what the image leaves", async () => {
+    const w = new BlendWriter();
+    const leaf = (blend_method: number, more: Record<string, number> = {}, own: Values = {}) => {
+      const t = new NodeTree(), image = w.node(t, "ShaderNodeTexImage", {}, { id: w.add("Image", { id: { name: "IMLeaf" }, filepath: "//leaf.png", source: 1 }, "IM") });
+      w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { Alpha: image, ...more }) }, { flag: 64 });
+      return w.material(`Leaf ${blend_method}`, { use_nodes: 1, nodetree: w.tree(t), blend_method, ...own });
+    };
+    const glass = { "Transmission Weight": 1 };
+    w.scene([w.object("Cube", cubeIn(w, [leaf(0, glass), leaf(4, glass), leaf(3, glass, { alpha_threshold: 0.75 }), leaf(5, glass)]))]);
+    const { materials } = (await made(w, { "leaf.png": encodePng(2, 2, new Uint8Array(16).fill(255)) })).file.meshes[0]!.paint!;
+    for (const m of materials.slice(0, 3)) expect(m.alphaCutoff).toBeLessThan(m.opacity);
+    expect(materials.map((m) => m.alphaCutoff)).toEqual([0.5, 0.5, 0.75, undefined]);
+    expect(materials[3]).toMatchObject({ opacity: 0.25, blend: true });
+  });
+
+  it("follows a long chain of nodes, and says when one is too long rather than show a colour that is not its own", async () => {
+    const w = new BlendWriter();
+    const chain = (n: number) => {
+      const t = new NodeTree();
+      let from = w.node(t, "ShaderNodeMixRGB", { Fac: 0.5, Color1: [1, 0, 0, 1], Color2: [1, 0, 0, 1] });
+      for (let k = 1; k < n; k++) from = w.node(t, "ShaderNodeMixRGB", { Fac: 0, Color1: from, Color2: [0, 0, 1, 1] });
+      w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": from }) }, { flag: 64 });
+      return w.material(`Chain ${n}`, { use_nodes: 1, nodetree: w.tree(t) });
+    };
+    w.scene([w.object("Cube", cubeIn(w, [chain(200), chain(600)]))]);
+    const m = await made(w);
+    expect(m.file.meshes[0]!.paint!.materials[0]).toMatchObject({ name: "Chain 200", color: "#ff0000" });
+    expect(m.warnings).toMatch(/`Chain 600`: its nodes cannot be read \(they lie more than 500 deep\)/);
+    expect(m.warnings).not.toMatch(/Chain 200/);
+  });
+
+  it("counts the nodes read over all materials", async () => {
+    const w = new BlendWriter();
+    let group = new NodeTree();
+    w.node(group, "NodeGroupOutput", { Color: [0, 1, 0, 1] }, { flag: 64 });
+    for (let k = 0; k < 14; k++) {
+      const id = w.tree(group), outer = new NodeTree();
+      const twice = [0, 1].map(() => w.node(outer, "ShaderNodeGroup", {}, { id }));
+      w.node(outer, "NodeGroupOutput", { Color: w.node(outer, "ShaderNodeMixRGB", { Fac: 0.5, Color1: twice[0]!, Color2: twice[1]! }) }, { flag: 64 });
+      group = outer;
+    }
+    const t = new NodeTree();
+    w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": w.node(t, "ShaderNodeGroup", {}, { id: w.tree(group) }) }) }, { flag: 64 });
+    const nodetree = w.tree(t), all = Array.from({ length: 40 }, (_, k) => w.material(`M${k}`, { use_nodes: 1, nodetree }));
+    w.scene([w.object("Many", w.mesh("Many", CORNERS, Array.from({ length: 40 }, (_, k) => FACES[k % 6]!), all))]);
+    const m = await made(w);
+    expect(m.file.meshes[0]!.paint!.materials[0]).toMatchObject({ name: "M0", color: "#00ff00" });
+    expect(m.warnings).toMatch(/`M39`: its nodes cannot be read \(they hold each other too many times over\)/);
+  }, 30_000);
+
+  it("passes a muted Mix by without its factor, and takes a group's typed factor as one", async () => {
+    const w = new BlendWriter(), t = new NodeTree(), g = new NodeTree(), o = new NodeTree();
+    const mix = w.node(t, "ShaderNodeMix", { Factor_Float: 0.5, A_Float: 0.125, B_Float: 0.875 }, { flag: 512 });
+    w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": [1, 0, 0, 1], Roughness: mix }) }, { flag: 64 });
+    const body = w.node(g, "ShaderNodeBsdfDiffuse", { Color: [1, 0, 0, 1] }), shine = w.node(g, "ShaderNodeBsdfGlossy", { Color: [0, 0, 1, 1], Roughness: 0.25 });
+    w.node(g, "NodeGroupOutput", { Color: w.node(g, "ShaderNodeMixShader", { Fac: w.node(g, "NodeGroupInput"), Shader: body, Shader_001: shine }) }, { flag: 64 });
+    w.node(o, "ShaderNodeOutputMaterial", { Surface: w.node(o, "ShaderNodeGroup", { Color: 0 }, { id: w.tree(g) }) }, { flag: 64 });
+    w.scene([w.object("Cube", cubeIn(w, [w.material("Muted", { use_nodes: 1, nodetree: w.tree(t) }), w.material("Group", { use_nodes: 1, nodetree: w.tree(o) })]))]);
+    const m = await made(w);
+    expect(m.file.meshes[0]!.paint!.materials).toMatchObject([{ name: "Muted", roughness: 0.125 }, { name: "Group", color: "#ff0000", roughness: 1 }]);
+    expect(m.warnings).not.toMatch(/of the shaders it mixes/);
+  });
+
+  it("of more triangles than a design holds is refused before they are all made", async () => {
+    const w = new BlendWriter(), big = w.mesh("Big", CORNERS, Array.from({ length: 50_000 }, (_, k) => FACES[k % 6]!));
+    w.scene(Array.from({ length: 60 }, (_, k) => w.object(`Big ${k}`, big, { loc: [3 * k, 0, 0] })));
+    const r = await convert(w.file());
+    expect(!r.ok && r.error.what).toMatch(/more than 5 million triangles, more than a design can hold/);
+  }, 30_000);
+
+  // Two Mirrors make 64 of each face: too many after six levels of subdivision, not after five.
+  it("subdivides a mesh less that its other modifiers would make too large", async () => {
+    const w = new BlendWriter(), mirrors = [0, 1].map(() => w.add("MirrorModifierData", { modifier: { mode: 1 }, flag: 8 | 16 | 32 }));
+    const mesh = w.mesh("Large", CORNERS, [...FACES, ...FACES, ...FACES]);
+    w.scene([w.object("Large", mesh, { modifiers: w.list([w.add("SubsurfModifierData", { modifier: { mode: 1 }, subdivType: 1, levels: 6 }), ...mirrors], "modifier") })]);
+    const r = await convert(w.file());
+    if (!r.ok || r.kept) throw new Error(JSON.stringify(r));
+    expect(r.warnings.join()).toMatch(/smooth surfaces have fewer faces than in Blender/);
+    expect(r.warnings.join()).not.toMatch(/Large/);
+  }, 60_000);
 });
 
 /** Faces over points, without images, colours or creases. */
@@ -254,6 +368,12 @@ describe("Blender's modifiers", () => {
     const smooth = subdivide(joined, { levels: 2, smooth: true, useCreases: true, keepCorners: true }).mesh;
     expect(faceCount(smooth)).toBe(4 * 16);
     expect(smooth.points.every(Number.isFinite)).toBe(true);
+    expect(repeat(square(), { count: 4, step: translation(1, 0, 0), merge: 0.01 }).apart).toBeUndefined();
+    // A mesh smaller than the distance it merges at would have each of its points compared with each.
+    const side = 80, fine: number[] = [];
+    for (let i = 0; i < side * side; i++) fine.push((i % side) / side, Math.floor(i / side) / side, 0);
+    const tiny = repeat(poly(fine, [[0, 1, side + 1, side]]), { count: 400, step: translation(1, 0, 0), merge: 2 });
+    expect([tiny.count, tiny.apart]).toEqual([400, true]);
     // Points no face uses count too: a mesh of one face among millions of them is not repeated a million times.
     const heavy = { ...square(), points: new Float64Array(3 * 2_500_000) };
     expect(repeat(heavy, { count: 1_000_000, step: translation(1, 0, 0) }).count).toBe(2);
@@ -272,6 +392,11 @@ describe("Blender's modifiers", () => {
     const walls = solidify(square(), { ...shell, shell: false }, 1);
     expect(faceCount(walls)).toBe(5);
     expect([...walls.corners.subarray(0, 4)].sort()).toEqual([0, 1, 2, 3]);
+    // A negative thickness grows to the other side, and the sheet itself stays there too.
+    for (const [offset, thickness] of [[-1, -0.1], [1, 0.1], [1, -0.1]] as const) {
+      const other = solidify(square(), { ...shell, offset, thickness, shell: false }, 1);
+      expect([...other.corners.subarray(0, 4)].map((v) => other.points[3 * v + 2]! + 0), `${offset} ${thickness}`).toEqual([0, 0, 0, 0]);
+    }
   });
 
   // A corner v of n faces lies on Catmull and Clark's surface at (n²·v + 4·Σe + Σf) / (n·(n + 5)), with e the far ends of

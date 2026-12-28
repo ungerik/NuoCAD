@@ -88,14 +88,16 @@ export function pathParts(path: string): string[] {
   return parts;
 }
 
-/** Looks files up as ImportInput.file does, among `files` by their paths below the folder of the file read: as they are
- *  written, else with capitals and small letters alike where that names one file alone. */
+/** Looks files up as ImportInput.file does, among `files` by their paths below the folder of the file read: by
+ *  as much of the path as names one, else by the name alone. Each is tried as it is written, then with capitals and small
+ *  letters alike where that names one file alone. */
 export function fileFinder(files: Readonly<Record<string, Uint8Array>>): (path: string) => Uint8Array | null {
   const as = [index(files, (p) => p), index(files, (p) => p.toLowerCase())];
   return (path) => {
     const parts = pathParts(path);
-    for (const { byPath, spelt } of as)
-      for (let from = 0; from < parts.length; from++) {
+    // The longest part of the path that names a file counts, before its spelling does.
+    for (let from = 0; from < parts.length; from++)
+      for (const { byPath, spelt } of as) {
         const hit = byPath.get(parts.slice(from).map(spelt).join("/"));
         if (hit) return hit;
       }

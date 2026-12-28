@@ -108,6 +108,11 @@ const gltf = (more: Record<string, unknown> = {}, extra = new Uint8Array(0)) => 
     ...more,
   });
 };
+/** The tetrahedron with its places on an image, `UVS` as the bytes that follow. */
+const PLACED = {
+  meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 2 }, indices: 1, material: 0 }] }],
+  accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3" }, { bufferView: 1, componentType: 5125, count: 12, type: "SCALAR" }, { bufferView: 2, componentType: 5126, count: 4, type: "VEC2" }],
+};
 const POSITION = { bufferView: 0, componentType: 5126, count: 4, type: "VEC3" }, INDEX = { bufferView: 1, componentType: 5125, count: 12, type: "SCALAR" };
 
 describe("a glTF's looks and poses", () => {
@@ -141,10 +146,20 @@ describe("a glTF's looks and poses", () => {
 
   it("leave out an image that lies otherwise than the first, and say so", () => {
     const image = { uri: `data:image/png;base64,${base64(png(1, 2, 3))}` };
-    const file = readMeshFile(gltf({ materials: [{ name: "Tiles", pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, normalTexture: { index: 0, texCoord: 1 } }], textures: [{ source: 0 }], images: [image] }), "gltf", "x");
+    const file = readMeshFile(gltf({ materials: [{ name: "Tiles", pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, normalTexture: { index: 0, texCoord: 1 } }], textures: [{ source: 0 }], images: [image], ...PLACED }, new Uint8Array(UVS.buffer)), "gltf", "x");
     expect(file.meshes[0]!.paint!.materials[0]).toMatchObject({ colorMap: { image: 0 } });
     expect(file.meshes[0]!.paint!.materials[0]!.normalMap).toBeUndefined();
     expect(file.warnings.join()).toMatch(/lie on the mesh in another way.*Tiles/);
+  });
+
+  // Without places every corner would show the image's first pixel.
+  it("leave out the images of a mesh that has no places on them", () => {
+    const image = { uri: `data:image/png;base64,${base64(png(1, 2, 3))}` };
+    const textured = { name: "T", alphaMode: "MASK", emissiveFactor: [1, 1, 1], emissiveTexture: { index: 0 }, pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1], baseColorTexture: { index: 0 } } };
+    const file = readMeshFile(gltf({ materials: [textured], textures: [{ source: 0 }], images: [image] }), "gltf", "x");
+    const [m] = file.meshes[0]!.paint!.materials;
+    expect(m).toMatchObject({ name: "T", color: "#ff0000", alphaCutoff: 0.5 });
+    expect([m!.colorMap, m!.emissiveMap, m!.emissive]).toEqual([undefined, undefined, undefined]);
   });
 
   // The bones of a figure are often under a node that is hidden; the figure still hangs on them.
@@ -168,20 +183,21 @@ describe("a glTF's looks and poses", () => {
 });
 
 describe("a glTF that a design cannot keep as it is", () => {
-  const bin = new Uint8Array(POSITIONS.byteLength + INDICES.byteLength);
+  const bin = new Uint8Array(POSITIONS.byteLength + INDICES.byteLength + UVS.byteLength);
   bin.set(new Uint8Array(POSITIONS.buffer));
   bin.set(new Uint8Array(INDICES.buffer), POSITIONS.byteLength);
+  bin.set(new Uint8Array(UVS.buffer), POSITIONS.byteLength + INDICES.byteLength);
   const separate = (more: object = {}) => ({
     asset: { version: "2.0" },
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
-    meshes: [{ name: "Tetra", primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }],
+    meshes: [{ name: "Tetra", primitives: PLACED.meshes[0]!.primitives }],
     materials: [{ name: "M", pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
     textures: [{ source: 0 }],
     images: [{ uri: "textures/blue%20plate.png" }],
     buffers: [{ byteLength: bin.length, uri: "part.bin" }],
-    bufferViews: [{ buffer: 0, byteLength: POSITIONS.byteLength }, { buffer: 0, byteOffset: POSITIONS.byteLength, byteLength: INDICES.byteLength }],
-    accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3" }, { bufferView: 1, componentType: 5125, count: 12, type: "SCALAR" }],
+    bufferViews: [{ buffer: 0, byteLength: POSITIONS.byteLength }, { buffer: 0, byteOffset: POSITIONS.byteLength, byteLength: INDICES.byteLength }, { buffer: 0, byteOffset: POSITIONS.byteLength + INDICES.byteLength, byteLength: UVS.byteLength }],
+    accessors: PLACED.accessors,
     ...more,
   });
 
@@ -312,5 +328,7 @@ describe("an extension's importer", () => {
     // Two files whose names differ in their capitals alone are told apart, and neither stands for a third spelling.
     const both = fileFinder({ "Oak.png": a, "oak.png": b });
     expect([both("Oak.png"), both("oak.png"), both("OAK.png")]).toEqual([a, b, null]);
+    // More of the path counts before its capitals do.
+    expect(fileFinder({ "Textures/Oak.png": a, "oak.png": b })("textures/oak.png")).toBe(a);
   });
 });
