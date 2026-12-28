@@ -30,8 +30,8 @@ without confirming or changing it.
 | No difference in status, degrees of freedom, redundant or conflicting constraints, what is determined, or free coordinates stays unexplained | **Met** | Section 3, "The same answers" |
 | No recorded session ends at other bodies, except where explained and wanted | **Explained; whether it is wanted is the owner's** | 4 of 230. In all four the sketch is not fully constrained, and one also depends on the question about Equal |
 | Constraints on free-form curves work in the build that would ship | **Met with upstream's kernel in the file, not met without it** | "Free-form curves". Two kinds are met less exactly than the tolerance: curvature continuity (question 2), and a tangent that touches a spline away from its ends, up to 0.0001 mm, which NuoCAD does not offer today |
-| The recorded sessions' solves take at most twice as long | **Met** | 252 ms against 345 ms for all 2,334 solves: 0.73 times |
-| No single solve of the timing set takes more than five times as long, unless under 20 ms | **Not met for two of the 43 compared** | An offset dimensioned on its copy: 115 ms against 15 ms (7.7 times). A chain of 50 lines with a distance that contradicts it: 22 ms against 0.9 ms before it is refused |
+| The recorded sessions' solves take at most twice as long | **Met** | 248 ms against 342 ms for all 2,334 solves: 0.73 times |
+| No single solve of the timing set takes more than five times as long, unless under 20 ms | **Not met for two of the 43 compared** | An offset dimensioned on its copy: 114 ms against 15 ms (7.7 times). A chain of 50 lines with a distance that contradicts it: 22 ms against 0.8 ms before it is refused |
 
 ## What the owner has to decide
 
@@ -82,9 +82,10 @@ otherwise. PlaneGCS passes them today, so the switch (step KS3) has to wait unti
   part of its PlaneGCS code, so the gate ran without it. With the guard put in front of the Rust solver in a trial, the
   test passes. The guard has to move out of the PlaneGCS code.
 
-The switch should also check every solved sketch against its constraints and refuse one that misses them: both solvers
-can report success wrongly ("Weaknesses of the Rust solver", "Faults found in today's solver"). Upstream would have to
-change three small things before a running solve can be stopped reliably ("Stopping a solve").
+The switch should also check every solved sketch against its constraints and refuse one that misses them, with more room
+for curvature continuity (question 2): both solvers can report success wrongly ("Weaknesses of the Rust solver", "Faults
+found in today's solver"). Upstream would have to change three small things before a running solve can be stopped
+reliably ("Stopping a solve").
 
 ## What was built
 
@@ -183,7 +184,7 @@ throw, in tests of its size limits and of its memory running out, where there is
 
 | What differs | Recordings | Tests | Why |
 |---|---|---|---|
-| Status | 1 | 95 | Equal of two ellipses (question 3); an offset whose sources came out in a shape NuoCAD cannot build the copies for; lines shrunk to nothing by one solver and refused by the other; drags that cannot be met ("The mapping"); sweeps that only the Rust solver solves; curvature that only one of the two solves; two neighbouring points of a fit spline on one another, which the Rust solver refuses; twisted slots; a tangent to a circle whose centre lies on the line; two inputs of a test that breaks PlaneGCS on purpose |
+| Status | 1 | 95 | Equal of two ellipses (question 3); an offset whose sources came out in a shape NuoCAD cannot build the copies for; lines shrunk to nothing by one solver and refused by the other; drags that cannot be met ("The mapping"); sweeps that only the Rust solver solves; curvature that only one of the two solves; two neighbouring points of a fit spline on one another, which the Rust solver refuses; twisted slots; a tangent to a circle whose centre lies on the line; the pattern of 500 copies; four solves that only the Rust solver manages (constraints given twice, Collinear with a held line, a Tangent of a fit spline); two inputs of a test that breaks PlaneGCS on purpose |
 | Degrees of freedom | 14 | 46 | Equal of two ellipses; a distance of zero; poses where PlaneGCS counts wrong; patterns of arcs, where the Rust solver counts wrong |
 | Redundant constraints | 79 | 572 | Which of several constraints that say the same is named (below) |
 | Conflicting constraints | 24 | 412 | Which of the constraints in conflict are named (below) |
@@ -305,61 +306,61 @@ spline.
 
 `node --import tsx scripts/kernel/sketch/timing.ts` takes these times. Both solvers on one machine (Apple M5 Pro, Node
 24, the build with upstream's kernel), by the rules fixed before the run. The sizes are under "The builds". Its load was
-6 when the run began and 3 at its end, on 18 cores.
+12 when the run began and 5 at its end, on 18 cores.
 
-**All solves of the recorded sessions:** PlaneGCS 345 ms, the Rust solver 252 ms, **0.73 times**; medians of five passes
-that differ by less than 2%.
+**All solves of the recorded sessions:** PlaneGCS 342 ms, the Rust solver 248 ms, **0.73 times**; medians of five passes
+that differ by less than 4%.
 
 | Sketch | Unknowns | PlaneGCS, ms | Rust, ms | Rust / PlaneGCS | Bar |
 |---|---|---|---|---|---|
-| `stairs-50` | 100 | 0.78 | 0.53 | 0.68 |  |
-| `stairs-150` | 300 | 8.91 | 1.14 | 0.13 |  |
-| `stairs-290` | 580 | 51.62 | 1.90 | 0.04 |  |
-| `stairs-150-shaken` | 300 | 9.64 | 1.03 | 0.11 |  |
-| `wave-50` | 100 | 0.88 | 0.68 | 0.77 |  |
-| `wave-150` | 300 | 12.39 | 1.99 | 0.16 |  |
-| `wave-angles-50` | 100 | 2.50 | 0.49 | 0.20 |  |
-| `wave-angles-150` | 300 | 64.63 | 1.34 | 0.02 |  |
-| `rectangles-36` | 288 | 1.24 | 0.81 | 0.65 |  |
-| `rectangles-225` | 1800 | 9.38 | 4.81 | 0.51 |  |
-| `rectangles-60-shaken` | 480 | 6.29 | 1.41 | 0.22 |  |
-| `redundant-9` | 72 | 1.30 | 0.41 | 0.32 |  |
-| `redundant-45` | 360 | 69.15 | 1.87 | 0.03 |  |
-| `redundant-strip-5` | 40 | 0.57 | 0.25 | 0.43 |  |
-| `redundant-strip-20` | 160 | 15.58 | 1.13 | 0.07 |  |
-| `offset-16` | 34 | 0.35 | 0.37 | 1.07 |  |
-| `offset-held-16` | 34 | 1.37 | 5.63 | 4.12 |  |
-| `offset-56` | 114 | 1.64 | 1.04 | 0.64 |  |
-| `offset-held-56` | 114 | 14.87 | 115.20 | 7.75 | past the bar |
-| `pattern-5x5` | 225 | 0.23 | 0.86 | 3.71 |  |
-| `pattern-10x10` | 900 | 0.70 | 3.11 | 4.43 |  |
-| `pattern-5x5-held` | 227 | 0.18 | 0.77 | 4.22 |  |
-| `pattern-round-36` | 182 | 0.16 | 2.95 | 18.02 |  |
-| `drawing-60` | 1080 | 1.98 | 1.08 | 0.55 |  |
+| `stairs-50` | 100 | 0.79 | 0.52 | 0.67 |  |
+| `stairs-150` | 300 | 8.79 | 1.11 | 0.13 |  |
+| `stairs-290` | 580 | 49.60 | 1.90 | 0.04 |  |
+| `stairs-150-shaken` | 300 | 9.30 | 0.99 | 0.11 |  |
+| `wave-50` | 100 | 0.85 | 0.66 | 0.77 |  |
+| `wave-150` | 300 | 11.90 | 1.95 | 0.16 |  |
+| `wave-angles-50` | 100 | 2.44 | 0.47 | 0.19 |  |
+| `wave-angles-150` | 300 | 63.14 | 1.31 | 0.02 |  |
+| `rectangles-36` | 288 | 1.19 | 0.80 | 0.67 |  |
+| `rectangles-225` | 1800 | 9.20 | 4.76 | 0.52 |  |
+| `rectangles-60-shaken` | 480 | 6.27 | 1.40 | 0.22 |  |
+| `redundant-9` | 72 | 1.32 | 0.40 | 0.30 |  |
+| `redundant-45` | 360 | 68.14 | 1.87 | 0.03 |  |
+| `redundant-strip-5` | 40 | 0.57 | 0.25 | 0.44 |  |
+| `redundant-strip-20` | 160 | 15.35 | 1.10 | 0.07 |  |
+| `offset-16` | 34 | 0.33 | 0.35 | 1.07 |  |
+| `offset-held-16` | 34 | 1.30 | 5.53 | 4.27 |  |
+| `offset-56` | 114 | 1.60 | 1.02 | 0.63 |  |
+| `offset-held-56` | 114 | 14.82 | 114.44 | 7.72 | past the bar |
+| `pattern-5x5` | 225 | 0.23 | 0.83 | 3.63 |  |
+| `pattern-10x10` | 900 | 0.69 | 3.10 | 4.52 |  |
+| `pattern-5x5-held` | 227 | 0.19 | 0.78 | 4.15 |  |
+| `pattern-round-36` | 182 | 0.17 | 2.92 | 17.61 |  |
+| `drawing-60` | 1080 | 1.97 | 1.09 | 0.55 |  |
 | `drawing-12-fixed` | 216 | 0.86 | 0.32 | 0.37 |  |
-| `meander-6` | 40 | 0.60 | 0.68 | 1.12 |  |
-| `meander-24` | 148 | 13.16 | 4.49 | 0.34 |  |
-| `meander-24-shaken` | 148 | 11.96 | 4.99 | 0.42 |  |
-| `freeform` | 60 | 1.58 | 0.70 | 0.45 |  |
-| `stairs-50-conflict` | 100 | 0.85 | 22.13 | 26.15 | past the bar |
-| `wave-50-dragged` | 100 | 8.08 | 0.63 | 0.08 |  |
-| `rectangles-36-dragged` | 288 | 1.15 | 0.73 | 0.63 |  |
-| `meander-6-held` | 40 | 1.18 | 0.65 | 0.55 |  |
+| `meander-6` | 40 | 0.61 | 0.67 | 1.09 |  |
+| `meander-24` | 148 | 13.03 | 4.43 | 0.34 |  |
+| `meander-24-shaken` | 148 | 11.80 | 4.98 | 0.42 |  |
+| `freeform` | 60 | 1.54 | 0.70 | 0.45 |  |
+| `stairs-50-conflict` | 100 | 0.83 | 21.67 | 26.24 | past the bar |
+| `wave-50-dragged` | 100 | 8.02 | 0.61 | 0.08 |  |
+| `rectangles-36-dragged` | 288 | 1.19 | 0.72 | 0.61 |  |
+| `meander-6-held` | 40 | 1.13 | 0.65 | 0.57 |  |
 | `stairs-500` | 1000 | - | 2.90 | - |  |
-| `stairs-1500` | 3000 | - | 9.32 | - |  |
-| `rectangles-600` | 4800 | - | 13.10 | - |  |
-| `sessions/sketch-draw 22` | 187 | 0.84 | 0.52 | 0.62 |  |
-| `demos/sketch-editing 33` | 162 | 4.48 | 0.78 | 0.17 |  |
-| `demos/shapes-and-curves 16` | 132 | 1.23 | 0.33 | 0.27 |  |
-| `sessions/sketch-pattern 8` | 112 | 0.19 | 0.98 | 5.08 |  |
-| `sessions/constraints-wider 46` | 100 | 1.11 | 0.24 | 0.21 |  |
-| `sessions/canvas-trace 1` | 86 | 0.05 | 0.09 | 1.83 |  |
-| `sessions/dimension-edits 15` | 63 | 0.40 | 0.26 | 0.65 |  |
-| `sessions/splines 18` | 62 | 0.27 | 0.30 | 1.12 |  |
-| `sessions/sketch-offset-shared 26` | 52 | 0.40 | 0.25 | 0.61 |  |
-| `sessions/sketch-offset-modify 11` | 51 | 0.35 | 0.20 | 0.59 |  |
+| `stairs-1500` | 3000 | - | 9.13 | - |  |
+| `rectangles-600` | 4800 | - | 12.95 | - |  |
+| `sessions/sketch-draw 22` | 187 | 0.89 | 0.50 | 0.57 |  |
+| `demos/sketch-editing 33` | 162 | 4.44 | 0.76 | 0.17 |  |
+| `demos/shapes-and-curves 16` | 132 | 1.20 | 0.33 | 0.28 |  |
+| `sessions/sketch-pattern 8` | 112 | 0.19 | 0.97 | 5.02 |  |
+| `sessions/constraints-wider 46` | 100 | 1.00 | 0.23 | 0.23 |  |
+| `sessions/canvas-trace 1` | 86 | 0.05 | 0.09 | 1.72 |  |
+| `sessions/dimension-edits 15` | 63 | 0.39 | 0.26 | 0.67 |  |
+| `sessions/splines 18` | 62 | 0.26 | 0.30 | 1.14 |  |
+| `sessions/sketch-offset-shared 26` | 52 | 0.34 | 0.25 | 0.74 |  |
+| `sessions/sketch-offset-modify 11` | 51 | 0.36 | 0.20 | 0.57 |  |
 
-The two past the bar gave about the same in four earlier runs on a busier computer (121 to 122 ms, and 23 to 24 ms).
+The two past the bar gave about the same in five earlier runs (115 to 122 ms, and 22 to 24 ms).
 
 - `offset-held-56`: upstream works out an offset's derivatives by trying small steps, for every unknown, in each of
   eight iterations. With the length on the source instead (`offset-56`) it takes 1 ms.

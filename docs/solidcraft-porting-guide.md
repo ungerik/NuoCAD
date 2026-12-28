@@ -1083,12 +1083,14 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    `docs/cad-api.md`'s registry, scope and token-budget figures) and every `ATTRIBUTION.md` row for
    `docs/generated/`; re-run `bun scripts/count-tool-tokens.ts --dry-run` for the token figures.
 8. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema, pin facts).
-   Also run `scripts/test.sh --kernel` from the repository root to compare the new solver with PlaneGCS.
+   Also run `scripts/test.sh --kernel` from the repository root to compare the new solver with PlaneGCS. If its
+   counts moved, look at each difference, then write `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing).
 9. Add a `CHANGELOG.md` entry naming the new pin's full SHA and the units ported or reconciled at it
    (AGENTS.md: every port iteration names its solidcraft commit).
 10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, the
    regenerated UI assets (`src/ui/assets/icons`, `src/ui/generated`), any affected examples and the changes to
-   `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml` in `kernel/gate-sketch/` **together**.
+   `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml` in `kernel/gate-sketch/` (and `expected.json`, step 8)
+   **together**.
    Ports of upstream changes go in their own commits after it.
 
 ### 13.5 Error code reference

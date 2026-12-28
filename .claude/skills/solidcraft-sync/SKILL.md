@@ -49,8 +49,9 @@ report, §13.3 the checklist, §13.4 the pin move; `scripts/solidcraft-sync.sh -
    updates the pin facts and adds the `CHANGELOG.md` entry with the full SHA. In `kernel/gate-sketch/`, set
    `rev` in `Cargo.toml` to that SHA, match the Rust version in `rust-toolchain.toml` to upstream's at that commit
    and run `cargo update -p solidcraft-sketch`. The test in `tests/kernel-sketch-gate.test.ts` fails if the manifest
-   or lock file names a different commit from the ledger. Run `scripts/test.sh --kernel` from the repository root.
-   Commit the manifest, `Cargo.lock` and any toolchain change with the pin. Ports of upstream changes follow in
+   or lock file names a different commit from the ledger. Run `scripts/test.sh --kernel` from the repository root; if its counts
+   moved, look at each difference and write `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing). Commit the
+   manifest, `Cargo.lock`, any toolchain change and `expected.json` with the pin. Ports of upstream changes follow in
    their own commits, each with its test (guide §10) and its ledger rows.
 7. **Verify** (sync). `scripts/test.sh` passes, and a fresh sync at the new pin reports 0 changed units.
 
