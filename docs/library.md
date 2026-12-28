@@ -42,7 +42,7 @@ colour). For TypeScript install the matching React types.
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); how an extension defines commands (`ExtensionDef`, `defineCommand` and the schema builder: `object`, `length`, `point2`, `optional`, …) and file-format importers (`FileImporter`, `ImportInput`, `ImportOutput`, `ImportError`, `GlbScene`, `GlbMesh`, `GlbNode`, `MeshMaterial`, `MeshTexture`, `TextureWrap`, `linearHex`, `linearOf`, `srgbByte`, `texturesOf`, `imageMime`, `beyondAFan`, `decodeImage`, `decodeModelImage`, `resizeImage`, `Rgba8`, `encodePng`, `errorText`) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
-| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly), `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
+| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp [design.nuocad \| project-dir \| log.jsonl \| design.sc]`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute & MCP; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/viewer` | `DesignViewer`, an independent read-only React viewport for a snapshot, with camera and display settings and PNG capture | on mount |
@@ -271,7 +271,8 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile, onUnsavedRecord, fetch})` from
   `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root` (`onFile(file, revision)` reports each
   `doc.open` and `file.save`: the path, so `nodeStepReader` and `nodeLinkFiles` can take a dynamic `projectDir` getter, and
-  the revision the file holds, for `unsaved` below; `onUnsavedRecord()` reports each export evidence record added
+  the revision the file holds, for `unsaved` below; after `doc.open` of a solidcraft design, which becomes a new design
+  without a file, the path is `null`; `onUnsavedRecord()` reports each export evidence record added
   before a `.nuocad` save, and also fires after saving a bare `.jsonl` log when evidence remains unsaved; `FILE_INSTRUCTIONS` tell an agent to save).
   These handlers also serve [design links](design-links.md). `doc.link` returns a short link as text. For a design
   link over 500 characters it writes a page beside the design (`<design>.link.html`, or `design.link.html` in
@@ -485,6 +486,10 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   serves NuoCAD's tools and resources over stdio, with the `file` tool. `file.save` writes back or takes another
   path. A bare `.jsonl` log cannot hold assets. Use a `.nuocad` file or a project directory for those.
   A solidcraft design (`.sc`) is converted into a new design, with what was left out on stderr, and `file.save` then needs a path.
+  `doc.open` of one answers what was left out in `converted`. A host of its own sends the runtime `design.convert` with the
+  file's bytes and gets a log, its assets, the report and `over`, the design that was open as the conversion began. It passes
+  all but the report on in an `open` request, which is refused with `Conflict` if that design has changed since.
+  `design.converting` messages say how far a conversion is.
   Use `format: "directory"` to create a folder or save into a nonempty folder without a project. Empty folders
   and existing project folders are recognized automatically. A file such as another program's `manifest.json`
   blocks the save even with that option. **An existing design at the path can be replaced without a prompt,

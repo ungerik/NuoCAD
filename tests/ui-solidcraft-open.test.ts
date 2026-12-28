@@ -82,6 +82,37 @@ describe("File > Open… of a solidcraft design", () => {
     expect(s.snapshot!.state.components!.map((c) => c.name)).toEqual(["Mine"]);
   });
 
+  it("asks again when the design was changed while the file was picked", async () => {
+    await connected();
+    const asked: string[] = [];
+    setFileIO({
+      pick: async () => (await mutated({ op: "execute", id: "component.create", params: { name: "Mine" } }, "work"), { name: "made.sc", bytes: withCone() }),
+      save: async () => null,
+      confirm: (what: string) => (asked.push(what), false),
+    });
+    expect(await openDesign()).toBe(false);
+    expect(asked).toHaveLength(1);
+    expect(useStore.getState().snapshot!.state.components!.map((c) => c.name)).toEqual(["Mine"]);
+  });
+
+  it("writes no design over a solidcraft file picked in the browser's Save dialog", async () => {
+    await connected();
+    const w = globalThis as { showSaveFilePicker?: unknown };
+    let written = 0;
+    const pickedAs = (name: string) => (w.showSaveFilePicker = async () => ({ name, createWritable: async () => ({ write: async () => void written++, close: async () => {} }) }));
+    try {
+      pickedAs("Bracket.SC");
+      await saveDesign();
+      expect(written).toBe(0);
+      expect(useStore.getState().status).toMatchObject({ text: expect.stringContaining("choose another name"), error: true });
+      pickedAs("bracket.nuocad");
+      await saveDesign();
+      expect(written).toBe(1);
+    } finally {
+      delete w.showSaveFilePicker;
+    }
+  });
+
   it("closes the report of the design before when another is opened", async () => {
     await connected();
     expect(await openFile({ name: "made.sc", bytes: withCone() })).toBe(true);

@@ -5,11 +5,14 @@
 import type { Frame, Vec3 } from "../geom/types.js";
 import type { GeometryKernel, Vec2 } from "../kernel/types.js";
 import { builtDesign, type PilotCadOps } from "../ops/cadops.js";
+import { unitInfo } from "../ops/expr.js";
 import { usableId, type InsertedConstraint, type InsertedCurve, type InsertedPoint } from "../sketch/insertGeometry.js";
 import type { SketchCurve, SketchModel } from "../sketch/model.js";
 import { Context, frameFrom, LeftOut, SolverGone, matrixOf, nameOf, planeOfFrame, ROOT, sameFrame, vec3 } from "./context.js";
 import { CONVERTERS, separatePieces } from "./features.js";
+import { errorText } from "../util/error.js";
 import { isObject, objects, SOLIDCRAFT_FORMAT, strings, text, type Json, type SolidcraftFile } from "./file.js";
+import { isSet, unreadNote } from "./reads.js";
 import { drawnSketch, type DrawnSketch, type SketchSource } from "./sketch.js";
 
 /** What became of a solidcraft design. */
@@ -26,6 +29,9 @@ export interface SolidcraftReport {
   /** What is there but not as solidcraft has it. */
   readonly changed: readonly { readonly feature: string; readonly what: string }[];
 }
+
+/** Runs `make`, or reports why it could not. */
+type Part = (feature: string, type: string, make: () => void) => boolean;
 
 type LeftOutEntry = SolidcraftReport["left_out"][number];
 
@@ -56,6 +62,7 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
         return part(nameOf(x), type, () => {
           convert(c, x);
           separatePieces(c, x);
+          for (const u of c.reads.unread(x)) c.note(unreadNote(u));
         });
       } catch (e) {
         if (!(e instanceof SolverGone)) throw e;
@@ -69,22 +76,25 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
   };
 
   /** Runs `make`, or reports why it could not. */
-  const part = (feature: string, type: string, make: () => void): boolean => {
+  const part: Part = (feature, type, make) => {
     try {
       make();
       return true;
     } catch (e) {
-      if (!(e instanceof LeftOut)) throw e;
-      leave(feature, type, e.message);
+      if (e instanceof SolverGone) throw e;
+      // Anything else a damaged or unforeseen file brings up costs this part only.
+      leave(feature, type, e instanceof LeftOut ? e.message : `it could not be read (${errorText(e)})`);
       return false;
     }
   };
 
-  addParameters(c, leave);
+  addParameters(c, part);
   addComponents(c, part);
 
   const marker = typeof file.document["marker"] === "number" ? file.document["marker"] : Infinity;
   let converted = 0, told = Date.now();
+  const raw = file.document["features"], broken = Array.isArray(raw) ? raw.length - c.features.length : 0;
+  if (broken) leave(broken === 1 ? "A feature" : `${broken} features`, "unknown", "the file is damaged there");
   for (const [i, x] of c.features.entries()) {
     const type = text(x["type"]) ?? "unknown";
     c.current = x;
@@ -101,38 +111,51 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
   }
 
   c.current = {};
+  moveBodies(c, part);
   addPlacements(c, part);
   addLooks(c, part);
   addCanvases(c, part);
-  if (objects(isObject(file.document["assembly"]) ? file.document["assembly"]["joints"] : undefined).length) leave("Joints", "assembly", "NuoCAD has no joints yet: the components stand where the file has them");
-  if (objects(file.document["drawings"]).length) leave("Drawings", "drawing", "NuoCAD has no drawings yet");
+  leaveTheRest(c, leave);
   if (file.format > SOLIDCRAFT_FORMAT) c.note(`the file is of format ${file.format}, newer than the ${SOLIDCRAFT_FORMAT} NuoCAD was written for: check the design against solidcraft`, { name: "The file" });
   checkBodies(c);
   c.letGoOfAssets();
   ops.setActiveComponent(ROOT);
-  return { format: file.format, name: text(file.document["name"]) ?? "Untitled", features: c.features.length, converted, left_out: leftOut, changed: c.changed };
+  return { format: file.format, name: text(file.document["name"]) ?? "Untitled", features: c.features.length + broken, converted, left_out: leftOut, changed: c.changed };
 }
 
 /** The design's own parameters, those that read others after them. */
-function addParameters(c: Context, leave: (feature: string, type: string, why: string) => void): void {
+function addParameters(c: Context, part: Part): void {
+  const add = (p: Json): void => {
+    const comment = text(p["comment"]);
+    c.run("parameters.add", { name: p["name"], ...inNuocadsUnit(c, p), ...(comment !== undefined ? { comment } : {}) });
+  };
   let waiting = objects(c.document["params"]).filter((p) => p["model"] !== true && text(p["name"]) !== undefined);
   const texts = objects(c.document["text_params"]);
   for (let before = Infinity; waiting.length && waiting.length < before; ) {
     before = waiting.length;
     waiting = waiting.filter((p) => {
-      const comment = text(p["comment"]);
-      const r = c.attempt("parameters.add", { name: p["name"], expression: String(c.expr(p["expr"])), ...(typeof p["unit"] === "string" ? { unit: p["unit"] } : {}), ...(comment !== undefined ? { comment } : {}) });
-      return typeof r === "string";
+      try {
+        add(p);
+        return false;
+      } catch (e) {
+        if (e instanceof LeftOut) return true;
+        throw e;
+      }
     });
   }
-  for (const p of waiting) {
-    const why = c.attempt("parameters.add", { name: p["name"], expression: String(c.expr(p["expr"])), ...(typeof p["unit"] === "string" ? { unit: p["unit"] } : {}) });
-    if (typeof why === "string") leave(String(p["name"]), "parameter", why);
-  }
-  for (const t of texts) {
-    const why = c.attempt("parameters.add", { name: t["name"], expression: String(t["text"] ?? ""), unit: "text" });
-    if (typeof why === "string") leave(String(t["name"]), "parameter", why);
-  }
+  for (const p of waiting) part(String(p["name"]), "parameter", () => add(p));
+  for (const t of texts) part(String(t["name"]), "parameter", () => void c.run("parameters.add", { name: t["name"], expression: String(t["text"] ?? ""), unit: "text" }));
+}
+
+/** A parameter's expression and unit: NuoCAD keeps lengths in mm and angles in degrees, and reads the numbers in an
+ *  expression so. */
+function inNuocadsUnit(c: Context, p: Json): { expression: string; unit?: string } {
+  const e = c.expr(p["expr"], "plain"), unit = text(p["unit"])?.trim();
+  if (unit === undefined) return { expression: String(e), ...(typeof p["unit"] === "string" ? { unit: p["unit"] } : {}) };
+  const kind = unitInfo(unit)?.kind, own = kind === "length" ? "mm" : kind === "angle" ? "deg" : unit;
+  if (own === unit) return { expression: String(e), unit };
+  if (typeof e === "number") return { expression: `${e} ${unit}`, unit: own };
+  return { expression: String(c.readIn(e, unit, { name: p["name"] })), unit: own };
 }
 
 /** The occurrences of each component, in the file's order: the first is the one its component is made with. */
@@ -140,7 +163,7 @@ function occurrencesOf(c: Context, component: unknown): Json[] {
   return objects(c.document["occurrences"]).filter((o) => o["component"] === component);
 }
 
-function addComponents(c: Context, part: (feature: string, type: string, make: () => void) => boolean): void {
+function addComponents(c: Context, part: Part): void {
   let waiting = objects(c.document["components"]);
   for (let before = Infinity; waiting.length && waiting.length < before; ) {
     before = waiting.length;
@@ -151,14 +174,25 @@ function addComponents(c: Context, part: (feature: string, type: string, make: (
       part(text(k["name"]) ?? "Component", "component", () => {
         const made = c.run("component.create", { ...(text(k["name"]) !== undefined ? { name: k["name"] } : {}), parent, activate: false, grounded: first?.["grounded"] === true, ...(placed ? { transform: placed } : {}) });
         c.components.set(k["id"] as number, made.feature);
+        if (first && isSet(first["transform"]) && !placed) c.note("it is mirrored or scaled, which a placement in NuoCAD cannot be: it stands at its parent's origin", { name: text(k["name"]) ?? "Component" });
       });
       return false;
     });
   }
 }
 
+/** Puts the bodies in other components than their feature's, as the file has them. */
+function moveBodies(c: Context, part: Part): void {
+  const groups = new Map<string, string[]>();
+  for (const [name, id] of Object.entries(isObject(c.document["body_components"]) ? c.document["body_components"] : {})) {
+    const body = c.findBody(name), to = typeof id === "number" ? c.components.get(id) : undefined;
+    if (body !== undefined && to !== undefined && builtDesign(c.ops).bodies.get(body)!.component !== to) groups.set(to, [...(groups.get(to) ?? []), body]);
+  }
+  for (const [component, bodies] of groups) part(bodies.join(", "), "component", () => void c.run("component.move_bodies", { bodies, component }));
+}
+
 /** Every placement of a component after its first. */
-function addPlacements(c: Context, part: (feature: string, type: string, make: () => void) => boolean): void {
+function addPlacements(c: Context, part: Part): void {
   for (const k of objects(c.document["components"])) {
     const component = c.components.get(Number(k["id"]));
     if (component === undefined) continue;
@@ -172,7 +206,7 @@ function addPlacements(c: Context, part: (feature: string, type: string, make: (
   }
 }
 
-function addLooks(c: Context, part: (feature: string, type: string, make: () => void) => boolean): void {
+function addLooks(c: Context, part: Part): void {
   const groups = new Map<string, { look: Json; bodies: string[] }>();
   const looks = isObject(c.document["appearances"]) ? c.document["appearances"] : {};
   for (const [name, look] of Object.entries(isObject(looks["bodies"]) ? looks["bodies"] : {})) {
@@ -202,13 +236,75 @@ function addLooks(c: Context, part: (feature: string, type: string, make: () => 
   for (const [material, bodies] of materials) part(material, "material", () => void c.run("material.assign", { material, bodies }));
 
   const metadata = isObject(c.document["metadata"]) ? c.document["metadata"] : {};
-  for (const key of ["project", "part_number", "revision", "author", "organization", "description", "material", "finish", "license"]) {
+  for (const key of PROPERTIES) {
     const value = text(metadata[key]);
     if (value !== undefined) part(key, "metadata", () => void c.run("document.metadata.set", { key, value }));
   }
+  const others = Object.keys(metadata).filter((key) => !PROPERTIES.includes(key) && isSet(metadata[key]));
+  if (others.length) c.note(`these properties of it are left out: ${others.slice(0, 5).join(", ")}${others.length > 5 ? "…" : ""}`, THE_DESIGN);
+}
+const PROPERTIES: readonly string[] = ["project", "part_number", "revision", "author", "organization", "description", "material", "finish", "license"];
+/** What the report calls the design as a whole. */
+const THE_DESIGN: Json = { name: "The design" };
+
+/** What a design holds beside its features that NuoCAD has no place for, and what the report says of it. */
+const NO_PLACE: Readonly<Record<string, readonly [name: string, type: string, why: string]>> = {
+  assembly: ["Joints", "assembly", "NuoCAD has no joints yet: the components stand where the file has them"],
+  drawings: ["Drawings", "drawing", "NuoCAD has no drawings yet"],
+  configs: ["Configurations", "configuration", "NuoCAD has no configurations yet: the design is the one that was active"],
+  links: ["Linked designs", "link", "they are as they were saved, and follow the files they came from no longer"],
+  parts: ["Standard parts", "part", "they are plain bodies here, not made from their sizes again"],
+  gears: ["Gears", "part", "they are plain bodies here, not made from their sizes again"],
+  point_clouds: ["Point clouds", "point cloud", "NuoCAD has no point clouds yet"],
+  cable_routes: ["Cable routes", "route", "NuoCAD has no cable routes yet"],
+  welds: ["Welds", "weld", "NuoCAD has no welds yet"],
+  weld_bodies: ["Welds", "weld", "NuoCAD has no welds yet"],
+  notes: ["Notes", "note", "NuoCAD has no notes on the model yet"],
+  bend_notes: ["Notes", "note", "NuoCAD has no notes on the model yet"],
+  annotations: ["Annotations", "annotation", "NuoCAD has no annotations on the model yet"],
+  design_notes: ["Design notes", "note", "they are left out"],
+  named_views: ["Named views", "view", "they are left out"],
+  home_view: ["Home view", "view", "it is left out"],
+  view_frame: ["View directions", "view", "the design's own front and top are left out"],
+  named_selections: ["Named selections", "selection", "they are left out"],
+  saved_sections: ["Section analyses", "section", "they are left out"],
+  browser_groups: ["Groups in the browser", "group", "they are left out"],
+  timeline_groups: ["Groups in the timeline", "group", "they are left out"],
+  user_parameter_groups: ["Parameter groups", "group", "they are left out: the parameters stand by themselves"],
+  param_comments: ["Comments on dimensions", "parameter", "they are left out"],
+  render: ["Render settings", "render", "they are left out"],
+  plugin_data: ["Plugin data", "plugin", "it is left out"],
+  plugin_screens: ["Plugin data", "plugin", "it is left out"],
+  collision_shapes: ["Shapes for simulation", "simulation", "they are left out"],
+  massless_bodies: ["Bodies without mass", "material", "they weigh what their material says here"],
+  print_faces: ["Print faces", "print", "the faces that lie on the print bed are left out"],
+};
+/** What of a design is taken over elsewhere, or says nothing of the model. */
+const NO_LOSS = new Set([
+  "format", "format_pending", "name", "units", "metadata", "params", "text_params", "features", "marker", "components", "occurrences", "canvases", "materials", "user_materials", "appearances", "body_components", "visibility",
+  "next_id", "next_component_color_index", "reserved_body_names", "deleted_feature_names", "first_box_picks", "pieces_named_before", "joins_saved_as_one", "certify_geometry", "kernel", "file_materials", "kept_faces", "body_offsets", "sheet", "plastic",
+  "linked_bodies_left_out", "favorites", "plane_extents", "browser_order", "edgeless_bodies", "triangle_edge_bodies", "hidden_sketch_copies", "weld_standard", "weld_symbol_look", "weld_execution_class", "weld_sequence", "drawing_parts",
+]);
+
+/** Reports what the design holds that did not come over. */
+function leaveTheRest(c: Context, leave: (feature: string, type: string, why: string) => void): void {
+  const told = new Set<string>();
+  for (const [key, v] of Object.entries(c.document)) {
+    if (NO_LOSS.has(key) || !isSet(v)) continue;
+    const known = Object.hasOwn(NO_PLACE, key) ? NO_PLACE[key]! : ([key.replaceAll("_", " "), "unknown", "NuoCAD does not know what this is"] as const);
+    if (!told.has(known[0])) leave(...known);
+    told.add(known[0]);
+  }
+  const looks = isObject(c.document["appearances"]) ? c.document["appearances"] : {};
+  if (isSet(looks["faces"])) leave("Colours of single faces", "appearance", "they are left out: the bodies keep theirs");
+  if (isSet(looks["components"])) leave("Colours of components", "appearance", "they are left out: the bodies keep theirs");
+  const shown = isObject(c.document["visibility"]) ? c.document["visibility"] : {};
+  if (["hidden_bodies", "hidden_occurrences", "disabled_occurrences"].some((key) => isSet(shown[key]))) c.note("what is hidden in solidcraft shows here", THE_DESIGN);
+  const unit = text(c.document["units"])?.trim() ?? "mm";
+  if (unit !== "mm") c.note(`it is in ${unit} in solidcraft, and shows in mm here`, THE_DESIGN);
 }
 
-function addCanvases(c: Context, part: (feature: string, type: string, make: () => void) => boolean): void {
+function addCanvases(c: Context, part: Part): void {
   for (const k of objects(c.document["canvases"])) {
     part(text(k["name"]) ?? "Canvas", "canvas", () => {
       const blob = text(k["image_blob"]), bytes = blob ? c.file.blob(blob) : { what: "its image is not in the file" };
@@ -225,20 +321,20 @@ function checkBodies(c: Context): void {
   if (!had) return;
   const missing = [...new Set(had)].filter((n) => c.findBody(n) === undefined);
   const has = builtDesign(c.ops).bodies.size;
-  if (missing.length) c.note(`${missing.length === 1 ? "one" : missing.length} of the ${had.length} bodies solidcraft shows ${missing.length === 1 ? "is" : "are"} not here: ${missing.slice(0, 5).map((n) => JSON.stringify(n)).join(", ")}${missing.length > 5 ? "…" : ""}`, { name: "The design" });
-  else if (has > had.length) c.note(`there are ${has} bodies where solidcraft shows ${had.length}`, { name: "The design" });
+  if (missing.length) c.note(`${missing.length === 1 ? "one" : missing.length} of the ${had.length} bodies solidcraft shows ${missing.length === 1 ? "is" : "are"} not here: ${missing.slice(0, 5).map((n) => JSON.stringify(n)).join(", ")}${missing.length > 5 ? "…" : ""}`, THE_DESIGN);
+  else if (has > had.length) c.note(`there are ${has} bodies where solidcraft shows ${had.length}`, THE_DESIGN);
 }
 
 // Sketches.
 
 function convertSketch(c: Context, x: Json): void {
-  const sketch = isObject(x["sketch"]) ? x["sketch"] : {};
+  const sketch = isObject(x["sketch"]) ? c.reads.raw(x["sketch"]) : {};
   const drawn = drawnSketch(sketch);
   const step = createSketch(c, x);
   try {
     drawSketch(c, x, step, sketch, drawn);
   } catch (e) {
-    if (e instanceof LeftOut) closeSketch(c, step);
+    if (!(e instanceof SolverGone)) closeSketch(c, step);
     throw e;
   }
 }
@@ -295,9 +391,10 @@ function createSketch(c: Context, x: Json): string {
   // Where upstream drew it: as it was last placed, else as the reference says.
   const frame = (had && frameFrom(had)) ?? c.frameOf(ref);
   let plane: string | Record<string, unknown>, flip: string | undefined;
-  const flipped = isObject(ref) && ref["type"] === "flipped" ? ref : null;
+  const flipped = isObject(ref) && ref["type"] === "flipped" ? ref : null, on = flipped ? flipped["base"] : ref;
+  const beside = isObject(on) && on["type"] === "offset" ? offsetPlane(c, x, on) : null;
   try {
-    plane = c.plane(flipped ? flipped["base"] : ref);
+    plane = beside ?? c.plane(on);
     if (flipped) flip = flipped["about_y"] === true ? "y" : "x";
   } catch (e) {
     if (!(e instanceof LeftOut) || !frame) throw e;
@@ -312,6 +409,8 @@ function createSketch(c: Context, x: Json): string {
       c.note(typeof plane === "string" ? "its plane stays where it was: NuoCAD turns this construction plane's axes another way" : "its plane stays where it was: NuoCAD lays a sketch's axes on this face another way");
       plane = planeOfFrame(frame);
       flip = undefined;
+      // The construction plane made for it serves nothing then.
+      if (beside !== null && c.undo()) c.steps.delete(Number(x["id"]));
     }
   }
   const params = { plane, ...(flip ? { flip } : {}) };
@@ -319,6 +418,23 @@ function createSketch(c: Context, x: Json): string {
   if (typeof r === "string" && name !== undefined) r = c.attempt("sketch.create", params);
   if (typeof r === "string") throw new LeftOut(r);
   return r.feature;
+}
+
+/** A construction plane for a sketch at a distance from another plane, where that distance or that plane can change: what
+ *  the sketch lies on follows them then. Null where it cannot be made, or nothing would change it. */
+function offsetPlane(c: Context, x: Json, ref: Json): string | null {
+  const base = isObject(ref["base"]) ? ref["base"] : {}, type = base["type"];
+  if (type !== "face" && type !== "construction" && !(type === "origin" && c.varies(ref["distance"]))) return null;
+  try {
+    const plane = c.plane(base);
+    if (typeof plane !== "string" && !("face" in plane)) return null;
+    const params = { base: plane, offset: c.expr(ref["distance"]) }, name = `${nameOf(x)} plane`;
+    const r = c.attempt("construct.plane.offset", { ...params, name });
+    return (typeof r === "string" ? c.run("construct.plane.offset", params) : r).feature;
+  } catch (e) {
+    if (e instanceof LeftOut) return null;
+    throw e;
+  }
 }
 
 function previewFrame(c: Context, params: Record<string, unknown>): Frame | null {
@@ -342,8 +458,9 @@ function usedIds(c: Context, x: Json, drawn: DrawnSketch): Set<string> {
     } else if (Array.isArray(v)) v.forEach(visit);
     else if (isObject(v)) Object.values(v).forEach(visit);
   };
-  for (const f of c.features) {
-    if (f === x || f["type"] === "sketch") continue;
+  for (const watched of c.features) {
+    const f = c.reads.raw(watched);
+    if (watched === x || f["type"] === "sketch") continue;
     if ([f["sketch"], f["path_sketch"]].includes(id) || objects(f["sections"]).some((s) => s["sketch"] === id)) for (const key of ["profiles", "curves", "path", "sections", "points", "axis", "line"]) visit(f[key]);
   }
   return used;

@@ -5,9 +5,10 @@
 import { IDENTITY_MAT, isIdentityMat, mulMat, rotationMat, translationMat } from "../geom/placement.js";
 import type { Vec3 } from "../geom/types.js";
 import { builtDesign, type OpResult, type ProfileView } from "../ops/cadops.js";
-import { LeftOut, matrixOf, unique, type Context, type Expression } from "./context.js";
+import { LeftOut, matrixOf, unique, vec3, worldAxis, type Context, type Expression } from "./context.js";
 import { isObject, meshOfBlob, objects, plyOf, strings, text, type Json } from "./file.js";
 import type { PickRef } from "./picks.js";
+import { makerStep } from "../ops/roles.js";
 
 type Params = Record<string, unknown>;
 type Converter = (c: Context, x: Json) => void;
@@ -24,54 +25,128 @@ function without(x: Json, keys: Readonly<Record<string, string>>): void {
 
 // Extrusions.
 
-/** An extent as solid.extrude takes it. */
-function extentOf(c: Context, e: Json, surface = false): Params {
-  const direction = text(e["direction"]) ?? "positive", symmetric = direction === "symmetric";
-  const perSide = (text(e["convention"]) ?? "legacy_per_side") === "legacy_per_side";
-  const tapers: Params = { ...(present(e["taper"]) ? { taper: c.expr(e["taper"]) } : {}), ...(present(e["taper2"]) ? { taper2: c.expr(e["taper2"]) } : {}) };
-  if (present(e["from"])) throw new LeftOut("NuoCAD cannot start an extrude at an object yet");
-  if (present(e["to2"])) throw new LeftOut("NuoCAD cannot run both sides of an extrude to an object yet");
-  const all = e["through_all"] === true, all2 = e["through_all2"] === true;
-  if (symmetric) {
-    if (all) return { extent: "symmetric", through_all: true, ...tapers };
-    return { extent: "symmetric", distance: c.times(e["distance"], perSide ? 2 : 1), ...tapers };
+/** `k` times the sum of the terms, each a value and its sign: a number, or an expression. */
+function total(k: 1 | -1, terms: readonly (readonly [sign: 1 | -1, value: Expression])[]): Expression {
+  let sum = 0;
+  const words: string[] = [];
+  for (const [sign, value] of terms) {
+    if (typeof value === "number") sum += k * sign * value;
+    else words.push(`${k * sign < 0 ? "-" : words.length ? "+" : ""} (${value})`);
   }
+  if (!words.length) return sum + 0;
+  if (sum === 0 && words.length === 1 && words[0]!.startsWith(" (")) return words[0]!.slice(2, -1);
+  return `${words.join(" ")}${sum === 0 ? "" : ` ${sum < 0 ? "-" : "+"} ${Math.abs(sum)}`}`.trim();
+}
+
+/** Marks settings as read that solidcraft passes over too, beside the ones that count. */
+function idle(x: Json, ...keys: readonly string[]): void {
+  for (const key of keys) void x[key];
+}
+
+/** An extent as solid.extrude takes it (upstream's extent_sides, second_side and through_all_side in crates/doc/src/eval.rs).
+ *  Upstream's runs from a start plane, at an offset along the sketch's normal; NuoCAD's always from the sketch, so an
+ *  extrude that starts elsewhere has a second side that comes back to its start. */
+function extentOf(c: Context, e: Json, operation: string, surface = false): Params {
+  const cannot = (what: string): never => { throw new LeftOut(`NuoCAD cannot ${what} yet`); };
+  const cuts = operation === "cut" || operation === "intersect", format = c.file.format;
+  const two = present(e["distance2"]), toObject = present(e["to"]), all = e["through_all"] === true, all2 = two && e["through_all2"] === true;
+  if (present(e["from"])) cannot("start an extrude at an object");
+  if (e["to_next"] === true) cannot("end an extrude at the next body");
+  if (two && present(e["to2"])) cannot("run both sides of an extrude to an object");
+  idle(e, "convention", "through_all_by_direction");
+  if (!two) idle(e, "through_all2", "to2", "to2_ref", "to_offset2", "taper2");
+
+  const start = present(e["start_offset"]) ? c.num(e["start_offset"]) : 0, moved = start !== 0;
+  if (!moved) {
+    if (present(e["start_offset"])) c.fixed(e["start_offset"], "start offset");
+    idle(e, "symmetric_offset");
+  }
+  const tapers: Params = {};
+  if (present(e["taper"])) tapers["taper"] = c.expr(e["taper"], "plain");
+  if (two && present(e["taper2"])) tapers["taper2"] = c.expr(e["taper2"], "plain");
+  const leans = Object.values(tapers).some((t) => c.num(t, "plain") !== 0);
+  if (leans && surface) cannot("extrude a surface with a taper");
+  if (leans && moved) cannot("taper an extrude that starts away from its sketch");
+  // A second side of nothing is none.
+  const second = (): Params => (all2 ? { through_all2: true } : two && c.num(e["distance2"]) !== 0 ? { distance2: c.expr(e["distance2"]) } : {});
+
+  if (toObject) {
+    if (surface) cannot("extrude a surface to an object");
+    if (moved) cannot("run an extrude to an object from away from its sketch");
+    idle(e, "distance", "direction", "through_all");
+    return { to: target(c, e["to"], e["to_ref"]), ...(present(e["to_offset"]) ? { to_offset: c.expr(e["to_offset"]) } : {}), ...second(), ...tapers };
+  }
+  idle(e, "to_offset", "to_ref");
   // Before format 28 a two-sided extrude ran its first side along the normal whatever it said.
-  let way = present(e["distance2"]) && c.file.format < 28 ? "positive" : direction;
-  if (present(e["to"]) && !surface) {
-    const offset = present(e["to_offset"]) ? { to_offset: c.expr(e["to_offset"]) } : {};
-    return { to: target(c, e["to"], e["to_ref"]), ...offset, ...tapers };
+  const direction = text(e["direction"]) ?? "positive", symmetric = !two && direction === "symmetric";
+  const negative = direction === "negative" && !(two && format < 28);
+
+  if (all) {
+    if (surface) cannot("extrude a surface through all");
+    // Through everything both ways it does not matter where it starts, unless what it adds ends with the bodies.
+    if (moved && !(cuts && (symmetric || all2))) cannot("run an extrude through all from away from its sketch");
+    if (operation === "join" && e["through_all_to_corner"] !== true) c.note("solidcraft runs it a little past the bodies, NuoCAD to their far corner");
+    idle(e, "distance");
+    if (symmetric) {
+      return { extent: "symmetric", through_all: true, ...tapers };
+    }
+    const back = format >= 52 && e["through_all_by_direction"] !== true && present(e["distance"]) && c.num(e["distance"]) < 0;
+    return { through_all: true, ...second(), direction: back === negative ? "positive" : "negative", ...tapers };
   }
-  let distance: Expression = all ? 0 : c.expr(e["distance"]);
-  if (!all && c.num(distance) < 0) {
-    distance = c.negated(e["distance"]);
-    way = way === "negative" ? "positive" : "negative";
+
+  const distance = c.expr(e["distance"]), way = negative ? -1 : 1, s: Expression = moved ? c.expr(e["start_offset"]) : 0;
+  let first: (readonly [1 | -1, Expression])[] = [[1, s], [way, distance]], other: (readonly [1 | -1, Expression])[] = [[1, s]];
+  if (symmetric) {
+    const perSide = (text(e["convention"]) ?? "legacy_per_side") === "legacy_per_side";
+    if (!moved) return { extent: "symmetric", distance: c.num(distance) < 0 ? c.negated(c.times(distance, perSide ? 2 : 1)) : c.times(distance, perSide ? 2 : 1), ...tapers };
+    if (e["symmetric_offset"] === true) cannot("extrude both ways with a gap between");
+    const half = c.times(distance, perSide ? 1 : 0.5);
+    first = [[1, s], [1, half]];
+    other = [[1, s], [-1, half]];
   }
-  const second: Params = all2 ? { through_all2: true } : present(e["distance2"]) ? { distance2: c.expr(e["distance2"]) } : {};
-  const start = present(e["start_offset"]) ? c.expr(e["start_offset"]) : 0;
-  if (start !== 0 && (all || Object.keys(second).length || surface)) throw new LeftOut("NuoCAD cannot start this extrude at an offset yet");
-  // From s to s + d is s + d one way and −s the other.
-  if (start !== 0) return { distance: c.sum(start, distance), distance2: c.negated(start), direction: way, ...tapers };
-  return { ...(all ? { through_all: true } : { distance }), ...second, direction: way, ...tapers };
+  const level = (terms: typeof first) => terms.reduce((sum, [sign, value]) => sum + sign * c.num(value), 0);
+  if (two) {
+    // The other way from the first side, as Direction has it or, in older files, as the first side went.
+    const forward = way * c.num(distance) > 0;
+    const back = (e["second_follows_first"] === true || format < 51 ? forward : !negative) ? -1 : 1;
+    if (all2) {
+      if (moved && !cuts) cannot("run an extrude through all from away from its sketch");
+      if (forward === back > 0 || level(first) > 0 !== forward) cannot("run both sides of an extrude the same way");
+      return { distance: total(forward ? 1 : -1, first), through_all2: true, direction: forward ? "positive" : "negative", ...tapers };
+    }
+    other = [[1, s], [back, c.expr(e["distance2"])]];
+  }
+  // The end farther from the sketch is the distance, so that it is one; a taper belongs to its side.
+  if (!leans && Math.abs(level(other)) > Math.abs(level(first))) [first, other] = [other, first];
+  const end = level(first), rest = level(other);
+  if (end === 0) throw new LeftOut("its distance is zero");
+  const sign = end > 0 ? 1 : -1;
+  const back = total(sign === 1 ? -1 : 1, other);
+  if (rest === 0) c.fixed(back, "second distance");
+  if (surface && rest !== 0) cannot("extrude a surface two ways by different distances");
+  return { distance: total(sign, first), ...(rest !== 0 ? { distance2: back } : {}), direction: sign > 0 ? "positive" : "negative", ...tapers };
 }
 
 /** What an extrude, a hole or a turn stops at: the reference where there is one, else the face at the point. */
 function target(c: Context, at: unknown, ref: unknown): unknown {
-  if (isObject(ref)) {
-    if (ref["type"] === "construct_point") return { point: builtDesign(c.ops).points.get(c.stepOf(ref["feature"]))?.at ?? at };
-    if (ref["type"] === "vertex") return { vertex: c.vertex(ref["at"] ?? at) };
+  if (isObject(ref) && ref["type"] === "vertex") return { vertex: c.vertex(ref["at"] ?? at) };
+  if (isObject(ref) && ref["type"] !== "face") {
+    c.note("it ends where the object it runs to is now, and follows it no longer");
+    const point = ref["type"] === "construct_point" ? builtDesign(c.ops).points.get(c.stepOf(ref["feature"]))?.at : undefined;
+    return { point: point ?? at };
   }
   try {
-    return { face: c.face(at, isObject(ref) ? ref["name"] : undefined) };
+    return { face: c.face(at, isObject(ref) ? ref["name"] : undefined, isObject(ref) ? ref["body"] : undefined) };
   } catch (e) {
     if (!(e instanceof LeftOut)) throw e;
+    c.note("the face it ends at was not found: it ends at the point it had there");
     return { point: at };
   }
 }
 
 const extrude: Converter = (c, x) => {
   without(x, { thin: "thin extrude" });
-  const sketch = c.sketch(x["sketch"]), extent = extentOf(c, isObject(x["extent"]) ? x["extent"] : {});
+  const sketch = c.sketch(x["sketch"]), extent = extentOf(c, isObject(x["extent"]) ? x["extent"] : {}, text(x["operation"]) ?? "new_body");
   const operation = c.operation();
   const params = { sketch: sketch.step, ...extent, ...operation, ...(operation["operation"] === "join" && !("targets" in operation) && !("target_features" in operation) ? { all_bodies_touched: true } : {}) };
   const names = c.bodyNames;
@@ -130,10 +205,10 @@ const revolve: Converter = (c, x) => {
     c.make("solid.revolve", { sketch: sketch.step, ...c.profiles(x["profiles"], x["sketch"]), axis, to: target(c, x["to"], x["to_ref"]), ...c.operation() });
     return;
   }
-  let angle = c.fixed(x["angle"], "angle");
+  let angle = c.fixed(x["angle"], "angle", "plain");
   // Before `convention` a turn ran right-handed about the axis; NuoCAD's runs toward the sketch's normal.
   if (text(x["convention"]) !== "sketch_normal" && Math.abs(angle) < 360 && x["symmetric"] !== true) angle *= legacySense(c, x);
-  const second = present(x["angle2"]) ? { angle2: c.fixed(x["angle2"], "second angle") } : {};
+  const second = present(x["angle2"]) ? { angle2: c.fixed(x["angle2"], "second angle", "plain") } : {};
   c.make("solid.revolve", { sketch: sketch.step, ...c.profiles(x["profiles"], x["sketch"]), axis, angle, ...second, ...(x["symmetric"] === true ? { direction: "symmetric" } : {}), ...c.operation() });
 };
 
@@ -150,7 +225,7 @@ function legacySense(c: Context, x: Json): number {
     origin = at(line.start);
     dir = [at(line.end)[0]! - origin[0]!, at(line.end)[1]! - origin[1]!];
   } else {
-    const world: Vec3 = ref["type"] === "world" ? ({ X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] } as Record<string, Vec3>)[String(ref["axis"]).toUpperCase()]! : ref["type"] === "line" ? c.numbers(ref["dir"]) : f.xDir;
+    const world: Vec3 = ref["type"] === "world" ? ({ X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] } as const)[worldAxis(ref["axis"])] : ref["type"] === "line" ? c.numbers(ref["dir"]) : f.xDir;
     const dot = (a: Vec3) => a[0] * world[0] + a[1] * world[1] + a[2] * world[2];
     dir = [dot(f.xDir), dot(f.yDir)];
   }
@@ -185,7 +260,7 @@ const box: Converter = (c, x) => {
 
 const cylinder: Converter = (c, x) => {
   let height = c.expr(x["height"]);
-  let axis = c.point(x["axis"] ?? [0, 0, 1]);
+  let axis = c.point(x["axis"] ?? [0, 0, 1], "plain");
   if (c.num(height) < 0) {
     height = c.negated(height);
     axis = axis.map((a) => c.negated(a));
@@ -198,12 +273,13 @@ const sphere: Converter = (c, x) => void c.make("solid.sphere", { center: c.poin
 const torus: Converter = (c, x) => void c.make("solid.torus", { center: c.point(x["center"] ?? [0, 0, 0]), major: c.expr(x["major"]), minor: c.expr(x["minor"]), ...c.operation() });
 
 const coil: Converter = (c, x) => {
-  without(x, { axis_ref: "coil about a picked axis", sizing: "coil sized another way" });
+  without(x, { axis_ref: "coil about a picked axis" });
+  if (present(x["sketch"])) idle(x, "section", "section_size", "diameter", "position");
   const own = present(x["sketch"]) ? { sketch: c.sketch(x["sketch"]).step, ...c.profiles(x["profiles"], x["sketch"]) } : { diameter: c.expr(x["diameter"]), section_size: c.expr(x["section_size"]), section: text(x["section"]) ?? "circular", section_position: ({ "-1": "inside", "1": "outside" } as Record<string, string>)[String(x["position"])] ?? "center" };
   if ("profiles" in own && own.profiles === "all") delete own.profiles;
   c.make("solid.coil", {
     base: c.numbers(x["base"] ?? [0, 0, 0]), axis: c.numbers(x["axis"] ?? [0, 0, 1]), ...(x["reversed"] === true ? { reversed: true } : {}), ...own,
-    pitch: c.expr(x["pitch"]), revolutions: c.expr(x["turns"]), ...(present(x["start_angle"]) ? { start_angle: c.expr(x["start_angle"]) } : {}),
+    pitch: c.expr(x["pitch"]), revolutions: c.expr(x["turns"], "plain"), ...(present(x["start_angle"]) ? { start_angle: c.expr(x["start_angle"], "plain") } : {}),
     ...(x["clockwise"] === true ? { clockwise: true } : {}), ...(x["end_cut"] === "square" ? { end_cut: "square" } : {}), ...c.operation(),
   });
 };
@@ -271,7 +347,7 @@ const chamfer: Converter = (c, x) => {
   const corner = text(x["corner"]);
   for (const g of edgesByBody(c, x)) {
     c.run("solid.chamfer", {
-      edges: g.refs, distance: c.expr(x["distance"]), ...(present(x["distance2"]) ? { distance2: c.expr(x["distance2"]) } : {}), ...(present(x["angle"]) ? { angle: c.expr(x["angle"]) } : {}),
+      edges: g.refs, distance: c.expr(x["distance"]), ...(present(x["distance2"]) ? { distance2: c.expr(x["distance2"]) } : {}), ...(present(x["angle"]) ? { angle: c.expr(x["angle"], "plain") } : {}),
       ...(x["flip"] === true ? { flip: true } : {}), ...(corner === "chamfer" ? { corner } : {}),
     });
   }
@@ -283,10 +359,10 @@ const shell: Converter = (c, x) => {
 };
 
 const hole: Converter = (c, x) => {
-  without(x, { hardware: "hole with hardware", far: "hole with a second seat", clearance: "hole sized by a clearance class", ease_out: "thread run-out" });
+  without(x, { hardware: "hole with hardware", far: "hole with a second seat", ease_out: "thread run-out" });
   const shape = isObject(x["hole"]) ? x["hole"] : {}, type = text(shape["type"]) ?? "simple";
   const params: Params = { diameter: c.expr(x["diameter"]), type };
-  for (const key of ["tip_angle", "cb_diameter", "cb_depth", "cs_diameter", "cs_angle", "head_clearance"]) if (present(shape[key])) params[key] = c.expr(shape[key]);
+  for (const key of ["tip_angle", "cb_diameter", "cb_depth", "cs_diameter", "cs_angle", "head_clearance"]) if (present(shape[key])) params[key] = c.expr(shape[key], key.endsWith("angle") ? "plain" : "length");
   if (present(x["to"])) params["to"] = target(c, x["to"], x["to_ref"]);
   else if (present(x["depth"])) params["depth"] = c.expr(x["depth"]);
   if (text(x["thread"])) {
@@ -297,7 +373,9 @@ const hole: Converter = (c, x) => {
     else if (text(x["thread_class"])) params["thread_class"] = x["thread_class"];
   }
   const points = isObject(x["points"]) ? x["points"] : null;
+  idle(x, "position");
   if (points) {
+    idle(x, "at", "direction", "from_position");
     const ids = strings(points["ids"]);
     Object.assign(params, { sketch: c.sketch(points["sketch"]).step, ...(ids.length ? { points: ids.map((p) => c.sketchId(points["sketch"], p)) } : {}), ...(points["flip"] === true ? { flip: true } : {}), ...(points["single"] === true ? { single: true } : {}) });
   } else {
@@ -327,7 +405,7 @@ const emboss: Converter = (c, x) => {
   c.run("solid.emboss", {
     sketch: c.sketch(x["sketch"]).step, ...c.profiles(x["profiles"], x["sketch"]), depth: c.fixed(x["depth"], "depth"), mode: x["deboss"] === true ? "deboss" : "emboss", ...face,
     ...(targets.length && !("face" in face) ? { targets: c.bodies(targets) } : {}),
-    ...(present(x["offset_x"]) ? { offset_x: c.fixed(x["offset_x"], "offset") } : {}), ...(present(x["offset_y"]) ? { offset_y: c.fixed(x["offset_y"], "offset") } : {}), ...(present(x["angle"]) ? { angle: c.fixed(x["angle"], "angle") } : {}),
+    ...(present(x["offset_x"]) ? { offset_x: c.fixed(x["offset_x"], "offset") } : {}), ...(present(x["offset_y"]) ? { offset_y: c.fixed(x["offset_y"], "offset") } : {}), ...(present(x["angle"]) ? { angle: c.fixed(x["angle"], "angle", "plain") } : {}),
   });
 };
 
@@ -336,7 +414,7 @@ const rib: Converter = (c, x) => {
   c.make(web ? "solid.web" : "solid.rib", {
     sketch: c.sketch(x["sketch"]).step, curves: strings(x["curves"]).map((k) => c.sketchId(x["sketch"], k)), thickness: c.expr(x["thickness"]), ...(present(x["depth"]) ? { depth: c.expr(x["depth"]) } : {}),
     ...(x["normal"] === true ? { direction: "normal" } : {}), ...(x["flip"] === true ? { flip: true } : {}), ...(x["symmetric"] === true ? { symmetric: true } : {}), ...(x["extend"] === true ? { extend: true } : {}),
-    ...(present(x["draft"]) ? { draft: c.expr(x["draft"]) } : {}), ...(present(x["pull"]) ? { pull: x["pull"] } : {}), operation: x["new_body"] === true ? "new" : "join", ...(x["whole_curves"] === true ? { whole_curves: true } : {}),
+    ...(present(x["draft"]) ? { draft: c.expr(x["draft"], "plain") } : {}), ...(present(x["pull"]) ? { pull: x["pull"] } : {}), operation: x["new_body"] === true ? "new" : "join", ...(x["whole_curves"] === true ? { whole_curves: true } : {}),
   });
 };
 
@@ -348,7 +426,10 @@ const loft: Converter = (c, x) => {
   without(x, NO_GUIDES);
   const sections = objects(x["sections"]).map((s) => {
     const sketch = c.sketch(s["sketch"]).step;
-    if (present(s["point"])) return { sketch, point: c.sketchId(s["sketch"], s["point"]) };
+    if (present(s["point"])) {
+      idle(s, "profiles");
+      return { sketch, point: c.sketchId(s["sketch"], s["point"]) };
+    }
     const profiles = c.profiles(s["profiles"], s["sketch"]);
     return { sketch, ...(profiles["profiles"] === "all" ? {} : profiles) };
   });
@@ -366,12 +447,12 @@ const orientationOf = (x: Json): Params => {
   const o = x["orientation"];
   return isObject(o) && present(o["direction"]) ? { orientation: { direction: o["direction"] } } : o === "parallel" ? { orientation: "parallel" } : {};
 };
-const isOne = (c: Context, v: unknown) => !present(v) || c.num(v) === 1;
+const isOne = (c: Context, v: unknown) => !present(v) || c.num(v, "plain") === 1;
 
 const sweep: Converter = (c, x) => {
   without(x, NO_GUIDES);
   if (!isOne(c, x["scale"])) throw new LeftOut("NuoCAD has no sweep that scales its profile yet");
-  c.make("solid.sweep", { sketch: c.sketch(x["sketch"]).step, ...c.profiles(x["profiles"], x["sketch"]), ...pathOf(c, x), ...orientationOf(x), ...(present(x["twist"]) && c.num(x["twist"]) !== 0 ? { twist: c.expr(x["twist"]) } : {}), ...c.operation() });
+  c.make("solid.sweep", { sketch: c.sketch(x["sketch"]).step, ...c.profiles(x["profiles"], x["sketch"]), ...pathOf(c, x), ...orientationOf(x), ...(present(x["twist"]) && c.num(x["twist"], "plain") !== 0 ? { twist: c.expr(x["twist"], "plain") } : {}), ...c.operation() });
 };
 
 const pipe: Converter = (c, x) => void c.make("solid.pipe", { ...pathOf(c, x), diameter: c.fixed(x["diameter"], "diameter"), ...(present(x["wall"]) ? { wall: c.fixed(x["wall"], "wall") } : {}), ...c.operation() });
@@ -379,7 +460,8 @@ const pipe: Converter = (c, x) => void c.make("solid.pipe", { ...pathOf(c, x), d
 // Whole bodies.
 
 const combine: Converter = (c, x) => {
-  without(x, { offset: "combine with an offset" });
+  without(x, { offset: "combine with an offset", placement: "combine that places its tool" });
+  idle(x, "offset_edges", "offset_faces", "offset_radius");
   const tools = strings(x["tools"]), features = list(x["tool_features"]);
   c.run("solid.combine", { target: c.body(x["target"]), ...(tools.length ? { tools: c.bodies(tools) } : {}), ...(features.length ? { tool_features: c.stepsOf(features) } : {}), operation: text(x["operation"]) ?? "join", ...(x["keep_tools"] === true ? { keep_tools: true } : {}) });
 };
@@ -392,18 +474,28 @@ const remove: Converter = (c, x) => {
 const move: Converter = (c, x) => {
   const names = strings(x["bodies"]), features = list(x["body_features"]);
   const which = { ...(names.length ? { bodies: c.bodies(names) } : {}), ...(features.length ? { body_features: c.stepsOf(features) } : {}) };
-  const translate = list(x["translate"]).length ? c.point(x["translate"]) : [0, 0, 0], turns = present(x["angle"]) && c.num(x["angle"]) !== 0;
+  const translate = list(x["translate"]).length ? c.point(x["translate"]) : [0, 0, 0], turns = present(x["angle"]) && c.num(x["angle"], "plain") !== 0;
   const axis = present(x["rotate_axis"]) ? c.numbers(x["rotate_axis"]) : ([0, 0, 1] as Vec3);
+  // Each copy's place in the component it goes to.
+  if (list(x["copy_frames"]).some((m) => !(matrixOf(m) && isIdentityMat(matrixOf(m)!, 1e-9)))) throw new LeftOut("NuoCAD cannot copy a body to another place in the same step yet");
+  let origin: Expression[] | undefined = present(x["origin"]) ? c.point(x["origin"]) : undefined;
+  if (!turns) idle(x, "origin", "rotate_axis", "rotate_about", "follows_bodies");
+  else {
+    if (present(x["rotate_about"])) c.note("it turns about the place its axis had, and no longer about the edge or face it was picked on");
+    const beside = vec3(x["follows_bodies"]);
+    if (beside && c.placed) c.note("it turns about the place its bodies' centre had");
+    else if (beside) origin = turnPoint(c, [...(which.bodies ?? []), ...bodiesOf(c, which.body_features ?? [])], beside, origin);
+  }
   const copy = x["copy"] === true ? { copy: true } : {};
   let motion: Params;
   if (c.placed) {
     // The component stands turned or moved in the design, and NuoCAD moves along the world's axes.
-    const t = c.numbers(x["translate"] ?? [0, 0, 0]), origin = present(x["origin"]) ? c.numbers(x["origin"]) : ([0, 0, 0] as Vec3);
-    const turn = turns ? rotationMat(axis, (c.num(x["angle"]) * Math.PI) / 180, origin) : IDENTITY_MAT;
+    const t = c.numbers(x["translate"] ?? [0, 0, 0]), about = origin ? c.numbers(origin) : ([0, 0, 0] as Vec3);
+    const turn = turns ? rotationMat(axis, (c.num(x["angle"], "plain") * Math.PI) / 180, about) : IDENTITY_MAT;
     if (!turn) throw new LeftOut("its axis has no direction");
     motion = { matrix: c.motionToWorld(mulMat(translationMat(t), turn)) };
-    if ([...translate, ...(turns ? [c.expr(x["angle"])] : [])].some((e) => typeof e === "string")) c.note("its distances are numbers, no longer expressions");
-  } else motion = { translate, ...(turns ? { axis, angle: c.expr(x["angle"]), ...(present(x["origin"]) ? { origin: c.point(x["origin"]) } : {}) } : {}) };
+    if ([...translate, ...(turns ? [c.expr(x["angle"], "plain")] : [])].some((e) => c.varies(e))) c.note("its distances are numbers, no longer expressions");
+  } else motion = { translate, ...(turns ? { axis, angle: c.expr(x["angle"], "plain"), ...(origin ? { origin } : {}) } : {}) };
   if (!("copy" in copy)) {
     c.run("solid.move", { ...which, ...motion });
     return;
@@ -412,6 +504,19 @@ const move: Converter = (c, x) => {
   if (which.bodies?.length === 1) c.make("solid.move", { ...which, ...motion, ...copy }, made);
   else c.madeBodies(c.run("solid.move", { ...which, ...motion, ...copy }), made);
 };
+
+/** The bodies the steps made. */
+function bodiesOf(c: Context, steps: readonly string[]): string[] {
+  return [...builtDesign(c.ops).bodies].filter(([, b]) => steps.includes(makerStep(b.maker))).map(([name]) => name);
+}
+
+/** Where a turn about the bodies' own centre goes: the centre of their box here, and `beside` it. */
+function turnPoint(c: Context, names: readonly string[], beside: Vec3, had: readonly Expression[] | undefined): Expression[] | undefined {
+  const bodies = builtDesign(c.ops).bodies, boxes = names.map((n) => c.kernel.measure(bodies.get(n)!.body).bbox);
+  if (!boxes.length) return had && [...had];
+  const at = ([0, 1, 2] as const).map((k) => (Math.min(...boxes.map((b) => b.min[k])) + Math.max(...boxes.map((b) => b.max[k]))) / 2 + beside[k]);
+  return had && at.every((v, k) => Math.abs(v - c.num(had[k])) < 1e-6) ? [...had] : at;
+}
 
 const mirror: Converter = (c, x) => {
   if (list(x["features"]).length) throw new LeftOut("NuoCAD mirrors bodies, not features, yet");
@@ -439,12 +544,12 @@ const pattern: Converter = (c, x) => {
   const keys = (names: readonly string[]) => Object.fromEntries(names.filter((k) => present(p[k])).map((k) => [k, p[k]]));
   const how: Params =
     p["type"] === "circular"
-      ? { axis: { origin: c.toWorld(c.numbers(p["origin"] ?? [0, 0, 0])), dir: c.dirToWorld(c.numbers(p["axis"] ?? [0, 0, 1])) }, count: c.expr(p["count"]), ...(present(p["angle"]) ? { angle: c.expr(p["angle"]) } : {}), ...keys(["alignment", "reversed"]), ...skip }
+      ? { axis: { origin: c.toWorld(c.numbers(p["origin"] ?? [0, 0, 0])), dir: c.dirToWorld(c.numbers(p["axis"] ?? [0, 0, 1])) }, count: c.expr(p["count"], "plain"), ...(present(p["angle"]) ? { angle: c.expr(p["angle"], "plain") } : {}), ...keys(["alignment", "reversed"]), ...skip }
       : {
           ...[1, 2].reduce<Params>((o, n) => {
             if (!present(p[`dir${n}`])) return o;
             o[`dir${n}`] = c.dirToWorld(c.numbers(p[`dir${n}`]));
-            for (const k of [`count${n}`, `spacing${n}`, `extent${n}`]) if (present(p[k])) o[k] = c.expr(p[k]);
+            for (const k of [`count${n}`, `spacing${n}`, `extent${n}`]) if (present(p[k])) o[k] = c.expr(p[k], k.startsWith("count") ? "plain" : "length");
             if (list(p[`spacing_list${n}`]).length) o[`spacing_list${n}`] = list(p[`spacing_list${n}`]).map((v) => c.expr(v));
             return Object.assign(o, keys([`distance${n}`, `copy_at_end${n}`]));
           }, {}),
@@ -454,10 +559,12 @@ const pattern: Converter = (c, x) => {
   const command = p["type"] === "circular" ? "solid.pattern.circular" : "solid.pattern.rectangular";
   const features = list(x["features"]), faces = list(x["faces"]), bodies = strings(x["bodies"]);
   if (features.length) {
-    const params = { features: features.map((f) => c.stepOf(f)), ...how }, names = c.bodyNames;
+    // All a feature became is repeated, but for the steps that only part a body in pieces.
+    const steps = features.map((f) => c.stepsOfFeature(f).filter((s) => !c.parting.has(s)));
+    const params = { features: steps.flat(), ...how }, names = c.bodyNames;
     // Upstream names the copies' bodies alone, NuoCAD every copy of every feature.
-    const makes = features.map((f) => c.features.find((g) => g["id"] === c.featureId(f))?.["operation"] === "new_body"), each = names.length / Math.max(1, makes.filter(Boolean).length);
-    const named = names.length && Number.isInteger(each) && !list(p["skip"]).length ? makes.flatMap((m, i) => Array.from({ length: each }, (_, k) => (m ? (names[makes.slice(0, i).filter(Boolean).length * each + k] ?? "") : ""))) : [];
+    const makes = features.map((f) => c.reads.raw(c.features.find((g) => g["id"] === c.featureId(f)) ?? {})["operation"] === "new_body"), each = names.length / Math.max(1, makes.filter(Boolean).length);
+    const named = names.length && steps.every((s) => s.length === 1) && Number.isInteger(each) && !list(p["skip"]).length ? makes.flatMap((m, i) => Array.from({ length: each }, (_, k) => (m ? (names[makes.slice(0, i).filter(Boolean).length * each + k] ?? "") : ""))) : [];
     const r = named.length ? c.attempt(command, { ...params, body_names: named }) : "";
     c.madeBodies(typeof r === "string" ? c.run(command, params) : r);
     if (x["join"] === true) c.note("the copies' bodies are not joined where they touch: NuoCAD joins copies of bodies only");
@@ -471,6 +578,7 @@ const pattern: Converter = (c, x) => {
 
 const split: Converter = (c, x) => {
   const params: Params = { body: c.body(x["body"]) };
+  if (present(x["sketch"]) || present(x["tool"])) idle(x, "plane");
   const tool = isObject(x["tool"]) ? x["tool"] : null;
   if (present(x["plane_trim"])) throw new LeftOut("NuoCAD cannot split along part of a plane yet");
   if (present(x["sketch"])) {
@@ -478,10 +586,12 @@ const split: Converter = (c, x) => {
     const curves = strings(x["curves"]).map((k) => c.sketchId(x["sketch"], k));
     if (text(x["line"])) params["line"] = c.sketchId(x["sketch"], x["line"]);
     else if (curves.length) params["curves"] = curves;
-    if (x["extend"] === true) params["extend"] = true;
+    if (x["extend"] === false) params["extend"] = false;
   } else if (tool) {
-    if (x["tool_sheet"] === "body") params["tool"] = { body: c.body(tool["body"]) };
-    else {
+    if (x["tool_sheet"] === "body") {
+      idle(tool, "point");
+      params["tool"] = { body: c.body(tool["body"]) };
+    } else {
       params["tool"] = c.face(tool["point"], list(x["face_names"])[0], tool["body"]);
       if (x["tool_plane"] === true) params["tool_plane"] = true;
       if (x["tool_sheet"] === "faces") params["tool_sheet"] = "faces";
@@ -499,15 +609,21 @@ const split: Converter = (c, x) => {
 
 const bodyTransfer: Converter = (c, x) => {
   // NuoCAD keeps the bodies where they are in the design, as upstream's own transform does.
+  idle(x, "from", "transform");
   c.run("component.move_bodies", { bodies: c.bodies(x["bodies"]), component: c.componentOf(x["to"]) });
 };
 
 const thicken: Converter = (c, x) => {
-  const names = c.bodyNames;
-  c.bodies(x["bodies"]).forEach((body, i) => c.make("surface.thicken", { bodies: [body], thickness: c.expr(x["thickness"]), ...(x["symmetric"] === true ? { symmetric: true } : {}), ...c.operation() }, [names[i]]));
+  const names = c.bodyNames, features = list(x["body_features"]);
+  [...c.bodies(x["bodies"]), ...(features.length ? bodiesOf(c, c.stepsOf(features)) : [])].forEach((body, i) => c.make("surface.thicken", { bodies: [body], thickness: c.expr(x["thickness"]), ...(x["symmetric"] === true ? { symmetric: true } : {}), ...c.operation() }, [names[i]]));
 };
 
 // Files a design brought in.
+
+/** The most bodies taken from one file, whatever the design says it holds. */
+const MAX_IMPORTED = 10_000;
+/** How file.import_body refuses a body the file does not have. */
+const NO_SUCH_BODY = /\/solid\b/;
 
 const importStep: Converter = (c, x) => {
   const name = text(x["step_blob"]), inline = text(x["step"]);
@@ -516,7 +632,7 @@ const importStep: Converter = (c, x) => {
   if (!bytes.length) throw new LeftOut("it holds solidcraft's own shape records, which only solidcraft reads");
   const asset = c.asset(bytes);
   const names = c.bodyNames, skipped = new Set(list(x["skip"]));
-  const count = typeof x["body_index"] === "number" ? 1 : Math.max(names.length, objects(x["components"]).reduce((n, k) => Math.max(n, ...list(k["bodies"]).map((b) => Number(b) + 1)), 0), 1);
+  const count = typeof x["body_index"] === "number" ? 1 : Math.min(MAX_IMPORTED, Math.max(names.length, objects(c.reads.raw(x["components"])).reduce((n, k) => Math.max(n, ...list(k["bodies"]).map((b) => Number(b) + 1)), 0), 1));
   let failed: string | null = null, made = 0;
   for (let i = 0; i < count; i++) {
     if (skipped.has(i)) continue;
@@ -527,6 +643,8 @@ const importStep: Converter = (c, x) => {
     } catch (e) {
       if (!(e instanceof LeftOut)) throw e;
       failed = e.message;
+      // The file has no more bodies.
+      if (NO_SUCH_BODY.test(failed)) break;
     }
   }
   if (!made) throw new LeftOut(failed ?? "its file holds no body");
@@ -575,19 +693,20 @@ const constructionPlane: Converter = (c, x) => {
     case "offset": named(c, "construct.plane.offset", { base: base(p["base"]), offset: c.expr(p["distance"]), ...(isObject(p["base"]) && p["base"]["centred"] === false ? { centred: false } : {}), ...reverse }); return;
     case "through_point": named(c, "construct.plane.offset", { base: base(p["base"]), through: g(p["point"]), ...reverse }); return;
     case "at_angle": {
+      if (present(p["line"])) idle(p, "axis_origin", "axis_dir");
       const axis = present(p["line"]) ? g(p["line"]) : { origin: c.numbers(p["axis_origin"]), dir: c.numbers(p["axis_dir"]) };
-      named(c, "construct.plane.at_angle", { ...(p["auto_base"] === true ? {} : { base: base(p["base"]) }), axis: "axis" in axis ? axis["axis"] : axis, angle: c.expr(p["angle"]), ...(p["direction_only"] === true ? { direction_only: true } : {}), ...(present(p["pivot"]) ? { pivot: g(p["pivot"]) } : {}), ...(p["through_axis"] === true ? { through_axis: true } : {}), ...reverse });
+      named(c, "construct.plane.at_angle", { ...(p["auto_base"] === true ? {} : { base: base(p["base"]) }), axis: "axis" in axis ? axis["axis"] : axis, angle: c.expr(p["angle"], "plain"), ...(p["direction_only"] === true ? { direction_only: true } : {}), ...(present(p["pivot"]) ? { pivot: g(p["pivot"]) } : {}), ...(p["through_axis"] === true ? { through_axis: true } : {}), ...reverse });
       return;
     }
     case "midplane": named(c, "construct.plane.midplane", { a: planeGeometry(c, p["a"]), b: planeGeometry(c, p["b"]), ...reverse }); return;
     case "two_edges": named(c, "construct.plane.two_edges", { a: g(p["a"]), b: g(p["b"]), ...reverse }); return;
     case "axis_point": named(c, "construct.plane.axis_point", { axis: g(p["axis"]), point: g(p["point"]), ...reverse }); return;
     case "three_points": named(c, "construct.plane.three_points", { a: g(p["a"]), b: g(p["b"]), c: g(p["c"]), ...reverse }); return;
-    case "along_path": named(c, "construct.plane.along_path", { path: g(p["path"]), t: c.expr(p["t"]), ...(p["chain"] === true ? { chain: true } : {}), ...(p["lie_along"] === true ? { orientation: "along" } : {}), ...reverse }); return;
+    case "along_path": named(c, "construct.plane.along_path", { path: g(p["path"]), t: c.expr(p["t"], "plain"), ...(p["chain"] === true ? { chain: true } : {}), ...(p["lie_along"] === true ? { orientation: "along" } : {}), ...reverse }); return;
     case "perpendicular": named(c, "construct.plane.perpendicular", { plane: planeGeometry(c, p["plane"]), line: g(p["line"]), ...reverse }); return;
     case "square_to_line": named(c, "construct.plane.square_to_line", { line: g(p["line"]), point: g(p["point"]), ...reverse }); return;
     case "tangent":
-      named(c, "construct.plane.tangent", { face: g(p["face"]), at: p["at"], ...(present(p["reference"]) ? { reference: planeGeometry(c, p["reference"]) } : {}), ...(present(p["angle"]) ? { angle: c.expr(p["angle"]) } : {}), ...(present(p["point"]) ? { point: g(p["point"]) } : {}), ...reverse });
+      named(c, "construct.plane.tangent", { face: g(p["face"]), at: p["at"], ...(present(p["reference"]) ? { reference: planeGeometry(c, p["reference"]) } : {}), ...(present(p["angle"]) ? { angle: c.expr(p["angle"], "plain") } : {}), ...(present(p["point"]) ? { point: g(p["point"]) } : {}), ...reverse });
       return;
   }
   throw new LeftOut(`NuoCAD cannot place a construction plane of the kind ${JSON.stringify(p["type"])}`);
@@ -616,7 +735,7 @@ const constructionPoint: Converter = (c, x) => {
     case "three_planes": named(c, "construct.point.three_planes", { a: planeGeometry(c, d["a"]), b: planeGeometry(c, d["b"]), c: planeGeometry(c, d["c"]) }); return;
     case "center": named(c, "construct.point.center", { of: g(d["of"]) }); return;
     case "edge_and_plane": named(c, "construct.point.edge_plane", { edge: g(d["edge"]), plane: planeGeometry(c, d["plane"]), ...(d["other_side"] === true ? { other_side: true } : {}) }); return;
-    case "along_path": named(c, "construct.point.along_path", { path: g(d["path"]), t: c.expr(d["t"]), ...(d["chain"] === true ? { chain: true } : {}) }); return;
+    case "along_path": named(c, "construct.point.along_path", { path: g(d["path"]), t: c.expr(d["t"], "plain"), ...(d["chain"] === true ? { chain: true } : {}) }); return;
     case "average": named(c, "construct.point.average", { points: list(d["points"]).map(g) }); return;
   }
   throw new LeftOut(`NuoCAD cannot place a construction point of the kind ${JSON.stringify(d["type"])}`);
@@ -632,17 +751,17 @@ function drawnOf(c: Context, x: Json): Params {
 const staysSurface = (x: Json): Params => (x["stays_surface"] === true ? { stays_surface: true } : { stays_surface: false });
 
 const surfaceExtrude: Converter = (c, x) => {
-  const { taper, taper2, distance2, through_all, ...extent } = extentOf(c, isObject(x["extent"]) ? x["extent"] : {}, true);
-  if ([taper, taper2, distance2, through_all].some(present)) throw new LeftOut("NuoCAD extrudes a surface by one distance only yet");
+  without(x, { to_next: "surface extrude to the next body" });
+  const { taper, ...extent } = extentOf(c, isObject(x["extent"]) ? x["extent"] : {}, "new_body", true);
   c.make("surface.extrude", { ...drawnOf(c, x), ...extent });
 };
 const surfaceRevolve: Converter = (c, x) => {
-  c.make("surface.revolve", { ...drawnOf(c, x), axis: c.axis(x["axis"], x["sketch"]), angle: c.fixed(x["angle"], "angle"), ...(present(x["angle2"]) ? { angle2: c.fixed(x["angle2"], "second angle") } : {}), ...(x["symmetric"] === true ? { symmetric: true } : {}), ...(typeof x["faced"] === "boolean" ? { faced: x["faced"] } : {}), ...staysSurface(x) });
+  c.make("surface.revolve", { ...drawnOf(c, x), axis: c.axis(x["axis"], x["sketch"]), angle: c.fixed(x["angle"], "angle", "plain"), ...(present(x["angle2"]) ? { angle2: c.fixed(x["angle2"], "second angle", "plain") } : {}), ...(x["symmetric"] === true ? { symmetric: true } : {}), ...(typeof x["faced"] === "boolean" ? { faced: x["faced"] } : {}), ...staysSurface(x) });
 };
 const surfaceSweep: Converter = (c, x) => {
   without(x, { ...NO_GUIDES, twist: "surface sweep with a twist" });
   const path = pathOf(c, x);
-  c.make("surface.sweep", { ...drawnOf(c, x), ...path, ...orientationOf(x), ...(isOne(c, x["scale"]) ? {} : { scale: c.fixed(x["scale"], "scale") }), ...staysSurface(x) });
+  c.make("surface.sweep", { ...drawnOf(c, x), ...path, ...orientationOf(x), ...(isOne(c, x["scale"]) ? {} : { scale: c.fixed(x["scale"], "scale", "plain") }), ...staysSurface(x) });
 };
 const surfaceLoft: Converter = (c, x) => {
   without(x, NO_GUIDES);
@@ -658,6 +777,7 @@ const surfaceOffset: Converter = (c, x) => void c.make("surface.offset", { faces
 const surfaceTrim: Converter = (c, x) => {
   const tool = isObject(x["tool"]) ? x["tool"] : null, curves = isObject(x["curves"]) ? x["curves"] : null;
   const keep = [x["keep"], ...list(x["keep_more"])];
+  if (text(x["with"]) || curves || text(x["tool_body"]) || tool) idle(x, "plane");
   const params: Params = { body: c.body(x["body"]), keep: keep.length === 1 ? keep[0] : keep };
   if (text(x["with"])) {
     const other = list(x["keep_with"]);
@@ -680,12 +800,13 @@ function freePlane(c: Context, ref: unknown): unknown {
 
 const surfaceExtend: Converter = (c, x) => {
   const edges = unique(list(x["edges"]).map((p, i) => c.edge(p, list(x["edge_names"])[i], x["body"]))), to = x["up_to"], mode = text(x["mode"]);
-  const params: Params = { edges, ...(mode && mode !== "natural" ? { mode } : {}), ...(present(x["angle"]) ? { angle: c.fixed(x["angle"], "angle") } : {}), ...(x["neighbours"] === true ? { neighbours: true } : {}), ...staysSurface(x) };
+  const params: Params = { edges, ...(mode && mode !== "natural" ? { mode } : {}), ...(present(x["angle"]) ? { angle: c.fixed(x["angle"], "angle", "plain") } : {}), ...(x["neighbours"] === true ? { neighbours: true } : {}), ...staysSurface(x) };
   if (to === "bounds") params["up_to"] = "bounds";
   else if (isObject(to) && text(to["body"])) params["up_to"] = { body: c.body(to["body"]) };
   else if (isObject(to) && isObject(to["face"])) params["up_to"] = c.face(to["face"]["point"], undefined, to["face"]["body"]);
   else if (isObject(to) && isObject(to["plane"])) params["up_to"] = freePlane(c, to["plane"]);
   else if (present(to)) throw new LeftOut("NuoCAD cannot extend a surface up to that yet");
+  if (present(to)) idle(x, "distance");
   else params["distance"] = c.fixed(x["distance"], "distance");
   c.run("surface.extend", params);
 };
@@ -704,6 +825,7 @@ const patch: Converter = (c, x) => {
     c.make("surface.patch", { sketch: c.sketch(x["sketch"]).step, ...c.profiles(x["profiles"], x["sketch"]) });
     return;
   }
+  idle(x, "sketch", "profiles");
   const continuity = isObject(x["continuity"]) ? x["continuity"]["all"] : x["continuity"];
   const points = list(x["points"]);
   c.make("surface.patch", { edges: unique(edges.map((p, i) => c.edge(p, list(x["edge_names"])[i], x["body"]))), ...(typeof continuity === "string" ? { continuity } : {}), ...(points.length ? { points } : {}), ...(typeof x["crown"] === "number" && x["crown"] !== 0 ? { crown: x["crown"] } : {}) });
@@ -725,7 +847,7 @@ const sideOf = (c: Context, v: unknown) => (isObject(v) ? { body: c.body(v["body
 const surfaceRound = (command: string, sizes: readonly string[]): Converter => (c, x) => {
   const trim = text(x["trim"]);
   const params: Params = { a: sideOf(c, x["a"]), b: sideOf(c, x["b"]), ...(trim ? { trim } : {}), ...(x["flip"] === true ? { flip: true } : {}) };
-  for (const k of sizes) if (present(x[k])) params[k] = c.fixed(x[k], k);
+  for (const k of sizes) if (present(x[k])) params[k] = c.fixed(x[k], k, k === "angle" ? "plain" : "length");
   if (trim === "none") c.make(command, params);
   else c.run(command, params);
 };
@@ -738,7 +860,7 @@ const surfaceBlend: Converter = (c, x) => {
 
 const surfaceRuled: Converter = (c, x) => {
   const edges = unique(list(x["edges"]).map((p, i) => c.edge(p, list(x["edge_names"])[i], x["body"]))), mode = text(x["mode"]);
-  c.make("surface.ruled", { edges, distance: c.fixed(x["distance"], "distance"), ...(mode ? { mode } : {}), ...(present(x["angle"]) ? { angle: c.fixed(x["angle"], "angle") } : {}), ...(present(x["direction"]) ? { direction: x["direction"] } : {}), ...(present(x["face"]) ? { face: c.face(x["face"], list(x["face_names"])[0], x["body"]) } : {}), ...(x["flip"] === true ? { flip: true } : {}), ...staysSurface(x) });
+  c.make("surface.ruled", { edges, distance: c.fixed(x["distance"], "distance"), ...(mode ? { mode } : {}), ...(present(x["angle"]) ? { angle: c.fixed(x["angle"], "angle", "plain") } : {}), ...(present(x["direction"]) ? { direction: x["direction"] } : {}), ...(present(x["face"]) ? { face: c.face(x["face"], list(x["face_names"])[0], x["body"]) } : {}), ...(x["flip"] === true ? { flip: true } : {}), ...staysSurface(x) });
 };
 
 const surfaceMatch: Converter = (c, x) => {
@@ -781,6 +903,7 @@ function separate(c: Context, body: string, names: (string | undefined)[], depth
     c.note(`the body ${JSON.stringify(upstream)} is in ${lumps.length} pieces, which solidcraft keeps as bodies of their own and NuoCAD as one`);
     return;
   }
+  c.parting.add(r.feature);
   c.madeBodies(r, [next]);
   for (const name of [body, ...r.created_bodies]) separate(c, name, names, depth + 1, upstream);
 }

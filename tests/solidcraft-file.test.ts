@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { isSolidcraftFile, meshOfBlob, plyOf, readSolidcraftFile } from "../src/solidcraft/file.js";
 import { sha256Bytes } from "../src/util/sha256.js";
@@ -46,6 +46,28 @@ describe("a solidcraft design file", () => {
     expect(r.file.blob(bad)).toEqual({ what: expect.stringContaining("damaged") });
     expect(r.file.blob("../../etc/passwd")).toEqual({ what: expect.stringContaining("names no file") });
     expect(r.file.blob(`blobs/${"b".repeat(64)}.step`)).toEqual({ what: expect.stringContaining("holds no") });
+  });
+
+  it("is no NuoCAD project that keeps files called as solidcraft's are", () => {
+    const project = unzipSync(read("tests/sessions/plate.nuocad"));
+    expect(isSolidcraftFile(zipSync({ ...project, "document.json": strToU8(JSON.stringify(DOC)), "container.json": strToU8(HEAD) }))).toBe(false);
+  });
+
+  it("is refused when the part that says its version is damaged", () => {
+    const bytes = zipSync({ "container.json": [strToU8(HEAD), { level: 0 }], "document.json": strToU8(JSON.stringify(DOC)) });
+    const at = new TextDecoder("latin1").decode(bytes).indexOf("container/1");
+    bytes[at] = 0x58;
+    expect(readSolidcraftFile(bytes)).toEqual({ ok: false, what: expect.stringContaining("container.json") });
+  });
+
+  it("takes no list of bodies longer than the bodies it holds", () => {
+    const document = JSON.stringify(DOC);
+    const bodies = (of: unknown) => {
+      const r = readSolidcraftFile(zip({ "container.json": HEAD, "document.json": document, "cache/model.json": JSON.stringify({ document: sha256Bytes(strToU8(document)), model: { sketches: [], states: [{ bodies: of }], model_bodies: [{ name: "A" }, { name: "B" }] } }) }));
+      return r.ok && r.file.cache!.bodies;
+    };
+    expect(bodies([[0, 2]])).toEqual(["A", "B"]);
+    for (const wrong of [[[0, 1e12]], [[0, 2], [0, 2]], [[5, 1]], ["x"], [[0, -1], 7]]) expect(bodies(wrong), JSON.stringify(wrong)).toBeNull();
   });
 
   it("refuses what is no design, saying why", () => {

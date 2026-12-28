@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { strToU8 } from "fflate";
+import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers } from "../src/mcp/files.js";
@@ -14,23 +14,12 @@ import { loadCadRuntime } from "../src/runtime/load.js";
 import { convertSolidcraft } from "../src/solidcraft/convert.js";
 import { readSolidcraftFile } from "../src/solidcraft/file.js";
 import { summaryOf, toldOf } from "../src/solidcraft/report.js";
+import { sha256Bytes } from "../src/util/sha256.js";
+import { box, converted, documentOf, type Json } from "./solidcraft-support.js";
 import { kernel, solver } from "./support.js";
 
 const BRACKET = path.resolve(import.meta.dirname, "fixtures/solidcraft/bracket.sc");
 const bracket = () => new Uint8Array(fs.readFileSync(BRACKET));
-
-type Json = Record<string, unknown>;
-const box = (id: number, name: string, corner: number[], size: number[], over: Json = {}): Json => ({ id, type: "box", name: `Box${id}`, corner, length: String(size[0]), width: String(size[1]), height: String(size[2]), operation: "new_body", body_names: [name], suppressed: false, ...over });
-const documentOf = (features: Json[], over: Json = {}): Uint8Array => strToU8(JSON.stringify({ format: "solidcraft/102", name: "made", params: [], features, ...over }));
-
-async function converted(bytes: Uint8Array) {
-  const read = readSolidcraftFile(bytes);
-  if (!read.ok) throw new Error(read.what);
-  const ops = new PilotCadOps(kernel, solver);
-  const report = await convertSolidcraft(read.file, ops, kernel);
-  const volumes = Object.fromEntries(ops.displayBodies().map((b) => [b.name, kernel.measure(b.body).volume_mm3]));
-  return { ops, report, volumes };
-}
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -115,12 +104,12 @@ describe("bodies are solidcraft's", () => {
     const { ops, report } = await converted(
       documentOf([box(1, "Part", [0, 0, 0], [10, 10, 10], { component: 1 })], {
         components: [{ id: 1, name: "Arm", parent: 0 }],
-        occurrences: [{ id: 1, component: 1, parent: 0, transform: [[1, 0, 0], [0, 1, 0], [0, 0, 1], [100, 0, 0]] }],
+        occurrences: [{ id: 1, component: 1, parent: 0, transform: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [100, 0, 0, 1]] }],
       }),
     );
-    expect(report.left_out).toEqual([]);
+    expect(report).toMatchObject({ left_out: [], changed: [] });
     const body = ops.displayBodies()[0]!;
-    expect(ops.displayPlacements().first.get(body.component!)).toBeDefined();
+    expect(ops.displayPlacements().first.get(body.component!)).toEqual([1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 0]);
   });
 });
 
@@ -162,6 +151,36 @@ describe("the runtime and the agents' file tool", () => {
     expect(rt.handle({ kind: "open", log: c.log, assets: c.assets })).toMatchObject({ kind: "opened", ok: true });
     expect(steps()).toEqual(built);
     expect(await rt.aside({ kind: "design.convert", bytes: strToU8("no design") })).toMatchObject({ kind: "design.converted", ok: false, error: { code: "BadParams" } });
+  });
+
+  it("leaves a design alone that was changed or opened while the file was converted", async () => {
+    const rt = await loadCadRuntime();
+    const convert = async () => {
+      const c = await rt.aside({ kind: "design.convert", bytes: bracket() })!;
+      if (c.kind !== "design.converted" || !c.ok) throw new Error(JSON.stringify(c));
+      return c;
+    };
+    const conflict = { kind: "opened", ok: false, error: { code: "Conflict", sideEffects: "none" } };
+    const first = await convert();
+    expect(rt.ops.execute("component.create", { name: "Mine" }, { intent: "work", expected_revision: rt.ops.revision, operationId: "work" }).ok).toBe(true);
+    expect(rt.handle({ kind: "open", log: first.log, assets: first.assets, over: first.over })).toMatchObject(conflict);
+    expect(rt.ops.getState().components!.map((c) => c.name)).toContain("Mine");
+    const second = await convert();
+    // Another design, at the revision the first one had.
+    rt.handle({ kind: "new" });
+    expect(rt.handle({ kind: "open", log: second.log, assets: second.assets, over: second.over })).toMatchObject(conflict);
+    const third = await convert();
+    expect(rt.handle({ kind: "open", log: third.log, assets: third.assets, over: third.over })).toMatchObject({ kind: "opened", ok: true });
+  });
+
+  it("opens the design it built only with the files it was built from", async () => {
+    const png = new Uint8Array(fs.readFileSync(path.resolve(import.meta.dirname, "fixtures/images/palette.png"))), name = `blobs/${sha256Bytes(png)}.png`;
+    const rt = await loadCadRuntime();
+    const c = await rt.aside({ kind: "design.convert", bytes: zipSync({ "document.json": documentOf([], { canvases: [{ name: "Plan", image_blob: name, plane: { type: "origin", name: "XY" } }] }), [name]: png }) })!;
+    if (c.kind !== "design.converted" || !c.ok) throw new Error(JSON.stringify(c));
+    expect(Object.keys(c.assets)).toHaveLength(1);
+    // Without the picture the log is read as any other, which says that it is missing.
+    expect(rt.handle({ kind: "open", log: c.log, assets: {} })).toMatchObject({ kind: "opened", ok: true, warnings: [expect.stringContaining("asset")] });
   });
 
   it("opens a .sc for an agent with the report, and never saves over it", async () => {

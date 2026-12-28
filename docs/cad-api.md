@@ -538,6 +538,10 @@ upstream at `b01cd951`):
   `stopped` yet; while a call is pending its session's design changes are refused `Busy`. In `src/mcp/longCalls.ts`
   and `src/bridge/relay.ts`. `nuocad-mcp` has no waits: it lists them only in auto mode, where a move to the tab
   must not change the names, and there they answer that nothing is pending (`localLongCallTools`).
+- `doc.open` of a solidcraft design (`.sc`, `.solidcraft` or its bare JSON; built 2026-12-28) converts it into a new design without
+  a file, so `file.save` then needs a `path`. The answer's `converted` counts the features taken over and lists what was
+  left out and what came out different, at most 100 entries of each. It returns `Conflict` when the open design changed
+  during the conversion. Only `nuocad-mcp` serves it: in the app a person picks the file.
 - `doc.link` and `doc.open_link` (built 2026-12-27) make and open [design links](design-links.md) through the `file` tool.
   `doc.link` takes the open design without the user's session, or a demo name, and the link options. It returns
   `characters` and `left_out` (what the file omits). It returns short links as `link`. For design links over 500

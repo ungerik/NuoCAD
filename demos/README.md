@@ -67,7 +67,7 @@ Every command a log can hold must be shown by some demo: the demo coverage gate 
 that none shows. A new command goes into the demo of its group. `DEMO_UNCOVERED` there lists the commands no demo
 shows yet (the plan scans' import, canvas, emboss and engrave commands, the requirements and intended contacts, STEP
 import, `file.insert_step` and `file.import_body`, mesh import and conversion, `file.insert_mesh`, `file.import_mesh`
-and `mesh.convert`, `solid.remove`, `appearance.paste`, which lands the look the `appearance.copy`
+and `mesh.convert`, `sketch.insert_geometry`, which only the conversion of a solidcraft design uses, `solid.remove`, `appearance.paste`, which lands the look the `appearance.copy`
 read kept, and a demo holds no read, and the 13 `parameters.*` changes, whose demo is still to come; `TODOS.md`,
 "Feature demos" and "Parameters: what the 2026-12-20 port (step P1) left") and may only shrink.
 

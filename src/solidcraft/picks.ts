@@ -1,8 +1,9 @@
 // Finding what a solidcraft document picked on the model (docs/plans/2026-12-28-solidcraft-files.md). Upstream records an
 // edge or a face as a point on it, in the component of the feature that uses it, and since format 9 also by a name such as
 // `F2:side:l1|F2:top` (feature 2's wall over curve l1, where it meets its top). NuoCAD names the same places as a step and
-// a role ("side:l1", "top"), so a pick is looked up by its point on the body as it is rebuilt here, by its name where the
-// point is on nothing or on several, and by the nearest thing of its kind last.
+// a role ("side:l1", "top"), so a pick is looked up by its point on the body as it is rebuilt here, and by its name where the
+// point is on nothing or on several. What is found by neither is
+// the nearest thing of its kind close by, which the report says, or nothing.
 
 import { applyPoint, IDENTITY_MAT, invertRigid, mulMat, type Mat34 } from "../geom/placement.js";
 import type { Vec3 } from "../geom/types.js";
@@ -16,8 +17,8 @@ export interface PickRef {
 
 export interface Picked {
   readonly ref: PickRef;
-  readonly body: DisplayBody;
-  readonly index: number;
+  /** How far off it was (mm), where nothing was at the place and only what is nearest was left. */
+  readonly off?: number;
 }
 
 export interface PickOptions {
@@ -37,6 +38,10 @@ export interface PickSource {
 
 /** How far a point may lie from the edge or face it was read on (mm, or as a part of the body's size). */
 const ON = 2e-3, ON_PART = 2e-5;
+/** How near the triangles and lines of a body run to its curved faces and edges (mm). */
+const MESH = 0.01;
+/** ON for an edge, which is measured by its lines. */
+const ON_EDGE = ON + MESH;
 /** How far the last resort looks: a part of the body's size. */
 const NEAR_PART = 2e-2;
 
@@ -56,26 +61,26 @@ export class Picks {
   constructor(private readonly kernel: GeometryKernel, private readonly ops: PickSource, private readonly stepOf: (feature: number) => readonly string[]) {}
 
   edge(at: Vec3, o: PickOptions): Picked | null {
-    return this.find(at, o, (b, p) => {
+    return this.find(at, o, ON_EDGE, (b, p) => {
       const { mesh } = this.meshOf(b.body);
-      return this.edgesOf(b).map((role, i) => ({ role, index: i, d: role === "" ? Infinity : edgeDistance(mesh, i, p) }));
+      return this.edgesOf(b).map((role, i) => ({ role, d: role === "" ? Infinity : edgeDistance(mesh, i, p) }));
     });
   }
 
   face(at: Vec3, o: PickOptions): Picked | null {
-    return this.find(at, o, (b, p) => {
+    return this.find(at, o, ON, (b, p) => {
       const { mesh } = this.meshOf(b.body);
       return (b.topology?.faces ?? []).map((f) => {
         const rough = faceDistance(mesh, f.index, p);
         // A curved face's triangles run beside it: the exact distance decides where they come near.
         const exact = rough < this.meshOf(b.body).box.size * NEAR_PART ? this.kernel.faceNearest(b.body, f.index, p) : null;
-        return { role: f.role, index: f.index, d: exact ? distance(exact.at, p) : rough };
+        return { role: f.role, d: exact ? distance(exact.at, p) : rough };
       });
     });
   }
 
   vertex(at: Vec3, o: PickOptions): Picked | null {
-    return this.find(at, o, (b, p) => (b.topology?.vertices ?? []).map((v) => ({ role: v.role, index: v.index, d: distance(v.point, p) })));
+    return this.find(at, o, ON, (b, p) => (b.topology?.vertices ?? []).map((v) => ({ role: v.role, d: distance(v.point, p) })));
   }
 
   /** The role of each edge of a body in the body's own order, which its triangles and EdgeTopology keep and its topology
@@ -96,30 +101,32 @@ export class Picks {
     }));
   }
 
-  private find(at: Vec3, o: PickOptions, measure: (b: DisplayBody, p: Vec3) => { readonly role: string; readonly index: number; readonly d: number }[]): Picked | null {
+  private find(at: Vec3, o: PickOptions, tolerance: number, measure: (b: DisplayBody, p: Vec3) => { readonly role: string; readonly d: number }[]): Picked | null {
     const first = this.ops.displayPlacements().first;
     const from = first.get(o.component) ?? IDENTITY_MAT;
     const all = this.ops.displayBodies().filter((b) => b.topology);
     const own = all.filter((b) => (b.component ?? "root") === o.component);
-    const named = o.body === undefined ? [] : all.filter((b) => b.name === o.body);
-    // The body the pick names, then its component's, then any: upstream reads a pick on the feature's own bodies first.
-    for (const group of [named, own, all]) {
-      const found: { b: DisplayBody; index: number; role: string; d: number; size: number }[] = [];
+    // The body the pick names; else its component's, then any: upstream reads a pick on the feature's own bodies first.
+    let nearest: Picked | null = null;
+    for (const group of o.body === undefined ? [own, all] : [all.filter((b) => b.name === o.body)]) {
+      const found: { b: DisplayBody; role: string; d: number; size: number }[] = [];
       for (const b of group) {
         const p = applyPoint(mulMat(invertRigid(first.get(b.component ?? "root") ?? IDENTITY_MAT), from), at);
         const { box } = this.meshOf(b.body);
         if (outside(box, p) > box.size * NEAR_PART) continue;
-        measure(b, p).forEach(({ role, d, index }) => {
-          if (Number.isFinite(d)) found.push({ b, index, role, d, size: box.size });
+        measure(b, p).forEach(({ role, d }) => {
+          if (Number.isFinite(d)) found.push({ b, role, d, size: box.size });
         });
       }
       found.sort((x, y) => x.d - y.d);
-      const on = found.filter((f) => f.d <= Math.max(ON, f.size * ON_PART));
+      const on = found.filter((f) => f.d <= Math.max(tolerance, f.size * ON_PART));
       const byName = o.name === undefined ? [] : this.named(found, o.name);
-      const hit = on.length === 1 ? on[0] : (on.find((f) => byName.includes(f)) ?? on[0] ?? byName[0] ?? found.find((f) => f.d <= f.size * NEAR_PART));
-      if (hit) return { ref: { step: hit.b.step, role: hit.role }, body: hit.b, index: hit.index };
+      const hit = on.length === 1 ? on[0] : (on.find((f) => byName.includes(f)) ?? on[0] ?? byName[0]);
+      if (hit) return { ref: { step: hit.b.step, role: hit.role } };
+      const close = found.find((f) => f.d <= f.size * NEAR_PART);
+      if (close) nearest ??= { ref: { step: close.b.step, role: close.role }, off: close.d };
     }
-    return null;
+    return nearest;
   }
 
   /** Of `found`, those whose role says what upstream's name does. */
@@ -152,7 +159,7 @@ export class Picks {
   private meshOf(body: Body): Held {
     let got = this.meshes.get(body);
     if (!got) {
-      const mesh = this.kernel.tessellate(body, "display");
+      const mesh = this.kernel.tessellate(body, "display", MESH);
       this.meshes.set(body, (got = { mesh, box: boxOf(mesh) }));
     }
     return got;

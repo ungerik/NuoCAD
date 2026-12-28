@@ -9,9 +9,12 @@ import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat,
 import type { Frame, Vec3 } from "../geom/types.js";
 import type { GeometryKernel } from "../kernel/types.js";
 import { MAX_INTENT_CHARS } from "../log/document.js";
+import { unitInfo } from "../ops/expr.js";
 import { builtDesign, type OpResult, type PilotCadOps } from "../ops/cadops.js";
+import { makerStep } from "../ops/roles.js";
 import { isObject, objects, strings, text, type Json, type SolidcraftFile } from "./file.js";
 import { Picks, type PickRef } from "./picks.js";
+import { Reads } from "./reads.js";
 
 export const ROOT = "root";
 
@@ -61,6 +64,13 @@ export function matrixOf(columns: unknown): Mat34 | null {
 }
 
 export type Expression = number | string;
+/** What a value is: solidcraft reads the bare numbers of a length's expression in the design's unit, and those of an
+ *  angle or a count as they are. */
+export type Reading = "length" | "plain";
+
+const NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+/** The longest expression a value may become once the parameters of dimensions are written out in it. */
+const MAX_EXPRESSION = 4096;
 
 export class Context {
   readonly document: Json;
@@ -71,7 +81,9 @@ export class Context {
   /** Each upstream body's maker here: a body keeps it when it is renamed or changed. */
   readonly makers = new Map<string, string>();
   readonly components = new Map<number, string>([[0, ROOT]]);
+  /** The features, which remember what is read of them. */
   readonly features: readonly Json[];
+  readonly reads = new Reads();
   /** Upstream sketches too large for NuoCAD's solver, by feature id: they are drawn without what would have to be solved. */
   readonly unsolved = new Set<number>();
   /** How many pieces each body was in after the last step looked at, by the step that made the body; one where absent. */
@@ -79,18 +91,26 @@ export class Context {
   private readonly changes = new Map<string, Set<string>>();
   /** The parameters upstream keeps for the dimensions of its features (`d1`, `d2`…), whose expressions stand where they are
    *  used here. */
-  private readonly own = new Map<string, string>();
+  private readonly own = new Map<string, { readonly expression: string; readonly unit: string }>();
+  /** Their expressions once written out. */
+  private readonly written = new Map<string, string>();
+  /** The unit of the design's lengths. */
+  private readonly unit: string;
+  /** The steps that only parted a body in pieces. */
+  readonly parting = new Set<string>();
   private operations = 0;
   /** The feature being converted. */
   current: Json = {};
 
   constructor(readonly file: SolidcraftFile, readonly ops: PilotCadOps, readonly kernel: GeometryKernel) {
     this.document = file.document;
-    this.features = objects(file.document["features"]);
+    this.features = objects(file.document["features"]).map((f) => this.reads.watch(f));
+    const unit = text(file.document["units"])?.trim() ?? "mm";
+    this.unit = unitInfo(unit)?.kind === "length" ? unit : "mm";
     this.picks = new Picks(kernel, ops, (f) => this.steps.get(f) ?? []);
     for (const p of objects(file.document["params"])) {
       const name = text(p["name"]);
-      if (p["model"] === true && name !== undefined) this.own.set(name, String(p["expr"] ?? "0"));
+      if (p["model"] === true && name !== undefined) this.own.set(name, { expression: bare(String(p["expr"] ?? "0")), unit: text(p["unit"])?.trim() ?? "" });
     }
   }
 
@@ -109,8 +129,10 @@ export class Context {
   // Running steps.
 
   /** Runs a step, or throws LeftOut with the command's own reason. */
-  run(command: string, params: Record<string, unknown>): OpResult {
+  run(command: string, given: Record<string, unknown>): OpResult {
     this.ops.setActiveComponent(this.component);
+    // What comes straight out of the file goes on as it is, not as the copy that remembers what was read.
+    const params = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, this.reads.raw(v)]));
     const intent = `From solidcraft: ${nameOf(this.current)}`.slice(0, MAX_INTENT_CHARS);
     const r = this.ops.batch([{ command, params, intent }], { intent, expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
     if (!r.ok && (SOLVER_GONE.test(r.error.what) || (TOO_LARGE.test(r.error.what) && !this.unsolved.has(Number(this.current["id"]))))) throw new SolverGone();
@@ -236,13 +258,20 @@ export class Context {
   bodies(names: unknown): string[] {
     return [...new Set(strings(names).map((n) => this.body(n)))];
   }
-  /** The steps of the features `ids`, for a command that takes the bodies of whole steps. */
+  /** The steps of the features `ids`, for a command that takes the bodies of whole steps: a feature that became several
+   *  has each that made a body. */
   stepsOf(ids: unknown): string[] {
+    const makers = new Set([...builtDesign(this.ops).bodies.values()].map((b) => makerStep(b.maker)));
     return (Array.isArray(ids) ? ids : []).flatMap((id) => {
-      const steps = this.steps.get(this.featureId(id) ?? -1);
-      if (!steps?.length) throw new LeftOut(`it uses the feature ${this.describe(id)}, which is not in the design`);
-      return steps.slice(-1);
+      const steps = this.stepsOfFeature(id), made = steps.filter((s) => makers.has(s));
+      return made.length ? made : steps.slice(-1);
     });
+  }
+  /** Every step a feature became. */
+  stepsOfFeature(id: unknown): readonly string[] {
+    const steps = this.steps.get(this.featureId(id) ?? -1);
+    if (!steps?.length) throw new LeftOut(`it uses the feature ${this.describe(id)}, which is not in the design`);
+    return steps;
   }
 
   /** A feature by its id, or by its name as documents before format 40 write it. */
@@ -261,6 +290,8 @@ export class Context {
   /** What a feature applies its shape to: `operation`, and the bodies where it does not make one of its own. */
   operation(): Record<string, unknown> {
     const x = this.current, op = text(x["operation"]) ?? "new_body";
+    // A body of its own has no use for them.
+    for (const key of ["targets", "target_features", "participants"]) void x[key];
     if (op === "new_body" || op === "new") return { operation: "new" };
     const targets = strings(x["targets"]), features = Array.isArray(x["target_features"]) ? x["target_features"] : [], participants = strings(x["participants"]);
     // Upstream makes a join that touches nothing a body of its own, and records its name.
@@ -281,38 +312,75 @@ export class Context {
   // Values.
 
   /** An upstream expression as a NuoCAD parameter: a plain number, or the expression with the parameters it reads. */
-  expr(v: unknown): Expression {
+  expr(v: unknown, reading: Reading = "length"): Expression {
     if (typeof v === "number" && Number.isFinite(v)) return v;
     if (typeof v !== "string") throw new LeftOut("a value of it is missing");
-    const e = v.trim().replace(/^=\s*/, "");
-    if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(e)) return Number(e);
-    return this.inlined(e, 0);
+    const e = bare(v);
+    if (NUMBER.test(e)) return Number(e);
+    const written = this.inlined(e);
+    return reading === "plain" || this.unit === "mm" ? written : this.readIn(written, this.unit);
   }
-  private inlined(e: string, depth: number): string {
-    if (depth > 20) throw new LeftOut(`its value ${JSON.stringify(e.slice(0, 60))} reads itself`);
-    return e.replace(/[\p{L}_][\p{L}\p{N}_.]*/gu, (name) => {
-      const own = this.own.get(name);
-      return own === undefined ? name : `(${this.inlined(own.trim().replace(/^=\s*/, ""), depth + 1)})`;
-    });
+  /** `e`, whose bare numbers are in `unit`, for NuoCAD, which reads them in mm (degrees): the same where that makes no
+   *  difference, else the number it comes to. */
+  readIn(e: string, unit: string, feature?: Json): Expression {
+    const own = unitInfo(unit)?.kind === "angle" ? "deg" : "mm";
+    const there = this.evaluated(e, unit), here = this.evaluated(e, own);
+    if (there === undefined || here === undefined || Math.abs(there - here) <= 1e-9 * Math.max(1, Math.abs(there))) return e;
+    this.note(`its value ${JSON.stringify(e.slice(0, 80))} is the number ${round(there)}, no longer the expression: the numbers in it are in ${unit}`, feature);
+    return there;
+  }
+  private evaluated(expression: string, unit?: string): number | undefined {
+    const r = this.ops.read("expr.evaluate", { expression, ...(unit !== undefined ? { unit } : {}) });
+    const value = r.ok ? (r.value as { readonly value?: unknown }).value : undefined;
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+  /** `e` with the parameters of dimensions written out. */
+  private inlined(e: string, reading: readonly string[] = []): string {
+    const written = e.replace(/[\p{L}_][\p{L}\p{N}_.]*/gu, (name) => (this.own.has(name) ? `(${this.writtenOut(name, reading)})` : name));
+    if (written.length > MAX_EXPRESSION) throw new LeftOut(`its value ${JSON.stringify(e.slice(0, 60))} is too long once the dimensions it reads are written out`);
+    return written;
+  }
+  private writtenOut(name: string, reading: readonly string[]): string {
+    const had = this.written.get(name);
+    if (had !== undefined) return had;
+    if (reading.includes(name)) throw new LeftOut(`its value reads the dimension ${name}, which reads itself`);
+    const { expression, unit } = this.own.get(name)!, info = unitInfo(unit);
+    // Where every number is in mm anyway, the unit says nothing.
+    const says = (info?.kind === "length" || info?.kind === "angle") && (this.unit !== "mm" || (unit !== "mm" && unit !== "deg"));
+    let e = NUMBER.test(expression) ? expression : this.inlined(expression, [...reading, name]);
+    if (says && NUMBER.test(e)) e = `${e} ${unit}`;
+    else if (says) {
+      const first = this.readIn(e, unit), second = typeof first === "string" ? this.readIn(e, this.unit) : 0;
+      if (typeof first === "number") e = `${first} ${info.kind === "angle" ? "deg" : "mm"}`;
+      else if (typeof second === "number") e = `${this.evaluated(e, unit)!} ${info.kind === "angle" ? "deg" : "mm"}`;
+    }
+    this.written.set(name, e);
+    return e;
   }
   /** The expression of the parameter upstream keeps for a dimension, or the name of a parameter of the design. */
   parameter(name: string): Expression {
-    return this.own.has(name) ? this.expr(this.own.get(name)) : name;
+    if (!this.own.has(name)) return name;
+    const e = this.writtenOut(name, []);
+    return NUMBER.test(e) ? Number(e) : e;
   }
 
   /** What an expression comes to now, in mm or degrees. */
-  num(v: unknown): number {
-    const e = this.expr(v);
+  num(v: unknown, reading?: Reading): number {
+    const e = this.expr(v, reading);
     if (typeof e === "number") return e;
-    const r = this.ops.read("expr.evaluate", { expression: e });
-    const value = r.ok ? (r.value as { readonly value?: unknown }).value : undefined;
-    if (typeof value !== "number" || !Number.isFinite(value)) throw new LeftOut(`its value ${JSON.stringify(e.slice(0, 80))} cannot be worked out`);
+    const value = this.evaluated(e);
+    if (value === undefined) throw new LeftOut(`its value ${JSON.stringify(e.slice(0, 80))} cannot be worked out`);
     return value;
   }
+  /** Whether a value of the file is an expression that something else can change. */
+  varies(v: unknown): boolean {
+    const e = typeof v === "string" ? this.expr(v, "plain") : 0;
+    return typeof e === "string" && /[\p{L}_][\p{L}\p{N}_]*/u.test(e.replace(/(?<![\p{L}_])(?:mm|cm|m|in|ft|deg|rad)\b/gu, ""));
+  }
   /** `num` for a parameter of a command that takes no expression: says so where the value followed a parameter. */
-  fixed(v: unknown, what: string): number {
-    const e = this.expr(v), n = this.num(v);
-    if (typeof e === "string" && /[\p{L}_][\p{L}\p{N}_]*/u.test(e.replace(/\b(?:mm|cm|m|in|ft|deg|rad)\b/g, ""))) this.note(`its ${what} is the number ${round(n)}, no longer the expression ${e}`);
+  fixed(v: unknown, what: string, reading?: Reading): number {
+    const e = this.expr(v, reading), n = this.num(v, reading);
+    if (this.varies(e)) this.note(`its ${what} is the number ${round(n)}, no longer the expression ${e}`);
     return n;
   }
   negated(v: unknown): Expression {
@@ -327,9 +395,9 @@ export class Context {
     const x = this.expr(a);
     return typeof x === "number" ? x * k : `(${x}) * ${k}`;
   }
-  point(v: unknown): Expression[] {
+  point(v: unknown, reading?: Reading): Expression[] {
     if (!Array.isArray(v) || v.length !== 3) throw new LeftOut("a point of it is missing");
-    return v.map((c) => this.expr(c));
+    return v.map((c) => this.expr(c, reading));
   }
   /** A point or direction of the feature as numbers. */
   numbers(v: unknown): Vec3 {
@@ -350,8 +418,10 @@ export class Context {
   }
   private pick(kind: "face" | "edge" | "vertex", at: unknown, name: unknown, body: unknown): PickRef {
     const p = vec3(at);
+    if (typeof body === "string" && this.findBody(body) === undefined) throw new LeftOut(`the ${kind === "vertex" ? "corner" : kind} it uses is on the body ${JSON.stringify(body)}, which is not in the design`);
     const hit = p && this.picks[kind](p, { component: this.component, name: text(name), body: typeof body === "string" ? this.findBody(body) : undefined });
     if (!hit) throw new LeftOut(`the ${kind === "vertex" ? "corner" : kind} it uses${p ? ` at ${p.map(round).join(", ")}` : ""} is not on the model`);
+    if (hit.off !== undefined) this.note(`nothing is at the ${kind === "vertex" ? "corner" : kind} it uses at ${p.map(round).join(", ")}: the nearest one, ${hit.off < 0.01 ? hit.off.toFixed(4) : hit.off.toFixed(2)} mm away, is taken`);
     return hit.ref;
   }
   /** The faces at a feature's `faces`, with their names from `face_names`. */
@@ -412,9 +482,21 @@ export class Context {
           this.note("the face it lies on was not found: it stays at the place it had");
         }
       }
-      if (frame) return planeOfFrame(frame);
+      if (frame) {
+        this.noteStill(ref);
+        return planeOfFrame(frame);
+      }
     }
     throw new LeftOut(`NuoCAD cannot place it: its plane is of the kind ${JSON.stringify(isObject(ref) ? ref["type"] : ref)}`);
+  }
+
+  /** Notes what a plane given by its axes followed upstream and follows no longer. */
+  private noteStill(ref: Json): void {
+    if (ref["type"] === "offset") this.fixed(ref["distance"], "distance from the plane it is measured from");
+    const base = ref["base"];
+    if (!isObject(base)) return;
+    if (["face", "construction", "sketch"].includes(String(base["type"]))) this.note(`its plane stays where it was, no longer at its place from the ${base["type"] === "construction" ? "construction plane" : String(base["type"])} it was laid by`);
+    this.noteStill(base);
   }
 
   /** An upstream reference to geometry as the construct commands take one. */
@@ -423,10 +505,13 @@ export class Context {
     switch (ref["type"]) {
       case "point": return { point: vec3(ref["p"]) ?? this.numbers(ref["p"]) };
       case "origin": return { point: [0, 0, 0] };
-      case "vertex": return { vertex: this.vertex(ref["at"]) };
+      case "vertex":
+        // The edges it lies between, by name: the corner is found by its place.
+        void ref["edges"];
+        return { vertex: this.vertex(ref["at"]) };
       case "edge": return { edge: this.edge(ref["at"], ref["name"]) };
       case "face": return { face: this.face(ref["at"], ref["name"], ref["body"]) };
-      case "world": return { axis: String(ref["axis"]).toUpperCase() };
+      case "world": return { axis: worldAxis(ref["axis"]) };
       case "axis": return { axis: this.stepOf(ref["feature"]) };
       case "construct_point": return { construct_point: this.stepOf(ref["feature"]) };
       case "sketch_plane": return { sketch: this.sketch(ref["sketch"]).step };
@@ -457,7 +542,7 @@ export class Context {
         return of === sketch ? curve : { sketch: this.sketch(of).step, curve };
       }
       case "sketch_axis": return String(ref["axis"]).toLowerCase();
-      case "world": return String(ref["axis"]).toUpperCase();
+      case "world": return worldAxis(ref["axis"]);
       case "line": return { origin: this.numbers(ref["origin"]), dir: this.numbers(ref["dir"]) };
       case "construction": return { axis: this.stepOf(ref["feature"]) };
       case "model": return this.geometry(ref["geo"]);
@@ -490,6 +575,11 @@ export class Context {
       case "points": return { profiles: (Array.isArray(sel["points"]) ? sel["points"] : []).map((point: unknown) => ({ point })) };
       case "curves": return { profiles: (Array.isArray(sel["loops"]) ? sel["loops"] : []).map(curves) };
       case "whole_boundaries": return { profiles: objects(sel["profiles"]).map((p) => curves(p["outer"])) };
+      case "mixed": {
+        const picks = objects(sel["picks"]).map((p) => this.profiles(p, sketch)["profiles"]);
+        if (!picks.every(Array.isArray)) break;
+        return { profiles: picks.flat() };
+      }
       case "sided_curves": return { profiles: (Array.isArray(sel["loops"]) ? sel["loops"] : []).map((l: unknown) => curves(objects(l).map((s) => s["curve"]))) };
     }
     throw new LeftOut(`NuoCAD cannot pick profiles as it does (${String(sel["type"]).replaceAll("_", " ")})`);
@@ -499,6 +589,16 @@ export class Context {
   motionToWorld(m: Mat34): Mat34 {
     return mulMat(mulMat(this.placement, m), invertRigid(this.placement));
   }
+}
+
+/** An expression without the `=` some builds wrote before it. */
+const bare = (e: string): string => e.trim().replace(/^=\s*/, "");
+
+/** An axis of the design by its letter. */
+export function worldAxis(v: unknown): "X" | "Y" | "Z" {
+  const name = String(v).toUpperCase();
+  if (name !== "X" && name !== "Y" && name !== "Z") throw new LeftOut(`the design has no axis ${JSON.stringify(v)}`);
+  return name;
 }
 
 /** A plane turned over about its own x axis, or its y axis. */

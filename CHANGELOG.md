@@ -14,12 +14,14 @@ This is no port iteration: no solidcraft code is copied. The files are read as s
   parameters, features, components and looks become steps of a new NuoCAD design, which you can edit. The solidcraft file is
   never written.
 - **A window says what did not come over.** NuoCAD does not have every solidcraft feature yet (joints, drawings, sheet metal and
-  offset face are among the missing). Each one left out is listed with its reason, and so is each one that came out different.
+  offset face are among the missing). Each one left out is listed with its reason, and so is each one that came out different, also when
+  a single setting of it has no counterpart.
 - **A shape can still differ without a note,** because the two programs compute some lofts and rounds differently and the file
   holds no volumes to check against. Compare the parts that matter. Designs with a thousand features or more take minutes.
 - **For agents:** `doc.open` in `nuocad-mcp` opens a `.sc` file and answers what was left out in `converted`;
   `nuocad-mcp design.sc` starts on one.
 - **New command `sketch.insert_geometry`:** many points, curves and geometric constraints in one step, under ids of your choice.
+
 ## v0.14.0 (2026-12-28): Blender files, and imported models in their own materials
 
 The `.blend` reader ports parts of upstream's at solidcraft `0b976da3bc24`, the ledger pin, which stays where it is:

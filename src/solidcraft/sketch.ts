@@ -6,6 +6,7 @@
 import type { InsertedConstraint, InsertedCurve, InsertedPoint } from "../sketch/insertGeometry.js";
 import type { Vec2 } from "../kernel/types.js";
 import { isObject, objects, text, type Json } from "./file.js";
+import { isSet } from "./reads.js";
 
 export interface SketchDimension {
   /** The sketch.dimension params without its value. */
@@ -19,9 +20,16 @@ export interface SketchDimension {
   readonly label: string;
 }
 
+interface DrawnPoint {
+  readonly id: string;
+  readonly at: Vec2;
+  /** Held in place by itself, without a constraint. */
+  readonly fixed?: true;
+}
+
 export interface DrawnSketch {
   /** Every point but the origin and every curve, those that belong to a link apart. */
-  readonly points: readonly { id: string; at: Vec2 }[];
+  readonly points: readonly DrawnPoint[];
   readonly curves: readonly (InsertedCurve & { readonly id: string })[];
   readonly constraints: readonly InsertedConstraint[];
   readonly dimensions: readonly SketchDimension[];
@@ -41,6 +49,11 @@ export interface SketchSource {
   readonly points: readonly { id: string; at: Vec2 }[];
   readonly curves: readonly (InsertedCurve & { readonly id: string })[];
 }
+
+/** What a sketch holds that draws curves of its own again when something changes. */
+const FOLLOWS: Readonly<Record<string, string>> = { patterns: "sketch pattern", offsets: "sketch offset", freeform_offsets: "free-form offset", freeform_chain_offsets: "free-form offset", equations: "equation curve" };
+/** What of a sketch is taken over, or is only solidcraft's own bookkeeping. */
+const TAKEN = new Set(["points", "curves", "constraints", "links", "wires", "plane_translation", "counters", "next_id", "view", "wires_joined", "frame"]);
 
 const DEG = 180 / Math.PI;
 /** How many points a curve NuoCAD has no form for is followed through. */
@@ -95,8 +108,8 @@ export function drawnSketch(sketch: Json): DrawnSketch {
   const curveId = (i: unknown): string | null => (typeof i === "number" ? (text(rawCurves[i]?.["id"]) ?? null) : null);
   const at = (i: unknown): Vec2 | null => (typeof i === "number" ? vec2(rawPoints[i]?.["pos"]) : null);
 
-  const points: { id: string; at: Vec2 }[] = [], curves: (InsertedCurve & { id: string })[] = [];
-  const linked = new Map<string, { points: { id: string; at: Vec2 }[]; curves: (InsertedCurve & { id: string })[] }>();
+  const points: DrawnPoint[] = [], curves: (InsertedCurve & { id: string })[] = [];
+  const linked = new Map<string, { points: DrawnPoint[]; curves: (InsertedCurve & { id: string })[] }>();
   const placeOf = (link: unknown) => {
     const id = text(link);
     if (id === undefined) return { points, curves };
@@ -109,7 +122,7 @@ export function drawnSketch(sketch: Json): DrawnSketch {
     const id = pointId(i), pos = vec2(q["pos"]);
     if (i === 0 || id === null || !pos) return;
     if (Array.isArray(q["exprs"]) && q["exprs"].some((e) => e !== null)) bound++;
-    placeOf(q["link"]).points.push({ id, at: pos });
+    placeOf(q["link"]).points.push({ id, at: pos, ...(q["fixed"] === true && text(q["link"]) === undefined ? { fixed: true as const } : {}) });
   });
   if (bound) notes.push(`${bound} point${bound === 1 ? "" : "s"} placed by expressions: kept where they were, no longer following the parameters`);
 
@@ -164,6 +177,7 @@ export function drawnSketch(sketch: Json): DrawnSketch {
         const pts = Array.isArray(c["pts"]) ? c["pts"] : [], ids = pts.map(pointId), pos = pts.map(at);
         if (ids.length < 2 || ids.some((x) => x === null) || pos.some((x) => x === null)) break;
         const degree = num(c["degree"]) ?? 3, control = c["control"] === true, periodic = c["periodic"] === true;
+        if (control && (!Number.isInteger(degree) || degree < 1 || degree >= ids.length)) break;
         const n = isObject(c["nurbs"]) ? c["nurbs"] : null;
         if (control && n) {
           const list = (v: unknown) => (Array.isArray(v) && v.every((x) => num(x) !== null) ? (v as number[]) : []);
@@ -245,9 +259,12 @@ export function drawnSketch(sketch: Json): DrawnSketch {
     }
   }
   for (const [type, n] of dropped) notes.push(`${n} ${type.replaceAll("_", " ")} constraint${n === 1 ? "" : "s"} left out: the geometry stays where it was`);
-  for (const [key, what] of [["patterns", "sketch pattern"], ["offsets", "sketch offset"]] as const) {
+  for (const [key, what] of Object.entries(FOLLOWS)) {
     const n = objects(sketch[key]).length;
-    if (n) notes.push(`${n} ${what}${n === 1 ? "" : "s"}: the copies are drawn, but no longer follow what they were made from`);
+    if (n) notes.push(`${n} ${what}${n === 1 ? "" : "s"}: what it made is drawn, but no longer follows what it was made from`);
+  }
+  for (const [key, v] of Object.entries(sketch)) {
+    if (!TAKEN.has(key) && !Object.hasOwn(FOLLOWS, key) && isSet(v)) notes.push(`its ${key.replaceAll("_", " ")} are left out`);
   }
 
   const sources = new Map(objects(sketch["links"]).map((x) => [text(x["id"]) ?? "", x]));

@@ -9,8 +9,9 @@ under "Left out of SF1" and in `TODOS.md`. File formats and behaviour are solidc
 
 ## What it does
 
-File › Open… takes solidcraft's design files (`.sc`, the older `.solidcraft`, and a bare document as JSON). So does the
-agents' `doc.open` in `nuocad-mcp`, and `nuocad-mcp design.sc`.
+File › Open… takes solidcraft's design files (`.sc` and the older `.solidcraft`). So does the agents' `doc.open` in
+`nuocad-mcp`, and `nuocad-mcp design.sc`. A solidcraft document saved as bare JSON opens too, but the app's file dialog does not
+offer `.json` files.
 
 - **The history comes over, not only the shape.** Each solidcraft feature becomes the NuoCAD step or steps that do the same,
   in the file's order. Sketches keep their points, curves, constraints and dimensions, and parameters their expressions, so
@@ -18,7 +19,8 @@ agents' `doc.open` in `nuocad-mcp`, and `nuocad-mcp design.sc`.
 - **The result is a new design.** It has no file until it is saved, so Save never writes over the `.sc`. NuoCAD does not
   write solidcraft files.
 - **What is missing is said.** A feature NuoCAD cannot make is left out with the reason, and so is a later one that needs
-  it. A feature that came out in another form is listed with the difference. The app shows both lists in a window with a
+  it. A feature that came out in another form is listed with the difference, and so is one with a setting the converter
+  does not read, so that a setting solidcraft adds later cannot go missing unseen. The app shows both lists in a window with a
   Copy button. `doc.open` answers them in `converted`, at most 100 entries of each with the number not shown.
 - **The open design stays** until the new one is there. A file that is refused changes nothing.
 
@@ -29,6 +31,8 @@ agents' `doc.open` in `nuocad-mcp`, and `nuocad-mcp design.sc`.
 | Reading the file: the zip or JSON, its limits, the design's document, the body list solidcraft cached | `src/solidcraft/file.ts` |
 | Components, parameters, sketches, features in order, placements, looks, the report | `src/solidcraft/convert.ts` |
 | One converter per feature type | `src/solidcraft/features.ts` |
+| What the converters share: steps and bodies made so far, lengths, expressions, planes, profiles | `src/solidcraft/context.ts` |
+| Which settings of a feature were read, to report the others | `src/solidcraft/reads.ts` |
 | Sketch geometry and constraints | `src/solidcraft/sketch.ts` |
 | Finding the face, edge or corner a feature points at | `src/solidcraft/picks.ts` |
 | The runtime's `design.convert` request, run beside the open design | `src/runtime/runtime.ts` |
@@ -38,16 +42,24 @@ agents' `doc.open` in `nuocad-mcp`, and `nuocad-mcp design.sc`.
 - **A command of its own for sketches.** `sketch.insert_geometry` adds many points, curves and geometric constraints in one
   step under given ids. Agents can call it too. No tool in the app draws with it.
 - **Faces and edges are found by position.** solidcraft names them by its own kernel's ids, which mean nothing here. The
-  file also holds where each picked face or edge lay, and NuoCAD takes the one there. If none is there, the feature is
-  left out rather than put on a neighbour.
+  file also holds where each picked face or edge lay, and NuoCAD takes the one there. If none is
+  there, because the two kernels built the shape a little differently, it takes the nearest one within 2 % of the body's size
+  and the report gives the distance. If the pick names a body, only that body is searched, and if that body is missing or
+  nothing is near, the feature is left out.
+- **Lengths keep their unit.** A number without a unit in an expression means the design's unit in solidcraft. The converter
+  writes that unit out, so an inch design stays right.
 - **Separate pieces are separate bodies in solidcraft.** A cut that parts a bar gives two bodies there and one here. The
   converter splits such a body and names the pieces in solidcraft's order. The pieces of a Combine join stay one body, as in
   solidcraft.
 - **A sketch too large for the solver** (600 joined unknowns, `src/sketch/planegcs.ts`) is drawn on fixed points without its
   constraints and dimensions, and the report says so.
 - **The code is NuoCAD's own,** written from solidcraft's description of its container (`docs/design-container.md`) and the
-  shape of its data. No code or fixture of it is copied. `tests/fixtures/solidcraft/bracket.sc` was made with solidcraft's
-  command-line program from a script written here.
+  shape of its data. No code or fixture of it is copied. `bracket.sc` and `workshop.sc` in `tests/fixtures/solidcraft/` were
+  made with solidcraft's command-line program from scripts written here.
+- **Limits.** A part of the file may hold 256 MiB, all together 512 MiB, in at most 10,000 entries, as in solidcraft. A larger or
+  damaged file is refused.
+- **The design may not change meanwhile.** The conversion runs beside the open design. If that was changed before the result
+  is there, the app asks again and an agent's `doc.open` is refused with `Conflict`.
 
 ## What was measured (2026-12-28)
 
@@ -57,13 +69,13 @@ bodies with the same volumes as solidcraft's own program builds.
 
 | Result | Files |
 |---|---|
-| everything converted, same bodies | 179 |
-| something left out and reported, same bodies | 115 |
-| something left out and reported, different bodies | 328 (solidcraft's program fails on 12 of them too) |
-| everything converted, different bodies, the report names a difference | 29 (it fails on 2) |
-| everything converted, different bodies, **the report says nothing** | 22 (it fails on 6) |
+| everything converted, same bodies | 172 |
+| something left out and reported, same bodies | 122 |
+| something left out and reported, different bodies | 333 (solidcraft's program fails on 12 of them too) |
+| everything converted, different bodies, the report names a difference | 30 (it fails on 2) |
+| everything converted, different bodies, **the report says nothing** | 16 (it fails on 6) |
 
-- **The 22 unreported differences** were judged to be the two kernels disagreeing (a loft through other surfaces, a round or a
+- **The 16 unreported differences** were judged to be the two kernels disagreeing (a loft through other surfaces, a round or a
   low dome computed differently, a body that touches itself) or corner cases of a single file. The converter cannot detect them:
   the file holds no volume, and its cached shapes are in solidcraft's own format, which NuoCAD does not read. It does compare
   the names and the number of the bodies with the file's list.
@@ -78,7 +90,13 @@ bodies with the same volumes as solidcraft's own program builds.
   belongs in that change.
 - **The shapes solidcraft cached** (`cache/bodies.bin`). Reading them would let NuoCAD keep a body it cannot build as a fixed
   shape, and compare volumes. They are records of solidcraft's kernel, not STEP.
-- **Which bodies and sketches were hidden** does not come over.
+- **Which bodies and sketches were hidden** does not come over. They are shown.
+- **Suppressed features and those after solidcraft's history marker** are left out and listed.
+- **A turn about the middle of the bodies** (Move with that pivot) keeps the point the file's bodies have now. It does not
+  follow when a parameter changes them.
+- **Moving bodies between components** that are placed differently: NuoCAD's command refuses it, so it is left out.
+- **solidcraft's part and assembly files** (`.scprt`, `.scasm`) are not in the app's file dialog.
+- **Double-clicking a `.sc` file.** The desktop app is not registered for it. Open it from the File menu.
 - **Storage services.** GitHub, Dropbox, Google Drive, OneDrive and S3 list and open NuoCAD designs only. Open a `.sc` from this
   computer.
 - **Agents in the open app** have no `doc.open` for any file: only the person can pick a file in the browser. `nuocad-mcp`

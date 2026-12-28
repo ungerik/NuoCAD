@@ -19,7 +19,7 @@ import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import { followRenames, type NamedBodies } from "./dialogs/followRenames";
 import type { HistoryLine } from "../ops/cadops";
-import type { BodyView, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
+import type { BodyView, DesignMark, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { PlaneName, Sel } from "../view/sel";
 import { stillSelected } from "../view/selection";
 import type { History } from "../ops/player";
@@ -749,7 +749,7 @@ export interface AppState {
   /** Replaces the document with a log file's (Open) or an empty one (New Design), after the mutations queued so far; the
    *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was.
    *  `agent`: an agent opens it, not the person (StoreAct). */
-  replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }, agent?: boolean): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>>; over?: DesignMark } | { kind: "new" }, agent?: boolean): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
   /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
    *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it;
    *  `design` as in mutate. */

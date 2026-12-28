@@ -6,7 +6,7 @@
 // The file comes from outside: the zip is read under the bounds and checks of a NuoCAD project (src/project/container.ts),
 // a blob must have the SHA-256 it is named by, and every field is checked where it is used.
 
-import { isZip, openZip, PROJECT_BOUNDS } from "../project/container.js";
+import { isDesignFile, isZip, openZip, PROJECT_BOUNDS } from "../project/container.js";
 import { sha256Bytes } from "../util/sha256.js";
 
 /** The file extensions of a solidcraft design, without the dot. */
@@ -49,8 +49,10 @@ const DOCUMENT_FORMAT = /^(?:solidcraft|solvecraft)\/(\d+)$/;
  *  log (also text) by it, whatever the file is called. */
 export function isSolidcraftFile(bytes: Uint8Array): boolean {
   if (isZip(bytes)) {
+    // A project keeps files it does not know, whatever they are called.
+    if (isDesignFile(bytes)) return false;
     const zip = openZip(bytes);
-    return !("code" in zip) && zip.names.includes("document.json") && (zip.names.includes("container.json") || !zip.names.includes("manifest.json"));
+    return !("code" in zip) && zip.names.includes("document.json");
   }
   // A JSON document may hold its format anywhere, so its head only has to be an object that is no log's header.
   const head = new TextDecoder().decode(bytes.subarray(0, 4096));
@@ -84,8 +86,9 @@ export function readSolidcraftFile(bytes: Uint8Array): SolidcraftRead {
     const data = zip.read(name);
     return data === null ? `the zip holds no ${name}` : "code" in data ? data.what : data;
   };
-  const head = part("container.json");
-  if (typeof head !== "string") {
+  if (zip.names.includes("container.json")) {
+    const head = part("container.json");
+    if (typeof head === "string") return refuse(head);
     const format = parseObject(head)?.["format"];
     const m = typeof format === "string" ? CONTAINER_FORMAT.exec(format) : null;
     if (!m) return refuse("the file's container.json is not a solidcraft container's");
@@ -133,9 +136,17 @@ function readCache(data: Uint8Array | string, documentHash: string): SolidcraftC
   // first place and how many bodies follow from it.
   const last = objects(model["states"]).at(-1)?.["bodies"];
   const made = Array.isArray(model["model_bodies"]) ? (model["model_bodies"] as unknown[]) : [];
-  const places = (b: unknown): unknown[] => (Array.isArray(b) && Number.isInteger(b[0]) && Number.isInteger(b[1]) ? Array.from({ length: Math.min(b[1], made.length) }, (_, i) => b[0] + i) : [b]);
-  const names = Array.isArray(last) ? last.flatMap(places).map((i) => (typeof i === "number" ? made[i] : undefined)).map((b) => (isObject(b) ? text(b["name"]) : undefined)) : null;
-  return { planes, bodies: names && names.every((n): n is string => n !== undefined) ? names : null };
+  const names: (string | undefined)[] = [];
+  for (const b of Array.isArray(last) ? (last as unknown[]) : []) {
+    const [first, count] = Array.isArray(b) ? (b as unknown[]) : [b, 1];
+    // Every body stands once: a record that says more is none of solidcraft's.
+    if (!Number.isInteger(first) || !Number.isInteger(count) || names.length + (count as number) > made.length) return { planes, bodies: null };
+    for (let i = 0; i < (count as number); i++) {
+      const body = made[(first as number) + i];
+      names.push(isObject(body) ? text(body["name"]) : undefined);
+    }
+  }
+  return { planes, bodies: Array.isArray(last) && names.every((n): n is string => n !== undefined) ? names : null };
 }
 
 /** The mesh a `.mesh` blob holds: xyz per vertex and three vertex numbers per triangle. Null for a blob that is not one. */

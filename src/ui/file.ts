@@ -363,13 +363,14 @@ export async function saveCopyWithoutSessions(): Promise<boolean> {
 export async function openDesign(): Promise<boolean> {
   if (useStore.getState().replay) return useStore.getState().say(`Open: ${REPLAYING}`, true), false;
   if (!(await dropChanges("Open"))) return false;
+  const asked = openDocument();
   let picked: PickedFile | null;
   try {
     picked = await fileIO().pick();
   } catch (e) {
     return useStore.getState().say(`Open: ${errorText(e)}`, true), false;
   }
-  return picked ? openFile(picked) : false;
+  return picked ? openFile(picked, asked) : false;
 }
 
 /** Opens a file handed over from outside the page (the desktop app's `.nuocad` files opened with it): asks first, as
@@ -380,11 +381,17 @@ export async function openGiven(file: PickedFile): Promise<boolean> {
   return openFile({ name: file.name, bytes: file.bytes });
 }
 
-/** Opens a picked file: a project, a bare log, or a solidcraft design, which becomes a NuoCAD design without a file. */
-export async function openFile(file: PickedFile): Promise<boolean> {
+/** What is open, as openFile compares it. */
+const openDocument = () => {
   const s = useStore.getState();
-  const revision = s.snapshot?.state.revision;
-  const doc = s.doc;
+  return { revision: s.snapshot?.state.revision, doc: s.doc };
+};
+
+/** Opens a picked file: a project, a bare log, or a solidcraft design, which becomes a NuoCAD design without a file.
+ *  `asked`: what was open when the caller asked about unsaved changes, so that a change made since, also while the file
+ *  was picked, is asked about. */
+export async function openFile(file: PickedFile, asked = openDocument()): Promise<boolean> {
+  const s = useStore.getState();
   const read = await readAnyDesign(file);
   if (!read.ok) return s.say(`Open ${file.name}: ${read.code}: ${read.what}`, true), false;
   // The page stayed live while the file was read: a replay begun, an edit made or a voice note recorded meanwhile is not
@@ -392,10 +399,12 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   // has drained.
   await useStore.getState().settled();
   if (useStore.getState().replay) return s.say(`Open: ${REPLAYING}`, true), false;
-  const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
+  const now = openDocument(), changed = now.revision !== asked.revision || now.doc !== asked.doc || voiceBusy();
   if (changed && !(await dropChanges("Open"))) return false;
   endTool();
-  const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
+  // An agent's change that lands from here on refuses the open.
+  const at = useStore.getState().snapshot;
+  const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project), ...(at?.document !== undefined ? { over: { document: at.document, revision: at.state.revision } } : {}) });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
@@ -448,7 +457,9 @@ export async function watchRecording(): Promise<boolean> {
   if (!picked) return false;
   const read = await readAnyDesign(picked);
   if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.code}: ${read.what}`, true), false;
-  return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()], project: read.project });
+  const playing = await startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()], project: read.project });
+  if (playing && read.report) showImportReport(picked.name, read.report);
+  return playing;
 }
 
 /** Take over (src/ui/demos.ts): the watched project, already cut at the step shown (src/project/handover.ts), replaces the
@@ -569,6 +580,7 @@ function browserIO(): FileIO {
         try {
           const types = type ? [{ description: type.description, accept: { [type.mime]: [...type.extensions] } }] : TYPES;
           const h = (handle as FsHandle | null) ?? (await w.showSaveFilePicker({ suggestedName, types }));
+          if (SOLIDCRAFT_EXTENSIONS.some((x) => h.name.toLowerCase().endsWith(`.${x}`))) throw new Error(`${h.name} is a solidcraft design, which NuoCAD does not write: choose another name`);
           const out = await h.createWritable();
           await out.write(bytes);
           await out.close();
