@@ -114,10 +114,9 @@ fn at_solved(sketch: &Sketch, solved: &SolvedState) -> Sketch {
 /// What a report says, in the API's names. `flipped`: the numbers of constraints that turned over beside the report's own.
 fn answer(of: &Upstream, report: &SolveReport, flipped: Vec<String>) -> Result<SolvedSketch, Fault> {
     if let Some(n) = report.oversized {
-        let detail = format!("{n} unknowns in one connected group are more than the sketch solver takes");
-        return Err(Fault::refused(nuocad_kernel_api::Refusal::Unsupported, detail));
+        return Err(Fault::oversized(n));
     }
-    let turned: Vec<String> = report.folded.iter().cloned().chain(flipped).collect();
+    let turned: Vec<String> = report.folded.iter().cloned().chain(flipped).chain(of.turned_arcs()).collect();
     if !report.ok() {
         let conflict: Vec<String> = report.failing.iter().filter(|c| !turned.contains(c)).cloned().collect();
         let alerts = [(CONFLICT, of.names(&conflict, false)), (TURNED_OVER, of.names(&turned, false))];
@@ -193,7 +192,8 @@ impl Drag {
             hold.radii.push(c);
         }
         let report = trace::solve("put where it is dragged", || up::solve_with(&mut there, &hold, Some(&before), Analysis::StatusOnly, None));
-        if report.ok() {
+        // An arc that upstream turned round is no answer here (Upstream::turned_arcs).
+        if report.ok() && !there.curves.iter().any(|c| c.reversed) {
             *sketch = there;
         } else if !self.radii.is_empty() || !self.walk(sketch, held) {
             return report;
@@ -221,13 +221,13 @@ impl Drag {
         let to_spot = |sketch: &mut up::Sketch, line: usize, spot: Vec2, to: Vec2| {
             let CurveKind::Line { a, b } = sketch.curves[line].kind else { return false };
             let step = distance(on_line(at(sketch, a), at(sketch, b), spot), to);
-            up::move_line_towards(sketch, line, spot.into(), to.into(), step, None, |_, _| true)
+            up::move_line_towards(sketch, line, spot.into(), to.into(), step, None, up::fillets_kept)
         };
         let way = || match (&self.grabbed, &loose[..]) {
             (Some(g), [_, _]) => to_spot(sketch, g.line, g.spot, g.to),
             (_, &[(p, to)]) => {
                 let step = distance(at(sketch, p), to);
-                up::move_point_towards(sketch, p, to.into(), step, None, |_, _| true)
+                up::move_point_towards(sketch, p, to.into(), step, None, up::fillets_kept)
             }
             (None, &[(p, to_p), (q, to_q)]) => {
                 let middle = [0.5, 0.0];

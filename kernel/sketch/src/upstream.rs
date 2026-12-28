@@ -385,6 +385,15 @@ impl<'a> Upstream<'a> {
         out
     }
 
+    /// The numbers of the tangents of every arc that the solve turned round: where a corner comes out mirrored, upstream runs
+    /// its fillet the other way, from what was its end to what was its start. The API's arc goes from its start to its end,
+    /// so the same points would be the rest of the circle.
+    pub fn turned_arcs(&self) -> Vec<String> {
+        let turned = |c: &usize| self.sketch.curves.get(*c).is_some_and(|c| c.reversed);
+        let held = |k: &&up::Constraint| matches!(&k.kind, ConstraintKind::Tangent { a, b } | ConstraintKind::Smooth { a, b } if turned(a) || turned(b));
+        self.sketch.constraints.iter().filter(held).map(|k| k.id.clone()).collect()
+    }
+
     /// Where the API's points are now. A copied arc's own centre, which is not in the solve, stays.
     pub fn positions(&self) -> Vec<Vec2> {
         let at = |(i, p): (usize, &nuocad_kernel_api::SketchPoint)| if self.points.get(p.id.as_str()) == Some(&i) { self.position(i) } else { p.pos };

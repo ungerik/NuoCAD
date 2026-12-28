@@ -17,6 +17,9 @@ pub fn determined(sketch: &Sketch) -> Result<Determined, Fault> {
     let report = trace::stage("solve", || {
         trace::solve("the freedoms where it stands", || up::solve_with(&mut of.sketch, &Hold::default(), None, Analysis::Freedom, None))
     });
+    if let Some(n) = report.oversized {
+        return Err(Fault::oversized(n));
+    }
     let mut points = HashSet::new();
     for p in &sketch.points {
         if p.fixed || report.point_determined.get(of.point(&p.id)?) == Some(&true) {
@@ -46,6 +49,9 @@ pub fn freedoms(sketch: &Sketch, known: Option<&Determined>) -> Result<SketchFre
     let own_radius = |s: &SketchShape| matches!(s, SketchShape::Circle { .. } | SketchShape::Ellipse { .. });
     let round: Vec<&str> = sketch.curves.iter().filter(|c| own_radius(&c.shape) && !known_curves.contains(&c.id)).map(|c| c.id.as_str()).collect();
     let mut here = trace::stage("here", || Reading::of(sketch, &open, &round))?;
+    if here.dof.is_none() {
+        return Err(Fault::not_built("the sketch does not solve, so nothing says what is free in it", []));
+    }
     if let Some(near) = trace::stage("nearby", || nearby(sketch)) {
         let there = trace::stage("there", || Reading::of(&near, &open, &round))?;
         if there.dof == here.dof {

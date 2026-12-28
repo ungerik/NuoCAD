@@ -952,6 +952,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     the measure is `scripts/kernel/sketch/constraint-error.ts`, and no answer of a request is checked today;
   - change the tests that hold PlaneGCS's answers ([the list](docs/kernel-gate-ks0.md), "The tests on the Rust solver"),
     and record the sessions again whose designs move;
+  - decide what a corner that comes out mirrored does: a dimension that turns one line of a filleted corner to the other
+    side (an upright line set to -60°) is refused as turned over today, naming its two tangents. Upstream runs the fillet's
+    arc the other way then, which NuoCAD's arcs cannot say (they go from their start to their end); PlaneGCS answers with
+    an arc that loops round;
   - offer the user the reproduction file of a crash (`SolverCrashed.file`): nothing shows it yet, neither the app nor an
     agent's tools, as only the kernel lane runs this solver;
   - remove PlaneGCS, its guards for its own faults, and its restart after running out of memory.

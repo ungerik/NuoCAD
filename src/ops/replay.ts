@@ -659,6 +659,8 @@ export class Replayer {
   /** Set in a replayer that runs an earlier design without its solves being given their last solved state: whether one of
    *  them asked for it (sketchAt). */
   private unaided: { asked: boolean } | null = null;
+  /** What the solver threw first in this replayer's solves, for whoever made it for one replay (sketchAt). */
+  private threw: unknown;
 
   /** The design's STEP files, by asset name (useAssets). */
   private assetBytes: (name: string) => Uint8Array | undefined = () => undefined;
@@ -5047,6 +5049,7 @@ export class Replayer {
         return this.solver.solve(m, opts);
       } catch (e) {
         aborted = true;
+        this.threw ??= e;
         throw e;
       }
     };
@@ -5919,11 +5922,14 @@ export class Replayer {
     const { whole, own } = ownSteps(was.steps, step, sketch);
     const back = this.fork();
     if (unaided) back.unaided = { asked: false };
-    const state = back.replay({ ...was, steps: was.steps.slice(0, at + 1).filter((s) => whole || own.has(s.stepId)) }, []);
+    // The parameters hold for the whole design, wherever they were made.
+    const steps = was.steps.filter((s, i) => (i <= at ? whole || own.has(s.stepId) : isParameterCommand(s.command)));
+    const state = back.replay({ ...was, steps }, []);
+    // A solver that starts again says nothing of the sketch: the solve that asked is put off with it. A crash of its own
+    // comes again each time, and is an answer.
+    if (back.threw instanceof SolverRestarting) throw back.threw;
     if (back.unaided?.asked) return undefined;
-    const found = state.sketches.get(sketch), solved = found?.report.status === "ok" && state.steps.at(-1)?.stepId === step && state.steps.at(-1)?.status === "ok";
-    // A solver that starts again says nothing of the sketch: the solve that asked is put off with it.
-    if (found?.report.solver === "error") throw new SolverRestarting("the sketch solver is starting again; try the step again");
+    const found = state.sketches.get(sketch), solved = back.threw === undefined && found?.report.status === "ok" && state.steps.find((s) => s.stepId === step)?.status === "ok";
     const last = solved ? { model: found.model, hash: modelHash(found.model), held: heldBy(found.model) } : null;
     known.set(step, last);
     return last;

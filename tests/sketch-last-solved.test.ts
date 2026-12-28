@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { SketchModel } from "../src/sketch/model.js";
-import type { SketchSolver, SolveOptions } from "../src/sketch/solver.js";
+import { SolverCrashed, SolverRestarting, type SketchSolver, type SolveOptions } from "../src/sketch/solver.js";
 import { kernel, meta, must, solver } from "./support.js";
 
 /** What was asked for, as the length the given state has, or null for none. */
@@ -71,6 +71,44 @@ describe("the last solved state of a sketch", () => {
     expect(now(ops)).toBeCloseTo(36, 6);
     must(ops.redo(meta(ops, "forth")));
     expect(ops.sketches().at(-1)!.points).toEqual(points);
+  });
+
+  it("follows a parameter that is changed, wherever it was made", () => {
+    for (const after of [false, true]) {
+      const asked: Asked = [], { ops, length } = dimensioned(asked);
+      if (after) must(ops.sketch.point({ point: [0, 40], connect: false }, meta(ops, "a point beside it")));
+      must(ops.parameters.add({ name: "w", expression: "20 mm" }, meta(ops, "a parameter")));
+      must(ops.amend(length, { value: "w" }, meta(ops, "driven by it")));
+      asked.length = 0;
+      for (const value of [28, 36, 44]) must(ops.parameters.change({ name: "w", expression: `${value} mm` }, meta(ops, "longer")));
+      expect(now(ops)).toBeCloseTo(44, 6);
+      expect(given(asked)).toEqual([28, 36]);
+    }
+  });
+
+  it("is looked up again after the solver started again, and does without a design that crashes it", () => {
+    const asked: Asked = [], works = asked10(asked);
+    let fails: Error | null = null;
+    // Solves of the length 28 throw while `fails` is set: that is the design before the last change.
+    const flaky: SketchSolver = { ...works, solve: (m, options) => {
+      if (fails && m.constraints.some((c) => c.kind.kind === "length" && c.kind.value === 28)) throw fails;
+      return works.solve(m, options);
+    } };
+    const drawn = dimensioned(asked);
+    must(drawn.ops.amend(drawn.length, { value: 28 }, meta(drawn.ops, "longer")));
+    const open = () => PilotCadOps.fromEntries(kernel, flaky, drawn.ops.entries().map((e) => e.entry));
+    fails = new SolverRestarting("starting again");
+    const ops = open();
+    expect(ops.amend(drawn.length, { value: 36 }, meta(ops, "longer")).ok).toBe(false);
+    fails = null;
+    must(ops.amend(drawn.length, { value: 36 }, meta(ops, "longer")));
+    expect(now(ops)).toBeCloseTo(36, 6);
+    // The design at 20 is the last one solved then, and 36 is too far from it: 20 starts nothing but what is given.
+    fails = new SolverCrashed("crashed", "{}");
+    const crashing = open();
+    asked.length = 0;
+    must(crashing.amend(drawn.length, { value: 36 }, meta(crashing, "longer")));
+    expect(given(asked)).toEqual([20]);
   });
 
   it("is that after the step, not of the sketch as later steps left it", () => {

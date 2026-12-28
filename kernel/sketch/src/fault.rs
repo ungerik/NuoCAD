@@ -23,6 +23,11 @@ impl Fault {
         Self::refused(Refusal::Missing, format!("the sketch has no {what} {id}"))
     }
 
+    /// More than upstream's solver takes at once.
+    pub fn oversized(unknowns: usize) -> Self {
+        Self::refused(Refusal::Unsupported, format!("{unknowns} unknowns in one connected group are more than the sketch solver takes"))
+    }
+
     /// Upstream's form does not take what was written for it: a fault of this crate, as after a change of the pin.
     pub fn unread(e: serde_json::Error) -> Self {
         Self { kind: FailureKind::Internal { unusable: false }, detail: format!("the sketch solver does not read the sketch: {e}") }

@@ -84,6 +84,25 @@ const pinned = bar({ k1: { kind: "length", curve: "l", value: Math.hypot(30, 1) 
 const turned = solve(pinned, { toward: { points: [["p", [0, 10]], ["q", [30, 11]]], radii: [], grabbed: { line: "l", spot: [0.9, 0.1] } } });
 check("a line grabbed at a spot turns toward it", turned.ok && turned.value.points[1]![1] > 5 && near(Math.hypot(...turned.value.points[1]!), Math.hypot(30, 1)), turned);
 
+// A corner with a fillet, whose upright line is turned down: upstream mirrors the corner and runs its arc the other way,
+// which the answer has no word for.
+const corner: Sketch = {
+  points: [point("o", 0, 0, true), point("s", 10, 0), point("c", 10, 2), point("e", 12, 2), point("t", 12, 12)],
+  curves: [line("l1", "o", "s"), { id: "a", type: "arc", center: "c", start: "s", end: "e" }, line("l2", "e", "t")],
+  constraints: held({ k1: { kind: "horizontal", curve: "l1" }, k2: { kind: "tangent", a: "l1", b: "a" }, k3: { kind: "tangent", a: "a", b: "l2" }, k4: { kind: "radius", curve: "a", value: 2 } }),
+};
+/** How far (mm) the lines of `corner` go along the arc where they meet it: less than nothing for one that folds back. */
+const onward = (r: SketchResult<SketchAnswerTo<Solve>>) => {
+  if (!r.ok) return 0;
+  const [o, s, c, e, t] = r.value.points as [number, number][];
+  const along = (at: [number, number], from: [number, number], to: [number, number]) => ((at[0] - c![0]) * (to[1] - from[1]) - (at[1] - c![1]) * (to[0] - from[0])) / 2;
+  return Math.min(along(s!, o!, s!), along(e!, e!, t!));
+};
+const drags = [[-0.2, -14.8], [12, -12], [5, -9], [20, 12], [14, 30]].map((to) => solve(corner, { toward: { points: [["t", to as [number, number]]], radii: [] } }));
+check("a fillet stays between its lines wherever one of them is dragged", drags.every((r) => r.ok && onward(r) >= 0), drags.map((r) => [onward(r), r]));
+const mirrored = [-20, -60, -89].map((degrees) => solve({ ...corner, constraints: [...corner.constraints, { id: "k5", kind: { kind: "line_angle", curve: "l2", value: (degrees * Math.PI) / 180 } }] }));
+check("a corner that comes out mirrored is a failure that names its tangents", mirrored.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: ["k2", "k3"] }] })), mirrored);
+
 // A sketch whose points stand hundreds of mm from where they were solved: found from the state it was solved in.
 const stairs = timingSet().find((t) => t.name === "stairs-50")!, sketch = requestSketch(stairs.model), solved = solve(sketch);
 if (solved.ok) {
@@ -101,6 +120,9 @@ if (solved.ok) {
 // What is determined and free, and how the two go together.
 const fixedLine = bar({ k1: { kind: "horizontal", curve: "l" } }), known = kernel.run({ op: "sketchDetermined", sketch: fixedLine }), moves = kernel.run({ op: "sketchFreedoms", sketch: fixedLine });
 check("a level line's end moves along x alone", known.ok && !known.value.points.includes("q") && moves.ok && JSON.stringify(moves.value) === JSON.stringify({ points: [{ point: "q", x: true, y: false }], radii: [] }), [known, moves]);
+
+const nothing = kernel.run({ op: "sketchFreedoms", sketch: bar({ k1: { kind: "length", curve: "l", value: 30 }, k2: { kind: "length", curve: "l", value: 40 } }) });
+check("a sketch that does not solve has no answer for what is free in it", why(nothing) === "notBuilt", nothing);
 
 /** The failure of `request`, saved as a file and asked again on a fresh kernel. */
 async function reproduced(request: SketchRequest, r: SketchResult<unknown>): Promise<boolean> {
