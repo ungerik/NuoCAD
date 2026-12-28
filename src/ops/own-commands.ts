@@ -10,6 +10,7 @@ import { MIN_LENGTH_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { REQUIREMENT_PARAMS } from "./requirement-params.js";
 import { toJsonSchema } from "./schema.js";
+import { INSERT_GEOMETRY_SCHEMA } from "../sketch/insertGeometry.js";
 import { COMPARE_DESIGNS_SUMMARY } from "./compare-designs-params.js";
 
 export interface OwnCommand {
@@ -205,6 +206,18 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
       required: ["path", "mesh", "gap"],
       additionalProperties: false,
     },
+  },
+  // Whole sketches at once (docs/plans/2026-12-28-solidcraft-files.md): what opening a solidcraft file records its sketches
+  // with, and an agent's way to draw an outline with its constraints in one call. No toolbar place: a person draws.
+  {
+    id: "sketch.insert_geometry",
+    label: "Insert Geometry",
+    tab: "",
+    panel: "",
+    icon: "import",
+    after: "sketch.insert_dxf",
+    summary: "Adds points, curves and geometric constraints to the open sketch in one step, under the ids given, so a whole outline with its constraints is one call; dimensions follow as sketch.dimension calls.",
+    paramsSchema: INSERT_GEOMETRY_SCHEMA,
   },
   // Comparing two designs (docs/plans/2026-12-25-compare-designs.md): a registry read, so its summary and params come from
   // its definition (src/ops/commands/inspect.compare_designs.ts). Upstream has it in its engine only, with no command.

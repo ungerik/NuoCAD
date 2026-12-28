@@ -16361,7 +16361,8 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [
-        "path: a NuoCAD project zip (.nuocad), an unpacked project directory (manifest.json + log.jsonl, respecting .nuocad-ignore and ignoring dotfiles), or a bare log (log.jsonl)"
+        "path: a NuoCAD project zip (.nuocad), an unpacked project directory (manifest.json + log.jsonl, respecting .nuocad-ignore and ignoring dotfiles), or a bare log (log.jsonl)",
+        "a solidcraft design (.sc, .solidcraft or its document as JSON; upstream 0b976da3): each feature becomes a NuoCAD step, and converted tells what was left out or differs. The design then has no file: file.save asks for a path"
       ],
       "rejectedModes": [
         "a STEP file as a new design (file.insert_step brings its bodies into the open one)",
@@ -16411,6 +16412,94 @@
               "x-kind": "text"
             },
             "x-kind": "array"
+          },
+          "converted": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the file's document format, solidcraft/<n>"
+              },
+              "features": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many features the file holds"
+              },
+              "converted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many of them were built"
+              },
+              "left_out": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "feature": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "type": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "why": {
+                      "type": "string",
+                      "x-kind": "text"
+                    }
+                  },
+                  "required": [
+                    "feature",
+                    "type",
+                    "why"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "what is not in the design: features, parameters, joints, drawings"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "feature": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "what": {
+                      "type": "string",
+                      "x-kind": "text"
+                    }
+                  },
+                  "required": [
+                    "feature",
+                    "what"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "what is there but not as solidcraft has it"
+              },
+              "not_shown": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many entries of the two lists are not told"
+              }
+            },
+            "required": [
+              "from",
+              "features",
+              "converted",
+              "left_out",
+              "changed"
+            ],
+            "x-kind": "object",
+            "description": "of a solidcraft file: what became of it"
           }
         },
         "required": [

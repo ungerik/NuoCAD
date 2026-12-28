@@ -18,6 +18,7 @@ import { Viewport } from "./viewport/Viewport";
 import { VoicePanel } from "./shell/VoicePanel";
 import { PreferencesWindow } from "./dialogs/Preferences";
 import { AboutWindow } from "./dialogs/AboutWindow";
+import { ImportReportWindow } from "./dialogs/ImportReportWindow";
 import { DemosWindow } from "./dialogs/DemosWindow";
 import { McpTutorialWindow } from "./dialogs/McpTutorialWindow";
 import { VectorizeDialog } from "./dialogs/VectorizeDialog";
@@ -60,6 +61,7 @@ export function App() {
         <DemosWindow />
         <McpTutorialWindow />
         <AboutWindow />
+        <ImportReportWindow />
         <SaveDialog />
         <LoadDialog />
         <CopyLinkWindow />

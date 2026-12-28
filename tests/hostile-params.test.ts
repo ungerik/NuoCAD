@@ -149,6 +149,7 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   // Package 5 (#23); sketch.inspect and sketch.solve are reads (agent-call.ts).
   "sketch.constraint.polygon": () => ({ lines: ["l1", "l2", "l3", "l4"] }),
   "sketch.auto_constrain": () => ({}),
+  "sketch.insert_geometry": () => ({ points: [{ at: [0, 0] }] }),
   "sketch.inspect": () => ({}),
   "sketch.solve": () => ({}),
   // A shape with its typed dimensions in one step (upstream's id; NuoCAD built it before the id came into scope, 2026-12-04).

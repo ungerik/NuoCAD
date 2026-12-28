@@ -102,6 +102,37 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     expect(page.errors).toEqual([]);
   }, 150_000);
 
+  // The worker loads the converter (src/solidcraft/) only when a solidcraft file is opened: only a build shows that its
+  // file is there and that the worker can load it.
+  it("opens a solidcraft design with File > Open, and shows what was left out", async () => {
+    expect(await settled()).toBe("runs");
+    expect(page!.errors).toEqual([]);
+    const design = JSON.stringify({ format: "solidcraft/102", name: "made", params: [], features: [
+      { id: 1, type: "box", name: "Box1", corner: [0, 0, 0], length: "30", width: "20", height: "10", operation: "new_body", body_names: ["Plate"], suppressed: false },
+      { id: 2, type: "cone", name: "Tip", body_names: ["Tip"], operation: "new_body" },
+    ] });
+    const shown = await page!.evaluate<string>(`(async () => {
+      const until = async (f) => { for (let i = 0; i < 300; i++) { const x = f(); if (x) return x; await new Promise((r) => setTimeout(r, 100)); } throw new Error("waited in vain for " + f); };
+      const button = (text) => [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent.startsWith(text));
+      // The file picker's stand-in: the input gets the file as if the person had picked it.
+      delete window.showOpenFilePicker;
+      HTMLInputElement.prototype.click = function () {
+        const d = new DataTransfer();
+        d.items.add(new File([${JSON.stringify(design)}], "made.sc"));
+        this.files = d.files;
+        this.dispatchEvent(new Event("change"));
+      };
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "o", code: "KeyO", ctrlKey: true, bubbles: true, cancelable: true }));
+      (await until(() => button("Local File"))).click();
+      (await until(() => button("Choose File"))).click();
+      return (await until(() => document.querySelector('[aria-label="Opened from solidcraft"]'))).textContent;
+    })()`, 100_000);
+    expect(shown).toContain("1 of the 2 features of made.sc");
+    expect(shown).toContain("Tip cone: NuoCAD has no cone yet");
+    expect(await page!.evaluate<string>(`document.querySelector(".browser").textContent`)).toContain("Plate");
+    expect(page!.errors).toEqual([]);
+  }, 150_000);
+
   it("runs when the download of OpenCascade breaks off once", async () => {
     let broken = 0;
     fault = (url, file, res) => {
