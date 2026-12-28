@@ -133,6 +133,15 @@ describe("a design opened by another client while the picture is taken", () => {
   });
 });
 
+describe("a place found taken", () => {
+  it("is not overwritten with a design opened since", async () => {
+    await click("Save");
+    expect(button("Force Overwrite")).not.toBeNull();
+    await act(async () => useStore.setState({ designs: useStore.getState().designs + 1 }));
+    expect(button("Force Overwrite")).toBeNull();
+  });
+});
+
 describe("a screenshot whose images are loading", () => {
   it("keeps the view it was asked for, and Save waits for it", async () => {
     let loaded = (): void => undefined;
@@ -153,6 +162,8 @@ describe("a save that doesn't end", () => {
     hangs = true;
     await click("Save");
     expect(button("Saving…")).not.toBeNull();
+    // A screenshot taken now would miss the file.
+    expect(button("Add Screenshot")!.disabled).toBe(true);
     await click("Cancel");
     expect(document.querySelector(".storage-error")!.textContent).toContain("cancelled");
     expect(button("Save")).not.toBeNull();

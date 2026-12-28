@@ -84,6 +84,7 @@ export function SaveDialog() {
   const credentialsRead = useStorageUI((s) => s.credentialsRead);
   const secretsPlain = useStorageUI((s) => s.secretsPlain);
   const doc = useStore((s) => s.doc);
+  const designs = useStore((s) => s.designs);
 
   const previewRef = useRef<PreviewViewportHandle>(null);
   const [tab, setTab] = useState<TargetTab>(OPFS_BACKEND_ID);
@@ -127,6 +128,8 @@ export function SaveDialog() {
     setConflict(null);
     if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as TargetTab);
   }, [open, doc.name, activeBackend]);
+  // A place found taken was asked for the design open then: Force Overwrite must not write another one there.
+  useEffect(() => setConflict(null), [designs]);
 
   /** A new name moves the paths made from the old one along, or the Save would replace the design kept under that. */
   const rename = (to: string) => {
@@ -222,7 +225,7 @@ export function SaveDialog() {
   const takeShot = async (setAsPreview: boolean) => {
     // The view as it is now: it may be turned while images load.
     const cam = previewRef.current?.getCamera(), view = cam ? { camera: cam } : {};
-    const { designs } = useStore.getState(), another = () => useStore.getState().designs !== designs;
+    const from = useStore.getState().designs, another = () => useStore.getState().designs !== from;
     const fullPng = await previewRef.current?.capturePng(FULL_SHOT_WIDTH, FULL_SHOT_HEIGHT, { ...view, texturesMs: TEXTURES_MS });
     if (another()) return setError("another design was opened meanwhile, so no picture was taken");
     if (!fullPng) return setError("Could not capture a preview image from the current viewport.");
@@ -257,12 +260,12 @@ export function SaveDialog() {
     const { signal } = (stopRef.current = new AbortController());
     try {
       // A picture that could not be taken keeps the design's; a design without a body has none.
-      const { snapshot, designs } = useStore.getState(), none = snapshot?.bodies.length ? undefined : null;
+      const { snapshot, designs: saved } = useStore.getState(), none = snapshot?.bodies.length ? undefined : null;
       const previewPng = shotsState.preview.mode === "auto" ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? none) : undefined;
       // Another design opened meanwhile, by another client: the place chosen is not for it.
-      if (useStore.getState().designs !== designs) return setError("another design was opened meanwhile, so nothing was written");
+      if (useStore.getState().designs !== saved) return setError("another design was opened meanwhile, so nothing was written");
       if (tab === "local-file") {
-        const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng, design: designs });
+        const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng, design: saved });
         if (ok) close();
         return;
       }
@@ -414,8 +417,8 @@ export function SaveDialog() {
             </div>
             <PreviewViewport ref={previewRef} width={440} height={275} />
             <div className="save-shot-actions">
-              <button type="button" className="btn" disabled={shooting} onClick={() => void captureShot(false)}>Add Screenshot</button>
-              <button type="button" className="btn" disabled={shooting} onClick={() => void captureShot(true)}>Capture &amp; Pin Preview</button>
+              <button type="button" className="btn" disabled={busy || shooting} onClick={() => void captureShot(false)}>Add Screenshot</button>
+              <button type="button" className="btn" disabled={busy || shooting} onClick={() => void captureShot(true)}>Capture &amp; Pin Preview</button>
               {shotsState.preview.mode === "pinned" && (
                 <button type="button" className="btn" onClick={resetOpenDesignAutoPreview}>Use Live View</button>
               )}

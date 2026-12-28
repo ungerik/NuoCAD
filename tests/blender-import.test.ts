@@ -4,14 +4,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { gzipSync } from "fflate";
+import { gzipSync, zlibSync } from "fflate";
 import { convertFile } from "../src/formats/convert.js";
 import { BLENDER } from "../src/extensions/blender/index.js";
 import { unpacked } from "../src/extensions/blender/file.js";
 import { IDENTITY, translation } from "../src/extensions/blender/matrix.js";
 import { edgeKey, faceCount, type Poly } from "../src/extensions/blender/mesh.js";
 import { mirror, repeat, solidify, subdivide, type Mirror } from "../src/extensions/blender/modifiers.js";
+import { decodeImage } from "../src/image/decode.js";
 import { importMeshFile, readMeshFile } from "../src/mesh/import.js";
+import { openGltf } from "../src/mesh/read/gltfFile.js";
 import { meshBox } from "../src/mesh/trimesh.js";
 import { BlendWriter, NodeTree, type Block, type Values } from "./blend-fixture.js";
 import { encodePng } from "./image-fixtures.js";
@@ -221,6 +223,17 @@ describe("a made-up .blend file", () => {
     expect(await said("a.tif", tiff(2, 4, 1, [...picture.slice(0, 6), [322, 3, 1, 0], [323, 3, 1, 16], [324, 4, 1, 8], [325, 4, 1, 4]]))).toMatch(/its header is damaged/);
     expect(await said("a.tif", tiff(2, 4, 1, strips))).toMatch(/its header is damaged/);
     expect(await said("a.tif", tiff(2, 4, 1, [[258, 9, 1, 2000], ...picture.slice(1, 6)]))).toMatch(/its header is damaged/);
+    // Small files whose tiles or strips cover far more than the picture.
+    expect(await said("a.tif", tiff(20_000, 4, 1, [[256, 4, 1, 1], [322, 4, 1, 20_000], [323, 3, 1, 1], [324, 4, 1, 8], [325, 4, 1, 1]]))).toMatch(/its header is damaged/);
+    expect(await said("a.tif", tiff(8000, 4, 1, [[262, 3, 1, 1], [273, 4, 8, 8], [279, 3, 8, 8]]))).toMatch(/its header is damaged/);
+    // Two rows that are the same may share their bytes, and a part that packs well is whole: in one strip and in several.
+    const shared = [[258, 3, 1, 8], [259, 3, 1, 1], [262, 3, 1, 1], [273, 4, 2, 0], [277, 3, 1, 1], [278, 3, 1, 1], [279, 4, 2, 0]] as const, rows = tiff(16, 4, 1, shared);
+    const lists = new DataView(rows.buffer), end = rows.length - 16;
+    lists.setUint32(18 + 12 * 1, 2, true);
+    [8, 8, 16, 16].forEach((n, i) => lists.setUint32(end + 4 * i, n, true));
+    lists.setUint32(18 + 12 * 5, end, true);
+    lists.setUint32(18 + 12 * 8, end + 8, true);
+    expect(await said("a.tif", rows)).toBe("");
     // The bytes given stay as they are, a Buffer's too.
     const given = Buffer.from(tiff(2, 4, 1, picture, 8)), before = Buffer.from(given);
     await said("a.tif", given);
@@ -236,6 +249,33 @@ describe("a made-up .blend file", () => {
     // Its reader takes four bytes of a whole number however long the file says it is: the window hides in the rest.
     const hidden = new Uint8Array(Buffer.concat([new Uint8Array(4), Uint8Array.from(attribute("dataWindow", "box2i", box(20_000)))]));
     expect(await said("a.exr", Uint8Array.from([...start, ...attribute("count", "int", hidden), ...attribute("dataWindow", "box2i", box(2)), 0]))).toMatch(/its header is damaged/);
+  });
+
+  // The reader of three.js loses most of a Zip-compressed part that packs well.
+  it("reads a Zip-compressed TIFF of one colour whole, in one strip and in several", async () => {
+    for (const strips of [1, 4]) {
+      const side = 1024, data = Array.from({ length: strips }, () => zlibSync(new Uint8Array((side * side) / strips).fill(200)));
+      const entries: number[][] = [[256, 3, 1, side], [257, 3, 1, side], [258, 3, 1, 8], [259, 3, 1, 8], [262, 3, 1, 1], [273, 4, strips], [277, 3, 1, 1], [278, 3, 1, side / strips], [279, 4, strips]];
+      const lists = 8 + 2 + 12 * entries.length + 4, start = lists + 8 * strips, at = data.map((_, i) => start + i * data[0]!.length);
+      const b = new Uint8Array(start + strips * data[0]!.length), v = new DataView(b.buffer);
+      b.set([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, entries.length, 0]);
+      entries.forEach(([tag, type, count, value], i) => {
+        v.setUint16(10 + 12 * i, tag!, true);
+        v.setUint16(12 + 12 * i, type!, true);
+        v.setUint32(14 + 12 * i, count!, true);
+        v.setUint32(18 + 12 * i, value ?? (strips === 1 ? (tag === 273 ? at[0]! : data[0]!.length) : tag === 273 ? lists : lists + 4 * strips), true);
+      });
+      data.forEach((d, i) => (b.set(d, at[i]), v.setUint32(lists + 4 * i, at[i]!, true), v.setUint32(lists + 4 * (strips + i), d.length, true)));
+      const w = new BlendWriter(), t = new NodeTree(), image = w.add("Image", { id: { name: "IMFlat" }, filepath: "//flat.tif", source: 1 }, "IM");
+      w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": w.node(t, "ShaderNodeTexImage", {}, { id: image }) }) }, { flag: 64 });
+      w.scene([w.object("Cube", cubeIn(w, [w.material("Skin", { use_nodes: 1, nodetree: w.tree(t) })]))]);
+      const r = await convert(w.file(), { "flat.tif": b });
+      if (!r.ok || r.kept) throw new Error(JSON.stringify(r));
+      const { json, buffer } = openGltf(r.bytes), view = json.bufferViews![json.images![0]!.bufferView!]!;
+      const { rgba } = decodeImage(buffer(0)!.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength));
+      expect(rgba.length).toBe(4 * side * side);
+      expect(rgba.every((x, i) => x === (i % 4 === 3 ? 255 : 200))).toBe(true);
+    }
   });
 
   it("shows a cut-out in glass, and cuts it at half of what the image leaves", async () => {

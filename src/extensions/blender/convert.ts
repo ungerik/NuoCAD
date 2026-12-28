@@ -58,6 +58,8 @@ export async function convert(input: ImportInput): Promise<ImportOutput> {
 
 class Reader {
   private readonly warnings = new Map<string, string[]>();
+  /** The warnings in the order they came; `first`: the first of its words. */
+  private readonly spoken: { readonly what: string; readonly first: boolean }[] = [];
   private readonly images: ImageBook;
   private readonly reader: MaterialReader;
   private readonly materials: BlendMaterial[] = [];
@@ -74,17 +76,22 @@ class Reader {
 
   /** The same thing said of several objects is said once, naming them. */
   private warn(what: string, about?: string): void {
-    const all = this.warnings.get(what) ?? [];
-    if (about !== undefined && !all.includes(about)) all.push(about);
-    this.warnings.set(what, all);
+    let all = this.warnings.get(what);
+    const first = !all;
+    if (!all) this.warnings.set(what, (all = []));
+    const more = about !== undefined && !all.includes(about);
+    if (more) all.push(about);
+    if (first || more) this.spoken.push({ what, first });
   }
 
   /** Takes back what is said from now on: it may not hold for the next try. */
   private saying(): () => void {
-    const said = [...this.warnings].map(([what, about]) => [what, [...about]] as const);
+    const before = this.spoken.length;
     return () => {
-      this.warnings.clear();
-      for (const [what, about] of said) this.warnings.set(what, [...about]);
+      for (const { what, first } of this.spoken.splice(before).reverse()) {
+        if (first) this.warnings.delete(what);
+        else this.warnings.get(what)!.pop();
+      }
       // An object's place is worked out once, and said to be uncertain then.
       this.worlds.clear();
     };
