@@ -37,7 +37,32 @@ pub fn solve(request: &SolveSketch) -> Result<SolvedSketch, Fault> {
 
 /// The solve after an edit, for a sketch whose geometry is taken for its last solved state: each value is measured on it.
 fn as_it_stands(sketch: &mut up::Sketch) -> SolveReport {
-    trace::solve("as it stands", || up::solve_after_edit_with_analysis(sketch, &up::DrivingValues::new(), None, Analysis::Full))
+    after_edit("as it stands", sketch, &up::DrivingValues::new())
+}
+
+/// The unknowns (two for a point, one for a radius) from which a sketch that did not solve is solved again without upstream's
+/// allowance for the work of one edit.
+const LARGE: usize = 200;
+
+/// Solves `sketch` with its values changed from `old`. Upstream allows such a solve 256e9 operations, which it cuts to what
+/// a `usize` holds: 4.3e9 in WebAssembly, spent after two iterations on a group of 1,200 unknowns, whatever it asks for. So a
+/// large sketch that fails is solved once more as a move is, which counts none, and that is taken where it turns nothing over.
+fn after_edit(what: &str, sketch: &mut up::Sketch, old: &up::DrivingValues) -> SolveReport {
+    let drawn = sketch.clone();
+    let report = trace::solve(what, || up::solve_after_edit_with_analysis(sketch, old, None, Analysis::Full));
+    let radii = drawn.curves.iter().filter(|c| own_radius(&c.kind).is_some()).count();
+    let unknowns = 2 * drawn.points.iter().filter(|p| !p.fixed).count() + radii;
+    if report.keeps_orientation() || report.oversized.is_some() || unknowns < LARGE {
+        return report;
+    }
+    let mut again = drawn.clone();
+    let stored: Vec<_> = drawn.points.iter().map(|p| p.pos).collect();
+    let unbounded = trace::solve("again, with no allowance", || up::solve_with(&mut again, &Hold::default(), Some(&stored), Analysis::Full, None));
+    if !unbounded.keeps_orientation() || !up::flips_from_stored(&again, &drawn).is_empty() {
+        return report;
+    }
+    *sketch = again;
+    unbounded
 }
 
 /// Solves from the state the sketch was last solved in: its geometry starts there and its values go from that state's to
@@ -52,9 +77,7 @@ fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fa
     let resized = |(a, b): (&up::Curve, &up::Curve)| own_radius(&a.kind) != own_radius(&b.kind);
     let moved = of.sketch.points.iter().zip(was.points.iter()).any(apart) || of.sketch.curves.iter().zip(was.curves.iter()).any(resized);
     if !moved {
-        let report = trace::stage("solve", || {
-            trace::solve("from the last solved state", || up::solve_after_edit_with_analysis(&mut of.sketch, &old, None, Analysis::Full))
-        });
+        let report = trace::stage("solve", || after_edit("from the last solved state", &mut of.sketch, &old));
         return answer(&of, &report, Vec::new());
     }
     let start = of.sketch.clone();
