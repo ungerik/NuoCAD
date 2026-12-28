@@ -28,7 +28,18 @@ export interface SolveOptions {
   /** Temporary targets for this solve only (FreeCAD's drag): points pulled toward a position and circles toward a radius,
    *  met as nearly as the constraints allow. They are never constraints of the sketch: they add no equations to the
    *  degrees of freedom, and a target the constraints cannot meet is not a conflict. */
-  readonly toward?: { readonly points?: readonly (readonly [string, Vec2])[]; readonly radii?: readonly (readonly [string, number])[] };
+  readonly toward?: {
+    readonly points?: readonly (readonly [string, Vec2])[];
+    readonly radii?: readonly (readonly [string, number])[];
+    /** The points are the two ends of `line`, grabbed at one spot of it (along it from its start, then across it to its
+     *  left, each of its length): where the constraints do not let both ends go there, that spot is what follows. */
+    readonly grabbed?: { readonly line: string; readonly spot: Vec2 };
+  };
+  /** The sketch as it was last solved, for a solver that solves from there what it cannot solve from where the sketch
+   *  stands. A caller that knows it gives this function; finding the state costs, so a solver calls it only when it needs
+   *  it, and its answer may depend on what it is told. Undefined: there is none. Only for a solve that holds and drags
+   *  nothing. */
+  readonly solved?: () => SketchModel | undefined;
 }
 
 /** What the constraints determine: points with no freedom left, and curves whose points (and radius) are all
@@ -49,6 +60,14 @@ export interface Freedoms {
 /** The solver cannot answer now but will on a retry (planegcs replacing a module that ran out of memory): a caller that
  *  caches answers by sketch content caches nothing for this. */
 export class SolverRestarting extends Error {}
+
+/** The solver crashed on this solve: it is started again, and the same solve would crash it again. `file` is the text of a
+ *  file that reproduces it, for whoever looks into it. */
+export class SolverCrashed extends Error {
+  constructor(message: string, readonly file: string) {
+    super(message);
+  }
+}
 
 /** A solve as callers hand it on: SketchSolver.solve, bound. */
 export type Solve = (model: SketchModel, options?: SolveOptions) => SolveReport;

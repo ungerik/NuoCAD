@@ -299,12 +299,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "nuocad-gate-sketch"
+name = "nuocad-kernel-api"
 version = "0.0.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "nuocad-kernel-sketch"
+version = "0.0.0"
+dependencies = [
+ "nuocad-kernel-api",
+ "serde",
  "serde_json",
  "solidcraft-sketch",
+ "web-time",
+]
+
+[[package]]
+name = "nuocad-kernel-wasm-sketch"
+version = "0.0.0"
+dependencies = [
+ "nuocad-kernel-api",
+ "nuocad-kernel-sketch",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

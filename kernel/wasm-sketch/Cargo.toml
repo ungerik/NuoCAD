@@ -1,0 +1,46 @@
+# The sketch solver's WebAssembly file: what JavaScript calls (src/kernel/client/sketch.ts is the other side), around the
+# crate kernel/sketch. scripts/kernel/lane-sketch.sh builds it. It is not published yet.
+[package]
+name = "nuocad-kernel-wasm-sketch"
+description = "The WebAssembly file of NuoCAD's sketch solver"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ungerik/NuoCAD"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+solidcore = ["nuocad-kernel-sketch/solidcore"]
+
+[dependencies]
+nuocad-kernel-api = { path = "../api" }
+nuocad-kernel-sketch = { path = "../sketch" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true
+
+# A workspace apart from kernel/Cargo.toml's, which says why.
+[workspace]
+resolver = "3"
+members = ["../sketch"]
+
+[workspace.lints.clippy]
+neg_cmp_op_on_partial_ord = "allow"
+type_complexity = "allow"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# Upstream's kernel reads the time from the browser through wasm-bindgen; ours comes from the module's host (clock/).
+[patch.crates-io]
+web-time = { path = "clock" }

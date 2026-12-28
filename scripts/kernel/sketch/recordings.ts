@@ -22,7 +22,7 @@ import type { SketchSolver } from "../../../src/sketch/solver.js";
 import { toleranceOf } from "./bar.js";
 import { apart, Beside } from "./compare.js";
 import { misses } from "./constraint-error.js";
-import { buildOf, moduleFile, RustSolver, SketchModule, type Build } from "./rust-solver.js";
+import { buildOf, loadSolver, type Build } from "./built.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 export const recordings = ["tests/sessions", "demos"].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith(".nuocad")).sort().map((f) => `${d}/${f}`));
@@ -62,7 +62,7 @@ const bodiesOnly = (f: Fingerprint): Fingerprint => ({ revision: 0, head: 0, ste
 
 async function job(out: string, k: number, of: number, build: Build): Promise<void> {
   const kernel = await initReplicadKernel(), planegcs = await initPlanegcsSolver();
-  const rust = new RustSolver(SketchModule.load(moduleFile(build)));
+  const rust = await loadSolver(build);
   let where = "", solves = 0;
   const beside = new Beside(planegcs, rust, path.join(out, `solves.${k}.jsonl`), () => where, 100);
   const counted: SketchSolver = { solve: (m, o) => (solves++, beside.solve(m, o)), determined: (m) => beside.determined(m), freedoms: (m, d) => beside.freedoms(m, d) };

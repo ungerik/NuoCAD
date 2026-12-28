@@ -1,0 +1,6 @@
+NuoCAD's kernel (this folder)
+Copyright (c) 2026 Erik Unger
+
+Licensed under the MIT licence (LICENSE-MIT) or the Apache License, Version 2.0 (LICENSE-APACHE), at your choice.
+Nothing here is copied from another project: upstream solidcraft's sketch solver, which the crate sketch calls, is
+fetched by cargo and has its own licences (https://github.com/tangency-labs/solidcraft).

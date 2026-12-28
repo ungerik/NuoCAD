@@ -298,7 +298,7 @@ export function removeInstance(m: SketchModel, inst: PatternInstance): void {
  * points, its centre, its direction lines and their ends), else in sketch order; `cyclic` names a pattern that reads, through
  * other patterns, its own copies (an edit can steer an earlier pattern by a later one's copy, so sketch order alone is
  * not enough). Upstream places copies in sketch order (follow_pattern_seeds) and then solves every pattern relation
- * together; here a solve leaves out the copies nothing else names (planegcs-pattern.ts), so they are placed in this order.
+ * together; here a solve leaves out the copies nothing else names (pattern-copies.ts), so they are placed in this order.
  */
 export function patternOrder(m: SketchModel): { order: SketchPattern[]; cyclic: SketchPattern | null } {
   const patterns = patternsOf(m);
@@ -337,7 +337,7 @@ export function patternOrder(m: SketchModel): { order: SketchPattern[]; cyclic: 
 /**
  * Upstream follow_pattern_seeds: every copy placed where its seed, centre and lines put it, and every copied circle given
  * its seed's radius, each pattern after the patterns whose copies it reads (patternOrder). Run after a pattern is built,
- * after a move of seed geometry and after every solve, for the copies the solve left out (planegcs-pattern.ts).
+ * after a move of seed geometry and after every solve, for the copies the solve left out (pattern-copies.ts).
  */
 export function followPatternSeeds(m: SketchModel): void {
   const patterns = patternsOf(m);

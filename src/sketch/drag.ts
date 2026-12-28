@@ -132,12 +132,13 @@ export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve, redun
   // An arc that moves whole takes its free ends along where the constraints let them; else only its centre leads.
   const keep = far ?? (held?.ends.length ? [] : null);
   const alone: Path = held && path.kind === "slide" ? { ...path, pts: path.pts.slice(0, 1) } : path;
+  const spot = grab.kind === "line" && !t.with?.length ? grabbedAt(grab) : undefined;
   /** Whether the sketch follows the path to `s` (with `hold` held); a step that does not is undone. Held, the step
    *  must also meet its targets: the drag's targets are soft (`toward`), so a solve can be ok with the dragged point
    *  short of them, where upstream, which places the path exactly, fails the held solve and retries unheld. */
   const tryStep = (s: number, hold?: readonly string[]): boolean => {
     const along = hold ? path : alone;
-    if (solvedToward(m, along, s, solve, hold) && (!hold || metTargets(m, along, s))) {
+    if (solvedToward(m, along, s, solve, hold, spot) && (!hold || metTargets(m, along, s))) {
       const now = Geometry.take(m);
       if (!now.shrankSince(last) && !now.wrappedSince(last) && !now.flungSince(last, reach) && !now.squashedSince(found)) {
         last = now;
@@ -220,7 +221,7 @@ function towardCursor(m: SketchModel, grab: Extract<Grab, { kind: "line" }>, to:
     const da = share(wa, want), db = share(wb, want);
     let held = false;
     try {
-      held = solve(m, { toward: { points: [[line.start, [a[0] + da[0], a[1] + da[1]]], [line.end, [b[0] + db[0], b[1] + db[1]]]] } }).status === "ok";
+      held = solve(m, { toward: { points: [[line.start, [a[0] + da[0], a[1] + da[1]]], [line.end, [b[0] + db[0], b[1] + db[1]]]], grabbed: grabbedAt(grab) } }).status === "ok";
     } catch {
       held = false;
     }
@@ -246,9 +247,9 @@ function towardCursor(m: SketchModel, grab: Extract<Grab, { kind: "line" }>, to:
 
 /** Whether the sketch solves with the path's geometry at `s` as temporary targets. A solve that throws (a solver
  *  abort) is a step that did not hold; the caller's solve has already seen the abort, so the step is not cached. */
-function solvedToward(m: SketchModel, path: Path, s: number, solve: Solve, hold?: readonly string[]): boolean {
+function solvedToward(m: SketchModel, path: Path, s: number, solve: Solve, hold?: readonly string[], grabbed?: Grabbed): boolean {
   try {
-    return solve(m, { toward: targets(path, s), ...(hold ? { hold } : {}) }).status === "ok";
+    return solve(m, { toward: { ...targets(path, s), ...(grabbed ? { grabbed } : {}) }, ...(hold ? { hold } : {}) }).status === "ok";
   } catch {
     return false;
   }
@@ -414,6 +415,11 @@ function lineGrab(m: SketchModel, l: SketchCurve & { type: "line" }, at: Vec2): 
   if (!(len2 > 1e-18)) return { kind: "point", point: l.start, was: a, from: at };
   return { kind: "line", line: l.id, s: (q[0] * d[0] + q[1] * d[1]) / len2, v: (d[0] * q[1] - d[1] * q[0]) / len2 };
 }
+
+type Grabbed = NonNullable<NonNullable<SolveOptions["toward"]>["grabbed"]>;
+
+/** The spot a line was grabbed at, as a solve is told it. */
+const grabbedAt = ({ line, s, v }: Extract<Grab, { kind: "line" }>): Grabbed => ({ line, spot: [s, v] });
 
 /** The temporary targets of the path at `s` (SolveOptions.toward). */
 function targets(path: Path, s: number): NonNullable<SolveOptions["toward"]> {

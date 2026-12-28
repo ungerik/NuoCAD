@@ -1,0 +1,25 @@
+// The sketch solver's file as scripts/kernel/lane-sketch.sh built it, for the scripts beside this one.
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { SketchKernel } from "../../../src/kernel/client/sketch.js";
+import { KernelSolver } from "../../../src/sketch/kernel-solver.js";
+
+/** With upstream's kernel, which the solver asks for points and directions on free-form curves, or without. */
+export type Build = "solidcore" | "plain";
+
+/** The built file; NUOCAD_SKETCH_WASM names another one. */
+export function moduleFile(build: Build = "solidcore"): string {
+  return process.env["NUOCAD_SKETCH_WASM"] ?? path.resolve(import.meta.dirname, "../../../kernel/wasm-sketch/target", build, "wasm32-unknown-unknown/release/nuocad_kernel_wasm_sketch.wasm");
+}
+
+export async function loadSolver(build?: Build): Promise<KernelSolver & { readonly kernel: SketchKernel }> {
+  return new KernelSolver(await SketchKernel.load(new WebAssembly.Module(readFileSync(moduleFile(build))))) as KernelSolver & { readonly kernel: SketchKernel };
+}
+
+/** The value of `--build` in `args`. */
+export function buildOf(args: readonly string[]): Build {
+  const build = args.includes("--build") ? args[args.indexOf("--build") + 1] : "solidcore";
+  if (build !== "solidcore" && build !== "plain") throw new Error("--build is solidcore or plain");
+  return build;
+}

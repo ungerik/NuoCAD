@@ -13,7 +13,7 @@ import { initReplicadKernel } from "../../../src/kernel/replicad.js";
 import type { SketchSolver, SolveOptions } from "../../../src/sketch/solver.js";
 import { SESSIONS_FACTOR, SINGLE_SOLVE_FACTOR, SINGLE_SOLVE_FREE_MS, TIMING_LIMIT_MS, TIMING_RUNS, TIMING_WARM_UP } from "./bar.js";
 import { load, recordings } from "./recordings.js";
-import { buildOf, moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
+import { buildOf, loadSolver } from "./built.js";
 import { RECORDED, timingSet, unknownsOf, type Timed } from "./timing-set.js";
 
 const args = process.argv.slice(2);
@@ -46,7 +46,7 @@ function time(solver: SketchSolver, t: Timed): { ms: number; said: string } {
 }
 
 const load1 = () => os.loadavg()[0]!.toFixed(1);
-const planegcs = await initPlanegcsSolver(), rust = new RustSolver(SketchModule.load(moduleFile(build)));
+const planegcs = await initPlanegcsSolver(), rust = await loadSolver(build);
 console.log(`${build} build, ${os.cpus()[0]!.model}, ${os.cpus().length} cores, node ${process.version}, load ${load1()}`);
 
 // Every solve of the recordings, in the order of a replay, by recording.
@@ -88,7 +88,7 @@ if (!args.includes("--no-sessions")) {
   // Each pass starts with new solvers, for PlanegcsSolver keeps what it found for a group of a sketch.
   const totals = { planegcs: [] as number[], rust: [] as number[] };
   for (let pass = 0; pass < 6; pass++) {
-    const pg = await initPlanegcsSolver(), rs = new RustSolver(SketchModule.load(moduleFile(build)));
+    const pg = await initPlanegcsSolver(), rs = await loadSolver(build);
     const sum = (s: SketchSolver) => solves.reduce((ms, x) => ms + once(s, x.model, x.options).ms, 0);
     const [a, b] = pass % 2 ? [sum(pg), sum(rs)] : [sum(rs), sum(pg)].reverse() as [number, number];
     if (pass) totals.planegcs.push(a), totals.rust.push(b);

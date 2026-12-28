@@ -1,0 +1,27 @@
+# NuoCAD's sketch requests answered by upstream solidcraft's Rust sketch solver. Nothing of upstream's code is in this
+# repository: cargo fetches it by commit, the ledger's pin (docs/solidcraft-port-ledger.json; the lane checks that the two
+# are the same).
+[package]
+name = "nuocad-kernel-sketch"
+description = "Answers the sketch requests of NuoCAD's kernel API with upstream solidcraft's sketch solver"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ungerik/NuoCAD"
+publish = false
+workspace = "../wasm-sketch"
+
+[features]
+# Upstream's kernel (solidcore), which its solver asks for points and directions on free-form curves.
+solidcore = ["solidcraft-sketch/solidcore"]
+
+[dependencies]
+nuocad-kernel-api = { path = "../api" }
+solidcraft-sketch = { git = "https://github.com/tangency-labs/solidcraft", rev = "0b976da3bc2406ccde5b057f049805e1a13a8ab6", default-features = false }
+serde = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+web-time = "1"
+
+[lints]
+workspace = true

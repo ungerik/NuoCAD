@@ -1,0 +1,129 @@
+// What the sketch solver's file answers to a request, and what a crash does (step KS1 of
+// docs/plans/2026-12-27-occt-kernel-module.md):
+//
+//   node --import tsx scripts/kernel/sketch/requests.ts [--build solidcore|plain]
+//
+// That a failure says why and names nothing but the request's own constraints, that nothing is kept between two requests,
+// that a sketch is found again from the state it was last solved in, that a crash is a failure like any other and the next
+// solve runs on a fresh instance, and that a reproduction file fails the same way again. It exits with 1 when one of them
+// does not hold.
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { readReproduction, SketchKernel, type SketchAnswerTo, type SketchResult } from "../../../src/kernel/client/sketch.js";
+import type { Sketch, SketchConstraintKind, SketchCurve, SketchPoint, SketchRequest, SketchReproduction, SolveSketch } from "../../../src/kernel/generated/sketch.js";
+import { requestSketch } from "../../../src/sketch/kernel-solver.js";
+import { buildOf, moduleFile } from "./built.js";
+import { timingSet } from "./timing-set.js";
+
+const module = new WebAssembly.Module(readFileSync(moduleFile(buildOf(process.argv.slice(2)))));
+const kernel = await SketchKernel.load(module);
+let wrong = 0;
+const check = (what: string, ok: boolean, seen?: unknown) => {
+  console.log(`${ok ? "ok   " : "WRONG"} ${what}${ok || seen === undefined ? "" : `: ${JSON.stringify(seen).slice(0, 600)}`}`);
+  if (!ok) wrong++;
+};
+
+type Solve = { op: "solveSketch" } & SolveSketch;
+const solve = (sketch: Sketch, more: Partial<SolveSketch> = {}) => kernel.run<Solve>({ op: "solveSketch", sketch, ...more });
+const point = (id: string, x: number, y: number, fixed = false): SketchPoint => ({ id, pos: [x, y], fixed });
+const line = (id: string, start: string, end: string): SketchCurve => ({ id, type: "line", start, end });
+const circle = (id: string, center: string, r: number): SketchCurve => ({ id, type: "circle", center, r });
+const held = (kinds: Record<string, SketchConstraintKind>) => Object.entries(kinds).map(([id, kind]) => ({ id, kind }));
+const near = (a: number | null | undefined, b: number) => a !== null && a !== undefined && Math.abs(a - b) < 1e-6;
+/** The kind of a failure, or its refusal. */
+const why = (r: SketchResult<unknown>) => (r.ok ? "ok" : r.failure.kind.type === "refused" ? r.failure.kind.refusal : r.failure.kind.type);
+/** The constraints a failure names. */
+const named = (r: SketchResult<unknown>) => (!r.ok && r.failure.kind.type === "notBuilt" ? r.failure.kind.alerts.flatMap((a) => a.parts).sort() : []);
+/** An answer without what it took, which is another time each time. */
+const told = (r: SketchResult<unknown>) => JSON.stringify(r.ok ? r.value : [r.failure.operation, r.failure.kind, r.failure.detail, r.failure.input, r.failure.debug.attempts, r.failure.debug.panic]);
+
+// The build.
+const { pin } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../docs/solidcraft-port-ledger.json"), "utf8")) as { pin: string };
+check("the file says which solver it was built from", kernel.build.solver === pin && /^[0-9a-f]{16,}$/.test(kernel.build.id), kernel.build);
+
+// The timing set: each is asked twice, with everything else asked in between.
+const set = timingSet().map((t) => ({ name: t.name, request: { op: "solveSketch", sketch: requestSketch(t.model), ...(t.options?.hold?.length ? { hold: [...t.options.hold] } : {}) } as Solve }));
+const first = set.map((t) => told(kernel.run(t.request)));
+check("a request is answered the same again, whatever was asked in between", set.every((t, i) => told(kernel.run(t.request)) === first[i]));
+const strange = set.flatMap((t) => {
+  const r = kernel.run(t.request), own = new Set(t.request.sketch.constraints.map((c) => c.id));
+  return [...named(r), ...(r.ok ? r.value.redundant : [])].filter((id) => !own.has(id)).map((id) => `${t.name}: ${id}`);
+});
+check("what is reported names constraints of the request only", strange.length === 0, strange);
+
+// Constraints that upstream has in another form.
+const two = (kinds: Record<string, SketchConstraintKind>, r = 5): Sketch => ({ points: [point("p", 0, 0, true), point("q", 20, 1)], curves: [circle("c1", "p", 5), circle("c2", "q", r)], constraints: held(kinds) });
+const gap = (value: number): SketchConstraintKind => ({ kind: "radius_gap", a: "c1", b: "c2", value }), about: SketchConstraintKind = { kind: "concentric", a: "c1", b: "c2" };
+const apart = (r: SketchResult<SketchAnswerTo<Solve>>, by: number) => r.ok && near(Math.abs(r.value.radii[0]! - r.value.radii[1]!), by);
+check("a gap of radii holds between circles about one centre, also when both are equal", apart(solve(two({ k1: about, k2: gap(3) })), 3));
+check("a gap of zero makes them equal", apart(solve(two({ k1: about, k2: gap(0) }, 2)), 0));
+const free = solve(two({ k2: gap(3) }));
+check("a gap of radii leaves the centres of two circles apart", apart(free, 3) && free.ok && near(free.value.points[1]![0], 20) && near(free.value.points[1]![1], 1) && free.value.dof === 3, free);
+const crossed = solve(two({ k1: gap(3), k2: { kind: "radius", curve: "c1", value: 5 }, k3: { kind: "radius", curve: "c2", value: 6 } }));
+check("a gap of radii that cannot hold is named itself, without what stands in for it", why(crossed) === "notBuilt" && named(crossed).length > 0 && named(crossed).every((id) => /^k[123]$/.test(id)), crossed);
+
+// Failures.
+const bar = (more: Record<string, SketchConstraintKind> = {}): Sketch => ({ points: [point("p", 0, 0, true), point("q", 30, 1)], curves: [line("l", "p", "q")], constraints: held(more) });
+const both = solve(bar({ k1: { kind: "length", curve: "l", value: 30 }, k2: { kind: "length", curve: "l", value: 40 } }));
+check("two lengths of one line contradict each other, by name", why(both) === "notBuilt" && named(both).join() === "k1,k2", both);
+check("a failure carries what was tried, with its stages, and the build", !both.ok && both.failure.operation === "solveSketch" && both.failure.debug.attempts.length > 0 && both.failure.debug.stages.length > 0 && both.failure.debug.build === kernel.build.id && both.failure.debug.memoryBytes > 0, both);
+const away = solve(bar({ k1: { kind: "fix", point: "q", at: [30, 4] } }), { hold: ["q"] });
+check("a point held away from where its Fix puts it is a conflict with that Fix", why(away) === "notBuilt" && named(away).join() === "k1", away);
+const fixes = solve(bar({ k1: { kind: "fix", point: "q", at: [30, 4] }, k2: { kind: "fix", point: "q", at: [30, 5] } }));
+check("two Fix of one point at two places contradict each other", why(fixes) === "notBuilt" && named(fixes).length > 0 && named(fixes).every((id) => id === "k1" || id === "k2"), fixes);
+const gone = solve(bar({ k1: { kind: "horizontal", curve: "none" } }));
+check("a curve that is not there is refused by its name", why(gone) === "missing" && !gone.ok && gone.failure.detail.includes("none"), gone);
+const unread = kernel.run({ op: "solveSketch", sketch: { points: [] } } as unknown as SketchRequest);
+check("a request that cannot be read is refused as one", why(unread) === "request", unread);
+const infinite = solve({ ...bar(), points: [point("p", 0, 0, true), point("q", NaN, 1)] });
+check("a number that is none is refused by its place", why(infinite) === "input" && !infinite.ok && infinite.failure.detail.includes("q.pos"), infinite);
+
+// A line grabbed at a spot beside it, whose start stays: the spot goes toward its place, and the line turns.
+const pinned = bar({ k1: { kind: "length", curve: "l", value: Math.hypot(30, 1) } });
+const turned = solve(pinned, { toward: { points: [["p", [0, 10]], ["q", [30, 11]]], radii: [], grabbed: { line: "l", spot: [0.9, 0.1] } } });
+check("a line grabbed at a spot turns toward it", turned.ok && turned.value.points[1]![1] > 5 && near(Math.hypot(...turned.value.points[1]!), Math.hypot(30, 1)), turned);
+
+// A sketch whose points stand hundreds of mm from where they were solved: found from the state it was solved in.
+const stairs = timingSet().find((t) => t.name === "stairs-50")!, sketch = requestSketch(stairs.model), solved = solve(sketch);
+if (solved.ok) {
+  const state = {
+    points: Object.fromEntries(sketch.points.map((p, i) => [p.id, solved.value.points[i]!])),
+    radii: {},
+    values: Object.fromEntries(sketch.constraints.flatMap(({ id, kind }) => ("value" in kind ? [[id, kind.value]] : []))),
+  };
+  const scattered = { ...sketch, points: sketch.points.map((p, i) => (p.fixed ? p : { ...p, pos: [p.pos[0] + 500 * Math.sin(i), p.pos[1] - 700 * Math.cos(3 * i)] as [number, number] })) };
+  const again = solve(scattered, { solved: state });
+  check("a sketch is solved from its last solved state, wherever its points stand", again.ok && again.value.points.every(([x, y], i) => near(x, solved.value.points[i]![0]) && near(y, solved.value.points[i]![1])), again.ok ? undefined : again);
+  check("the state of another sketch does no harm", solve(sketch, { solved: { points: { nobody: [1, 2] }, radii: { nobody: 3 }, values: { nobody: 4 } } }).ok);
+} else check("the timing set's stairs solve", false, solved);
+
+// What is determined and free, and how the two go together.
+const fixedLine = bar({ k1: { kind: "horizontal", curve: "l" } }), known = kernel.run({ op: "sketchDetermined", sketch: fixedLine }), moves = kernel.run({ op: "sketchFreedoms", sketch: fixedLine });
+check("a level line's end moves along x alone", known.ok && !known.value.points.includes("q") && moves.ok && JSON.stringify(moves.value) === JSON.stringify({ points: [{ point: "q", x: true, y: false }], radii: [] }), [known, moves]);
+
+/** The failure of `request`, saved as a file and asked again on a fresh kernel. */
+async function reproduced(request: SketchRequest, r: SketchResult<unknown>): Promise<boolean> {
+  if (r.ok) return false;
+  const file: SketchReproduction = readReproduction(JSON.stringify(kernel.reproduction(request, r.failure)));
+  return told((await SketchKernel.load(module)).run(file.request)) === told({ ok: false, failure: file.failure }) && file.build.id === kernel.build.id;
+}
+const contradiction: Solve = { op: "solveSketch", sketch: bar({ k1: { kind: "length", curve: "l", value: 30 }, k2: { kind: "length", curve: "l", value: 40 } }) };
+check("a reproduction file fails the same way in a fresh instance", await reproduced(contradiction, kernel.run(contradiction)));
+
+// Crashes.
+const plainly = told(solve(pinned));
+for (const n of [1, 2]) {
+  const crash = kernel.run({ op: "crashSketch" });
+  check(`crash ${n} is a failure that says what it was, and that it was not tried again`, !crash.ok && crash.failure.kind.type === "crashed" && !crash.failure.kind.retried && crash.failure.debug.panic?.message === "a panic on request" && crash.failure.debug.attempts.at(-1)?.outcome === "running" && kernel.crashes === n, crash);
+  const meanwhile = solve(pinned);
+  check("a request while the file starts again is refused by name", why(meanwhile) === "restarting", meanwhile);
+  if (n === 1) check("a crash is reproduced from its file", await reproduced({ op: "crashSketch" }, crash));
+  await kernel.settled();
+  check("a fresh instance gives the next solve the same answer", told(solve(pinned)) === plainly);
+}
+
+const from = performance.now();
+for (let i = 0; i < 10; i++) await SketchKernel.load(module);
+console.log(`starting the compiled file takes ${((performance.now() - from) / 10).toFixed(1)} ms; its memory is ${((kernel.memoryBytes ?? 0) / 2 ** 20).toFixed(1)} MB after these requests`);
+process.exitCode = wrong ? 1 : 0;

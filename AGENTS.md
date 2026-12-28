@@ -62,9 +62,12 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   not (`--since HEAD`: only what is not committed yet; `--list`: only names them), and the whole suite when it cannot tell.
   It is no check before a pull request: `scripts/test.sh --all` still is. It cannot see which files a test opens by path:
   `tests/affected.ts` lists those, so a test that comes to open another file gets it added there.
-- Run the optional `scripts/test.sh --kernel` for changes to `src/sketch/` or `kernel/gate-sketch/`. It needs cargo
-  with rustup and network access on the first run. For these changes and changes to the comparison scripts or workflow,
-  CI runs the sketch lane in `.github/workflows/kernel-sketch.yml`.
+- Run the optional `scripts/test.sh --kernel` for changes to `src/sketch/`, `kernel/`, `src/kernel/client/` or
+  `src/kernel/generated/`, and for changes to what a replay hands a solver (`lastSolved` in `src/ops/replay.ts`). It
+  needs cargo with rustup and network access on the first run. CI runs the sketch lane in
+  `.github/workflows/kernel-sketch.yml` for all of these but the last.
+- `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
+  `kernel/` and commit both.
 - The lane names new or re-recorded sessions and demos but skips them in the comparison with
   `scripts/kernel/sketch/expected.json`. To include them or accept an intentional change in the counts, run
   `node --import tsx scripts/kernel/sketch/recordings.ts <dir>` after the build with a new or empty directory.

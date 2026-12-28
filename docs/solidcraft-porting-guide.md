@@ -1072,9 +1072,10 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`; `bun scripts/gen-ui-assets.ts --repo <path>`
    and `bun scripts/gen-theme-tokens.ts --repo <path>` (the UI's icons, command list and theme tokens at the new
    pin, §11).
-   Set `rev` for `solidcraft-sketch` in `kernel/gate-sketch/Cargo.toml` to the new commit. Match the Rust version in
-   `kernel/gate-sketch/rust-toolchain.toml` to upstream's at that commit. Run `cargo update -p solidcraft-sketch`
-   in `kernel/gate-sketch/` to update `Cargo.lock`. The test in `tests/kernel-sketch-gate.test.ts` fails if the
+   Set `rev` for `solidcraft-sketch` in `kernel/sketch/Cargo.toml` to the new commit and run
+   `cargo update -p solidcraft-sketch` in `kernel/wasm-sketch/` to update `Cargo.lock`. The Rust version in
+   `kernel/rust-toolchain.toml` is one for every crate of the kernel: raise it when upstream asks for a later one at
+   that commit. The test in `tests/kernel-sketch-gate.test.ts` fails if the
    manifest or lock file names a different commit from the ledger.
 6. Each ported unit: `reconcile` the ones whose change you read and decided, `advance` the ones the
    report did not list (13.3 step 7).
@@ -1089,7 +1090,7 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    (AGENTS.md: every port iteration names its solidcraft commit).
 10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, the
    regenerated UI assets (`src/ui/assets/icons`, `src/ui/generated`), any affected examples and the changes to
-   `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml` in `kernel/gate-sketch/` (and `expected.json`, step 8)
+   `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml` under `kernel/` (and `expected.json`, step 8)
    **together**.
    Ports of upstream changes go in their own commits after it.
 

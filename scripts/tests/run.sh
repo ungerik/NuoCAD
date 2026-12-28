@@ -101,6 +101,7 @@ scratch() {
   ln -s "$ROOT/node_modules" "$d/node_modules"
   cp "$ROOT/README.md" "$ROOT/ATTRIBUTION.md" "$ROOT/CHANGELOG.md" "$ROOT/TODOS.md" "$ROOT/LICENSE" "$ROOT/NOTICE" \
     "$ROOT/CLA.md" "$ROOT/CONTRIBUTING.md" "$ROOT/AGENTS.md" "$ROOT/package.json" "$d/"
+  mkdir "$d/kernel" && cp "$ROOT/kernel/README.md" "$d/kernel/" # README.md links to it
   printf '%s' "$d"
 }
 
@@ -304,8 +305,8 @@ expect "gen-ledger-units: a feature kind's stale line makes the ledger stale" 1 
 D=$(scratch mcptut); printf '\n// stale\n' >> "$D/src/ui/generated/mcp-tutorial.ts"
 expect_later "check-port-docs: stale mcp-tutorial render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
-# --- the sketch solver gate (no cargo: the pin is checked before it is looked for) -----------------------
-D=$(scratch kspin); mkdir -p "$D/kernel/gate-sketch"; cp "$ROOT/kernel/gate-sketch/Cargo.toml" "$ROOT/kernel/gate-sketch/Cargo.lock" "$D/kernel/gate-sketch/"
+# --- the sketch solver's lane (no cargo: the pin is checked before it is looked for) -----------------------
+D=$(scratch kspin); mkdir -p "$D/kernel/sketch" "$D/kernel/wasm-sketch"; cp "$ROOT/kernel/sketch/Cargo.toml" "$D/kernel/sketch/"; cp "$ROOT/kernel/wasm-sketch/Cargo.lock" "$D/kernel/wasm-sketch/"
 jq '.pin = "0000000000000000000000000000000000000000"' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
 expect "lane-sketch: a crate at another commit than the ledger's pin" 1 "not at the ledger's pin" -- "$D/scripts/kernel/lane-sketch.sh" --build-only
 
@@ -1490,7 +1491,7 @@ $COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude
 # Not the rest of .claude, where agents keep whole worktrees.
 mkdir "$D/.claude"; $COPY "$ROOT/.claude/skills" "$D/.claude/"
 # Nor what cargo built under kernel/, which is several GB.
-mkdir -p "$D/kernel/gate-sketch"; for f in "$ROOT/kernel/gate-sketch/"*; do [ "${f##*/}" = target ] || $COPY "$f" "$D/kernel/gate-sketch/"; done
+git -C "$ROOT" ls-files -co --exclude-standard kernel | while read -r f; do [ ! -f "$ROOT/$f" ] || { mkdir -p "$D/${f%/*}" && cp "$ROOT/$f" "$D/$f"; }; done
 ag() { git -C "$D" -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null "$@"; }
 ag init -q -b main && ag add -A && ag commit -q -m "fixture: the base" && ag checkout -q -b work
 affected() { "$D/scripts/test.sh" --affected --since main "$@"; }

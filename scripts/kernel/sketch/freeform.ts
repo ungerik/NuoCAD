@@ -2,9 +2,8 @@
 //
 //   node --import tsx scripts/kernel/sketch/freeform.ts [--check]
 //
-// Every kind of spline upstream has (fit and control, open and closed, a control spline with its own knots and weights),
-// each constraint that can name one, solved by the build with upstream's kernel, by the one without, and by PlaneGCS where
-// NuoCAD has the curve. What a solve came to is measured here, from the points it gives: how far the point is from the
+// Every kind of spline NuoCAD has (fit and control, open and closed), each constraint that can name one, solved by the build
+// with upstream's kernel, by the one without, and by PlaneGCS. What a solve came to is measured here, from the points it gives: how far the point is from the
 // curve, how far the line misses touching it, the angle and the bend at a joint. `--check` ends with 1 when the build with
 // the kernel fails one that has a solution, or misses it by more than the gate's tolerance (a tangent away from the curve's
 // ends: 0.001 mm; a bend: 0.00002 mm).
@@ -16,16 +15,15 @@ import { collapsed } from "../../../src/ops/sketchops.js";
 import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
 import { TOLERANCE_MM } from "./bar.js";
 import { misses } from "./constraint-error.js";
-import { moduleFile, RustSolver, SketchModule, toUpstream, write } from "./rust-solver.js";
+import type { SketchSolver } from "../../../src/sketch/solver.js";
+import { loadSolver } from "./built.js";
 
-type Nurbs = { knots: number[]; weights: number[] };
-interface Kind { readonly name: string; readonly control: boolean; readonly degree: number; readonly periodic: boolean; readonly nurbs?: Nurbs }
+interface Kind { readonly name: string; readonly control: boolean; readonly degree: number; readonly periodic: boolean }
 const KINDS: Kind[] = [
   { name: "fit, open", control: false, degree: 3, periodic: false },
   { name: "fit, closed (periodic)", control: false, degree: 3, periodic: true },
   { name: "control, degree 3", control: true, degree: 3, periodic: false },
   { name: "control, degree 2", control: true, degree: 2, periodic: false },
-  { name: "control, own knots and weights", control: true, degree: 3, periodic: false, nurbs: { knots: [0, 0, 0, 0, 0.3, 1, 1, 1, 1], weights: [1, 2.5, 0.6, 1.8, 1] } },
 ];
 const AT: Vec2[] = [[0, 0], [10, 14], [24, 10], [34, -8], [48, 2]];
 
@@ -33,10 +31,6 @@ const AT: Vec2[] = [[0, 0], [10, 14], [24, 10], [34, -8], [48, 2]];
 type Jet = readonly [number, number, number];
 const add = (a: Jet, b: Jet): Jet => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const times = (a: Jet, b: Jet): Jet => [a[0] * b[0], a[0] * b[1] + a[1] * b[0], a[0] * b[2] + a[1] * b[1] + a[2] * b[0]];
-const over = (a: Jet, b: Jet): Jet => {
-  const q = a[0] / b[0], r = (a[1] - q * b[1]) / b[0];
-  return [q, r, (a[2] - q * b[2] - r * b[1]) / b[0]];
-};
 /** From `a` at 0 to `b` at 1, at `f`. */
 const mix = (a: Jet, b: Jet, f: Jet): Jet => add(times([1 - f[0], -f[1], -f[2]], a), times(f, b));
 const still = (x: number): Jet => [x, 0, 0];
@@ -44,26 +38,13 @@ const still = (x: number): Jet => [x, 0, 0];
 /** A curve: its point at parameter t, 0 to 1, and x and y there with their derivatives. */
 interface Curve { readonly at: (t: number) => Vec2; readonly jet: (t: number) => [Jet, Jet] }
 
-/** The curve by NuoCAD's pieces, or by de Boor's rule over homogeneous points. */
-function curveOf(m: SketchModel, s: SketchSpline, nurbs?: Nurbs): Curve {
-  const jet = jetOf(m, s, nurbs);
+/** The curve by NuoCAD's pieces. */
+function curveOf(m: SketchModel, s: SketchSpline): Curve {
+  const jet = jetOf(m, s);
   return { jet, at: (t) => { const [x, y] = jet(t); return [x[0], y[0]]; } };
 }
 
-function jetOf(m: SketchModel, s: SketchSpline, nurbs?: Nurbs): (t: number) => [Jet, Jet] {
-  if (nurbs) {
-    const { knots: u, weights: w } = nurbs, d = s.degree, c = s.points.map((p, i) => [pointById(m, p).pos[0] * w[i]!, pointById(m, p).pos[1] * w[i]!, w[i]!]);
-    return (t) => {
-      let k = d;
-      while (k < c.length - 1 && t >= u[k + 1]!) k++;
-      const q = Array.from({ length: d + 1 }, (_, j) => c[j + k - d]!.map(still));
-      for (let r = 1; r <= d; r++) for (let j = d; j >= r; j--) {
-        const wide = u[j + 1 + k - r]! - u[j + k - d]!, a: Jet = [(t - u[j + k - d]!) / wide, 1 / wide, 0];
-        q[j] = q[j]!.map((x, i) => mix(q[j - 1]![i]!, x, a));
-      }
-      return [over(q[d]![0]!, q[d]![2]!), over(q[d]![1]!, q[d]![2]!)];
-    };
-  }
+function jetOf(m: SketchModel, s: SketchSpline): (t: number) => [Jet, Jet] {
   const pieces = splinePieces(m, s);
   return (t) => {
     const x = Math.min(t * pieces.length, pieces.length), i = Math.min(Math.floor(x), pieces.length - 1), f: Jet = [x - i, pieces.length, 0];
@@ -156,9 +137,9 @@ const CASES: Case[] = [
   },
 ];
 
-if (process.env["KS0_WASM"]) throw new Error("KS0_WASM names one module, and this compares the two builds");
+if (process.env["NUOCAD_SKETCH_WASM"]) throw new Error("NUOCAD_SKETCH_WASM names one file, and this compares the two builds");
 const planegcs = await initPlanegcsSolver();
-const solidcore = new RustSolver(SketchModule.load(moduleFile("solidcore"))), plain = new RustSolver(SketchModule.load(moduleFile("plain")));
+const solidcore = await loadSolver("solidcore"), plain = await loadSolver("plain");
 let wrong = 0;
 console.log("How far the constraint is missed, in mm, by the points each solver gives.\n");
 console.log("| Curve | Constraint | Curve held | PlaneGCS | With the kernel | Without it |\n|---|---|---|---|---|---|");
@@ -168,29 +149,18 @@ for (const kind of KINDS) for (const c of CASES) for (const held of [true, false
   const s = addSpline(m, AT.map((p) => ({ pos: p })), kind.control, kind.degree, kind.periodic, "s1");
   if (held) hold(m, s.points);
   c.build(m, s);
-  const shown = (solver: "planegcs" | RustSolver): string => {
+  const shown = (solver: SketchSolver): string => {
     const own = structuredClone(m);
     try {
-      let ok: boolean, dof: number;
-      if (solver === "planegcs") {
-        if (kind.nurbs) return "not in NuoCAD";
-        const r = planegcs.solve(own);
-        (ok = r.status === "ok"), (dof = r.dof);
-      } else {
-        const up = toUpstream(own);
-        if (kind.nurbs) (up.sketch.curves[0] as Record<string, unknown>)["nurbs"] = kind.nurbs;
-        const r = solver.ask(up);
-        (ok = r.status === "solved"), (dof = r.dof);
-        if (ok) write(own, up, r);
-      }
-      if (!ok) {
+      const { status, dof } = solver.solve(own);
+      if (status !== "ok") {
         if (solver === solidcore && !(held && c.unsolvable && kind.control)) wrong++;
         return "fails";
       }
       // A line of no length has every direction.
-      const off = collapsed(m, own) ? Infinity : c.missed(own, curveOf(own, own.curves[0] as SketchSpline, kind.nurbs));
-      // Where NuoCAD has the curve, the gate's own measure has to say the same.
-      const also = kind.nurbs || c.own ? off : (misses(own)[0]?.error ?? 0);
+      const off = collapsed(m, own) ? Infinity : c.missed(own, curveOf(own, own.curves[0] as SketchSpline));
+      // The gate's own measure has to say the same.
+      const also = c.own ? off : (misses(own)[0]?.error ?? 0);
       if (solver === solidcore && !(off <= (c.close ?? TOLERANCE_MM))) wrong++;
       return `${off.toExponential(1)}${off < 1e-6 !== also < 1e-6 ? ` (${also.toExponential(1)} by constraint-error.ts)` : ""}, ${dof} free`;
     } catch (e) {
@@ -198,7 +168,7 @@ for (const kind of KINDS) for (const c of CASES) for (const held of [true, false
       return `throws: ${String(e).slice(0, 80)}`;
     }
   };
-  console.log(`| ${kind.name} | ${c.name} | ${held ? "yes" : "no"} | ${shown("planegcs")} | ${shown(solidcore)} | ${shown(plain)} |`);
+  console.log(`| ${kind.name} | ${c.name} | ${held ? "yes" : "no"} | ${shown(planegcs)} | ${shown(solidcore)} | ${shown(plain)} |`);
 }
 if (process.argv.includes("--check") && wrong) {
   console.log(`\nWRONG: ${wrong} constraints fail in the build with the kernel, or are missed by more than the check allows`);

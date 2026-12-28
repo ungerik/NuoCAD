@@ -324,6 +324,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS and upstream's Rust solver, the LGPL, the toolchain |
+| [kernel/README.md](kernel/README.md) | Layout, build commands and licence of NuoCAD's kernel API in Rust (`kernel/`, so far solving sketches; not used by the app yet) |
 | [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compares with PlaneGCS on NuoCAD's tests and recordings, which designs move and what was decided about the switch |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
@@ -350,7 +351,7 @@ Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
 (the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings),
-`kernel/` (the test build of solidcraft's sketch solver), `site/` (nuocad.com's legal pages),
+`kernel/` (NuoCAD's kernel API in Rust, so far for sketches, with solidcraft's sketch solver behind it; not used by the app yet), `site/` (nuocad.com's legal pages),
 `licenses/` (the LGPL and Apache licence texts and the source pin), and
 `parts/` (home of upcoming engineering knowledge units).
 
