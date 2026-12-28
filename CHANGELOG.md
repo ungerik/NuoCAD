@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: the sketch solver gate, upstream's Rust solver beside PlaneGCS (2026-12-27)
+## v0.13.3 (2026-12-28): the sketch solver gate, upstream's Rust solver beside PlaneGCS
 
 This is no port iteration. It runs upstream's code at the ledger pin (`0b976da3bc24`) and copies none of it. Nothing a
 user sees changes: PlaneGCS still solves every sketch.
