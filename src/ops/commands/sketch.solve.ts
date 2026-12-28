@@ -4,7 +4,7 @@
 // solved the sketch, so it reports the last solve.
 
 import { defineCommand } from "../registry.js";
-import { array, integer, nullable, object, oneOf, optional, sketchRef, text } from "../schema.js";
+import { array, integer, nullable, object, oneOf, optional, sketchRef, string, text } from "../schema.js";
 
 export const sketchSolve = defineCommand({
   id: "sketch.solve",
@@ -15,7 +15,7 @@ export const sketchSolve = defineCommand({
     status: oneOf(["solved", "failed"], "upstream's values: the last solve converged without conflicts, or did not"),
     dof: nullable(integer(), "degrees of freedom left (0: fully constrained); null when the solve failed"),
     failing: array(text(), {}, "the constraints the solver names as conflicting"),
-    reason: optional(text(undefined, "why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer")),
+    reason: optional(string("why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer")),
     redundant: array(text(), {}, "constraints that hold but add nothing"),
     solver: text(undefined, "the solver that produced the positions"),
     profiles: integer("closed regions the sketch has now"),

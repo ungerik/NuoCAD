@@ -38047,8 +38047,6 @@
           },
           "reason": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
             "x-kind": "text",
             "description": "why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer"
           },
@@ -42946,8 +42944,6 @@
           },
           "reason": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
             "x-kind": "text",
             "description": "why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer"
           },
