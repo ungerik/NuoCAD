@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the kernel module of this checkout, built by scripts/kernel/dev.sh, into the files of its GitHub release
-# kernel-<name> and checks them. It uploads nothing unless asked twice, and no workflow runs it: the first published module
-# needs the owner's word, as it gives OCCT to others (docs/kernel-api.md, "Publishing a module").
+# kernel-<name> and checks them. No workflow publishes with it (scripts/kernel/lane-occt.sh runs it without --publish
+# to pack and check); it uploads nothing unless asked twice, with the owner's word (docs/kernel-api.md, "Publishing a module").
 #
 #   scripts/kernel/publish.sh             packs into kernel/build/release, checks, and says what a release would hold
 #   NUOCAD_KERNEL_PUBLISH=<name> scripts/kernel/publish.sh --publish

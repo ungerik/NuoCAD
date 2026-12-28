@@ -125,7 +125,8 @@ differs; members that did not run (`NOT RUN`); members that passed without the h
 - `--json <file>`: writes all of the above (tallies, every failure or missing-member list, and an overall `ok`) as JSON.
   Naming test files narrows the run to the set's members in those files.
 
-- `--every-test`: every test and recorded session in place of the frozen set ("Every test, with bodies handed over").
+- `--every-test`: every test and recorded session in place of the frozen set ("Every test, with bodies handed over"). It
+  requires `--second` and does not go with `--alone`, and a run with no compared call or no passed test is no agreement.
 
 All four scripts in `scripts/kernel/` (`compare.ts`, `frozen-set.ts`, `timing.ts`, `occt-classes.ts`) follow the same
 command-line rules: `--help` exits 0, and an unknown flag or a flag without its value exits 2. The scripts ignore
@@ -139,7 +140,8 @@ KERNEL=both KERNEL_SET=frozen KERNEL_SECOND=tests/kernel-gate/module.ts bunx vit
 ```
 
 `KERNEL` is `today`, `second` or `both`. `KERNEL_SET=frozen` runs only the file's tests that belong to the frozen set
-and skips the rest; without it, the file's other tests also run and fail on methods outside the slice. Setting
+and skips the rest; without it (and without `--every-test`), the file's other tests also run and fail on methods outside
+the slice. Setting
 `KERNEL_SECOND`, `KERNEL_DISTURB` or `KERNEL_REPORT` without `KERNEL=second` or `both` is refused, so a run cannot pass
 silently while comparing nothing, and `KERNEL_DISTURB` must be `1` or unset. Under `KERNEL=both`, a test gets today's
 results in any case, so it goes on as if the second adapter were not there, and fails when it ends if any call differed.
@@ -166,9 +168,10 @@ is there and before the methods round it are.
   replaces functions of it.
 
 On 2026-12-28 it compared 89,000 calls of the 13 methods in 9,500 tests, where the frozen set compares 26,000, and found
-two faults of the slice that the set does not reach: an edge that no triangle of a face ran along had no line, and bodies
-written as bytes lost what they shared when one was a part of another. Both are fixed. **It does not take the frozen set's
-place:** what the gate's go rests on is the set, and it is unchanged.
+two faults of the slice that the set does not reach — an edge that no triangle of a face ran along had no line, and bodies
+written as bytes lost what they shared when one was a part of another — and one of today's adapter (measuring a gap
+changed the body it asked about; fixed in `faceBoolean` in `src/kernel/replicad.ts`). All three are fixed. **It does not
+take the frozen set's place:** what the gate's go rests on is the set, and it is unchanged.
 
 ### Plugging in a second adapter
 
@@ -204,8 +207,9 @@ What the adapter has to do:
 - **Failures.** Throw the app's own `KernelFailure` imported from `src/kernel/types.ts`, with the same operation,
   sentence and input summary. The harness reports another class even with the same sentence, because the app checks the
   class (`instanceof KernelFailure`): for example, it tries a failed boolean again tool by tool only then.
-- **Methods outside the slice** do not have to exist. The harness stops such a call before the adapter sees it, with an
-  error that names the method. It is reported even if the app catches it, and never answered by today's adapter.
+- **Methods outside the slice** do not have to exist. Without `--every-test`, the harness stops such a call before the
+  adapter sees it, with an error that names the method; it is reported even if the app catches it, and never answered by
+  today's adapter. With `--every-test` (an adapter with `carrying`), such calls are left to today's adapter.
 - **Files.** Some tests run with a browser environment, which cannot load a module from outside the repository. Built
   files belong inside it, for example under `node_modules/.cache/`.
 
@@ -236,7 +240,8 @@ returned, so a wrong body is found at the call that made it. Two results agree w
   edges that two triangles run the same way. For display meshes, normals have length 1 and point to the side the
   triangle faces (with no extra wrong corners on flat faces, and up to 1% or 2 corners on curved ones); each edge's line
   follows the same path within tolerance and has the same total length, with no extra loose line points outside edges.
-  Finally, the whole mesh encloses the same volume.
+  Finally, the whole mesh encloses the same volume;
+- of `triangles`, positions are `Float64Array` and compared in double precision.
 
 A result that can't be read (numbers that are none, a triangle on a point that is not there, a missing field) is a
 difference too, and never throws into the command that asked.
@@ -255,7 +260,10 @@ how many meshes have the same triangles.
   were not seen and are in no list. Consequence for step KM0 (the kernel gate): these run on the new module only once
   the app itself uses it (step KM3, switching the app to the new module).
   `tests/kernel-gate/test-kinds.ts` lists, since step KM1, every file that measures an adapter itself or reaches past the
-  interface, and what becomes of it; the rest run on any adapter.
+  interface, and what becomes of it. Besides those, files that start a kernel of their own through `loadCadRuntime`
+  (`library`, `mcp`, `mcp-export-paths`, `mcp-design-links`, `mcp-extensions`, `mcp-server`, `formats`, `mesh-paint`,
+  `compare-designs`, and the bridge and desktop-agent tests via `tests/bridge-support.ts`, among others) run on the new
+  module only once the app uses it (step KM3); the rest run on any adapter.
 - **Other triangles and normal directions on the right side.** Other triangulations of the same faces are counted, not
   reported as differences, as long as their triangle counts stay close. For display meshes, a normal on the wrong side
   or not of length 1 is reported; other variations in normal direction on the right side are not.

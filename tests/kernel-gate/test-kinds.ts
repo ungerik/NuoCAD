@@ -1,7 +1,9 @@
 // What becomes of each test file when today's adapter goes (docs/plans/2026-12-27-occt-kernel-module.md, "Moving the
 // families": the tests are of three kinds). This names the files of two kinds. Every other test file is of the third: it
 // calls GeometryKernel or the commands, as an agent would, and runs on any adapter unchanged once tests/support.ts gives it
-// one. tests/kernel-test-kinds.test.ts looks for files that belong here and are missing.
+// one — except files that start a kernel of their own through loadCadRuntime (such as library, mcp*, formats, mesh-paint,
+// compare-designs, and the bridge and desktop-agent tests), which run on the new module only once the app uses it (step
+// KM3). tests/kernel-test-kinds.test.ts looks for files that belong here and are missing.
 //
 // A file is listed for some of its tests: the rest of it are tests of behaviour.
 

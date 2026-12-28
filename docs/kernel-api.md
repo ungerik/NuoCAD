@@ -2,18 +2,21 @@
 
 What NuoCAD's own geometry kernel (`kernel/`: OpenCascade behind a C++ shim and a Rust kernel, as one WebAssembly module)
 is asked and what it answers. The types say most of it: they are written in Rust, in [`kernel/api`](../kernel/api/src/lib.rs),
-and `cargo run -p xtask -- types` writes the TypeScript types and the JSON Schemas in
+and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types and the JSON Schemas in
 [`src/kernel/generated/`](../src/kernel/generated/api.ts) from them. This document says what types cannot.
 
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
-types cover every operation; the module has 13 of them so far, and step KM2 (moving the operations) adds the rest family by
-family. "Built" and "planned" below mean that difference.
+types cover every operation; the module has 13 of the 75 methods so far (and the session's three), and step KM2 (moving the
+operations) adds the rest family by family. "Built" and "planned" below mean that difference. Sessions, deadlines,
+reproduction files and the debug area described here are the solids module's; the sketch solver's are in
+[kernel/README.md](../kernel/README.md).
 
 Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-goes) ·
 [Mesh bodies](#exact-bodies-and-mesh-bodies) · [JSON](#what-json-cannot-carry) · [Failures](#failures) ·
 [Reproduction files](#reproduction-files) · [Changes to `GeometryKernel`](#what-changed-in-geometrykernel-and-what-did-not) ·
-[The generated files](#the-generated-files) · [One name for a module](#one-name-for-a-module) ·
-[Publishing](#publishing-a-module) · [OCCT's newest release](#occts-newest-release)
+[The generated files](#the-generated-files) · [Where KM1 differs from the plan](#where-km1-differs-from-the-plan) ·
+[One name for a module](#one-name-for-a-module) · [Publishing](#publishing-a-module) ·
+[OCCT's newest release](#occts-newest-release)
 
 ## Requests
 
@@ -30,12 +33,14 @@ envelope:
   deleted whether that is the kernel's own record (`exact`), read off the geometry (`inferred`) or not known (`unknown`).
 - `notices` are what a user should hear of a result that was built all the same. What a caller acts on is a field of `value`,
   never a notice.
-- `spent` is the time by stage, and with a deadline how often the kernel looked at it and how late it stopped.
+- `spent` is the time by stage, and with a deadline `spent.asked` is how often the kernel looked at it (`0` where it could
+  not have stopped). How long a stopped request ran is `afterMs` of the failure kind `stopped`.
 
 There are 78 operations. 75 are the methods of `GeometryKernel` (`src/kernel/types.ts`; its 76th, `memoryBytes`, the client
-answers itself), under the same names, and three are the session's own. `FAMILIES` in the generated file lists them; a family
-is one file in `kernel/api/src`, one in `kernel/ops/src/family` and one in `tests/kernel-gate/families`, so that two of them
-can be moved in step KM2 at the same time without meeting in a file.
+answers itself), under the same names, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
+the six operation families is one file in `kernel/api/src`, one in `kernel/ops/src/family` and one in
+`tests/kernel-gate/families`, so that two of them can be moved in step KM2 at the same time without meeting in a file;
+`session` has only `kernel/ops/src/family/session.rs`, and its request types live in `kernel/api/src/request.rs`.
 
 | Family | Operations | What it holds |
 |---|---|---|
@@ -53,21 +58,24 @@ TypeScript knows both sides. An operation the module does not have yet is refuse
 
 **Rules that hold for all of them.** Lengths are millimetres. An angle's type is `Degrees` or `Radians`: they stay as today's
 methods have them, because the methods keep their signatures until step KM7, and the type says which one it is. Faces, edges
-and corners come in an order the API defines (the order in which OCCT's explorer first meets each one), never in the order of
-a map keyed by addresses. A body is never changed: what an operation needs to change it does on a copy. No name of OCCT's
-appears in the types.
+and corners come in an order the API defines — faces in the order in which OCCT's explorer first meets each one, and the
+edges and corners of a body with names in the order of their roles (`by_role` in `kernel/ops/src/names.rs`) — never in the
+order of a map keyed by addresses. A body is never changed: what an operation needs to change it does on a copy. No name of
+OCCT's appears in the types.
 
 **A deadline** (`Budget.deadlineMs`) is a duration from the start of the call. OCCT looks at the clock only at some points of
 booleans, meshing, offsets and STEP transfer, and never in fillets, chamfers, prisms, sweeps, lofts and revolves, so a stop
-can come late or not at all; `spent` says which. A stopped step has not failed: replay sets no deadline, or what a design
-builds would hang on how fast the machine is.
+can come late or not at all: `spent.asked` says how often the kernel looked (`0` where it could not have stopped), and for a
+stopped request `afterMs` of the failure kind `stopped` says how long it ran. A stopped step has not failed: replay sets no
+deadline, or what a design builds would hang on how fast the machine is.
 
 ## Bodies: who holds one, and when it goes
 
 **What a body is.** A module that was loaded is an *instance*: its memory holds everything. In it are *sessions*, each a set of
 bodies. TypeScript has only a `BodyId`, `{session, serial}`. A session gives a serial once and never again, so an id kept too
-long can name nothing, but never another body; one that names nothing is refused with the refusal `missing`. A serial stays
-below 2⁵³, which a JavaScript number holds exactly.
+long can name nothing, but never another body; one that names nothing is refused with the refusal `missing`. A `BodyId` is
+valid only in the kernel instance that gave it, because session numbers restart in each instance. A serial stays below 2⁵³,
+which a JavaScript number holds exactly.
 
 **Which session a body belongs to.** One open design has one session, and everything built while it is open goes into it:
 
@@ -80,7 +88,7 @@ below 2⁵³, which a JavaScript number holds exactly.
 | an extension's own work through the kernel | its own | the same |
 
 A body goes from one session to another only as bytes (`writeBodies`, `readBodies`). Bodies written together keep the faces
-they share.
+they share. `readBodies` with `apart: true` refuses bytes that hold one body and no group (compound).
 
 **Who holds a body.** These are today's holders, each with what ends its hold:
 
@@ -90,7 +98,8 @@ they share.
 | a replay's state (`ReplayState`: its bodies, those of earlier steps in `history`, STEP parts) | what the design looked like at a revision | the next state takes its place and no reader has it |
 | a fork, and each state kept for a comparison (`DesignStates.kept`) | all it built and all it took from the replayer it came from | it is dropped |
 | a STEP file that was read (`Replayer.stepReads`) | the bodies of the file | the least recently used goes, or its asset does |
-| something derived and kept beside its source: a placed copy (`placedBodies`), the tool made from picked faces (`faceSets`), a mirrored body | the derived body | the *source* is released: it can't be asked for without it |
+| something derived and kept beside its source: a placed copy (`placedBodies`, limited per body in `placedBody` to as many places as it stands in now and 16 more) or the tool made from picked faces (`faceSets`) | the derived body | the *source* is released: it can't be asked for without it |
+| a mirrored body (`this.mirrored` in `src/ops/replay.ts`, keyed by the mirrored body) | the *source* body | the mirrored body is released |
 | a split between its two requests (`split`, `joinLumps`) | the pieces the cuts left | its step is built; `joinLumps` copies what it joins |
 | a call that is running | its operands | it returns |
 
@@ -98,9 +107,10 @@ What the module makes on its way inside one operation belongs to no holder. It i
 failed or stopped; bodies are entered into the session last, so a failure leaves the session as it was.
 
 **How holds are counted.** By body and holder, in the client: a body is released when its last holder lets it go. A holder
-takes a hold on each body once, however often the body stands in it, and lets go of all of them at once when it ends. A body
-that is derived is held by its source, so it is released with it. The module counts nothing: `release` is final there, and one
-for a body that is gone does nothing.
+takes a hold on each body once, however often the body stands in it, and lets go of all of them at once when it ends. A
+placed copy or face-set tool is held by its source and released with it; a mirrored body holds its source until the mirrored
+body is released. `KernelSession.release` frees only bodies of its own session. The module counts nothing: `release` is final
+there, and one for a body that is gone does nothing.
 
 **What of this is built.** The ids, the sessions, `release` and `close` are. While `GeometryKernel` is the interface
 (until step KM7), nothing in it says that a body is let go, so the count cannot be kept yet. `ModuleKernel` stands in for it
@@ -137,7 +147,7 @@ A request crosses as JSON with buffers beside it, and so does the answer (`src/k
 
 | Case | On the way in | On the way out |
 |---|---|---|
-| A number that is not finite, which JSON writes as `null` | The client refuses the request and names the place: "every number must be finite, and `profiles.0.outer.segments.2.to.1` is not". One exception: the points edges are picked by, where the operation itself answers that no edge is there; they cross as `null` | The answer becomes a failure of kind `notBuilt`, "the kernel measured something that is not a finite number", with the place in its debug record, and the bodies it had made are freed. A `null` in an answer therefore always means what its type says |
+| A number that is not finite, which JSON writes as `null` | The client refuses the request and names the place: "every number must be finite, and `profiles.0.outer.segments.2.to.1` is not". One exception: the lists of midpoints by which edges are picked (`edges` and `holes`, `PICKED` in `src/kernel/client/crossing.ts`), where the operation itself answers that no edge is there; they cross as `null`. A single point (`at` of `edgeCurve`, `edgePieces`, `edgesAt` and a patch's edge) is refused like any other number | The answer becomes a failure of kind `notBuilt`, "the kernel measured something that is not a finite number", with the place in its debug record, and the bodies it had made are freed. A `null` in an answer therefore always means what its type says |
 | Bulk numbers and files: `Float32Array`, `Float64Array`, `Uint32Array`, `Uint8Array` | Beside the text, which says `{"buffer": n}` where the n-th belongs. At any depth | The same. Every one is a copy that JavaScript owns: a view would end when the module's memory grows |
 | Integers of 64 bits | None is asked for | Ids, counts and sizes stay below 2⁵³ and are numbers |
 | The sign of zero | Lost: `-0` arrives as `0`. No operation tells them apart | Kept |
@@ -166,17 +176,18 @@ caller branches on:
 `debug` is for developers and agents, and no sentence depends on it: the call into C++ that failed with OCCT's exception, the
 stages with their times, every way that was tried and every check with its result, how many faces and edges each input had and
 what was built last, OCCT's own messages, the memory, the number of live bodies and the module's name. After a trap it is read
-from a fixed area of the dead instance's memory, where every entry has a check value; an entry that does not check is called
-unreadable. `bun scripts/kernel/symbols.ts <module folder> < stack.txt` gives a trap's stack its function names and source
-lines.
+from a fixed area of the dead instance's memory, where every entry has a check value; an entry that does not check is
+reported as "being written" (`failed` in `src/kernel/client/instance.ts`).
+`bun scripts/kernel/symbols.ts <module folder> < stack.txt` gives a trap's stack its function names and source lines.
 
 Until step KM7, `ModuleKernel` throws a failure as today's `KernelFailure`, which carries the whole failure in `failure`.
 
 ## Reproduction files
 
 `reproductionOf` (`src/kernel/client/reproduction.ts`) makes one JSON file of a failure: the request with its buffers, the
-bodies it names as bytes, the failure and the module's name. `reproduce` runs it in a session of its own. It sets a request's
-deadline again only where the request did not end in time: on a slower computer, one that did could be stopped.
+bodies it names as bytes, the failure and the module's name. It refuses a request that came after its session was closed,
+whether the session was traced or not. `reproduce` runs it in a session of its own. It sets a request's deadline again only
+where the request did not end in time: on a slower computer, one that did could be stopped.
 
 - **A failure that hangs on its inputs alone** needs nothing else, and any session can write its file.
 - **One that hangs on what the session did before** needs the requests before it, and so does any failure after a trap, when no
@@ -211,11 +222,13 @@ Looked at and left:
 
 ## The generated files
 
-`cargo run -p xtask -- types` writes [`api.ts`](../src/kernel/generated/api.ts) and
+`cargo run -p xtask -- types` (run in `kernel/`) writes [`api.ts`](../src/kernel/generated/api.ts) and
 [`api.schema.json`](../src/kernel/generated/api.schema.json); `--check` fails where they are out of date, and the kernel's lane
 runs it. The third file, [`sketch.ts`](../src/kernel/generated/sketch.ts), holds the requests of the sketch solver, which is a
 WebAssembly file of its own ([kernel/README.md](../kernel/README.md)); they share the envelope and the failures, and have no
 JSON Schema yet. `Request` is the schema `#/$defs/Request`; the answer to `op` is `#/$defs/answered.Answers/properties/<op>`.
+In the JSON Schema, `edges` and `holes` midpoints accept `null` for a number that is not finite, and `#/$defs/done` accepts
+any `value`.
 
 Until step KM4 (replicad goes), `src/kernel/types.ts` stays written by hand and `tests/kernel-api.test.ts` checks that each of
 its types and the generated one accept each other, a body counting as its id. Four differ, all around STEP, because a body of a
@@ -225,28 +238,46 @@ The generated files and the client in `src/kernel/client/` are under the kernel'
 and use nothing else of NuoCAD (`tests/licences.test.ts`). `src/kernel/module.ts`, `requests.ts` and `types.ts` connect them
 to NuoCAD and are under its Business Source License.
 
+## Where KM1 differs from the plan
+
+Five points of [the kernel plan](plans/2026-12-27-occt-kernel-module.md) were built differently in step KM1 (the API):
+
+- **History marks are per operation, not per name.** `History` marks `generated`, `modified` and `deleted` as `exact`,
+  `inferred` or `unknown` for the operation as a whole, not on each individual face or edge name. Step KM2 can add per-name
+  marks.
+- **Accuracy reached is not in `Spent`.** Step KM2 can add it.
+- **Requests are checked against the JSON Schemas in tests only,** not in development builds: the Rust side deserialises
+  every request into its typed structs and refuses a malformed request anyway (`refused`, `request`).
+- **`SavedCall` holds no C++ shim calls and no times for a failed call.** Step KM2 can add them.
+- **Interface changes came with the API in one pull request.** The plan wanted each change to `GeometryKernel` in a pull
+  request of its own first; KM1's five changes were made in pull request #150 over today's adapter with their tests.
+
 ## One name for a module
 
 `scripts/kernel/module-id.sh` prints the name of the module that a checkout's sources make: 16 hex digits of a hash over OCCT's
-line in `licenses/sources.txt` and over every source, manifest, lock file, patch and toolchain version below `kernel/`. The
-flags are in `kernel/xtask`, so they are in it too. It reads files only, and gives the same on a Mac and in the container. The
-module answers with it (`buildInfo().id`), and its folder has it in `nuocad-kernel.id`. A checked build adds its variant
-(`…-asan`).
+line in `licenses/sources.txt` and over every source, manifest, lock file, patch and toolchain version below `kernel/` except
+`kernel/sketch/` and `kernel/wasm-sketch/`, which build the separate sketch solver WebAssembly file. The flags are in
+`kernel/xtask`, so they are in it too. It reads files only, and gives the same on a Mac and in the container. The module
+answers with it (`KernelInstance.build.id` in TypeScript), and its folder has it in `nuocad-kernel.id`. A checked build adds
+its variant (`…-asan`).
 
 | Script | What it does |
 |---|---|
 | `scripts/kernel/dev.sh` | builds the module into `kernel/build/module`: the two files of the module, its symbols file and source map, its name, and `LICENCES.txt` |
 | `scripts/kernel/lane-occt.sh --checked assert\|asan\|ubsan` | builds and tests a checked build; it never ships |
-| `scripts/kernel/fetch.sh` | gets the published module of this checkout's name, or says in one line that there is none and how to build it |
+| `scripts/kernel/fetch.sh` | gets the published module of this checkout's name, or says in one line that there is none and how to build it; if it stops halfway, it puts the old folder back |
 | `scripts/kernel/fetch.sh --check` | says whether the folder has this checkout's module; the module's tests and the comparison ask it first, so they never test a stale one |
-| `scripts/kernel/source-archive.sh` | makes the archive that building the module again takes; with `--rebuild` it proves that |
+| `scripts/kernel/source-archive.sh` | makes the archive that building the module again takes (needs Docker, exiting 3 without it, and refuses `NUOCAD_KERNEL_OCCT_SOURCE`); with `--rebuild` it always makes the archive anew and proves that |
 | `scripts/kernel/publish.sh` | packs a release and checks it; uploads only when asked twice |
-| `scripts/kernel/newest.sh` | builds at OCCT's newest release and reports |
+| `scripts/kernel/newest.sh` | builds at OCCT's newest release and reports (needs Docker, exiting 3 without it) |
+
+No build links OCCT libraries that were built with a patch left out unless `NUOCAD_KERNEL_LEAVE_OUT=1` is set.
 
 ## Publishing a module
 
 No module is published. The first one needs the owner's explicit yes, because it gives OpenCascade, linked with NuoCAD's
-kernel, to others. No workflow calls the publishing script, and a test holds that. What is ready:
+kernel, to others. No workflow publishes with the publishing script (the kernel lane runs it without `--publish` to pack and
+check the release files, uploading nothing, `scripts/kernel/lane-occt.sh`), and a test holds that. What is ready:
 
 - **Where:** a GitHub release `kernel-<name>` of this repository, never marked as the latest (the plan's decision 2). It holds
   the module with `LICENCES.txt`, the symbols, the source archive, and `SHA256SUMS`.

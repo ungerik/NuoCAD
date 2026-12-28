@@ -485,9 +485,10 @@ KM1 decided each ([`../kernel-api.md`](../kernel-api.md#what-changed-in-geometry
 data, `split` as two requests, notices, many points in `where` and a `memoryBytes` that always answers are made; the rest
 stays, or waits for KM7.
 
-How a change lands: on `main` first, over today's adapter, in a pull request of its own with its tests. Both
-adapters then implement the same interface, and the comparison of KM2 keeps working. A change that today's adapter
-cannot express, such as a budget, waits for KM3.
+How a change lands: on `main` first, over today's adapter, in a pull request of its own with its tests (KM1's five
+changes came with the API in one pull request, landed over today's adapter with their tests). Both adapters then
+implement the same interface, and the comparison of KM2 keeps working. A change that today's adapter cannot express,
+such as a budget, waits for KM3.
 
 ## The TypeScript API
 
