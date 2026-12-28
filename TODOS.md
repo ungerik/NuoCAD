@@ -971,6 +971,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     crash carries a reproduction file (`SolverCrashed.file`);
   - measure the search for the last solved state (`lastSolved` in `src/ops/replay.ts`) on long designs, since it has no
     limit on how far back it looks;
+  - refuse the rest of what NuoCAD's model refuses first when a request comes from elsewhere (`kernel/sketch/src/upstream.rs`):
+    Tangent of two lines, Smooth of a line and a circle or of curves that share no end, a pattern's radius of a line, and
+    Equal of a circle and an ellipse are taken today;
+  - keep a change made by hand to solidcraft's source where its files could not all be fetched: `scripts/kernel/solver-source.sh`
+    checks the source out over it then;
   - remove PlaneGCS, its guards for its own faults, and its restart after running out of memory.
 
   Stopping a solve waits for three changes upstream ([the report](docs/kernel-gate-ks0.md), "Stopping a solve"); until
