@@ -129,8 +129,8 @@ export class Context {
   // Running steps.
 
   /** Runs a step, or throws LeftOut with the command's own reason. */
-  run(command: string, given: Record<string, unknown>): OpResult {
-    this.ops.setActiveComponent(this.component);
+  run(command: string, given: Record<string, unknown>, component = this.component): OpResult {
+    this.ops.setActiveComponent(component);
     // What comes straight out of the file goes on as it is, not as the copy that remembers what was read.
     const params = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, this.reads.raw(v)]));
     const intent = `From solidcraft: ${nameOf(this.current)}`.slice(0, MAX_INTENT_CHARS);
@@ -182,9 +182,9 @@ export class Context {
   }
 
   /** Runs a step, or gives its reason. */
-  attempt(command: string, params: Record<string, unknown>): OpResult | string {
+  attempt(command: string, params: Record<string, unknown>, component = this.component): OpResult | string {
     try {
-      return this.run(command, params);
+      return this.run(command, params, component);
     } catch (e) {
       if (e instanceof LeftOut) return e.message;
       throw e;
@@ -310,8 +310,20 @@ export class Context {
     if (!own.length) throw new LeftOut("the component it applies to has no solid body");
     return own;
   }
+  /** The solid bodies of a component, as the file has them: a body it moved there counts already, though it is moved at the
+   *  end of the conversion only. */
   private solidsOf(component: string): string[] {
-    return [...builtDesign(this.ops).bodies].filter(([, b]) => b.component === component && this.kernel.openEdges(b.body) === 0).map(([n]) => n);
+    const moved = this.movedBodies();
+    return [...builtDesign(this.ops).bodies].filter(([n, b]) => (moved.get(n) ?? b.component) === component && this.kernel.openEdges(b.body) === 0).map(([n]) => n);
+  }
+  /** The bodies the file has in another component than their feature's, by NuoCAD's names, and that component. */
+  movedBodies(): Map<string, string> {
+    const moved = new Map<string, string>(), records = this.document["body_components"];
+    for (const [name, id] of Object.entries(isObject(records) ? records : {})) {
+      const body = this.findBody(name), to = typeof id === "number" ? this.components.get(id) : undefined;
+      if (body !== undefined && to !== undefined) moved.set(body, to);
+    }
+    return moved;
   }
   private ownBodies(op: string): Record<string, unknown> {
     const own = this.solidsOf(this.component);

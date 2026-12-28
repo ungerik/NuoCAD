@@ -209,6 +209,12 @@ describe("a round with a radius per edge", () => {
     expect(volumes).toEqual({ P: expect.closeTo(1000 - off(1) - off(2), 6), Q: expect.closeTo(1000 - off(1) - off(2), 6) });
   });
 
+  it("says that rounds of different radii that meet make another corner", async () => {
+    const at = (edges: number[][]) => converted(documentOf([PLATE, round({ edges, edge_radii: ["1", "2"] })]));
+    expect(what((await at([[0, -5, 10], [5, 0, 10]])).report)).toEqual([expect.stringContaining("the corner is shaped differently")]);
+    expect((await at([[0, -5, 10], [0, 5, 10]])).report.changed).toEqual([]);
+  });
+
   it("rounds the edges of a face it picks too", async () => {
     const of = async (over: Json) => (await converted(documentOf([PLATE, round(over)]))).volumes["P"]!;
     const top = await of({ edges: [], faces: [[0, 0, 10]] });
@@ -299,6 +305,25 @@ describe("where things stand", () => {
     expect(volumes).toEqual({ P: expect.closeTo(1000, 6), Q: expect.closeTo(1000 - 8 - 10 * Math.PI, 6) });
   });
 
+  it("counts a body the file moved into a component among that component's", async () => {
+    const arm = { components: [{ id: 1, name: "Arm", parent: 0 }], occurrences: [{ id: 1, component: 1, parent: 0 }] };
+    const bodies = [PLATE, box(2, "Q", [20, 0, 0], [10, 10, 10])], long = [0, 0, 0], size = [40, 2, 2];
+    const cut = (over: Json) => converted(documentOf([...bodies, box(3, "", long, size, { operation: "cut", body_names: [], ...over })], { ...arm, body_components: { Q: 1 } }));
+    const scoped = await cut({ participants: ["*component:1"] });
+    expect(scoped.report.left_out).toEqual([]);
+    expect(scoped.volumes).toEqual({ P: expect.closeTo(1000, 6), Q: expect.closeTo(1000 - 40, 6) });
+    // Without a scope it reaches its own component's bodies only: Q is none of the design's own any more.
+    const own = await cut({});
+    expect(own.volumes).toEqual({ P: expect.closeTo(1000 - 20, 6), Q: expect.closeTo(1000, 6) });
+  });
+
+  it("parts a body of another component that a scoped cut goes through", async () => {
+    const arm = { components: [{ id: 1, name: "Arm", parent: 0 }], occurrences: [{ id: 1, component: 1, parent: 0 }] };
+    const { report, volumes } = await converted(documentOf([box(1, "A", [0, 0, 0], [10, 10, 10], { component: 1 }), box(2, "", [4, -1, -1], [2, 12, 12], { operation: "cut", participants: ["*component:1"], body_names: ["A (1)"] })], arm));
+    expect(report).toMatchObject({ left_out: [], changed: [] });
+    expect(volumes).toEqual({ A: expect.closeTo(400, 6), "A (1)": expect.closeTo(400, 6) });
+  });
+
   it("takes from the projected halves of a circle the one the file has", async () => {
     const points = (link: Json) => [{ id: "origin", pos: [0, 0], fixed: true }, { id: "q0", pos: [2, 0], ...link }, { id: "q1", pos: [-2, 0], ...link }];
     const arcs = (link: Json) => [{ id: "low", type: "arc", c: 0, a: 2, b: 1, ...link }, { id: "high", type: "arc", c: 0, a: 1, b: 2, ...link }];
@@ -369,6 +394,23 @@ describe("files a design holds", () => {
     expect(made.angle).toBeCloseTo(90, 9);
     expect(made.component).toBe(ops.getState().components!.find((c) => c.name === "Arm")!.id);
     expect(what(report)).toEqual([expect.stringContaining("stretched"), expect.stringContaining("hidden")]);
+  });
+
+  it("lays a canvas with the axes solidcraft has", async () => {
+    const png = read("images/palette.png"), picture = nameOf(png, "png"), XZ = { type: "origin", name: "XZ" };
+    const laid = async (plane: Json, over: Json = {}) => {
+      const { ops, report } = await converted(packed([PLATE], { [picture]: png }, { canvases: [{ name: "Plan", image_blob: picture, plane, center: [1, 2], width: 4, ...over }] }));
+      return { plane: ops.getState().canvases[0]!.plane, report };
+    };
+    // Saved before solidcraft laid them upright: its top along -Z.
+    const old = await laid(XZ), now = await laid({ type: "flipped", base: XZ });
+    expect([old.plane.yDir[2], now.plane.yDir[2]]).toEqual([-1, 1]);
+    expect([...what(old.report), ...what(now.report)]).toEqual([]);
+    const frame = (origin: number[], x: number[]) => ({ type: "face", at: [0, 0, 10], plane: { origin, x_dir: x, y_dir: [-x[1]!, x[0], 0] } });
+    const moved = await laid(frame([3, 2, 10], [0, 1, 0]));
+    expect(moved.plane).toMatchObject({ origin: [3, 2, 10], xDir: [0, 1, 0] });
+    expect(what(moved.report)).toEqual([expect.stringContaining("another way")]);
+    expect(what((await laid(XY, { component: 7 })).report)).toEqual([expect.stringContaining("its component is not in the design")]);
   });
 
   it("brings in a mesh and a canvas", async () => {

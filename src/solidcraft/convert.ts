@@ -195,10 +195,7 @@ function addComponents(c: Context, part: Part): void {
 /** Puts the bodies in other components than their feature's, as the file has them. */
 function moveBodies(c: Context, part: Part): void {
   const groups = new Map<string, string[]>();
-  for (const [name, id] of Object.entries(isObject(c.document["body_components"]) ? c.document["body_components"] : {})) {
-    const body = c.findBody(name), to = typeof id === "number" ? c.components.get(id) : undefined;
-    if (body !== undefined && to !== undefined && builtDesign(c.ops).bodies.get(body)!.component !== to) groups.set(to, [...(groups.get(to) ?? []), body]);
-  }
+  for (const [body, to] of c.movedBodies()) if (builtDesign(c.ops).bodies.get(body)!.component !== to) groups.set(to, [...(groups.get(to) ?? []), body]);
   for (const [component, bodies] of groups) part(bodies.join(", "), "component", () => void c.run("component.move_bodies", { bodies, component }));
 }
 
@@ -324,13 +321,32 @@ function addCanvases(c: Context, part: Part): void {
       const blob = text(k["image_blob"]), bytes = blob ? c.file.blob(blob) : { what: "its image is not in the file" };
       if ("what" in bytes) throw new LeftOut(bytes.what);
       const center = Array.isArray(k["center"]) ? { x: Number(k["center"][0]), y: Number(k["center"][1]) } : null;
-      c.run("canvas.insert", { path: c.asset(bytes), plane: c.plane(k["plane"]), ...(center ? { center } : {}), ...(typeof k["width"] === "number" ? { width: k["width"] } : {}), ...(typeof k["angle"] === "number" ? { angle: k["angle"] * DEG } : {}), ...(k["flip"] === true ? { flip: true } : {}), ...(typeof k["opacity"] === "number" ? { opacity: k["opacity"] } : {}), ...(text(k["name"]) ? { name: k["name"] } : {}) });
+      insertCanvas(c, k["plane"], { path: c.asset(bytes), ...(center ? { center } : {}), ...(typeof k["width"] === "number" ? { width: k["width"] } : {}), ...(typeof k["angle"] === "number" ? { angle: k["angle"] * DEG } : {}), ...(k["flip"] === true ? { flip: true } : {}), ...(typeof k["opacity"] === "number" ? { opacity: k["opacity"] } : {}), ...(text(k["name"]) ? { name: k["name"] } : {}) });
+      if (typeof k["component"] === "number" && !c.components.has(k["component"])) c.note("its component is not in the design: it stands in the design itself, unplaced");
       if (typeof k["height"] === "number") c.note("it is stretched in solidcraft, and keeps its image's shape here");
       if (isSet(k["anchor"])) c.note("it stays where it was: it follows the points of its sketch no longer");
       if (k["visible"] === false) c.note("it is hidden in solidcraft, and shows here");
     });
   }
   c.current = {};
+}
+
+/** Puts an image on the plane `ref`, its axes as upstream has them: NuoCAD turns an image on XZ upright, which upstream does
+ *  by the plane it saves, and may lay the axes on a face another way. */
+function insertCanvas(c: Context, ref: unknown, params: Json): void {
+  const frame = c.frameOf(ref);
+  const type = isObject(ref) ? ref["type"] : undefined;
+  if (type === "construction" && frame) {
+    c.note("it stays at the place its construction plane has now: a canvas follows none");
+    c.run("canvas.insert", { ...params, plane: planeOfFrame(frame) });
+    return;
+  }
+  c.run("canvas.insert", { ...params, plane: c.plane(ref) });
+  const at = c.ops.getState().canvases.at(-1)!.plane;
+  if (!frame || sameFrame(at, frame)) return;
+  if (type === "face") c.note("it stays where it was, no longer on its face: NuoCAD lays the axes on this face another way");
+  if (!c.undo()) throw new LeftOut("NuoCAD could not lay it as solidcraft does");
+  c.run("canvas.insert", { ...params, plane: planeOfFrame(frame) });
 }
 
 /** Compares the bodies with those the file says the design has, where it does. */

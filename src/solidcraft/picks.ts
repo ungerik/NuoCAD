@@ -101,6 +101,23 @@ export class Picks {
     }));
   }
 
+  /** Whether edges of different groups end at the same corner. */
+  meet(groups: readonly (readonly PickRef[])[]): boolean {
+    if (groups.length < 2) return false;
+    const seen: { readonly at: Vec3; readonly group: number }[] = [];
+    for (const [group, refs] of groups.entries()) {
+      for (const { step, role } of refs) {
+        const b = this.ops.displayBodies().find((d) => d.step === step && d.topology?.edges.some((e) => e.role === role));
+        if (!b) continue;
+        for (const at of edgeEnds(this.meshOf(b.body).mesh, this.edgesOf(b).indexOf(role))) {
+          if (seen.some((s) => s.group !== group && distance(s.at, at) <= MESH)) return true;
+          seen.push({ at, group });
+        }
+      }
+    }
+    return false;
+  }
+
   private find(at: Vec3, o: PickOptions, tolerance: number, measure: (b: DisplayBody, p: Vec3) => { readonly role: string; readonly d: number }[]): Picked | null {
     const first = this.ops.displayPlacements().first;
     const from = first.get(o.component) ?? IDENTITY_MAT;
@@ -185,6 +202,15 @@ function boxOf(mesh: DisplayTessellation): Box {
 const outside = (b: Box, p: Vec3): number => Math.hypot(...[0, 1, 2].map((k) => Math.max(0, b.min[k]! - p[k]!, p[k]! - b.max[k]!)));
 
 /** How far `p` is from edge `i` of a tessellated body, by its polyline. */
+/** The two ends of an edge; none for one that closes on itself. */
+function edgeEnds(mesh: DisplayTessellation, i: number): Vec3[] {
+  const e = mesh.edges[i];
+  if (!e?.count) return [];
+  const at = (k: number): Vec3 => [mesh.lines[k * 3]!, mesh.lines[k * 3 + 1]!, mesh.lines[k * 3 + 2]!];
+  const ends = [at(e.start), at(e.start + e.count - 1)];
+  return distance(ends[0]!, ends[1]!) <= MESH ? [] : ends;
+}
+
 function edgeDistance(mesh: DisplayTessellation, i: number, p: Vec3): number {
   const e = mesh.edges[i];
   if (!e) return Infinity;

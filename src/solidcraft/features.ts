@@ -336,8 +336,10 @@ const fillet: Converter = (c, x) => {
     });
     // One step per radius, each after the first finding its edges on the body as the one before left it. The edges of a
     // picked face have no place of their own to be found by again, so their radius goes first.
+    // Of the others the largest is first: a smaller round ends on a larger one, not the other way round.
     const ofFaces = (r: { readonly indices: readonly number[] }) => (r.indices.includes(-1) ? 0 : 1);
-    [...byRadius].sort(([, a], [, b]) => ofFaces(a) - ofFaces(b)).forEach(([radius, { refs, indices }], step) => {
+    if (c.picks.meet([...byRadius.values()].map((r) => r.refs))) c.note("its rounds of different radii meet at a corner, which NuoCAD makes one after the other: the corner is shaped differently");
+    [...byRadius].sort(([p, a], [q, b]) => ofFaces(a) - ofFaces(b) || c.num(q) - c.num(p)).forEach(([radius, { refs, indices }], step) => {
       c.run("solid.fillet", { edges: step === 0 ? refs : unique(indices.map((i) => c.edge(list(x["edges"])[i], list(x["edge_names"])[i], x["body"]))), radius });
     });
   }
@@ -879,7 +881,7 @@ export function separatePieces(c: Context, x: Json): void {
   const splits = type !== "combine" || op !== "join";
   const step = c.steps.get(Number(x["id"]))?.at(-1), names = c.bodyNames.filter((n) => n !== undefined && !c.makers.has(n));
   for (const [body, b] of [...builtDesign(c.ops).bodies]) {
-    if (b.step !== step || b.component !== c.component || c.kernel.openEdges(b.body) !== 0) continue;
+    if (b.step !== step || c.kernel.openEdges(b.body) !== 0) continue;
     const now = c.kernel.lumps(b.body).length;
     const more = now > (c.pieces.get(b.maker) ?? 1);
     if (more && splits) separate(c, body, names);
@@ -899,7 +901,8 @@ function separate(c: Context, body: string, names: (string | undefined)[], depth
   const gap = depth < MAX_PIECES ? gapBetween(lumps.map((l) => c.kernel.measure(l).bbox), depth === 0 ? 1 : -1) : null;
   const upstream = root ?? [...c.makers].find(([, maker]) => maker === held.maker)?.[0] ?? body;
   const next = names.shift() ?? Array.from({ length: MAX_PIECES }, (_, i) => `${upstream} (${i + 1})`).find((n) => !c.makers.has(n));
-  const r = gap ? c.attempt("solid.split_body", { body, plane: gap, ...(next !== undefined ? { body_names: [next] } : {}) }) : "";
+  // In the body's own component, which a feature of another one can have cut it in.
+  const r = gap ? c.attempt("solid.split_body", { body, plane: gap, ...(next !== undefined ? { body_names: [next] } : {}) }, held.component) : "";
   if (typeof r === "string") {
     c.note(`the body ${JSON.stringify(upstream)} is in ${lumps.length} pieces, which solidcraft keeps as bodies of their own and NuoCAD as one`);
     return;
