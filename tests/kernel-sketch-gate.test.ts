@@ -10,7 +10,7 @@ import { Beside, run, solvesDiffer } from "../scripts/kernel/sketch/compare.js";
 import { constraintError, misses, offsetMisses, offSpline } from "../scripts/kernel/sketch/constraint-error.js";
 import { RustSolver, toUpstream, type SketchModule } from "../scripts/kernel/sketch/rust-solver.js";
 import { timingSet, unknownsOf } from "../scripts/kernel/sketch/timing-set.js";
-import { addCircle, addConstraint, addLine, addPoint, curvePoints, emptySketch, type ConstraintKind, type SketchModel } from "../src/sketch/model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, curvePoints, emptySketch, type ConstraintKind, type SketchModel } from "../src/sketch/model.js";
 import { applyOffset } from "../src/sketch/offset.js";
 import { initPlanegcsSolver, type PlanegcsSolver } from "../src/sketch/planegcs.js";
 import type { SketchSolver } from "../src/sketch/solver.js";
@@ -135,6 +135,24 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
     const stays = { solve: () => still } as unknown as Required<SketchSolver>;
     new Beside(stays, moves, out, () => "here").solve(drawn(), { hold: ["p2"] });
     expect((JSON.parse(readFileSync(out, "utf8")) as { differs: string[] }).differs).toContain("rust lets go");
+  });
+
+  it("writes down a held arc whose radius changes, on either solver", () => {
+    const out = path.join(mkdtempSync(path.join(tmpdir(), "gate-")), "solves.jsonl"), m = emptySketch();
+    addArc(m, { pos: [0, 0] }, { pos: [5, 0] }, { pos: [0, 5] }, false, "a1");
+    const report = { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "" } as const;
+    const grows = { solve: (s: SketchModel) => (s.points.forEach((p) => (p.pos = [p.pos[0] * 1.6, p.pos[1] * 1.6])), report) } as unknown as Required<SketchSolver>;
+    new Beside(grows, grows, out, () => "here").solve(m, { holdRadii: ["a1"] });
+    expect((JSON.parse(readFileSync(out, "utf8")) as { differs: string[] }).differs).toEqual(["planegcs lets go", "rust lets go"]);
+  });
+
+  it("does not read a position that is no number as 0", () => {
+    const m = drawn(), points = m.points.map((p) => [...p.pos]) as (number | null)[][];
+    points[1] = [30, null];
+    const module = { request: () => ({ status: "solved", dof: 1, points, radii: [null, null, 5, 2], redundant: [], failing: [], folded: [] }) } as unknown as SketchModule;
+    expect(() => new RustSolver(module).solve(m)).toThrow(/no number/);
+    points[1] = [30, 1];
+    expect(new RustSolver(module).solve(m).status).toBe("ok");
   });
 
   it("refuses to hold a point for a solve where its Fix does not put it, without asking the module", () => {

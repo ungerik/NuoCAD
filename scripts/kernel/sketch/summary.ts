@@ -86,7 +86,7 @@ if (flag === "--check" || flag === "--write") {
   const same = (all: typeof found, was = checked(all)): boolean =>
     JSON.stringify({ ...was, missed: 0 }) === JSON.stringify({ ...found, missed: 0 }) && Object.entries(missed).every(([what, mm]) => mm <= 2 * (was.missed[what] ?? 0)) && (leave.size > 0 || Object.keys(was.missed).every((what) => what in missed));
   // A miss or a distance that is no number is never expected.
-  const lost = [...Object.entries(missed).filter(([, mm]) => !Number.isFinite(mm)).map(([what]) => what), ...files((d) => !Number.isFinite(d.movedEver) || d.moved.some((x) => !Number.isFinite(x.mm)))];
+  const lost = [...("no position" in inputs ? Object.keys(inputs["no position"]!) : []), ...Object.entries(missed).filter(([, mm]) => !Number.isFinite(mm)).map(([what]) => what), ...files((d) => !Number.isFinite(d.movedEver) || d.moved.some((x) => !Number.isFinite(x.mm)))];
   const text = `${JSON.stringify(found, null, 2)}\n`;
   if (lost.length) {
     console.error(`positions that are no numbers, or sketches that are missing: ${lost.join(", ")}`);

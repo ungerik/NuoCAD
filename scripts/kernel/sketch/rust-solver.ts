@@ -357,6 +357,9 @@ export class RustSolver implements SketchSolver {
 
 /** The answer's positions and radii in `model`. */
 export function write(model: SketchModel, up: Upstream, answer: Answer): void {
+  // The module's JSON has null for what is no number, and arithmetic would read it as 0.
+  const round = answer.radii.filter((_, i) => ["circle", "ellipse"].includes(model.curves[i]?.type ?? ""));
+  if (![...answer.points.flat(), ...round].every((x) => Number.isFinite(x))) throw new Error("the sketch solver answered a position that is no number");
   model.points.forEach((p, i) => {
     // An offset arc's own centre is not in the solve: the offsets' refresh puts it on its source's.
     if (up.point(p.id) === i) p.pos = [...answer.points[i]!];

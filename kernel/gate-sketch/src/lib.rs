@@ -205,7 +205,9 @@ fn toward(mut request: Toward) -> Answer {
                 sketch.constraints.extend(probe(ConstraintKind::Radius { c, value: r }));
             }
         }
-        let walked = match request.points[..] {
+        // Of a line with one end held, the other end alone goes toward its place.
+        let loose: Vec<_> = request.points.iter().copied().filter(|(p, _)| !request.hold.contains(p)).collect();
+        let walked = match loose[..] {
             [(p, at)] => {
                 let step = apart([before[p].x, before[p].y], at);
                 solidcraft_sketch::move_point_towards(sketch, p, at.into(), step, None, |_, _| true)

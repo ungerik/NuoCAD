@@ -82,7 +82,9 @@ otherwise. PlaneGCS passes them today, so the switch (step KS3) has to wait unti
   part of its PlaneGCS code, so the gate ran without it. With the guard put in front of the Rust solver in a trial, the
   test passes. The guard has to move out of the PlaneGCS code.
 
-Upstream would have to change three small things before a running solve can be stopped reliably ("Stopping a solve").
+The switch should also check every solved sketch against its constraints and refuse one that misses them: both solvers
+can report success wrongly ("Weaknesses of the Rust solver", "Faults found in today's solver"). Upstream would have to
+change three small things before a running solve can be stopped reliably ("Stopping a solve").
 
 ## What was built
 
@@ -112,8 +114,8 @@ equal radii.
 
 | File | Raw, bytes | gzip | brotli | Build time here |
 |---|---|---|---|---|
-| Rust solver without upstream's kernel | 2,042,433 | 522,749 | 381,477 | 41 s |
-| Rust solver with it | 8,216,020 | 2,334,570 | 1,616,470 | 11 to 13 min |
+| Rust solver without upstream's kernel | 2,043,423 | 523,134 | 381,319 | 41 s |
+| Rust solver with it | 8,217,010 | 2,335,009 | 1,615,982 | 11 to 13 min |
 | PlaneGCS today | 484,003 | 174,322 | 136,626 | (a package) |
 
 Both compile without a change to upstream's code, are pinned by `Cargo.lock` and `rust-toolchain.toml` (1.99.1), and ask
@@ -181,7 +183,7 @@ throw, in tests of its size limits and of its memory running out, where there is
 
 | What differs | Recordings | Tests | Why |
 |---|---|---|---|
-| Status | 1 | 95 | Equal of two ellipses (question 3); an offset whose sources came out in a shape NuoCAD cannot build the copies for; lines shrunk to nothing by one solver and refused by the other; drags that cannot be met ("The mapping"); sweeps and curvature that only the Rust solver solves; twisted slots; a tangent to a circle whose centre lies on the line; two inputs of a test that breaks PlaneGCS on purpose |
+| Status | 1 | 95 | Equal of two ellipses (question 3); an offset whose sources came out in a shape NuoCAD cannot build the copies for; lines shrunk to nothing by one solver and refused by the other; drags that cannot be met ("The mapping"); sweeps that only the Rust solver solves; curvature that only one of the two solves; two neighbouring points of a fit spline on one another, which the Rust solver refuses; twisted slots; a tangent to a circle whose centre lies on the line; two inputs of a test that breaks PlaneGCS on purpose |
 | Degrees of freedom | 14 | 46 | Equal of two ellipses; a distance of zero; poses where PlaneGCS counts wrong; patterns of arcs, where the Rust solver counts wrong |
 | Redundant constraints | 79 | 572 | Which of several constraints that say the same is named (below) |
 | Conflicting constraints | 24 | 412 | Which of the constraints in conflict are named (below) |
@@ -242,6 +244,9 @@ did. NuoCAD's commands check for it (`collapsed`) and refuse such an answer from
   until a redundant equation looks like a new one. Of 60 poses each it went wrong in none up to about 30 mm from the
   origin, in 4 at 100 mm and in 18 at 300 mm. It needs several copies of an arc that are all tied to something: of 140
   other sketches, scaled up to 30 times, none was affected. NuoCAD's guard that leaves unused copies out makes it rarer.
+- *A radius that would have to pass through zero* is given back without its sign, and the sketch counts as solved. Two
+  circles of radius 2 with a gap of 7 between their radii come out as 0.33 and 6.67, a gap of 6.33. PlaneGCS gives back
+  -0.83 and 6.17, a radius that is no radius. No recording or test has such a sketch.
 - *Its solve after an edit gives up early in WebAssembly* on large connected groups ("Size and speed").
 - *Curvature continuity* by a finite step (question 2), and *a dimension on an offset's copy* is slow (question 4).
 
@@ -287,9 +292,9 @@ a tangent away from a curve's ends is allowed 0.001 mm and a bend 0.00002 mm.
 | | With upstream's kernel | Without it |
 |---|---|---|
 | A point on a fit, control point, periodic or weighted spline | On it, to 1e-13 mm | Fit, periodic and weighted splines fail |
-| Tangent at a spline's end | To 1e-12 mm | **Reported solved but 9.5 mm off** (fit), 7.5 mm (weighted) |
-| Tangent to a line away from its ends | To between 1e-15 and 1e-4 mm, so past the tolerance: upstream measures it on a polyline of the curve. NuoCAD refuses this constraint today | Wrong as above |
-| Curvature continuity (Smooth) | To 1e-6 mm, weighted 8e-6, and up to 1e-5 in the recordings (question 2) | Wrong as above |
+| Tangent at a spline's end | To 1e-12 mm | **Reported solved but 9.5 mm off** (fit); control point splines work |
+| Tangent to a line away from its ends | To between 1e-15 and 1e-4 mm, so past the tolerance: upstream measures it on a polyline of the curve. NuoCAD refuses this constraint today | **Reported solved but up to 1.7 mm off** (fit), 7.5 mm (weighted) |
+| Curvature continuity (Smooth) | To 1e-6 mm, weighted 8e-6, and up to 1e-5 in the recordings (question 2) | **Reported solved but 9.5 mm off** (fit), 0.1 mm (weighted) |
 | Periodic splines | Work | Every sketch with one fails |
 
 So **only the build with upstream's kernel can ship**, unless NuoCAD writes those functions itself. That build also does

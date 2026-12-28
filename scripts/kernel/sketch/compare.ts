@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { collapsed } from "../../../src/ops/sketchops.js";
-import type { SketchModel } from "../../../src/sketch/model.js";
+import { curveById, curvePoints, dist, pointById, radiusOf, type SketchModel } from "../../../src/sketch/model.js";
 import type { Determination, Freedoms, SketchSolver, SolveOptions, SolveReport } from "../../../src/sketch/solver.js";
 import { SAME_PLACE_MM, toleranceOf } from "./bar.js";
 import { misses, type Miss } from "./constraint-error.js";
@@ -78,11 +78,16 @@ export function run(solver: SketchSolver, model: SketchModel, options?: SolveOpt
   }
 }
 
-/** Whether a solve moved what it was told to hold. */
+/** Whether a solve moved a point or changed a radius it was told to hold. An offset's copies do not count: NuoCAD places
+ *  them after the solve, whichever solver answered. */
 function letsGo(before: SketchModel, after: SketchModel, options: SolveOptions | undefined): boolean {
-  const points = new Set(options?.hold), radii = new Set(options?.holdRadii);
-  const held = (m: SketchModel): SketchModel => ({ ...m, points: m.points.filter((p) => points.has(p.id)), curves: m.curves.filter((c) => radii.has(c.id)) });
-  return !(apart(held(before), held(after)) <= toleranceOf(before));
+  const copies = new Set((before.offsets ?? []).flatMap((o) => [...o.outputs, ...(o.roles ?? []).map((r) => r.output)]));
+  const placed = new Set(before.curves.flatMap((c) => (copies.has(c.id) ? [c.id, ...curvePoints(c)] : [])));
+  const tolerance = toleranceOf(before), stays = (off: number) => off <= tolerance;
+  return !(
+    (options?.hold ?? []).every((id) => placed.has(id) || stays(dist(pointById(before, id).pos, pointById(after, id).pos))) &&
+    (options?.holdRadii ?? []).every((id) => placed.has(id) || stays(Math.abs(radiusOf(before, curveById(before, id)) - radiusOf(after, curveById(after, id)))))
+  );
 }
 
 const only = (a: Iterable<string>, b: ReadonlySet<string>) => [...a].filter((x) => !b.has(x)).sort();
@@ -159,9 +164,7 @@ export class Beside implements SketchSolver {
     const pg = run(this.planegcs, model, options, (e) => (thrown = e));
     const rs = run(this.rust, beside, options);
     const found = solvesDiffer(pg, rs, model, beside);
-    // Where both do, NuoCAD's own step after a solve moved it: an offset's copy follows its source.
-    const [a, b] = [pg.report?.status === "ok" && letsGo(input, model, options), rs.report?.status === "ok" && letsGo(input, beside, options)];
-    const loose = a === b ? [] : [a ? "planegcs lets go" : "rust lets go"];
+    const loose = [...(pg.report?.status === "ok" && letsGo(input, model, options) ? ["planegcs lets go"] : []), ...(rs.report?.status === "ok" && letsGo(input, beside, options) ? ["rust lets go"] : [])];
     this.record("solve", input, options, { planegcs: pg, rust: rs, ...found, differs: [...found.differs, ...loose] });
     if (!pg.report) throw thrown;
     if (pg.report.status === "ok" && !options?.toward && !options?.hold?.length && !options?.holdRadii?.length && model.points.length <= this.determine) this.both(model);
