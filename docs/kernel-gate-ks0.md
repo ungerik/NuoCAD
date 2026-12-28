@@ -94,9 +94,27 @@ reliably ("Stopping a solve").
 guard for pattern copies stands in front of either solver (`src/sketch/pattern-copies.ts`), and the four tests pass on the
 Rust solver. The two slots of "takes a text along…" are others now, which both solvers can turn over. With the guard,
 nine solves of two recordings no longer differ, and `sketch-pattern` ends as the same design on both solvers
-(`expected.json`). All of the project's tests were run on the Rust solver again: the other 62 tests of the table under "The
-tests on the Rust solver" still fail, for the causes it names, and no other test does because of the solver. Checking
-every solved sketch against its constraints, and stopping a solve, are left to KS3 and to upstream.
+(`expected.json`). Checking every solved sketch against its constraints, and stopping a solve, are left to KS3 and to
+upstream.
+
+**Two faults fixed, 2026-12-28.** After the go the owner had the two faults of the solver that questions 2 and 4 are about
+reported to solidcraft, and fixed here until solidcraft has the fixes. They are patches in `kernel/sketch/patches`,
+applied when the solver is built ([kernel/README.md](../kernel/README.md)). The answers above stand, and everything else
+in this report is as it was measured before the fixes. With them:
+
+| | Before | With the fixes |
+|---|---|---|
+| Smooth (curvature continuity, question 2; [#43035](https://github.com/tangency-labs/solidcraft/issues/43035)) | Missed by up to 0.00001 mm, in 41 different solves of the recordings | No solve of the recordings misses any constraint by more than 0.000001 mm. In "Free-form curves" the largest miss of a bend is 7e-12 mm |
+| `demos/constraints`, which has these joins | 34 solves with a point elsewhere, and another design at the end | 11, and the same design at the end |
+| `offset-held-56`, a length on an offset's copy (question 4; [#43036](https://github.com/tangency-labs/solidcraft/issues/43036)) | 114 ms, 7.7 times as long as PlaneGCS | 7 ms, 0.35 times (timed on a busy computer, PlaneGCS beside it: 21 ms) |
+
+An offset whose distance is measured by a driven dimension is as slow as before. `stairs-50-conflict`, the other slow case
+of question 4, is not touched. The solver still reports one coordinate of a smoothly joined spline as free that PlaneGCS
+holds.
+
+The project's tests ran on the Rust solver again: of the 66 in the table under "The tests on the Rust solver", 61 still
+fail, for the causes it names. The four that waited for step KS1 pass, and so does one of the three in `spline`, whose
+cause was the inexact curvature.
 
 ## What was built
 
@@ -145,7 +163,10 @@ solve is 12% faster; that is not worth it.
 | A copy at the pin, with upstream's kernel | 36 crates, 3,081,930 lines, 193.4 MB raw |
 
 *Recommended:* the dependency by commit. A copy of three million lines is not reviewable, and an update would be a large
-diff every time. If the crate has to be changed, a fork that cargo fetches by commit does it.
+diff every time. If the crate has to be changed, patch files in this repository do it: a script fetches the commit,
+applies them, and cargo builds that folder. (Corrected on 2026-12-28, when step KS1 did so: this report first named a
+fork that cargo fetches by commit. The script fetches about 200 MB, as it takes one commit and the folders the solver
+needs.)
 
 **A third way, not tried.** The planar solver reaches upstream's kernel through one trait (`Curves`) and about a dozen
 functions: splitting a spline into Bézier pieces, a point on it, the nearest point, a fitted spline, and checks of its

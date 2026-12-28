@@ -11,11 +11,11 @@
       "tests/sessions/ellipses.nuocad": 12
     },
     "free coordinates": {
-      "demos/constraints.nuocad": 14,
+      "demos/constraints.nuocad": 13,
       "tests/sessions/sketch-axes-edges.nuocad": 9
     },
     "moved": {
-      "demos/constraints.nuocad": 34,
+      "demos/constraints.nuocad": 11,
       "tests/sessions/constraints-wider.nuocad": 21,
       "tests/sessions/dimension-angle-sign.nuocad": 1,
       "tests/sessions/dimension-edits.nuocad": 2,
@@ -57,24 +57,14 @@
       "tests/sessions/sweeps.nuocad": 1,
       "tests/sessions/trim-path.nuocad": 5
     },
-    "rust misses": {
-      "demos/constraints.nuocad": 40,
-      "tests/sessions/splines.nuocad": 1
-    },
-    "same place, less exactly": {
-      "demos/constraints.nuocad": 8
-    },
     "status": {
       "tests/sessions/ellipses.nuocad": 1
     }
   },
   "missed": {
-    "planegcs circle_distance": 5.5,
-    "rust alone smooth": 0.00001,
-    "rust smooth": 0.00001
+    "planegcs circle_distance": 5.5
   },
   "positionsOther": [
-    "demos/constraints.nuocad",
     "tests/sessions/constraints-wider.nuocad",
     "tests/sessions/dimension-edits.nuocad",
     "tests/sessions/dimension-side-kept.nuocad",

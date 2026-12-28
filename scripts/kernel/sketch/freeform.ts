@@ -6,7 +6,7 @@
 // with upstream's kernel, by the one without, and by PlaneGCS. What a solve came to is measured here, from the points it gives: how far the point is from the
 // curve, how far the line misses touching it, the angle and the bend at a joint. `--check` ends with 1 when the build with
 // the kernel fails one that has a solution, or misses it by more than the gate's tolerance (a tangent away from the curve's
-// ends: 0.001 mm; a bend: 0.00002 mm).
+// ends: 0.001 mm).
 
 import type { Vec2 } from "../../../src/kernel/types.js";
 import { addLine, addPoint, addSpline, curveById, emptySketch, pointById, type ConstraintKind, type SketchModel, type SketchSpline } from "../../../src/sketch/model.js";
@@ -126,8 +126,6 @@ const CASES: Case[] = [
     name: "Smooth with a line at its end",
     open: true,
     unsolvable: true,
-    // Upstream measures the bend by a finite step (docs/kernel-gate-ks0.md, question 2).
-    close: 2e-5,
     build: (m, s) => void constrain(m, { kind: "smooth", a: addLine(m, s.points[0]!, addPoint(m, [-14, -9]).id, false, "l").id, b: s.id }),
     missed: (m, { jet }) => {
       const [a, b] = ends(m, "l"), l = Math.hypot(b[0] - a[0], b[1] - a[1]), [x, y] = jet(0);
