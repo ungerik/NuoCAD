@@ -1,8 +1,8 @@
 // A boolean that is asked to stop at a deadline, and the session after it.
 
 import { describe, expect, it } from "vitest";
-import type { BooleanResult } from "../../src/kernel/generated/api.js";
-import { failureOf, holedPlates, MODULE_FOLDER, openModule } from "./module.js";
+import type { BooleanResult, Failure } from "../../src/kernel/generated/api.js";
+import { holedPlates, MODULE_FOLDER, openModule } from "./module.js";
 
 // The address sanitizer makes a boolean about a hundred times slower.
 const [MANY, FEW] = MODULE_FOLDER.endsWith("-asan") ? [2, 1] : [6, 2];
@@ -29,9 +29,19 @@ describe("a deadline", () => {
       kernel.instance.release(session, serial);
       return ms;
     }));
-    // In the middle of OCCT's own work and in the checks and names after it, however fast the build and the machine are.
-    for (const deadlineMs of [0, 0.1 * took, 0.3 * took, 0.6 * took].map(Math.floor)) {
-      const f = failureOf(kernel, join, { deadlineMs });
+    // A run on a busy machine can end before a deadline taken from the runs above: a shorter one then stops the next.
+    const stoppedBy = (deadlineMs: number): Failure => {
+      const r = kernel.request(join, { deadlineMs });
+      if (!r.ok) return r.failure;
+      if (deadlineMs <= 0) throw new Error(`a deadline of ${deadlineMs} ms stopped nothing`);
+      const { session, serial } = (r.value as BooleanResult).body!;
+      kernel.instance.release(session, serial);
+      return stoppedBy(Math.floor(deadlineMs / 2));
+    };
+    // One already past, then in the middle of OCCT's own work and in the checks and names after it, however fast the build
+    // and the machine are.
+    for (const deadlineMs of [-5, 0, 0.1 * took, 0.3 * took, 0.6 * took].map(Math.floor)) {
+      const f = stoppedBy(deadlineMs);
       expect(f.kind).toMatchObject({ type: "stopped" });
       expect(f.detail).toMatch(/^stopped at the deadline, after \d+ ms, during /);
       expect(answer()).toEqual(before);

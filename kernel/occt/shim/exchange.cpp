@@ -150,6 +150,7 @@ int nk_step_entities(nk_step* step, const nk_shape* const* solids, uint32_t soli
       const bool shell = type == "SHELL_BASED_SURFACE_MODEL";
       const bool tessellated = type == "TESSELLATED_SOLID" || type == "TESSELLATED_SHELL";
       if (!solid && !shell && !tessellated) continue;
+      nk::in_time();
       const int before = reader.NbShapes();
       if (!reader.TransferEntity(entity) || reader.NbShapes() <= before) continue;
       const TopoDS_Shape made = reader.Shape(reader.NbShapes());

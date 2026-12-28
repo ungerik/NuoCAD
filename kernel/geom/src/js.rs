@@ -68,7 +68,11 @@ pub fn to_fixed(x: f64, places: usize) -> String {
 /// A number's exact decimal digits cut to `places`, half rounded up. Rust's own formatting rounds half to even.
 fn round_half_up(x: f64, places: usize) -> String {
     // A double has at most 1074 binary places, and as many decimal ones.
-    let exact = format!("{x:.1074}");
+    cut_half_up(&format!("{x:.1074}"), places)
+}
+
+/// Decimal digits with more than `places` after the point, cut to those, half rounded up.
+fn cut_half_up(exact: &str, places: usize) -> String {
     let point = exact.find('.').unwrap_or(exact.len());
     let mut digits: Vec<u8> = exact.bytes().filter(|b| *b != b'.').collect();
     let keep = point + places;
@@ -104,9 +108,15 @@ pub fn to_precision(x: f64, digits: usize) -> String {
     if x == 0.0 {
         return to_fixed(0.0, digits - 1);
     }
-    let text = format!("{:.*e}", digits - 1, x.abs());
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
-    let e = exponent.parse::<i32>().unwrap_or(0);
+    // All the digits a double can have, so that none is rounded before the cut.
+    let exact = format!("{:.1074e}", x.abs());
+    let (all, exponent) = exact.split_once('e').unwrap_or((&exact, "0"));
+    let mut e = exponent.parse::<i32>().unwrap_or(0);
+    let mut mantissa = cut_half_up(all, digits - 1);
+    if mantissa.starts_with("10") {
+        mantissa = to_fixed(1.0, digits - 1);
+        e += 1;
+    }
     let out = if e < -6 || e >= digits as i32 {
         format!("{mantissa}e{}{}", if e < 0 { '-' } else { '+' }, e.abs())
     } else {
@@ -182,6 +192,10 @@ mod tests {
         assert_eq!(rounded(12.3456785, 6), "12.345678");
         assert_eq!(to_precision(0.0123456, 3), "0.0123");
         assert_eq!(to_precision(1234.5, 3), "1.23e+3");
+        assert_eq!(to_precision(1245.0, 3), "1.25e+3");
+        assert_eq!(to_precision(9995.0, 3), "1.00e+4");
+        assert_eq!(to_precision(999.5, 3), "1.00e+3");
+        assert_eq!(to_precision(95.0, 1), "1e+2");
         assert_eq!(to_precision(2.5, 1), "3");
         assert_eq!(to_precision(1e-9, 3), "1.00e-9");
     }

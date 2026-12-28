@@ -52,7 +52,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   primitive(solid: PrimitiveSolid, frame: Frame): { body: Body; topology: Topology } {
     const sizes = solid.kind === "box" ? solid.size : solid.kind === "cylinder" ? [solid.radius, solid.height] : solid.kind === "sphere" ? [solid.radius] : [solid.major, solid.minor];
     const summary = `${solid.kind} ${sizes.join(" × ")}`;
-    this.finite([...sizes, ...frame.origin], solid.kind, `the sizes and the place must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
+    this.finite([...sizes, ...frame.origin, ...frame.xDir, ...frame.normal], solid.kind, `the sizes and the place must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
     return this.built(this.run({ op: "primitive", solid, frame }, summary, solid.kind));
   }
 
@@ -62,7 +62,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (extent.type === "span" && extent.taper) this.finite(extent.taper, "extrude", "taper must be between −90° and 90°", input);
     const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
     const drawn = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments).flatMap((s) => Object.values(s).flat(3) as unknown[]);
-    this.finite([...lengths, ...frame.origin, ...frame.normal, ...drawn], "extrude", "extent, origin and profile must be finite", input);
+    this.finite([...lengths, ...frame.origin, ...frame.xDir, ...frame.yDir, ...frame.normal, ...drawn], "extrude", "extent, origin and profile must be finite", input);
     const curves = profiles.reduce((n, p) => [p.outer, ...p.holes].reduce((m, l) => m + l.segments.length, n), 0);
     return this.built(this.run({ op: "extrude", profiles, frame, extent }, `${profiles.length} profile(s), ${curves} curves`));
   }

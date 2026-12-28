@@ -200,7 +200,9 @@ export class KernelSession {
     const buffers: Uint8Array[] = [];
     // Bytes stand only at the top of a request, so nothing below is looked at.
     const plain = Object.fromEntries(Object.entries(request).map(([k, v]) => [k, v instanceof Uint8Array ? { buffer: buffers.push(v) - 1 } : v]));
-    const answer = this.instance.run(this.id, new TextEncoder().encode(JSON.stringify(plain)), buffers, budget.deadlineMs ?? -1);
+    // To the module a negative number is no deadline, and a caller's time that has run out is one.
+    const deadlineMs = budget.deadlineMs === undefined ? -1 : Math.max(0, budget.deadlineMs);
+    const answer = this.instance.run(this.id, new TextEncoder().encode(JSON.stringify(plain)), buffers, deadlineMs);
     if (answer === "noMemory") return this.failed(request, { type: "outOfMemory" }, "the kernel has not enough memory for the request", input);
     if (!answer) return this.failed(request, { type: "crashed", retried: false }, this.instance.crash!.message, input);
     const result = JSON.parse(answer.text) as KernelResult<AnswerTo<R>>;

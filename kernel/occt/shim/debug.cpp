@@ -173,8 +173,12 @@ int caught(const char* function) noexcept {
   try {
     return recorded(function);
   } catch (...) {
-    // Not even the sentence could be allocated.
+    // Not even the sentence could be allocated. What an earlier failure left must not stand for this one, and a text this
+    // short needs no memory of its own.
+    error_class.clear();
+    error_message = "no memory";
     error_function = function;
+    error_step = current_step;
     return NK_NO_MEMORY;
   }
 }

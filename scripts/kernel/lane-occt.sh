@@ -52,9 +52,11 @@ if [ "$VARIANT" != release ]; then
   # With the address sanitizer the set would take hours.
   [ "$VARIANT" != asan ] || exit 0
   step "the frozen set on this build, and whether an operation changes the bodies it is given"
-  KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts
+  AGREES=0
+  KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts || AGREES=1
+  # Also when the set fails: undefined behaviour may be why.
   sound
-  exit 0
+  exit "$AGREES"
 fi
 
 step "beside today's adapter"
