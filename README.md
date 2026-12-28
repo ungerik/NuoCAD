@@ -350,14 +350,14 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
 Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `storage`, `runtime`, `mcp`, `lib`,
-`ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
-and the shared helpers in `geom` and `util`), `kernel/` (the slice of NuoCAD's own OpenCascade/Rust kernel module and
-the test build of solidcraft's sketch solver; not used by the app yet), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
-reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
-(the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings),
-`kernel/` (NuoCAD's own kernel in Rust: a slice of its OpenCascade module, and the API for sketches with solidcraft's sketch solver behind it; not used by the app yet), `site/` (nuocad.com's legal pages),
-`licenses/` (the LGPL and Apache licence texts and the source pin), and
-`parts/` (home of upcoming engineering knowledge units).
+`ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent
+pictures), and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples),
+`scripts/` (port extraction/sync, reference captures of upstream's app, generators, test and packaging checks),
+`tests/` (unit, oracle, UI, and recorded sessions), `demos/` (the feature demos the app bundles), `plugins/` (the agent
+plugin), `listings/` (its prepared directory listings), `kernel/` (NuoCAD's own kernel in Rust: a slice of its
+OpenCascade module, and the API for sketches with solidcraft's sketch solver behind it; not used by the app yet),
+`site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence texts and the source pin), and `parts/`
+(home of upcoming engineering knowledge units).
 
 ## Licence & Attribution
 

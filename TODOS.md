@@ -963,6 +963,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     an arc that loops round;
   - offer the user the reproduction file of a crash (`SolverCrashed.file`): nothing shows it yet, neither the app nor an
     agent's tools, as only the kernel lane runs this solver;
+  - decide what to do with points about 600,000 mm from the origin, where a smooth join is off by about 0.00001 mm because
+    upstream takes the curve's derivatives from finite differences (the check of returned sketches above decides);
+  - decide whether a crash stack of the solver's file needs function names: the release build strips symbols
+    (`kernel/wasm-sketch/Cargo.toml`) and keeps no symbols file;
+  - decide whether to keep the debug record of failures that are not crashes: `SketchSolver` drops it today, and only a
+    crash carries a reproduction file (`SolverCrashed.file`);
+  - measure the search for the last solved state (`lastSolved` in `src/ops/replay.ts`) on long designs, since it has no
+    limit on how far back it looks; it also passes over an Edit Sketch of a sketch that a projection is from, as it stops
+    only at amends, retracts, resolutions and parameters;
   - remove PlaneGCS, its guards for its own faults, and its restart after running out of memory.
 
   Stopping a solve waits for three changes upstream ([the report](docs/kernel-gate-ks0.md), "Stopping a solve"); until

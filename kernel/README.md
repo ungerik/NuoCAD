@@ -57,12 +57,14 @@ each checkout has its own folder `checkout-<hash>` (about 600 MB) that stays in 
 
 cargo alone builds it, without the container; rustup reads the version from `rust-toolchain.toml`. `wasm-sketch` and
 `sketch` build only after `scripts/kernel/solver-source.sh` has put upstream's source into `build` (about 200 MB to fetch,
-750 MB on disk). They are a workspace of their own, so that the other crates build without it.
+750 MB on disk). If `kernel/build/solidcraft` is not a whole git repository, the script refuses it and says to delete the
+folder. The two crates are a workspace of their own, so that the other crates build without it. Each build writes
+`kernel/wasm-sketch/target/<plain|solidcore>/wasm32-unknown-unknown/release/nuocad_kernel_wasm_sketch.wasm`.
 
 ```
 scripts/kernel/solver-source.sh                             # upstream's source with the fixes, before cargo in wasm-sketch
-cd kernel && cargo run -p xtask -- types                    # write src/kernel/generated/ after a change to api
-scripts/kernel/lane-sketch.sh --build-only                  # the sketch solver's file, with and without upstream's kernel
+(cd kernel && cargo run -p xtask -- types)                  # write src/kernel/generated/ after a change to api
+scripts/kernel/lane-sketch.sh --build-only                  # fmt, clippy for NuoCAD's two crates, and both WebAssembly files
 node --import tsx scripts/kernel/sketch/requests.ts         # its answers, failures and crashes
 node --import tsx scripts/kernel/sketch/reproduce.ts <file> # a saved failure again
 KS0_MODE=rust bunx vitest run --config scripts/kernel/sketch/vitest.config.ts <test files>  # NuoCAD's tests on it
@@ -72,7 +74,8 @@ scripts/kernel/lane-sketch.sh                               # all of it, and bes
 ## A sketch request
 
 - **It holds everything its answer depends on.** Nothing is kept between two requests, so a failed request can always be
-  saved as a file that fails the same way again (`SketchKernel.reproduction`).
+  saved as a file that fails the same way again (`SketchKernel.reproduction`, written with `writeReproduction` in
+  `src/kernel/client/sketch.ts`, which keeps numbers that are none).
 - **The last solved state** goes along where a sketch cannot be solved from where it stands (`solved`). NuoCAD replays a
   sketch from its drawing, and upstream's solver starts from the state it solved last.
 - **A drag** names the spot where a line was grabbed (`toward.grabbed`).
@@ -86,7 +89,7 @@ scripts/kernel/lane-sketch.sh                               # all of it, and bes
 | Patch | What it changes | Goes when |
 |---|---|---|
 | `43035-curvature-at-a-splines-end` | Smooth between a line and a cubic spline is met to about 1e-9 mm instead of 5e-6 mm | the pin has the fix of [#43035](https://github.com/tangency-labs/solidcraft/issues/43035) |
-| `43036-one-block-per-offset-piece` | A dimension on an offset's copy no longer takes eight times as long for twice the lines | the pin has the fix of [#43036](https://github.com/tangency-labs/solidcraft/issues/43036) |
+| `43036-one-block-per-offset-piece` | A dimension on the copy of an offset whose distance is held no longer takes eight times as long for twice the lines (where the offset's own distance is only measured, it stays one block) | the pin has the fix of [#43036](https://github.com/tangency-labs/solidcraft/issues/43036) |
 
 `solver-source.sh` applies them in the order of their names to the commit that `sketch/Cargo.toml` names. A patch that
 upstream has taken, or that does not apply any more, ends the build with its name. The file's name ends up in the debug

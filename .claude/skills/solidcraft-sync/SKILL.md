@@ -45,15 +45,19 @@ report, §13.3 the checklist, §13.4 the pin move; `scripts/solidcraft-sync.sh -
    for every unit whose change you read; `advance <units> --head <sha> --repo ~/Projects/solidcraft` for the
    ported units the report did not list; `set-ui-baseline <sha>` after the UI ports. Done when `ledger.ts status` shows every ported row
    at the head and `pending` holds only open questions.
-6. **Pin** (sync). Follow §13.4 exactly: it publishes `$K/head` with `--from` (no second build), sets the pin,
-   updates the pin facts and adds the `CHANGELOG.md` entry with the full SHA. Set `rev`
-   in `kernel/sketch/Cargo.toml` to that SHA, run `scripts/kernel/solver-source.sh` (it names a patch of `kernel/sketch/patches` that
-   upstream has taken: delete it) and then `cargo update -p solidcraft-sketch` in `kernel/wasm-sketch/`.
-   Upstream has to build with the Rust version in `kernel/rust-toolchain.toml`: raise it when it asks for a later one. The test in `tests/kernel-sketch-gate.test.ts` fails if the manifest
-   names a different commit from the ledger. Run `scripts/test.sh --kernel` from the repository root; if its counts
-   moved, look at each difference and write `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing). Commit the
-   manifest, `Cargo.lock`, any toolchain change and `expected.json` with the pin. Ports of upstream changes follow in
-   their own commits, each with its test (guide §10) and its ledger rows.
+6. **Pin** (sync). Follow §13.4 exactly: it publishes `$K/head` with `--from` (no second build), sets the pin, updates
+   the pin facts and adds the `CHANGELOG.md` entry with the full SHA. Set `rev` in `kernel/sketch/Cargo.toml` to that
+   SHA, run `scripts/kernel/solver-source.sh` (it names a patch of `kernel/sketch/patches` that upstream has taken:
+   delete the patch and its rows in `kernel/README.md` and `ATTRIBUTION.md`) and then
+   `cargo update -p solidcraft-sketch` in `kernel/wasm-sketch/`. Upstream has to build with the Rust version in
+   `kernel/rust-toolchain.toml`: when it asks for a later one, raise it together with `kernel/emscripten-version` and
+   the base image in `kernel/Dockerfile`, as `docs/kernel-gate-km0.md` ("The toolchain") describes. The test in
+   `tests/kernel-sketch-gate.test.ts` fails if the manifest names a different commit from the ledger. Run
+   `scripts/kernel/lane-sketch.sh` (needs cargo) from the repository root, or `scripts/test.sh --kernel` (which also
+   needs Docker) when the toolchain moved; if its counts moved, look at each difference and write
+   `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing). Commit the manifest, `Cargo.lock`, any deleted
+   patch and its removed rows in `kernel/README.md` and `ATTRIBUTION.md`, any toolchain change and `expected.json` with
+   the pin. Ports of upstream changes follow in their own commits, each with its test (guide §10) and its ledger rows.
 7. **Verify** (sync). `scripts/test.sh` passes, and a fresh sync at the new pin reports 0 changed units.
 
 ## The report

@@ -22,10 +22,10 @@ Nothing a user sees changes: PlaneGCS still solves every sketch, and the new sol
   (`scripts/kernel/sketch/reproduce.ts`).
 - **Two faults of solidcraft's solver are fixed,** by patches NuoCAD applies when it builds the solver
   (`kernel/sketch/patches/`). A line that a cubic spline continues smoothly is met to about 1e-9 mm instead of 5e-6 mm
-  ([solidcraft #43035](https://github.com/tangency-labs/solidcraft/issues/43035)), and a dimension on an offset's copy no
-  longer takes eight times as long for twice the lines
-  ([solidcraft #43036](https://github.com/tangency-labs/solidcraft/issues/43036)). `scripts/kernel/solver-source.sh` fetches
-  solidcraft's source for that, about 200 MB instead of the 3 GB cargo took.
+  ([solidcraft #43035](https://github.com/tangency-labs/solidcraft/issues/43035)), and a dimension on the copy of an
+  offset whose distance is held no longer takes eight times as long for twice the lines (not where the offset's own
+  distance is only measured; [solidcraft #43036](https://github.com/tangency-labs/solidcraft/issues/43036)).
+  `scripts/kernel/solver-source.sh` fetches solidcraft's source for that, about 200 MB instead of the 3 GB cargo took.
 - **The new Rust code under `kernel/`,** and the TypeScript that belongs to it, is under MIT or Apache-2.0 at your choice
   ([kernel/README.md](kernel/README.md)). It replaces the gate's crate `kernel/gate-sketch`.
 

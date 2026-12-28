@@ -65,13 +65,15 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - The kernel code (`kernel/`, not used by the app) has lanes of its own: `scripts/test.sh --kernel` runs every executable
   `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel module's, `lane-occt.sh`, needs Docker and, once, the
   network. Run it for a change to `kernel/` (but `sketch/` and `wasm-sketch/`), `src/kernel/module.ts`, `src/kernel/client/`,
-  `src/kernel/generated/`, `scripts/kernel/`, `licenses/sources.txt`, `tests/kernel-gate/` or `tests/kernel-module/`. CI runs
-  it in `.github/workflows/kernel-occt.yml`.
+  `src/kernel/generated/`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh` and `solver-source.sh`),
+  `licenses/sources.txt`, `tests/kernel-gate/` or `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`.
 - The sketch solver's lane, `scripts/kernel/lane-sketch.sh`, is for changes to `src/sketch/`, `kernel/sketch/`,
-  `kernel/wasm-sketch/`, the sketch requests in `kernel/api/`, `src/kernel/client/sketch.ts` or
-  `src/kernel/generated/sketch.ts`, and for changes to what a replay hands a solver (`lastSolved` in `src/ops/replay.ts`). It
-  needs cargo with rustup and network access on the first run. For all of these but the last, and for changes to the
-  comparison scripts or workflow, CI runs it in `.github/workflows/kernel-sketch.yml`.
+  `kernel/wasm-sketch/`, the sketch requests in `kernel/api/`, `kernel/rust-toolchain.toml`, `kernel/Cargo.toml`,
+  `kernel/Cargo.lock`, `kernel/xtask/src/types.rs`, `src/kernel/client/sketch.ts` or `src/kernel/generated/sketch.ts`, and
+  for changes to what a replay hands a solver (`lastSolved` in `src/ops/replay.ts`). It needs cargo with rustup and network
+  access on the first run. For all of these but the last, and for changes to `scripts/kernel/lane-sketch.sh`,
+  `scripts/kernel/solver-source.sh`, `scripts/kernel/sketch/` or the workflow, CI runs it in
+  `.github/workflows/kernel-sketch.yml`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
 - The sketch lane names new or re-recorded sessions and demos but skips them in the comparison with
