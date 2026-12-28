@@ -15,6 +15,10 @@ const TIFF_BYTES = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4];
 const TIFF_TAGS = new Set([256, 257, 258, 259, 262, 266, 273, 277, 278, 279, 284, 292, 293, 317, 320, 322, 323, 324, 325, 338, 339, 347, 512, 513, 514, 515, 519, 520, 521, 529, 530, 532]);
 /** Those that are whole numbers above 0. */
 const TIFF_NUMBERS = [256, 257, 258, 259, 277, 278, 322, 323];
+/** How the parts may be packed: not at all, as a fax, by LZW, JPEG, Zip or PackBits. */
+const TIFF_PACKINGS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 32773, 32946]);
+/** Each byte with its bits the other way round. */
+const REVERSED = Uint8Array.from({ length: 256 }, (_, x) => [0, 1, 2, 3, 4, 5, 6, 7].reduce((n, k) => n | (((x >> k) & 1) << (7 - k)), 0));
 /** A camera's raw samples. */
 const RAW = 32803;
 
@@ -103,7 +107,8 @@ function tiffSize(b: Uint8Array, v: DataView): [number, number] {
 }
 
 /** The file with the lengths of its strips or tiles checked, which its reader goes through byte by byte, and unpacked where
- *  they are Zip-compressed: that reader loses most of a part that packs well, such as a plain colour. */
+ *  they are Zip- or LZW-compressed: that reader loses most of a Zip part that packs well, such as a plain colour, and
+ *  damaged LZW codes send it in a circle. */
 async function tiffParts(b: Uint8Array<ArrayBuffer>, v: DataView): Promise<Uint8Array<ArrayBuffer>> {
   const { little, places, values, one } = directoryOf(b, v);
   const width = one(256, 0), height = one(257, 0), packing = one(259, 1), tiled = places.has(322);
@@ -115,15 +120,20 @@ async function tiffParts(b: Uint8Array<ArrayBuffer>, v: DataView): Promise<Uint8
   // The length of a single strip that is not packed is worked out from the picture's size instead.
   if (packing === 1 && !tiled && offsets.length === 1 && one(262, 0) !== RAW) return b;
   if (lengths.some((n) => n > b.length) || lengths.reduce((sum, n) => sum + n, 0) > MAX_BYTES) damaged();
-  if (packing !== 8 && packing !== 32946) return b;
+  if (!TIFF_PACKINGS.has(packing)) throw new Error("it is packed in a way NuoCAD does not read: save it as PNG");
+  if (packing !== 5 && packing !== 8 && packing !== 32946) return b;
   if (offsets.length !== lengths.length || offsets.length * each > MAX_BYTES) damaged();
   const { unzlibSync } = await import("fflate");
   const lists = b.length + (b.length & 1), start = lists + 8 * offsets.length;
   const out = new Uint8Array(start + offsets.length * each), w = new DataView(out.buffer);
   out.set(b);
   offsets.forEach((from, i) => {
+    const packed = b.slice(from, from + lengths[i]!), to = out.subarray(start + i * each, start + (i + 1) * each);
+    // Fill order 2: the bits of each byte are stored the other way round.
+    if (one(266, 1) === 2) packed.forEach((x, k) => (packed[k] = REVERSED[x]!));
     try {
-      unzlibSync(b.subarray(from, from + lengths[i]!), { out: out.subarray(start + i * each, start + (i + 1) * each) });
+      if (packing === 5) unpackLzw(packed, to);
+      else unzlibSync(packed, { out: to });
     } catch {
       throw new Error("a part of it cannot be unpacked");
     }
@@ -140,4 +150,35 @@ async function tiffParts(b: Uint8Array<ArrayBuffer>, v: DataView): Promise<Uint8
   w.setUint16(places.get(259)! + 2, 3, little);
   w.setUint16(places.get(259)! + 8, 1, little);
   return out;
+}
+
+/** TIFF's LZW: codes of 9 to 12 bits, highest first, each a run of bytes seen before and one more; 256 starts anew, 257
+ *  ends. Stops where `out` is full. */
+function unpackLzw(packed: Uint8Array, out: Uint8Array): void {
+  // A run is the run `before` it and its `last` byte.
+  const before = new Uint16Array(4096), last = Uint8Array.from({ length: 4096 }, (_, k) => k), long = new Uint16Array(4096).fill(1);
+  let bits = 9, next = 258, old = -1, to = 0;
+  for (let at = 0; at + bits <= 8 * packed.length && to < out.length; ) {
+    const i = at >> 3, code = ((((packed[i]! << 16) | ((packed[i + 1] ?? 0) << 8) | (packed[i + 2] ?? 0)) >> (24 - (at & 7) - bits)) & ((1 << bits) - 1));
+    at += bits;
+    if (code === 257) return;
+    if (code === 256) {
+      [bits, next, old] = [9, 258, -1];
+      continue;
+    }
+    if (code > (old < 0 ? 255 : next)) throw new Error("damaged");
+    // The code about to be made is the old run and its own first byte again.
+    const run = code === next ? old : code, end = to + long[run]!;
+    let c = run;
+    for (let k = end - 1; k > to; k--, c = before[c]!) out[k] = last[c]!;
+    const first = last[c]!;
+    out[to] = first;
+    to = end;
+    if (code === next) out[to++] = first;
+    if (old >= 0 && next < 4096) {
+      [before[next], last[next], long[next]] = [old, first, long[old]! + 1];
+      if (++next + 1 >= 1 << bits && bits < 12) bits++;
+    }
+    old = code;
+  }
 }

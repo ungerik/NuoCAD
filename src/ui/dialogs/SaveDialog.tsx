@@ -243,13 +243,14 @@ export function SaveDialog() {
     if (!res.ok) setError(res.error);
   };
 
-  const applySaveResult = (r: { readonly ok: boolean; readonly error?: string | undefined; readonly code?: string | undefined; readonly own?: boolean | undefined }) => {
+  /** `saved`: the design the save was of (AppState.designs). */
+  const applySaveResult = (saved: number, r: { readonly ok: boolean; readonly error?: string | undefined; readonly code?: string | undefined; readonly own?: boolean | undefined }) => {
     if (r.ok) {
       setConflict(null);
       close();
     } else {
       setError(r.error ?? "Save failed");
-      setConflict(r.code === "Conflict" ? { target, own: r.own === true } : null);
+      setConflict(r.code === "Conflict" && useStore.getState().designs === saved ? { target, own: r.own === true } : null);
     }
   };
 
@@ -276,7 +277,7 @@ export function SaveDialog() {
       }
       if (tab === OPFS_BACKEND_ID) {
         const loc = opfsLocator(name || "Untitled", opfsFormat);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === GITHUB_BACKEND_ID) {
@@ -314,7 +315,7 @@ export function SaveDialog() {
               signal,
             );
           // Its name may be taken: there is nothing to overwrite then, only another name or an existing repository.
-          applySaveResult(r.ok ? r : { ok: false, error: r.error });
+          applySaveResult(saved, r.ok ? r : { ok: false, error: r.error });
           return;
         }
         const parts = ghSelectedRepo.split("/");
@@ -325,6 +326,7 @@ export function SaveDialog() {
           name.trim() || parts[1]!,
         );
         applySaveResult(
+          saved,
           await saveDesignToBackend(loc, {
             previewPng,
             commitMessage: ghCommitMsg.trim() || `Save ${name.trim() || parts[1]!}`,
@@ -336,7 +338,7 @@ export function SaveDialog() {
       }
       if (tab === DROPBOX_BACKEND_ID) {
         const loc = dropboxLocator(cloudPath.trim() || `/${name.trim() || "Untitled"}.nuocad`, name.trim() || "Untitled");
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === GDRIVE_BACKEND_ID) {
@@ -349,18 +351,18 @@ export function SaveDialog() {
             ? currentSaved.locator.params["fileId"]
             : undefined;
         const loc = gdriveLocator({ name: targetName, ...(existingFileId ? { fileId: existingFileId } : {}) });
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === ONEDRIVE_BACKEND_ID) {
         const loc = onedriveLocator(cloudPath.trim().replace(/^\/+/, "") || `${name.trim() || "Untitled"}.nuocad`);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
         return;
       }
       if (tab === S3_BACKEND_ID) {
         const key = `${settings.s3.prefix ?? ""}${name.trim() || "Untitled"}.nuocad`;
         const loc = s3Locator(key, settings.s3.bucket, settings.s3.endpoint);
-        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }, signal));
+        applySaveResult(saved, await saveDesignToBackend(loc, { previewPng, force }, signal));
       }
     } finally {
       setBusy(false);

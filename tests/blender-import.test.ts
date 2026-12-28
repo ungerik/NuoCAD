@@ -234,6 +234,19 @@ describe("a made-up .blend file", () => {
     lists.setUint32(18 + 12 * 5, end, true);
     lists.setUint32(18 + 12 * 8, end + 8, true);
     expect(await said("a.tif", rows)).toBe("");
+    // LZW codes, each a run one longer than the one before, past the 511th that takes ten bits; and one that names a run
+    // not made yet, which would send the reader of three.js in a circle.
+    const lzw = (codes: number[]) => {
+      const bits = codes.map((c, i) => c.toString(2).padStart(i > 254 ? 10 : 9, "0")).join("");
+      return Uint8Array.from({ length: Math.ceil(bits.length / 8) }, (_, i) => parseInt(bits.slice(8 * i, 8 * i + 8).padEnd(8, "0"), 2));
+    };
+    const packed = (data: Uint8Array) => {
+      const head = (at: number) => tiff(150, 4, 1, [[257, 4, 1, 301], [258, 3, 1, 8], [259, 3, 1, 5], [262, 3, 1, 1], [273, 4, 1, at], [277, 3, 1, 1], [279, 4, 1, data.length]]);
+      return new Uint8Array(Buffer.concat([head(head(0).length), data]));
+    };
+    expect(await said("a.tif", packed(lzw([256, 200, ...Array.from({ length: 299 }, (_, k) => 258 + k), 257])))).toBe("");
+    expect(await said("a.tif", packed(lzw([256, 200, 400, 257])))).toMatch(/a part of it cannot be unpacked/);
+    expect(await said("a.tif", tiff(2, 4, 1, [picture[0], [259, 3, 1, 34_713], ...picture.slice(2, 6)]))).toMatch(/packed in a way NuoCAD does not read/);
     // The bytes given stay as they are, a Buffer's too.
     const given = Buffer.from(tiff(2, 4, 1, picture, 8)), before = Buffer.from(given);
     await said("a.tif", given);

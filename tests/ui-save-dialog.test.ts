@@ -25,6 +25,8 @@ const { useStore } = await import("../src/ui/store.js");
 
 let root: Root;
 let hangs = false;
+/** What happens while the place answers. */
+let late = (): void => undefined;
 const saves: { readonly path: string; readonly force: boolean }[] = [];
 
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>(".save-modal button")].find((b) => b.textContent === text) ?? null;
@@ -42,6 +44,7 @@ beforeEach(async () => {
   loading = Promise.resolve();
   picture = () => null;
   hangs = false;
+  late = () => undefined;
   const registry = new StorageRegistry();
   registry.register({
     id: OPFS_BACKEND_ID,
@@ -50,6 +53,7 @@ beforeEach(async () => {
     save: async (loc: { displayPath: string }, _p: unknown, o?: SaveOptions) => {
       saves.push({ path: loc.displayPath, force: o?.force === true });
       if (hangs) await new Promise(() => undefined);
+      late();
       throw new StorageError("Conflict", `There is already a design at ${loc.displayPath}`);
     },
   } as unknown as StorageBackend, { isDefault: true });
@@ -138,6 +142,11 @@ describe("a place found taken", () => {
     await click("Save");
     expect(button("Force Overwrite")).not.toBeNull();
     await act(async () => useStore.setState({ designs: useStore.getState().designs + 1 }));
+    expect(button("Force Overwrite")).toBeNull();
+    // Nor when the place answers only after the other design was opened.
+    late = () => useStore.setState({ designs: useStore.getState().designs + 1 });
+    await click("Save");
+    expect(document.querySelector(".storage-error")!.textContent).toContain("There is already a design");
     expect(button("Force Overwrite")).toBeNull();
   });
 });
