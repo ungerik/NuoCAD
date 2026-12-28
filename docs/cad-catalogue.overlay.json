@@ -38045,6 +38045,13 @@
             "x-kind": "array",
             "description": "constraints the solver names as conflicting"
           },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer"
+          },
           "redundant": {
             "type": "array",
             "items": {
@@ -42936,6 +42943,13 @@
             },
             "x-kind": "array",
             "description": "the constraints the solver names as conflicting"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer"
           },
           "redundant": {
             "type": "array",

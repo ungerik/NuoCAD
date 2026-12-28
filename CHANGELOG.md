@@ -19,6 +19,8 @@ copied. This is step KS3 (the Rust solver in PlaneGCS's place) of the
 - **Equal of two ellipses** makes both of their half-axes equal; before it was the minor one only.
 - **A solved sketch keeps its constraints.** Each solution is measured against every constraint and refused, by name, when
   it misses one. PlaneGCS could leave a distance between crossing circles 5 mm off, or a slot twisted, and call it solved.
+  Where that happens and no constraints conflict, the sketch palette says "Does not solve" with the reason, which agents
+  read in `sketch.solve` and `sketch.inspect`.
 - **Larger sketches and drawings:** 4,000 unknowns (two for each point, one for each radius) in one connected group instead
   of 600, and any number of groups. Which geometry is fully constrained shows in sketches of up to 1,000 points and radii
   instead of 150.

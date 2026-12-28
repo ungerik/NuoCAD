@@ -105,6 +105,7 @@ const result = object({
   dof: nullable(integer(), "degrees of freedom left (0: fully constrained); null when the solve failed"),
   fully_constrained: flag(),
   failing: array(text(), {}, "constraints the solver names as conflicting"),
+  reason: optional(text(undefined, "why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer")),
   redundant: array(text(), {}, "constraints that hold but add nothing"),
   solver: text(),
   determination: oneOf(["measured", "skipped"], "whether each curve's and point's fully_constrained was measured (skipped in a sketch of more than 1000 points and radii)"),

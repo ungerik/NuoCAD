@@ -1774,7 +1774,8 @@ const MOST_PROBED = 64;
  *  some the conflict needs, a Fix always, and take in others. So each constraint without which the edited sketch `m` still
  *  does not solve is dropped, and what is left is a set the edit conflicts with (upstream conflict_probe). The solver's names
  *  stand where the sketch is too large for that or the edit fails without any of them. An offset's dimension is in the way
- *  when they name it: the offset holds its distance itself, so the sketch solves no better without the dimension. */
+ *  when they name it: the offset holds its distance itself, so the sketch solves no better without the dimension. So is a
+ *  constraint they name without which the solver cannot read the sketch; one they do not name is left out then. */
 export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: SolveReport, solve: Solve): string[] {
   const had = new Set(before.constraints.map((k) => k.id)), named = conflicting.filter((c) => had.has(c));
   if (m.constraints.length > MOST_PROBED) return named;
@@ -1797,8 +1798,8 @@ export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: S
       const offset = k.kind.kind === "offset_distance";
       if (!had.has(k.id)) continue;
       const solves = offset ? named.includes(k.id) : holds(without);
-      if (solves === null) unread.add(k.id);
-      else if (!solves) kept = without;
+      if (solves === null && !named.includes(k.id)) unread.add(k.id);
+      else if (solves === false) kept = without;
     }
   } catch {
     return named; // the solver crashed on one of them, and may not have started again for the next

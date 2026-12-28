@@ -3476,7 +3476,7 @@ export class Replayer {
           } catch (e) {
             // A solver abort is a failed solve: the sketch closes like any finish, and nothing is cached.
             thrown = describe(e);
-            report = { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "error" };
+            report = { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "error", reason: thrown };
           }
         }
         // A sketch that does not solve is closed but not finished: its consumers are skipped.

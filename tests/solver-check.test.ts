@@ -135,6 +135,10 @@ describe("a design whose sketch fails for a reason that is no conflict", () => {
     missed = true;
     expect(line([[0, 20], [30, 20]])).toMatchObject({ ok: true });
     expect(ops.sketches()[0]!.curves).toHaveLength(3);
+    // An agent reads why, as the palette says it.
+    const told = { status: "failed", failing: ["k1"], reason: "the solution misses k1 by 0.25 mm" };
+    expect(must(ops.read("sketch.solve", {}))).toMatchObject(told);
+    expect(must(ops.read("sketch.inspect", {}))).toMatchObject(told);
     ops.sketch.finish({}, meta(ops, "done"));
     expect(ops.getState().steps.at(-1)).toMatchObject({ status: "failed", error: "sketch does not solve: the solution misses k1 by 0.25 mm" });
   });

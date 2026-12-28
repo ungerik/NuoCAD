@@ -79,6 +79,24 @@ describe("a line tangent to an ellipse", () => {
     }
   });
 
+  it.each(["starts at", "is joined to"])("touches it at the end of its major axis where the line %s that", (how) => {
+    const next = numbers(11);
+    for (let i = 0; i < 25; i++) {
+      const size = [20, 300, 1000][i % 3]!, a = size * (0.3 + 0.7 * next()), b = size * (0.3 + 0.7 * next()), turn = next() * 7;
+      const { m, e, l } = drawn(a, b, turn, next() * 7, 0.8 + 0.5 * next());
+      const major = (curveById(m, e) as SketchEllipse).major, at = pointById(m, major).pos;
+      const end = how === "starts at" ? major : addPoint(m, at).id;
+      if (end !== major) addConstraint(m, { kind: "coincident", a: end, b: major });
+      const lean = turn + Math.PI / 2 + 0.6 * (next() - 0.5), far = addPoint(m, [at[0] + a * Math.cos(lean), at[1] + a * Math.sin(lean)]).id;
+      const there = addConstraint(m, { kind: "tangent", a: addLine(m, end, far).id, b: e });
+      const beside = addConstraint(m, { kind: "tangent", a: l, b: e });
+      const what = `ellipse ${i}, ${a} by ${b}`;
+      expect(solver.solve(m), what).toMatchObject({ status: "ok" });
+      for (const c of [there, beside]) expect(constraintError(m, c), what).toBeLessThan(TOUCHES);
+      expect(offTouching(m, e, end, far), what).toBeLessThan(TOUCHES);
+    }
+  });
+
   it("stays where a held end and a drag put it", () => {
     const { m, e, l } = drawn(300, 100, 0, Math.PI / 2, 1.3);
     addConstraint(m, { kind: "tangent", a: l, b: e });

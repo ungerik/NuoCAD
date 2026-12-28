@@ -527,7 +527,8 @@ impl<'a> Upstream<'a> {
     /// tangent there can touch nowhere else. With it, whether upstream takes it for the touching point: an end of the line
     /// that is held on the ellipse itself.
     fn contact(&self, l: usize, e: usize) -> Option<(usize, bool)> {
-        let CurveKind::Line { a, b } = self.sketch.curves[l].kind else { return None };
+        let (CurveKind::Line { a, b }, CurveKind::Ellipse { m, .. }) = (&self.sketch.curves[l].kind, &self.sketch.curves[e].kind) else { return None };
+        let (a, b, major) = (*a, *b, *m);
         let kinds = || self.sketch.constraints.iter().map(|k| &k.kind);
         let is_end = |p: usize| p == a || p == b;
         let on_line = |p: usize| {
@@ -538,7 +539,8 @@ impl<'a> Upstream<'a> {
         if let Some(&end) = on_ellipse.iter().find(|&&p| is_end(p)) {
             return Some((end, true));
         }
-        on_ellipse.into_iter().find_map(|start| {
+        // The end of its major axis is on it without a constraint, which upstream does not take for a touching point.
+        on_ellipse.into_iter().chain([major]).find_map(|start| {
             let mut joined = vec![start];
             let mut next = 0;
             while let Some(&p) = joined.get(next) {
