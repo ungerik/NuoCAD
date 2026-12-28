@@ -16,15 +16,29 @@ its first step, the gate: 13 of the operations, built to be measured against tod
 | `wasm` | What JavaScript calls; the other side is `src/kernel/client/` |
 | `xtask` | The build tool |
 
-Everything runs in a container that holds the pinned Rust and Emscripten, so only Docker and Bun are needed:
+Everything builds in a container that holds the pinned Rust and Emscripten toolchains (`kernel/Dockerfile`). On the host
+you need Docker, Bun, Node and, for the browser-worker check, Chrome (skipped when absent; `CHROME` sets its path). The
+first build needs the network once to fetch the container base and OpenCascade:
 
 ```
-scripts/kernel/container.sh cargo run -p xtask -- occt    # once, 7 minutes on 8 cores
-scripts/kernel/dev.sh                                     # the module, into kernel/build/module
-bunx vitest run --config scripts/kernel/vitest.config.ts  # its own checks
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts   # against today's adapter
-scripts/test.sh --kernel                                  # all of it, as CI does
+scripts/kernel/container.sh cargo run -p xtask -- occt                 # once, 4.5 to 6.5 min on a fast machine (20 to 26 in CI)
+scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module
+bunx vitest run --config scripts/kernel/vitest.config.ts               # its own checks
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against today's adapter
+scripts/test.sh --kernel                                               # the release lane (crates, checks, comparisons)
+scripts/kernel/lane-occt.sh --checked assert|asan|ubsan                # a checked build (also run in CI)
+bun scripts/kernel/symbols.ts <module folder> < stack.txt              # turn a crash's stack into names and source lines
 ```
+
+`scripts/test.sh --kernel` builds and checks only the release build. The three checked builds (assertions, address
+sanitizer and undefined behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
+(`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run the frozen
+comparison set. `bun scripts/kernel/symbols.ts <module folder>` reads a crash stack from standard input and turns its
+WebAssembly function numbers into names and source lines using the symbols file and source map beside the module.
+
+Build outputs live in the Docker volume `nuocad-kernel-build`. Compiled OCCT libraries are shared by all checkouts, while
+each checkout has its own folder `checkout-<hash>` (about 600 MB) that stays in the volume when the checkout is deleted
+(`docker volume rm nuocad-kernel-build` removes the whole volume).
 
 ## Licence
 

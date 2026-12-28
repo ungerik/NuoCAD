@@ -10,17 +10,19 @@ This is no port iteration, so it names no solidcraft commit. The app still runs 
 
 The second piece of work on the gate of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`, step KM0: one slice
 of a kernel module of NuoCAD's own, measured against today's adapter). The report, with what the owner has to decide, is
-`docs/kernel-gate-km0.md`.
+`docs/kernel-gate-km0.md`: five of the six results needed for a go are met, while the projected compressed size (+6.3% to
++17.9% against a bound of +10%) is not decided and is the owner's call.
 
 - **A kernel module built in this repository** (`kernel/`): OpenCascade at the pinned commit, a thin C++ shim, thirteen
-  operations in Rust, and TypeScript types generated from the Rust API. `src/kernel/module.ts` serves them as today's
-  `GeometryKernel`, and refuses every other method by name.
+  operations in Rust, and TypeScript types generated from the Rust API. `src/kernel/module.ts` exposes those thirteen
+  methods on today's `GeometryKernel` interface; methods outside the slice are not defined on it.
 - **A lane of its own,** `scripts/test.sh --kernel`, which needs Docker. `scripts/test.sh --all` still needs no cargo and no
   network. CI builds the module when `kernel/`, its scripts or OpenCascade's pin change, once as it would ship and three times
-  with checks on (assertions, and the sanitizers for addresses and for undefined behaviour). The module stays inside each job
-  and is not published.
-- **The code in `kernel/` is under "MIT OR Apache-2.0"**, and the notices of the code it was translated from are in
-  `kernel/NOTICE`. The licence of NuoCAD itself is unchanged.
+  with checks on (assertions, and the sanitizers for addresses and for undefined behaviour); the builds with assertions and
+  for undefined behaviour also run the frozen comparison set. The module stays inside each job and is not published.
+- **NuoCAD's code in `kernel/`, `src/kernel/client/` and `src/kernel/generated/` is under "MIT OR Apache-2.0"**
+  (`kernel/geom-solidcore` under Apache-2.0 alone, `kernel/occt/patches/` under OpenCascade's LGPL 2.1 with exception), and
+  the notices of the code it was translated from are in `kernel/NOTICE`. The licence of NuoCAD itself is unchanged.
 
 ## Unreleased: how the kernel gate is measured (2026-12-27)
 

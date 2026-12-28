@@ -307,7 +307,9 @@ plugin's listing suite, which `bun run test` runs).
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
 screenshots; `ffmpeg` too for its crops and clips). `uv` is needed only by `scripts/benchcad-lift.py`, which adds
-BenchCAD test cases. TypeScript 7.1.2 comes from `bun.lock`.
+BenchCAD test cases. Docker is needed only by `scripts/test.sh --kernel`, which builds and checks the experimental
+kernel module in `kernel/` (not used by the app yet; its Rust and Emscripten toolchains run inside the container).
+TypeScript 7.1.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts`, `tests/browser-input.test.ts` and
 `tests/browser-start.test.ts` run the app in a headless one, `tests/browser-live-view.test.ts` runs the live 3D view's
 page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the tests do not find on their own).
@@ -320,6 +322,8 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS and upstream's Rust solver, the LGPL, the toolchain |
+| [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` (not used by the app yet) built and measured against today's adapter |
+| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds and licence notes for NuoCAD's own OpenCascade/Rust kernel module slice (`kernel/`, not used by the app yet) |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
 | [docs/release.md](docs/release.md) | The version: the `VERSION` file, where it shows, how each merged pull request gets one and is released |
@@ -342,7 +346,8 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 
 Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `storage`, `runtime`, `mcp`, `lib`,
 `ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
-and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
+and the shared helpers in `geom` and `util`), `kernel/` (NuoCAD's own OpenCascade/Rust kernel module slice for gate
+KM0 (the kernel gate); not used by the app yet), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
 (the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings),
 `site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence texts and the source pin), and
