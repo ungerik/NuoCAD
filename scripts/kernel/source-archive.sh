@@ -5,9 +5,9 @@
 # repository, with kernel/BUILDING.md on top. Needs Docker (container.sh), and the network once for OCCT and the crates.
 #
 #   scripts/kernel/source-archive.sh             makes kernel/build/release/nuocad-kernel-<name>-source.tar.gz
-#   scripts/kernel/source-archive.sh --rebuild   builds the module from that archive alone, without a network and with one
-#                                                line of OCCT changed, and checks that it measures as the changed line
-#                                                says. Compiles OCCT: minutes on many cores, 20 to 26 in CI
+#   scripts/kernel/source-archive.sh --rebuild   makes it, then builds the module from it alone, without a network and with
+#                                                one line of OCCT changed, and checks that it measures as the changed
+#                                                line says. Compiles OCCT: minutes on many cores, 20 to 26 in CI
 #
 # Exit 0 ok · 1 a check failed · 2 usage · 3 environment.
 set -eu
@@ -21,6 +21,8 @@ case "${1:-}" in
   *) echo "usage: scripts/kernel/source-archive.sh [--rebuild]" >&2; exit 2 ;;
 esac
 cd "$ROOT"
+# The archive's name would be that of a module with the other OCCT, and what it holds the one of licenses/sources.txt.
+[ -z "${NUOCAD_KERNEL_OCCT_SOURCE:-}" ] || { echo "NUOCAD_KERNEL_OCCT_SOURCE is set: the archive has the OCCT of licenses/sources.txt" >&2; exit 3; }
 need_tool docker "https://docs.docker.com/get-docker/"
 ID=$("$HERE/module-id.sh")
 NAME=nuocad-kernel-$ID-source
@@ -61,7 +63,8 @@ if [ "${1:-}" = "" ]; then
   exit 0
 fi
 
-[ -f "$ARCHIVE" ] || "$HERE/source-archive.sh"
+# Always a new one: one of the same name can have older texts and scripts, which are no part of the name.
+"$HERE/source-archive.sh"
 # Below kernel/build, which Docker may read wherever the checkout lies.
 AGAIN=$ROOT/kernel/build/again
 # Through the container, as root made some of it.

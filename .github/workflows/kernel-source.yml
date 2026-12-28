@@ -49,7 +49,5 @@ jobs:
           node-version: "26"
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
-      - name: Make the archive
-        run: scripts/kernel/source-archive.sh
-      - name: Build the module from it with a changed OCCT
+      - name: Make the archive and build the module from it with a changed OCCT
         run: scripts/kernel/source-archive.sh --rebuild

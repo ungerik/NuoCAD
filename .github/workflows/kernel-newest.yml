@@ -21,7 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: kernel-newest-${{ github.event.pull_request.number || github.ref }}
+  # The weekly run and those started by hand for a tag are on one branch, and do not stop each other.
+  group: kernel-newest-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.tag }}
   cancel-in-progress: true
 
 jobs:

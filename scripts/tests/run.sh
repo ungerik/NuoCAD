@@ -1705,6 +1705,9 @@ mkdir -p "$TMP/nodocker"
 printf '#!/bin/sh\necho 0123456789012345678901234567890123456789 refs/tags/V9_9_9\n' > "$TMP/nodocker/git"
 printf '#!/bin/sh\nexit 1\n' > "$TMP/nodocker/docker"; chmod +x "$TMP/nodocker/git" "$TMP/nodocker/docker"
 expect "newest: without a running Docker can't start" 3 "start Docker" -- env PATH="$TMP/nodocker:$PATH" "$K/newest.sh"
+printf '#!/bin/sh\necho occt refs/tags/V8_0_1\necho 0123456789012345678901234567890123456789 refs/tags/V9_9_9\n' > "$TMP/nodocker/git"
+expect "newest: the pin's own tag is not called the newest release" 0 "" -- sh -c "PATH='$TMP/nodocker:$PATH' '$K/newest.sh' V8_0_1 | grep -qx 'The pin is V8_0_1: nothing to compare.'"
+expect "source-archive: refuses another OCCT than licenses/sources.txt has" 3 "NUOCAD_KERNEL_OCCT_SOURCE is set" -- env NUOCAD_KERNEL_OCCT_SOURCE="$OCCT_SHA https://example.invalid/newer" "$K/source-archive.sh"
 for s in module-id fetch publish source-archive newest; do
   expect "$s.sh: --help exits 0" 0 "scripts/kernel/$s.sh" -- "$K/$s.sh" --help
   expect "$s.sh: unknown flag exits 2 with usage" 2 "usage: scripts/kernel/$s.sh" -- "$K/$s.sh" --no-such-flag

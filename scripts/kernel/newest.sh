@@ -33,7 +33,7 @@ say() { printf '%s\n' "$@" >> "$OUT/report"; }
 finish() { cp "$OUT/report" "$REPORT"; cat "$REPORT"; exit 0; }
 fence() { say "" '```'; tail -n "$2" "$1" | cut -c1-300 >> "$OUT/report"; say '```'; }
 say "# The kernel module at OCCT $TAG" "" "OCCT \`$COMMIT\`. The pin is \`${PIN##*/}\`."
-case "$PIN" in *"$COMMIT") say "" "The pin is the newest release: nothing to compare."; finish ;; esac
+case "$PIN" in *"$COMMIT") say "" "The pin is $TAG: nothing to compare."; finish ;; esac
 
 need_tool docker "https://docs.docker.com/get-docker/"
 docker info >/dev/null 2>&1 || fail E_PREREQ "start Docker" "a running Docker"
@@ -51,8 +51,10 @@ say "" "## Build" ""
 if ! scripts/kernel/container.sh cargo run -q -p xtask -- occt >"$OUT/occt.log" 2>&1; then
   say "OCCT does not compile:"; fence "$OUT/occt.log" 40; finish
 fi
-LEFT=$(scripts/kernel/container.sh bash -c 'cat "$(cargo run -q -p xtask -- source)/left-out-patches" 2>/dev/null' || true)
-if [ -n "$LEFT" ]; then
+# Without a list every patch fits. A command that fails says nothing about them.
+if ! LEFT=$(scripts/kernel/container.sh bash -c 'set -e; source=$(cargo run -q -p xtask -- source); [ ! -f "$source/left-out-patches" ] || cat "$source/left-out-patches"' 2>"$OUT/left.log"); then
+  say "Which patches fit can't be told:"; fence "$OUT/left.log" 20
+elif [ -n "$LEFT" ]; then
   say "These patches do not fit this OCCT and were left out. Either it has the fix, or the lines round it changed:" ""
   printf '%s\n' "$LEFT" | sed 's/^/- /' >> "$OUT/report"
 else say "Every patch fits."; fi

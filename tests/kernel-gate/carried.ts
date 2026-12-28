@@ -30,12 +30,15 @@ interface Occt {
 
 /** Bodies of today's adapter as the parts of one compound, in OCCT's binary format. */
 export function bytesOf(bodies: readonly Body[]): Uint8Array {
-  const o = getOC() as unknown as Occt, builder = new o.TopoDS_Builder(), compound = new o.TopoDS_Compound(), range = new o.Message_ProgressRange();
+  const file = "carried.bin", o = getOC() as unknown as Occt, builder = new o.TopoDS_Builder(), compound = new o.TopoDS_Compound(), range = new o.Message_ProgressRange();
   try {
     builder.MakeCompound(compound);
     for (const b of bodies) builder.Add(compound, (b as unknown as { shape: { wrapped: unknown } }).shape.wrapped);
-    if (!o.BinTools.Write(compound, "carried.bin", range)) throw new Error("OCCT could not write the bodies");
-    return Uint8Array.from(o.FS.readFile("carried.bin"));
+    if (!o.BinTools.Write(compound, file, range)) throw new Error("OCCT could not write the bodies");
+    const bytes = Uint8Array.from(o.FS.readFile(file));
+    // It lies in the instance's memory.
+    o.FS.unlink(file);
+    return bytes;
   } finally {
     for (const x of [range, compound, builder]) x.delete();
   }

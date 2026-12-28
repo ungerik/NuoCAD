@@ -118,6 +118,20 @@ describe("a reproduction file", () => {
     }
   });
 
+  // As on a computer so slow that every deadline has passed: the file's own are set to 0.
+  it("is not stopped at a deadline that the recorded session kept", async () => {
+    const s = (await instance()).open({ trace: true }), first = made(s, box(10));
+    const round = s.run({ op: "fillet", body: first, edges: "all", radius: 1 }, { deadlineMs: 600_000 });
+    if (!round.ok) throw new Error(round.failure.detail);
+    const request: Request = { op: "fillet", body: (round.value as { body: BodyId }).body, edges: "all", radius: 50 };
+    const done = s.run(request, { deadlineMs: 600_000 });
+    if (done.ok) throw new Error("it did not fail");
+    const file = filed(reproductionOf(s, request, done.failure));
+    expect([...file.before.map((c) => c.deadlineMs), file.deadlineMs]).toEqual([null, 600_000, 600_000]);
+    const slow = { ...file, before: file.before.map((c) => ({ ...c, deadlineMs: c.deadlineMs && 0 })), deadlineMs: 0 };
+    expect(said(await again(slow))).toEqual(said(done.failure));
+  });
+
   it("stops where a body it needs is not made again, and does not run on another one", async () => {
     const s = (await instance()).open({ trace: true });
     const first = made(s, box(10)), body = made(s, box(20)), request: Request = { op: "fillet", body, edges: "all", radius: 50 };

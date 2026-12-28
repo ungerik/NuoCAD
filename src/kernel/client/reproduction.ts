@@ -104,10 +104,12 @@ export function reproduce(instance: KernelInstance, r: Reproduction): KernelResu
     if (r.bodies.ids.length) made(r.bodies.ids, session.run({ op: "readBodies", file: fromBase64(r.bodies.file) }));
     for (const call of r.before) {
       release(call.released);
-      made(call.made, run(call.request, call.deadlineMs));
+      // A call that ended in time then may not on a slower computer, and its bodies are needed.
+      made(call.made, run(call.request, call.spent ? null : call.deadlineMs));
     }
     release(r.released);
-    return run(r.request, r.deadlineMs);
+    // Nor did a deadline matter to a request that failed for another reason.
+    return run(r.request, r.failure.kind.type === "stopped" ? r.deadlineMs : null);
   } finally {
     session.close();
   }

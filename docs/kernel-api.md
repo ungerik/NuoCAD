@@ -175,7 +175,8 @@ Until step KM7, `ModuleKernel` throws a failure as today's `KernelFailure`, whic
 ## Reproduction files
 
 `reproductionOf` (`src/kernel/client/reproduction.ts`) makes one JSON file of a failure: the request with its buffers, the
-bodies it names as bytes, the failure and the module's name. `reproduce` runs it in a session of its own.
+bodies it names as bytes, the failure and the module's name. `reproduce` runs it in a session of its own. It sets a request's
+deadline again only where the request did not end in time: on a slower computer, one that did could be stopped.
 
 - **A failure that hangs on its inputs alone** needs nothing else, and any session can write its file.
 - **One that hangs on what the session did before** needs the requests before it, and so does any failure after a trap, when no
@@ -196,7 +197,7 @@ The owner allowed changes to the interface on 2026-12-27. These were made over t
 | `split(source, cuts, group, sides)`, where `group` was called with the pieces | `split`, which answers the pieces, and `joinLumps`, which makes one body of some | The pieces are bodies of the session in between. The rule as data was the other way: replay has three ways of grouping, one of which asks what a person chose, and a fourth would have changed the module |
 | `warning?: string` on a chamfer | `notices?: Notice[]`, a code and a sentence | One place for all of them. Facts a caller acts on (a sewing that stayed open) stay fields of their own |
 | `memoryBytes?()` | required | Every kernel has a memory, and the limits built on it must not switch off unnoticed |
-| `where(body, point)` | `where(body, points)` | Its caller asks for many; the grid over the body is built once |
+| `where(body, point)` | `where(body, points)` | Its caller asks for many; the body's solids and shells are looked up once |
 
 Looked at and left:
 
