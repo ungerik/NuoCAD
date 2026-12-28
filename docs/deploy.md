@@ -92,6 +92,9 @@ can reach only the listed providers.
 
 ## The source archives
 
+(NuoCAD's own kernel module is not in the app and not published. What goes with it when it is, an archive of its own among
+other things, is in [kernel-api.md](kernel-api.md#publishing-a-module).)
+
 The app ships OCCT (through replicad-opencascadejs) and planegcs under the LGPL 2.1, which asks for their source beside
 the program (NOTICE). The four archives `licenses/sources.txt` pins come to about 69 MB, most of the host's 100 MB per
 upload, so nuocad.com does not carry them in each release: they are the assets of one GitHub release of

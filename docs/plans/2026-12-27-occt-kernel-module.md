@@ -23,6 +23,10 @@ kernel's licence reaches, what a crash does without recovery, in which order the
 two gates is measured; and after the owner answered three of the points kept for the day the work starts, and
 started it.
 
+**State on 2026-12-28:** both gates have their go. Step KM1 (the API) is built: [`../kernel-api.md`](../kernel-api.md) is
+its result, and says how each point this plan left to it was decided. Where the two differ, that document holds. No module
+is published.
+
 The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research.md).
 
 ## What the owner decided with the request (2026-12-27)
@@ -210,10 +214,10 @@ solver is a second, small file behind the same API, loaded first ("The sketch so
 | Crate | Holds | Depends on |
 |---|---|---|
 | `kernel/api` (`nuocad-kernel-api`) | The public API as types: each operation's request and result, failures, history, topology with roles, budgets. No code that builds anything, no OCCT. The TypeScript types and JSON Schemas are generated from it | serde, `ts-rs`, `schemars` |
-| `kernel/geom` (`nuocad-kernel-geom`) | NuoCAD's own geometry and checks, as plain arithmetic. Of today's eleven gap-filling files, those that do not follow solidcore (`helix.ts`, `twist.ts` without one function, `mitre.ts`, `fair.ts`, `booleanCheck.ts`, `shellSamples.ts`) and two small helpers (`tessellation.ts`, `bezier.ts`). This is where further gaps of OCCT get filled | `api`, `geom-solidcore` |
-| `kernel/geom-solidcore` (`nuocad-kernel-geom-solidcore`) | The geometry that follows upstream solidcore, under Apache-2.0 alone with solidcore's notice (decided 2026-12-27): today `spacePath.ts`, `chamferSides.ts`, `heightFill.ts`, `matchSide.ts`, `taperclose.ts` and the function `foldingBend` of `twist.ts`. What a later port iteration takes from solidcore for the kernel goes here as well ("The geometry that follows solidcore"). KM1 settles where the few vector and Bézier helpers live that it shares with `geom`, so that the two do not depend on each other in a circle | `api` |
+| `kernel/geom` (`nuocad-kernel-geom`) | NuoCAD's own geometry and checks, as plain arithmetic. Of today's eleven gap-filling files, those that do not follow solidcore (`helix.ts`, `twist.ts` without one function, `mitre.ts`, `fair.ts`, `booleanCheck.ts`, `shellSamples.ts`) and two small helpers (`tessellation.ts`, `bezier.ts`). This is where further gaps of OCCT get filled. The vector and Bézier helpers that `geom-solidcore` shares with it are here too | `api` |
+| `kernel/geom-solidcore` (`nuocad-kernel-geom-solidcore`) | The geometry that follows upstream solidcore, under Apache-2.0 alone with solidcore's notice (decided 2026-12-27): today `spacePath.ts`, `chamferSides.ts`, `heightFill.ts`, `matchSide.ts`, `taperclose.ts` and the function `foldingBend` of `twist.ts`. What a later port iteration takes from solidcore for the kernel goes here as well ("The geometry that follows solidcore"). It may use `geom` and never the other way round (settled in KM1): code under "MIT OR Apache-2.0" that needed this crate could not be used under MIT alone | `api`, `geom` |
 | `kernel/occt` (`nuocad-kernel-occt`) | Every use of OCCT. The C++ shim, and safe Rust functions over it that take and return plain data and opaque shape handles. Not public: only `ops` uses it | OCCT, at build time |
-| `kernel/ops` (`nuocad-kernel`) | The operations: an extrude that names its faces from the profile's curves, a fillet that refuses by name when a round does not fit, a boolean that checks its own result. Sessions and bodies | `api`, `geom`, `occt` |
+| `kernel/ops` (`nuocad-kernel`) | The operations: an extrude that names its faces from the profile's curves, a fillet that refuses by name when a round does not fit, a boolean that checks its own result. Sessions and bodies | `api`, `geom`, `geom-solidcore`, `occt` |
 | `kernel/wasm` (`nuocad-kernel-wasm`) | The exported functions, reading requests and writing results, and `catch_unwind` round every call | `ops` |
 
 One more crate, `kernel/sketch` (`nuocad-kernel-sketch`), holds the sketch solver behind the same API: the solve
@@ -477,6 +481,10 @@ The owner allowed them on 2026-12-27. KM1 decides each; these are the candidates
 | Solid and sheet variants are separate methods (`extrude` and `extrudeSheet`; the revolves, sweeps and lofts) | One operation with the kind of result as a field, where the variants differ in nothing else | Fewer operations to port, test and describe |
 | `memoryBytes` is optional | The session always answers | The memory check cannot read 0 by accident |
 
+KM1 decided each ([`../kernel-api.md`](../kernel-api.md#what-changed-in-geometrykernel-and-what-did-not)): naming rules as
+data, `split` as two requests, notices, many points in `where` and a `memoryBytes` that always answers are made; the rest
+stays, or waits for KM7.
+
 How a change lands: on `main` first, over today's adapter, in a pull request of its own with its tests. Both
 adapters then implement the same interface, and the comparison of KM2 keeps working. A change that today's adapter
 cannot express, such as a budget, waits for KM3.
@@ -738,7 +746,8 @@ agents made, is a candidate place to show a session's trace.
   and the patches, the sources under `kernel/`, the lock file of the Rust crates, the versions of Rust and
   Emscripten, and the flags. The module, its source archive, its symbols file and its list of licences carry
   that one name, `build_info` answers with it, and the kernel's line in `licenses/sources.txt` names it, so that
-  the source release moves when the kernel does. KM1 builds this with the fetch script. The sketch file gets an
+  the source release moves when the kernel does. KM1 built this with the fetch script (`scripts/kernel/module-id.sh`),
+  but for that line, which comes with the first published module: the deployment fetches every line of the file. The sketch file gets an
   identity of its own in the same way, from upstream's pin, `kernel/sketch`, the lock file and the version of
   Rust, so that a move of upstream's pin gives another solver file and leaves the kernel's module as it is.
 - **The first build matches what `main` ships then,** in OCCT's commit and in the flags
@@ -1092,7 +1101,7 @@ took) turns them into hours.
 | Step | Builds | Needs | Size |
 |---|---|---|---|
 | **KM0 The gate** | The toolchain, proved in CI by the kernel lane's first job. One slice through every layer, with its names and refusals in Rust, its generated TypeScript types and the first form of the harness that runs both adapters. The measurements below. A report for the owner's go or no-go. How each result is measured is fixed by a piece of work of its own, apart from the slice. Its module is not published and stays inside CI's jobs | the owner's word to start (decision 7), given 2026-12-27 | L |
-| **KM1 The API** | `kernel/api` complete, as types, the debug record among them. Who holds a body and when it is released, and how exact and mesh bodies sit side by side. What JSON cannot carry, each with its answer. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods, with paired bodies, and every test file sorted into one of three kinds with what it becomes ("KM2 in more detail"). The build and fetch scripts, which give each module one identity and write its symbols file, the checked builds and the source archive. What the repository's licence files say about `kernel/`, before the first module is published. The second build at OCCT's newest release, as a report | KM0 go | L |
+| **KM1 The API** (built 2026-12-28) | `kernel/api` complete, as types, the debug record among them. Who holds a body and when it is released, and how exact and mesh bodies sit side by side. What JSON cannot carry, each with its answer. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods, with paired bodies, and every test file sorted into one of three kinds with what it becomes ("KM2 in more detail"). The build and fetch scripts, which give each module one identity and write its symbols file, the checked builds and the source archive. What the repository's licence files say about `kernel/`, before the first module is published. The second build at OCCT's newest release, as a report | KM0 go | L |
 | **KM2 The operations,** in six families | Per family: the shim's functions with their part of the debug record, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family, and the family's tests that cannot run on another adapter have their replacement or their reason to go | KM1 | XL |
 | **KM3 The switch** | First, every test and recorded session runs on the module alone; the old adapter's own tests keep running on it until KM4. Then the new adapter is the default. The old one stays selectable until KM4. The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages or starts the old kernel: `src/runtime/worker.ts`, `src/runtime/load.ts`, `src/lib/index.ts`, which exports `initReplicadKernel` to embedding apps, the scripts that start a kernel themselves (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), the release fixtures in `scripts/tests/run.sh`, which look for a file named `replicad_single-*.wasm` and its compressed copy, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2 | M |
 | **KM4 Remove replicad** | The old adapter, the tests of its inside, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The TypeScript copies of geometry that nothing outside the kernel uses go; their tests moved to Rust in KM2 | KM3 | S |

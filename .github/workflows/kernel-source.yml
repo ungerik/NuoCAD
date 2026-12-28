@@ -1,0 +1,55 @@
+name: kernel-source
+
+# Proves that the archive which goes with a published kernel module is enough to build the module again with a changed
+# OpenCascade, as the LGPL asks (scripts/kernel/source-archive.sh, docs/kernel-api.md, "Publishing a module"): from the
+# archive alone, without a network, with one line of OCCT changed. It compiles all of OCCT, so it runs when something
+# changes that the archive's completeness hangs on, and by hand. Nothing here is uploaded.
+on:
+  pull_request:
+    paths: &paths
+      - "kernel/BUILDING.md"
+      - "kernel/Cargo.lock"
+      - "kernel/Dockerfile"
+      - "kernel/emscripten-version"
+      - "kernel/rust-toolchain.toml"
+      - "kernel/occt/patches/**"
+      - "kernel/xtask/**"
+      - "licenses/sources.txt"
+      - "scripts/kernel/container.sh"
+      - "scripts/kernel/dev.sh"
+      - "scripts/kernel/module-id.sh"
+      - "scripts/kernel/source-archive.sh"
+      - ".github/workflows/kernel-source.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernel-source-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rebuild:
+    name: module from its source archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: Make the archive
+        run: scripts/kernel/source-archive.sh
+      - name: Build the module from it with a changed OCCT
+        run: scripts/kernel/source-archive.sh --rebuild

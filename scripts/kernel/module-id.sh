@@ -14,7 +14,7 @@
 set -eu
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
-sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+hashed() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
 
 files() {
   find kernel \( -path kernel/target -o -path kernel/build -o -path kernel/gate-sketch -o -path kernel/sketch -o -path kernel/wasm-sketch \) -prune -o \
@@ -31,4 +31,4 @@ esac
 occt=${NUOCAD_KERNEL_OCCT_SOURCE:-$(sed -n 's/^occt //p' licenses/sources.txt)}
 [ -n "$occt" ] || { echo "licenses/sources.txt has no line 'occt'" >&2; exit 1; }
 list=$(files | tr '\n' '\0' | xargs -0 bash -c 'if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi' hash)
-printf 'occt %s\n%s\n' "$occt" "$list" | sha256 | cut -c1-16
+printf 'occt %s\n%s\n' "$occt" "$list" | hashed | cut -c1-16

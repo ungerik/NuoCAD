@@ -102,7 +102,8 @@ pub struct Build {
 }
 
 /// The line of OCCT in `licenses/sources.txt`: what is built is what is offered as source. `NUOCAD_KERNEL_OCCT_SOURCE` names
-/// another OCCT for a build that nobody is given (scripts/kernel/newest.sh).
+/// another OCCT for a build that nobody is given (scripts/kernel/newest.sh). A patch that does not fit that one is left out
+/// and named: the other OCCT may have the fix, or changed the lines round it, and the report says which.
 struct Pin {
     sha256: String,
     url: String,
@@ -210,6 +211,15 @@ impl Build {
         fs::remove_dir_all(&scratch).map_err(|e| e.to_string())
     }
 
+    /// The folder of OCCT's patched source.
+    pub fn source_folder(&self) -> Outcome<PathBuf> {
+        let mut patched = self.pin()?.sha256;
+        for patch in self.patches()? {
+            patched.push_str(&read(&patch)?);
+        }
+        Ok(self.out.join(format!("occt-src-{}", &sha256_of(patched.as_bytes())?[..16])))
+    }
+
     /// OCCT's source at the pin with the patches, unpacked once for each set of patches.
     fn source(&self) -> Outcome<PathBuf> {
         let pin = self.pin()?;
@@ -228,20 +238,28 @@ impl Build {
             }
             fs::rename(&partial, &archive).map_err(|e| e.to_string())?;
         }
-        let mut patched = pin.sha256.clone();
-        for patch in self.patches()? {
-            patched.push_str(&read(&patch)?);
-        }
-        let source = self.out.join(format!("occt-src-{}", &sha256_of(patched.as_bytes())?[..16]));
+        let source = self.source_folder()?;
         if source.join("patched").is_file() {
             return Ok(source);
         }
         let _ = fs::remove_dir_all(&source);
         fs::create_dir_all(&source).map_err(|e| e.to_string())?;
         run(Command::new("tar").arg("xzf").arg(&archive).arg("-C").arg(&source).args(["--strip-components", "1"]))?;
+        let other = std::env::var("NUOCAD_KERNEL_OCCT_SOURCE").is_ok_and(|line| !line.is_empty());
         for patch in self.patches()? {
             // No fuzz: a patch that no longer fits its lines is read again by a person.
-            run(Command::new("patch").args(["-p1", "--fuzz=0", "--no-backup-if-mismatch", "-s", "-d"]).arg(&source).arg("-i").arg(&patch))?;
+            let with = |more: &[&str]| {
+                run(Command::new("patch").args(["-p1", "--fuzz=0", "--no-backup-if-mismatch", "-s", "-d"]).arg(&source).args(more).arg("-i").arg(&patch))
+            };
+            if other && with(&["--dry-run", "--force"]).is_err() {
+                let name = patch.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                eprintln!("xtask: left out, as it does not fit this OCCT: {name}");
+                let list = source.join("left-out-patches");
+                let had = fs::read_to_string(&list).unwrap_or_default();
+                fs::write(&list, format!("{had}{name}\n")).map_err(|e| e.to_string())?;
+                continue;
+            }
+            with(&[])?;
         }
         fs::write(source.join("patched"), "").map_err(|e| e.to_string())?;
         Ok(source)

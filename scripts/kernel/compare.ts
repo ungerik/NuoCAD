@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { frozenFiles, frozenSet } from "../../tests/kernel-gate/frozen.js";
 import { METHODS } from "../../tests/kernel-gate/methods.js";
+import moduleIsCurrent from "../../tests/kernel-gate/module-current.js";
 import type { GateReport } from "../../tests/kernel-gate/switch.js";
 import { verdictOf, type VitestResult } from "../../tests/kernel-gate/verdict.js";
 import { isRecordedPart } from "../../tests/shards.js";
@@ -33,6 +34,15 @@ const second = given.get("--second")?.at(-1), json = given.get("--json")?.at(-1)
 if (every && isAlone) {
   console.error(`--every-test compares two adapters: not together with --alone\n${USAGE}`);
   process.exit(2);
+}
+
+if (second && /^module/.test(path.basename(second))) {
+  try {
+    moduleIsCurrent();
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
 }
 
 const set = frozenSet();

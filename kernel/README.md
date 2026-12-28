@@ -1,10 +1,10 @@
 # NuoCAD's kernel
 
 OpenCascade (OCCT) behind a Rust interface, as one WebAssembly module, with TypeScript types generated from the Rust ones.
-The plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-occt-kernel-module.md). What is here is
-its first step, the gate: 13 of the operations, built to be measured against today's adapter
-(`src/kernel/replicad.ts`). The app does not use it. What was measured is in
-[docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md).
+The plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-occt-kernel-module.md). The API is
+complete as types ([docs/kernel-api.md](../docs/kernel-api.md)); 13 of the operations are built, which were measured
+against today's adapter, `src/kernel/replicad.ts` ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)). The app does not
+use the module.
 
 | Folder | What it holds |
 |---|---|
@@ -25,10 +25,14 @@ first build needs the network once to fetch the container base and OpenCascade:
 scripts/kernel/container.sh cargo run -p xtask -- occt                 # once, 4.5 to 6.5 min on a fast machine (20 to 26 in CI)
 scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module
 bunx vitest run --config scripts/kernel/vitest.config.ts               # its own checks
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against today's adapter
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against today's adapter, on the gate's frozen set
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test   # on every test, bodies handed over
 scripts/kernel/lane-occt.sh                                            # the release lane (crates, checks, comparisons)
 scripts/kernel/lane-occt.sh --checked assert|asan|ubsan                # a checked build (also run in CI)
 bun scripts/kernel/symbols.ts <module folder> < stack.txt              # turn a crash's stack into names and source lines
+scripts/kernel/module-id.sh                                            # the name of the module these sources make
+scripts/kernel/source-archive.sh                                       # what others need to build it again (--rebuild proves it)
+scripts/kernel/newest.sh                                               # the same module at OCCT's newest release, and a report
 ```
 
 `scripts/test.sh --kernel` runs that lane and the sketch solver's. Without `--checked` only the release build is built and
@@ -48,5 +52,6 @@ NuoCAD's own code here is under the MIT licence ([LICENSE-MIT](LICENSE-MIT)) or 
 `geom-solidcore` is under the Apache License 2.0 alone. The files in `occt/patches` change OCCT and are under its licence
 ([README](occt/patches/README.md)). What follows other projects is listed in [ATTRIBUTION.md](../ATTRIBUTION.md); their notices are in [NOTICE](NOTICE).
 
-A module built from this contains OCCT (LGPL 2.1 with Open CASCADE's exception). None is published yet: giving one to
-others has conditions that the plan's step KM1 (the API step, which also brings the module's release) sees to.
+A module built from this contains OCCT (LGPL 2.1 with Open CASCADE's exception), and its folder has the list of all that is
+in it, `LICENCES.txt`. None is published yet: giving one to others has conditions, which
+[docs/kernel-api.md](../docs/kernel-api.md#publishing-a-module) lists with the scripts that meet them.

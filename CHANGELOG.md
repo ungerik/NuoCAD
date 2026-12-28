@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the API of NuoCAD's own kernel module (2026-12-28)
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+Step KM1 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM1 writes down the whole API, so that the
+operations can move to the module family by family). `docs/kernel-api.md` describes it. No module is published.
+
+- **Every operation of the kernel as data** (`kernel/api`): 78 requests with their answers, failures with a kind, a debug
+  record and OpenCascade's alerts, and a file that reproduces a failure. The TypeScript types and JSON Schemas are generated
+  from it, and a test holds them against today's interface. The module still has the 13 operations of the gate's slice.
+- **`GeometryKernel` changed in five places,** for replicad's adapter as for the module: names an operation gives are rules
+  as data, `split` answers the pieces and `joinLumps` makes bodies of them, `warning` became `notices`, `where` takes many
+  points, and `memoryBytes` is always there. Code that calls the kernel of `initReplicadKernel` itself has to follow;
+  designs, commands and MCP tools are as they were.
+- **The comparison of the two kernels reaches every method and every test** (`scripts/kernel/compare.ts --every-test`):
+  bodies one kernel can't make yet are handed over. It found two faults of the module, now fixed, and one of today's kernel,
+  which `TODOS.md` describes.
+- **A number that is not finite is a failure,** where the module's answer had `null` in its place.
+- **Scripts to name, fetch, pack and publish a module,** with its symbols, the list of licences in it and the source archive
+  the LGPL asks for, from which CI builds the module again with a changed OpenCascade. A weekly run builds it at
+  OpenCascade's newest release and reports what differs.
+- **The licence files say that the geometry kernel is licensed apart:** `kernel/`, `src/kernel/client/` and
+  `src/kernel/generated/` are under "MIT OR Apache-2.0", `kernel/geom-solidcore` under Apache-2.0 alone. NuoCAD's own licence
+  is unchanged.
+
 ## v0.13.4 (2026-12-28): a slice of NuoCAD's own kernel module, measured
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad, and nothing in it changes.

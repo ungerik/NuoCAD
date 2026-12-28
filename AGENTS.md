@@ -65,8 +65,8 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - The kernel code (`kernel/`, not used by the app) has lanes of its own: `scripts/test.sh --kernel` runs every executable
   `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel module's, `lane-occt.sh`, needs Docker and, once, the
   network. Run it for a change to `kernel/` (but `gate-sketch/`), `src/kernel/module.ts`, `src/kernel/client/`,
-  `src/kernel/generated/`, `scripts/kernel/`, `licenses/sources.txt`, `tests/kernel-gate/` or `tests/kernel-module/`. CI runs
-  it in `.github/workflows/kernel-occt.yml`.
+  `src/kernel/generated/`, `src/kernel/requests.ts`, `scripts/kernel/`, `licenses/sources.txt`, `tests/kernel-gate/` or `tests/kernel-module/`. CI runs
+  it in `.github/workflows/kernel-occt.yml`. Publish no module: the first needs the owner's yes (`docs/kernel-api.md`).
 - The sketch solver's lane, `scripts/kernel/lane-sketch.sh`, is for changes to `src/sketch/` or `kernel/gate-sketch/`. It
   needs cargo with rustup and network access on the first run. For these changes and changes to the comparison scripts or
   workflow, CI runs it in `.github/workflows/kernel-sketch.yml`.
@@ -81,4 +81,4 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `PilotCadOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.
 - Recorded sessions (`tests/sessions/`, its README says how): a new or changed command lands with a session that uses it, and a bug shown by a sequence of steps with a session that replays it. A failing golden file names the first entry whose design moved: fix the code, or record again when the move is meant and say why in the commit.
-- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` goes into `EVERY` (which defines `METHODS`) in `tests/kernel-gate/methods.ts`, or `bun run check` fails; when `src/kernel/` changes its use of OCCT, run `bun scripts/kernel/occt-classes.ts` to refresh the class list and C++ file (`--check` only checks them, and nothing runs it automatically).
+- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` goes into `EVERY` (which defines `METHODS`) in `tests/kernel-gate/methods.ts`, and gets its request in `kernel/api` and `src/kernel/requests.ts`, its rule in `tests/kernel-gate/families/` and its call in `tests/kernel-gate/every.ts`, or `bun run check` or `tests/kernel-api.test.ts` fails; when `src/kernel/` changes its use of OCCT, run `bun scripts/kernel/occt-classes.ts` to refresh the class list and C++ file (`--check` only checks them, and nothing runs it automatically).

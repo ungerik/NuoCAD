@@ -326,6 +326,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS and upstream's Rust solver, the LGPL, the toolchain |
 | [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` (not used by the app yet) built and measured against today's adapter |
+| [docs/kernel-api.md](docs/kernel-api.md) | The API of that module: requests, bodies, failures, what JSON cannot carry, and how a module is named, fetched and published |
 | [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds and licence notes for NuoCAD's own OpenCascade/Rust kernel module slice (`kernel/`, not used by the app yet) |
 | [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compares with PlaneGCS on NuoCAD's tests and recordings, which designs move and what was decided about the switch |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
@@ -389,6 +390,10 @@ deployment.
 
 Each version becomes available under the Apache License 2.0 four years after its first public
 distribution under the BSL.
+
+The geometry kernel is licensed apart, so that other projects can use it: `kernel/`, `src/kernel/client/` and
+`src/kernel/generated/` are under the MIT licence or the Apache License 2.0 at your choice (SPDX: `MIT OR Apache-2.0`),
+its crate `kernel/geom-solidcore` under the Apache License 2.0 alone ([kernel/README.md](kernel/README.md)).
 
 ### Commercial licence
 
