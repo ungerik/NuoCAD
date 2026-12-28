@@ -2,10 +2,11 @@
 // docs/plans/2026-12-27-occt-kernel-module.md). This checks that measure against sketches whose error is known, with
 // PlaneGCS alone: the Rust solver's module is built by scripts/kernel/lane-sketch.sh only.
 
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { run, solvesDiffer } from "../scripts/kernel/sketch/compare.js";
+import { Beside, run, solvesDiffer } from "../scripts/kernel/sketch/compare.js";
 import { constraintError, misses, offsetMisses, offSpline } from "../scripts/kernel/sketch/constraint-error.js";
 import { RustSolver, toUpstream, type SketchModule } from "../scripts/kernel/sketch/rust-solver.js";
 import { timingSet, unknownsOf } from "../scripts/kernel/sketch/timing-set.js";
@@ -83,7 +84,7 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
   it("calls a position that is no number, and a line shrunk to nothing, a difference", () => {
     const m = drawn(), off = structuredClone(m), report = { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "" } as const;
     off.points[2]!.pos = [NaN, 0];
-    expect(solvesDiffer({ report, ms: 0 }, { report, ms: 0 }, m, off).differs).toEqual(["place"]);
+    expect(solvesDiffer({ report, ms: 0 }, { report, ms: 0 }, m, off).differs).toEqual(["no position"]);
     const shrinks: SketchSolver = { solve: (s) => ((s.points.find((p) => p.id === "p2")!.pos = [0, 0]), report) };
     const rs = run(shrinks, structuredClone(m));
     expect(solvesDiffer({ report, ms: 0 }, rs, m, m).differs).toEqual(["rust collapses"]);
@@ -115,6 +116,25 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
     expect(helped.constraints.map((c) => c["type"])).toEqual(["equal", "circle_circle_distance"]);
     addConstraint(m, { kind: "concentric", a: "c1", b: "c2" });
     expect(toUpstream(m).sketch.curves).toHaveLength(m.curves.length);
+  });
+
+  it("starts a gap of radii between equal circles with one of them outside, and writes a gap of zero as Equal", () => {
+    const m = drawn();
+    addConstraint(m, { kind: "concentric", a: "c1", b: "c2" });
+    const gap = addConstraint(m, { kind: "radius_gap", a: "c1", b: "c2", value: 3 }), radius = (id: string) => (m.curves.find((c) => c.id === id) as { r: number }).r;
+    (m.curves.find((c) => c.id === "c2") as { r: number }).r = radius("c1");
+    expect(toUpstream(m).sketch.curves.at(-1)).toMatchObject({ type: "circle", r: radius("c1") + 3 });
+    m.constraints = [{ ...gap, kind: { kind: "radius_gap", a: "c1", b: "c2", value: 0 } }];
+    expect(toUpstream(m).sketch.constraints).toEqual([{ id: gap.id, type: "equal", a: expect.any(Number), b: expect.any(Number) }]);
+  });
+
+  it("writes down a solver that moves a point it was told to hold", () => {
+    const out = path.join(mkdtempSync(path.join(tmpdir(), "gate-")), "solves.jsonl");
+    const still = { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "" } as const;
+    const moves = { solve: (s: SketchModel) => ((s.points.find((p) => p.id === "p2")!.pos = [30, 2]), still) } as unknown as Required<SketchSolver>;
+    const stays = { solve: () => still } as unknown as Required<SketchSolver>;
+    new Beside(stays, moves, out, () => "here").solve(drawn(), { hold: ["p2"] });
+    expect((JSON.parse(readFileSync(out, "utf8")) as { differs: string[] }).differs).toContain("rust lets go");
   });
 
   it("refuses to hold a point for a solve where its Fix does not put it, without asking the module", () => {

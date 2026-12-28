@@ -12,6 +12,7 @@
 import type { Vec2 } from "../../../src/kernel/types.js";
 import { addLine, addPoint, addSpline, curveById, emptySketch, pointById, type ConstraintKind, type SketchModel, type SketchSpline } from "../../../src/sketch/model.js";
 import { splinePieces } from "../../../src/sketch/spline.js";
+import { collapsed } from "../../../src/ops/sketchops.js";
 import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
 import { TOLERANCE_MM } from "./bar.js";
 import { misses } from "./constraint-error.js";
@@ -186,7 +187,8 @@ for (const kind of KINDS) for (const c of CASES) for (const held of [true, false
         if (solver === solidcore && !(held && c.unsolvable && kind.control)) wrong++;
         return "fails";
       }
-      const off = c.missed(own, curveOf(own, own.curves[0] as SketchSpline, kind.nurbs));
+      // A line of no length has every direction.
+      const off = collapsed(m, own) ? Infinity : c.missed(own, curveOf(own, own.curves[0] as SketchSpline, kind.nurbs));
       // Where NuoCAD has the curve, the gate's own measure has to say the same.
       const also = kind.nurbs || c.own ? off : (misses(own)[0]?.error ?? 0);
       if (solver === solidcore && !(off <= (c.close ?? TOLERANCE_MM))) wrong++;

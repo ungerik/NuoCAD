@@ -141,11 +141,18 @@ export function toUpstream(m: SketchModel): Upstream {
       case "circle_distance": push("circle_circle_distance", { a: curve(k.a), b: curve(k.b), value: k.value, circles: k.circles ?? "apart", axis: k.axis ?? "aligned" }); break;
       case "radius_gap": {
         const a = curves.get(k.a)!, b = curves.get(k.b)!;
+        // Upstream reads a distance of zero between circles as one lying on the other.
+        if (k.value === 0 && a.type !== "ellipse" && b.type !== "ellipse") {
+          push("equal", { a: curve(k.a), b: curve(k.b) });
+          break;
+        }
         let second = curve(k.b);
         const about = m.constraints.some(({ kind: x, driven }) => !driven && x.kind === "concentric" && ((x.a === k.a && x.b === k.b) || (x.a === k.b && x.b === k.a)));
-        if ("center" in a && "center" in b && point(a.center) !== point(b.center) && !about) {
+        // Of two equal circles neither is the inner one, and the solve finds no way: a helper starts as the outer one.
+        const r = radiusOf(m, b), alike = r === radiusOf(m, a);
+        if ("center" in a && "center" in b && (alike || (point(a.center) !== point(b.center) && !about))) {
           second = m.curves.length + helpers.length;
-          helpers.push({ id: `${GAP}${c.id}`, construction: true, type: "circle", c: point(a.center), r: radiusOf(m, b) });
+          helpers.push({ id: `${GAP}${c.id}`, construction: true, type: "circle", c: point(a.center), r: alike ? r + k.value : r });
           constraints.push({ id: `${GAP}${c.id}`, type: "equal", a: curve(k.b), b: second });
         }
         push("circle_circle_distance", { a: curve(k.a), b: second, value: k.value, circles: "nested" });

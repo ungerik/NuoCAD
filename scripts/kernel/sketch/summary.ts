@@ -48,8 +48,12 @@ if (flag === "--check" || flag === "--write") {
   // How far a solver misses a kind of constraint at most, in mm: those past the tolerance.
   const missed: Record<string, number> = {};
   const farthest = (what: string, mm: number) => (missed[what] = Math.max(missed[what] ?? 0, Number(mm.toPrecision(2))));
-  for (const r of new Map(records.map((r) => [`${r.where} ${r.input}`, r])).values()) {
-    for (const d of r.differs) (inputs[d] ??= {})[r.where] = (inputs[d]![r.where] ?? 0) + 1;
+  const counted = new Set<string>();
+  for (const r of records) {
+    for (const d of r.differs) {
+      const key = `${d} ${r.where} ${r.input}`;
+      if (!counted.has(key)) counted.add(key), ((inputs[d] ??= {})[r.where] = (inputs[d]![r.where] ?? 0) + 1);
+    }
     for (const who of ["planegcs", "rust"] as const) if (r.differs.includes(`${who} misses`)) farthest(`${who} ${r[who]!.worst!.kind}`, r[who]!.worst!.error);
   }
   for (const d of designs) for (const [kind, mm] of Object.entries(d.missedAlone)) farthest(`rust alone ${kind}`, mm);
@@ -81,8 +85,13 @@ if (flag === "--check" || flag === "--write") {
   });
   const same = (all: typeof found, was = checked(all)): boolean =>
     JSON.stringify({ ...was, missed: 0 }) === JSON.stringify({ ...found, missed: 0 }) && Object.entries(missed).every(([what, mm]) => mm <= 2 * (was.missed[what] ?? 0)) && (leave.size > 0 || Object.keys(was.missed).every((what) => what in missed));
+  // A miss or a distance that is no number is never expected.
+  const lost = [...Object.entries(missed).filter(([, mm]) => !Number.isFinite(mm)).map(([what]) => what), ...files((d) => !Number.isFinite(d.movedEver) || d.moved.some((x) => !Number.isFinite(x.mm)))];
   const text = `${JSON.stringify(found, null, 2)}\n`;
-  if (flag === "--write") fs.writeFileSync(file, text);
+  if (lost.length) {
+    console.error(`positions that are no numbers, or sketches that are missing: ${lost.join(", ")}`);
+    process.exitCode = 1;
+  } else if (flag === "--write") fs.writeFileSync(file, text);
   else if (!same(JSON.parse(fs.readFileSync(file, "utf8")) as typeof found)) {
     console.error(`the recordings differ in other ways than expected.json says; found:\n${text}`);
     process.exitCode = 1;

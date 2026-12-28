@@ -78,6 +78,13 @@ export function run(solver: SketchSolver, model: SketchModel, options?: SolveOpt
   }
 }
 
+/** Whether a solve moved what it was told to hold. */
+function letsGo(before: SketchModel, after: SketchModel, options: SolveOptions | undefined): boolean {
+  const points = new Set(options?.hold), radii = new Set(options?.holdRadii);
+  const held = (m: SketchModel): SketchModel => ({ ...m, points: m.points.filter((p) => points.has(p.id)), curves: m.curves.filter((c) => radii.has(c.id)) });
+  return !(apart(held(before), held(after)) <= toleranceOf(before));
+}
+
 const only = (a: Iterable<string>, b: ReadonlySet<string>) => [...a].filter((x) => !b.has(x)).sort();
 /** The ids in one list only, or undefined when both hold the same. */
 function sides(planegcs: Iterable<string>, rust: Iterable<string>): { planegcs: string[]; rust: string[] } | undefined {
@@ -111,7 +118,8 @@ export function solvesDiffer(pg: Outcome, rs: Outcome, a: SketchModel, b: Sketch
   list("redundant", pg.report.redundant, rs.report.redundant);
   const mm = apart(a, b);
   // Not `>`: a position that is no number is a difference too.
-  if (!(mm <= tolerance)) differs.push(pg.report.dof !== 0 ? "moved" : mm <= SAME_PLACE_MM ? "same place, less exactly" : "place");
+  if (!Number.isFinite(mm)) differs.push("no position");
+  else if (!(mm <= tolerance)) differs.push(pg.report.dof !== 0 ? "moved" : mm <= SAME_PLACE_MM ? "same place, less exactly" : "place");
   return { differs, mm, ids, tolerance };
 }
 
@@ -150,7 +158,9 @@ export class Beside implements SketchSolver {
     let thrown: unknown;
     const pg = run(this.planegcs, model, options, (e) => (thrown = e));
     const rs = run(this.rust, beside, options);
-    this.record("solve", input, options, { planegcs: pg, rust: rs, ...solvesDiffer(pg, rs, model, beside) });
+    const found = solvesDiffer(pg, rs, model, beside);
+    const loose = [...(pg.report?.status === "ok" && letsGo(input, model, options) ? ["planegcs lets go"] : []), ...(rs.report?.status === "ok" && letsGo(input, beside, options) ? ["rust lets go"] : [])];
+    this.record("solve", input, options, { planegcs: pg, rust: rs, ...found, differs: [...found.differs, ...loose] });
     if (!pg.report) throw thrown;
     if (pg.report.status === "ok" && !options?.toward && !options?.hold?.length && !options?.holdRadii?.length && model.points.length <= this.determine) this.both(model);
     return pg.report;

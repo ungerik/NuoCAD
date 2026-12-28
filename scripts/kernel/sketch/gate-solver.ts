@@ -3,7 +3,8 @@
 //
 //   KS0_MODE=rust     upstream's Rust solver answers
 //   KS0_MODE=beside   PlaneGCS answers, the Rust solver gets a copy of every input, and what differs is written to
-//                     KS0_OUT/solves.<process>.jsonl (compare.ts)
+//                     KS0_OUT/solves.<process>.jsonl (compare.ts); what is determined and free, for sketches of up to
+//                     KS0_DETERMINE points (100)
 
 import path from "node:path";
 import { initPlanegcsSolver as init } from "../../../src/sketch/planegcs.js";
@@ -21,5 +22,5 @@ export async function initPlanegcsSolver(options?: Parameters<typeof init>[0]): 
   if (process.env["KS0_MODE"] === "rust") return rust;
   const out = process.env["KS0_OUT"];
   if (process.env["KS0_MODE"] !== "beside" || !out) throw new Error("KS0_MODE is rust, or beside with KS0_OUT");
-  return new Beside(await init(options), rust, path.join(out, `solves.${process.pid}.jsonl`), where, 100);
+  return new Beside(await init(options), rust, path.join(out, `solves.${process.pid}.jsonl`), where, Number(process.env["KS0_DETERMINE"] ?? 100));
 }

@@ -193,7 +193,18 @@ fn toward(mut request: Toward) -> Answer {
     let mut met = held.ok();
     if met {
         *sketch = trial;
-    } else if request.hold.is_empty() && request.hold_radii.is_empty() && request.radii.is_empty() {
+    } else if request.radii.is_empty() {
+        // Upstream's walk takes no Hold: what is held is fixed while it walks.
+        let kept: Vec<_> = sketch.points.iter().map(|p| p.fixed).collect();
+        let constraints = sketch.constraints.len();
+        for &p in &request.hold {
+            sketch.points[p].fixed = true;
+        }
+        for &c in &request.hold_radii {
+            if let CurveKind::Circle { r, .. } | CurveKind::Ellipse { r, .. } = sketch.curves[c].kind {
+                sketch.constraints.extend(probe(ConstraintKind::Radius { c, value: r }));
+            }
+        }
         let walked = match request.points[..] {
             [(p, at)] => {
                 let step = apart([before[p].x, before[p].y], at);
@@ -210,6 +221,10 @@ fn toward(mut request: Toward) -> Answer {
                 }),
             _ => false,
         };
+        sketch.constraints.truncate(constraints);
+        for (p, fixed) in sketch.points.iter_mut().zip(kept) {
+            p.fixed = fixed;
+        }
         if !walked {
             return Answer { met: Some(false), ..answer(sketch, held, &Budget::full()) };
         }
@@ -230,6 +245,15 @@ struct Free {
     radii: Vec<bool>,
 }
 
+/// A constraint of the gate's own.
+fn probe(kind: ConstraintKind) -> Option<Constraint> {
+    let mut constraint = serde_json::Map::from_iter([("id".to_owned(), "#probe.k".into())]);
+    if let Ok(serde_json::Value::Object(kind)) = serde_json::to_value(kind) {
+        constraint.extend(kind);
+    }
+    serde_json::from_value(constraint.into()).ok()
+}
+
 /// A coordinate is free when holding it takes a degree of freedom away. This reads the sketch as it stands; the caller asks
 /// again a short step along its freedoms, because at a turning point a freedom reads as held.
 fn freedoms(mut sketch: Sketch, points: &[usize], radii: &[usize]) -> Free {
@@ -245,15 +269,8 @@ fn freedoms(mut sketch: Sketch, points: &[usize], radii: &[usize]) -> Free {
         if let Some(at) = at {
             probe.points.push(SPoint { id: "#probe".into(), pos: at.into(), fixed: true, link: None, exprs: None, construction: false });
         }
-        let constraint = serde_json::json!({ "id": "#probe.k" });
-        let mut constraint = constraint.as_object().cloned().unwrap_or_default();
-        if let Ok(serde_json::Value::Object(kind)) = serde_json::to_value(kind) {
-            constraint.extend(kind);
-        }
-        match serde_json::from_value::<Constraint>(constraint.into()) {
-            Ok(k) => probe.constraints.push(k),
-            Err(_) => return false,
-        }
+        let Some(k) = self::probe(kind) else { return false };
+        probe.constraints.push(k);
         dof(&probe).zip(base).is_some_and(|(with, base)| with < base)
     };
     let probe = sketch.points.len();
