@@ -58,6 +58,10 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 
 - `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, app and desktop release builds, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`, and optional `scripts/test.sh --bench` (BenchCAD STEP-comparison cases, run for changes to `src/kernel/` or `src/ops/replay.ts`).
+- While working, `scripts/test.sh --affected` runs only the vitest files that the branch's changes can affect, committed or
+  not (`--since HEAD`: only what is not committed yet; `--list`: only names them), and the whole suite when it cannot tell.
+  It is no check before a pull request: `scripts/test.sh --all` still is. It cannot see which files a test opens by path:
+  `tests/affected.ts` lists those, so a test that comes to open another file gets it added there.
 - Run the optional `scripts/test.sh --kernel` for changes to `src/sketch/` or `kernel/gate-sketch/`. It needs cargo
   with rustup and network access on the first run. For these changes and changes to the comparison scripts or workflow,
   CI runs the sketch lane in `.github/workflows/kernel-sketch.yml`.
@@ -72,3 +76,4 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `PilotCadOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.
 - Recorded sessions (`tests/sessions/`, its README says how): a new or changed command lands with a session that uses it, and a bug shown by a sequence of steps with a session that replays it. A failing golden file names the first entry whose design moved: fix the code, or record again when the move is meant and say why in the commit.
+- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` goes into `EVERY` (which defines `METHODS`) in `tests/kernel-gate/methods.ts`, or `bun run check` fails; when `src/kernel/` changes its use of OCCT, run `bun scripts/kernel/occt-classes.ts` to refresh the class list and C++ file (`--check` only checks them, and nothing runs it automatically).

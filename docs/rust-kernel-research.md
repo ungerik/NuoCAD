@@ -836,6 +836,7 @@ repositories, and nothing in upstream's checkout was changed.
 **Follow-up, 2026-12-27.** The [report on KS0 (the sketch solver's gate)](kernel-gate-ks0.md) shows how all 33
 kinds of constraint map to upstream's solver, which spline constraints need its kernel and which saved designs move.
 It compares accuracy and speed with PlaneGCS on NuoCAD's sketches and shows when a running solve can be stopped.
+The owner said go on it on 2026-12-28.
 
 ### What follows
 

@@ -911,12 +911,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `bun scripts/kernel/sketch/summary.ts "$results" --list dof`. PlaneGCS calls a sketch fully constrained even
   though a line can still turn about the origin.
 
-- **Why wait:** Upstream's Rust solver meets the circle distance and refuses twisted slots. If PlaneGCS stays,
+- **Why wait:** Upstream's Rust solver, which replaces PlaneGCS in step KS3 of the kernel plan (the owner's go of
+  2026-12-28), meets the circle distance and refuses twisted slots. If the faults hurt before that,
   `src/sketch/planegcs.ts` could reject answers that miss constraints using `constraintError` from
   `scripts/kernel/sketch/constraint-error.ts`. Wrong counts of degrees of freedom need a separate check.
-- **Effort:** CC S for the check. **Priority:** P2. **Depends on:** the owner's go or no-go for the Rust solver.
+- **Effort:** CC S for the check. **Priority:** P2. **Depends on:** nothing; KS3 makes it unnecessary.
 
-## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the solver report is ready)
+## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
@@ -924,7 +925,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   from today's `GeometryKernel`, may change it, and does not mirror OCCT; the adapter (`src/kernel/replicad.ts`) and
   NuoCAD's own geometry move from TypeScript to Rust. **The two gates started on 2026-12-27** (the owner's word,
   after a first "not now" the same day). The kernel and sketch solver gates started side by side as three pieces
-  of work. Every later step waits for the owner's go for its gate. The steps: KM0 (a gate: a
+  of work. Every later step waits for the owner's go for its gate. How step KM0 (the kernel gate) is
+  measured is fixed in `docs/kernel-gate-km0-measuring.md` (the slice's 13 methods, the frozen set of tests and
+  recorded sessions, the side-by-side harness, the timing script, and the OCCT class list with its C++ file). The steps: KM0 (a gate: a
   slice of about ten methods end to end, measured against today's adapter, with the owner's go or no-go), KM1 (the API
   as types, and the changes to today's interface), KM2 (the operations in six families, each checked against today's
   adapter call by call), KM3 (the switch), KM4 (remove replicad), KM5 (the procedure for a new OCCT release), KM7 (the
@@ -932,9 +935,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   gate's go). KM6 (a fresh kernel after a crash, and the same change retried) is not planned: see "To observe" below.
   The sketch solver comes under the same API (decided 2026-12-27).
 - **Sketch solver:** KS0 (the sketch solver's gate) ran solidcraft's Rust solver beside PlaneGCS on NuoCAD's tests
-  and all 230 recordings. The [report](docs/kernel-gate-ks0.md#what-the-owner-has-to-decide) recommends a go with
-  solidcraft's geometry kernel included and awaits the owner's answers to six questions. PlaneGCS still solves every
-  sketch. [What a go leaves to do](docs/kernel-gate-ks0.md#what-a-go-leaves-to-do) lists the work for KS1 (solving a
+  and all 230 recordings. The [report](docs/kernel-gate-ks0.md#what-the-owner-decided) recommended a go with
+  solidcraft's geometry kernel included. **The owner said go on 2026-12-28** and accepted its other five
+  recommendations: smooth joins off by up to 0.00001 mm; solidcraft's meaning of Equal for two ellipses (both
+  half-axes); two slower cases; the 1.62 MB file now, with a try in KS3 at writing the curve functions in NuoCAD's own
+  Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere. Still to report to
+  solidcraft: an exact formula for curvature, and the slow dimension on an offset's copy. PlaneGCS still solves every
+  sketch until KS3. [What a go leaves to do](docs/kernel-gate-ks0.md#what-a-go-leaves-to-do) lists the work for KS1 (solving a
   sketch as a request of the API) and KS3 (replacing PlaneGCS). Pass the last solved state and the spot grabbed in
   a drag, and keep unused pattern copies out of the solve. Four tests must pass before the switch. Check the returned
   geometry against its constraints and follow up with upstream on stopping a solve reliably.
@@ -974,7 +981,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   app embeds NuoCAD and no designs made for real work exist, as before. **Not answered, and applied as the plan
   proposes until the owner says otherwise:**
   - what the solver gate (KS0) must show for a go: the plan's proposal is the bar its report is written
-    against;
+    against (settled: the owner said go on that report on 2026-12-28);
   - whether the kernel gate's second result (the slice agrees with today's adapter) needs every method of the
     slice covered by a test and a recorded session: it does, and the owner can strike it;
   - the departure from `design.md`'s premise 1, which counts a thin wrapper over replicad as success: taken as
@@ -1004,7 +1011,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `research/opencascade-project-health`). Its open questions are where that build is hosted, which decision 2
   answers (an asset of a GitHub release; the build is not published yet), and what is reported upstream.
 - **Effort:** CC L for KM0; CC M for KS0; CC L for KR0; CC XL for all steps. **Priority:** P3 since the owner's
-  "not now" (decision 7). **Depends on:** the owner's go or no-go for each gate.
+  "not now" (decision 7). **Depends on:** the owner's go or no-go for the kernel gate (KM0); the sketch
+  solver's steps have theirs.
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 

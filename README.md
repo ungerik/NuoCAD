@@ -284,7 +284,8 @@ bun run package:desktop         # package the desktop app for this system into d
 scripts/macos-local-signing.sh  # once per Mac: an identity local macOS builds are signed with, so the keychain asks once
 bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
-scripts/test.sh                 # tsc, vitest, builds, doc checks and fixtures (no cargo, no network)
+scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
+scripts/test.sh --affected      # run only the vitest files a change can affect while working (does not replace scripts/test.sh)
 scripts/test.sh --kernel        # optional: replay sessions and demos with solidcraft's Rust solver beside PlaneGCS
 ```
 
@@ -303,7 +304,7 @@ lockfile pins (`v0.12.0`); to run a checkout instead, see [plugins/nuocad/README
 
 Supported tool versions: `bash` ≥ 3.2 (macOS's default works; no `mapfile`, no associative arrays),
 `git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`), `node` ≥ 22 (the
-plugin's listing suite, which `bun run test` runs).
+plugin's listing suite, which `bun run test` runs, and `scripts/test.sh --affected`).
 `cargo` and `rustup` are needed by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
@@ -323,7 +324,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS and upstream's Rust solver, the LGPL, the toolchain |
-| [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compares with PlaneGCS on NuoCAD's tests and recordings, which designs move and what the owner must decide before a switch |
+| [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compares with PlaneGCS on NuoCAD's tests and recordings, which designs move and what was decided about the switch |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
 | [docs/release.md](docs/release.md) | The version: the `VERSION` file, where it shows, how each merged pull request gets one and is released |

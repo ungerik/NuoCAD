@@ -1,10 +1,10 @@
 # The sketch solver gate (step KS0): upstream's Rust solver beside PlaneGCS
 
 The report of step KS0 (the sketch solver's gate) of the [kernel module plan](plans/2026-12-27-occt-kernel-module.md),
-section "KS0 in more detail", written for the owner's go or no-go on 2026-12-27. NuoCAD solves sketches with PlaneGCS
-today. The plan wants to put upstream solidcraft's own solver in its place: the Rust crate `solidcraft-sketch`, compiled
-to WebAssembly as it is. This step ran that solver on NuoCAD's tests and recorded sessions beside PlaneGCS. Nothing is
-switched.
+section "KS0 in more detail", written for the owner's go or no-go on 2026-12-27. **The owner said go on 2026-12-28**
+("What the owner decided"). NuoCAD solves sketches with PlaneGCS today. The plan wants to put upstream solidcraft's own
+solver in its place: the Rust crate `solidcraft-sketch`, compiled to WebAssembly as it is. This step ran that solver on
+NuoCAD's tests and recorded sessions beside PlaneGCS. Nothing is switched.
 
 "The Rust solver" below is upstream's solver at the commit NuoCAD's port follows (`0b976da3bc24`). "Upstream" is
 solidcraft. A sketch is *fully constrained* when it has no degree of freedom left. *Held* points are those a command
@@ -12,8 +12,8 @@ keeps in place for one solve.
 
 ## Short answer
 
-**Recommended: go, with the larger of the two builds (the one that contains upstream's geometry kernel, 1.62 MB
-compressed), after the owner has answered the six questions below.** The Rust solver answers all 230 recordings, never
+**Go, with the larger of the two builds (the one that contains upstream's geometry kernel, 1.62 MB compressed).** The
+owner followed this report's recommendation on all six questions below. The Rust solver answers all 230 recordings, never
 crashed, and is faster over the recorded sessions. No fully constrained sketch of a recording came out at another
 answer. Where the two solvers disagree about freedoms or conflicts, PlaneGCS is wrong more often, except in sketches
 with curvature continuity. Three lines of the bar are not met to the letter, each in a narrow case. A go also hands
@@ -28,44 +28,47 @@ without confirming or changing it.
 | Every solved sketch meets its own constraints within 0.000001 mm, at every entry that solves | **Not met for one constraint, met for all others** | Curvature continuity (Smooth) is missed by up to 0.00001 mm: 41 of 1,486 different solves of the recordings. The same holds when every solve builds on the Rust solver's own earlier ones. PlaneGCS misses on 17, by up to 5.5 mm |
 | A fully constrained sketch comes out where it did | **Not met in three cases** | 8 solves of the recordings and 9 of the tests, all with curvature continuity, up to 0.00006 mm away (question 2). In the tests also a linkage pulled straight, 0.00017 mm away, and a line that ends on an ellipse it touches, 0.000016 mm away (question 6). None at another valid answer |
 | No difference in status, degrees of freedom, redundant or conflicting constraints, what is determined, or free coordinates stays unexplained | **Met** | Section 3, "The same answers" |
-| No recorded session ends at other bodies, except where explained and wanted | **Explained; whether it is wanted is the owner's** | 4 of 230. In all four the sketch is not fully constrained, and one also depends on the question about Equal |
+| No recorded session ends at other bodies, except where explained and wanted | **Explained, and accepted by the owner** | 4 of 230. In all four the sketch is not fully constrained, and one also depends on the question about Equal |
 | Constraints on free-form curves work in the build that would ship | **Met with upstream's kernel in the file, not met without it** | "Free-form curves". Two kinds are met less exactly than the tolerance: curvature continuity (question 2), and a tangent that touches a spline away from its ends, up to 0.0001 mm, which NuoCAD does not offer today |
 | The recorded sessions' solves take at most twice as long | **Met** | 248 ms against 342 ms for all 2,334 solves: 0.73 times |
 | No single solve of the timing set takes more than five times as long, unless under 20 ms | **Not met for two of the 43 compared** | An offset dimensioned on its copy: 114 ms against 15 ms (7.7 times). A chain of 50 lines with a distance that contradicts it: 22 ms against 0.8 ms before it is refused |
 
-## What the owner has to decide
+## What the owner decided
+
+Answered on 2026-12-28, each as this report recommended. The questions stand as they were asked.
 
 1. **Go or no-go.** A go means the Rust solver replaces PlaneGCS later (steps KS1, which puts solving into the kernel
    API, and KS3, which makes the switch). A no-go leaves PlaneGCS as it is. *Recommended: go.*
+   **Answer: go.**
 2. **May curvature continuity be met less exactly?** The Rust solver measures a curve's bend by a small finite step, so
    a spline that continues a line or an arc smoothly is off by up to 0.00001 mm, ten times the tolerance fixed before
    the run. Yes: these sketches move by up to 0.00006 mm and nobody can see it; NuoCAD's own golden files take 0.0001 mm
    for the same place. It has two more effects. In one test's trial solve, an extra constraint that such a sketch
    already meets is refused, because the bend is off by more than the solver accepts. And the solver reports one or two
    coordinates of such a spline as free that are held. No: upstream has to be asked for an exact formula, or its crate
-   changed. *Recommended: yes,* and ask upstream too.
+   changed. *Recommended: yes,* and ask upstream too. **Answer: yes.**
 3. **What does Equal mean for two ellipses?** In NuoCAD, Equal gives them the same radius across and leaves their long
    axes free. In upstream it makes both half-axes equal, which upstream changed on purpose (#24228). Upstream's meaning
    removes one more degree of freedom, and a saved sketch that gives equal ellipses different lengths then fails.
    Keeping NuoCAD's meaning needs a small addition beside upstream's solver. *Recommended: upstream's meaning,* because
-   NuoCAD follows upstream elsewhere.
+   NuoCAD follows upstream elsewhere. **Answer: upstream's meaning.**
 4. **Are two slow cases acceptable?** A dimension placed on the *copy* side of an offset with 56 lines takes 0.12 s
    instead of 0.015 s, and refusing a contradicting distance in a chain of 50 lines takes 0.022 s instead of about 0.001
    s, just past the 0.02 s that are free. Yes: every other case is within the bar, and nobody notices either wait after
    an edit. No: the offset's equations need exact derivatives in upstream's code. *Recommended: yes,* and report the
-   first upstream.
+   first upstream. **Answer: yes.**
 5. **How is the solver's use of upstream's kernel paid for?** Free-form curves need it, and it makes the file four times
    as large: 1.62 MB compressed instead of 0.38 MB (PlaneGCS: 0.14 MB). Either NuoCAD ships the large file, or step KS3
    (the switch) first writes the dozen curve functions the solver calls, in NuoCAD's own Rust, and ships a file near the
    small size. The second was not tried. *Recommended: decide for the large file now, and try the second in KS3.*
+   **Answer: yes, the large file now.**
 6. **Are two fully constrained sketches accepted at a slightly other place?** In a test that turns a linkage until three
    lines are exactly straight, the Rust solver's joint is 0.00017 mm from PlaneGCS's. In another, a line ends on an
    ellipse that it touches, and its end is 0.000016 mm away. In both, every constraint is met by both solvers and the
-   shape is the same ("The same answers"). *Recommended: yes.*
+   shape is the same ("The same answers"). *Recommended: yes.* **Answer: yes.**
 
 The owner's earlier answer that a sketch which is not fully constrained may open with points elsewhere (decision 11 of
-the plan, what happens to saved designs) covers the four recordings whose bodies change. If one of them is not wanted,
-that is one more decision.
+the plan, what happens to saved designs) covers the four recordings whose bodies change.
 
 ## What a go leaves to do
 
@@ -99,8 +102,8 @@ reliably ("Stopping a solve").
   fails when one of these recordings differs in another way than `scripts/kernel/sketch/expected.json` holds: which
   recordings show which difference on how many inputs, which come out as another design and at how many entries, and how
   far constraints are missed. A recording that is new, or was recorded again since, is named and does not fail it. CI
-  runs it only for changes to `src/sketch/` or to the gate, because it compiles upstream's kernel each time. No CI run
-  had finished when this was written. `scripts/test.sh --all` still needs no cargo and no network.
+  runs it only for changes to `src/sketch/` or to the gate, because it compiles upstream's kernel each time. Its
+  first run in CI passed. `scripts/test.sh --all` still needs no cargo and no network.
 - The lane does not repeat everything in this report. The project's tests on the Rust solver, and with both side by
   side, are run by hand ("The tests on the Rust solver"), and so are the times ("Size and speed").
 - `tests/kernel-sketch-gate.test.ts` checks the gate's own measure of a constraint's error, with PlaneGCS alone, and
@@ -228,9 +231,9 @@ PlaneGCS's, it does not in 253.
   origin. The Rust solver counts that degree of freedom and leaves the line where it was, 22 mm from PlaneGCS's place.
   Not a fully constrained sketch, so not the owner's call.
 - `sketch-sweep.test.ts`: three lines pulled exactly straight. At that turning point a length error of 0.0000000007 mm
-  is 0.00017 mm sideways. Both answers meet every constraint. **For the owner to call** (question 6).
+  is 0.00017 mm sideways. Both answers meet every constraint. **Accepted by the owner** (question 6).
 - Two solves in `sketch-wider.test.ts` (a line's end on an ellipse it is tangent to) are 0.000016 mm apart for the same
-  reason. **Also for the owner to call** (question 6).
+  reason. **Also accepted** (question 6).
 
 **Lines shrunk to nothing.** A line of no length is parallel to everything, so shrinking it "solves" two directions that
 contradict each other. PlaneGCS did so in 36 of the tests' inputs and the Rust solver in 25; in the recordings neither

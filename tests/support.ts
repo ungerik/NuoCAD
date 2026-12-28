@@ -11,14 +11,21 @@ import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { ToolContext } from "../src/mcp/context.js";
 import type { OpCall } from "../src/runtime/protocol.js";
+import { gateFromEnvironment } from "./kernel-gate/switch.js";
 
 export let kernel: Awaited<ReturnType<typeof initReplicadKernel>>;
 export let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
 
 beforeAll(async () => {
   kernel = await initReplicadKernel();
+  if (gate) kernel = await gate.kernel(kernel);
   solver = await initPlanegcsSolver();
 });
+
+/** The kernel gate's switches (tests/kernel-gate/switch.ts, docs/kernel-gate-km0-measuring.md): KERNEL=second or both runs a
+ *  second adapter in today's place or beside it. None is set in an ordinary run, which is then as if this were not here. */
+const gate = gateFromEnvironment();
+gate?.hook();
 
 /** Changes to the design of `ctx`, each on the revision it has then: the feature the change made, or an error with what
  *  refused it. */

@@ -1,0 +1,21 @@
+{
+  "description": "Three bodies kept side by side, for the kernel gate's measurement of bodies as bytes (docs/kernel-gate-km0-measuring.md): a block, a pin through it and a drawn plate with a hole; the pin cut out of the block and kept; the block rounded along an edge named on the block as it was before the cut, then at the rim the cut made; the block made too thin for the rim's round, whose step fails, and undone; the pin moved, the block made longer by an amend that the cut and both rounds follow, undone and redone. It calls only the methods of the gate's slice.",
+  "calls": [
+    { "intent": "the block", "call": { "op": "execute", "id": "solid.box", "params": { "length": 60, "width": 40, "height": 20, "corner": [0, 0, 0], "name": "Block" } } },
+    { "intent": "a pin through it", "call": { "op": "execute", "id": "solid.cylinder", "params": { "radius": 8, "height": 40, "base": [20, 20, -10], "name": "Pin" } } },
+    { "intent": "the plate's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "its outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 60], "p1": [60, 90] } } },
+    { "intent": "a hole in it", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [30, 75], "radius": 6 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, its hole left open", "call": { "op": "solid.extrude", "params": { "profiles": [{ "point": [5, 65] }], "distance": 5, "name": "Plate" } } },
+    { "intent": "the pin cut out of the block, and kept", "call": { "op": "solid.combine", "params": { "target": "Block", "tools": ["Pin"], "operation": "cut", "keep_tools": true } } },
+    { "intent": "an upright edge, named on the block before the cut", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$0", "role": "+x|+y" }], "radius": 5 } } },
+    { "intent": "the rim of the hole the cut made", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$7", "role": "$0:+z|$1:side" }], "radius": 1 } } },
+    { "intent": "a block thinner than the rim's round, whose step fails", "call": { "op": "amend", "stepId": "$0", "params": { "length": 60, "width": 40, "height": 0.5, "corner": [0, 0, 0], "name": "Block" } } },
+    { "intent": "20 high again", "call": { "op": "undo" } },
+    { "intent": "the pin beside the block", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["Pin"], "translate": [70, 0, 10] } } },
+    { "intent": "a longer block", "call": { "op": "amend", "stepId": "$0", "params": { "length": 66, "width": 40, "height": 20, "corner": [0, 0, 0], "name": "Block" } } },
+    { "intent": "back to 60", "call": { "op": "undo" } },
+    { "intent": "66 after all", "call": { "op": "redo" } }
+  ]
+}
