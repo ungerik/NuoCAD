@@ -197,11 +197,8 @@ const plainly = told(solve(pinned));
 for (const n of [1, 2]) {
   const crash = kernel.run({ op: "crashSketch" });
   check(`crash ${n} is a failure that says what it was, and that it was not tried again`, !crash.ok && crash.failure.kind.type === "crashed" && !crash.failure.kind.retried && crash.failure.debug.panic?.message === "a panic on request" && crash.failure.debug.attempts.at(-1)?.outcome === "running" && kernel.crashes === n, crash);
-  const meanwhile = solve(pinned);
-  check("a request while the file starts again is refused by name", why(meanwhile) === "restarting", meanwhile);
+  check("the next solve has the same answer as before the crash", told(solve(pinned)) === plainly);
   if (n === 1) check("a crash is reproduced from its file", await reproduced({ op: "crashSketch" }, crash));
-  await kernel.settled();
-  check("a fresh instance gives the next solve the same answer", told(solve(pinned)) === plainly);
 }
 
 const from = performance.now();

@@ -498,7 +498,7 @@ describe("the runtime's read request", () => {
     mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     mutate(rt, { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the outline");
     const r = rt.handle({ kind: "read", id: "sketch.solve", params: {} });
-    expect(r).toEqual({ kind: "read", ok: true, revision: 2, value: { status: "solved", dof: 2, failing: [], redundant: [], solver: "planegcs", profiles: 1 } });
+    expect(r).toEqual({ kind: "read", ok: true, revision: 2, value: { status: "solved", dof: 2, failing: [], redundant: [], solver: "solidcraft", profiles: 1 } });
     const v = rt.ops.read("sketch.solve", {});
     expect(v.ok && v.value).toEqual(r.kind === "read" && r.ok ? r.value : null);
     expect(rt.handle({ kind: "read", id: "sketch.lin", params: {} })).toMatchObject({ kind: "read", ok: false, error: { code: "UnknownCommand" } });

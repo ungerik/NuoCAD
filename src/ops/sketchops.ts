@@ -24,12 +24,12 @@ import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markReference, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
 import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
-import { constrainPolygon } from "../sketch/polygonConstraint.js";
+import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { consecutiveTogether, endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
 import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
@@ -118,6 +118,9 @@ export interface SketchEdit {
    *  line when its point was picked first, #5011); `holdSecond` is the way round tried next. */
   readonly holdFirst?: Hold;
   readonly holdSecond?: Hold;
+  /** The step's record is of a straight distance turned over to zero before 2026-12-24, which counts as determined by the
+   *  others (SketchDecision.flipAnew), whether or not the solver says so. */
+  readonly determined?: true;
   /** A dimension the sketch already determines becomes driven instead of refused (`if_redundant: "driven"`). */
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
@@ -529,6 +532,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   // A world copy off the plane turned the sketch 3D (spatialMove.ts); its decision records the 3D curves it made.
   if (command === "sketch.move" && p["spatial"] !== undefined && (wires as unknown[] | undefined)?.length) m.view = { ...m.view, three_d: true };
   followAnchors(m, d.anchors, d.points.map((q) => q.id));
+  if (command === "sketch.constraint.polygon" && d.curves[0]) followCorners(m, d.curves[0].id, d.constraints);
   if (d.links?.length) {
     m.links = [...linksOf(m), ...structuredClone(d.links)];
     // The step's `outline` as it is now: an amend of it alone keeps the record. A constraint's or dimension's links keep
@@ -596,6 +600,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
     ...(d.holdFirst ? { holdFirst: d.holdFirst } : {}),
     ...(d.holdSecond ? { holdSecond: d.holdSecond } : {}),
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
+    ...(d.flip && d.flipAnew !== true && primary && !primary.driven && primary.kind.kind === "distance" && primary.kind.value === 0 ? { determined: true as const } : {}),
     ...(big ? { scaled: d.scaled } : {}),
     ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
     ...(patterns && (patterns as SketchPattern[]).length ? { pattern: patternMadeOf(m, (patterns as SketchPattern[])[0]!.id) } : {}),
@@ -1265,6 +1270,9 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         if (pa === pb) throw new RangeError("choose two distinct points");
         const existing = m.constraints.find((c) => c.kind.kind === "coincident" && ((c.kind.a === pa && c.kind.b === pb) || (c.kind.a === pb && c.kind.b === pa)));
         if (existing) throw new RangeError(`${pa} and ${pb} are already coincident (${existing.id})`);
+        // Said before the solve, which finds no solution there: the spline has no curve to solve with.
+        const spline = m.curves.find((c) => c.type === "spline" && c.points.some((q, i) => i > 0 && [q, c.points[i - 1]].every((id) => id === pa || id === pb) && q !== c.points[i - 1]));
+        if (spline) throw new RangeError(consecutiveTogether(spline.id));
         // Two points curves are built on merge into one once the solve holds (upstream c_coincident, #20489): the older
         // stays, where the solve put it.
         const pair = coincidentMergePair(m, pa, pb);
@@ -1745,7 +1753,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before, m.constraints.find((k) => k.id === main)?.kind));
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(inTheWay(m, before, report, solve), before, m.constraints.find((k) => k.id === main)?.kind));
     if (collapsed(before, m) || closedUp(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
@@ -1759,12 +1767,40 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
   }
 }
 
-/** Why a constraint is refused for over-constraining the sketch: the constraints it conflicts with that the sketch had
- *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason),
- *  and the curves Fix holds among them. A Collinear (`added`) says what keeps its lines apart. */
-export function conflictsWith(conflicting: readonly string[], before: SketchModel, added?: ConstraintKind): string {
-  const had = new Set(before.constraints.map((k) => k.id));
-  const others = conflicting.filter((c) => had.has(c));
+/** The most constraints a sketch may have for its conflict to be looked for one by one (upstream CONFLICT_PROBE_MAX). */
+const MOST_PROBED = 64;
+
+/** The constraints an edit conflicts with, of those the sketch had before it (`before`), not the ones the edit itself added
+ *  (upstream settle: a polygon's own equals are no reason). The solver names the ones it could not meet, which may leave out
+ *  some the conflict needs, a Fix always, and take in others. So each constraint without which the edited sketch `m` still
+ *  does not solve is dropped, and what is left is a set the edit conflicts with (upstream conflict_probe). The solver's names
+ *  stand where the sketch is too large for that or the edit fails without any of them. An offset's dimension is in the way
+ *  when they name it: the offset holds its distance itself, so the sketch solves no better without the dimension. */
+export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: SolveReport, solve: Solve): string[] {
+  const had = new Set(before.constraints.map((k) => k.id)), named = conflicting.filter((c) => had.has(c));
+  if (m.constraints.length > MOST_PROBED) return named;
+  let kept = m.constraints;
+  const holds = (constraints: SketchModel["constraints"]) => {
+    const t = structuredClone({ ...m, constraints });
+    return solve(t).status === "ok" && !collapsed(m, t);
+  };
+  try {
+    if (holds(kept)) return named;
+    for (const k of m.constraints) {
+      const without = kept.filter((c) => c !== k);
+      const offset = k.kind.kind === "offset_distance";
+      if (had.has(k.id) && (offset ? !named.includes(k.id) : !holds(without))) kept = without;
+    }
+  } catch {
+    return named; // the solver crashed on one of them
+  }
+  const found = kept.flatMap((k) => (had.has(k.id) ? [k.id] : []));
+  return found.length ? found : named;
+}
+
+/** Why a constraint is refused for over-constraining the sketch it was added to (`before`): the constraints in the way
+ *  (inTheWay), and the curves Fix holds among them. A Collinear (`added`) says what keeps its lines apart. */
+export function conflictsWith(others: readonly string[], before: SketchModel, added?: ConstraintKind): string {
   return collinearRefusal(before, added, others) ?? `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})${fixedInTheWay(before, others)}`;
 }
 

@@ -39,6 +39,7 @@
       "types": "./dist/types/lib/mcp-server.d.ts",
       "import": "./dist/lib/mcp/server.js"
     },
+    "./sketch-solver.wasm": "./dist/lib/sketch-solver.wasm",
     "./package.json": "./package.json"
   },
   "bin": {

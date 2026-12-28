@@ -4,7 +4,7 @@
 // file and opens it in the runtime. Every path is resolved inside one directory (`root`), symbolic links followed, so an
 // agent never reads or writes outside it. Node only: nuocad/mcp/server exports it.
 //
-// The exports with a `path` (file.save_mesh, sketch.export_dxf, file.export_step; src/ops/exportPath.ts) run here too, through the file
+// The exports with a `path` (file.save_mesh, sketch.export_dxf, file.export_step, sketch.solver_report; src/ops/exportPath.ts) run here too, through the file
 // tool: the export read runs without the path, and its file is written there, replacing one already there in one rename
 // (upstream file.export), with an export record (src/project/evidence.ts) kept with the design and written into its file
 // at the next file.save, as the app's exports do. file.save also writes the design's Also save as files beside it
@@ -402,6 +402,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const r = await ctx.read(id, call);
     if (!r.ok) return { structured: null, error: r.error };
     const bytes = exportedBytes(id, r.value.value);
+    if (!bytes && kind.none) return conflict(kind.none, "nothing to do: no file was written");
     if (!bytes) return { structured: null, error: { code: "Internal", what: `${id} answered without a file`, recovery: "retry; if it fails again, report it", sideEffects: "none", context: { id } } };
     // The requirements at the revision the file was made at, for the record (what a pass covered).
     const s = await ctx.state();
@@ -418,7 +419,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const out = { ...withoutFile(r.value.value), path: rel, bytes: bytes.length, sha256: file.sha256 };
     // Every export leaves a record with the design it read, unless another one was opened meanwhile.
     let note: Record<string, unknown>;
-    if (design !== opened) note = { evidence_warning: "another design was opened meanwhile, so no export record was added" };
+    if (kind.design === false) note = {};
+    else if (design !== opened) note = { evidence_warning: "another design was opened meanwhile, so no export record was added" };
     else if (!requirements) note = { evidence_warning: "the design changed while it was exported, so no export record was added" };
     else {
       // The record names the params the read ran with (the format and name the path gave) and the path from the root,

@@ -154,7 +154,7 @@ describe("a step that does not build", () => {
 
 describe("execute as the generic entry", () => {
   // Value: protects=every id listCommands returns reaches its typed method through execute(id, params) with the same
-  // guards and results, and sketch.finish reports the planegcs solve (a free rectangle has 4 degrees of freedom);
+  // guards and results, and sketch.finish reports the solve (a free rectangle has 4 degrees of freedom);
   // fails_when=an execute case is dropped or mis-routed, COMMANDS and the switch drift apart, or the solve report
   // (dof, solver name, driving flags) stops reaching evaluation.sketch;
   // why_new=the tests above call execute only with a typo and with inspect.measure, and none reads evaluation.sketch;
@@ -354,6 +354,7 @@ describe("execute as the generic entry", () => {
       "component.paste_new",
       "component.mirror",
       "component.mirror.body",
+      "sketch.solver_report",
       "sketch.sweep",
       "sketch.drawing_bounds",
       "file.save_mesh",
@@ -420,7 +421,7 @@ describe("execute as the generic entry", () => {
     const rect = must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] }, meta(ops, "a 40 by 30 plate")));
     expect(rect.created!.curves).toEqual(["l1", "l2", "l3", "l4"]);
     const finish = must(ops.execute("sketch.finish", {}, meta(ops, "done with the outline")));
-    expect(finish.evaluation.sketch).toEqual({ status: "ok", dof: 2, redundant: [], conflicting: [], solver: "planegcs" }); // tied to the origin: width and height are free
+    expect(finish.evaluation.sketch).toEqual({ status: "ok", dof: 2, redundant: [], conflicting: [], solver: "solidcraft" }); // tied to the origin: width and height are free
     refused(ops.execute("solid.extrude", { distance: -1 }, meta(ops, "a negative thickness through execute")), "BadParams");
     const plate = must(ops.execute("solid.extrude", { distance: 20, name: "Plate" }, meta(ops, "give the plate its thickness")));
     expect(plate.created_bodies).toEqual(["Plate"]);
@@ -481,7 +482,7 @@ describe("pre-landing review fixes", () => {
   // of a sketch that did not solve is refused at call time, and one whose sketch stops solving later is skipped
   // instead of built from unsolved positions; fails_when=the hit branch solves again, target.finished ignores the
   // solve status, or the call-time check is dropped; why_new=memoHit was asserted while the solver still ran on every
-  // replay; seam=none (counting and switchable SketchSolvers are the seam's own contract); no_claim=planegcs
+  // replay; seam=none (counting and switchable SketchSolvers are the seam's own contract); no_claim=the solver
   // reporting a failed solve (a stub solver stands in for it).
   it("a finish memo hit skips the solver, and an unsolved sketch is refused or skips its extrude", () => {
     let solves = 0;
@@ -1222,12 +1223,13 @@ describe("refusals that explain (stage 1, part 1d)", () => {
     bracket(ops);
     must(ops.sketch.dimension({ entities: ["l2"], value: 10 }, meta(ops, "the step is 10 high")));
     must(ops.sketch.dimension({ entities: ["l6"], value: 40 }, meta(ops, "the back is 40 high")));
+    // All but the long leg's own Horizontal (k1), without which it is no longer across and the inner edge still too long.
     const e = refused(ops.sketch.dimension({ entities: ["l3"], value: 55 }, meta(ops, "the inner edge is 55")), "BadParams");
-    expect(e.what).toContain("it conflicts with k2, k4, k6, k8, k9");
+    expect(e.what).toContain("it conflicts with k2, k3, k4, k5, k6, k8, k9");
     expect(e.recovery).toBe("change the request (sketch.inspect lists the sketch's entities); nothing was changed");
     const sources = fs.readdirSync(path.join(import.meta.dirname, "../src"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") || f.endsWith(".tsx"));
     for (const f of sources) expect(fs.readFileSync(path.join(import.meta.dirname, "../src", f), "utf8"), f).not.toContain("get_state lists the sketch's entities");
-    const rows = must(ops.sketch.inspect({})).constraints.filter((k) => ["k2", "k4", "k6", "k8", "k9"].includes(k.id));
+    const rows = must(ops.sketch.inspect({})).constraints.filter((k) => ["k2", "k3", "k4", "k5", "k6", "k8", "k9"].includes(k.id));
     expect(e.context["conflicting"]).toEqual(rows);
     // The same refusal through an amend that turns the back's dimension into the conflicting one (l1 and l5 still fix
     // the inner edge at 50).

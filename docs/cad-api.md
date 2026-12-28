@@ -71,8 +71,8 @@ new body (2026-12-25), and `component.apply_link_update`, the registry command
 that matches and applies new copies of linked STEP files in one undo step, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`inspect.edges`, `sketch.sweep`, `sketch.picture`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
 `doc.link` and `doc.open_link`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
@@ -111,7 +111,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   and any resend of it is `BadParams`. A change to the section on show alone
   leaves no log entry, so its operationId becomes `unknown` once the runtime drops the result.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.links`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
 `inspect.section.list`, `inspect.section.measure`, `inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
@@ -509,6 +509,11 @@ upstream at `b01cd951`):
 - `sketch.picture` (built 2026-12-20, V5; NuoCAD's own registry read, no upstream id): one sketch plane drawn square
   to it at a known mm per pixel, with the canvases on the plane, a mm grid, the curves and points and their ids; the
   picture through `read` as above.
+- `sketch.solver_report` (2026-12-28; NuoCAD's own registry read, no upstream id): `{ crashes, what, file }`, the report file of
+  the sketch solver's last crash since NuoCAD started: the sketch it was given, what it was doing and which build it is
+  (`readReproduction` in `src/kernel/client/sketch.ts` reads it). The refusal of the edit that crashed it names this command, and
+  the `file` tool writes it to a `path` (`.json`; no export record, as it is no export of the design). Help › Save Sketch Solver
+  Report… is the app's. NuoCAD sends it nowhere.
 - `agent_cursor`: not built (a later round of the plan).
 - `ui` (built 2026-12-20, V8; NuoCAD's own tool after upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and
   `ui.intent` in `docs/control-protocol.md` "UI"): a person's input in the open tab as DOM events, one pointer event a

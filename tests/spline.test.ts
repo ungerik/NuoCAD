@@ -429,9 +429,8 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
   });
 
   // Value: protects=a fit spline Tangent's solve that fails leaves the sketch as it was: its points, and the driven
-  // (reference) values the first pass rewrote; fails_when=only points and curves go back (solveFollowingFitEnds), so a
-  // reference dimension reads the abandoned pass's geometry; why_new=/code-review of the fit spline Tangent;
-  // seam=solveFollowingFitEnds restore.
+  // (reference) values; fails_when=only points and curves go back, so a reference dimension reads the abandoned solve's
+  // geometry; why_new=/code-review of the fit spline Tangent; seam=KernelSolver solve.
   it("a fit spline Tangent's solve that fails puts the reference values back too", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[-10, 3], [0, 3]], infer: false }, meta(ops, "a line")));
@@ -439,11 +438,11 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
     must(ops.sketch.splineFitPoint({ points: ["l1.end", [10, 3], [20, 0], [30, 5]] }, meta(ops, "a fit spline from its end")));
     must(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")));
     const pts = spline(ops, "s1").points;
-    // The first pass solves (the line's direction is the spline's as it starts), and nothing can turn after it: the
-    // line stays horizontal, and the spline's first chord is held.
     must(ops.sketch.constraintFix({ entities: ["l1.end", pts[1]!] }, meta(ops, "the line's end and the next fit point held")));
     const ref = must(ops.sketch.dimension({ entities: [pts[3]!, "y"], driven: true }, meta(ops, "a reference"))).created!.dimensions[0]!;
     const m = structuredClone(model(ops)) as import("../src/sketch/model.js").SketchModel;
+    // Two held points 10 apart cannot be 5 apart.
+    m.constraints.push({ id: "k99", kind: { kind: "distance", a: "l1.end", b: pts[1]!, value: 5 }, driven: false });
     const was = structuredClone({ points: m.points, constraints: m.constraints });
     const r = solver.solve(m, { toward: { points: [[pts[2]!, [22, -6]]] } });
     expect(r.status).toBe("failed");

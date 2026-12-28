@@ -415,6 +415,7 @@ describe("what is answered before the kernel came never reaches it", () => {
       "parameters.export": { format: "csv" },
       "sketch.inspect": {},
       "sketch.solve": {},
+      "sketch.solver_report": {},
       "sketch.picture": {},
       "sketch.export_dxf": {},
       "sketch.drawing_bounds": { text: '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><path d="M0 0H10V10Z"/></svg>' },

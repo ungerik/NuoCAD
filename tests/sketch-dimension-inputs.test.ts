@@ -32,6 +32,13 @@ function savedBefore(ops: PilotCadOps, mark: "flipAnew" | "signedAngle" | "sideA
 function savedWith(ops: PilotCadOps, words: { readonly type?: string; readonly orientation?: string }): PilotCadOps {
   return reopened(ops, { entries: ops.entries().map((e) => (e.entry.kind === "op" && e.entry.command === "sketch.dimension" ? { ...e, entry: { ...e.entry, params: { ...e.entry.params, ...words } } } : e)) });
 }
+/** `ops` as a design opens whose last amend starts its free side at the size, as amends recorded it that PlaneGCS would
+ *  have left on the wrong side (SketchDecision.placed); the solver there is now needs it for none of these. */
+function savedPlaced(ops: PilotCadOps): PilotCadOps {
+  const entries = structuredClone(ops.entries()) as ReturnType<PilotCadOps["entries"]>;
+  (entries.at(-1)!.entry as unknown as { decided: { sketch: { placed?: true } } }).decided.sketch.placed = true;
+  return reopened(ops, { entries });
+}
 /** A new line's middle as a dimension names it, the line held or free. */
 function middle(ops: PilotCadOps, points: [number, number][], held: boolean): string {
   const line = must(ops.sketch.line({ points, infer: false }, meta(ops, "a line"))).created!.curves[0]!;
@@ -460,7 +467,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
         const d = must(ops.sketch.dimension({ entities: from, type, value: -10 } as never, meta(ops, "turned over"))).feature!;
         must(ops.amend(d, { value: 12, ...change }, meta(ops, "a little more")));
         if (canonical(view(reopened(ops)).points) !== canonical(view(ops).points)) wrong.push(`${JSON.stringify([from, to])} opens otherwise`);
-        return ["l1", "l2", "l3", "l4", "l5"].flatMap((l) => ["start", "end"].flatMap((e) => end(ops, l, e as "start"))).map((v) => Math.round(v * 1e5) / 1e5).concat(at(ops, p));
+        return ["l1", "l2", "l3", "l4", "l5"].flatMap((l) => ["start", "end"].flatMap((e) => end(ops, l, e as "start"))).concat(at(ops, p)).map((v) => Math.round(v * 1e5) / 1e5);
       };
       if (canonical(amended({ entities: to })) !== canonical(amended({}))) wrong.push(`${type} ${JSON.stringify(from)} as ${JSON.stringify(to)}`);
     }
@@ -852,29 +859,25 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     }
   });
 
-  // A straight distance whose point has swung round to stand across the way it was drawn, or that is at zero, stays as
-  // the step has it when the amend names the same place otherwise (the end of a line tied to the origin).
-  it("keeps a straight distance that stands across, or at zero, by its place", () => {
+  // A straight distance that is turned over or at zero stays as the step has it when the amend names the same place
+  // otherwise (the end of a line tied to the origin).
+  it("keeps a straight distance that is turned over, or at zero, by its place", () => {
     const amended = (values: readonly number[], entities: readonly string[]) => {
       const ops = open();
       must(ops.sketch.line({ points: [[0, 0], [-20, 0]] }, meta(ops, "a line from the origin")));
       const line = must(ops.sketch.line({ points: [[5, 25], [25, 25]], infer: false, connect: false }, meta(ops, "another"))).created!.curves[0]!;
       const d = must(ops.sketch.dimension({ entities: ["origin", `${line}.end`], type: "distance", value: values[0]! }, meta(ops, "to its end"))).feature!;
       for (const value of values.slice(1)) must(ops.amend(d, { value }, meta(ops, String(value))));
-      const across = end(ops, line, "end");
       const [was, now] = ["origin", "l1.start"].map((from) => {
         const x = reopened(ops);
         must(x.amend(d, { value: 9, entities: entities.map((e) => (e === "from" ? from : `${line}.end`)) } as never, meta(x, from)));
         expect(view(reopened(x)).points).toEqual(view(x).points);
         return end(x, line, "end");
       }) as [readonly [number, number], readonly [number, number]];
-      return { across, same: Math.hypot(was[0] - now[0], was[1] - now[1]) };
+      return Math.hypot(was[0] - now[0], was[1] - now[1]);
     };
-    // It stands a little more than a right angle from (25, 25), where it was drawn.
-    const { across } = amended([7], ["from", "end"]);
-    expect(across[0] + across[1]).toBeLessThan(0);
     for (const values of [[7], [-7], [7, 0], [-7, 0]]) for (const entities of [["from", "end"], ["end", "from"]]) {
-      expect(amended(values, entities).same, JSON.stringify([values, entities])).toBeLessThan(2);
+      expect(amended(values, entities), JSON.stringify([values, entities])).toBeLessThan(2);
     }
   });
 
@@ -1219,8 +1222,9 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     const d = must(ops.sketch.dimension({ entities: ["l1.start", "x"], value: 10 }, meta(ops, "its start"))).feature!;
     const parallels = () => view(ops).constraints.filter((c) => c.kind.kind === "parallel").length;
     must(ops.amend(d, { entities: ["l1", "x"], value: 15 }, meta(ops, "the line")));
-    expect(end(ops, "l1", "start")).toEqual([5, expect.closeTo(15, 6)]);
-    expect(end(ops, "l1", "end")).toEqual([25, expect.closeTo(15, 6)]);
+    // Nothing says how long the line is or where along the axis, so the solve may grow it a little as it turns level.
+    expect(end(ops, "l1", "start")).toEqual([expect.closeTo(5, 0), expect.closeTo(15, 6)]);
+    expect(end(ops, "l1", "end")).toEqual([expect.closeTo(25, 0), expect.closeTo(15, 6)]);
     // Its text alone leaves the record as it is, also once an earlier step holds the line level, which a new dimension would see.
     must(ops.amend(level, { line: "l1" }, meta(ops, "the measured one level")));
     must(ops.amend(d, { text_at: [1, 2] }, meta(ops, "its text")));
@@ -1372,10 +1376,9 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     expect(view(reopened(ops)).points).toEqual(view(ops).points);
   });
 
-  // The middle of a free line amended to another size is on the side the value says, turned over before or not, the
-  // line moved as it is where nothing else leads there, and also once a later step has broken the line.
+  // The middle of a free line amended to another size is on the side the value says, turned over before or not, and also
+  // once a later step has broken the line. A record that starts it at the size moves the line as it is.
   it("takes a free line along with its middle", () => {
-    let moved = 0;
     for (const turns of [0, 1]) for (const value of [15, 6, 4.6, 2, -2, -4.6, -30]) for (const more of [{}, { text_at: [1, 2] }]) {
       const ops = open(), mid = middle(ops, [[-10, -30], [-30, 40]], false);
       const d = must(ops.sketch.dimension({ entities: [mid, "y"], value: 21 }, meta(ops, "to the axis"))).feature!;
@@ -1383,13 +1386,11 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       const x = () => (end(ops, "l1", "start")[0] + end(ops, "l1", "end")[0]) / 2, was = x(), said = JSON.stringify([turns, value, more]);
       must(ops.amend(d, { value, ...more } as never, meta(ops, "amended")));
       expect(x(), said).toBeCloseTo((was / 21) * value, 6);
-      if ((ops.entries().at(-1)!.entry as unknown as { decided: { sketch: { placed?: true } } }).decided.sketch.placed) {
-        moved++;
-        expect([0, 1].map((i) => end(ops, "l1", "end")[i]! - end(ops, "l1", "start")[i]!), said).toEqual([expect.closeTo(-20, 6), expect.closeTo(70, 6)]);
-      }
       expect(view(reopened(ops)).points, said).toEqual(view(ops).points);
+      const saved = savedPlaced(ops);
+      expect([0, 1].map((i) => end(saved, "l1", "end")[i]! - end(saved, "l1", "start")[i]!), said).toEqual([expect.closeTo(-20, 6), expect.closeTo(70, 6)]);
+      expect(Math.abs(end(saved, "l1", "start")[0] + end(saved, "l1", "end")[0]) / 2, said).toBeCloseTo(Math.abs(value), 6);
     }
-    expect(moved).toBeGreaterThan(0);
     const ops = open();
     must(ops.sketch.line({ points: [[20, -10], [40, 30]], infer: false }, meta(ops, "a line")));
     const mid = middle(ops, [[40, 10], [0, 0]], true), d = must(ops.sketch.dimension({ entities: ["l1.end", mid], type: "horizontal", value: 0 }, meta(ops, "over it"))).feature!;
@@ -1417,8 +1418,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       expect([end(ops, "l1", "start"), end(ops, "l1", "end")]).toEqual([[0, -5], [-30, 0]]);
       expect(view(reopened(ops)).points).toEqual(view(ops).points);
     }
-    // Held at one end it turns about that, its other end moved across alone.
-    let moved = 0;
+    // Held at one end it turns about that; a record that starts it at the size moves its other end across alone.
     for (const value of [15, 4, -4, -30]) {
       const ops = open(), mid = middle(ops, [[-10, -30], [-30, 40]], false);
       must(ops.sketch.constraintFix({ entities: ["l1.start"] }, meta(ops, "one end held")));
@@ -1426,11 +1426,11 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       must(ops.amend(d, { value }, meta(ops, "amended")));
       expect(end(ops, "l1", "start"), String(value)).toEqual([-10, -30]);
       expect((end(ops, "l1", "end")[0] - 10) / 2, String(value)).toBeCloseTo(was * value, 6);
-      if (!(ops.entries().at(-1)!.entry as unknown as { decided: { sketch: { placed?: true } } }).decided.sketch.placed) continue;
-      moved++;
-      expect(end(ops, "l1", "end")[1], String(value)).toBeCloseTo(40, 6);
+      const saved = savedPlaced(ops);
+      expect(end(saved, "l1", "start"), String(value)).toEqual([-10, -30]);
+      expect(end(saved, "l1", "end")[1], String(value)).toBeCloseTo(40, 6);
+      expect(Math.abs(end(saved, "l1", "end")[0] - 10) / 2, String(value)).toBeCloseTo(Math.abs(value), 6);
     }
-    expect(moved).toBeGreaterThan(0);
     // Measured to its own end, half the line keeps its way or turns over.
     for (const entities of [["mid:l1", "l1.end"], ["l1.end", "mid:l1"]]) {
       const half = open();

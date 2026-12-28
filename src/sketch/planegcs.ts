@@ -144,6 +144,7 @@ const MAX_LAYOUT_RETRIES = 8;
 const MAX_BLIND_LAYOUT_RETRIES = 2;
 
 export class PlanegcsSolver implements SketchSolver {
+  readonly crash = null;
   /** A module that aborted (out of memory) keeps what the aborted solve allocated: it is replaced, and solves wait for the
    *  new one (they throw meanwhile, which a replay reports as an abort and never caches). */
   private restarting: Promise<void> | null = null;

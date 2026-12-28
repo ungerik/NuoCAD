@@ -4,8 +4,8 @@
 // the other side), and nothing is kept between two requests.
 //
 // A trap ends the instance: what its memory holds can no longer be trusted. The request it happened in answers `crashed`,
-// and is not asked again, as the same request would trap again. A fresh instance of the compiled file is started; until it
-// runs, a request answers `refused` with `restarting`.
+// and is not asked again, as the same request would trap again. A fresh instance of the compiled file is started at once, so
+// that the next request is answered; where that does not succeed, requests answer `refused` with `restarting`.
 
 import type { DebugRecord, Done, Failure, FailureKind } from "../generated/api.js";
 import type { SketchAnswers, SketchBuildInfo, SketchReproduction, SketchRequest } from "../generated/sketch.js";
@@ -23,8 +23,11 @@ interface Exports {
   build(): number;
 }
 
-/** Starts an instance of a compiled file. */
-export type Instantiate = (module: WebAssembly.Module, imports: WebAssembly.Imports) => Promise<WebAssembly.Instance>;
+/** Starts an instance of a compiled file, at once or when it can. */
+export type Instantiate = (module: WebAssembly.Module, imports: WebAssembly.Imports) => WebAssembly.Instance | Promise<WebAssembly.Instance>;
+
+/** At once: it takes a fraction of a millisecond, and a page may do so with a file below 8 MB. */
+const atOnce: Instantiate = (module, imports) => new WebAssembly.Instance(module, imports);
 
 /** A running instance. */
 class Running {
@@ -74,7 +77,7 @@ class Running {
 
 export class SketchKernel {
   readonly build: SketchBuildInfo;
-  /** Set while a fresh instance starts. */
+  /** Set while a fresh instance starts, where that takes time. */
   private starting: Promise<void> | null = null;
   /** How many instances a crash has ended. */
   crashes = 0;
@@ -84,16 +87,17 @@ export class SketchKernel {
   }
 
   /** Starts the compiled file. */
-  static async load(module: WebAssembly.Module, instantiate: Instantiate = (m, imports) => WebAssembly.instantiate(m, imports)): Promise<SketchKernel> {
+  static async load(module: WebAssembly.Module, instantiate: Instantiate = atOnce): Promise<SketchKernel> {
     return new SketchKernel(module, instantiate, await SketchKernel.start(module, instantiate));
   }
 
-  private static async start(module: WebAssembly.Module, instantiate: Instantiate): Promise<Running> {
-    const { exports } = await instantiate(module, { nuocad: { now: () => performance.now() } });
-    return new Running(exports as unknown as Exports);
+  private static start(module: WebAssembly.Module, instantiate: Instantiate): Running | Promise<Running> {
+    const running = ({ exports }: WebAssembly.Instance) => new Running(exports as unknown as Exports);
+    const started = instantiate(module, { nuocad: { now: () => performance.now() } });
+    return started instanceof Promise ? started.then(running) : running(started);
   }
 
-  /** The instance's memory, in bytes; null while a fresh one starts. */
+  /** The instance's memory, in bytes; null while there is none. */
   get memoryBytes(): number | null {
     return this.running?.memoryBytes ?? null;
   }
@@ -105,9 +109,9 @@ export class SketchKernel {
 
   /** Answers a request. It throws nothing: a crash is a failure like any other. */
   run<R extends SketchRequest>(request: R): SketchResult<SketchAnswerTo<R>> {
+    // A start that failed is tried again by the next request.
+    if (!this.running && !this.starting) this.restart();
     if (!this.running) {
-      // A start that failed is tried again by the next request.
-      if (!this.starting) this.restart();
       return this.failed(request, { type: "refused", refusal: "restarting" }, "the sketch solver crashed and is starting again; try the step again");
     }
     const text = JSON.stringify(request);
@@ -123,7 +127,7 @@ export class SketchKernel {
       this.running = null;
       this.restart();
       const debug = { ...(record ?? this.record()), memoryBytes, messages: [message, ...(stack ? [stack] : [])] };
-      return this.failed(request, { type: "crashed", retried: false }, `the sketch solver crashed (${record?.panic?.message ?? message}) and is starting again`, debug);
+      return this.failed(request, { type: "crashed", retried: false }, `the sketch solver crashed (${record?.panic?.message ?? message})`, debug);
     }
   }
 
@@ -133,15 +137,23 @@ export class SketchKernel {
   }
 
   private restart(): void {
-    this.starting = SketchKernel.start(this.module, this.instantiate).then(
-      (running) => {
-        this.running = running;
-        this.starting = null;
-      },
-      () => {
-        this.starting = null;
-      },
-    );
+    try {
+      const started = SketchKernel.start(this.module, this.instantiate);
+      if (started instanceof Running) this.running = started;
+      else {
+        this.starting = started.then(
+          (running) => {
+            this.running = running;
+            this.starting = null;
+          },
+          () => {
+            this.starting = null;
+          },
+        );
+      }
+    } catch {
+      // No memory for it, say: `running` stays null.
+    }
   }
 
   private record(): DebugRecord {

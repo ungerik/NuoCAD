@@ -48,13 +48,18 @@ export function checkSpline(m: SketchModel, s: SketchSpline): void {
   }
 }
 
+/** Why two consecutive points of a spline cannot be in one place. */
+export function consecutiveTogether(id: string): string {
+  return `that would put two consecutive points of spline ${id} on one another`;
+}
+
 /** Why spline `s` no longer makes a curve where an edit left its points (two consecutive ones on one another, or a
  *  periodic one unable to close: checkSpline refuses either when it is drawn), or null. Every spline is drawn to its
  *  profile from its points, so one such spline would leave the sketch without profiles. */
 export function splineDefect(m: SketchModel, s: SketchSpline): string | null {
   const pos = splinePositions(m, s);
   for (let i = 1; i < pos.length; i++) {
-    if (Math.hypot(pos[i]![0] - pos[i - 1]![0], pos[i]![1] - pos[i - 1]![1]) < 1e-9) return `that would put two consecutive points of spline ${s.id} on one another`;
+    if (Math.hypot(pos[i]![0] - pos[i - 1]![0], pos[i]![1] - pos[i - 1]![1]) < 1e-9) return consecutiveTogether(s.id);
   }
   if (!s.periodic) return null;
   try {

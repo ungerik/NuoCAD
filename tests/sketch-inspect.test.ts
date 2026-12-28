@@ -23,7 +23,7 @@ describe("sketch.solve on the bracket", () => {
   it("reports the bracket as solved with 5 degrees of freedom and 2 profiles", () => {
     const ops = new PilotCadOps(kernel, solver);
     bracket(ops);
-    expect(must(ops.sketch.solve({}))).toEqual({ status: "solved", dof: 5, failing: [], redundant: [], solver: "planegcs", profiles: 2 });
+    expect(must(ops.sketch.solve({}))).toEqual({ status: "solved", dof: 5, failing: [], redundant: [], solver: "solidcraft", profiles: 2 });
   });
 });
 

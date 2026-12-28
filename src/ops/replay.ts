@@ -31,7 +31,7 @@ import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMateri
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
 import { type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { AXIS_ROLE, conflictKey, foldPath, POINT_ROLE, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
@@ -5111,7 +5111,7 @@ export class Replayer {
       aborted = true;
       if (edit.strict) return failed(`the solver aborted: ${describe(e)}`);
       // Geometry stays where it was drawn, as for a solve that fails.
-      report = { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "error" };
+      report = { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "error", reason: describe(e) };
     }
     const flat = degenerateCurve(target.model);
     if (flat) return failed(flat);
@@ -5132,8 +5132,8 @@ export class Replayer {
       // solve that held); a dimension the sketch already determines may not drive it. One the sketch determines with
       // another value conflicts, and is refused even with if_redundant: "driven".
       const conflicts = report.status !== "ok";
-      const redundant = !conflicts && added !== undefined && target.report.status === "ok" && report.dof >= target.report.dof;
       const dimension = added !== undefined && isDimension(added.kind);
+      const redundant = !conflicts && added !== undefined && target.report.status === "ok" && (edit.determined || (report.dof >= target.report.dof && !(dimension && takesAnother(target.model, added.id, solve))));
       // A recorded if_redundant dimension with no value of its own recorded what it measured: once an earlier change
       // determines that otherwise, it follows as the reference it asked to be (a typed value conflicts, as it lands).
       const follows = conflicts && decided !== undefined && p["value"] === undefined && target.report.status === "ok";
@@ -5149,7 +5149,9 @@ export class Replayer {
         }
       } else if (conflicts) {
         // The rows name what the message names: the constraints the sketch had before this edit.
-        return failed(report.reason ?? conflictsWith(report.conflicting, before, added?.kind), undefined, report.conflicting.filter((c) => before.constraints.some((k) => k.id === c)));
+        if (report.reason) return failed(report.reason);
+        const others = inTheWay(target.model, before, report, solve);
+        return failed(conflictsWith(others, before, added?.kind), undefined, others);
       } else if (redundant && dimension) {
         return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }
@@ -10726,6 +10728,22 @@ function modelHash(m: SketchModel): string {
   return known;
 }
 const modelHashes = new WeakMap<SketchModel, string>();
+
+/** Whether dimension `id`, which took no degree of freedom from the sketch, can have a slightly different value all the
+ *  same: then the others do not determine it, though it reads so where it stands. The gap along x between two circles whose
+ *  centres stand exactly above one another is one: moved to either side, it changes by the square of the move at first, and
+ *  only ever one way, so a larger and a smaller value are both tried. */
+function takesAnother(m: SketchModel, id: string, solve: Solve): boolean {
+  return [1, -1].some((way) => {
+    const t = structuredClone(m);
+    t.constraints = t.constraints.map((c) => (c.id === id && isDimension(c.kind) ? { ...c, kind: { ...c.kind, value: c.kind.value + way * (isAngle(c.kind) ? 1e-3 : 1e-2) } } : c));
+    try {
+      return solve(t).status === "ok" && !collapsed(m, t);
+    } catch {
+      return false;
+    }
+  });
+}
 
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,
  *  so a large input it names (a long {curves} pick) is never sent back in full. */

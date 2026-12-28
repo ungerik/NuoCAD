@@ -403,7 +403,7 @@ describe("sketch tool logic", () => {
     ],
     closed: false,
     finished: false,
-    report: { status: "ok", dof: 2, redundant: [], conflicting: [], solver: "planegcs" },
+    report: { status: "ok", dof: 2, redundant: [], conflicting: [], solver: "solidcraft" },
     profiles: [{ outer: [[-5, -5], [5, -5], [5, 5], [-5, 5]], holes: [[[-1, -1], [1, -1], [1, 1], [-1, 1]]], curves: ["a"], pick: { curves: ["a"] }, material: true, area: 96 }],
   };
   const project = (p: readonly [number, number]) => ({ x: p[0] * 10, y: -p[1] * 10 });
@@ -413,7 +413,7 @@ describe("sketch tool logic", () => {
   // sketch of placed points reads "no geometry yet" while it has degrees of freedom; why_new=2026-10-25 design review;
   // seam=none; no_claim=the line's colour.
   it("counts standalone points in the sketch status line", () => {
-    const report = { status: "ok" as const, dof: 0, redundant: [], conflicting: [], solver: "planegcs" };
+    const report = { status: "ok" as const, dof: 0, redundant: [], conflicting: [], solver: "solidcraft" };
     const origin = { id: "origin", pos: [0, 0] as const, fixed: true };
     expect(dofLine("Sketch1", { curves: [], points: [origin], report })).toBe("Sketch1 — no geometry yet");
     expect(dofLine("Sketch1", { curves: [], points: [origin, { id: "p1", pos: [5, 5], fixed: false }], report: { ...report, dof: 2 } })).toBe("Sketch1 — 2 degrees of freedom");

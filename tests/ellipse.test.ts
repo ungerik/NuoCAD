@@ -323,13 +323,19 @@ describe("ellipses the third review pass found faults in", () => {
     must(ops.sketch.ellipse({ center: [60, 0], major: [70, 0], minor_radius: 3, axes: false }, meta(ops, "a third")));
     must(ops.sketch.constraintEqual({ a: "e3", b: "e1" }, meta(ops, "equal")));
     expectClose(ellipse(ops, "e3").r, ellipse(ops).r, 1e-6);
-    // Two ellipses both wider across than along their axes: planegcs holds each one's radius across as a distance.
+    // Both half-axes are equal, not the one across alone.
+    const along = (e: string) => Math.hypot(...[0, 1].map((i) => pos(ops, `${e}.major`)[i]! - pos(ops, `${e}.center`)[i]!));
+    expectClose(along("e3"), along("e1"), 1e-6);
+    // Two ellipses both wider across than along their axes: held at different lengths along they cannot be equal.
     must(ops.sketch.ellipse({ center: [0, 80], major: [4, 80], minor_radius: 6, axes: false }, meta(ops, "wide")));
     must(ops.sketch.ellipse({ center: [30, 80], major: [33, 80], minor_radius: 8, axes: false }, meta(ops, "wider")));
     must(ops.sketch.constraintFix({ entities: ["e4.center", "e4.major", "e5.center", "e5.major"] }, meta(ops, "axes held")));
     must(ops.sketch.dimension({ entities: ["e4"], type: "radius", value: 7 }, meta(ops, "7 across")));
+    expect(refused(ops.sketch.constraintEqual({ a: "e5", b: "e4" }, meta(ops, "equal")), "BadParams").what).toContain("fixed");
+    must(ops.sketch.constraintFix({ entity: "e5.major", fixed: false }, meta(ops, "its major end let go")));
     must(ops.sketch.constraintEqual({ a: "e5", b: "e4" }, meta(ops, "equal")));
     expectClose([ellipse(ops, "e4").r, ellipse(ops, "e5").r], [7, 7], 1e-6);
+    expectClose([along("e4"), along("e5")], [4, 4], 1e-6);
     must(ops.sketch.circleCenter({ center: [0, 60], radius: 3 }, meta(ops, "a circle")));
     expect(refused(ops.sketch.constraintEqual({ a: "e1", b: "c1" }, meta(ops, "to a circle")), "BadParams").what).toContain("another ellipse only");
   });

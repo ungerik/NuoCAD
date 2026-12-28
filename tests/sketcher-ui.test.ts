@@ -652,7 +652,7 @@ describe("dimension layout", () => {
     curves: [{ id: "l1", type: "line", start: "p1", end: "p2", construction: false }, { id: "l2", type: "line", start: "p1", end: "p3", construction: false }, { id: "l3", type: "line", start: "p3", end: "p4", construction: false }],
     constraints,
     profiles: [],
-    report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "planegcs" },
+    report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "solidcraft" },
   } as unknown as SketchView);
   const project = (p: readonly [number, number]) => ({ x: p[0] * 10, y: -p[1] * 10 });
 
@@ -748,7 +748,7 @@ describe("conflicting constraints", () => {
     const sk = {
       constraints: [{ id: "k1", kind: { kind: "coincident", a: "p2", b: "p3" }, driven: false }, { id: "k2", kind: { kind: "horizontal", curve: "l9" }, driven: false }],
       curves: [{ id: "l1", type: "line", start: "p1", end: "p2", construction: false }, { id: "l2", type: "line", start: "p3", end: "p4", construction: false }, { id: "l9", type: "line", start: "p5", end: "p6", construction: false }],
-      report: { status: "failed", dof: -1, redundant: [], conflicting: ["k1"], solver: "planegcs" },
+      report: { status: "failed", dof: -1, redundant: [], conflicting: ["k1"], solver: "solidcraft" },
     } as unknown as SketchView;
     const held = conflictHeld(sk);
     expect([...held.points].sort()).toEqual(["p2", "p3"]);

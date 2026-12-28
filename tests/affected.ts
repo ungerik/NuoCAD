@@ -72,6 +72,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/parameters.test.ts": CATALOGUE,
   "tests/primitives.test.ts": CATALOGUE,
   "tests/registry.test.ts": [...CATALOGUE, "scripts/port-docs-allowlist.txt"],
+  "tests/solver-crash.test.ts": [],
   "tests/sketch-sweep.test.ts": [...CATALOGUE, "scripts/port-docs-allowlist.txt"],
   "tests/ui-assets.test.ts": [...CATALOGUE, "src/ui/", "scripts/gen-ui-assets.ts", "ATTRIBUTION.md", "NOTICE"],
   "tests/ui-mcp-tutorial.test.ts": ["docs/mcp-tutorial.md", "src/ui/"],
@@ -138,7 +139,7 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** What every test rests on: the dependencies, how vitest and the compiler are set up, and what the setup imports. */
-export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts"];
+export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteSolverFile.ts"];
 
 /** What no test reads (what one does read of a folder here is in READS, which goes first, and the module graph is asked
  *  too). The other lanes of scripts/test.sh check much of it. */

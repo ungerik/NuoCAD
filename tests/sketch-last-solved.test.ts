@@ -102,7 +102,7 @@ describe("the last solved state of a sketch", () => {
     must(ops.amend(drawn.length, { value: 36 }, meta(ops, "longer")));
     expect(now(ops)).toBeCloseTo(36, 6);
     // The design at 20 is the last one solved then, and 36 is too far from it: 20 starts nothing but what is given.
-    fails = new SolverCrashed("crashed", "{}");
+    fails = new SolverCrashed("crashed");
     const crashing = open();
     asked.length = 0;
     must(crashing.amend(drawn.length, { value: 36 }, meta(crashing, "longer")));

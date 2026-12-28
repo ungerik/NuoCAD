@@ -715,7 +715,9 @@ describe("constraints and dimensions", () => {
     must(o.sketch.constraintFix({ entities: ["l1", "l2"] }, meta(o, "both pinned")));
     solves = 0;
     expect(refused(o.sketch.constraintParallel({ a: "l1", b: "l2" }, meta(o, "parallel")), "BadParams").what).toContain("over-constrain");
-    expect(solves).toBe(3); // the kept-size try, the hold-alone try, then the plain solve that shows the conflict
+    // The kept-size try, the hold-alone try and the plain solve that shows the conflict; then what is in the way is looked
+    // for, by one solve of the whole and one without each of the four constraints that hold the lines' ends.
+    expect(solves).toBe(3 + 1 + 4);
     // Equal resizes the second line: its kept-size try fails, the hold-alone try solves, and the ordinary solve follows.
     must(o.sketch.line({ points: [[0, 40], [10, 40]], connect: false }, meta(o, "c")));
     must(o.sketch.line({ points: [[0, 50], [20, 50]], connect: false }, meta(o, "d")));

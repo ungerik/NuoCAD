@@ -57,22 +57,30 @@ export interface Freedoms {
   readonly radii: ReadonlySet<string>;
 }
 
-/** The solver cannot answer now but will on a retry (planegcs replacing a module that ran out of memory): a caller that
- *  caches answers by sketch content caches nothing for this. */
+/** The solver crashed before and has not started again yet; a retry may find it running. A caller that caches answers by
+ *  sketch content caches nothing for this. */
 export class SolverRestarting extends Error {}
 
-/** The solver crashed on this solve: it is started again, and the same solve would crash it again. `file` is the text of a
- *  file that reproduces it, for whoever looks into it. */
-export class SolverCrashed extends Error {
-  constructor(message: string, readonly file: string) {
-    super(message);
-  }
+/** The solver crashed on this solve: it was started again, and the same solve would crash it again. */
+export class SolverCrashed extends Error {}
+
+/** The last crash of a solver, for whoever looks into it (sketch.solver_report). */
+export interface SolverCrash {
+  /** How many there were since the solver was loaded, this one included. */
+  readonly count: number;
+  /** What happened, in a sentence. */
+  readonly what: string;
+  /** The text of a file that reproduces it (src/kernel/client/sketch.ts readReproduction): the sketch it was given, what the
+   *  solver was doing, and which build it is. */
+  readonly file: string;
 }
 
 /** A solve as callers hand it on: SketchSolver.solve, bound. */
 export type Solve = (model: SketchModel, options?: SolveOptions) => SolveReport;
 
 export interface SketchSolver {
+  /** Its last crash; null or absent when it had none. */
+  readonly crash?: SolverCrash | null;
   /** Solves the model in place (point positions and radii updated on success) and reports. Never throws for a
    *  solvable-or-not sketch; only for a malformed model (unknown ids). */
   solve(model: SketchModel, options?: SolveOptions): SolveReport;

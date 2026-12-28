@@ -7,7 +7,7 @@ import { readReproduction, SketchKernel, writeReproduction, type Instantiate } f
 import type { Failure, FailureKind } from "../src/kernel/generated/api.js";
 import type { SketchBuildInfo, SketchRequest, SolveSketch } from "../src/kernel/generated/sketch.js";
 import { KernelSolver, requestSketch } from "../src/sketch/kernel-solver.js";
-import { addCircle, addConstraint, addLine, addPoint, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
+import { addCircle, addConstraint, addLine, addLineAt, addPoint, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
 import { applyPattern } from "../src/ops/sketchpattern.js";
 import { SolverCrashed, SolverRestarting } from "../src/sketch/solver.js";
 
@@ -98,7 +98,7 @@ describe("the sketch solver's file", () => {
     const asked = await kernelOf(instance(trap, { asked: () => ({ ...DEBUG, attempts }) }));
     expect(asked.run(EMPTY)).toMatchObject({ failure: { kind: { type: "crashed" }, debug: { attempts, panic: null } } });
     const silent = await kernelOf(instance(trap));
-    expect(silent.run(EMPTY)).toMatchObject({ failure: { kind: { type: "crashed" }, detail: "the sketch solver crashed (unreachable) and is starting again", debug: { attempts: [], build: BUILD.id } } });
+    expect(silent.run(EMPTY)).toMatchObject({ failure: { kind: { type: "crashed" }, detail: "the sketch solver crashed (unreachable)", debug: { attempts: [], build: BUILD.id } } });
   });
 
   it("tries a start that failed again with the next request", async () => {
@@ -228,21 +228,35 @@ describe("SketchSolver over the sketch solver's file", () => {
     }
   });
 
+  it("tries again from beside the line where a circle to be tangent to it has its centre on it", () => {
+    const m = emptySketch(), wall = addLineAt(m, { pos: [0, 0] }, { pos: [40, 0] }), hole = addCircle(m, { pos: [20, 0] }, 5);
+    addConstraint(m, { kind: "tangent", a: wall.id, b: hole.id });
+    const last = { solved: () => m }, stuck = failure({ type: "notBuilt", alerts: [] }, "no way found");
+    const { asked, solver } = solverOf(stuck, stuck, stuck);
+    expect(solver.solve(structuredClone(m), last).status).toBe("failed");
+    // As it stands, a hair to the line's left, then from the last solved state.
+    expect(asked.map((a) => a.sketch.points.find((p) => p.id === hole.center)!.pos[1])).toEqual([0, 1e-6, 0]);
+    expect(asked[2]!.solved).toBeDefined();
+    // The centre held, the line goes the other way instead.
+    const held = structuredClone(m);
+    held.points = held.points.map((p) => (p.id === hole.center ? { ...p, fixed: true } : p));
+    const other = solverOf(stuck, stuck);
+    other.solver.solve(held);
+    expect(["start", "end"].map((e) => other.asked[1]!.sketch.points.find((p) => p.id === wall[e as "start"])!.pos[1])).toEqual([-1e-6, -1e-6]);
+  });
+
   it("reports what the solver does not take with its reason, and throws what says nothing of the sketch", () => {
     const m = drawn(), before = structuredClone(m);
     expect(solverOf(failure({ type: "refused", refusal: "unsupported" }, "too large")).solver.solve(m)).toMatchObject({ status: "failed", conflicting: [], reason: "too large" });
     expect(solverOf(failure({ type: "notBuilt", alerts: [] }, "no way found")).solver.solve(m)).toMatchObject({ status: "failed", conflicting: [], reason: "no way found" });
     expect(() => solverOf(failure({ type: "refused", refusal: "restarting" })).solver.solve(m)).toThrow(SolverRestarting);
     expect(() => solverOf(failure({ type: "refused", refusal: "missing" })).solver.solve(m)).toThrow(RangeError);
-    let thrown: unknown;
-    try {
-      solverOf(failure({ type: "crashed", retried: false }, "it crashed")).solver.solve(m);
-    } catch (e) {
-      thrown = e;
-    }
-    expect(thrown).toBeInstanceOf(SolverCrashed);
-    expect((thrown as SolverCrashed).message).toContain("it crashed");
-    expect(readReproduction((thrown as SolverCrashed).file).request).toEqual({ op: "solveSketch", sketch: requestSketch(m) });
+    const crash = failure({ type: "crashed", retried: false }, "it crashed"), { solver } = solverOf(crash, crash);
+    expect(solver.crash).toBeNull();
+    expect(() => solver.solve(m)).toThrow(SolverCrashed);
+    expect(() => solver.solve(m)).toThrow(/^it crashed; undo the last change.*sketch\.solver_report/);
+    expect(solver.crash).toMatchObject({ count: 2, what: "it crashed" });
+    expect(readReproduction(solver.crash!.file).request).toEqual({ op: "solveSketch", sketch: requestSketch(m) });
     expect(m).toEqual(before);
   });
 });
