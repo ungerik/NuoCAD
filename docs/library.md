@@ -30,14 +30,16 @@ OCCT, planegcs, React and three are **peer dependencies**: the host installs the
 the 23 MB OCCT WebAssembly loads once. The two `.wasm` files come with those peers, and the host's bundler emits them.
 Keep each shared package at the same range in both `package.json` files. A host that only runs the core (a server, a
 script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`; React and react-dom are optional peers for `nuocad/viewer` and `nuocad/ui`.
-Only the full editor needs `@react-three/fiber` and three. For TypeScript install the matching React types.
+Only the full editor needs `@react-three/fiber` and `three`, except that reading OpenEXR, TIFF and TGA images in
+Blender files also needs `three` (without it those images are left out with a warning and their surfaces keep a plain
+colour). For TypeScript install the matching React types.
 
 ## Entries
 
 | Entry | What | Loads a DOM? |
 |---|---|---|
 | `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included), the project container/tree/ignore/screenshots/PNG helpers (`readProject`, `writeProject`, `readDesignFile`, `readZipPreview`, `projectToEntries`, `entriesToProject`, `diffEntries`, `createIgnoreMatcher`, `screenshotsOf`, `addScreenshot`, `applyAutoPreview`, `encodeMaxPng`, `recompressPngMax`), and the platform-agnostic storage backends (`StorageRegistry`, `OpfsBackend`, `GitHubBackend`, `DropboxBackend`, `GoogleDriveBackend`, `OneDriveBackend`, `S3Backend`) | no |
-| `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); and how an extension defines its commands: `defineCommand` and the schema builder (`object`, `length`, `point2`, `optional`, …) ("Extensions") | no |
+| `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); how an extension defines commands (`ExtensionDef`, `defineCommand` and the schema builder: `object`, `length`, `point2`, `optional`, …) and file-format importers (`FileImporter`, `ImportInput`, `ImportOutput`, `ImportError`, `GlbScene`, `GlbMesh`, `GlbNode`, `MeshMaterial`, `MeshTexture`, `TextureWrap`, `linearHex`, `linearOf`, `srgbByte`, `texturesOf`, `imageMime`, `beyondAFan`, `decodeImage`, `decodeModelImage`, `resizeImage`, `Rgba8`, `encodePng`, `errorText`) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly), `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
@@ -63,9 +65,13 @@ runtime.handle({ kind: "open", log: read.project.log });
 const measured = runtime.handle({ kind: "measure" });
 ```
 
-`handle` answers every request with a value and never throws. `runtime.ops` is the open document's `PilotCadOps`, for
-calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected revision, operation id).
-OCCT and planegcs load once per process; several runtimes share them and keep their documents apart.
+`handle` answers every request synchronously with a value and never throws. For `file.convert`, which is asynchronous,
+`handle` answers a `failed` value pointing to `aside`. Call `runtime.aside(req)` instead: it returns a
+`Promise<Response>` for `file.convert` and `null` for every other request. A custom in-process runtime adapter passed to
+`toolContext` (`InProcessRuntime`) may omit `aside`, in which case it converts nothing and mesh files pass through
+unchanged. `runtime.ops` is the open document's `PilotCadOps`, for calling operations as the tests and an agent do (each
+mutation takes `Meta`: intent, expected revision, operation id). OCCT and planegcs load once per process; several
+runtimes share them and keep their documents apart.
 
 ## Read-only React viewer
 
@@ -110,8 +116,9 @@ display settings. There are no editing tools, design commands or global keyboard
   (shaded with edges, shaded, wireframe, shaded with hidden edges).
 - A ref exposes `getCamera()`, `getSettings()`, `fitView()` and `await capturePng(width?, height?)` for the
   current picture without controls. The software renderer draws body meshes, appearances and visible sketch
-  curves on a dark background. Editor overlays, reference images and decals are omitted. Large assemblies can
-  take longer to redraw than in the WebGL editor.
+  curves on a dark background; imported materials show in their plain colours without texture images. Editor
+  overlays, reference images and decals are omitted. Large assemblies can take longer to redraw than in the
+  WebGL editor.
 
 ## In a browser host
 
@@ -297,7 +304,19 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   An endpoint of your own draws the requested view or refuses the request with `ViewRefused`.
 - **Pictures without a browser** (V4): `headlessViewEndpoint(design)` from `nuocad/mcp/server` is an endpoint over a
   runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). Its `image` option
-  gives the images of imported materials (the runtime's `asset.image`); without it they are plain colours. It draws in software
+  gives the images of imported materials (PNG and JPEG; WebP and AVIF show in the app only); without it they are plain
+  colours:
+
+  ```ts
+  const endpoint = headlessViewEndpoint(design, {
+    image: async (asset, image) => {
+      const r = await ctx.request({ kind: "asset.image", name: asset, image });
+      return r.kind === "asset.image" && r.ok ? r.bytes : null;
+    },
+  });
+  ```
+
+  It draws in software
   (`renderer: "software"`) from the same cameras, labels and picks as the tab, so a label or a pick lands where the
   tab's would. Each session has its own camera. Agents using the endpoint share a selection for the design, set with
   `select.set` or a rule and read with `selection.get`. The viewport source, `target: "user"` and the click settings
@@ -312,7 +331,8 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   that show MCP Apps (the extension `io.modelcontextprotocol/ui`). The agent calls `show_design`; the client frames
   `ui://nuocad/viewer.html` below the call, and that page reads the design with `design_scene`, a tool for the page alone
   (`_meta.ui.visibility: ["app"]`). An endpoint answers it with `scene(since, revision)`; one without it answers
-  `Unavailable`. A server of your own adds `viewerResource()` from `nuocad/mcp/server` to its resources: the page with
+  `Unavailable`. Imported materials draw in plain or mean colours per face rather than texture images. A server of your
+  own adds `viewerResource()` from `nuocad/mcp/server` to its resources: the page with
   three.js inside, which needs no network. Any `ToolDef` or `ResourceDef` may carry `_meta`, listed as it is, the
   page's own tools too: a client keeps those from its model. If you hand a list to a model yourself, `modelTools(list)`
   leaves them out.
@@ -350,11 +370,14 @@ hold the two together, and the runtime's `check` tests the param names only.
 
 ## Extensions: commands of your own
 
-An embedding app adds commands to the runtime it serves (step E2 of
-[the extensions plan](plans/2026-11-18-extensions-mesh-assemblies.md)): an extension with a reverse-domain id, a semantic
-version and its commands, each `<extension id>/<name>`, defined with `defineCommand` and the schema builder of
-`nuocad/sdk`, as NuoCAD defines its own. Register it in the process the runtime runs in (the worker, before
-`serveRuntime`), so the first document can use it:
+An embedding app adds commands or file-format importers to the runtime it serves (steps E2 and E10 of
+[the extensions plan](plans/2026-11-18-extensions-mesh-assemblies.md)): an `ExtensionDef` has a reverse-domain `id`, a
+semantic `version`, and at least one of `commands` (each `<extension id>/<name>`, defined with `defineCommand` and the
+schema builder of `nuocad/sdk`, as NuoCAD defines its own) or `importers` (`FileImporter`, `ImportError`, `GlbScene`
+and the image/material helpers exported by `nuocad/sdk`: `decodeImage`, `decodeModelImage`, `resizeImage`, `encodePng`,
+`imageMime`, `beyondAFan`, `linearHex`, `linearOf`, `srgbByte`, `texturesOf`, `errorText`). Both `commands` and
+`importers` are optional on `ExtensionDef` as long as at least one is non-empty. Register the extension in the process
+the runtime runs in (the worker, before `serveRuntime`), so the first document can use it:
 
 ```ts
 // cad.worker.ts
@@ -406,11 +429,16 @@ void serveRuntime({ occt, planegcs });
   }] });
   ```
 
-  `model` is a `GlbScene` (meshes, materials, images, nodes; metres, Y up, as glTF has them) or a finished `.glb`'s
-  bytes. The file is converted once, as it is inserted, and the design keeps the `.glb`, so it opens without the
-  extension. `missing` names companion files that were not given: the app asks for their folder, the MCP server looks
-  for them below the model's. Throw an `ImportError` with the reason for a file that cannot be read, and as its second
-  argument the files it cannot be read without.
+  Each importer's `format` is a lower-case id of 1 to 16 letters and digits starting with a letter (`a`–`z`, `0`–`9`),
+  its `title` is non-empty, and `extensions` is a non-empty list of lower-case extensions with their leading dot (1 to
+  8 letters or digits after the dot). Registering a format id that is already taken throws; the bundled Blender
+  extension (`com.nuocad.blender`) already takes `blend`. `model` is a `GlbScene` (meshes, materials, images, nodes;
+  metres, Y up, as glTF has them; images must be PNG, JPEG, WebP or AVIF, with WebP and AVIF shown in the app only) or
+  a finished `.glb`'s bytes. The file is converted once, as it is inserted, and the design keeps the `.glb`, so it opens
+  without the extension. `missing` names companion files that were not given: the app asks for their folder ("Add from
+  Folder…"), and the MCP server looks at the path the model names relative to its folder (`../` allowed), else by file
+  name beside it or in a `textures/` subfolder, always inside the served directory. Throw an `ImportError` with the
+  reason for a file that cannot be read, and as its second argument the files it cannot be read without.
 - A command registered after clients connected reaches them: the runtime pushes the new count and an MCP server sends
   `tools/list_changed`. A design file holding an extension's steps opens only where that extension is registered.
 
@@ -463,9 +491,10 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   The commands `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
   (else the working directory). A `canvas.insert`, `file.insert_step` or `file.insert_mesh` may name an image, a STEP
   file or a mesh file by its path in that directory too (`nodeImageReader`, `nodeStepReader`, `nodeMeshReader`): the
-  server puts its bytes in the design's assets, and names an import after its file when the call gives no `name`. A model of
-  another format (`.blend`, a glTF in several files, a `.zip`) is converted first; the files it names are looked for
-  below its folder, inside the same directory (the `beside` that `nodeMeshReader` answers with a file). A side
+  server puts its bytes in the design's assets, and names an import after its file when the call gives no `name`. A model
+  of another format (`.blend`, a glTF in several files, a `.zip`) is converted first; the files it names are looked for
+  at the path the model gives relative to its folder (`../` allowed), else by file name beside it or in a `textures/`
+  subfolder, always inside the served directory (the `beside` that `nodeMeshReader` answers with a file). A side
   of `inspect.compare_designs` may name another design by its path there (`nodeDesignReader`, given to `nuocadTools` as
   `designFiles`): it is read for that one comparison and never kept in the design. STEP
   files read by path default to linked (`link: false` opts out, and amending an unlinked import keeps it unlinked

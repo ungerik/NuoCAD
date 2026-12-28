@@ -2075,12 +2075,15 @@ triangle has which, where each corner lies on the images, and colours per corner
 moves, mirrors and copies. The images stay in the `.glb` the design keeps and are read from there; nothing is stored twice.
 
 - **Drawn** by the viewport (WebGL, `src/ui/viewport/materials.ts`), by the picture renderer that agents use without a
-  browser (`src/view/render.ts`), and in the design's preview picture. A selected or hovered body keeps its images under
-  the highlight. The cut face of a section has the mean colour of what is cut.
+  browser (`src/view/render.ts`), and in the design's preview picture. `DesignViewer` and the chat's 3D view
+  (`show_design`) draw imported materials in plain or mean colours, without texture images. WebP and AVIF images show in
+  the app only; pictures made without a browser and 3MF exports show plain colours for them. A selected or hovered body
+  keeps its images under the highlight. The cut face of a section has the mean colour of what is cut.
 - **For agents:** `appearance.list` with a `body` answers its `materials` and whether they show (`materials_shown`).
 - **3MF export** writes one mean colour per material. 3MF's own textures are not written.
 - **glTF** also reads sparse accessors, normalised and quantised numbers, unlit and transmission materials, texture
-  transforms, WebP images, bones, shape keys and instances. Animations are not played.
+  transforms, WebP and AVIF images (shown in the app only), bones, shape keys and instances. A primitive without places
+  on its material's images shows the plain colour, with a warning. Animations are not played.
 - **Not taken:** KTX2 (Basis) images, a second texture layout for part of a material's images, clearcoat, sheen, and
   OBJ's `.mtl` and 3MF's colours on import (`TODOS.md`).
 
@@ -2091,11 +2094,12 @@ moves, mirrors and copies. The images stay in the `.glb` the design keeps and ar
 given the file and a way to ask for files beside it, and returns a scene (`GlbScene`) or a finished `.glb`, warnings in
 words, and the companion files it missed. It sees bytes only: no disk, no network.
 
-- The runtime's requests `file.formats` and `file.convert` serve both the app and the MCP server; the result goes into
+- The runtime's requests `formats` and `file.convert` serve both the app and the MCP server; the result goes into
   the design by the ordinary `asset.add` and `file.insert_mesh`, whose `source` records the file's name, its format and
   the extension that read it.
-- **Missing files:** the app offers "Add from Folder…"; the MCP server looks below the model's folder, inside the
-  directory it may read (`nodeMeshReader`'s `beside`).
+- **Missing files:** the app offers "Add from Folder…"; the MCP server looks at the path the model names relative to its
+  folder (`../` allowed), else by file name beside it or in a `textures/` subfolder, always inside the served directory
+  (`nodeMeshReader`'s `beside`).
 - **glTF in several files,** compressed glTF (Draco, meshopt) and a `.zip` of a model go the same way, in the core
   (`src/formats/gltf.ts`, `src/formats/convert.ts`).
 - Later parts of the extension mechanism apply here as to any extension: loading one from a zip (E5) and its signature
@@ -2110,8 +2114,12 @@ version. The block walk, the mesh layouts and Mirror are ported from upstream (`
 
 - **Read:** the meshes the file's scene shows, with their parents' placements, linked copies and collection instances,
   the scene's unit scale, compressed files (gzip and Zstandard); the modifiers Mirror, Array, Solidify and Subdivision
-  Surface; materials built on Principled, Diffuse, Glossy, Glass, Emission and mixes of them; packed images and those
-  beside the file, TGA, TIFF and OpenEXR made into PNG.
+  Surface (an object whose own modifiers make it too large is subdivided less by itself while others keep their detail,
+  copies made by Array stay unjoined with a warning when they have too many points, and a file over 5 million triangles
+  is refused); materials built on Principled, Diffuse, Glossy, Glass, Emission and mixes of them; packed images and
+  those beside the file, with TGA, TIFF (unpacked, fax, LZW, JPEG, Zip or PackBits; Zip and LZW unpacked by NuoCAD
+  itself) and OpenEXR made into PNG (images over 8192 × 8192 pixels or with a damaged header are left out with a
+  warning).
 - **Named in a warning and left out:** other modifiers (Bevel, Boolean, Geometry Nodes, Armature…), curves, text and
   metaballs, objects of other `.blend` files, patterns Blender works out, constraints. The warning says what helps:
   apply the modifier, or export a `.glb`.
@@ -2264,7 +2272,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E7** | The SDK's UI: generated dialogs, context-menu entries that trigger an action of the extension on the selected step, part or assembly, widgets as data, canvases of the extension's own | E3 | L |
 | **E8** | Read-only viewport built as `nuocad/viewer` (2026-12-22, “Reusable components for embedding apps”). Embedding editing tools still depends on the choice of app shell | E7 | L |
 | **E9** | Scripts: the script as a user extension inside the file, the type stripper, the editor | E5 | M |
-| **E10** | File formats as extensions, imported materials, Blender files. **Done** 2026-12-28 (`CHANGELOG.md`; decisions 69 to 72; "Imported materials", "File formats", "Blender files" under "Design"): `importers` in an extension's definition, `file.formats` and `file.convert`; the Blender extension; a mesh's materials and images in the viewport, pictures, `appearance.list` and 3MF; glTF in several files, Draco, meshopt, zips. Tests: `tests/formats.test.ts`, `tests/blender-import.test.ts`, `tests/mesh-paint.test.ts`, session `tests/sessions/mesh-materials`. Left: conversion by an installed Blender | E2, M3 | L |
+| **E10** | File formats as extensions, imported materials, Blender files. **Done** 2026-12-28 (`CHANGELOG.md`; decisions 69 to 72; "Imported materials", "File formats", "Blender files" under "Design"): `importers` in an extension's definition, `formats` and `file.convert`; the Blender extension; a mesh's materials and images in the viewport, pictures, `appearance.list` and 3MF; glTF in several files, Draco, meshopt, zips. Tests: `tests/formats.test.ts`, `tests/blender-import.test.ts`, `tests/mesh-paint.test.ts`, session `tests/sessions/mesh-materials`. Left: conversion by an installed Blender | E2, M3 | L |
 | **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals. **Done** 2026-12-20 (`CHANGELOG.md`): `src/mesh/` (`TriMesh`, the weld, orientation, defects, display regions split at a 30° crease) and `src/kernel/meshbody.ts`; measure counts triangles as faces and distinct sides as edges, volume only when closed; a picked face selects the body and a tool that wants a face refuses it in upstream's words; fillet, booleans, thicken, sketch on face and distance refuse a mesh body. Clearance and interference with a mesh body come back unchecked (the distance refuses it) | M1 | M |
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview. **Done** 2026-12-20 (`CHANGELOG.md`): the readers (STL, OBJ, PLY, 3MF, glTF, GLB; `src/mesh/read/`) and the import pipeline (`src/mesh/import.ts`); `file.insert_mesh`, an owner step as `file.insert_step` is, with one locked `file.import_mesh` step per mesh in a component of its own, the file a design asset read again on every replay (decision 42); `units` required for STL, OBJ and PLY and overriding the unit a 3MF or glTF states (decision 45), `gap` required (decision 14), `up` for glTF; the app's Insert Mesh dialog with its per-mesh preview; the MCP server reads a file path; `mesh.convert` (the faceted solid, decision 44) from the app's face menu (Convert Mesh) or an agent. Open (`TODOS.md`): reconstruct and repair, OpenUSD, the app's Edit Feature on an import, a demo; agents have no read for the dialog's preview (an agent inserts, reads the steps' warnings and undoes) | M2 | M |

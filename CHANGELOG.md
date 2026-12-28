@@ -13,19 +13,32 @@ the block walk and layouts (`crates/io/src/blend/dna.rs`), the mesh layouts of e
 
 - **Insert Mesh reads Blender files** (`.blend`, also compressed): the meshes the scene shows, with their placements,
   linked copies and collection instances, the modifiers Mirror, Array, Solidify and Subdivision Surface, and the
-  materials. What it leaves out (other modifiers, curves, text, Geometry Nodes) is named in the result with what to do in
-  Blender. No Blender has to be installed, and none of its code is used.
+  materials (including TGA, TIFF and OpenEXR images converted to PNG; Zip and LZW TIFFs are unpacked by NuoCAD itself).
+  An object whose own modifiers make it too large is subdivided less by itself while other objects keep their detail,
+  Array copies stay unjoined when they have too many points, and files over 5 million triangles are refused. What is
+  left out (other modifiers, curves, text, Geometry Nodes, images over 8192 × 8192 pixels or with damaged headers) is
+  named in a warning with what to do in Blender. No Blender has to be installed, and none of its code is used.
 - **Imported models show their materials:** colour, opacity, metalness, roughness, glow, and images for colour, bumps,
   roughness and shaded corners, from glTF and Blender files, in the viewport, in agents' pictures and in the design's
-  preview. A look given to the body covers them, and clearing it brings them back. `appearance.list` with a `body` lists
-  them, and a 3MF export carries one mean colour per material.
+  preview. WebP and AVIF images show in the app only (pictures made without a browser, `DesignViewer`, the chat's 3D
+  view and 3MF exports show plain or mean colours). A preview picture taken for a Save waits at most 0.7 s for images
+  to load; screenshots and agent pictures wait up to 5 s, and agents are told when images are still loading. A look
+  given to the body covers the imported materials, and clearing it brings them back. `appearance.list` with a `body`
+  lists them, and a 3MF export carries one mean colour per material. What is left out (such as KTX2 images, images on a
+  second UV layout, or a primitive without places on its material's images) is named in a warning; OBJ and 3MF
+  materials are not read.
 - **glTF import reads more:** a `.gltf` with its `.bin` and images beside it, Draco and meshopt compression, a `.zip` of a
   model, sparse and quantised numbers, vertex colours, texture transforms, and models posed by bones, shape keys and
   instances. When files are missing, the dialog names them and "Add from Folder…" finds them; the MCP server looks for them
-  beside the model. Designs with a glTF import made before keep its shape and now show its materials.
+  at the path the model names (`../` allowed), else by file name beside it or in `textures/`, inside the served
+  directory. Designs with a glTF import made before keep its shape and now show its materials.
 - **File formats come in through extensions:** an extension may register an importer (`importers`, `nuocad/sdk`), as the
-  bundled Blender extension does. The file is converted once and the design keeps a `.glb`, so it opens without the
-  extension. `file.insert_mesh` takes an optional `source` naming the file a mesh was made from.
+  bundled Blender extension does. `ExtensionDef.commands` is now optional when an extension provides importers. The file
+  is converted once and the design keeps a `.glb`, so it opens without the extension. `file.insert_mesh` takes an
+  optional `source` naming the file a mesh was made from.
+- **Save dialog fixes:** Save and screenshot capture stop with a message when another client opened a different design
+  meanwhile, Save waits for a screenshot under way to finish, and Force Overwrite is no longer offered after another
+  design has been opened.
 
 ## v0.13.5 (2026-12-28): sketches in the kernel's API
 

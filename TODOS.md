@@ -311,10 +311,36 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     the bridge. Needs a computer with Blender to try it on; none was at hand. Effort: CC M.
   - Modifiers worked out here next, by how often models have them unapplied: Bevel, Armature (the rest pose is shown),
     Curve, Boolean.
-  - Materials on import from OBJ (`.mtl`) and 3MF (`basematerials`, textures); both come in without colour today.
+  - Materials on import from OBJ (`.mtl`) and 3MF (`basematerials`, textures): both come in without colour today and are
+    dropped silently without a warning.
+  - A second set of image places (`TEXCOORD_1` or a different texture transform on part of a material's images in glTF,
+    left out with a warning), and glTF clearcoat and sheen material extensions.
+  - Decoding WebP (and AVIF) images without a browser: in headless agent pictures, 3MF mean colours and combining WebP
+    images in Blender materials, only PNG and JPEG decode without a browser today (WebP and AVIF show plain colours
+    there, with a warning).
   - KTX2 (Basis) images in glTF: their surfaces keep a plain colour, with a warning.
   - 3MF export writes one mean colour per material, not the image.
-- **Why:** downloaded models come with these; each is now left out with a warning that names it.
+- **Why:** downloaded models come with these; most are left out with a warning that names them (OBJ and 3MF materials,
+  clearcoat and sheen are dropped silently).
+
+## P3 — Blender TIFF image edge cases (`src/extensions/blender/imageHeaders.ts`, 2026-12-28)
+
+- **What:** Five rare TIFF edge cases left open from the step E10 review:
+  - A badly damaged Group 4 fax image takes long in three.js's decoder (32 KB of zeros takes about 1.9 s, growing with
+    the square of the input size). Reproduce by decoding a Group 4 fax TIFF whose strip is 32 KB of zero bytes through
+    `images.ts` and `imageHeaders.ts`.
+  - Fill order 2 (`FillOrder = 2`, tag 266) is read wrongly for unpacked and PackBits images, matching three.js's
+    UTIF.js behaviour (NuoCAD reverses bits for LZW and Zip only). Reproduce with an unpacked or PackBits TIFF that sets
+    tag 266 to 2.
+  - An LZW-compressed TIFF with thousands of strips takes about 0.3 s more because `unpackLzw` allocates its lookup
+    tables anew for each strip. Reproduce by passing a multi-thousand-strip LZW TIFF to `checked("tiff", bytes)`.
+  - An LZW strip or tile that ends before its picture is full leaves the rest black without a warning, matching
+    three.js's behaviour. Reproduce by cutting the packed bytes of an LZW strip short before calling `checked("tiff", bytes)`.
+  - ThunderScan-compressed TIFFs (compression 32809) are left out with a warning although three.js can read them,
+    because `TIFF_PACKINGS` omits 32809. Reproduce with a TIFF whose compression tag (259) is 32809.
+- **Why:** Rare in real Blender textures; addressing them avoids slow decodes on malformed fax streams and improves
+  compliance for uncommon TIFF encodings.
+- **Effort:** CC S.
 
 ## DONE (2026-12-20, step A3a) — STEP: carry references across a changed file
 
