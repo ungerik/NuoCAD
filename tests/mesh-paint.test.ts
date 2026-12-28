@@ -18,6 +18,7 @@ import { decodedPaint, PaintStore } from "../src/view/paintTextures.js";
 import { crc32 } from "../src/util/crc32.js";
 import { renderRequest } from "../src/mcp/view.js";
 import { paintGroups } from "../src/ui/viewport/looks.js";
+import { paintMaterial } from "../src/ui/viewport/materials.js";
 import { encodePng } from "./image-fixtures.js";
 
 const cleanups: (() => void)[] = [];
@@ -118,6 +119,15 @@ describe("an imported mesh's materials", () => {
     const left = at(80, 100), right = at(120, 100);
     expect(left[0]).toBeGreaterThan(3 * left[1]);
     expect(right[1]).toBeGreaterThan(3 * right[0]);
+  });
+
+  // How much of its opacity a picture leaves a body is no part of the cut: a faded leaf keeps its outline.
+  it("are cut out at the same place however far a picture fades the body", () => {
+    const leaf = { name: "Leaf", color: "#ffffff", opacity: 0.8, metallic: 0, roughness: 1, alphaCutoff: 0.4 };
+    const [whole, faded] = [1, 0.25].map((fade) => paintMaterial(leaf, { uvs: true, colors: false }, () => null, fade).uniforms);
+    expect(whole!["cutoff"]!.value).toBeCloseTo(0.5, 9);
+    expect(faded!["cutoff"]!.value).toBeCloseTo(0.5, 9);
+    expect(faded!["opacity"]!.value).toBeCloseTo(0.2, 9);
   });
 
   // Two designs, or one before and after a change, are drawn at once: each picture keeps the images it asked for.

@@ -85,7 +85,8 @@ function graphOf(tree: View, outside?: Graph["outside"]): Graph {
   const links = new Map<number, { node: View; socket: View }>();
   for (const l of tree.list("links")) {
     const node = l.ref("fromnode"), socket = l.ref("fromsock"), to = l.ref("tosock");
-    if (node && socket && to) links.set(to.key, { node, socket });
+    // 16: a link switched off (muted), which Blender leaves out.
+    if (node && socket && to && !(l.num("flag", 0) & 16)) links.set(to.key, { node, socket });
   }
   return { nodes: tree.list("nodes"), links, ...(outside ? { outside } : {}), level: outside ? outside.graph.level + 1 : 0, inks: new Map(), surfaces: new Map(), inside: new Map() };
 }
@@ -139,7 +140,13 @@ export class MaterialReader {
       const from = g.links.get(s.key);
       if (!from) return { graph: g, value: s };
       const type = kind(from.node);
-      if (type === "NodeReroute") {
+      if (from.node.num("flag", 0) & 512) {
+        // A node switched off (muted) hands on its first input of the output's kind, a linked one before others.
+        const alike = from.node.list("inputs").filter((x) => x.num("type", 0) === from.socket.num("type", 0));
+        const inner = alike.find((x) => g.links.has(x.key)) ?? alike[0];
+        if (!inner) return { graph: g, value: s };
+        s = inner;
+      } else if (type === "NodeReroute") {
         const inner = from.node.list("inputs")[0];
         if (!inner) return { graph: g, value: s };
         s = inner;
@@ -415,10 +422,11 @@ export class MaterialReader {
         if (a.invisible && !b.invisible) return { ...b, alpha: t };
         if (b.invisible && !a.invisible) return { ...a, alpha: t.image ? { ...t, invert: !t.invert } : constant(1 - (t.value[0] ?? 0)) };
         // A body colour under a shine: the colour's shader, as shiny as the other. Else the one there is more of.
-        const known = !t.image && this.input(node, "Fac") && t.value[0]! > 0;
+        // A linked factor that comes to 0 is one not worked out here (Fresnel); one typed in as 0 is the first shader.
+        const known = !t.image && (t.value[0]! > 0 || !graph.links.has(fac.key));
         const shine = (s: Surface) => s.metallic.value[0] === 1 && !s.metallic.image;
         if (!known && shine(a) !== shine(b)) return shine(a) ? { ...b, roughness: a.roughness } : { ...a, roughness: b.roughness };
-        this.notes.add("of the shaders it mixes, the main one is taken");
+        if (!known || (t.value[0]! > 0 && t.value[0]! < 1)) this.notes.add("of the shaders it mixes, the main one is taken");
         return known && t.value[0]! > 0.5 ? b : a;
       }
       case "ShaderNodeAddShader": {

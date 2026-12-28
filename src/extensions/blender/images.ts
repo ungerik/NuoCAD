@@ -194,6 +194,7 @@ function claimed({ bytes, kind }: Read): number {
 
 async function decoded(r: Read, color: boolean): Promise<Rgba8> {
   if (r.kind === "png" || r.kind === "jpeg") return decodeImage(r.bytes, 4 * MAX_PIXELS);
+  if (r.kind === "webp") throw new Error("NuoCAD does not put a WebP image together with others: save it as PNG");
   if (claimed(r) > MAX_PIXELS) throw new Error("it has more than 67 million pixels");
   const buffer = r.bytes.slice().buffer;
   if (r.kind === "exr") {

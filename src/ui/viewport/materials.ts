@@ -125,7 +125,7 @@ const paintFragment = /* glsl */ `
       c *= toLinear(t.rgb);
       alpha = t.a;
     #endif
-    if (cutoff >= 0.0 && alpha * opacity < cutoff) discard;
+    if (cutoff >= 0.0 && alpha < cutoff) discard;
     #ifdef HAS_COLOR
       c *= toLinear(vColor2);
     #endif
@@ -185,7 +185,8 @@ export function paintMaterial(m: MeshMaterial, has: { readonly uvs: boolean; rea
     opacity: { value: opacity },
     metallic: { value: m.metallic },
     roughness: { value: m.roughness },
-    cutoff: { value: m.alphaCutoff ?? -1 },
+    // For the image's alpha alone: how much of its opacity a picture leaves the body cuts nothing away.
+    cutoff: { value: m.alphaCutoff === undefined ? -1 : m.alphaCutoff / Math.max(m.opacity, 1e-6) },
     bump: { value: m.normalMap?.scale ?? 1 },
     reach: { value: m.occlusionMap?.strength ?? 1 },
     glow: { value: m.emissive && (!m.emissiveMap || maps.emissiveMap) ? linear(m.emissive) : new THREE.Vector3() },

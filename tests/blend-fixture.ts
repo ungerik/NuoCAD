@@ -12,7 +12,7 @@ const STRUCTS = {
   Collection: ["ID id", "ListBase gobject", "ListBase children", "int flag", "float instance_offset[3]"],
   CollectionObject: ["void *next", "void *ob"],
   CollectionChild: ["void *next", "void *collection"],
-  Object: ["ID id", "short type", "short transflag", "short visibility_flag", "void *data", "void *instance_collection", "float loc[3]", "float size[3]", "float rot[3]", "float drot[3]", "ListBase modifiers"],
+  Object: ["ID id", "short type", "short transflag", "short visibility_flag", "void *data", "void *instance_collection", "float loc[3]", "float size[3]", "float rot[3]", "float drot[3]", "float rotAxis[3]", "float drotAxis[3]", "float rotAngle", "float drotAngle", "short rotmode", "ListBase modifiers"],
   Mesh: ["ID id", "int totvert", "int totpoly", "int totloop", "short totcol", "void **mat", "MVert *mvert", "MPoly *mpoly", "MLoop *mloop"],
   MVert: ["float co[3]"],
   MPoly: ["int loopstart", "int totloop", "short mat_nr"],
@@ -27,7 +27,7 @@ const STRUCTS = {
   bNodeSocket: ["void *next", "char identifier[64]", "char name[64]", "void *default_value"],
   bNodeSocketValueRGBA: ["float value[4]"],
   bNodeSocketValueFloat: ["float value"],
-  bNodeLink: ["void *next", "void *fromnode", "void *fromsock", "void *tosock"],
+  bNodeLink: ["void *next", "int flag", "void *fromnode", "void *fromsock", "void *tosock"],
   Image: ["ID id", "char filepath[256]", "short source"],
 } as const;
 type StructName = keyof typeof STRUCTS;
@@ -92,7 +92,7 @@ export class BlendWriter {
     }, "ME");
   }
   object(name: string, data: Block | undefined, more: Values = {}): Block {
-    return this.add("Object", { id: { name: `OB${name}` }, type: data ? 1 : 0, data, size: [1, 1, 1], ...more }, "OB");
+    return this.add("Object", { id: { name: `OB${name}` }, type: data ? 1 : 0, data, size: [1, 1, 1], rotmode: 1, ...more }, "OB");
   }
   collection(name: string, objects: readonly Block[], children: readonly Block[] = []): Block {
     return this.add("Collection", {

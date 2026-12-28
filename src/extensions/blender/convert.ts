@@ -183,9 +183,10 @@ class Reader {
       const eye = new Set(layer.list("object_bases").filter((b) => b.num("flag") & 256).map((b) => b.ref("object")?.key));
       const walk = (c: View, depth: number) => {
         const flag = c.num("flag"), collection = c.ref("collection");
-        if (flag & (16 | 128) || !collection || collection.num("flag", 0) & 1 || depth > 64) return;
+        if (flag & 128 || !collection || collection.num("flag", 0) & 1 || depth > 64) return;
+        // One excluded from the view layer (16) shows none of its own objects, but a collection in it may be included.
         for (const o of this.objectsOf(collection)) {
-          const ob = o.ref("ob");
+          const ob = flag & 16 ? null : o.ref("ob");
           if (ob && !eye.has(ob.key)) add(ob);
         }
         for (const child of c.list("layer_collections")) walk(child, depth + 1);

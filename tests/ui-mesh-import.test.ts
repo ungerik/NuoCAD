@@ -69,6 +69,20 @@ describe("Insert Mesh in the app", () => {
     expect(disabledReason("mesh.convert")).toContain("select a mesh body");
   });
 
+  it("says no longer that it reads a file once another dialog took the import's place", async () => {
+    await connected();
+    const convert = useStore.getState().convertFile;
+    useStore.setState({ convertFile: async (r) => (useStore.getState().openDialog({ kind: "properties" } as unknown as Dialog), convert(r)) });
+    setFileIO({ pick: async () => ({ name: "Bracket.stl", bytes: cubeStl() }), save: async () => null, confirm: () => true });
+    try {
+      await insertMesh();
+      expect(useStore.getState().dialog?.kind).toBe("properties");
+      expect(useStore.getState().status?.text ?? "").not.toContain("Reading");
+    } finally {
+      useStore.setState({ convertFile: convert, dialog: null });
+    }
+  });
+
   // A glTF in several files: picked alone it cannot be read, so the dialog says what is missing and takes the folder that
   // holds it; the design then keeps one .glb and where it came from.
   it("asks for the folder of a glTF's other files, and inserts it with its materials", async () => {

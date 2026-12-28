@@ -224,6 +224,10 @@ describe("a glTF that a design cannot keep as it is", () => {
     const r = made(await convertFile({ name: "d.gltf", bytes: text(json) }, []));
     expect(tetra(r.bytes)).toEqual({ triangles: 4, kind: "body" });
     expect(openGltf(r.bytes).json.extensionsRequired ?? []).toEqual([]);
+    // A file may call the packed triangles a strip: the decoder gives them one by one all the same.
+    const [strip] = json.meshes[0]!.primitives;
+    const striped = made(await convertFile({ name: "d.gltf", bytes: text({ ...json, meshes: [{ primitives: [{ ...strip, mode: 5 }] }] }) }, []));
+    expect(tetra(striped.bytes)).toEqual({ triangles: 4, kind: "body" });
     const reach = Math.max(...readMeshFile(r.bytes, "glb", "x").meshes[0]!.positions);
     expect(reach).toBeCloseTo(1, 3);
     const damaged = { ...json, buffers: [{ byteLength: packed.length, uri: `data:application/octet-stream;base64,${base64(packed.map((b, i) => (i > 8 ? 255 - b : b)))}` }] };

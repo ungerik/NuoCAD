@@ -141,6 +141,8 @@ async function expandDraco(file: GltfFile, out: GlbBuffer, grow: (bytes: number)
           const faces = model.num_faces(), points = model.num_points();
           const indices = copied(12 * faces, (at) => decoder.GetTrianglesUInt32Array(model, 12 * faces, at));
           const plain = (a: GltfAccessor): number => accessors.push(a) - 1;
+          // The decoder gives single triangles, also of a primitive the file calls a strip.
+          p.mode = 4;
           p.indices = plain({ bufferView: out.view(indices, { target: 34963 }), componentType: 5125, count: 3 * faces, type: "SCALAR" });
           const attributes: Record<string, number> = { ...p.attributes };
           for (const [name, id] of Object.entries(packed.attributes)) {

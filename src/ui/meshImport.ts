@@ -147,10 +147,14 @@ export async function insertMesh(): Promise<void> {
   if (!all) return;
   const picked = modelAmong(all, formats), files = Object.fromEntries(all.filter((f) => f !== picked).map((f) => [f.name, f.bytes]));
   const design = store().designs;
-  store().say(`Reading ${picked.name}…`);
+  const reading = `Reading ${picked.name}…`;
+  store().say(reading);
   const made = await store().convertFile({ name: picked.name, bytes: picked.bytes, files });
   // Another design came meanwhile, or another dialog.
-  if (store().designs !== design || store().dialog) return;
+  if (store().designs !== design || store().dialog) {
+    if (store().status?.text === reading) store().say("");
+    return;
+  }
   const d = dialogFor(picked, files, made, formats);
   if ("error" in d) return store().say(`Insert Mesh: ${d.error}`, true);
   store().say("");

@@ -58,6 +58,11 @@ function quaternion(q: readonly number[]): Mat {
   return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 0, 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 0, 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), 0, 0, 0, 0, 1];
 }
 
+function axisAngle(axis: readonly number[], angle: number): Mat {
+  const length = Math.hypot(...axis), half = angle / 2;
+  return length > 1e-12 ? quaternion([Math.cos(half), ...axis.map((v) => (v / length) * Math.sin(half))]) : IDENTITY;
+}
+
 const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] as const;
 
 /** Angles about x, y and z as a turn, in the order `mode` (1 to 6) names. */
@@ -74,8 +79,7 @@ export function local(ob: View): Mat {
   const mode = ob.num("rotmode", 1);
   let turn: Mat;
   if (mode === -1) {
-    const axis = ob.nums("rotAxis", 3), length = Math.hypot(...axis), half = ob.num("rotAngle") / 2;
-    turn = length > 1e-12 ? quaternion([Math.cos(half), ...axis.map((v) => (v / length) * Math.sin(half))]) : IDENTITY;
+    turn = mul(ob.has("drotAxis") ? axisAngle(ob.nums("drotAxis", 3), ob.num("drotAngle", 0)) : IDENTITY, axisAngle(ob.nums("rotAxis", 3), ob.num("rotAngle")));
   } else if (mode === 0) turn = mul(ob.has("dquat") ? quaternion(ob.nums("dquat", 4)) : IDENTITY, quaternion(ob.nums("quat", 4)));
   else turn = mul(euler(ob.nums("drot", 3), mode), euler(ob.nums("rot", 3), mode));
   const m = [...turn];

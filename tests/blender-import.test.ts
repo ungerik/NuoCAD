@@ -117,6 +117,49 @@ describe("a made-up .blend file", () => {
     expect(m.warnings).toMatch(/`Deep`: its nodes cannot be read \(they hold each other too many times over\)/);
   }, 20_000);
 
+  it("shows a collection included in one the view layer excludes", async () => {
+    const w = new BlendWriter(), cube = cubeIn(w);
+    const inner = w.add("LayerCollection", { collection: w.collection("Inner", [w.object("Shown", cube)]) });
+    const outer = w.add("LayerCollection", { collection: w.collection("Outer", [w.object("Excluded", cube, { loc: [5, 0, 0] })]), flag: 16, layer_collections: w.list([inner]) });
+    const view = w.add("ViewLayer", { layer_collections: w.list([outer]) });
+    w.add("Scene", { id: { name: "SCScene" }, view_layers: w.list([view]) }, "SC");
+    expect((await made(w)).file.meshes.map((m) => m.name)).toEqual(["Shown"]);
+  });
+
+  it("passes a muted node by and leaves a muted link out", async () => {
+    const w = new BlendWriter(), t = new NodeTree(), cut = new NodeTree();
+    const muted = w.node(t, "ShaderNodeInvert", { Color: [1, 0, 0, 1] }, { flag: 512 });
+    w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeBsdfPrincipled", { "Base Color": muted }) }, { flag: 64 });
+    const lit = w.node(cut, "ShaderNodeBsdfPrincipled", { "Base Color": [0, 1, 0, 1] });
+    w.node(cut, "ShaderNodeOutputMaterial", { Surface: lit }, { flag: 64 });
+    cut.links[0]!.own["flag"] = 16;
+    const mute = w.material("Mute", { use_nodes: 1, nodetree: w.tree(t) }), off = w.material("Off", { use_nodes: 1, nodetree: w.tree(cut), r: 0, g: 0, b: 1 });
+    w.scene([w.object("Cube", cubeIn(w, [mute, off]))]);
+    expect((await made(w)).file.meshes[0]!.paint!.materials).toMatchObject([{ name: "Mute", color: "#ff0000" }, { name: "Off", color: "#0000ff" }]);
+  });
+
+  it("mixes two shaders by a factor typed in, and is not shiny for the one it leaves out", async () => {
+    const w = new BlendWriter();
+    const mixed = (Fac: number) => {
+      const t = new NodeTree(), body = w.node(t, "ShaderNodeBsdfDiffuse", { Color: [1, 0, 0, 1] }), shine = w.node(t, "ShaderNodeBsdfGlossy", { Color: [0, 0, 1, 1], Roughness: 0.25 });
+      w.node(t, "ShaderNodeOutputMaterial", { Surface: w.node(t, "ShaderNodeMixShader", { Fac, Shader: body, Shader_001: shine }) }, { flag: 64 });
+      return w.material(`Mix ${Fac}`, { use_nodes: 1, nodetree: w.tree(t) });
+    };
+    w.scene([w.object("Cube", cubeIn(w, [mixed(0), mixed(1), mixed(0.25)]))]);
+    const m = await made(w);
+    expect(m.file.meshes[0]!.paint!.materials).toMatchObject([{ color: "#ff0000", roughness: 1 }, { color: "#0000ff", roughness: 0.25, metallic: 1 }, { color: "#ff0000", roughness: 1 }]);
+    expect(m.warnings).toMatch(/`Mix 0.25`: of the shaders it mixes/);
+    expect(m.warnings).not.toMatch(/`Mix [01]`/);
+  });
+
+  it("turns an object about an axis, and by its delta on top", async () => {
+    const w = new BlendWriter(), rod = w.mesh("Rod", [[0, 0, 0], [4, 0, 0], [4, 1, 0], [0, 1, 0]], [[0, 1, 2, 3]]);
+    // A quarter turn about Z, then one about X: the rod along X stands up.
+    w.scene([w.object("Rod", rod, { rotmode: -1, rotAxis: [0, 0, 1], rotAngle: Math.PI / 2, drotAxis: [1, 0, 0], drotAngle: Math.PI / 2 })]);
+    const { min, max } = meshBox((await made(w)).meshes[0]!.mesh);
+    expect([...min, ...max].map((v) => Math.round(v) + 0)).toEqual([-1000, 0, 0, 0, 0, 4000]);
+  });
+
   it("names a modifier it does not apply, a Multiresolution's too", async () => {
     const w = new BlendWriter();
     w.scene([w.object("Face", cubeIn(w), { modifiers: w.list([w.add("MultiresModifierData", { modifier: { mode: 1 } })], "modifier") })]);
