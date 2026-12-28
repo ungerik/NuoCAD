@@ -67,9 +67,10 @@ amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts
 `requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body,
 `file.import_mesh`, the step `file.insert_mesh` makes per mesh, `component.mirror.body`, the step
 `component.mirror` makes per body of an opposite-hand mirror, `solid.split_piece`, the step `solid.split_body` makes per
-new body (2026-12-25), and `component.apply_link_update`, the registry command
-that matches and applies new copies of linked STEP files in one undo step, 2026-12-20, and
-`sketch.insert_geometry`, many points, curves and geometric constraints under given ids in one step, 2026-12-28): ids upstream does not have are not in the overlay. Mutating own commands not yet
+new body (2026-12-25), `component.apply_link_update`, the registry command
+that matches and applies new copies of linked STEP files in one undo step (2026-12-20), and
+`sketch.insert_geometry`, many points, curves and geometric constraints under given ids in one step (2026-12-28)): ids
+upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
@@ -538,10 +539,11 @@ upstream at `b01cd951`):
   `stopped` yet; while a call is pending its session's design changes are refused `Busy`. In `src/mcp/longCalls.ts`
   and `src/bridge/relay.ts`. `nuocad-mcp` has no waits: it lists them only in auto mode, where a move to the tab
   must not change the names, and there they answer that nothing is pending (`localLongCallTools`).
-- `doc.open` of a solidcraft design (`.sc`, `.solidcraft` or its bare JSON; built 2026-12-28) converts it into a new design without
-  a file, so `file.save` then needs a `path`. The answer's `converted` counts the features taken over and lists what was
-  left out and what came out different, at most 100 entries of each. It returns `Conflict` when the open design changed
-  during the conversion. Only `nuocad-mcp` serves it: in the app a person picks the file.
+- `doc.open` of a solidcraft design (`.sc`, `.solidcraft` or its bare JSON; built 2026-12-28) converts it into a new
+  design without a file, so `file.save` then needs a `path`. The answer's `converted` counts the features taken over
+  and lists what was left out and what came out different, at most 100 entries of each (with `not_shown` when more
+  remain). It returns `Conflict` when the open design changed during the conversion. Only `nuocad-mcp` serves it: in
+  the app a person picks the file.
 - `doc.link` and `doc.open_link` (built 2026-12-27) make and open [design links](design-links.md) through the `file` tool.
   `doc.link` takes the open design without the user's session, or a demo name, and the link options. It returns
   `characters` and `left_out` (what the file omits). It returns short links as `link`. For design links over 500

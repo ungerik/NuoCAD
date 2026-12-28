@@ -28,29 +28,40 @@ offer `.json` files.
 
 | Part | Where |
 |---|---|
-| Reading the file: the zip or JSON, its limits, the design's document, the body list solidcraft cached | `src/solidcraft/file.ts` |
-| Components, parameters, sketches, features in order, placements, looks, the report | `src/solidcraft/convert.ts` |
+| Reading the file: the zip or JSON, its limits, the design's document, cached sketch planes and body list, `.mesh` blobs | `src/solidcraft/file.ts` |
+| Components, parameters, sketches, features in order, placements, looks, materials, metadata, canvases, the report | `src/solidcraft/convert.ts` |
 | One converter per feature type | `src/solidcraft/features.ts` |
 | What the converters share: steps and bodies made so far, lengths, expressions, planes, profiles | `src/solidcraft/context.ts` |
 | Which settings of a feature were read, to report the others | `src/solidcraft/reads.ts` |
 | Sketch geometry and constraints | `src/solidcraft/sketch.ts` |
 | Finding the face, edge or corner a feature points at | `src/solidcraft/picks.ts` |
+| Project wrapper, status summary, and the truncated `converted` report for agents | `src/solidcraft/report.ts` |
 | The runtime's `design.convert` request, run beside the open design | `src/runtime/runtime.ts` |
+| The report window in the app | `src/ui/importReport.ts`, `src/ui/dialogs/ImportReportWindow.tsx` |
 
 - **Only commands build the design.** The converter calls the same registry commands a user or an agent does, so the log
   replays, and each step can be edited.
 - **A command of its own for sketches.** `sketch.insert_geometry` adds many points, curves and geometric constraints in one
   step under given ids. Agents can call it too. No tool in the app draws with it.
-- **Faces and edges are found by position.** solidcraft names them by its own kernel's ids, which mean nothing here. The
-  file also holds where each picked face or edge lay, and NuoCAD takes the one there. If none is
-  there, because the two kernels built the shape a little differently, it takes the nearest one within 2 % of the body's size
-  and the report gives the distance. If the pick names a body, only that body is searched, and if that body is missing or
-  nothing is near, the feature is left out.
-- **Lengths keep their unit.** A number without a unit in an expression means the design's unit in solidcraft. The converter
-  writes that unit out, so an inch design stays right.
-- **Separate pieces are separate bodies in solidcraft.** A cut that parts a bar gives two bodies there and one here. The
-  converter splits such a body and names the pieces in solidcraft's order. The pieces of a Combine join stay one body, as in
-  solidcraft.
+- **Faces and edges are found by position and name.** The file holds where each picked face, edge or corner lay, and since
+  format 9 also a name (`F2:side:l1|F2:top`). NuoCAD looks by position first and uses the name to break ties or when nothing
+  sits at the point. If neither finds it, because the two kernels built the shape a little differently, it takes the nearest
+  one within 2 % of the body's size and the report gives the distance. If the pick names a body, only that body is searched,
+  and if that body is missing or nothing is near, the feature is left out.
+- **Lengths keep their unit.** Plain feature values are in mm in solidcraft, while bare numbers inside an expression mean
+  the design's unit. Plain parameter values in another unit have their unit written out; an expression that evaluates
+  differently in mm than in the design's unit is kept where both agree and otherwise frozen to its mm number and reported.
+- **Separate pieces and component scope.** A cut that parts a bar gives two bodies in solidcraft and one here. The converter
+  splits such a body, names the pieces in solidcraft's order, and keeps them in the component of the whole (the pieces of a
+  Combine join stay one body, as in solidcraft). Features scoped to one component (`*component:<id>`) apply to that
+  component's solid bodies, including bodies the file moved into it. Components below a missing parent are left out and
+  reported, and their features stand unplaced in the root design with a note.
+- **Per-edge fillet radii.** A constant-radius fillet with a radius per edge works across bodies and with picked faces,
+  grouping edges by radius into one step each. When rounds of different radii meet at a corner, NuoCAD runs them one after
+  the other (picked faces first, then largest radius first), which shapes the corner differently and is reported.
+- **Canvases.** Reference images keep their angle (radians to degrees), component, and solidcraft's plane axes, including on
+  the front (`XZ`) plane and on a face that has moved along its normal. A canvas on a construction plane is placed where the
+  plane is now and stands still, which the report says.
 - **A sketch too large for the solver** (600 joined unknowns, `src/sketch/planegcs.ts`) is drawn on fixed points without its
   constraints and dimensions, and the report says so.
 - **The code is NuoCAD's own,** written from solidcraft's description of its container (`docs/design-container.md`) and the
@@ -94,7 +105,14 @@ bodies with the same volumes as solidcraft's own program builds.
 - **Suppressed features and those after solidcraft's history marker** are left out and listed.
 - **A turn about the middle of the bodies** (Move with that pivot) keeps the point the file's bodies have now. It does not
   follow when a parameter changes them.
-- **Moving bodies between components** that are placed differently: NuoCAD's command refuses it, so it is left out.
+- **Moving bodies between components** that are placed differently: NuoCAD's command refuses it, so it is left out. A body
+  that a Move to Component feature took out of a component placed elsewhere stays where its feature made it, which the
+  report says.
+- **Offsets of imported assembly parts (`body_offsets`).** solidcraft stores an offset for a part of an imported assembly
+  whose component is placed elsewhere, which NuoCAD does not read. If the offset does not cancel out the component's
+  placement (the component was put back at its parent's origin after the import), the body stands at the wrong place
+  without a note; conversely, a part moved out of its placed component can be reported as placed elsewhere although it
+  stands right.
 - **solidcraft's part and assembly files** (`.scprt`, `.scasm`) are not in the app's file dialog.
 - **Double-clicking a `.sc` file.** The desktop app is not registered for it. Open it from the File menu.
 - **Storage services.** GitHub, Dropbox, Google Drive, OneDrive and S3 list and open NuoCAD designs only. Open a `.sc` from this

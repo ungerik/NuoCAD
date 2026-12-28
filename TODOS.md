@@ -2815,6 +2815,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     are missing most often in solidcraft's own files.
   - **Bodies NuoCAD cannot build.** Reading the shapes solidcraft cached (`cache/bodies.bin`) would keep them as fixed bodies
     and let the report compare volumes. Today a shape that differs is not noticed when the bodies' names and number agree.
+  - **Offsets of imported assembly parts (`body_offsets`).** solidcraft stores an offset for a part of an imported
+    assembly whose component is placed elsewhere, which NuoCAD does not read. If the offset does not cancel out the
+    component's placement (the component was put back at its parent's origin after the import), the body stands at the
+    wrong place and the report does not say so. The other way round, a part moved out of its placed component can be
+    reported as placed elsewhere although it stands right.
   - **Hidden bodies and sketches** come out shown.
   - **A `.sc` file on GitHub, Dropbox, Google Drive, OneDrive or S3** is not offered in Open, and Compare Designs takes none.
   - **Long histories.** The time grows with the square of the number of features (about 13 s for 400), and a conversion cannot

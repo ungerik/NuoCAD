@@ -10,17 +10,23 @@ This is no port iteration: no solidcraft code is copied. The files are read as s
 (`0b976da3bc2406ccde5b057f049805e1a13a8ab6`). The plan is
 [docs/plans/2026-12-28-solidcraft-files.md](docs/plans/2026-12-28-solidcraft-files.md).
 
-- **File › Open… takes solidcraft's design files** (`.sc`, `.solidcraft`). Sketches with their constraints and dimensions,
-  parameters, features, components and looks become steps of a new NuoCAD design, which you can edit. The solidcraft file is
-  never written.
-- **A window says what did not come over.** NuoCAD does not have every solidcraft feature yet (joints, drawings, sheet metal and
-  offset face are among the missing). Each one left out is listed with its reason, and so is each one that came out different, also when
-  a single setting of it has no counterpart.
-- **A shape can still differ without a note,** because the two programs compute some lofts and rounds differently and the file
-  holds no volumes to check against. Compare the parts that matter. Designs with a thousand features or more take minutes.
-- **For agents:** `doc.open` in `nuocad-mcp` opens a `.sc` file and answers what was left out in `converted`;
-  `nuocad-mcp design.sc` starts on one.
-- **New command `sketch.insert_geometry`:** many points, curves and geometric constraints in one step, under ids of your choice.
+- **File › Open… takes solidcraft's design files** (`.sc`, `.solidcraft`, and bare JSON documents). Sketches with their
+  constraints and dimensions, parameters with expressions, features, components and placements, looks, materials and
+  canvases become editable steps of a new NuoCAD design. The result has no file until you save it, so the solidcraft
+  file is never written. The open design stays untouched if a file is refused, and the app asks again if the design
+  changed while converting.
+- **A window says what did not come over.** NuoCAD does not have every solidcraft feature yet (joints, drawings, sheet
+  metal and offset face are among the missing). Whenever anything is left out or comes out different — including an
+  unsupported setting, a canvas on a construction plane, or fillet rounds of different radii meeting at a corner — a
+  window with a Copy button lists each item with its reason.
+- **A shape can still differ without a note,** because the two programs compute some lofts and rounds differently, the
+  file holds no volumes to check against, and offsets of imported assembly parts (`body_offsets`) are not read yet.
+  Compare the parts that matter. Designs with a thousand features or more take minutes.
+- **For agents:** `doc.open` in `nuocad-mcp` opens a `.sc`, `.solidcraft` or bare JSON design, answers what was left
+  out and what came out different in `converted`, and returns `Conflict` if the open design changed meanwhile;
+  `file.save` then needs a `path`. `nuocad-mcp design.sc` starts on one and prints the report on stderr.
+- **New command `sketch.insert_geometry`:** many points, curves and geometric constraints in one step, under ids of
+  your choice.
 
 ## v0.14.0 (2026-12-28): Blender files, and imported models in their own materials
 

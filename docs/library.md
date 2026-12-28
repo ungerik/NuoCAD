@@ -485,11 +485,12 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   headless runtime (without one it starts an empty design, subject to auto mode below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool. `file.save` writes back or takes another
   path. A bare `.jsonl` log cannot hold assets. Use a `.nuocad` file or a project directory for those.
-  A solidcraft design (`.sc`) is converted into a new design, with what was left out on stderr, and `file.save` then needs a path.
-  `doc.open` of one answers what was left out in `converted`. A host of its own sends the runtime `design.convert` with the
-  file's bytes and gets a log, its assets, the report and `over`, the design that was open as the conversion began. It passes
-  all but the report on in an `open` request, which is refused with `Conflict` if that design has changed since.
-  `design.converting` messages say how far a conversion is.
+  A solidcraft design (`.sc`, `.solidcraft` or bare JSON) is converted into a new design, with what was left out and
+  what came out different on stderr, and `file.save` then needs a path. `doc.open` of one answers both lists in
+  `converted`. A host of its own sends the runtime `design.convert` with the file's bytes and gets a log, its assets,
+  the report and `over`, the design that was open as the conversion began. It passes all but the report on in an `open`
+  request, which is refused with `Conflict` if that design has changed since. `design.converting` messages say how far a
+  conversion is.
   Use `format: "directory"` to create a folder or save into a nonempty folder without a project. Empty folders
   and existing project folders are recognized automatically. A file such as another program's `manifest.json`
   blocks the save even with that option. **An existing design at the path can be replaced without a prompt,
