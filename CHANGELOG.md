@@ -6,7 +6,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: sketches in the kernel's API (2026-12-28)
 
-This is no port iteration. The solver is upstream's at the ledger pin (`0b976da3bc24`), fetched by cargo and not copied.
+This is no port iteration. The solver is upstream's at the ledger pin (`0b976da3bc24`), fetched for a build and not copied.
 Nothing a user sees changes: PlaneGCS still solves every sketch, and the new solver runs in the kernel lane only
 (`scripts/test.sh --kernel`). This is step KS1 (sketches in the API) of the
 [kernel module plan](docs/plans/2026-12-27-occt-kernel-module.md).
@@ -20,6 +20,12 @@ Nothing a user sees changes: PlaneGCS still solves every sketch, and the new sol
 - **A crash is a failure like any other.** It is not tried again, a fresh solver starts, and a solve meanwhile is refused
   by name. Every failure has a debug record and can be saved as a file that fails the same way again
   (`scripts/kernel/sketch/reproduce.ts`).
+- **Two faults of solidcraft's solver are fixed,** by patches NuoCAD applies when it builds the solver
+  (`kernel/sketch/patches/`). A line that a cubic spline continues smoothly is met to about 1e-9 mm instead of 5e-6 mm
+  ([solidcraft #43035](https://github.com/tangency-labs/solidcraft/issues/43035)), and a dimension on an offset's copy no
+  longer takes eight times as long for twice the lines
+  ([solidcraft #43036](https://github.com/tangency-labs/solidcraft/issues/43036)). `scripts/kernel/solver-source.sh` fetches
+  solidcraft's source for that, about 200 MB instead of the 3 GB cargo took.
 - **The new Rust code under `kernel/`,** and the TypeScript that belongs to it, is under MIT or Apache-2.0 at your choice
   ([kernel/README.md](kernel/README.md)). It replaces the gate's crate `kernel/gate-sketch`.
 

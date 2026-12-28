@@ -44,3 +44,8 @@ strip = "symbols"
 # Upstream's kernel reads the time from the browser through wasm-bindgen; ours comes from the module's host (clock/).
 [patch.crates-io]
 web-time = { path = "clock" }
+
+# Upstream's source at the commit ../sketch/Cargo.toml names, with the fixes of ../sketch/patches: scripts/kernel/solver-source.sh
+# puts it there, and has to run before cargo does.
+[patch."https://github.com/tangency-labs/solidcraft"]
+solidcraft-sketch = { path = "../build/solidcraft/crates/sketch" }

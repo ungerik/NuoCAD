@@ -468,7 +468,7 @@ pub struct FreePoint {
 pub struct SketchBuildInfo {
     /// A hash over everything the file was built from.
     pub id: String,
-    /// The commit of upstream's solver.
+    /// The commit of upstream's solver, and the names of the patches to it.
     pub solver: String,
     pub kernel: String,
     pub rust: String,

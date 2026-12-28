@@ -1,6 +1,7 @@
-# NuoCAD's sketch requests answered by upstream solidcraft's Rust sketch solver. Nothing of upstream's code is in this
-# repository: cargo fetches it by commit, the ledger's pin (docs/solidcraft-port-ledger.json; the lane checks that the two
-# are the same).
+# NuoCAD's sketch requests answered by upstream solidcraft's Rust sketch solver. Its source is not in this repository, only
+# NuoCAD's fixes to it (patches/): scripts/kernel/solver-source.sh fetches it by the commit named below, the ledger's pin
+# (docs/solidcraft-port-ledger.json; the lane checks that the two are the same), and applies them. cargo then builds that
+# folder, by the [patch] in ../wasm-sketch/Cargo.toml.
 [package]
 name = "nuocad-kernel-sketch"
 description = "Answers the sketch requests of NuoCAD's kernel API with upstream solidcraft's sketch solver"

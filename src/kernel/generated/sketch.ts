@@ -47,7 +47,7 @@ export type SketchBuildInfo = {
  */
 id: string, 
 /**
- * The commit of upstream's solver.
+ * The commit of upstream's solver, and the names of the patches to it.
  */
 solver: string, kernel: string, rust: string, flags: string, };
 

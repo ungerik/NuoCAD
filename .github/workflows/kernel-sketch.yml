@@ -17,6 +17,7 @@ on:
       - "src/kernel/client/sketch.ts"
       - "src/kernel/generated/**"
       - "scripts/kernel/lane-sketch.sh"
+      - "scripts/kernel/solver-source.sh"
       - "scripts/kernel/sketch/**"
       - "src/sketch/**"
       - ".github/workflows/kernel-sketch.yml"

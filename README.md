@@ -309,7 +309,7 @@ plugin's listing suite, which `bun run test` runs, and `scripts/test.sh --affect
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
 screenshots and, with `ffmpeg`, crops and clips). The optional `scripts/test.sh --kernel` also needs `cargo` with
-`rustup`. The first run downloads about 3 GB and spends about 12 minutes compiling. Later runs take about 2 minutes.
+`rustup`. The first run downloads about 200 MB of solidcraft's source and spends about 12 minutes compiling. Later runs take about 2 minutes.
 `uv` is needed only by `scripts/benchcad-lift.py`, which adds BenchCAD test cases.
 TypeScript 7.1.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts`, `tests/browser-input.test.ts` and

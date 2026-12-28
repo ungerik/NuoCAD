@@ -2,5 +2,10 @@ NuoCAD's kernel (this folder)
 Copyright (c) 2026 Erik Unger
 
 Licensed under the MIT licence (LICENSE-MIT) or the Apache License, Version 2.0 (LICENSE-APACHE), at your choice.
-Nothing here is copied from another project: upstream solidcraft's sketch solver, which the crate sketch calls, is
-fetched by cargo and has its own licences (https://github.com/tangency-labs/solidcraft).
+Upstream solidcraft's sketch solver, which the crate sketch calls, is not here: a build fetches it, and it has its own
+licences (https://github.com/tangency-labs/solidcraft). The files in sketch/patches are NuoCAD's changes to it, and hold
+the lines of solidcraft they change and those beside them:
+
+  SolidCraft
+  Copyright (c) 2026 SolidCraft contributors.
+  Licensed under the MIT License or the Apache License, Version 2.0, at your option.

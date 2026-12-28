@@ -8,7 +8,7 @@
 // solve runs on a fresh instance, and that a reproduction file fails the same way again. It exits with 1 when one of them
 // does not hold.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readReproduction, SketchKernel, type SketchAnswerTo, type SketchResult } from "../../../src/kernel/client/sketch.js";
 import type { Sketch, SketchConstraintKind, SketchCurve, SketchPoint, SketchRequest, SketchReproduction, SolveSketch } from "../../../src/kernel/generated/sketch.js";
@@ -40,7 +40,8 @@ const told = (r: SketchResult<unknown>) => JSON.stringify(r.ok ? r.value : [r.fa
 
 // The build.
 const { pin } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../docs/solidcraft-port-ledger.json"), "utf8")) as { pin: string };
-check("the file says which solver it was built from", kernel.build.solver === pin && /^[0-9a-f]{16,}$/.test(kernel.build.id), kernel.build);
+const patches = readdirSync(path.resolve(import.meta.dirname, "../../../kernel/sketch/patches")).filter((f) => f.endsWith(".patch")).sort().map((f) => f.slice(0, -".patch".length));
+check("the file says which solver it was built from, and with which patches", kernel.build.solver === (patches.length ? `${pin} with ${patches.join(", ")}` : pin) && /^[0-9a-f]{16,}$/.test(kernel.build.id), kernel.build);
 
 // The timing set: each is asked twice, with everything else asked in between.
 const set = timingSet().map((t) => ({ name: t.name, request: { op: "solveSketch", sketch: requestSketch(t.model), ...(t.options?.hold?.length ? { hold: [...t.options.hold] } : {}) } as Solve }));
@@ -102,6 +103,32 @@ const drags = [[-0.2, -14.8], [12, -12], [5, -9], [20, 12], [14, 30]].map((to) =
 check("a fillet stays between its lines wherever one of them is dragged", drags.every((r) => r.ok && onward(r) >= 0), drags.map((r) => [onward(r), r]));
 const mirrored = [-20, -60, -89].map((degrees) => solve({ ...corner, constraints: [...corner.constraints, { id: "k5", kind: { kind: "line_angle", curve: "l2", value: (degrees * Math.PI) / 180 } }] }));
 check("a corner that comes out mirrored is a failure that names its tangents", mirrored.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: ["k2", "k3"] }] })), mirrored);
+
+// NuoCAD's fixes to upstream's solver (kernel/sketch/patches).
+const cubic = (id: string, ...points: string[]): SketchCurve => ({ id, type: "spline", points, control: true, degree: 3, periodic: false });
+const joined = solve({
+  points: [point("e", -14, -9), point("a", 0, 0), point("b", 10, 6), point("c", 22, 5), point("d", 30, -4)],
+  curves: [line("l", "e", "a"), cubic("s", "a", "b", "c", "d")],
+  constraints: held({ k1: { kind: "smooth", a: "l", b: "s" } }),
+});
+/** How far (mm) point `i` of an answer is beside the line from its first to its second point. */
+const beside = (r: SketchResult<SketchAnswerTo<Solve>>, i: number) => {
+  if (!r.ok) return Infinity;
+  const [e, a] = r.value.points as [number, number][], p = r.value.points[i]!;
+  return Math.abs((a![0] - e![0]) * (p[1] - a![1]) - (a![1] - e![1]) * (p[0] - a![0])) / Math.hypot(a![0] - e![0], a![1] - e![1]);
+};
+check("a cubic spline that continues a line smoothly has no bend there: its third point is on the line too (#43035)", beside(joined, 2) < 1e-7 && beside(joined, 3) < 1e-7, [beside(joined, 2), beside(joined, 3), joined]);
+// The second spline is the first turned by half a turn about the joint, where neither has a direction.
+const cusp = ([[-2, 1], [-1, 0], [0, 0], [0, 0], [0, 0], [1, 0], [2, -1]] as const).map(([x, y], i) => point(`p${i}`, x, y, true));
+const opposite = solve({ points: cusp, curves: [cubic("s", "p0", "p1", "p2", "p3"), cubic("t", "p3", "p4", "p5", "p6")], constraints: held({ k1: { kind: "smooth", a: "s", b: "t" } }) });
+check("two splines that bend opposite ways are not smooth where neither has a direction (#43035)", why(opposite) === "notBuilt" && named(opposite).join() === "k1", opposite);
+/** The least of five times (ms) of a solve of the timing set: what else the computer does only adds to one. */
+const quickest = (name: string) => {
+  const { request } = set.find((t) => t.name === name)!;
+  return Math.min(...Array.from({ length: 5 }, () => { const from = performance.now(); kernel.run(request); return performance.now() - from; }));
+};
+const [few, many] = [quickest("offset-held-16"), quickest("offset-held-56")];
+check(`a length on an offset's copy takes ${few.toFixed(1)} ms with 34 unknowns and ${many.toFixed(1)} ms with 114, not 20 times as long (#43036)`, many < 10 * few);
 
 // A sketch whose points stand hundreds of mm from where they were solved: found from the state it was solved in.
 const stairs = timingSet().find((t) => t.name === "stairs-50")!, sketch = requestSketch(stairs.model), solved = solve(sketch);

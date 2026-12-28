@@ -939,9 +939,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   solidcraft's geometry kernel included. **The owner said go on 2026-12-28** and accepted its other five
   recommendations: smooth joins off by up to 0.00001 mm; solidcraft's meaning of Equal for two ellipses (both
   half-axes); two slower cases; the 1.62 MB file now, with a try in KS3 at writing the curve functions in NuoCAD's own
-  Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere. Still to report to
-  solidcraft: the curvature that is a little off (`end_curvature` takes a first derivative that is not exact for a
-  cubic), and the slow dimension on an offset's copy. PlaneGCS still solves every sketch until KS3.
+  Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere. PlaneGCS still solves every sketch until KS3.
+  **Two faults of the solver are reported and fixed here** (2026-12-28, at the owner's word): a smooth join to a cubic
+  spline that was a little off ([#43035](https://github.com/tangency-labs/solidcraft/issues/43035)) and the slow dimension on
+  an offset's copy ([#43036](https://github.com/tangency-labs/solidcraft/issues/43036)). The fixes are patch files in
+  `kernel/sketch/patches/`, applied when the solver is built. Delete each when the ledger's pin has its fix;
+  `scripts/kernel/solver-source.sh` says so when that commit has the same change, and otherwise that the patch no
+  longer applies.
   **KS1 (sketches in the API) is built (2026-12-28):** a solve is a request of `kernel/api`, with the last solved state
   and the spot grabbed in a drag, without the pattern copies nothing refers to, and `src/sketch/kernel-solver.ts` is
   `SketchSolver` over it. The four tests that waited for that pass on the Rust solver, in the kernel lane only.

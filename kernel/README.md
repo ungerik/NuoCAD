@@ -8,18 +8,21 @@ solver answers. The app does not use it yet and solves with PlaneGCS until step 
 | Folder | What it holds |
 |---|---|
 | `api` | The requests, answers and failures. The TypeScript types in `src/kernel/generated/` are written from it |
-| `sketch` | Answers the sketch requests with upstream's solver, which cargo fetches by commit |
+| `sketch` | Answers the sketch requests with upstream's solver, which is fetched by commit |
+| `sketch/patches` | NuoCAD's fixes to upstream's solver, one file per issue ("Fixes to upstream's solver" below) |
+| `build` | Upstream's source with those fixes. Not in git: `scripts/kernel/solver-source.sh` makes it |
 | `wasm-sketch` | The WebAssembly file of the sketch solver, and its clock; the other side is `src/kernel/client/sketch.ts` |
 | `xtask` | Writes the TypeScript types |
 
 A crash of the sketch solver cannot take the geometry kernel with it: each is a file of its own, with one API ("One API,
 two files" in the plan).
 
-cargo alone builds it; rustup reads the version from `rust-toolchain.toml`. The first build of the sketch solver fetches
-about 3 GB, as upstream's whole repository is one git dependency. `wasm-sketch` and `sketch` are a workspace of their
-own, so that building the other crates fetches none of it.
+cargo alone builds it; rustup reads the version from `rust-toolchain.toml`. `wasm-sketch` and `sketch` build only after
+`scripts/kernel/solver-source.sh` has put upstream's source into `build` (about 200 MB to fetch, 750 MB on disk). They
+are a workspace of their own, so that the other crates build without it.
 
 ```
+scripts/kernel/solver-source.sh                             # upstream's source with the fixes, before cargo in wasm-sketch
 cd kernel && cargo run -p xtask -- types                    # write src/kernel/generated/ after a change to api
 scripts/kernel/lane-sketch.sh --build-only                  # the sketch solver's file, with and without upstream's kernel
 node --import tsx scripts/kernel/sketch/requests.ts         # its answers, failures and crashes
@@ -40,10 +43,24 @@ scripts/test.sh --kernel                                    # all of it, and bes
 - **A failure** names the constraints of the request that are at fault, and carries what was tried. A crash is a failure
   too: `crashed`, not tried again. While a fresh instance starts, a request is refused as `restarting`.
 
+## Fixes to upstream's solver
+
+| Patch | What it changes | Goes when |
+|---|---|---|
+| `43035-curvature-at-a-splines-end` | Smooth between a line and a cubic spline is met to about 1e-9 mm instead of 5e-6 mm | the pin has the fix of [#43035](https://github.com/tangency-labs/solidcraft/issues/43035) |
+| `43036-one-block-per-offset-piece` | A dimension on an offset's copy no longer takes eight times as long for twice the lines | the pin has the fix of [#43036](https://github.com/tangency-labs/solidcraft/issues/43036) |
+
+`solver-source.sh` applies them in the order of their names to the commit that `sketch/Cargo.toml` names. A patch that
+upstream has taken, or that does not apply any more, ends the build with its name. To make or change one: edit the files
+in `build/solidcraft`, write `git -C kernel/build/solidcraft diff` into a file in `sketch/patches` under a head that says
+why it is there and when it goes, delete `kernel/build/solidcraft` and run the script. The file's name ends up in the
+debug record's build (`SketchBuildInfo.solver`).
+
 ## Licence
 
 NuoCAD's own code here is under the MIT licence ([LICENSE-MIT](LICENSE-MIT)) or the Apache License 2.0
-([LICENSE-APACHE](LICENSE-APACHE)), at your choice, and so are `src/kernel/generated/` and `src/kernel/client/`.
+([LICENSE-APACHE](LICENSE-APACHE)), at your choice, and so are `src/kernel/generated/` and `src/kernel/client/`. The
+patches change solidcraft's code and hold lines of it, which are under the same two licences ([NOTICE](NOTICE)).
 
 A file built from `wasm-sketch` contains upstream solidcraft's sketch solver (MIT or Apache-2.0) and, with the feature
 `solidcore`, its geometry kernel (Apache-2.0). None is published: that is step KS3's, with the notices it needs.

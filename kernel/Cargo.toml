@@ -3,10 +3,9 @@
 [workspace]
 resolver = "3"
 members = ["api", "xtask"]
-# The sketch solver's file is a workspace of its own (wasm-sketch, with sketch in it): its lock file names upstream's
-# repository, which cargo would fetch (3 GB) for every crate of a workspace that holds it, and it is built with other
-# settings.
-exclude = ["sketch", "wasm-sketch"]
+# The sketch solver's file is a workspace of its own (wasm-sketch, with sketch in it): cargo reads upstream's source for
+# every crate of a workspace that holds it, and it is built with other settings. That source, in build/, is another one.
+exclude = ["sketch", "wasm-sketch", "build"]
 
 [workspace.package]
 version = "0.0.0"

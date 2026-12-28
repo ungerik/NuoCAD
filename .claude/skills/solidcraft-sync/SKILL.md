@@ -47,9 +47,10 @@ report, §13.3 the checklist, §13.4 the pin move; `scripts/solidcraft-sync.sh -
    at the head and `pending` holds only open questions.
 6. **Pin** (sync). Follow §13.4 exactly: it publishes `$K/head` with `--from` (no second build), sets the pin,
    updates the pin facts and adds the `CHANGELOG.md` entry with the full SHA. Set `rev`
-   in `kernel/sketch/Cargo.toml` to that SHA and run `cargo update -p solidcraft-sketch` in `kernel/wasm-sketch/`.
+   in `kernel/sketch/Cargo.toml` to that SHA, run `scripts/kernel/solver-source.sh` (it names a patch of `kernel/sketch/patches` that
+   upstream has taken: delete it) and then `cargo update -p solidcraft-sketch` in `kernel/wasm-sketch/`.
    Upstream has to build with the Rust version in `kernel/rust-toolchain.toml`: raise it when it asks for a later one. The test in `tests/kernel-sketch-gate.test.ts` fails if the manifest
-   or lock file names a different commit from the ledger. Run `scripts/test.sh --kernel` from the repository root; if its counts
+   names a different commit from the ledger. Run `scripts/test.sh --kernel` from the repository root; if its counts
    moved, look at each difference and write `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing). Commit the
    manifest, `Cargo.lock`, any toolchain change and `expected.json` with the pin. Ports of upstream changes follow in
    their own commits, each with its test (guide §10) and its ledger rows.

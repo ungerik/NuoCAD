@@ -118,10 +118,12 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
 });
 
 describe("the crate that answers the sketch requests", () => {
-  it("is at the ledger's pin, in its manifest and its lock file (docs/solidcraft-porting-guide.md §13.4)", () => {
+  it("is at the ledger's pin, and built from the source at that commit with NuoCAD's patches (docs/solidcraft-porting-guide.md §13.4)", () => {
     const read = (f: string) => readFileSync(path.resolve(import.meta.dirname, "..", f), "utf8");
     const { pin } = JSON.parse(read("docs/solidcraft-port-ledger.json")) as { pin: string };
     expect(read("kernel/sketch/Cargo.toml")).toContain(`rev = "${pin}"`);
-    expect(read("kernel/wasm-sketch/Cargo.lock")).toContain(`?rev=${pin}#`);
+    // Without this cargo would build the commit as it is, without the patches, and the lock file would name it.
+    expect(read("kernel/wasm-sketch/Cargo.toml")).toContain('solidcraft-sketch = { path = "../build/solidcraft/crates/sketch" }');
+    expect(read("kernel/wasm-sketch/Cargo.lock")).not.toContain("git+");
   });
 });

@@ -306,9 +306,37 @@ D=$(scratch mcptut); printf '\n// stale\n' >> "$D/src/ui/generated/mcp-tutorial.
 expect_later "check-port-docs: stale mcp-tutorial render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
 # --- the sketch solver's lane (no cargo: the pin is checked before it is looked for) -----------------------
-D=$(scratch kspin); mkdir -p "$D/kernel/sketch" "$D/kernel/wasm-sketch"; cp "$ROOT/kernel/sketch/Cargo.toml" "$D/kernel/sketch/"; cp "$ROOT/kernel/wasm-sketch/Cargo.lock" "$D/kernel/wasm-sketch/"
+D=$(scratch kspin); mkdir -p "$D/kernel/sketch"; cp "$ROOT/kernel/sketch/Cargo.toml" "$D/kernel/sketch/"
 jq '.pin = "0000000000000000000000000000000000000000"' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
 expect "lane-sketch: a crate at another commit than the ledger's pin" 1 "not at the ledger's pin" -- "$D/scripts/kernel/lane-sketch.sh" --build-only
+
+# --- upstream's source with NuoCAD's patches, from a small repository in upstream's place (no network) ------
+UP="$TMP/solver-upstream"; git init -q "$UP"; mkdir -p "$UP/crates/sketch"; printf 'one\ntwo\nthree\n' > "$UP/crates/sketch/lib.rs"
+upstream_commit() { git -C "$UP" add -A && git -C "$UP" -c user.name=f -c user.email=f@example.com commit -qm "$1" && git -C "$UP" rev-parse HEAD; }
+ONE=$(upstream_commit one)
+sed -i.bak 's/two/2/' "$UP/crates/sketch/lib.rs" && rm "$UP/crates/sketch/lib.rs.bak"; git -C "$UP" diff > "$TMP/two.patch"; TWO=$(upstream_commit "the fix is in")
+printf 'other\n' > "$UP/crates/sketch/lib.rs"; THREE=$(upstream_commit "the code went")
+D=$(scratch solversource); mkdir -p "$D/kernel/sketch/patches"
+solver_at() { printf '[dependencies]\nsolidcraft-sketch = { git = "file://%s", rev = "%s", default-features = false }\n' "$UP" "$1" > "$D/kernel/sketch/Cargo.toml"; }
+SRC="$D/kernel/build/solidcraft"; solver_at "$ONE"
+expect "solver-source: fetches the commit the crate names" 0 "fetching solidcraft at $ONE" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... as it is" 0 "" -- grep -q two "$SRC/crates/sketch/lib.rs"
+{ printf 'Why, and until when.\n\n'; cat "$TMP/two.patch"; } > "$D/kernel/sketch/patches/1-two.patch"
+expect "solver-source: a new patch is applied, whatever is written above it" 0 "" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... to the source" 0 "" -- grep -qx 2 "$SRC/crates/sketch/lib.rs"
+echo mine >> "$SRC/crates/sketch/lib.rs"; rm "$D/kernel/sketch/patches/1-two.patch"
+expect "solver-source: a source changed by hand is not overwritten" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... and keeps the change" 0 "" -- grep -q mine "$SRC/crates/sketch/lib.rs"
+rm -rf "$D/kernel/build"
+expect "solver-source: starts over without the folder" 0 "" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: a patch that is gone is not applied" 0 "" -- grep -q two "$SRC/crates/sketch/lib.rs"
+cp "$TMP/two.patch" "$D/kernel/sketch/patches/1-two.patch"; solver_at "$TWO"
+expect "solver-source: a patch upstream has taken is named, to be deleted" 1 "1-two.patch is in solidcraft at $TWO already: delete it" -- "$D/scripts/kernel/solver-source.sh"
+solver_at "$THREE"
+expect "solver-source: a patch that does not apply is named" 1 "1-two.patch does not apply to solidcraft at $THREE" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... and still fails when run again" 1 "1-two.patch does not apply" -- "$D/scripts/kernel/solver-source.sh"
+solver_at 1234
+expect "solver-source: a commit that is not named in full" 1 "a full rev" -- "$D/scripts/kernel/solver-source.sh"
 
 elif part 3; then
 # --- D12 redaction and dry run ----------------------------------------------------------------------------
@@ -324,7 +352,7 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # were covered; seam=none; no_claim=the wording of each usage text.
 # gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
 # rsvg-convert and magick, so both cases pass on a runner that has neither.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help

@@ -1073,10 +1073,12 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    and `bun scripts/gen-theme-tokens.ts --repo <path>` (the UI's icons, command list and theme tokens at the new
    pin, §11).
    Set `rev` for `solidcraft-sketch` in `kernel/sketch/Cargo.toml` to the new commit and run
-   `cargo update -p solidcraft-sketch` in `kernel/wasm-sketch/` to update `Cargo.lock`. The Rust version in
+   `scripts/kernel/solver-source.sh`, which fetches it and applies the fixes of `kernel/sketch/patches`. It names a patch
+   that upstream has taken, which is then deleted with its row in `kernel/README.md` and in `ATTRIBUTION.md`, and one that
+   does not apply any more. Then run `cargo update -p solidcraft-sketch` in `kernel/wasm-sketch/` to update `Cargo.lock`. The Rust version in
    `kernel/rust-toolchain.toml` is one for every crate of the kernel: raise it when upstream asks for a later one at
    that commit. The test in `tests/kernel-sketch-gate.test.ts` fails if the
-   manifest or lock file names a different commit from the ledger.
+   manifest names a different commit from the ledger.
 6. Each ported unit: `reconcile` the ones whose change you read and decided, `advance` the ones the
    report did not list (13.3 step 7).
 7. Update the pin facts: `scripts/check-port-docs.sh` (`E_STALE_PIN_FACT`) names every sentence that
