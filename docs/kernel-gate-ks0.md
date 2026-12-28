@@ -94,8 +94,9 @@ reliably ("Stopping a solve").
 guard for pattern copies stands in front of either solver (`src/sketch/pattern-copies.ts`), and the four tests pass on the
 Rust solver. The two slots of "takes a text along…" are others now, which both solvers can turn over. With the guard,
 nine solves of two recordings no longer differ, and `sketch-pattern` ends as the same design on both solvers
-(`expected.json`). Checking every solved sketch against its constraints, and stopping a solve, are left to KS3 and to
-upstream.
+(`expected.json`). All of the project's tests were run on the Rust solver again: the other 62 tests of the table under "The
+tests on the Rust solver" still fail, for the causes it names, and no other test does because of the solver. Checking
+every solved sketch against its constraints, and stopping a solve, are left to KS3 and to upstream.
 
 ## What was built
 
