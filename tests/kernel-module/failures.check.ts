@@ -2,7 +2,7 @@
 // were, and a next call that works; after a trap in the C++ side, an instance that refuses every call and can still be read.
 
 import { describe, expect, it } from "vitest";
-import { KernelFailure } from "../../src/kernel/types.js";
+import { KernelFailure, type Body, type Topology, type Vec3 } from "../../src/kernel/types.js";
 import { FLAT } from "./exercise.js";
 import { failureOf, MODULE_FOLDER, openModule } from "./module.js";
 import { namedStackOf } from "../../scripts/kernel/symbols.js";
@@ -21,6 +21,32 @@ describe("a failure", () => {
     })();
     expect((why as object).constructor).toBe(KernelFailure);
     expect((why as KernelFailure).failure).toMatchObject({ kind: { type: "notBuilt" }, debug: { attempts: [{ what: "a round of 50 mm on 12 edge(s)" }] } });
+  });
+
+  // The boolean of tests/primitives.test.ts that "takes the whole body". A body with a ball's face is copied another way.
+  it.each([["a cylinder", false], ["one with a ball's dent", true]])("of a boolean names the faces of %s that OCCT blames", async (_, dented) => {
+    const kernel = await openModule(), at = (origin: Vec3) => ({ ...FLAT, origin });
+    const box = (corner: Vec3, size: Vec3) => kernel.primitive({ kind: "box", size }, at(corner));
+    const roled = ({ body, topology }: { body: Body; topology: Topology }) => ({ body, faceRoles: topology.faces.map((f) => f.role) });
+    const cut = (target: { body: Body; topology: Topology }, tool: { body: Body; topology: Topology }) => {
+      const { body, topology } = kernel.boolean("cut", roled(target), [roled(tool)]);
+      return { body: body!, topology };
+    };
+    let part = kernel.primitive({ kind: "cylinder", radius: 10, height: 6 }, FLAT);
+    if (dented) part = cut(part, kernel.primitive({ kind: "sphere", radius: 1 }, at([5, 5, 0])));
+    part = cut(part, box([-11, 0, 0], [22, 11, 4]));
+    const why = (() => {
+      try {
+        return cut(part, box([0, -11, 2], [11, 11, 4]));
+      } catch (e) {
+        return e;
+      }
+    })();
+    const kind = (why as KernelFailure).failure!.kind;
+    if (kind.type !== "notBuilt") throw new Error(kind.type);
+    const unused = kind.alerts.find((x) => x.code === "BOPAlgo_AlertSolidBuilderUnusedFaces");
+    expect(unused?.parts).toContainEqual({ input: 0, kind: "face", index: 0 });
+    expect(kind.alerts.every((x) => x.parts.length > 0)).toBe(true);
   });
 
   it("of a fillet and a panic leave the bodies as they were, and the next call works", async () => {

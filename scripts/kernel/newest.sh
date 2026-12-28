@@ -37,6 +37,8 @@ URL=https://codeload.github.com/Open-Cascade-SAS/OCCT/tar.gz/$COMMIT
 curl -fsSL --retry 3 "$URL" -o "$OUT/occt.tar.gz" || { echo "$URL can't be read" >&2; exit 3; }
 SHA=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum "$OUT/occt.tar.gz"; else shasum -a 256 "$OUT/occt.tar.gz"; fi | cut -d' ' -f1)
 export NUOCAD_KERNEL_OCCT_SOURCE="$SHA $URL"
+# A patch that does not fit is a line of the report, and not the end of the build.
+export NUOCAD_KERNEL_LEAVE_OUT=1
 say "Module \`$("$HERE/module-id.sh")\`, archive SHA-256 \`$SHA\`."
 
 say "" "## Build" ""

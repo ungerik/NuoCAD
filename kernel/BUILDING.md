@@ -23,7 +23,8 @@ scripts/kernel/dev.sh                                       # links the module, 
 To change OCCT, write the change as a patch against its source, with paths like `a/src/…` and `b/src/…`, and put it into
 `kernel/occt/patches/` with a number after the others. They are applied in order, and both commands above then build with
 yours. To use another OCCT, give its archive to both commands:
-`NUOCAD_KERNEL_OCCT_SOURCE="<sha256> <url>" scripts/kernel/dev.sh`.
+`NUOCAD_KERNEL_OCCT_SOURCE="<sha256> <url>" scripts/kernel/dev.sh`. A patch that does not fit ends the
+build and is named; with `NUOCAD_KERNEL_LEAVE_OUT=1` it is left out instead.
 
 The result takes the place of the two files you were given: it has the same functions. Its name is another, as it is made
 from other sources; `scripts/kernel/module-id.sh` prints it.

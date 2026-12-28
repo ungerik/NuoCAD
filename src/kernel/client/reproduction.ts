@@ -52,7 +52,9 @@ export function reproductionOf(session: KernelSession, request: Request, failure
     const r = ids.length ? session.untraced({ op: "writeBodies", bodies: ids }) : null;
     return r?.ok ? r.value : null;
   };
-  const ids = named.filter((id) => bytes([id])), missing = named.filter((id) => !ids.includes(id)), file = bytes(ids);
+  const single = named.filter((id) => bytes([id])), file = bytes(single);
+  // Together they can fail where each alone does not, as with too little memory.
+  const ids = file ? single : [], missing = named.filter((id) => !ids.includes(id));
   return {
     format: FORMAT, version: VERSION, build: session.build, before, released: last?.released ?? [], request: own, deadlineMs: budget.deadlineMs ?? null,
     bodies: { ids, file: file ? toBase64(file) : "" }, missing, complete: !missing.length, failure,
@@ -64,6 +66,14 @@ export function reproduce(instance: KernelInstance, r: Reproduction): KernelResu
   if (r.format !== FORMAT || r.version !== VERSION) throw new Error(`no reproduction file of version ${VERSION}: ${r.format} ${r.version}`);
   if (!r.complete) throw new Error(`the file lacks ${r.missing.length} of the bodies the request names`);
   const session = instance.open(), now = new Map<string, BodyId>();
+  // Its bodies have other ids here. One that was made then and is not now ends the replay: its old id may be another body's.
+  const then = new Set([...r.bodies.ids, ...r.before.flatMap((c) => c.made)].map(keyOf));
+  const idNow = (id: BodyId): BodyId => {
+    const is = now.get(keyOf(id));
+    if (!is && then.has(keyOf(id))) throw new Error(`the replay went another way than the recorded session: body ${id.serial} was not made this time`);
+    // One the session never had: it has to name nothing here either, and sessions count from 1.
+    return is ?? { session: 0, serial: id.serial };
+  };
   const made = (ids: readonly BodyId[], result: KernelResult<unknown>) => {
     if (result.ok) bodiesIn(result.value).forEach((id, i) => ids[i] && now.set(keyOf(ids[i]), id));
   };
@@ -74,7 +84,7 @@ export function reproduce(instance: KernelInstance, r: Reproduction): KernelResu
     }
   };
   const run = ({ json, buffers }: SavedRequest, deadlineMs: number | null) =>
-    session.run(renamed(withBuffers(structuredClone(json), buffers.map(fromBase64)), now) as Request, deadlineMs === null ? {} : { deadlineMs });
+    session.run(renamed(withBuffers(structuredClone(json), buffers.map(fromBase64)), idNow) as Request, deadlineMs === null ? {} : { deadlineMs });
   try {
     if (r.bodies.ids.length) made(r.bodies.ids, session.run({ op: "readBodies", file: fromBase64(r.bodies.file) }));
     for (const call of r.before) {
@@ -89,11 +99,11 @@ export function reproduce(instance: KernelInstance, r: Reproduction): KernelResu
 }
 
 /** `value` with the ids the file calls bodies by exchanged for the ones they have now. */
-function renamed(value: unknown, now: ReadonlyMap<string, BodyId>): unknown {
+function renamed(value: unknown, now: (id: BodyId) => BodyId): unknown {
   if (typeof value !== "object" || value === null || ArrayBuffer.isView(value)) return value;
   if (Array.isArray(value)) return value.map((x) => renamed(x, now));
   const { session, serial } = value as Partial<BodyId>;
-  if (typeof session === "number" && typeof serial === "number") return now.get(keyOf({ session, serial })) ?? value;
+  if (typeof session === "number" && typeof serial === "number") return now({ session, serial });
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renamed(v, now)]));
 }
 

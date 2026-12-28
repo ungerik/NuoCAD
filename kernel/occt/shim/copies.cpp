@@ -119,14 +119,19 @@ TopoDS_Shape Copies::of(const TopoDS_Shape& whole) {
     inputs.push_back(known);
     return known.copy;
   }
-  Input input{whole, {}, {}};
+  Input input{whole, {}, {}, {}};
   if (!has_ring_or_ball(whole)) {
     input.copy = cloned(whole);
   } else {
     // Merging the faces of a boolean changes the surface of a ring or a ball itself now and then.
     input.copy = BRepBuilderAPI_Transform(whole, gp_Trsf(), true, false).Shape();
-    TopExp_Explorer from(whole, TopAbs_FACE), to(input.copy, TopAbs_FACE);
-    for (; from.More() && to.More(); from.Next(), to.Next()) input.apart.Bind(from.Current(), to.Current());
+    for (const TopAbs_ShapeEnum kind : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX}) {
+      TopExp_Explorer from(whole, kind), to(input.copy, kind);
+      for (; from.More() && to.More(); from.Next(), to.Next()) {
+        input.apart.Bind(from.Current(), to.Current());
+        input.apart_original.Bind(to.Current(), from.Current());
+      }
+    }
   }
   inputs.push_back(input);
   return input.copy;
@@ -139,8 +144,7 @@ TopoDS_Shape Copies::original(const TopoDS_Shape& part) const {
     return out;
   }
   for (const Input& input : inputs)
-    for (NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>::Iterator it(input.apart); it.More(); it.Next())
-      if (it.Value().IsSame(part)) return it.Key().Oriented(part.Orientation());
+    if (const TopoDS_Shape* known = input.apart_original.Seek(part)) return known->Oriented(part.Orientation());
   return out;
 }
 

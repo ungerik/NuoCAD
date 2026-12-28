@@ -226,37 +226,40 @@ impl Build {
         let archive = self.out.join(format!("occt-{}.tar.gz", &pin.sha256[..16]));
         // The module's source archive has it beside the sources (scripts/kernel/source-archive.sh).
         let beside = self.kernel.join("../occt").join(format!("occt-{}.tar.gz", &pin.sha256[..16]));
-        if !archive.is_file() && beside.is_file() {
-            fs::copy(&beside, &archive).map_err(|e| format!("{}: {e}", beside.display()))?;
-        }
         if !archive.is_file() {
+            // Under its own name only once it is whole and the right one: a build that stopped leaves the partial file.
             let partial = archive.with_extension("partial");
-            run(Command::new("curl").args(["-fsSL", "--retry", "3", "-o"]).arg(&partial).arg(&pin.url))?;
+            let from = if beside.is_file() { beside.display().to_string() } else { pin.url.clone() };
+            if beside.is_file() {
+                fs::copy(&beside, &partial).map_err(|e| format!("{from}: {e}"))?;
+            } else {
+                run(Command::new("curl").args(["-fsSL", "--retry", "3", "-o"]).arg(&partial).arg(&pin.url))?;
+            }
             let have = sha256_of(&fs::read(&partial).map_err(|e| e.to_string())?)?;
             if have != pin.sha256 {
-                return Err(format!("{} has SHA-256 {have}; licenses/sources.txt says {}", pin.url, pin.sha256));
+                return Err(format!("{from} has SHA-256 {have} and should have {}", pin.sha256));
             }
             fs::rename(&partial, &archive).map_err(|e| e.to_string())?;
         }
         let source = self.source_folder()?;
-        if source.join("patched").is_file() {
+        let left_out = source.join("left-out-patches");
+        let may_leave_out = std::env::var("NUOCAD_KERNEL_LEAVE_OUT").is_ok_and(|v| v == "1");
+        if source.join("patched").is_file() && (may_leave_out || !left_out.is_file()) {
             return Ok(source);
         }
         let _ = fs::remove_dir_all(&source);
         fs::create_dir_all(&source).map_err(|e| e.to_string())?;
         run(Command::new("tar").arg("xzf").arg(&archive).arg("-C").arg(&source).args(["--strip-components", "1"]))?;
-        let other = std::env::var("NUOCAD_KERNEL_OCCT_SOURCE").is_ok_and(|line| !line.is_empty());
         for patch in self.patches()? {
             // No fuzz: a patch that no longer fits its lines is read again by a person.
             let with = |more: &[&str]| {
                 run(Command::new("patch").args(["-p1", "--fuzz=0", "--no-backup-if-mismatch", "-s", "-d"]).arg(&source).args(more).arg("-i").arg(&patch))
             };
-            if other && with(&["--dry-run", "--force"]).is_err() {
+            if may_leave_out && with(&["--dry-run", "--force"]).is_err() {
                 let name = patch.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 eprintln!("xtask: left out, as it does not fit this OCCT: {name}");
-                let list = source.join("left-out-patches");
-                let had = fs::read_to_string(&list).unwrap_or_default();
-                fs::write(&list, format!("{had}{name}\n")).map_err(|e| e.to_string())?;
+                let had = fs::read_to_string(&left_out).unwrap_or_default();
+                fs::write(&left_out, format!("{had}{name}\n")).map_err(|e| e.to_string())?;
                 continue;
             }
             with(&[])?;

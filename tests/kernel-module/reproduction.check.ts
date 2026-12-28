@@ -88,6 +88,24 @@ describe("a reproduction file", () => {
     expect(() => reproductionOf(s, later, refused)).toThrow("not the last one the session ran");
   });
 
+  it("stops where a body it needs is not made again, and does not run on another one", async () => {
+    const s = (await instance()).open({ trace: true });
+    const first = made(s, box(10)), body = made(s, box(20)), request: Request = { op: "fillet", body, edges: "all", radius: 50 };
+    const file = filed(reproductionOf(s, request, failed(s, request)));
+    // As if the first cube had failed now: the second would get its serial.
+    const [one, two] = file.before, other = { ...file, before: [{ ...one!, request: { json: { op: "fail", how: "panic", body: null }, buffers: [] } }, two!, { ...two!, made: [], request: { json: { op: "measure", body: first }, buffers: [] } }] };
+    const now = await instance();
+    expect(() => reproduce(now, other)).toThrow("the replay went another way than the recorded session");
+  });
+
+  it("says that it lacks the bodies when they can't be written together", async () => {
+    const s = (await instance()).open(), body = made(s, box(10)), other = made(s, box(20));
+    const request: Request = { op: "fillet", body, edges: "all", radius: 50, namedOn: [other] }, failure = failed(s, request);
+    const untraced = s.untraced.bind(s);
+    s.untraced = ((r: Request) => (r.op === "writeBodies" && r.bodies.length > 1 ? { ok: false, failure } : untraced(r))) as typeof s.untraced;
+    expect(reproductionOf(s, request, failure)).toMatchObject({ bodies: { ids: [], file: "" }, missing: [body, other], complete: false });
+  });
+
   it("is refused where it is of another version, or its request was never sent", async () => {
     const s = (await instance()).open(), body = made(s, box(10)), request: Request = { op: "fillet", body, edges: "all", radius: NaN };
     const failure = failed(s, request);

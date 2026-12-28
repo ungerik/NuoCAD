@@ -161,7 +161,12 @@ function keptPieces(kernel: GeometryKernel, wall: Tool, solids: readonly RibSupp
   }
   const lumps = kernel.lumps(rest.body);
   if (lumps.length <= 1) return [wall];
-  const kept = lumps.filter((l) => kernel.where(l, probes).includes("in"));
+  // A few points at a time: mostly one of the first lies in the piece.
+  const holdsOne = (l: Body): boolean => {
+    for (let i = 0; i < probes.length; i += 4) if (kernel.where(l, probes.slice(i, i + 4)).includes("in")) return true;
+    return false;
+  };
+  const kept = lumps.filter(holdsOne);
   if (!kept.length || kept.length === lumps.length) return [wall];
   return kept.map((body) => ({ body, topology: named(kernel.topology(body), rest.topology) }));
 }

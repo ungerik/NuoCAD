@@ -33,6 +33,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_AlertWithShape.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <TopoDS_Wire.hxx>
@@ -66,13 +67,22 @@ void image(BRepBuilderAPI_MakeShape& builder, nk::Copies& copies, const TopoDS_S
   *out = list.release();
 }
 
+/// What an alert names, as parts of the inputs. A pair, as of two faces that cross, comes as a compound made for the alert.
+void blamed(const TopoDS_Shape& named, const nk::Copies& copies, std::vector<TopoDS_Shape>& parts) {
+  const TopoDS_Shape original = copies.original(named);
+  if (named.ShapeType() == TopAbs_COMPOUND && original.IsSame(named))
+    for (TopoDS_Iterator it(named); it.More(); it.Next()) blamed(it.Value(), copies, parts);
+  else
+    parts.push_back(original);
+}
+
 /// Keeps what a boolean says of itself, its errors first.
 void reported(const BRepAlgoAPI_BooleanOperation& builder, const nk::Copies& copies) {
   for (const Message_Gravity gravity : {Message_Fail, Message_Alarm, Message_Warning})
     for (const Handle(Message_Alert)& given : builder.GetReport()->GetAlerts(gravity)) {
       nk::Alert alert{given->GetMessageKey(), {}};
       if (const Handle(TopoDS_AlertWithShape) named = Handle(TopoDS_AlertWithShape)::DownCast(given); !named.IsNull() && !named->GetShape().IsNull())
-        alert.parts.push_back(copies.original(named->GetShape()));
+        blamed(named->GetShape(), copies, alert.parts);
       nk::alerts().push_back(std::move(alert));
     }
 }

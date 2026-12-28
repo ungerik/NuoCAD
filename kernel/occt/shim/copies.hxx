@@ -48,10 +48,11 @@ public:
 private:
   using Part = Handle(TopoDS_TShape);
   NCollection_DataMap<Part, Part> copy_of, original_of, back;
-  /// One of the inputs with its copy, and its faces that were copied with their surfaces.
+  /// One of the inputs with its copy, and its faces, edges and corners that were copied with their surfaces and curves:
+  /// the copy of each, and what each copy is of.
   struct Input {
     TopoDS_Shape whole, copy;
-    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> apart;
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> apart, apart_original;
   };
   std::vector<Input> inputs;
 };

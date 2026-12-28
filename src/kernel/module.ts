@@ -173,7 +173,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const r = this.session.run(request, {}, input);
     if (r.ok) return r;
     const f = r.failure;
-    throw new KernelFailure(f.kind.type === "crashed" ? operation : f.operation, f.detail, f.input, f);
+    // A crash is known by its request alone; the caller's name for it goes into the record too.
+    const known = f.kind.type === "crashed" ? { ...f, operation } : f;
+    throw new KernelFailure(known.operation, known.detail, known.input, known);
   }
 
   private bodies(operation: string): Bodies {
