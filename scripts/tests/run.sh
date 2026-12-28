@@ -349,6 +349,16 @@ git -C "$SRC" diff > "$D/kernel/sketch/patches/1-two.patch"; git -C "$SRC" check
 expect "solver-source: ... which applies as the README has it made" 0 "" -- "$D/scripts/kernel/solver-source.sh"
 expect "solver-source: ... to the source again" 0 "" -- grep -q repaired "$SRC/crates/sketch/lib.rs"
 expect "solver-source: ... and is named with the solver" 0 "" -- grep -qx "$THREE with 1-two" "$SRC/.git/nuocad-made"
+solver_at 0000000000000000000000000000000000000000
+expect "solver-source: a commit that cannot be fetched" 3 "cannot be fetched" -- "$D/scripts/kernel/solver-source.sh"
+echo mine >> "$SRC/crates/sketch/lib.rs"; solver_at "$THREE"
+expect "solver-source: ... and a change made by hand since is kept" 1 "changed by hand" -- "$D/scripts/kernel/solver-source.sh"
+# Without its own repository git would take the one around the folder, which is NuoCAD's.
+git init -q "$D"; rm "$SRC/.git/HEAD"
+expect "solver-source: a source whose repository is damaged is named, to be deleted" 1 "not a whole git repository" -- "$D/scripts/kernel/solver-source.sh"
+rm -rf "$SRC/.git"
+expect "solver-source: ... and so is one without" 1 "not a whole git repository" -- "$D/scripts/kernel/solver-source.sh"
+expect "solver-source: ... and the repository around it is left alone" 1 "" -- git -C "$D" config remote.origin.url
 solver_at 1234
 expect "solver-source: a commit that is not named in full" 1 "a full rev" -- "$D/scripts/kernel/solver-source.sh"
 

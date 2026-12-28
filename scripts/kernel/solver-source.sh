@@ -30,11 +30,13 @@ REV=$(sed -n 's/^solidcraft-sketch = .*rev = "\([0-9a-f]\{40\}\)".*/\1/p' "$MANI
 # The crates, and what their build scripts read: crates/kernel-solidcore/package-inputs.txt, and that xtask is there.
 FOLDERS="crates solidcore xtask tests/step-conformance tests/step-regressions"
 
-# No setting of the user's, and none of a hook's repository, changes what is checked out.
+# No setting of the user's, and none of a hook's repository, changes what is checked out. The repository is named: git
+# looks for one it is not told of in the folders above, and would find NuoCAD's.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-upstream() { GIT_CONFIG_GLOBAL=/dev/null GIT_LFS_SKIP_SMUDGE=1 git -C "$SOURCE" -c advice.detachedHead=false -c core.autocrlf=false "$@"; }
+upstream() { GIT_CONFIG_GLOBAL=/dev/null GIT_LFS_SKIP_SMUDGE=1 git -C "$SOURCE" --git-dir="$SOURCE/.git" --work-tree="$SOURCE" -c advice.detachedHead=false -c core.autocrlf=false "$@"; }
 
-[ -d "$SOURCE/.git" ] || { mkdir -p "$SOURCE" && upstream init -q; }
+[ -n "$(ls -A "$SOURCE" 2>/dev/null)" ] || git init -q "$SOURCE"
+upstream rev-parse --git-dir >/dev/null 2>&1 || { echo "kernel/build/solidcraft is not a whole git repository: delete the folder" >&2; exit 1; }
 
 # What was made last. MADE is there when the source is complete: which solver it is (kernel/sketch/build.rs reads that line),
 # its folders, the patches and the tree. TREE is the source as this script left it, also where a patch did not apply: what differs
@@ -64,7 +66,7 @@ if [ -f "$TREE" ]; then
   fi
   [ ! -f "$MADE" ] || [ "$(cat "$MADE")" != "$(echo "$WANTED"; cat "$TREE")" ] || exit 0
 fi
-rm -f "$MADE" "$TREE"
+rm -f "$MADE"
 
 upstream config remote.origin.url "$URL"
 # Without the variable git itself would fetch a commit that is missing, with all that came before it.
@@ -72,6 +74,8 @@ if ! GIT_NO_LAZY_FETCH=1 upstream cat-file -e "$REV^{commit}" 2>/dev/null; then
   echo "fetching solidcraft at $REV" >&2
   upstream fetch -q --depth 1 --filter=blob:none origin "$REV" || { echo "solidcraft cannot be fetched from $URL at $REV" >&2; exit 3; }
 fi
+# Not before the fetch, which may fail or be stopped: what is changed by hand until the next run is still found.
+rm -f "$TREE"
 # shellcheck disable=SC2086 # one argument each
 upstream sparse-checkout set --cone $FOLDERS
 upstream checkout -q --force --detach "$REV" || { echo "solidcraft cannot be checked out at $REV" >&2; exit 3; }

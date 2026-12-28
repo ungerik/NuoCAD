@@ -6,7 +6,7 @@
 // solve (offset.ts), the pattern copies nothing refers to stay out of it (pattern-copies.ts), and measured dimensions are
 // read off the result.
 
-import type { SketchKernel, SketchAnswerTo, SketchResult } from "../kernel/client/sketch.js";
+import { writeReproduction, type SketchKernel, type SketchAnswerTo, type SketchResult } from "../kernel/client/sketch.js";
 import type { Failure } from "../kernel/generated/api.js";
 import type { Sketch, SketchConstraint, SketchConstraintKind, SketchCurve, SketchRequest, SolvedState, SolveSketch } from "../kernel/generated/sketch.js";
 import { refreshDriven, type ConstraintKind, type SketchCurve as ModelCurve, type SketchModel } from "./model.js";
@@ -25,7 +25,7 @@ const NOTHING: ReadonlySet<string> = new Set();
 export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING): Sketch {
   const { ignored } = offsetSolveTerms(m);
   const constraints: SketchConstraint[] = [];
-  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !out.has(id) && held(kind)) constraints.push({ id, kind });
+  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !out.has(id) && isRequested(kind)) constraints.push({ id, kind });
   const offsets = m.offsets?.map((o) => ({
     sources: o.sources.map(({ curve, forward }) => ({ curve, forward })),
     copies: o.roles ? o.roles.map((r) => (r.retired ? null : r.output)) : [...o.outputs],
@@ -42,7 +42,7 @@ export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING
 }
 
 /** An offset's distance is the offset's own, and no request has it as a constraint. */
-const held = (kind: ConstraintKind): kind is ConstraintKind & SketchConstraintKind => kind.kind !== "offset_distance";
+const isRequested = (kind: ConstraintKind): kind is ConstraintKind & SketchConstraintKind => kind.kind !== "offset_distance";
 
 function requestCurve(c: ModelCurve): SketchCurve {
   const own = { id: c.id, ...(c.link === undefined ? {} : { linked: true }) };
@@ -104,7 +104,7 @@ export class KernelSolver implements SketchSolver {
     const { kind, detail } = result.failure;
     if (kind.type === "notBuilt" || (kind.type === "refused" && kind.refusal === "unsupported")) return result;
     if (kind.type === "refused" && kind.refusal === "restarting") throw new SolverRestarting(detail);
-    if (kind.type === "crashed") throw new SolverCrashed(`${detail}; undo the last change, or make it another way`, JSON.stringify(this.kernel.reproduction(request, result.failure)));
+    if (kind.type === "crashed") throw new SolverCrashed(`${detail}; undo the last change, or make it another way`, writeReproduction(this.kernel.reproduction(request, result.failure)));
     throw kind.type === "refused" ? new RangeError(detail) : new Error(detail);
   }
 
@@ -120,7 +120,7 @@ function solveRequest(m: SketchModel, { hold = [], holdRadii = [], toward }: Sol
   const { points = [], radii = [], grabbed } = toward ?? {};
   // What a drag moves and what an offset runs along are in the solve though no constraint names them.
   const along = (m.offsets ?? []).flatMap((o) => [...o.sources.map((s) => s.curve), ...o.outputs]);
-  const out = copiesInSolve(m, [...points.map(([id]) => id), ...radii.map(([id]) => id), ...along])?.out ?? NOTHING;
+  const out = copiesInSolve(m, [...points.map(([id]) => id), ...radii.map(([id]) => id), ...(grabbed ? [grabbed.line] : []), ...along])?.out ?? NOTHING;
   const there = (id: string) => !out.has(id);
   const held = hold.filter(there), heldRadii = holdRadii.filter(there);
   return {
@@ -147,5 +147,5 @@ function write(m: SketchModel, sketch: Sketch, { points, radii, dof, redundant }
 /** A failure as the report of a solve: the constraints it names, or why it failed when no constraint is at fault. */
 function report({ kind, detail }: Failure): SolveReport {
   const conflicting = kind.type === "notBuilt" ? [...new Set(kind.alerts.flatMap((a) => a.parts))] : [];
-  return { status: "failed", dof: -1, redundant: [], conflicting, solver: SOLVER_NAME, ...(kind.type === "refused" ? { reason: detail } : {}) };
+  return { status: "failed", dof: -1, redundant: [], conflicting, solver: SOLVER_NAME, ...(conflicting.length ? {} : { reason: detail }) };
 }

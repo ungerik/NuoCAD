@@ -127,7 +127,7 @@ export class SketchKernel {
     }
   }
 
-  /** The failed request as a file: the same build answers it with the same failure. */
+  /** The failed request for a file (writeReproduction): the same build answers it with the same failure. */
   reproduction(request: SketchRequest, failure: Failure): SketchReproduction {
     return { format: REPRODUCTION, version: 1, build: this.build, request, failure };
   }
@@ -155,9 +155,14 @@ export class SketchKernel {
 
 const REPRODUCTION = "nuocad-sketch-reproduction";
 
-/** The request of a reproduction file; throws a sentence for a file that is none. */
+/** A reproduction as the text of its file. A number that is none, for which JSON has no word, is named in an object. */
+export function writeReproduction(file: SketchReproduction): string {
+  return JSON.stringify(file, (_, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? { notFinite: String(v) } : v));
+}
+
+/** The reproduction of a file's text; throws a sentence for a file that is none. */
 export function readReproduction(text: string): SketchReproduction {
-  const file = JSON.parse(text) as Partial<SketchReproduction> | null;
+  const file = JSON.parse(text, (_, v: { notFinite?: unknown } | null) => (typeof v?.notFinite === "string" ? Number(v.notFinite) : v)) as Partial<SketchReproduction> | null;
   if (file?.format !== REPRODUCTION) throw new Error("not a reproduction file of NuoCAD's sketch solver");
   if (file.version !== 1) throw new Error(`a reproduction file of version ${file.version}, which this NuoCAD does not read`);
   return file as SketchReproduction;

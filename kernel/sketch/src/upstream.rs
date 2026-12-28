@@ -153,6 +153,23 @@ impl<'a> Upstream<'a> {
         if matches!(self.of.curves[i].shape, Shape::Line { .. }) { Ok(i) } else { Err(Fault::input(&format!("{id} is not a line"))) }
     }
 
+    /// A curve with a radius.
+    fn round(&self, id: &str) -> Result<usize, Fault> {
+        let i = self.curve(id)?;
+        let straight = matches!(self.of.curves[i].shape, Shape::Line { .. } | Shape::Spline { .. });
+        if straight { Err(Fault::input(&format!("{id} is not a circle or an arc"))) } else { Ok(i) }
+    }
+
+    fn arc(&self, id: &str) -> Result<usize, Fault> {
+        let i = self.curve(id)?;
+        if matches!(self.of.curves[i].shape, Shape::Arc { .. }) { Ok(i) } else { Err(Fault::input(&format!("{id} is not an arc"))) }
+    }
+
+    /// Two curves of the kind that `one` finds.
+    fn two(&self, a: &str, b: &str, one: fn(&Self, &str) -> Result<usize, Fault>) -> Result<(usize, usize), Fault> {
+        if a == b { Err(Fault::input(&format!("{a} is named twice"))) } else { Ok((one(self, a)?, one(self, b)?)) }
+    }
+
     fn position(&self, i: usize) -> Vec2 {
         let p = self.sketch.points[i].pos;
         [p.x, p.y]
@@ -189,13 +206,28 @@ impl<'a> Upstream<'a> {
             Kind::VerticalPoints { a, b } => ConstraintKind::VerticalPoints { p: self.point(a)?, q: self.point(b)? },
             Kind::Coincident { a, b } => ConstraintKind::Coincident { p: self.point(a)?, q: self.point(b)? },
             Kind::PointOnCurve { point, curve } => ConstraintKind::PointOnCurve { p: self.point(point)?, c: self.curve(curve)? },
-            Kind::Midpoint { point, curve } => ConstraintKind::Midpoint { p: self.point(point)?, l: self.curve(curve)? },
-            Kind::Parallel { a, b } => ConstraintKind::Parallel { a: self.curve(a)?, b: self.curve(b)? },
-            Kind::Perpendicular { a, b } => ConstraintKind::Perpendicular { a: self.curve(a)?, b: self.curve(b)? },
-            Kind::Collinear { a, b } => ConstraintKind::Collinear { a: self.curve(a)?, b: self.curve(b)? },
+            Kind::Midpoint { point, curve } => ConstraintKind::Midpoint { p: self.point(point)?, l: self.line(curve)? },
+            Kind::Parallel { a, b } => {
+                let (a, b) = self.two(a, b, Self::line)?;
+                ConstraintKind::Parallel { a, b }
+            }
+            Kind::Perpendicular { a, b } => {
+                let (a, b) = self.two(a, b, Self::line)?;
+                ConstraintKind::Perpendicular { a, b }
+            }
+            Kind::Collinear { a, b } => {
+                let (a, b) = self.two(a, b, Self::line)?;
+                ConstraintKind::Collinear { a, b }
+            }
             Kind::Tangent { a, b } => ConstraintKind::Tangent { a: self.curve(a)?, b: self.curve(b)? },
-            Kind::Equal { a, b } => ConstraintKind::Equal { a: self.curve(a)?, b: self.curve(b)? },
-            Kind::Concentric { a, b } => ConstraintKind::Concentric { a: self.curve(a)?, b: self.curve(b)? },
+            Kind::Equal { a, b } => {
+                let (a, b) = self.two(a, b, if self.line(a).is_ok() { Self::line } else { Self::round })?;
+                ConstraintKind::Equal { a, b }
+            }
+            Kind::Concentric { a, b } => {
+                let (a, b) = self.two(a, b, Self::round)?;
+                ConstraintKind::Concentric { a, b }
+            }
             Kind::Smooth { a, b } => ConstraintKind::Smooth { a: self.curve(a)?, b: self.curve(b)? },
             Kind::Symmetric { a, b, curve } => ConstraintKind::Symmetric { p: self.point(a)?, q: self.point(b)?, l: self.line(curve)? },
             Kind::Fix { point, at } => return self.fix(i, point, *at),
@@ -205,16 +237,16 @@ impl<'a> Upstream<'a> {
             Kind::PointLineDistance { point, curve, value } => ConstraintKind::PointLineDistance { p: self.point(point)?, l: self.line(curve)?, value: *value },
             Kind::Length { curve, value } => ConstraintKind::Length { l: self.line(curve)?, value: *value },
             Kind::LineAngle { curve, value } => ConstraintKind::LineAngle { l: self.line(curve)?, value: *value },
-            Kind::Radius { curve, value } => ConstraintKind::Radius { c: self.curve(curve)?, value: *value },
-            Kind::Diameter { curve, value } => ConstraintKind::Diameter { c: self.curve(curve)?, value: *value },
-            Kind::ArcLength { curve, value } => ConstraintKind::ArcLength { c: self.curve(curve)?, value: *value },
+            Kind::Radius { curve, value } => ConstraintKind::Radius { c: self.round(curve)?, value: *value },
+            Kind::Diameter { curve, value } => ConstraintKind::Diameter { c: self.round(curve)?, value: *value },
+            Kind::ArcLength { curve, value } => ConstraintKind::ArcLength { c: self.arc(curve)?, value: *value },
             Kind::LineCircleDistance { a, b, value, inside, far } => {
                 let (inside, far) = (*inside == Some(true), *far == Some(true));
-                ConstraintKind::LineCircleDistance { l: self.line(a)?, c: self.curve(b)?, value: *value, inside, far }
+                ConstraintKind::LineCircleDistance { l: self.line(a)?, c: self.round(b)?, value: *value, inside, far }
             }
             Kind::PointCircleDistance { point, curve, value, inside, far, axis: along } => {
                 let (inside, far) = (*inside == Some(true), *far == Some(true));
-                ConstraintKind::PointCircleDistance { p: self.point(point)?, c: self.curve(curve)?, value: *value, inside, far, axis: axis(*along) }
+                ConstraintKind::PointCircleDistance { p: self.point(point)?, c: self.round(curve)?, value: *value, inside, far, axis: axis(*along) }
             }
             Kind::CircleDistance { a, b, value, circles, axis: along } => {
                 let lie = match circles {
@@ -225,9 +257,13 @@ impl<'a> Upstream<'a> {
                     Some(TwoCircles::FarA) => up::TwoCircles::FarA,
                     Some(TwoCircles::FarB) => up::TwoCircles::FarB,
                 };
-                ConstraintKind::CircleCircleDistance { a: self.curve(a)?, b: self.curve(b)?, value: *value, circles: lie, axis: axis(*along) }
+                let (a, b) = self.two(a, b, Self::round)?;
+                ConstraintKind::CircleCircleDistance { a, b, value: *value, circles: lie, axis: axis(*along) }
             }
-            Kind::Angle { a, b, value, flip } => ConstraintKind::Angle { a: self.line(a)?, b: self.line(b)?, value: *value, flip: *flip == Some(true) },
+            Kind::Angle { a, b, value, flip } => {
+                let (a, b) = self.two(a, b, Self::line)?;
+                ConstraintKind::Angle { a, b, value: *value, flip: *flip == Some(true) }
+            }
             Kind::PatternPoint { p, q, center, angle, offset, directions } => {
                 let along = |k: usize| match directions.get(k) {
                     Some(Some((line, by))) => self.line(line).map(|l| Some((l, (*by).into()))),
@@ -261,7 +297,7 @@ impl<'a> Upstream<'a> {
     }
 
     fn radius_gap(&mut self, i: usize, a: &str, b: &str, value: f64) -> Result<(), Fault> {
-        let (first, second) = (self.curve(a)?, self.curve(b)?);
+        let (first, second) = self.two(a, b, Self::round)?;
         let ellipse = |i: usize| matches!(self.sketch.curves[i].kind, CurveKind::Ellipse { .. });
         // Upstream reads a distance of zero between circles as one lying on the other.
         if value == 0.0 && !ellipse(first) && !ellipse(second) {
@@ -280,7 +316,7 @@ impl<'a> Upstream<'a> {
         }
         self.push(
             Behind::Own(i),
-            ConstraintKind::CircleCircleDistance { a: first, b: stands, value: value, circles: up::TwoCircles::Nested, axis: up::LinearAxis::Aligned },
+            ConstraintKind::CircleCircleDistance { a: first, b: stands, value, circles: up::TwoCircles::Nested, axis: up::LinearAxis::Aligned },
         )
     }
 

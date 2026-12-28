@@ -40,6 +40,13 @@ need_tool node "brew install node (≥ 22)"
 # Upstream's source at that commit, with the fixes of kernel/sketch/patches.
 "$HERE/solver-source.sh"
 
+# NuoCAD's own crates: how they are written, and what clippy says of them. Upstream's are left as they are.
+OWN="-p nuocad-kernel-sketch -p nuocad-kernel-wasm-sketch"
+# shellcheck disable=SC2086 # one argument each
+(cd "$CRATE" && cargo fmt $OWN -- --check) || { echo "run: cd kernel/wasm-sketch && cargo fmt $OWN" >&2; exit 1; }
+# shellcheck disable=SC2086
+(cd "$CRATE" && CARGO_BUILD_WARNINGS=allow cargo clippy --quiet --locked --no-deps --target wasm32-unknown-unknown $OWN -- -D warnings) || exit 1
+
 # The two builds have a target directory each, so that they can run side by side.
 build() { # name, cargo arguments...
   local name=$1; shift

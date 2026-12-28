@@ -3,7 +3,7 @@
 // scripts/kernel/lane-sketch.sh runs it (scripts/kernel/sketch/requests.ts).
 
 import { describe, expect, it } from "vitest";
-import { readReproduction, SketchKernel, type Instantiate } from "../src/kernel/client/sketch.js";
+import { readReproduction, SketchKernel, writeReproduction, type Instantiate } from "../src/kernel/client/sketch.js";
 import type { Failure, FailureKind } from "../src/kernel/generated/api.js";
 import type { SketchBuildInfo, SketchRequest, SolveSketch } from "../src/kernel/generated/sketch.js";
 import { KernelSolver, requestSketch } from "../src/sketch/kernel-solver.js";
@@ -131,7 +131,10 @@ describe("the sketch solver's file", () => {
     const crash = kernel.run(EMPTY);
     if (crash.ok) throw new Error("no crash");
     const file = kernel.reproduction(EMPTY, crash.failure);
-    expect(readReproduction(JSON.stringify(file))).toEqual({ format: "nuocad-sketch-reproduction", version: 1, build: BUILD, request: EMPTY, failure: crash.failure });
+    expect(readReproduction(writeReproduction(file))).toEqual({ format: "nuocad-sketch-reproduction", version: 1, build: BUILD, request: EMPTY, failure: crash.failure });
+    // JSON has no word for a number that is none: the file has one, and fails the same way.
+    const odd: Solve = { ...EMPTY, solved: { points: { a: [NaN, 1] }, radii: { c: Infinity, d: -Infinity }, values: {} } };
+    expect(readReproduction(writeReproduction({ ...file, request: odd })).request).toEqual(odd);
     expect(() => readReproduction("null")).toThrow("not a reproduction file");
     expect(() => readReproduction('{"format":"nuocad"}')).toThrow("not a reproduction file");
     expect(() => readReproduction(JSON.stringify({ ...file, version: 2 }))).toThrow("version 2");
@@ -194,6 +197,13 @@ describe("SketchSolver over the sketch solver's file", () => {
     dragged.solver.solve(m, { toward: { points: [[centre, [80, 0]]] } });
     expect(dragged.asked[0]!.sketch.points.map((p) => p.id)).toContain(centre);
     expect(dragged.asked[0]!.toward).toEqual({ points: [[centre, [80, 0]]], radii: [] });
+    // A line grabbed between its ends is there itself, not its ends alone.
+    applyPattern("sketch.pattern.rectangular", { entities: ["l1"], dir: [0, 1], count: 2, spacing: 20 }, m);
+    const copy = m.curves.at(-1)! as { id: string; start: string; end: string }, grabbed = { line: copy.id, spot: [0.5, 0] as [number, number] };
+    const pulled = solverOf(0);
+    pulled.solver.solve(m, { toward: { points: [[copy.start, [0, 25]], [copy.end, [30, 26]]], grabbed } });
+    expect(pulled.asked[0]!.sketch.curves.map((c) => c.id)).toContain(copy.id);
+    expect(pulled.asked[0]!.toward!.grabbed).toEqual(grabbed);
   });
 
   it("starts from the last solved state where the sketch does not solve as it stands", () => {
@@ -221,6 +231,7 @@ describe("SketchSolver over the sketch solver's file", () => {
   it("reports what the solver does not take with its reason, and throws what says nothing of the sketch", () => {
     const m = drawn(), before = structuredClone(m);
     expect(solverOf(failure({ type: "refused", refusal: "unsupported" }, "too large")).solver.solve(m)).toMatchObject({ status: "failed", conflicting: [], reason: "too large" });
+    expect(solverOf(failure({ type: "notBuilt", alerts: [] }, "no way found")).solver.solve(m)).toMatchObject({ status: "failed", conflicting: [], reason: "no way found" });
     expect(() => solverOf(failure({ type: "refused", refusal: "restarting" })).solver.solve(m)).toThrow(SolverRestarting);
     expect(() => solverOf(failure({ type: "refused", refusal: "missing" })).solver.solve(m)).toThrow(RangeError);
     let thrown: unknown;

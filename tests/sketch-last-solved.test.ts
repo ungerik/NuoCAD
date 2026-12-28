@@ -118,6 +118,29 @@ describe("the last solved state of a sketch", () => {
     expect(ops.sketches().at(-1)!.points).toHaveLength(4);
   });
 
+  it("has a projection where the sketch it is from was edited to since", () => {
+    const states: SketchModel[] = [], asked: Asked = [], works = asked10(asked);
+    const ops = new PilotCadOps(kernel, { ...works, solve: (m, { solved, ...options } = {}) =>
+      works.solve(m, { ...options, ...(solved ? { solved: () => { const from = solved(); if (from) states.push(from); return from; } } : {}) }) });
+    const from = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch"))).feature!;
+    const circle = must(ops.sketch.circleCenter({ center: [0, 40], radius: 3 }, meta(ops, "a circle"))).created!.curves[0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "another sketch")));
+    must(ops.sketch.project({ refs: [{ sketch: from, curve: circle }] }, meta(ops, "the circle")));
+    const line = must(ops.sketch.line({ points: [[5, 5], [25, 5]], infer: false, connect: false }, meta(ops, "a line"))).created!.curves[0]!;
+    const length = must(ops.sketch.dimension({ entities: [line], type: "length", value: 20 }, meta(ops, "its length"))).feature!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.edit({ sketch: from }, meta(ops, "the first again")));
+    must(ops.sketch.move({ entities: [circle], translate: [0, 30] }, meta(ops, "further up")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    states.length = 0;
+    must(ops.amend(length, { value: 36 }, meta(ops, "longer")));
+    const centre = (m: Pick<SketchModel, "points" | "curves">) => m.points.find((p) => p.id === (m.curves.find((c) => c.type === "circle") as { center: string }).center)!.pos;
+    expect(centre(ops.sketches().at(-1)! as unknown as SketchModel)).toEqual([0, 70]);
+    expect(states.length).toBeGreaterThan(0);
+    for (const s of states) expect(centre(s)).toEqual([0, 70]);
+  });
+
   it("is none for a new dimension, and none that other constraints held", () => {
     const asked: Asked = [], { ops } = dimensioned(asked);
     must(ops.sketch.line({ points: [[5, 50], [25, 50]], infer: false, connect: false }, meta(ops, "another line")));

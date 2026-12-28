@@ -4995,7 +4995,7 @@ export class Replayer {
       from.push(asked);
       return model;
     };
-    const chain = (d: SketchDecision | undefined, status: StepStatus, aborted: boolean) => hash([d ? keyOf(d, undefined) : key, status, aborted, ...from.flatMap(({ hash }) => hash ?? [])]);
+    const chain = (d: SketchDecision | undefined, status: StepStatus, aborted: boolean) => hash([d ? keyOf(d, undefined) : key, status, aborted, ...from.flatMap((a) => a.hash ?? [])]);
     // A trim along a path records the curves it trimmed when it landed; one that now trims others fails rather than cut
     // whatever an earlier change moved under its path. The check is not memoised: the memo keeps the run itself.
     const unstable = ctx.unstable.get(target.stepId) ?? new Set<string>();
@@ -5939,12 +5939,30 @@ export class Replayer {
   }
 
   /** The steps whose changes can reach sketch `sketch` as it is after `step`: its own up to there and the parameters. `whole`: all
-   *  steps, since one of its own reads something outside of it (a face it is on, a projected edge, its component). */
+   *  steps, since one of its own reads something outside of it (a face it is on, a projected edge, its component). What it
+   *  reads may be made later in the log, as by an Edit Sketch of the sketch a projection is from: those steps are of `own` too. */
   private ownSteps(folded: Folded, step: string, sketch: string): { readonly whole: boolean; readonly own: ReadonlySet<string> } {
     const at = folded.steps.findIndex((s) => s.stepId === step);
     const mine = folded.steps.slice(0, at + 1).filter((s) => s.stepId === sketch || s.params["sketch"] === sketch);
     const own = new Set([...mine, ...folded.steps.filter((s) => isParameterCommand(s.command))].map((s) => s.stepId));
-    return { whole: mine.some((s) => this.producersOf(s, folded).some((p) => !own.has(p))), own };
+    const whole = mine.some((s) => this.producersOf(s, folded).some((p) => !own.has(p)));
+    if (!whole) return { whole, own };
+    const order = new Map(folded.steps.map((s, i) => [s.stepId, i])), read = [...mine];
+    for (const s of read) {
+      for (const p of this.producersOf(s, folded)) {
+        const i = order.get(p);
+        if (i === undefined || own.has(p)) continue;
+        // A sketch is read as its last finish leaves it, with all its steps up to there.
+        const from = folded.steps[i]!.params["sketch"];
+        if (from === sketch) continue;
+        for (const t of folded.steps.slice(0, i + 1)) {
+          if (own.has(t.stepId) || !(t.stepId === p || (from !== undefined && t.params["sketch"] === from))) continue;
+          own.add(t.stepId);
+          read.push(t);
+        }
+      }
+    }
+    return { whole, own };
   }
 
   /** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the

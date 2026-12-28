@@ -10,7 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { readReproduction, SketchKernel, type SketchAnswerTo, type SketchResult } from "../../../src/kernel/client/sketch.js";
+import { readReproduction, SketchKernel, writeReproduction, type SketchAnswerTo, type SketchResult } from "../../../src/kernel/client/sketch.js";
 import type { Sketch, SketchConstraintKind, SketchCurve, SketchPoint, SketchRequest, SketchReproduction, SolveSketch } from "../../../src/kernel/generated/sketch.js";
 import { requestSketch, solvedState } from "../../../src/sketch/kernel-solver.js";
 import { readFlags } from "../args.js";
@@ -79,9 +79,24 @@ const fixes = solve(bar({ k1: { kind: "fix", point: "q", at: [30, 4] }, k2: { ki
 check("two Fix of one point at two places contradict each other", why(fixes) === "notBuilt" && named(fixes).length > 0 && named(fixes).every((id) => id === "k1" || id === "k2"), fixes);
 const gone = solve(bar({ k1: { kind: "horizontal", curve: "none" } }));
 check("a curve that is not there is refused by its name", why(gone) === "missing" && !gone.ok && gone.failure.detail.includes("none"), gone);
+const mixed: Sketch = { points: [point("p", 0, 0, true), point("q", 30, 1), point("m", 50, 0)], curves: [line("l", "p", "q"), circle("c", "m", 5), circle("d", "q", 3)], constraints: [] };
+const unfit: SketchConstraintKind[] = [
+  { kind: "midpoint", point: "p", curve: "c" },
+  ...(["parallel", "perpendicular", "collinear", "equal", "concentric"] as const).map((kind) => ({ kind, a: "l", b: "c" })),
+  { kind: "parallel", a: "l", b: "l" },
+  { kind: "equal", a: "c", b: "c" },
+  { kind: "radius", curve: "l", value: 5 },
+  { kind: "arc_length", curve: "c", value: 5 },
+  { kind: "radius_gap", a: "l", b: "c", value: 2 },
+  { kind: "line_circle_distance", a: "l", b: "l", value: 2 },
+  { kind: "circle_distance", a: "c", b: "l", value: 2 },
+];
+const refusals = unfit.map((kind) => [kind, why(solve({ ...mixed, constraints: held({ k1: kind }) }))]);
+check("a constraint of a curve it does not go with is refused", refusals.every(([, r]) => r === "input"), refusals);
 const unread = kernel.run({ op: "solveSketch", sketch: { points: [] } } as unknown as SketchRequest);
 check("a request that cannot be read is refused as one", why(unread) === "request", unread);
-const infinite = solve({ ...bar(), points: [point("p", 0, 0, true), point("q", NaN, 1)] });
+const unbounded: Sketch = { ...bar(), points: [point("p", 0, 0, true), point("q", NaN, 1)] };
+const infinite = solve(unbounded);
 check("a number that is none is refused by its place", why(infinite) === "input" && !infinite.ok && infinite.failure.detail.includes("q.pos"), infinite);
 
 // A line grabbed at a spot beside it, whose start stays: the spot goes toward its place, and the line turns.
@@ -140,7 +155,7 @@ const quickest = (name: string) => {
   return Math.min(...Array.from({ length: 5 }, () => { const from = performance.now(); kernel.run(request); return performance.now() - from; }));
 };
 const [few, many] = [quickest("offset-held-16"), quickest("offset-held-56")];
-check(`a length on an offset's copy takes ${few.toFixed(1)} ms with 34 unknowns and ${many.toFixed(1)} ms with 114, not 20 times as long (#43036)`, many < 10 * few);
+check(`a length on an offset's copy takes ${few.toFixed(1)} ms with 34 unknowns and ${many.toFixed(1)} ms with 114, less than 10 times as long (#43036)`, many < 10 * few);
 
 // A sketch whose points stand hundreds of mm from where they were solved: found from the state it was solved in.
 const stairs = timingSet().find((t) => t.name === "stairs-50")!, sketch = requestSketch(stairs.model), solved = solve(sketch);
@@ -162,10 +177,11 @@ check("a sketch that does not solve has no answer for what is free in it", why(n
 /** The failure of `request`, saved as a file and asked again on a fresh kernel. */
 async function reproduced(request: SketchRequest, r: SketchResult<unknown>): Promise<boolean> {
   if (r.ok) return false;
-  const file: SketchReproduction = readReproduction(JSON.stringify(kernel.reproduction(request, r.failure)));
+  const file: SketchReproduction = readReproduction(writeReproduction(kernel.reproduction(request, r.failure)));
   return told((await SketchKernel.load(module)).run(file.request)) === told({ ok: false, failure: file.failure }) && file.build.id === kernel.build.id;
 }
 check("a reproduction file fails the same way in a fresh instance", await reproduced({ op: "solveSketch", sketch: contradiction }, both));
+check("... also for a number that is none", await reproduced({ op: "solveSketch", sketch: unbounded }, infinite));
 
 // Crashes.
 const plainly = told(solve(pinned));
