@@ -270,6 +270,56 @@ int nk_fillet_image(nk_fillet* made, const nk_shape* face, int* gone, nk_shapes*
 int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out);
 void nk_fillet_free(nk_fillet* made);
 
+/* ---- Sections that are moved ---- */
+
+typedef struct nk_pipe nk_pipe;
+/* The section turns with the path without twisting about it; it only moves, held to `direction3` and `x3`; or the projection
+ * of `direction3` stays. */
+#define NK_PIPE_TURNING 0
+#define NK_PIPE_FIXED 1
+#define NK_PIPE_TOWARD 2
+/* A wire swept along another. `mitred`: its walls run on to the plane that halves a corner, else it is carried round as it
+ * is. `scale`: its size at the far end. `built` is 0 where OCCT gave up, and then nothing else is written. */
+int nk_pipe_new(const nk_shape* spine, const nk_shape* wire, int how, const double* direction3, const double* x3, int mitred, double scale, int* built, nk_pipe** out);
+/* Closes its two ends into a solid; `closed` is 0 where that fails. */
+int nk_pipe_close(nk_pipe* made, int* closed);
+int nk_pipe_shape(nk_pipe* made, nk_shape** out);
+/* What an edge or a corner of the wire drew along the path. */
+int nk_pipe_made(nk_pipe* made, const nk_shape* part, nk_shapes** out);
+/* What closes it where the path starts and ends; null for none. */
+int nk_pipe_ends(nk_pipe* made, nk_shape** first, nk_shape** last);
+void nk_pipe_free(nk_pipe* made);
+
+/* A copy turned by `angle` radians about an axis. */
+int nk_turned(const nk_shape* shape, const double* origin3, const double* axis3, double angle, nk_shape** out);
+/* What a shape sweeps as it turns by `angle` radians, and it where the turn starts and ends; null for none. */
+int nk_revolved(const nk_shape* shape, const double* origin3, const double* axis3, double angle, nk_shape** out, nk_shape** first, nk_shape** last);
+
+typedef struct nk_loft nk_loft;
+/* Walls from each section to the next, straight (`ruled`) or smooth through all: wires, and a vertex at either end. `built`
+ * as above. */
+int nk_loft_new(const nk_shape* const* sections, uint32_t count, int solid, int ruled, int* built, nk_loft** out);
+int nk_loft_shape(nk_loft* made, nk_shape** out);
+/* The wall that rises from an edge of the first wire; null for none. */
+int nk_loft_wall(const nk_loft* made, const nk_shape* edge, nk_shape** out);
+void nk_loft_free(nk_loft* made);
+
+/* A face over a whole B-spline surface: `rows` times `columns` poles, row by row, and a weight a row; `weights` null for a
+ * polynomial one. */
+int nk_spline_face(const double* poles, const double* weights, uint32_t rows, uint32_t columns, const double* u_knots, const int* u_repeats, uint32_t u_count, int u_degree, const double* v_knots, const int* v_repeats, uint32_t v_count, int v_degree, nk_shape** out);
+/* The flat face inside a wire, which has to lie in one plane. */
+int nk_planar_face(const nk_shape* wire, nk_shape** out);
+
+/* An endless cylinder: a face without bounds, for wires and faces on it. */
+int nk_cylinder(const double* origin3, const double* axis3, const double* x3, double radius, nk_shape** out);
+/* Curves in the parameters of a face's surface as one wire on it. Each is `pieces` Bezier pieces end to end of its degree,
+ * with their joins once in `poles` (two numbers each) and `weights`. */
+int nk_wire_on(const nk_shape* face, const double* poles, const double* weights, const uint32_t* pieces, const int* degrees, uint32_t count, nk_shape** out);
+/* A face on another's surface inside a wire, less the holes. */
+int nk_holed_face_on(const nk_shape* face, const nk_shape* outer, const nk_shape* const* holes, uint32_t count, nk_shape** out);
+/* The shells that faces make when sewn; `closed`: whether no edge is left free. */
+int nk_sewn_shells(const nk_shape* const* shapes, uint32_t count, double tolerance, int* closed, nk_shapes** out);
+
 /* ---- Triangles ---- */
 
 typedef struct nk_mesh nk_mesh;

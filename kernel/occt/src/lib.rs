@@ -9,6 +9,7 @@ mod files;
 mod measure;
 mod read;
 mod shape;
+mod sweep;
 
 pub use build::{
     Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, circle_arc, closed_solid, draft, face_on, flat_face, line, primitive, prism, smooth_spline,
@@ -18,6 +19,7 @@ pub use files::{Step, read_shapes, write_shapes};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
+pub use sweep::{Carried, CurveOn, Knots, Loft, Pipe, Revolved, cylinder, holed_face_on, planar_face, revolved, sewn_shells, spline_face, turned, wire_on};
 
 use std::ffi::{CStr, c_char, c_int};
 

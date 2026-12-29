@@ -14,9 +14,9 @@ mod parts;
 mod primitive;
 mod step;
 mod surfaces;
+mod sweeps;
 mod tessellate;
 mod trace;
-#[allow(dead_code, reason = "the sweeps and the sheets that use the rest are being written")]
 mod wires;
 
 use body::Body;
