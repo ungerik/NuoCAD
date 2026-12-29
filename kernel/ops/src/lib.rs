@@ -16,6 +16,8 @@ mod step;
 mod surfaces;
 mod tessellate;
 mod trace;
+#[allow(dead_code, reason = "the sweeps and the sheets that use the rest are being written")]
+mod wires;
 
 use body::Body;
 use fault::{Fault, Result, Told, missing};

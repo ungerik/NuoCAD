@@ -10,7 +10,10 @@ mod measure;
 mod read;
 mod shape;
 
-pub use build::{Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, closed_solid, draft, face_on, flat_face, line, primitive, prism, spline, wire};
+pub use build::{
+    Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, circle_arc, closed_solid, draft, face_on, flat_face, line, primitive, prism, smooth_spline,
+    spline, wire,
+};
 pub use files::{Step, read_shapes, write_shapes};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};

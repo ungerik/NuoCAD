@@ -150,7 +150,7 @@ pub fn with_names(shape: &Shape, faces: Vec<FaceInfo>) -> Result<Topology> {
 }
 
 /// A topology whose edges on one face only (a closed face's seam) are named `seam:<face>`.
-fn seams_named(shape: &Shape, mut t: Topology) -> Result<Topology> {
+pub fn seams_named(shape: &Shape, mut t: Topology) -> Result<Topology> {
     let face_edges = face_edge_points(shape)?;
     for e in &mut t.edges {
         if !e.role.strip_prefix("edge:").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
