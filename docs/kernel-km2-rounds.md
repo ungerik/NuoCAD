@@ -111,6 +111,14 @@ What the fillet, the boolean and the measures still do not take is a body with t
 | the same file: what OCCT objects are freed | none: the module's handles are Rust values, freed where they end |
 | `tests/chamfer.test.ts`: `firstFaces` | the Rust tests of `chamfer_sides.rs` |
 
+## The sign of a zero
+
+A STEP file written after a fillet can show `0.` where today's shows `-0.`, in a few directions. The fillet does not make this
+difference. OCCT's own binary format loses the sign of a zero in some directions when a body is read back, in today's build
+as in the module's, and the comparison hands bodies over in that format. A fillet of the plate from
+`tests/paste-new-moved.test.ts` showed it: from the body that was read back, both adapters give the same bytes. Once the app
+runs on the module alone (step KM3, the switch) no body is handed over this way.
+
 ## What was left out of the comparison
 
 - **Calls on bodies only today's adapter can make** are compared: the body is handed over as bytes with its names.
