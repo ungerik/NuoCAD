@@ -58,9 +58,8 @@ fn grid(rows: &[Vec<Vec3>], function: &str) -> Result<(Vec<Vec3>, u32, u32)> {
 }
 
 /// A face on a polynomial B-spline surface of rows of poles along u, whose inner knots count once, inside the curves of a
-/// loop of edges; none where OCCT makes none. The loop bounds the inside only one way round, and the edges do not tell which:
-/// of the face made with `reversed` and the one made without, OCCT's checker accepts one at most.
-pub fn spline_loop_face(poles: &[Vec<Vec3>], knots: &[Vec<f64>; 2], degree: usize, edges: &[&Shape], reversed: bool) -> Result<Option<Shape>> {
+/// loop of edges; none where the loop bounds none that OCCT's checker accepts.
+pub fn spline_loop_face(poles: &[Vec<Vec3>], knots: &[Vec<f64>; 2], degree: usize, edges: &[&Shape]) -> Result<Option<Shape>> {
     let raw = raws(edges.iter().copied());
     let (flat, rows, columns) = grid(poles, "nk_spline_loop_face")?;
     let [u, v] = knots;
@@ -76,7 +75,6 @@ pub fn spline_loop_face(poles: &[Vec<Vec3>], knots: &[Vec<f64>; 2], degree: usiz
             degree as c_int,
             raw.as_ptr(),
             raw.len() as u32,
-            i32::from(reversed),
             is_done,
             out,
         )

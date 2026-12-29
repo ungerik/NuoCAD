@@ -351,10 +351,8 @@ void nk_filling_free(nk_filling* made);
 /* The face in the plane of a loop of edges, each added to the one before; `done` is 0 where they make no flat loop. */
 int nk_planar_loop_face(const nk_shape* const* edges, uint32_t count, int* done, nk_shape** out);
 /* A face on a polynomial B-spline surface, bounded by the curves of a loop of edges. `poles`: rows along u, each of `v`
- * points; the inner knots count once. The loop bounds the inside only one way round, and OCCT can't tell which: its edges have
- * no parameters on the surface yet. The other way round, which `reversed` turns to, its checker refuses the face. `done` is 0
- * where OCCT makes none. */
-int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const double* u_knots, uint32_t u_knot_count, const double* v_knots, uint32_t v_knot_count, int degree, const nk_shape* const* edges, uint32_t count, int reversed, int* done, nk_shape** out);
+ * points; the inner knots count once. `done` is 0 where the loop bounds none that OCCT's checker accepts. */
+int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const double* u_knots, uint32_t u_knot_count, const double* v_knots, uint32_t v_knot_count, int degree, const nk_shape* const* edges, uint32_t count, int* done, nk_shape** out);
 /* The whole cubic surface through a grid of points, `rows` of `columns`. */
 int nk_grid_face(const double* points, uint32_t rows, uint32_t columns, nk_shape** out);
 /* An edge near points within `tolerance`, of degree 3 to 5. */

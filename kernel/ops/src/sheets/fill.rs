@@ -84,15 +84,7 @@ fn height_face(chain: &[Side], rim: &[RimPoint], points: &[Vec3], crown: f64) ->
         return Ok(None);
     }
     let Some(fill) = height_fill(rim, points, crown).filter(|f| !(f.gap > FIELD_GAP_MM || f.lean > FIELD_LEAN)) else { return Ok(None) };
-    let edges: Vec<_> = chain.iter().map(|s| &s.at.edge).collect();
-    for reversed in [false, true] {
-        let Some(face) = spline_loop_face(&fill.poles, &fill.knots, DEGREE, &edges, reversed)? else { return Ok(None) };
-        if face.is_valid()? {
-            return Ok(Some(face));
-        }
-        trace::tried(if reversed { "the height field inside its loop turned over" } else { "the height field inside its loop" }, "not a sound face");
-    }
-    Ok(None)
+    Ok(spline_loop_face(&fill.poles, &fill.knots, DEGREE, &chain.iter().map(|s| &s.at.edge).collect::<Vec<_>>())?)
 }
 
 /// A side of a loop to fill, cut into pieces of equal length in its parameter, each on its own piece of the face beside it.

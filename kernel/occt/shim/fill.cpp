@@ -11,6 +11,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_MakeFilling.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
@@ -100,7 +101,7 @@ int nk_planar_loop_face(const nk_shape* const* edges, uint32_t count, int* done,
   });
 }
 
-int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const double* u_knots, uint32_t u_knot_count, const double* v_knots, uint32_t v_knot_count, int degree, const nk_shape* const* edges, uint32_t count, int reversed, int* done, nk_shape** out) {
+int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const double* u_knots, uint32_t u_knot_count, const double* v_knots, uint32_t v_knot_count, int degree, const nk_shape* const* edges, uint32_t count, int* done, nk_shape** out) {
   NK_RECIPE({
     *done = 0;
     NCollection_Array2<gp_Pnt> net(1, u, 1, v);
@@ -120,13 +121,22 @@ int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const doubl
       wire.Add(BRepBuilderAPI_MakeEdge(curve, first, last).Edge());
     }
     if (!wire.IsDone()) return;
-    BRepBuilderAPI_MakeFace made(surface, reversed ? TopoDS::Wire(wire.Wire().Reversed()) : wire.Wire(), false);
-    if (!made.IsDone()) return;
+    // The loop bounds the inside only one way round, and MakeFace can't tell which: its edges have no parameters on the
+    // surface yet. The other way round the checker refuses the face. Both ways are tried here and not by the caller, as the
+    // second goes on with the edges that the first has repaired: with fresh ones the face comes out another.
     nk::step("repair the face");
-    ShapeFix_Face fix(made.Face());
-    fix.Perform();
-    *done = 1;
-    *out = new nk_shape{fix.Face()};
+    const TopoDS_Wire round = wire.Wire();
+    for (const TopoDS_Wire& w : {round, TopoDS::Wire(round.Reversed())}) {
+      BRepBuilderAPI_MakeFace made(surface, w, false);
+      if (!made.IsDone()) return;
+      ShapeFix_Face fix(made.Face());
+      fix.Perform();
+      const TopoDS_Face face = fix.Face();
+      if (!BRepCheck_Analyzer(face, true).IsValid()) continue;
+      *done = 1;
+      *out = new nk_shape{face};
+      return;
+    }
   });
 }
 

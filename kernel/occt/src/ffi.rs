@@ -244,7 +244,7 @@ unsafe extern "C" {
     pub fn nk_filling_shape(made: *mut nk_filling, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_filling_free(made: *mut nk_filling);
     pub fn nk_planar_loop_face(edges: *const *const nk_shape, count: u32, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_spline_loop_face(poles: *const f64, u: u32, v: u32, u_knots: *const f64, u_knot_count: u32, v_knots: *const f64, v_knot_count: u32, degree: c_int, edges: *const *const nk_shape, count: u32, reversed: c_int, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_spline_loop_face(poles: *const f64, u: u32, v: u32, u_knots: *const f64, u_knot_count: u32, v_knots: *const f64, v_knot_count: u32, degree: c_int, edges: *const *const nk_shape, count: u32, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_grid_face(points: *const f64, rows: u32, columns: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_near_edge(points: *const f64, count: u32, tolerance: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_lofted(sections: *const *const nk_shape, count: u32, straight: c_int, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
