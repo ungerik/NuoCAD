@@ -11,7 +11,7 @@
 //! crates/kernel/src/stub/ops.rs (require_unfolded_screw_section) at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR
 //! Apache-2.0): the rules, not the Rust.
 
-use crate::js::{Extreme, hypot, sort_by};
+use crate::js::{Extreme, hypot};
 use crate::profile::bezier_at;
 use crate::vec3::{add, along, cross, dot, length, scale, sub};
 use nuocad_kernel_api::{ProfileLoop, ProfileSegment, Vec2, Vec3};
@@ -382,7 +382,7 @@ fn ends_meet(at: &[Vec3], n: Vec3, pitch: f64, angle: f64, tol: f64) -> bool {
                 out.push([dot(*q, d); 2]);
             }
         }
-        sort_by(&mut cuts, f64::total_cmp);
+        cuts.sort_by(f64::total_cmp);
         out.extend(cuts.as_chunks::<2>().0);
         out
     };

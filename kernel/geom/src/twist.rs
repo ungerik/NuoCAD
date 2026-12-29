@@ -10,7 +10,7 @@
 //! derivatives exact at every knot (as helix.rs does for a coil).
 
 use crate::helix::{Along, Jet, SectionCurve, TAU, quintic_poles, section_curves, section_polygon};
-use crate::js::{Extreme, hypot, number, rounded, sort_by, to_precision};
+use crate::js::{Extreme, hypot, number, rounded, to_precision};
 use crate::path::Reads;
 use crate::polygon::inside_polygon;
 use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit};
@@ -647,7 +647,8 @@ fn closes(curves: &[SectionCurve], first: impl Fn(Vec2) -> Vec3, last: impl Fn(V
 /// The convex hull of points in a plane.
 fn hull(points: &[Vec2]) -> Vec<Vec2> {
     let mut p = points.to_vec();
-    sort_by(&mut p, |a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    // -0 and 0 are one place: adding 0 makes them one number.
+    p.sort_by(|a, b| (a[0] + 0.0).total_cmp(&(b[0] + 0.0)).then((a[1] + 0.0).total_cmp(&(b[1] + 0.0))));
     let half = |from: &mut dyn Iterator<Item = &Vec2>| {
         let mut out: Vec<Vec2> = Vec::new();
         for q in from {
@@ -1208,4 +1209,17 @@ pub fn runs_into_itself(read: &Reads, pieces: &[SpacePiece], orientation: &Sweep
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hull_keeps_its_corner_where_a_zero_has_a_sign() {
+        let corners = [[0.0, 1.0], [10.0, 0.0], [10.0, 10.0], [0.0, 5.0]];
+        for left in [0.0, -0.0] {
+            assert_eq!(hull(&[[left, 5.0], [0.0, 1.0], [0.0, 3.0], [10.0, 0.0], [10.0, 10.0]]), corners);
+        }
+    }
 }

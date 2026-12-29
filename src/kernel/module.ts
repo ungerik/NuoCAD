@@ -43,7 +43,8 @@ const spanText = (span: RevolveSpan): string =>
 const profileSegments = (profiles: readonly Profile[]): readonly ProfileSegment[] => profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
 /** The last number that the module's own can be, for one that counts no face: no body has that many. */
 const NO_FACE = 2 ** 32 - 1;
-const place = (face: number): number => (Number.isInteger(face) && face >= 0 && face < NO_FACE ? face : NO_FACE);
+// Adding 0 makes -0 a 0, which is the only one of the two that is a whole number to the module.
+const place = (face: number): number => (Number.isInteger(face) && face >= 0 && face < NO_FACE ? face + 0 : NO_FACE);
 
 /** A method and its request, which names the bodies already: whatever is wrong with one of them has been said. */
 interface Asked<M extends Method> { readonly method: M; readonly request: Request }

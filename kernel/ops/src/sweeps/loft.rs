@@ -8,7 +8,6 @@ use crate::parts::solid_count;
 use crate::wires::{in_space, loop_wire};
 use crate::{IDENTITY, trace};
 use nuocad_kernel_api::{Frame, LoftProfiles, LoftSection, Profile, ProfileLoop, ProfileSegment, Topology, Vec3};
-use nuocad_kernel_geom::js::sort_by;
 use nuocad_kernel_geom::profile;
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, scale, sub, unit_or_zero};
 use nuocad_kernel_occt::{BooleanKind, Kind, Loft, Shape, Surface, vertex};
@@ -147,7 +146,7 @@ fn walls_cross(shape: &Shape) -> Result<bool> {
         }
         walls.push((u0, rows));
     }
-    sort_by(&mut walls, |a, b| a.0.total_cmp(&b.0));
+    walls.sort_by(|a, b| a.0.total_cmp(&b.0));
     let walls: Vec<Vec<Vec<Vec3>>> = walls.into_iter().map(|w| w.1).collect();
     let n = walls.len();
     let straight = |row: &Vec<Vec3>| -> Option<Straight> {
