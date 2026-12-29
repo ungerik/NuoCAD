@@ -219,3 +219,19 @@ pub fn elevate(points: &[Vec2], weights: Option<&[f64]>, to: usize) -> (Vec<Vec2
     }
     (h.iter().map(|x| [x[0] / x[2], x[1] / x[2]]).collect(), h.iter().map(|x| x[2]).collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_arc_is_as_long_as_the_way_it_runs() {
+        let quarter = |ccw| ProfileSegment::Arc { from: [2.0, 0.0], to: [0.0, 2.0], center: [0.0, 0.0], mid: [0.0; 2], ccw, curve_id: "a".into() };
+        assert!((curve_length(&quarter(true)) - PI).abs() < 1e-12);
+        assert!((curve_length(&quarter(false)) - 3.0 * PI).abs() < 1e-12);
+        let line = ProfileSegment::Line { from: [1.0, 1.0], to: [4.0, 5.0], curve_id: "l".into() };
+        assert_eq!(curve_length(&line), 5.0);
+        let circle = ProfileSegment::Circle { center: [3.0, 0.0], r: 2.0, curve_id: "c".into(), cw: None };
+        assert!((curve_length(&circle) - 4.0 * PI).abs() < 1e-12);
+    }
+}

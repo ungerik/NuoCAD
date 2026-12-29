@@ -291,12 +291,14 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   revolveSheet(chains: readonly SegmentChain[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    this.alive("revolveSheet");
     const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves`;
     this.finite([...spanNumbers(span), ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
     return this.run(this.ask("revolveSheet", chains, frame, axis, span, options), summary, "revolve");
   }
 
   sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    this.alive("sweepSheet");
     const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves, along a ${path.segments.length}-piece path`;
     const toward = typeof options.orientation === "string" ? [] : options.orientation;
     this.finite([...frameNumbers(path.frame), ...frameNumbers(frame), ...[...path.segments, ...segments].flatMap(segmentNumbers), ...toward], "sweep", `the path and the profile must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
@@ -305,6 +307,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   loftSheet(sections: readonly { readonly frame: Frame; readonly chain: SegmentChain }[], options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    this.alive("loftSheet");
     const summary = `${sections.length} sections`;
     this.finite(sections.flatMap((s) => [...frameNumbers(s.frame), ...s.chain.flatMap(segmentNumbers)]), "loft", "the sections must be finite", () => summary);
     return this.run(this.ask("loftSheet", sections, options), summary, "loft");
@@ -357,11 +360,12 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology; meets?: "own" | "unread" | "other" } {
     const how = "distance" in limit ? `${limit.distance} mm` : "upTo" in limit ? `up to a ${limit.upTo.kind}` : "to the surface's bounds";
-    const summary = `${edges.length} edge(s), ${mode}, ${how}`, input = () => summary, asked = this.ask("extend", source, edges, mode, limit, options);
-    if ("distance" in limit && !Number.isFinite(limit.distance)) this.refuse("extend", limit.distance > 0 ? "the extension distance must be at most 1000000 mm" : "the extension distance must be positive", summary);
+    // Only a law strip has an angle: the other modes take no notice of what is there. A broken one of a strip is refused below.
+    const angle = mode === "law" && Number.isFinite(options.angle) ? options.angle : 0;
+    const asked = this.ask("extend", source, edges, mode, limit, { ...options, angle }), summary = `${edges.length} edge(s), ${mode}, ${how}`;
+    if (edges.length && "distance" in limit && !Number.isFinite(limit.distance)) this.refuse("extend", limit.distance > 0 ? "the extension distance must be at most 1000000 mm" : "the extension distance must be positive", summary);
+    if (edges.length && mode === "law" && !("bounds" in limit)) this.finite([options.angle], "extend", "a law strip's angle must lie between -90 and 90 deg", () => summary);
     if ("upTo" in limit) this.tool(limit.upTo, "extend", summary);
-    this.finite([options.angle], "extend", "a law strip's angle must lie between -90 and 90 deg", input);
-    this.finite(edges.flat(), "extend", "the edges to extend must be given by finite points", input);
     return this.run(asked, summary);
   }
 
@@ -384,6 +388,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology } {
+    this.alive("match");
     const summary = `face ${face}, ${edges.length} target edge(s), ${order}`;
     const asked = this.ask("matchSurface", source, face, target, edges, order, asSaved);
     if (!isPlace(face)) this.refuse("match", `the body has no face ${face}`, summary);
@@ -391,6 +396,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology } {
+    this.alive("boundaryLoop");
     const summary = `${sides.length} curves, crown ${crown}`;
     if (sides.length >= 2 && sides.length <= 4) this.finite([crown], "boundary", "the crown must be between -0.9 and 3", () => summary);
     this.finite([...frameNumbers(frame), ...sides.flatMap((s) => s.chain).flatMap(segmentNumbers)], "boundary", "the curves and their plane must be finite", () => summary);
@@ -398,6 +404,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null } {
+    this.alive("boundaryNetwork");
     const summary = `${u.length} u-curves, ${v.length} v-curves`;
     this.finite([...u, ...v].flatMap((c) => ("point" in c ? c.point : [...frameNumbers(c.frame), ...c.chain.flatMap(segmentNumbers)])), "boundary", "the curves and their planes must be finite", () => summary);
     return this.run(this.ask("boundaryNetwork", u, v), summary, "boundary");
@@ -405,6 +412,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   surfaceCorner(a: CornerSide, b: CornerSide, shape: CornerShape, trim: CornerTrim): { body: Body; topology: Topology } {
     const round = shape.kind === "fillet", size = round ? shape.radius : shape.distance, operation = round ? "surfaceFillet" : "surfaceChamfer";
+    this.alive(operation);
     const asked = this.ask("surfaceCorner", a, b, shape, trim), summary = `${shape.kind} ${size} mm between ${a.name} and ${b.name}, trim ${trim}`;
     this.finite([size], operation, `the ${round ? "radius" : "distance"} must be finite and at least ${MIN_LENGTH_MM} mm`, () => summary);
     if (!round) this.finite([shape.distance2, shape.angle], operation, "the second distance and the angle must be finite", () => summary);
@@ -413,6 +421,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   fairFaces(source: NamedBody, faces: readonly number[] | "all", options: FairOptions): { body: Body; topology: Topology; report: FairReport } {
+    this.alive("fair");
     const summary = `${facesWord(faces)}, strength ${options.strength}, ${options.iterations} step(s), tolerance ${options.tolerance}${options.keepEdges ? ", edges kept" : ""}`;
     const asked = this.ask("fairFaces", source, faces, options), bad = fairOptionsError(options);
     if (bad) this.refuse("fair", bad, summary);

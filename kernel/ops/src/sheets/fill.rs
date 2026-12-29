@@ -93,7 +93,10 @@ fn in_pieces(side: &Side, count: usize, op: Op) -> Result<Vec<Side>> {
     let at: Vec<f64> = (1..count).map(|k| k as f64 / count as f64).collect();
     let cutters = side.at.edge.points_at(&at)?.into_iter().map(vertex).collect::<nuocad_kernel_occt::Result<Vec<_>>>()?;
     let made = op.or_not_built(Splitter::new(&[&side.at.face], &[&compound(&cutters)?], 0.0), "OCCT could not cut the surface")?;
-    let (faces, images) = (made.shape()?.explore(Kind::Face)?, made.image(&side.at.edge)?);
+    let (faces, mut images) = (made.shape()?.explore(Kind::Face)?, made.image(&side.at.edge)?);
+    // An edge that was not cut comes back as its own image. Today's adapter counts it as none, and so refuses a loop of four
+    // or more edges that run smoothly on, whose sides need no cut.
+    images.retain(|m| !m.is_same(&side.at.edge));
     match &faces[..] {
         [face] if images.len() == count => {
             Ok(images.into_iter().map(|edge| Side { at: Beside { edge, face: face.clone(), ..side.at.clone() }, continuity: side.continuity }).collect())

@@ -13,6 +13,11 @@ type Slice = Pick<GeometryKernel, ModuleMethod>;
 interface Part { readonly body: Body; readonly topology: Topology }
 const line = (from: Vec2, to: Vec2, curveId = "l"): SegmentChain => [{ kind: "line", from, to, curveId }];
 const up = (distance: number) => ({ type: "distance", distance, direction: "positive" }) as const;
+/** A tube whose rim is a circle in four arcs. */
+const TUBE = [0, 1, 2, 3].map((q) => {
+  const on = (a: number): Vec2 => [10 * Math.cos(a), 10 * Math.sin(a)], a = (q * Math.PI) / 2;
+  return { kind: "arc", from: on(a), to: q === 3 ? on(0) : on(a + Math.PI / 2), center: [0, 0], mid: on(a + Math.PI / 4), ccw: true, curveId: `a${q}` } as const;
+});
 const wallOf = (k: Slice): Part => k.extrudeSheet([line([0, 0], [20, 0])], FLAT, up(10));
 const TOP: Vec3 = [10, 0, 10], AXIS = { origin: [0, 0], direction: [0, 1] } as const, SHEET = { faced: true, solid: false } as const;
 const AHEAD = { orientation: "perpendicular", ...SHEET } as const, HOW = { angle: 0, neighbours: true, solid: false } as const;
@@ -55,6 +60,14 @@ describe("surfaces beside today's adapter", () => {
     (k, wall) => k.trim(wall, { kind: "plane", origin: [0, 0, 5], normal: [0, 0, 0] }, { side: [0, 0, 1] }),
     (k, wall) => k.unstitch(wall, [0]),
     (k, wall) => k.reverseFaces(wall, [3]),
+    (k, wall) => k.extend(wall, [[Number.NaN, 0, 10]], "natural", { distance: 5 }, HOW),
+    (k, wall) => k.extend(wall, [], "law", { distance: 5 }, { ...HOW, angle: Number.NaN }),
+    (k, wall) => k.extend(wall, [TOP], "law", { distance: 5 }, { ...HOW, angle: Number.NaN }),
+    // Four edges that run smoothly on, along walls square to the plane they lie in: no height field, and no side to cut.
+    (k) => {
+      const tube = k.extrudeSheet([TUBE], FLAT, up(10));
+      return k.patchEdges([tube], tube.topology.edges.filter((e) => e.midpoint[2] > 9.9).map((e) => ({ at: e.midpoint, continuity: "g1" })), [], 0);
+    },
     // Numbers that count no face, which the module's own cannot be.
     (k, wall) => k.reverseFaces(wall, [-1]),
     (k, wall) => k.untrim(wall, 1.5, [], true, true),
@@ -84,6 +97,31 @@ describe("surfaces beside today's adapter", () => {
 });
 
 describe("the module's surfaces", () => {
+  it("take no notice of an angle that only a law strip has", async () => {
+    for (const k of [await initReplicadKernel(), await openModule()] as readonly Slice[]) {
+      const { body } = k.extend(wallOf(k), [TOP], "natural", { distance: 5 }, { ...HOW, angle: Number.NaN });
+      expect(k.measure(body).area_mm2).toBeCloseTo(300, 6);
+    }
+  });
+
+  it("are refused after a crash under the names today's adapter gives them", async () => {
+    const kernel = await openModule(), wall = wallOf(kernel), side = { source: wall, name: "a", keep: [0, 0, 0] } as const;
+    failureOf(kernel, { op: "fail", how: "trap" });
+    const calls: Record<string, () => unknown> = {
+      match: () => kernel.matchSurface(wall, 0, wall, [TOP], "g1"),
+      fair: () => kernel.fairFaces(wall, "all", { strength: 0.5, iterations: 2, keepEdges: true, tolerance: 0.1 }),
+      surfaceFillet: () => kernel.surfaceCorner(side, side, { kind: "fillet", radius: 1 }, "both"),
+      surfaceChamfer: () => kernel.surfaceCorner(side, side, { kind: "chamfer", distance: 1, distance2: null, angle: null, flip: false }, "both"),
+      boundaryLoop: () => kernel.boundaryLoop(FLAT, [], 0),
+      boundaryNetwork: () => kernel.boundaryNetwork([], []),
+      revolveSheet: () => kernel.revolveSheet([], FLAT, AXIS, { start: 0, sweep: 90 }, SHEET),
+      sweepSheet: () => kernel.sweepSheet([], FLAT, PATH, AHEAD),
+      loftSheet: () => kernel.loftSheet([], SHEET),
+      split: () => kernel.joinLumps([], { source: [], cuts: [] } as never),
+    };
+    for (const [name, call] of Object.entries(calls)) expect(call, name).toThrow(expect.objectContaining({ operation: name, inputSummary: "module state" }));
+  });
+
   it("say that a drawn sheet's names were read off the geometry, and that no body went in", async () => {
     const r = (await openModule()).request({ op: "extrudeSheet", chains: [line([0, 0], [20, 0])], frame: FLAT, extent: up(10) });
     expect(r.ok && r.history).toEqual({ generated: "inferred", modified: "exact", deleted: "exact", faces: [] });
