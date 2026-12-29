@@ -86,53 +86,7 @@ describe("demos", () => {
 
 /** Commands no demo shows yet. The list may only shrink: a demo that shows one fails the gate until its name goes,
  *  and a new command fails it until a demo shows it (demos/README.md). */
-// The plan-scans commands (docs/plans/2026-12-13-plan-scans.md) landed on main while the demos were built: their demo
-// waits (TODOS.md, "Feature demos").
 const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
-  "sketch.insert_svg",
-  "sketch.insert_dxf",
-  "solid.emboss",
-  "solid.engrave",
-  "canvas.insert",
-  "canvas.edit",
-  "canvas.frame_sketch",
-  "canvas.calibrate",
-  "canvas.straighten",
-  "canvas.delete",
-  "canvas.to_sketch",
-  // Requirements and intended contacts (docs/plans/2026-12-16-clearance-requirements.md): a demo comes with their UI (R6).
-  "requirement.clearance",
-  "requirement.no_overlap",
-  "requirement.rationale",
-  "assembly.intended_contact.add",
-  "assembly.intended_contact.remove",
-  // STEP import (docs/plans/2026-11-18-extensions-mesh-assemblies.md, step X2): its demo waits for a look at Insert STEP
-  // in the app (TODOS.md, "Feature demos"); tests/sessions/step-import covers both.
-  "file.insert_step",
-  "file.import_body",
-  // The design's parameters (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): their demo is still to
-  // come (TODOS.md).
-  "parameters.add",
-  "parameters.change",
-  "parameters.rename",
-  "parameters.delete",
-  "parameters.favorite",
-  "parameters.move",
-  "parameters.comment",
-  "parameters.group.create",
-  "parameters.group.rename",
-  "parameters.group.delete",
-  "parameters.group.assign",
-  "parameters.name_driven",
-  "parameters.import",
-  // Mesh import (same plan, steps M3 and M5): its demo waits for a look at Insert Mesh in the app (TODOS.md, "Feature
-  // demos"); tests/sessions/mesh-import covers all three.
-  "file.insert_mesh",
-  "file.import_mesh",
-  "mesh.convert",
-  // Remove (step PN1 of the same plan's Paste New of moved work): its demo comes with the Paste New steps that use it;
-  // tests/sessions/solid-remove covers it.
-  "solid.remove",
   // Paste lands the look appearance.copy (a read) kept, and a demo holds no read: the appearances recording calls it.
   "appearance.paste",
   // No tool in the app draws with it: agents and the import of solidcraft designs do (tests/sessions/insert-geometry).

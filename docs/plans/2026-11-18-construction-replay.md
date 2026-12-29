@@ -513,8 +513,8 @@ something a person can try.
    and dimensions; sketch editing, which takes in offset and patterns; solid modeling, which takes in booleans and
    history; sketching on a part). The coverage gate counts the commands a log can name (`COMMAND_IDS` less the
    sessions gate's `NOT_LOGGED`) and the op, amend and head entries, with a `DEMO_UNCOVERED` list that may only
-   shrink; empty when D5 landed, it now holds the plan-scans commands merged from `main` (PR #47: SVG and DXF import,
-   the canvas commands, emboss, engrave), whose demo is open in `TODOS.md` ("Feature demos"). Each demo is the owner's
+   shrink; empty when D5 landed, it holds since 2026-12-29 only `sketch.insert_geometry`
+   and `appearance.paste`, each with its reason there (`TODOS.md`, "Feature demos"). The corpus has grown to thirty-four demos (`demos/README.md`). Each demo is the owner's
    "visual snapshot" test as well: the sessions lane replays it as fast as possible without the UI and compares its
    picture of the finished part with the stored one. A demo must record
    the same log under Bun (the CLI) and Node (vitest): a solve left near a borderline rank did not (the constraints

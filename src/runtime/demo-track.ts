@@ -5,15 +5,17 @@
 //
 // Per call, at the revision before it lands (the revision a person's events carry while they work towards that step):
 // its caption (`say`); the tool, when it changes (a sketch command's own id, none outside a sketch); the dialog the step
-// is made in (Create Sketch, Extrude, Fillet, Combine, Pipe, Sweep, Rib, Web, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
+// is made in (Create Sketch, Extrude, Hole, Emboss, Engrave, Fillet, Combine, Pipe, Sweep, Rib, Web, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane, Insert SVG and DXF, the canvas dialogs, Interference), closed
 // again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
 // click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
 
 import { toWorld } from "../geom/frame.js";
-import { curvePolyline } from "../sketch/geom.js";
+import { asModel, curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation } from "../kernel/types.js";
 import type { SketchView } from "../ops/cadops.js";
+import type { CanvasView } from "../ops/canvas.js";
 import { isPlaneCommand } from "../ops/constructplane.js";
+import { sketchHolePoints } from "../ops/hole.js";
 import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
@@ -21,7 +23,9 @@ import { solidPatternFromParams } from "../ui/dialogs/solidPattern.js";
 import { NO_SECTION, sameSection, type SectionState } from "../ops/section.js";
 import { sectionDialogFromParams } from "../ui/section/dialog.js";
 import { isSolidPattern, patternFeatures } from "../ops/bodyPattern.js";
-import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
+import { newCalibrateDialog, newEditCanvasDialog, newInsertCanvasDialog, newStraightenDialog, newTraceDialog } from "../ui/dialogs/canvas.js";
+import { chamferFields, embossFields, engraveFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../ui/dialogs/calls.js";
+import { openingInsert } from "../ui/dialogs/insertSvg.js";
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
 import { ribDialogFromParams } from "../ui/dialogs/ribCalls.js";
 import { primitiveDialogFromParams } from "../ui/dialogs/primitiveCalls.js";
@@ -174,6 +178,19 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
         const edges = picked && !picked.all ? picked.refs.map((ref, i) => ({ body: "", index: i, ref, label: `Edge ${i + 1}` })) : [];
         return { kind: "chamfer", edges, ...chamferFields(p), ...(picked?.all ? { all: picked.refs[0]!.step } : {}) };
       }
+      if (call.id === "solid.hole") {
+        const { editing: _editing, ...card } = holeDialogFromParams("", (call.params ?? {}) as Record<string, unknown>);
+        return card;
+      }
+      if (call.id === "solid.emboss" || call.id === "solid.engrave") {
+        const p = (call.params ?? {}) as Record<string, unknown>;
+        const sketch = typeof p["sketch"] === "string" ? p["sketch"] : null;
+        if (call.id === "solid.engrave") return { kind: "engrave", sketch, ...engraveFields(p) };
+        const picked = Array.isArray(p["profiles"]) ? p["profiles"] : null;
+        return { kind: "emboss", sketch, profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [], ...(picked ? {} : { all: true as const }), ...embossFields(p) };
+      }
+      if (call.id.startsWith("canvas.")) return canvasDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>, snap);
+      if (call.id === "requirement.clearance" || call.id.startsWith("assembly.intended_contact.")) return interferenceDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>);
       if (call.id !== "sketch.redefine") return null;
       const p = (call.params ?? {}) as { sketch?: unknown; plane?: unknown; flip?: unknown };
       const flip = p.flip === "x" || p.flip === "y" ? p.flip : p.flip === false ? "plane" : "keep";
@@ -181,6 +198,72 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
     }
     case "sketch.edit":
       return sketchDialogOf(call.command, call.params as Record<string, unknown>);
+    default:
+      return null;
+  }
+}
+
+/** The Interference dialog as it stands when Make Requirement, or Mark or Unmark as Intended, is pressed in it. */
+function interferenceDialogOf(id: string, p: Record<string, unknown>): Dialog {
+  const text = (key: string) => (typeof p[key] === "string" ? p[key] : "");
+  return {
+    kind: "interference",
+    bodies: [],
+    // A pair that does not overlap is listed only within the clearance typed: its minimum is not enough for that, its maximum is.
+    clearance: id === "requirement.clearance" ? String(p["max_mm"] ?? p["min_mm"]) : "0",
+    pair: `${text("a")} · ${text("b")}`,
+    reason: text("reason"),
+    minimum: id === "requirement.clearance" ? String(p["min_mm"]) : "",
+    prose: text("prose"),
+  };
+}
+
+/** The canvas a call names, by its step id or name (absent: the last one, as canvas.to_sketch takes it). */
+function canvasNamed(snap: Snapshot | null | undefined, key: unknown): CanvasView | undefined {
+  const all = snap?.state.canvases ?? [];
+  return key === undefined ? all.at(-1) : (all.find((c) => c.id === key) ?? all.find((c) => c.name === key));
+}
+
+/** The points of its image a canvas.to_sketch traces: each region's, or `at`'s one or several. */
+function tracedAt(p: Record<string, unknown>): [number, number][] {
+  const at = Array.isArray(p["regions"]) ? p["regions"].map((r) => o2(r)["at"]) : isXY(p["at"]) ? [p["at"]] : Array.isArray(p["at"]) ? p["at"] : [];
+  return at.filter(isXY).map((q) => [q[0], q[1]]);
+}
+
+/** A canvas command's card, with the values the call sends; null for one made without a dialog (Frame in Sketch, Delete). */
+function canvasDialogOf(id: string, p: Record<string, unknown>, snap?: Snapshot | null): Dialog | null {
+  if (id === "canvas.insert") return newInsertCanvasDialog(`${typeof p["name"] === "string" ? p["name"] : "Canvas"}${/\.\w+$/.exec(String(p["path"]))?.[0] ?? ""}`, false, p["frame"] !== undefined && p["frame"] !== false);
+  const v = canvasNamed(snap, p["canvas"]);
+  if (!v) return null;
+  const text = (q: unknown): [string, string] => (isXY(q) ? [String(q[0]), String(q[1])] : ["", ""]);
+  switch (id) {
+    case "canvas.edit": {
+      const now = newEditCanvasDialog(v);
+      const num = (key: string, was: string) => (typeof p[key] === "number" ? String(p[key]) : was);
+      const flag = (key: string, was: boolean) => (typeof p[key] === "boolean" ? p[key] : was);
+      return {
+        ...now,
+        ...(isXY(p["center"]) ? { x: String(p["center"][0]), y: String(p["center"][1]) } : {}),
+        name: typeof p["name"] === "string" ? p["name"] : now.name,
+        width: num("width", now.width),
+        angle: num("angle", now.angle),
+        opacity: num("opacity", now.opacity),
+        flip: flag("flip", now.flip),
+        visible: flag("visible", now.visible),
+        locked: flag("locked", now.locked),
+      };
+    }
+    case "canvas.calibrate":
+      return { ...newCalibrateDialog(v), a: text(p["a"]), b: text(p["b"]), picked: 2, distance: `${String(p["distance"])} mm` };
+    case "canvas.straighten": {
+      const angle = typeof p["angle"] === "number" ? p["angle"] : 0;
+      return { ...newStraightenDialog(v), a: text(p["a"]), b: text(p["b"]), picked: 2, direction: angle === 0 ? "horizontal" : angle === 90 ? "vertical" : "angle", angle: String(angle) };
+    }
+    case "canvas.to_sketch": {
+      const card = newTraceDialog(v), points = tracedAt(p);
+      const t = Array.isArray(p["regions"]) ? o2(p["regions"][0])["tolerance"] : p["tolerance"];
+      return { ...card, points, tolerance: typeof t === "number" ? String(t) : card.tolerance, active: points.length ? points.length - 1 : null };
+    }
     default:
       return null;
   }
@@ -223,6 +306,24 @@ function sketchDialogOf(command: string, p: Record<string, unknown>): Dialog | n
   const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   const idOrNull = (v: unknown) => (typeof v === "string" ? v : null);
   switch (command) {
+    case "sketch.insert_svg":
+    case "sketch.insert_dxf": {
+      const format = command === "sketch.insert_dxf" ? "dxf" : "svg";
+      const at = isXY(p["at"]) ? p["at"] : [0, 0];
+      const plane = planeLabel(p["plane"], "keep");
+      return {
+        ...openingInsert(`${typeof p["name"] === "string" ? p["name"] : "Drawing"}.${format}`),
+        format,
+        plane: null,
+        planeLabel: plane,
+        align: p["align"] === "origin" ? "origin" : "center",
+        x: String(at[0]),
+        y: String(at[1]),
+        scale: fieldText(p["scale"], "", "1").trim(),
+        angle: fieldText(p["angle"], "", "0").trim(),
+        simplify: fieldText(p["simplify"], "", "0").trim(),
+      };
+    }
     case "sketch.offset":
       return {
         kind: "offset",
@@ -374,6 +475,34 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));
       // The round wall a thread runs on; the bodies a coil or a basic solid is applied to.
       if (call.id === "solid.thread") out.push(at({ face: p["face"] }));
+      // Where a hole is drilled: its point on a face, or the points of its sketch.
+      if (call.id === "solid.hole") {
+        const q = p["position"], sk = typeof p["sketch"] === "string" ? sketchOf(before, p["sketch"]) : null;
+        if (Array.isArray(q) && q.length === 3 && q.every((x) => typeof x === "number")) out.push(v3(q));
+        const only = Array.isArray(p["points"]) ? p["points"] : null;
+        const sites = only ?? (sk ? sketchHolePoints(asModel(sk)) : []);
+        for (const pt of sk?.points ?? []) if (sites.includes(pt.id)) out.push(v3(toWorld(sk!.frame, [pt.pos[0], pt.pos[1]])));
+      }
+      // The regions an emboss raises and the curves an engrave follows, then the face they go on.
+      if (call.id === "solid.emboss" || call.id === "solid.engrave") {
+        const sk = sketchOf(before, p["sketch"]);
+        for (const pick of Array.isArray(p["profiles"]) ? p["profiles"] : []) {
+          const pt = o2(pick)["point"];
+          if (sk && isXY(pt)) out.push(v3(toWorld(sk.frame, [pt[0], pt[1]])));
+        }
+        for (const c of Array.isArray(p["curves"]) ? p["curves"] : []) out.push(sk ? curveMiddle(sk, String(c)) : null);
+        out.push(at({ face: p["face"] }));
+      }
+      if (call.id === "solid.remove") for (const b of Array.isArray(p["bodies"]) ? p["bodies"] : []) out.push(named(b));
+      if (call.id === "mesh.convert") out.push(named(p["body"]));
+      // The two bodies a requirement or an intended contact is about.
+      if (call.id.startsWith("requirement.") || call.id.startsWith("assembly.intended_contact.")) for (const b of [p["a"], p["b"]]) if (b !== undefined) out.push(named(b));
+      // The two points a canvas is calibrated or straightened by, and the regions traced on it.
+      if (call.id === "canvas.calibrate" || call.id === "canvas.straighten" || call.id === "canvas.to_sketch") {
+        const v = canvasNamed(before, p["canvas"]);
+        const pts = call.id === "canvas.to_sketch" ? tracedAt(p) : [p["a"], p["b"]].filter(isXY);
+        if (v) for (const q of pts) out.push(v3(toWorld(v.frame, q)));
+      }
       // The body split, then the planes, faces, bodies or curves that cut it.
       if (call.id === "solid.split_body") {
         out.push(named(p["body"]));
@@ -415,6 +544,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       }
       break;
     case "sketch.edit":
+      if (call.command === "sketch.insert_svg" || call.command === "sketch.insert_dxf") out.push(at(p["plane"]));
       if (call.command === "sketch.project" || call.command === "sketch.intersect") for (const r of Array.isArray(p["refs"]) ? p["refs"] : []) out.push(at(r));
       break;
     case "solid.extrude": {

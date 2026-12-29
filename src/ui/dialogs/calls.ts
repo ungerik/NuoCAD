@@ -186,6 +186,40 @@ export function embossCall(d: Extract<Dialog, { kind: "emboss" }>, shown: readon
   return { op: "execute", id: "solid.emboss", params: { sketch: d.sketch!, ...params, ...(asDefault ? {} : { profiles: profilePicks(d.profiles) }) } };
 }
 
+/** A recorded Target Face (an emboss's or an engrave's) as the dialog holds it, or null. */
+function targetFace(v: unknown): Extract<Dialog, { kind: "emboss" }>["face"] {
+  const f = v as { step?: unknown; role?: unknown } | null | undefined;
+  return f && typeof f.step === "string" && typeof f.role === "string" ? { ref: { step: f.step, role: f.role }, label: f.role } : null;
+}
+
+/** The Emboss dialog's fields for a recorded solid.emboss, but its profiles. */
+export function embossFields(p: Readonly<Record<string, unknown>>): Pick<Extract<Dialog, { kind: "emboss" }>, "face" | "depth" | "mode" | "offsetX" | "offsetY" | "angle"> {
+  const num = (v: unknown, unit: string) => (typeof v === "number" ? `${v} ${unit}` : "");
+  return {
+    face: targetFace(p["face"]),
+    depth: `${Number(p["depth"])} mm`,
+    mode: p["mode"] === "deboss" ? "deboss" : "emboss",
+    offsetX: num(p["offset_x"], "mm"),
+    offsetY: num(p["offset_y"], "mm"),
+    angle: num(p["angle"], "deg"),
+  };
+}
+
+/** The Engrave dialog's fields for a recorded solid.engrave. */
+export function engraveFields(p: Readonly<Record<string, unknown>>): Pick<Extract<Dialog, { kind: "engrave" }>, "curves" | "face" | "shape" | "angle" | "tip" | "diameter" | "depth"> {
+  const t = (p["tool"] ?? {}) as { shape?: unknown; angle?: unknown; tip_diameter?: unknown; diameter?: unknown; depth?: unknown };
+  const num = (v: unknown, unit: string, empty = "") => (typeof v === "number" ? `${v} ${unit}` : empty);
+  return {
+    curves: Array.isArray(p["curves"]) ? p["curves"].map(String) : [],
+    face: targetFace(p["face"]),
+    shape: t.shape === "ball" || t.shape === "flat" ? t.shape : "v",
+    angle: num(t.angle, "deg", "90 deg"),
+    tip: num(t.tip_diameter, "mm"),
+    diameter: num(t.diameter, "mm", "2 mm"),
+    depth: num(t.depth, "mm"),
+  };
+}
+
 /** The Engrave dialog's call (NuoCAD's own solid.engrave): the sketch, its picked curves (none: every drawn curve, the
  *  key left out), the tool as its shape takes it (a V's empty Tip Diameter left out), and the face when one is picked. */
 export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | string {

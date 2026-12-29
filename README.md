@@ -266,11 +266,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: twenty-seven scripted demos that together show most construction commands (still without a demo: the
-  plan-scan ones — SVG and DXF import, canvases, emboss, engrave — parameters, requirements and intended contacts, STEP
-  and mesh imports, mesh conversion, `sketch.insert_geometry`, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in
-  `tests/sessions.test.ts`),
-  watched in the app and then
+- **Feature demos**: thirty-four scripted demos that together show the construction commands (still without a demo:
+  `sketch.insert_geometry` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`), watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
   [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from

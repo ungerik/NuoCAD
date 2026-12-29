@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { addAudio, audioOf } from "../src/project/audio.js";
-import { readProject, writeProject, type Project } from "../src/project/container.js";
+import { assetsOf, readProject, writeProject, type Project } from "../src/project/container.js";
 import { addEvidence, evidenceFile, evidenceOf, EVIDENCE_INDEX } from "../src/project/evidence.js";
 import { projectUpTo } from "../src/project/handover.js";
 import { logIdOf } from "../src/project/track-file.js";
@@ -40,7 +40,7 @@ describe("a demo taken over", () => {
       for (const k of [1, Math.ceil(n / 2), n]) {
         const cut = projectUpTo(project, k);
         const rt = new CadRuntime(kernel, solver);
-        const r = rt.handle({ kind: "open", log: cut.log });
+        const r = rt.handle({ kind: "open", log: cut.log, assets: assetsOf(cut) }); // as the app opens it (src/ui/file.ts)
         expect(r.kind === "opened" && r.ok, `${file} at ${k}`).toBe(true);
         expect(compareFingerprints(golden.entries[k - 1]!.fingerprint, fingerprint(rt.ops), golden.tolerances), `${file} at ${k}`).toEqual([]);
         expect(logIdOf(cut.log).revision).toBe(k);

@@ -43,7 +43,7 @@ import { stepPicks } from "../dialogs/stepPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { newMaterialDialog } from "../materialDialog";
 import { isUnmet } from "../../ops/requirements";
-import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
+import { chamferFields, embossFields, engraveFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
 import { ribDialogFromParams } from "../dialogs/ribCalls";
 import { primitiveDialogFromParams } from "../dialogs/primitiveCalls";
@@ -788,23 +788,7 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.engrave") {
     const p = params.params;
-    const t = (p["tool"] ?? {}) as { shape?: unknown; angle?: unknown; tip_diameter?: unknown; diameter?: unknown; depth?: unknown };
-    const num = (v: unknown, unit: string, empty = "") => (typeof v === "number" ? `${v} ${unit}` : empty);
-    const f = p["face"] as { step?: unknown; role?: unknown } | undefined;
-    const face = f && typeof f.step === "string" && typeof f.role === "string" ? { ref: { step: f.step, role: f.role }, label: f.role } : null;
-    const shape = t.shape === "ball" || t.shape === "flat" ? t.shape : "v";
-    s.openDialog({
-      kind: "engrave",
-      sketch: String(p["sketch"]),
-      curves: Array.isArray(p["curves"]) ? p["curves"].map(String) : [],
-      face,
-      shape,
-      angle: num(t.angle, "deg", "90 deg"),
-      tip: num(t.tip_diameter, "mm"),
-      diameter: num(t.diameter, "mm", "2 mm"),
-      depth: num(t.depth, "mm"),
-      editing: step,
-    });
+    s.openDialog({ kind: "engrave", sketch: String(p["sketch"]), ...engraveFields(p), editing: step });
     return;
   }
   if (params.command === "solid.pipe" || params.command === "solid.sweep") {
@@ -891,19 +875,11 @@ export async function editFeature(step: string): Promise<void> {
   if (params.command === "solid.emboss") {
     const p = params.params;
     const { profiles, defaults } = stepProfiles(params);
-    const num = (v: unknown, unit: string) => (typeof v === "number" ? `${v} ${unit}` : "");
-    const f = p["face"] as { step?: unknown; role?: unknown } | undefined;
-    const face = f && typeof f.step === "string" && typeof f.role === "string" ? { ref: { step: f.step, role: f.role }, label: f.role } : null;
     s.openDialog({
       kind: "emboss",
       sketch: String(p["sketch"]),
       profiles,
-      face,
-      depth: `${Number(p["depth"])} mm`,
-      mode: p["mode"] === "deboss" ? "deboss" : "emboss",
-      offsetX: num(p["offset_x"], "mm"),
-      offsetY: num(p["offset_y"], "mm"),
-      angle: num(p["angle"], "deg"),
+      ...embossFields(p),
       editing: step,
       ...(defaults ? { defaults } : {}),
       ...(p["profiles"] === "all" ? { all: true as const } : {}),
