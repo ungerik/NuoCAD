@@ -42,6 +42,6 @@ describe("how often a fillet calls OCCT", () => {
     kernel.fillet(made.body!, rim, 6);
     // The kernel hands back the edge where a ball meets the pin, or the round, as a spline of up to 200 spans, and a look
     // at each of them would take many times as many.
-    expect(calls()).toBeLessThan(20_000);
+    expect(calls()).toBeLessThan(3000);
   });
 });

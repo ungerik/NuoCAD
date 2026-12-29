@@ -959,11 +959,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
-- **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
-  scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
-  families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
-  `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay; and measuring the module's size again after KM2's first family.
+- **State 2026-12-29:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
+  scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. KM2 (the operations in six families) is
+  under way; the family of rounds and walls is built: `docs/kernel-km2-rounds.md`. Left for later on purpose: publishing
+  the first module, which needs the owner's yes; its own line in `licenses/sources.txt` and in the written offer, which
+  come with it; counting who holds a body, which KM3 (the switch) brings into replay; and projecting the module's size
+  for all families again (the family of rounds and walls added 0.42 MB compressed).
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
@@ -1374,6 +1375,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   round bosses packed closer than two walls trapped on 6 of 1,102 plates. *(Decided by the owner, 2026-12-24)*: a known
   limit until the kernel is isolated; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
   bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
+- **A check that is never made:** `facesApart` measures between points when OCCT finds no nearest points between two faces
+  about one axis or centre, but `shapeDistance` answers "infinitely far" there instead of failing. A wall that came out too
+  thin round a bore could pass `checkedShell`. No such part is known. The kernel module does the same
+  (`faces_apart` in `kernel/ops/src/shell/source.rs`), so that both agree; to be changed after step KM3 (the app switches to
+  the module), when the module is the only one left to change.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
   Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.
