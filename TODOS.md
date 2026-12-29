@@ -952,10 +952,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
   families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay. **2026-12-29:** the first family of KM2, solids and reads, is moved, and the size is measured again
-  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later). Two more families are moved the same
-  day: STEP files with solids from meshes, and sections with outlines (`docs/kernel-km2-exchange-sections.md`). The module
-  still refuses a STEP body that mixes faces with surfaces and faces of triangles alone, which no test has.
+  brings into replay. **2026-12-29:** four families of KM2 are moved: solids and reads, with the size measured
+  again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
+  (`docs/kernel-km2-rounds.md`), and STEP files with solids from meshes and sections with outlines
+  (`docs/kernel-km2-exchange-sections.md`). The module still refuses a STEP body that mixes faces with surfaces and faces of
+  triangles alone, which no test has.
   - **The colours of an assembly's STEP file come in an order that changes from run to run,** in today's adapter too, so the
     comparison now and then reports one test. Open for the owner before step KM3 (the switch); recommended: the comparison
     takes the blocks of colours in any order now, and the module writes a fixed order after the switch
@@ -964,6 +965,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
   - **A reproduction file loses the sign of a zero** because it is written with `JSON.stringify` (`docs/kernel-api.md`,
     "Reproduction files"), so a failure that hangs on `-0` may not repeat when it is run again.
+  - **Offset naming of two cylinders with one centre:** when two faces about one axis with one centre (a cylinder inside
+    another) are offset together, the second is named and attributed after the first (`side#2`) in both today's adapter
+    and the module, because `carriedTopology` matches by centre; to change after step KM3 (the switch), when the module is
+    the only one left to change.
+  - **OOM handle leak in `nk_shapes::add` (`kernel/occt/shim/guard.hxx`):** when a list of shapes is handed out and memory
+    runs out while the vector grows, one `nk_shape` handle leaks; very unlikely, older than the rounds-and-walls change.
+  - **A helical wall cannot be thickened:** both kernels read a radius of curvature of next to nothing (1e-14 mm) off it and
+    refuse, since the check looks between the knots of its spline (`curvatureRadii` in `src/kernel/replicad.ts`,
+    `kernel/geom/src/curvature.rs`). Kept as today until after step KM3 (the switch).
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
@@ -1357,6 +1367,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   round bosses packed closer than two walls trapped on 6 of 1,102 plates. *(Decided by the owner, 2026-12-24)*: a known
   limit until the kernel is isolated; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
   bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
+- **A check that is never made:** `facesApart` measures between points when OCCT finds no nearest points between two faces
+  about one axis or centre, but `shapeDistance` answers "infinitely far" there instead of failing. A wall that came out too
+  thin round a bore could pass `checkedShell`. No such part is known. The kernel module does the same
+  (`faces_apart` in `kernel/ops/src/shell/source.rs`), so that both agree. A chamfer has the same gap: "infinitely far"
+  counts as clear where it looks whether a bevel runs into another face, and a corner's point into another part. Both the
+  shell and the chamfer are to be changed after step KM3 (the app switches to the module), when the module is the only one
+  left to change.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
   Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.

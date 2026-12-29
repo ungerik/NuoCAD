@@ -43,6 +43,14 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   // One optional value given, one left out.
   ask({ op: "fillet", body, edges: [upright.midpoint], radius: 2, namedOn: [block.body] });
   ask({ op: "fillet", body, edges: "all", radius: 1, names: { topology: cut.topology, blend: { before: "round:", after: "" } } });
+  const byRole = (t: Topology, role: string) => t.faces.find((f) => f.role === role)!;
+  const [front, , end] = ["-y", "+y", "+x"].map((role) => byRole(block.topology, role).index);
+  ask({ op: "chamfer", body, edges: [upright.midpoint], size: { distance: 1, distance2: 2, angle: null, flip: false, corner: "chamfer" }, namedOn: [block.body] });
+  ask({ op: "fullRound", body: block.body, faces: [front!, end!, byRole(block.topology, "+y").index] });
+  const hollow = ask({ op: "shell", body: block.body, open: [byRole(block.topology, "+z").index], options: { thickness: 1, direction: "inside", tangentChain: false } });
+  ask({ op: "draftFaces", source: block, faces: [{ index: end!, pull: [0, 0, 1] }], neutral: { origin: [0, 0, 0], normal: [0, 0, 1] }, angle: 5 });
+  const sheet = ask({ op: "offsetFaces", source: hollow, faces: [hollow.topology.faces[0]!.index], distance: 2, tolerance: 1e-4, chain: false, solid: false });
+  ask({ op: "thicken", source: sheet, thickness: 1.5, symmetric: true });
   ask({ op: "tessellate", body, purpose: "display", tolerance: 0.1 });
   ask({ op: "tessellate", body, purpose: "print", tolerance: 0.1 });
   ask({ op: "measure", body });

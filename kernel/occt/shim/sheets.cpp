@@ -57,6 +57,7 @@ int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_
     nk::step("sew");
     sewing.Perform(nk::indicator()->Start());
     nk::check_stopped();
+    if (sewing.SewedShape().IsNull()) throw nk::NotBuilt{"the sewing made nothing"};
     *out = new nk_shape{sewing.SewedShape()};
   });
 }

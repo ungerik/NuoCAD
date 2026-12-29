@@ -8,14 +8,12 @@ adapter, `src/kernel/replicad.ts`, until step KM3 (the switch).
 
 ## The result
 
-On the whole test suite and every recorded session, with `main` at 0.17.0 merged in, the seven methods agree with today's
-adapter on every number, to the last bit, and on every name and every refusal. What differs is text in STEP files, for two
-explained reasons below: in five tests by the sign of a zero, and in some runs in a sixth test by the order of an assembly's
-colours. The comparison was `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test`: 9,736 tests
-passed and 9 failed. Six are the explained ones. The other three ran into a time limit, as every call was done twice on a
-machine that ran the same comparison for three other branches: "keeps the check's cost reasonable on a component of about 30
-steps" in `tests/paste-new-moved.test.ts` and two tests of `tests/sweep-twist.test.ts`. Run by themselves afterwards, all
-three pass in the comparison.
+On the whole test suite and every recorded session, with the solids and the rounds of `main` at 0.17.2 merged in, the seven
+methods agree with today's adapter on every number, to the last bit, and on every name and every refusal. What differs is
+text in STEP files, for two explained reasons below: in five tests by the sign of a zero, and in some runs in a sixth test by
+the order of an assembly's colours. The comparison was
+`bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test`: 9,740 tests passed, and the 6 that failed
+are these.
 
 | Method | Calls compared | Refused by both | Differ |
 |---|---|---|---|
@@ -129,8 +127,8 @@ step KM4 (removing replicad); it is now `kernel/geom/src/curve.rs`, with Rust te
   calls, within 0.6 MB. A leak of 8 KB a call, made on purpose, showed as 8 MB per 1,000 calls.
 - **Colours.** Each of the 256 values of a colour's channel comes out as the same number in the file as from today's
   adapter.
-- **Size.** The module grew from 17,603,118 to 18,616,662 bytes uncompressed: 0.44 MB for sections and outlines, 0.57 MB for
-  exchange, which brings OCCT's writer for STEP documents.
+- **Size.** By these two families alone the module grew from 17,603,118 to 18,616,662 bytes uncompressed: 0.44 MB for
+  sections and outlines, 0.57 MB for exchange, which brings OCCT's writer for STEP documents.
 
 ## What it took
 

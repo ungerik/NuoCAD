@@ -70,6 +70,68 @@ describe("beside today's adapter", () => {
       expect(module).toBeTypeOf("string");
     }
   });
+
+  // A box of 40 × 30 × 20 on each, its faces in the order the kernel has them.
+  const box = (k: Slice) => k.primitive({ kind: "box", size: [40, 30, 20] }, FLAT);
+  type Box = ReturnType<typeof box>;
+  const face = ({ topology }: Box, role: string) => topology.faces.find((f) => f.role === role)!.index;
+  const size = { distance: 2, distance2: null, angle: null, flip: false, corner: "mitre" } as const;
+  const walls = { thickness: 2, direction: "inside", tangentChain: false } as const;
+  const level = { origin: [0, 0, 0], normal: [0, 0, 1] } as const;
+  const all = (b: Box) => b.topology.faces.map((f) => f.index);
+  const sheet = (k: Slice, b: Box) => k.offsetFaces(b, [face(b, "+z")], 1, 1e-4, false, false);
+
+  it.each<[string, (k: Slice, b: Box) => unknown]>([
+    ["a chamfer of no edge", (k, b) => k.chamfer(b.body, [], size)],
+    ["a chamfer where no edge is", (k, b) => k.chamfer(b.body, [[1, 1, 1]], size)],
+    ["a chamfer of no length", (k, b) => k.chamfer(b.body, "all", { ...size, distance: 0 })],
+    ["a chamfer whose length is no number", (k, b) => k.chamfer(b.body, "all", { ...size, distance: NaN })],
+    ["a chamfer whose second length is no number", (k, b) => k.chamfer(b.body, "all", { ...size, distance2: Infinity })],
+    ["a chamfer at half a turn", (k, b) => k.chamfer(b.body, "all", { ...size, angle: Math.PI })],
+    ["a chamfer at an angle that is no number", (k, b) => k.chamfer(b.body, "all", { ...size, angle: NaN })],
+    ["a chamfer larger than the body", (k, b) => k.chamfer(b.body, "all", { ...size, distance: 25 })],
+    ["a full round of one face three times", (k, b) => k.fullRound(b.body, [0, 0, 0])],
+    ["a full round of a face the body lacks", (k, b) => k.fullRound(b.body, [0, 1, 99])],
+    ["a shell with every face open", (k, b) => k.shell(b.body, all(b), walls)],
+    ["a shell of a face the body lacks", (k, b) => k.shell(b.body, [7], walls)],
+    ["a shell without a thickness", (k, b) => k.shell(b.body, [], { ...walls, thickness: 0 })],
+    ["a shell whose thickness is no number", (k, b) => k.shell(b.body, [], { ...walls, thickness: NaN })],
+    ["a shell that fills the body", (k, b) => k.shell(b.body, [], { ...walls, thickness: 10 })],
+    ["a shell of a sheet", (k, b) => k.shell(sheet(k, b).body, [], walls)],
+    ["a draft too steep", (k, b) => k.draftFaces(b.body, b.topology, [{ index: face(b, "+x"), pull: [0, 0, 1] }], level, 89.9)],
+    ["a draft of a face square to its pull", (k, b) => k.draftFaces(b.body, b.topology, [{ index: face(b, "+z"), pull: [0, 0, 1] }], level, 5)],
+    ["an offset of no face", (k, b) => k.offsetFaces(b, [], 1, 1e-4, false, false)],
+    ["an offset of a face the body lacks", (k, b) => k.offsetFaces(b, [6], 1, 1e-4, false, false)],
+    ["an offset by what is no number", (k, b) => k.offsetFaces(b, [0], NaN, 1e-4, false, false)],
+    ["an offset too far", (k, b) => k.offsetFaces(b, [0], 1e8, 1e-4, false, false)],
+    ["an offset without a tolerance", (k, b) => k.offsetFaces(b, [0], 1, 0, false, false)],
+    ["an offset that folds a round", (k) => {
+      const pin = k.primitive({ kind: "cylinder", radius: 3, height: 10 }, FLAT);
+      return k.offsetFaces(pin, [pin.topology.faces.find((f) => f.role === "side")!.index], -3, 1e-4, false, false);
+    }],
+    ["a solid thickened", (k, b) => k.thicken(b.body, 1, false, b.topology)],
+    ["a sheet thickened by nothing", (k, b) => {
+      const s = sheet(k, b);
+      return k.thicken(s.body, 0, false, s.topology);
+    }],
+    ["a sheet thickened by what is no number", (k, b) => {
+      const s = sheet(k, b);
+      return k.thicken(s.body, Infinity, true, s.topology);
+    }],
+  ])("refuses %s in the same words", (_, ask) => {
+    const [today, module] = both((k) => ask(k, box(k)));
+    expect(module).toEqual(today);
+    expect(module).toBeTypeOf("string");
+  });
+
+  it("offsets by nothing and by a distance, open and closed, with the same names", () => {
+    const [today, module] = both((k) => {
+      const b = box(k);
+      return [0, 2, -2].flatMap((distance) => [true, false].map((solid) => k.offsetFaces(b, all(b), distance, 1e-4, true, solid).topology.faces.map((f) => [f.role, f.center])));
+    });
+    expect(module).toEqual(today);
+    expect(module).toHaveLength(6);
+  });
 });
 
 describe("a face", () => {
@@ -133,6 +195,41 @@ describe("a round over helical walls", () => {
     expect(module).toEqual(today);
     if (operation === "join") expect(module).toMatch(/runs over a boss \(bar:/);
     else expect((module as { roles: string[] }).roles.some((r) => r.startsWith("bar:"))).toBe(low === 14);
+  });
+});
+
+// No recorded part has such walls where these operations measure or join, and they were refused before the module took them.
+describe("a body with helical walls", () => {
+  const corners: Vec2[] = [[-2, -2], [2, -2], [2, 2], [-2, 2]];
+  const square: ProfileLoop = { segments: corners.map((from, i) => ({ kind: "line", from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) };
+  const from: Vec3 = [20, 10, -1];
+  const bar = replicad.sweepPath({ frame: at(from), outer: square, holes: [] }, { pieces: [{ kind: "line", from, to: [20, 10, 13], curveId: "p" }] }, "perpendicular", 60);
+  const bored = replicad.boolean("cut", roled(replicad.primitive({ kind: "box", size: [40, 20, 12] }, FLAT)), [roled(bar, "bar:")]);
+  const bodies = handed(bored.body!), names = bored.topology.faces.map((f) => f.role);
+  const face = (role: string) => names.indexOf(role);
+  const said = (k: Slice, made: { body: Body; topology: Topology }) => ({ names: made.topology.faces.map((f) => f.role), volume: k.measure(made.body).volume_mm3!.toFixed(5) });
+
+  it.each<[string, (k: Slice, body: Body) => { body: Body; topology: Topology }]>([
+    ["bevelled with mitred corners", (k, body) => k.chamfer(body, bored.topology.edges.filter((e) => e.midpoint[0] < 1e-6).map((e) => e.midpoint), { distance: 1, distance2: null, angle: null, flip: false, corner: "mitre" })],
+    ["rounded over one end", (k, body) => k.fullRound(body, [face("-y"), face("+x"), face("+y")])],
+    ["with a wall leaned", (k, body) => k.draftFaces(body, bored.topology, [{ index: face("+x"), pull: [0, 0, 1] }], { origin: [0, 0, 0], normal: [0, 0, 1] }, 5)],
+  ])("is %s as today", (_, make) => {
+    const [today, module] = both((k) => said(k, make(k, bodies[kernels.indexOf(k)]!)));
+    expect(module).toEqual(today);
+    expect(module).toHaveProperty("volume");
+  });
+
+  // The thickening reads a radius of next to nothing off such a wall, on both.
+  it.each<[string, RegExp, (k: Slice, body: Body) => unknown]>([
+    ["hollowed", /has a modeled thread or coil/, (k, body) => k.shell(body, [face("+z")], { thickness: 1, direction: "inside", tangentChain: false }).topology],
+    ["thickened from one of them", /collapses bar:side/, (k, body) => {
+      const sheet = k.offsetFaces({ body, topology: bored.topology }, [names.findIndex((n) => n.startsWith("bar:side"))], 0, 1e-4, false, false);
+      return k.thicken(sheet.body, 0.5, false, sheet.topology).topology;
+    }],
+  ])("is refused being %s in today's words", (_, why, make) => {
+    const [today, module] = both((k) => make(k, bodies[kernels.indexOf(k)]!));
+    expect(module).toMatch(why);
+    expect(module).toBe(today);
   });
 });
 

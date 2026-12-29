@@ -42,8 +42,9 @@ public:
   /// What `copy` answered for; a part that is no copy is itself.
   TopoDS_Shape original(const TopoDS_Shape& part) const;
 
-  /// A shape made from the copies, with the original in place of every copy that is still like it.
-  TopoDS_Shape restored(const TopoDS_Shape& shape);
+  /// A shape made from the copies, with the original in place of every copy that is still like it: exactly, or with
+  /// tolerances and corners that are off by no more than `slack`.
+  TopoDS_Shape restored(const TopoDS_Shape& shape, double slack = 0);
 
   /// Forgets what `restored` found: the shapes were changed since.
   void changed() { back.Clear(); }

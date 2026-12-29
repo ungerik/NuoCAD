@@ -10,6 +10,7 @@ import { FLAT, everyOperation } from "./exercise.js";
 import { CHECKED_BUILD, openForTests } from "./for-tests.js";
 import { stepFile } from "./module.js";
 import { bodiesIn } from "../../src/kernel/client/crossing.js";
+import type { Answers } from "../../src/kernel/generated/api.js";
 import type { ReplayState } from "../../src/ops/replay.js";
 import type { PrimitiveSolid } from "../../src/kernel/types.js";
 import { PilotCadOps } from "../../src/ops/cadops.js";
@@ -87,17 +88,33 @@ describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", () => {
     expect(module.liveObjects()).toBe(before);
   });
 
-  // Every operation, those that fail with half of their work done too.
+  // Every operation, and requests that fail: some at the first look, some with half of their work done (the chamfer, the
+  // draft and the thickening of the sheet, whose offset is built by then).
   it("is nothing once every body of a design is released", () => {
     const before = module.liveObjects();
-    const bodies = bodiesIn(everyOperation(module.kernel, stepFile()).map(({ result }) => (result.ok ? result.value : null))), [body] = bodies;
+    const steps = everyOperation(module.kernel, stepFile()), bodies = bodiesIn(steps.map(({ result }) => (result.ok ? result.value : null))), [body] = bodies;
+    const block = steps[0]!.result, source = block.ok ? (block.value as Answers["primitive"]) : null!;
+    const corner = module.kernel.request({ op: "offsetFaces", source, faces: [0, 2, 1], distance: 0, tolerance: 1e-4, chain: false, solid: false });
+    const sheet = corner.ok ? corner.value : null!;
+    bodies.push(sheet.body);
     const failures = [
       module.kernel.request({ op: "fillet", body: body!, edges: "all", radius: 50 }),
       module.kernel.request({ op: "tessellate", body: body!, purpose: "print", tolerance: -1 }),
       module.kernel.request({ op: "readStep", file: new Uint8Array([1, 2, 3]), up: "z", frame: "part" }),
+      module.kernel.request({ op: "chamfer", body: body!, edges: "all", size: { distance: 50, distance2: null, angle: null, flip: false, corner: "mitre" } }),
+      module.kernel.request({ op: "fullRound", body: body!, faces: [0, 1, 2] }),
+      module.kernel.request({ op: "shell", body: body!, open: [0], options: { thickness: 40, direction: "inside", tangentChain: false } }),
+      module.kernel.request({ op: "draftFaces", source, faces: [{ index: 0, pull: [0, 0, 1] }], neutral: { origin: [0, 0, 0], normal: [0, 0, 1] }, angle: 89.9 }),
+      module.kernel.request({ op: "offsetFaces", source, faces: [0], distance: 1e8, tolerance: 1e-4, chain: false, solid: false }),
+      module.kernel.request({ op: "thicken", source, thickness: 1, symmetric: false }),
+      module.kernel.request({ op: "thicken", source: sheet, thickness: -25, symmetric: false }),
       module.kernel.request({ op: "boolean", operation: "cut", target: { body: body!, faceRoles: [] }, tools: [{ body: body!, faceRoles: [] }] }),
     ];
-    expect(failures.slice(0, 3).map((f) => f.ok)).toEqual([false, false, false]);
+    for (const f of failures.slice(0, -1)) {
+      expect(f.ok).toBe(false);
+      if (!f.ok) expect(f.failure.detail).not.toMatch(/cannot be read/);
+    }
+    expect(failures.map((f) => (f.ok ? "" : f.failure.detail)).join()).toMatch(/the offset lost open edge/);
     expect(module.liveObjects()).toBeGreaterThan(before + bodies.length - 1);
     for (const b of bodies) module.kernel.instance.release(b.session, b.serial);
     expect(module.liveObjects()).toBe(before);

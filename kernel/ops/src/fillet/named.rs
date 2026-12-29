@@ -105,7 +105,12 @@ fn same_corner(a: &Corner, b: &Corner) -> Result<bool> {
 /// of a new block.
 pub fn named_edges(operation: &str, shape: &Shape, midpoints: &[Vec3], named_on: &[Option<Rc<Body>>]) -> Result<Shapes> {
     let skin = Skin::of(shape)?;
-    let now = corners(&skin)?;
+    Ok(named_places(operation, &skin, midpoints, named_on)?.into_iter().map(|k| skin.owners[k].edge.clone()).collect())
+}
+
+/// The same as places in the skin's `owners`.
+pub fn named_places(operation: &str, skin: &Skin, midpoints: &[Vec3], named_on: &[Option<Rc<Body>>]) -> Result<Vec<usize>> {
+    let now = corners(skin)?;
     let mut earlier: Vec<(*const Body, Skin)> = Vec::new();
     for body in named_on.iter().flatten() {
         if !earlier.iter().any(|x| x.0 == Rc::as_ptr(body)) {
@@ -142,5 +147,5 @@ pub fn named_edges(operation: &str, shape: &Shape, midpoints: &[Vec3], named_on:
             }
         }
     }
-    Ok(picked.into_iter().map(|k| now[k].edge.clone()).collect())
+    Ok(picked)
 }

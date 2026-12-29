@@ -59,7 +59,7 @@ describe("one body twice in a STEP file", () => {
     const text = kernel.writeStep("Two", [{ name: "First", body }, { name: "Second", body }]);
     for (const name of ["First", "Second"]) expect(text).toContain(`MANIFOLD_SOLID_BREP('${name}'`);
     // Points in space, which have three numbers: those on a face, in its two parameters, are not moved.
-    const [first, second] = text.split("MANIFOLD_SOLID_BREP('Second'").map((t) => [...t.matchAll(/CARTESIAN_POINT\('',\(([^,]*,[^,]*,[^)]*)\)\)/g)].some((m) => /-0\.(,|$)/.test(m[1]!)));
+    const [first, second] = text.split("MANIFOLD_SOLID_BREP('Second'").map((t) => [...t.matchAll(/CARTESIAN_POINT\('',\(([^,()]*,[^,()]*,[^,()]*)\)\)/g)].some((m) => /-0\.(,|$)/.test(m[1]!)));
     expect([first, second]).toEqual([true, false]);
   });
 });
