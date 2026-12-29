@@ -3,19 +3,23 @@
 
 mod body;
 mod boolean;
+mod curves;
 mod extrude;
 mod family;
 mod fault;
 mod fillet;
 mod measure;
+mod mesh_solid;
 mod names;
 mod overlay;
 mod parts;
 mod primitive;
+mod sections;
 mod step;
 mod surfaces;
 mod tessellate;
 mod trace;
+mod write_step;
 
 use body::Body;
 use fault::{Fault, Result, Told, missing};

@@ -1,21 +1,29 @@
 //! Reading STEP files. Translated from `readStep` of src/kernel/replicad.ts.
 
 use crate::fault::{Explain, Fault, Result, not_built, refused, unsupported};
+use crate::mesh_solid::triangulated;
 use crate::names::{faces_named, named_topology};
 use crate::parts::{faces_of, open_edge_count};
 use crate::trace;
 use nuocad_kernel_api::{FailureKind, StepFrame, StepUp, Topology};
 use nuocad_kernel_geom::js::to_fixed;
+use nuocad_kernel_geom::trimesh::TriMesh;
 use nuocad_kernel_occt::{Kind, Shape, Step, solid_from_shell};
 
 /// A body of a file.
 pub struct Read {
-    pub shape: Shape,
+    pub body: Source,
     pub topology: Topology,
     pub solid: bool,
     pub valid: bool,
     pub entity: Option<u32>,
     pub location: Option<Vec<f64>>,
+}
+
+pub enum Source {
+    Exact(Shape),
+    /// The triangles of a tessellated one, which has no surfaces.
+    Mesh(TriMesh),
 }
 
 /// The bodies of a file, and how many faces and edges lie in none.
@@ -54,9 +62,21 @@ fn read(bytes: &[u8], up: StepUp, frame: StepFrame, summary: &str) -> Result<(Ve
             // In its part's frame: the same shape with that place taken off.
             let own = if frame == StepFrame::Part && location.is_some() { at.unplaced()? } else { at.clone() };
             let mut shape = if shell { solid_from_shell(&own)? } else { own };
+            let location = location.map(|m| m.to_vec());
+            if let Some(mut mesh) = triangulated(&shape)? {
+                if up == StepUp::Y && frame == StepFrame::File {
+                    for p in mesh.positions.as_chunks_mut::<3>().0 {
+                        *p = [p[0], 0.0 - p[2], p[1]];
+                    }
+                }
+                let topology = Topology { vertices: Some(Vec::new()), ..Topology::default() };
+                let solid = mesh.is_closed();
+                out.push(Read { body: Source::Mesh(mesh), topology, solid, valid: true, entity, location });
+                return Ok(());
+            }
             for f in faces_of(&shape)? {
                 if f.is_bare()? {
-                    return Err(unsupported("readStep", "not supported yet: a body of tessellated geometry (triangles without surfaces)", summary));
+                    return Err(unsupported("readStep", "not supported yet: a body with faces that are triangles alone beside faces with surfaces", summary));
                 }
             }
             if up == StepUp::Y && frame == StepFrame::File {
@@ -65,7 +85,7 @@ fn read(bytes: &[u8], up: StepUp, frame: StepFrame, summary: &str) -> Result<(Ve
             let faces = faces_named(&shape, |k, _| Ok(format!("f{}", k + 1)))?;
             let topology = named_topology(&shape, faces)?;
             let valid = shape.is_valid()?;
-            out.push(Read { shape, topology, solid, valid, entity, location: location.map(|m| m.to_vec()) });
+            out.push(Read { body: Source::Exact(shape), topology, solid, valid, entity, location });
             Ok(())
         };
         for (solid, entity) in solids.iter().zip(&entities) {

@@ -32,6 +32,8 @@ pub enum Response {
     Share(Option<Facing>),
     Step(StepRead),
     Bytes(Bytes),
+    Curves(Vec<EdgeCurve>),
+    Regions(Vec<SectionRegion>),
     /// For the test of an answer that JSON cannot carry.
     Number(f64),
 }

@@ -15,12 +15,12 @@ import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js"
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import {
   KernelFailure, MIN_LENGTH_MM,
-  type Body, type BooleanOperation, type BooleanResult, type Extent, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type Measures,
-  type PrimitiveSolid, type Profile, type RoledBody, type StepFrame, type StepRead, type StepUp, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
+  type Body, type BooleanOperation, type BooleanResult, type EdgeCurve, type Extent, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type Measures,
+  type PrimitiveSolid, type Profile, type RoledBody, type SectionRegion, type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
-export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep"] as const satisfies readonly Method[];
+export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep", "writeStep", "writeStepAssembly", "meshToSolid", "section", "sectionRegions", "silhouette"] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
 const MODELLING_RANGE_MM = 1e7;
@@ -134,6 +134,41 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(this.ask("readStep", bytes, up, frame), summary);
   }
 
+  writeStep(product: string, bodies: readonly StepBody[]): string {
+    this.alive("writeStep");
+    const summary = `${bodies.length} bodies as ${JSON.stringify(product)}`;
+    return this.run(this.ask("writeStep", product, bodies), summary);
+  }
+
+  writeStepAssembly(products: readonly StepProduct[], root: number): string {
+    this.alive("writeStepAssembly");
+    const summary = `an assembly of ${products.length} products`;
+    const place = (i: number) => Number.isInteger(i) && i >= 0 && i < 2 ** 32;
+    if (!place(root)) this.refuse("writeStepAssembly", `no product ${root} to write`, summary);
+    for (const { children } of products) for (const c of children) if (!place(c.product)) this.refuse("writeStepAssembly", `a product is placed that is not in the list (${c.product})`, summary);
+    return this.run(this.ask("writeStepAssembly", products, root), summary);
+  }
+
+  meshToSolid(body: Body, tolerance: number): { body: Body; topology: Topology } {
+    this.alive("meshToSolid");
+    const asked = this.ask("meshToSolid", body, tolerance);
+    const summary = `a mesh of ${isMeshBody(body) ? body.mesh.indices.length / 3 : 0} triangles, tolerance ${tolerance} mm`;
+    if (!Number.isFinite(tolerance)) this.refuse("meshToSolid", `the tolerance must be more than 0 and at most 10 mm, not ${tolerance}`, summary);
+    return this.run(asked, summary);
+  }
+
+  section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[] {
+    return this.run(this.ask("section", body, frame, faceAt), `plane through ${JSON.stringify(frame.origin)}`);
+  }
+
+  sectionRegions(body: Body, plane: { readonly origin: Vec3; readonly normal: Vec3 }): SectionRegion[] {
+    return this.run(this.ask("sectionRegions", body, plane), `plane through ${JSON.stringify(plane.origin)}`);
+  }
+
+  silhouette(body: Body, frame: Frame): EdgeCurve[] {
+    return this.run(this.ask("silhouette", body, frame), `along ${JSON.stringify(frame.normal)}`);
+  }
+
   /** Bodies as bytes that `readBodies` takes, also in another instance of the same module. Parts they share stay shared. */
   writeBodies(bodies: readonly Body[]): Uint8Array {
     return this.told({ op: "writeBodies", bodies: bodies.map((x) => this.id("writeBodies", x)) }, `${bodies.length} bodies`);
@@ -182,7 +217,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return {
       id: (body) => this.id(operation, body),
       body: (id) => this.body(id),
-      mesh: (body) => (isMeshBody(body) ? body.mesh : null),
+      // Without its paint, which no operation needs.
+      mesh: (body) => (isMeshBody(body) ? { positions: body.mesh.positions, indices: body.mesh.indices } : null),
       meshBody: (mesh: TriMesh) => meshBody(mesh),
     };
   }

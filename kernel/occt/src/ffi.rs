@@ -82,6 +82,10 @@ pub struct nk_bytes {
 pub struct nk_step {
     _opaque: [u8; 0],
 }
+#[repr(C)]
+pub struct nk_document {
+    _opaque: [u8; 0],
+}
 
 unsafe extern "C" {
     pub fn nk_error_class() -> *const c_char;
@@ -128,6 +132,8 @@ unsafe extern "C" {
     pub fn nk_edge_length(edge: *const nk_shape, out: *mut f64) -> c_int;
     pub fn nk_edge_tolerance(edge: *const nk_shape, out: *mut f64) -> c_int;
     pub fn nk_edge_degenerated(edge: *const nk_shape, out: *mut c_int) -> c_int;
+    pub fn nk_edge_spline(edge: *const nk_shape, degree: *mut c_int, range2: *mut f64, knots: *mut f64) -> c_int;
+    pub fn nk_edge_values(edge: *const nk_shape, parameters: *const f64, count: u32, out: *mut f64) -> c_int;
     pub fn nk_edge_on_face(edge: *const nk_shape, face: *const nk_shape, at: *const f64, count: u32, out: *mut f64) -> c_int;
     pub fn nk_face_kind(face: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_face_range(face: *const nk_shape, out4: *mut f64) -> c_int;
@@ -175,6 +181,15 @@ unsafe extern "C" {
     pub fn nk_fillet_image(made: *mut nk_fillet, face: *const nk_shape, gone: *mut c_int, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_fillet_made(made: *mut nk_fillet, part: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_fillet_free(made: *mut nk_fillet);
+    pub fn nk_section(shape: *const nk_shape, origin3: *const f64, normal3: *const f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_plane_face(origin3: *const f64, normal3: *const f64, reach: f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_face_area(face: *const nk_shape, area: *mut f64, center3: *mut f64) -> c_int;
+    pub fn nk_outline(shape: *const nk_shape, origin3: *const f64, normal3: *const f64, x3: *const f64, y3: *mut f64, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_facet(origin3: *const f64, normal3: *const f64, outer: *const nk_shape, holes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_sewn(shapes: *const *const nk_shape, count: u32, tolerance: f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_tessellated(points: *const f64, point_count: u32, triangles: *const u32, triangle_count: u32, solid: c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_face_mesh_size(face: *const nk_shape, has: *mut c_int, points: *mut u32, triangles: *mut u32) -> c_int;
+    pub fn nk_face_mesh(face: *const nk_shape, points: *mut f64, triangles: *mut u32) -> c_int;
     pub fn nk_mesh_new(shape: *const nk_shape, tolerance: f64, angle: f64, lines: c_int, out: *mut *mut nk_mesh) -> c_int;
     pub fn nk_mesh_points(mesh: *const nk_mesh, count: *mut u32) -> *const f32;
     pub fn nk_mesh_normals(mesh: *const nk_mesh, count: *mut u32) -> *const f32;
@@ -196,5 +211,14 @@ unsafe extern "C" {
     pub fn nk_solid_from_shell(shell: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_face_bare(face: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_turn_y_up(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_document_new(out: *mut *mut nk_document) -> c_int;
+    pub fn nk_copy(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_unused(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_document_part(document: *mut nk_document, name: *const c_char, length: u32, shapes: *const *const nk_shape, count: u32, out: *mut u32) -> c_int;
+    pub fn nk_document_mark(document: *mut nk_document, part: u32, shape: *const nk_shape, name: *const c_char, length: u32, rgba4: *const f64) -> c_int;
+    pub fn nk_document_assembly(document: *mut nk_document, name: *const c_char, length: u32, out: *mut u32) -> c_int;
+    pub fn nk_document_place(document: *mut nk_document, assembly: u32, part: u32, matrix12: *const f64, name: *const c_char, length: u32, placed: *mut c_int) -> c_int;
+    pub fn nk_document_write(document: *mut nk_document, out: *mut *mut nk_bytes) -> c_int;
+    pub fn nk_document_free(document: *mut nk_document);
     pub fn nk_trap() -> c_int;
 }

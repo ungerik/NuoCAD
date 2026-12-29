@@ -1,6 +1,7 @@
 // Shapes as bytes, and STEP files. SPDX-License-Identifier: MIT OR Apache-2.0
 #include "copies.hxx"
 #include "guard.hxx"
+#include "kept.hxx"
 
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRep_Tool.hxx>
@@ -28,9 +29,6 @@
 #include <unordered_map>
 #include <unordered_set>
 
-struct nk_bytes {
-  std::string data;
-};
 struct nk_step {
   STEPControl_Reader reader;
 };
@@ -55,26 +53,6 @@ protected:
   pos_type seekpos(pos_type at, std::ios_base::openmode mode) override { return seekoff(off_type(at), std::ios_base::beg, mode); }
 };
 
-/// A stream that keeps what is written.
-class Kept : public std::streambuf {
-public:
-  std::string data;
-
-protected:
-  int_type overflow(int_type c) override {
-    if (c != traits_type::eof()) data.push_back(static_cast<char>(c));
-    return traits_type::not_eof(c);
-  }
-  std::streamsize xsputn(const char* from, std::streamsize n) override {
-    data.append(from, static_cast<size_t>(n));
-    return n;
-  }
-  // The writer asks how far it is, for the places of shapes it has written.
-  pos_type seekoff(off_type by, std::ios_base::seekdir, std::ios_base::openmode) override {
-    return by == 0 ? pos_type(static_cast<off_type>(data.size())) : pos_type(off_type(-1));
-  }
-};
-
 /// Notes the solids, shells and faces that `shape` is put together from, not itself.
 void parts_within(const TopoDS_Shape& shape, std::unordered_set<const TopoDS_TShape*>& found) {
   if (shape.ShapeType() >= TopAbs_FACE) return;
@@ -94,7 +72,7 @@ void nk_bytes_free(nk_bytes* bytes) { delete bytes; }
 
 int nk_write(const nk_shape* const* shapes, uint32_t count, nk_bytes** out) {
   NK_RECIPE({
-    Kept kept;
+    nk::Kept kept;
     std::ostream stream(&kept);
     // As BinTools::Write does with one shape: a set of all parts, and then the shapes by their places in it.
     BinTools_ShapeSet set;
