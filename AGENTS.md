@@ -80,6 +80,9 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   access on the first run. For all of these but the last, and for changes to `scripts/kernel/lane-sketch.sh`,
   `scripts/kernel/solver-source.sh`, `scripts/kernel/sketch-build.sh`, `scripts/kernel/sketch/` or the workflow, CI runs it in
   `.github/workflows/kernel-sketch.yml`.
+- `src/kernel/twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts` and `taperclose.ts` have a Rust copy in `kernel/geom/` or
+  `kernel/geom-solidcore/`, held to them by shared vectors. When one of them gives another answer, change its copy too, then
+  rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-vectors.test.ts`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
 - CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`), after one that gets the sketch solver's file for them (`sketch-solver.yml`). A failing share runs the same way locally.
