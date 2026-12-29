@@ -120,7 +120,7 @@ describe("the plugin's manifests", () => {
     const installed = (name: string): string => (json(`node_modules/${name}/package.json`) as { version: string }).version;
     const tarball = `https://github.com/ungerik/NuoCAD/releases/download/v${runtime.version}/nuocad-${runtime.version}.tgz`;
     expect(runtime).toMatchObject({ license: PLUGIN_LICENSE, private: true });
-    // Named too while the plugin runs a release that asks for it (0.13 and before): its solver of sketches.
+    // Named too while the plugin runs a release that asks for it (0.16 and before): its solver of sketches.
     const { "@salusoft89/planegcs": _, ...dependencies } = runtime.dependencies;
     expect(dependencies).toEqual({
       "@modelcontextprotocol/sdk": pkg.devDependencies["@modelcontextprotocol/sdk"],

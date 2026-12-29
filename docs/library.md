@@ -75,8 +75,8 @@ solidcraft design), which are asynchronous, `handle` answers a `failed` value po
 in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `aside`, in which case it converts
 nothing, mesh files pass through unchanged and solidcraft designs are refused. `runtime.ops` is the open document's
 `PilotCadOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
-revision, operation id). OCCT and the sketch solver load once per process; several runtimes share them and keep their
-documents apart.
+revision, operation id). OCCT loads once per process, and several runtimes share it and keep their documents apart. Each
+runtime has a sketch solver of its own, made from one compiled file.
 
 ## Read-only React viewer
 

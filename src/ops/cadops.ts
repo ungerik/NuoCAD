@@ -6642,6 +6642,11 @@ export class PilotCadOps implements CadOps {
     return this.log.revision;
   }
 
+  /** How often the sketch solver crashed since it was loaded, whatever sketch it was. */
+  get solverCrashes(): number {
+    return this.solver.crash?.count ?? 0;
+  }
+
   /** Active component id (session state; `"root"` for the design itself). */
   get activeComponent(): string {
     return this._activeComponent;

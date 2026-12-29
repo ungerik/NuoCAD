@@ -23,7 +23,7 @@ import { SOLVER_FILE } from "../src/sketch/solver-file.js";
 import { saveSolverReport } from "../src/ui/solverReport.js";
 import * as files from "../src/ui/file.js";
 import { useStore } from "../src/ui/store.js";
-import { converted, documentOf, extrude, outlines, square, XY } from "./solidcraft-support.js";
+import { box, converted, documentOf, extrude, outlines, square, XY } from "./solidcraft-support.js";
 import { kernel, meta, must } from "./support.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-solver-"));
@@ -104,17 +104,56 @@ describe("a crash of the sketch solver", () => {
 });
 
 describe("a crash while a solidcraft design is converted", () => {
+  /** A square of 10 mm with two sides held equal. */
+  const held = (name = "Sketch1") => {
+    const sketch = outlines(1, XY, square(0, 0, 10));
+    (sketch["sketch"] as { constraints: unknown[] }).constraints = [{ id: "k0", type: "equal", a: 0, b: 1 }];
+    return { ...sketch, name };
+  };
+  const plate = extrude(2, 1, { distance: "2" }, "Plate"), cube = box(3, "Cube", [50, 0, 0], [1, 1, 1]);
+
   it("draws the sketch without its constraints, says why, and builds what follows", async () => {
     // A sketch that crashes the solver does so each time it is solved.
     const { real, solver, crashes } = await fragile(undefined, (s) => s.constraints.length > 0);
-    const sketch = outlines(1, XY, square(0, 0, 10));
-    (sketch["sketch"] as { constraints: unknown[] }).constraints = [{ id: "k0", type: "equal", a: 0, b: 1 }];
     crashes.due = Infinity;
-    const { report, volumes } = await converted(documentOf([sketch, extrude(2, 1, { distance: "2" }, "Plate")]), solver);
+    const { report, volumes } = await converted(documentOf([held(), plate, cube]), solver);
     expect(real.crashes).toBeGreaterThan(0);
-    expect(volumes).toEqual({ Plate: expect.closeTo(200, 6) });
+    expect(volumes).toEqual({ Plate: expect.closeTo(200, 6), Cube: expect.closeTo(1, 9) });
     expect(report.left_out).toEqual([]);
     expect(report.changed).toEqual([{ feature: "Sketch1", what: expect.stringMatching(/^NuoCAD's sketch solver crashed on it: its 1 constraints/) }]);
+  });
+
+  it("leaves out a sketch that crashes it without them too, and only what is made of it", async () => {
+    const { real, solver, crashes } = await fragile(undefined, (s) => s.curves.length > 0);
+    crashes.due = Infinity;
+    const { ops, report, volumes } = await converted(documentOf([held(), plate, cube]), solver);
+    expect(real.crashes).toBeLessThan(20);
+    expect(volumes).toEqual({ Cube: expect.closeTo(1, 9) });
+    expect(ops.sketches()).toEqual([]);
+    expect(report.left_out.map((l) => l.feature)).toEqual(["Sketch1", "Extrude2"]);
+    expect(report.left_out[0]!.why).toBe("NuoCAD's sketch solver crashed on it again");
+  });
+
+  it("waits for a solver that starts again after an earlier crash, and keeps the constraints", async () => {
+    let starts = 0;
+    const { solver, crashes } = await fragile(async (m, imports) => {
+      if (starts++) await new Promise((r) => setTimeout(r, 80));
+      return WebAssembly.instantiate(m, imports);
+    });
+    const m = emptySketch();
+    addLineAt(m, { pos: [0, 0] }, { pos: [10, 3] });
+    crashes.due = 1;
+    expect(() => solver.solve(m)).toThrow("a panic on request");
+    expect(() => solver.solve(m)).toThrow(SolverRestarting);
+    const { ops, report } = await converted(documentOf([held()]), solver);
+    expect(report).toMatchObject({ left_out: [], changed: [] });
+    expect(ops.sketches()[0]!.constraints.map((k) => k.kind.kind)).toEqual(["equal"]);
+  });
+
+  it("is not taken for one because a name in the file says so", async () => {
+    const { report } = await converted(documentOf([held("the sketch solver crashed"), { ...held("THE SKETCH SOLVER CRASHED"), id: 4 }], { params: [{ name: "the sketch solver crashed", expression: "1 mm" }] }), (await fragile()).solver);
+    expect(report.converted).toBe(2);
+    expect(report.left_out.map((l) => l.type)).toEqual(["parameter"]);
   });
 });
 

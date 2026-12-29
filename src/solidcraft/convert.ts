@@ -10,7 +10,7 @@ import { builtDesign, type PilotCadOps } from "../ops/cadops.js";
 import { unitInfo } from "../ops/expr.js";
 import { usableId, type InsertedConstraint, type InsertedCurve, type InsertedPoint } from "../sketch/insertGeometry.js";
 import type { SketchCurve, SketchModel } from "../sketch/model.js";
-import { Context, frameFrom, LeftOut, SolverGone, matrixOf, nameOf, planeOfFrame, ROOT, sameFrame, vec3 } from "./context.js";
+import { Context, frameFrom, LeftOut, SolverGone, TooLarge, matrixOf, nameOf, planeOfFrame, ROOT, sameFrame, vec3 } from "./context.js";
 import { CONVERTERS, separatePieces } from "./features.js";
 import { errorText } from "../util/error.js";
 import { isObject, objects, SOLIDCRAFT_FORMAT, strings, text, type Json, type SolidcraftFile } from "./file.js";
@@ -57,39 +57,60 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
   const leftOut: LeftOutEntry[] = [];
   const leave = (feature: string, type: string, why: string) => void leftOut.push({ feature, type, why });
 
-  /** Converts a feature, and once more when the solver did not take it: a sketch then without its constraints. */
+  const reasonOf = (e: unknown): string => (e instanceof LeftOut || e instanceof SolverGone ? e.message : `it could not be read (${errorText(e)})`);
+
+  /** Converts a feature. Where the solver does not take its sketch, once more without what would have to be solved; and as
+   *  often as it takes while the solver only starts again after a crash. */
   const feature = async (x: Json, type: string, convert: (c: Context, x: Json) => void): Promise<boolean> => {
-    const mark = c.mark;
-    for (let again = false, why = "", look = 0; look < SOLVER_LOOKS; look++) {
+    const mark = c.mark, id = Number(x["id"]);
+    for (let look = 0; look < SOLVER_LOOKS; look++) {
+      const crashes = ops.solverCrashes;
+      let took: string | null;
       try {
-        if (again) c.backTo(mark);
-        return part(nameOf(x), type, () => {
-          convert(c, x);
-          separatePieces(c, x);
-          for (const u of c.reads.unread(x)) c.note(unreadNote(u));
-        });
+        convert(c, x);
+        separatePieces(c, x);
+        for (const u of c.reads.unread(x)) c.note(unreadNote(u));
+        return true;
       } catch (e) {
-        if (!(e instanceof SolverGone)) throw e;
-        why = e.message;
+        if (!(e instanceof SolverGone)) {
+          leave(nameOf(x), type, reasonOf(e));
+          return false;
+        }
+        took = e instanceof TooLarge ? "it is too large for NuoCAD's sketch solver" : ops.solverCrashes > crashes ? "NuoCAD's sketch solver crashed on it" : null;
       }
-      again = true;
-      const id = Number(x["id"]);
-      if (!c.unsolved.has(id)) c.unsolved.set(id, why);
-      await new Promise((r) => setTimeout(r, SOLVER_WAIT));
+      if (!(await takeBack(mark))) break;
+      if (took === null) continue;
+      if (c.unsolved.has(id)) {
+        leave(nameOf(x), type, `${took} again`);
+        return false;
+      }
+      c.unsolved.set(id, took);
     }
-    leave(nameOf(x), type, "the sketch solver crashed and did not start again");
+    leave(nameOf(x), type, "NuoCAD's sketch solver crashed and did not start again");
     return false;
   };
 
-  /** Runs `make`, or reports why it could not. */
+  /** Takes back what a feature made, once the solver had a moment to start again; false when it does not. */
+  const takeBack = async (mark: number): Promise<boolean> => {
+    for (let look = 0; look < SOLVER_LOOKS; look++) {
+      await new Promise((r) => setTimeout(r, SOLVER_WAIT));
+      try {
+        c.backTo(mark);
+        return true;
+      } catch (e) {
+        if (!(e instanceof SolverGone)) throw e;
+      }
+    }
+    return false;
+  };
+
+  /** Runs `make`, or reports why it could not: what a damaged or unforeseen file brings up costs this part only. */
   const part: Part = (feature, type, make) => {
     try {
       make();
       return true;
     } catch (e) {
-      if (e instanceof SolverGone) throw e;
-      // Anything else a damaged or unforeseen file brings up costs this part only.
-      leave(feature, type, e instanceof LeftOut ? e.message : `it could not be read (${errorText(e)})`);
+      leave(feature, type, reasonOf(e));
       return false;
     }
   };
@@ -147,7 +168,7 @@ function addParameters(c: Context, part: Part): void {
         add(p);
         return false;
       } catch (e) {
-        if (e instanceof LeftOut) return true;
+        if (e instanceof LeftOut || e instanceof SolverGone) return true;
         throw e;
       }
     });

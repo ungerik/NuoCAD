@@ -1,7 +1,7 @@
 name: sketch-solver
 
 # Gets the sketch solver's WebAssembly file of the commit's sources once, for the jobs that need it (checks.yml, deploy.yml,
-# release.yml), and hands it on as the run's artifact. scripts/kernel/sketch-file.sh downloads the published file, or builds
+# release.yml, kernel-occt.yml, kernel-newest.yml), and hands it on as the run's artifact. scripts/kernel/sketch-file.sh downloads the published file, or builds
 # it from solidcraft's source and NuoCAD's own Rust where none is published for these sources. The cache keeps it by its
 # name, a hash of those sources, so a pull request that leaves them alone never builds.
 on:

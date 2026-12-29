@@ -20,11 +20,13 @@ export const ROOT = "root";
 
 /** How the sketch solver says that it crashed, or is starting again after that (src/kernel/client/sketch.ts), and that it
  *  does not take a sketch (kernel/sketch/src/fault.rs). */
-const SOLVER_GONE = /the sketch solver crashed/, TOO_LARGE = /unknowns \(point coordinates and radii\)/;
+const SOLVER_GONE = /the sketch solver crashed/, TOO_LARGE = /the sketch joins \d+ unknowns \(point coordinates and radii\)/;
 
-/** The solver does not take a sketch: it is too large, or the solver crashed on it and needs a moment to start again. */
+/** The solver crashed on this or on an earlier sketch (PilotCadOps.solverCrashes tells which), and may need a moment to
+ *  start again. */
 export class SolverGone extends Error {}
-const CRASHED = "NuoCAD's sketch solver crashed on it";
+/** The solver does not take a sketch of this size. */
+export class TooLarge extends SolverGone {}
 
 /** A feature that cannot be converted, and why, in a reader's words. */
 export class LeftOut extends Error {}
@@ -138,8 +140,8 @@ export class Context {
     const params = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, this.reads.raw(v)]));
     const intent = `From solidcraft: ${nameOf(this.current)}`.slice(0, MAX_INTENT_CHARS);
     const r = this.ops.batch([{ command, params, intent }], { intent, expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
-    if (!r.ok && SOLVER_GONE.test(r.error.what)) throw new SolverGone(CRASHED);
-    if (!r.ok && TOO_LARGE.test(r.error.what) && !this.unsolved.has(Number(this.current["id"]))) throw new SolverGone("it is too large for NuoCAD's sketch solver");
+    if (!r.ok && this.solverGone(r.error.what)) throw new SolverGone(r.error.what);
+    if (!r.ok && TOO_LARGE.test(r.error.what) && !this.unsolved.has(Number(this.current["id"]))) throw new TooLarge(r.error.what);
     if (!r.ok) throw new LeftOut(r.error.what.replace(/^batch step 0 \([^)]*\): /, "").replace(/^step \S+ \([^)]*\) (?:is unbuildable|cannot be built): /, ""));
     this.done++;
     if (r.value.feature) {
@@ -163,6 +165,12 @@ export class Context {
     for (const a of this.added.splice(0)) this.ops.dropAsset(a);
   }
 
+  /** Whether a refusal comes from a crash of the solver. A name in the file can hold the same words, so one must have
+   *  happened. */
+  private solverGone(what: string): boolean {
+    return this.ops.solverCrashes > 0 && SOLVER_GONE.test(what);
+  }
+
   /** How many steps stand. */
   private done = 0;
   /** Where the design stands now, for `backTo`. */
@@ -172,7 +180,7 @@ export class Context {
   /** Takes back the last step; false when that is refused. */
   undo(): boolean {
     const r = this.ops.undo({ intent: "From solidcraft: taken back", expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
-    if (!r.ok && SOLVER_GONE.test(r.error.what)) throw new SolverGone(CRASHED);
+    if (!r.ok && this.solverGone(r.error.what)) throw new SolverGone(r.error.what);
     if (r.ok) this.done--;
     return r.ok;
   }
