@@ -15,11 +15,11 @@ Eleven of the 33 came with step KM0 (the kernel gate). This work moved the other
 | What was asked | Result |
 |---|---|
 | Every operation of the family is in the module, with its names, refusals, checks and part of the debug record | Done: all 33 are in `MODULE_METHODS` (`src/kernel/module.ts`) |
-| It agrees with today's adapter on every test and recorded session that uses it | EVERYTEST |
-| The gate's frozen set still agrees | FROZEN |
+| It agrees with today's adapter on every test and recorded session that uses it | It does: 9,736 tests, 109,963 calls of the 33 operations, no difference. Six of the tests ran into a time limit on a busy computer and passed when they ran again alone. More than 99.5% of the numbers of each operation are the same to the last bit; the rest are apart by at most 7 hundred-millionths of what the comparison allows |
+| The gate's frozen set still agrees | It does: 2,406 tests, no difference, and none either with unrelated memory allocated before each call |
 | What the built operations refused as "not supported yet" | Nothing of this family is left ("What was refused before", below) |
 | Every `solids` entry of `tests/kernel-gate/test-kinds.ts` has its replacement or its reason to go | Done ("The tests that cannot run on another kernel", below) |
-| The size, measured again | Projected for the whole module: 5.23 to 5.84 MB compressed, against a bound of 5.33. By what the lines of this family really added, about 5.2 ("Size", below) |
+| The size, measured again | Projected for the whole module: 5.21 to 5.78 MB compressed, against a bound of 5.33. By what the lines of this family really added, about 5.2 ("Size", below) |
 
 ## What was compared
 
@@ -111,26 +111,29 @@ In MB, compressed as a release is, measured by `scripts/kernel/size.ts` as
 
 | | The gate | Before this family | With it |
 |---|---|---|---|
-| Lines of TypeScript translated, of about 17,800 | 4,180 | 4,185 | 5,737 |
-| The module with every OCCT class today's adapter uses | 4.59 | 4.69 | 4.75 |
-| of it NuoCAD's own | 0.35 | 0.45 | 0.51 |
-| **Projected for all families** | 5.15 to 5.72 | 5.26 to 6.14 | **5.23 to 5.84** |
+| Lines of TypeScript translated, of about 17,800 | 4,180 | 4,465 | 6,010 |
+| The module with every OCCT class today's adapter uses | 4.59 | 4.69 | 4.76 |
+| of it NuoCAD's own | 0.35 | 0.45 | 0.52 |
+| **Projected for all families** | 5.15 to 5.72 | about 5.21 to 6.02 | **5.21 to 5.78** |
 
-Today's module has 4.85, and the bound of +10% is 5.33. By the method the plan fixed, the projection is still "not decided".
-It spreads the whole of NuoCAD's part over the lines translated so far, though the types of all requests are in it since
-step KM1 (the API) and hardly grow any more. **What this family really added is 0.06 MB for 1,552 lines, about 39 bytes a
-line. At that rate the whole module comes to about 5.2 MB, inside the bound,** which holds while a line takes no more than
-48. Both sizes are rounded to 0.01 MB, so the rate can be off by a sixth. The families still to come may be denser:
-lofts, sweeps and shells were not in this measurement.
+Today's module has 4.85, and the bound of +10% is 5.33. By the method the plan fixed, the projection is still "not
+decided". It spreads the whole of NuoCAD's part over the lines translated so far, though the types of all requests are
+in it since step KM1 (the API) and hardly grow any more. **What this family really added is 236,000 bytes, about 61,000
+of them compressed, for 1,545 lines: 40 bytes a line. At that rate the whole module comes to about 5.2 MB, inside the
+bound,** which holds while a line takes no more than 48. (Compressed, it is taken to shrink as well as all of NuoCAD's
+part does.) The families still to come may be denser: lofts, sweeps and shells were not in this measurement.
 
-`size.ts` now takes the list of methods from `MODULE_METHODS`, so that the branch of each family measures its own state.
+`size.ts` now takes the list of methods from `MODULE_METHODS`, so that the branch of each family measures its own state. Its count
+of translated lines is corrected too: it missed the adapter's private methods, such as most of the extrusion, and counted
+functions of other files that only share a name. The gate's column has the numbers of its report, which were counted the old
+way: about 280 lines too few, so its projection was a little too high.
 
 ## What it took
 
 | | |
 |---|---|
-| Agent work | HOURS |
-| Code | about 2,900 lines of Rust and 490 of C++ for the 1,552 lines of TypeScript, tests of the Rust among them |
+| Agent work | About five hours on 2026-12-29, the waiting for a computer shared with five other branches included |
+| Code | about 2,900 lines of Rust and 490 of C++ for the 1,545 lines of TypeScript, tests of the Rust among them |
 
 Most readings moved quickly. What took time was the boolean on twisted bodies, where the check for lost material depends on
 how a shape is meshed, and telling a difference of the module from one of the handover or of today's adapter.
