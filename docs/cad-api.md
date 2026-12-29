@@ -647,7 +647,8 @@ loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths a
   and adapters convert. Names an operation gives are rules as data (`NameRule`: a text before the replaced name and one
   after it), never functions, and what a user should hear of a result is a `Notice` in its `notices` (2026-12-28).
   Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`). Every method is also a request to NuoCAD's own kernel module
-  ([kernel-api.md](kernel-api.md)), which has 13 of them so far and which the app does not use yet.
+  ([kernel-api.md](kernel-api.md)), which has those of `MODULE_METHODS` (`src/kernel/module.ts`) so far and which the app
+  does not use yet.
 - `SketchSolver` (`src/sketch/solver.ts`): `solve`, optional `determined` and `freedoms`, with `SolveReport { status, dof, redundant, conflicting,
   solver, reason? }` (`solveAfterValueEdit` remains in draft `spec/cad-api.ts` only). Implementation: `PlanegcsSolver` first (gate uc2b), the ported LM solver later.
 - `ExpressionEvaluator`: `evaluate(expr, parameters)` in mm and degrees, `references(expr)` for the

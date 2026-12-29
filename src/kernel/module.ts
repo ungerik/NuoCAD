@@ -1,6 +1,6 @@
-// NuoCAD's own kernel module behind the GeometryKernel seam (step KM0, the gate, of
-// docs/plans/2026-12-27-occt-kernel-module.md): the slice of 13 methods the gate compares with today's adapter
-// (replicad.ts). A method outside it is not here, so a call of one fails at once; step KM2 adds them, family by family.
+// NuoCAD's own kernel module behind the GeometryKernel seam (docs/plans/2026-12-27-occt-kernel-module.md): the methods in
+// MODULE_METHODS, which tests compare with today's adapter (replicad.ts). Any other method is not here, so a call of one
+// fails at once; step KM2 (moving the operations) adds them, family by family.
 // Which request a method is, and what it returns of the answer, is in requests.ts.
 //
 // The operations, their names, refusals and checks are in the module (kernel/ops). Here are only what JavaScript has and

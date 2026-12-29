@@ -1,0 +1,97 @@
+# STEP files, meshes and sections in the kernel module
+
+The report of two of the six families of step KM2 (moving the operations) of the
+[kernel plan](plans/2026-12-27-occt-kernel-module.md): **e. Exchange** (`readStep`, `writeStep`, `writeStepAssembly`,
+`meshToSolid`) and **f. Sections and outlines** (`section`, `sectionRegions`, `silhouette`). They are now in NuoCAD's own
+kernel module: OpenCascade (OCCT) behind a thin C++ layer (the shim) and a kernel in Rust. The app still runs on today's
+adapter, `src/kernel/replicad.ts`, until step KM3 (the switch).
+
+## The result
+
+RESULTS
+
+| Method | Calls compared | Refused by both | Differ |
+|---|---|---|---|
+TABLE
+
+How it is compared is in [kernel-gate-km0-measuring.md](kernel-gate-km0-measuring.md): every call of a test or a recorded
+session runs on both kernels, and success or failure, the sentence of a failure, names, order and numbers have to agree.
+STEP text is compared line by line, without the time in its header. Neither what is compared nor a tolerance was changed.
+
+## The one explained difference: the order of colours in an assembly's file
+
+`writeStepAssembly` writes the colours of an assembly's parts in an order that OCCT takes from the addresses of the shapes in
+memory (`myMapCompMDGPR` in its `STEPCAFControl_Writer.cxx`, a table keyed by address, which it walks from end to end). So the
+order changes from run to run, and with it the numbers of the entities that follow. The files say the same: the same colours
+on the same faces.
+
+It is so in today's adapter too. Asked 60 times for one and the same coloured assembly, today's adapter wrote two texts, 36
+and 24 times. The module wrote the same two, 34 and 26 times.
+
+One test meets it, "writes the looks into an assembly, a product per body and a flat file of every placement" in
+`tests/step-colours.test.ts`. In about two of three runs of the comparison it reports two calls that differ; in the others it
+passes. Run by itself on either kernel, the test passes always, as it reads what the file says.
+
+## What was left out
+
+- **A STEP body that mixes faces with surfaces and faces of triangles alone** is refused by the module as "not supported yet",
+  as before. Bodies made of triangles alone are read as mesh bodies now. No test and no recorded session has a mixed one.
+- **The tests that no comparison can take,** by name in `NOT_COMPARED` (`tests/kernel-gate/left-out.ts`). None of them is
+  about these two families.
+- **Tests that start a kernel of their own,** as an embedding app does (`OWN_KERNEL` in the same file). They run on the module
+  once the app does, at step KM3. Among them are exports written by the MCP server; the same export commands are compared
+  through `tests/step-export.test.ts` and others.
+
+## Tests that reach into replicad
+
+`tests/kernel-gate/test-kinds.ts` lists three files of these families, and each has its replacement. The originals stay on
+today's adapter until step KM4 (removing replicad).
+
+| File | What it reached for | What takes its place |
+|---|---|---|
+| `tests/step-import.test.ts` | an assembly written with OCCT's own document calls, as another CAD system would write it | the file is kept, `tests/fixtures/step/two_parts_placed.step`, and `tests/step-kernel-files.test.ts` reads it |
+| `tests/step-import.test.ts` | a count of OCCT's comparisons of two shapes, at most one per solid | goes. It guards against a search that grows with the square of the number of solids. The module finds a solid's entity in a table by its address (`nk_step_entities`), so there is no search to count |
+| `tests/mesh-step.test.ts` | a mesh through OCCT's own STEP writer, and the adapter's two functions between a mesh and a shape | the file is kept, `tests/fixtures/step/mesh_beside_solid.step`; meshes go through `writeStep` and back through `readStep` in `tests/step-kernel-files.test.ts` |
+| `tests/step-export.test.ts` | how a text that OCCT broke over two lines is joined | a Rust test of the same input, in `kernel/geom/src/step_text.rs` |
+
+`tests/step-kernel-files.test.ts` reaches a kernel only through its interface, so it runs on either.
+
+## Geometry that exists twice
+
+`src/mesh/trimesh.ts` stays, because the importers use it. The same code in Rust is `kernel/geom/src/trimesh.rs` (joining
+points, measuring) and `kernel/geom-solidcore/src/winding.rs` (turning triangles to agree, which follows solidcore and is
+under Apache-2.0 alone). Both sides are held together by `kernel/geom/tests/meshes.json`: eleven meshes and what TypeScript
+answers for them. `tests/kernel-vectors.test.ts` checks that TypeScript still answers so, and `vectors.rs` in both crates
+that Rust answers the same, to the last bit. The file covers the flat faces of `src/mesh/facets.ts` too, which only today's
+adapter uses.
+
+What a curve is (a line, a circle, a spline that is in fact one of them) was a part of `replicad.ts` and goes with it; it is
+now `kernel/geom/src/curve.rs`, with Rust tests.
+
+## Other checks
+
+- **What a request is given stays as it was.** Each input body was written to bytes before and after the call, in 122 tests
+  about STEP files, meshes and projections; none had changed.
+- **Memory.** 3,000 calls of each of the seven methods in one instance left no more memory in use than a run without any
+  calls, within 0.6 MB. A leak of 8 KB a call, made on purpose, showed as 8 MB per 1,000 calls.
+- **Colours.** Each of the 256 values of a colour's channel comes out as the same number in the file as from today's adapter.
+- **Size.** The module grew from 17,603,118 to 18,593,515 bytes uncompressed: 0.44 MB for sections and outlines, 0.55 MB for
+  exchange, which brings OCCT's writer for STEP documents.
+
+## What it took
+
+EFFORT
+
+## A question for the owner
+
+**How shall the changing order of colours in an assembly's STEP file be treated before the switch to the module (step
+KM3)?** The comparison of the two kernels will otherwise go on reporting this one test now and then, although both files say
+the same. Two ways, which do not exclude each other:
+
+1. The comparison takes the blocks of colours in any order. It would then say "agrees" for the two files. This changes the
+   rules of the comparison, which is why it was not done here.
+2. The module writes the colours in a fixed order. Exports of an unchanged design would then be the same from one time to the
+   next, which today's are not. This changes OCCT's writer by a patch, and makes the module better than today's adapter, so it
+   belongs after the switch.
+
+Recommended: the first now, and the second after the switch.

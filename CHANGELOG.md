@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: STEP files, meshes and sections in NuoCAD's own kernel module (2026-12-29)
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+Two of the six families of step KM2 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM2 moves the
+kernel's operations from TypeScript into the module). `docs/kernel-km2-exchange-sections.md` is their report. No module is
+published.
+
+- **The module writes STEP files,** of loose bodies and of assemblies, with names, colours and opacity, and makes a solid of
+  a closed mesh. It reads a STEP body made of triangles without surfaces, which it refused before.
+- **The module cuts sections and draws outlines:** the curves where a plane cuts a body, the regions with their areas, and
+  the edges seen from a side.
+- **Compared with today's kernel on every test and recorded session that uses them.** One thing differs from run to run,
+  in today's kernel as well: the order in which OpenCascade writes the colours of an assembly's parts.
+- **The mesh code that exists in TypeScript and in Rust is held together by one file of inputs and answers**
+  (`kernel/geom/tests/meshes.json`), which both sides have to give to the last bit.
+
 ## v0.16.0 (2026-12-29): The API of NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad. One fault of it is
