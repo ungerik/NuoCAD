@@ -9,6 +9,7 @@
 struct nk_chamfer {
   std::unique_ptr<BRepFilletAPI_MakeChamfer> builder;
   nk::Copies copies;
+  nk::Counted counted{};
 };
 
 extern "C" {

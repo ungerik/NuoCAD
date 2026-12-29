@@ -38,6 +38,7 @@
 struct nk_filling {
   BRepOffsetAPI_MakeFilling builder{3, 15, 2, false, 1e-5, 1e-4, 1e-2, 0.1, 8, 9};
   nk::Copies copies;
+  nk::Counted counted{};
 };
 
 namespace {
