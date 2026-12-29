@@ -11,19 +11,23 @@ import { applyPoint, determinant } from "../geom/placement.js";
 import { mapMesh, measureMesh, type TriMesh } from "../mesh/trimesh.js";
 import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, type StartModule } from "./client/instance.js";
 import type { BodyId, Budget, Notice, Request } from "./generated/api.js";
+import { fairOptionsError, type FairOptions, type FairReport } from "./fair.js";
 import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import {
   KernelFailure, MIN_LENGTH_MM,
-  type Body, type BooleanOperation, type BooleanResult, type Extent, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type Measures,
-  type NamedBody, type PrimitiveSolid, type Profile, type ProfileSegment, type RoledBody, type SplitCut, type SplitEdges, type SplitLumps, type StepFrame, type StepRead,
-  type StepUp, type StitchOptions, type TessellationFor, type TessellationPurpose, type Topology, type TrimKeep, type TrimTool, type Vec3,
+  type BlendSide, type Body, type BooleanOperation, type BooleanResult, type CornerShape, type CornerSide, type CornerTrim, type Extent,
+  type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type Measures, type NamedBody, type NetworkCurve, type PatchContinuity,
+  type PatchEdge, type PrimitiveSolid, type Profile, type ProfileSegment, type RoledBody, type RuledOptions, type SegmentChain, type SplitCut,
+  type SplitEdges, type SplitLumps, type StepFrame, type StepRead, type StepUp, type StitchOptions, type TessellationFor, type TessellationPurpose,
+  type Topology, type TrimKeep, type TrimTool, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
 export const MODULE_METHODS = [
   "primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
-  "stitch", "unstitch", "reverseFaces", "patchRegions", "trim", "split", "joinLumps", "untrim",
+  "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim",
+  "ruled", "blend", "matchSurface", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "fairFaces",
 ] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
@@ -197,6 +201,69 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const summary = `face ${face}, holes ${holes === "all" ? "all" : JSON.stringify(holes)}${outer ? ", outer" : ""}${inPlace ? ", in place" : ""}`;
     this.picked(source.body, [face], "untrim", summary);
     return this.run(asked, summary);
+  }
+
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology } {
+    const asked = this.ask("patchEdges", sources, edges, points, crown, asSaved), summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
+    if (edges.length) this.finite([crown], "patchEdges", "the crown must be between -0.9 and 3", () => summary);
+    for (const { at } of edges) this.finite(at, "patchEdges", `no edge of the bodies at (${at.map((x) => +x.toPrecision(6)).join(", ")})`, () => summary);
+    this.finite(points.flat(), "patchEdges", "the points must be finite", () => summary);
+    return this.run(asked, summary);
+  }
+
+  ruled(source: NamedBody, edges: readonly Vec3[], options: RuledOptions): { body: Body; topology: Topology } {
+    // A face that is none of the body's borders no edge: as if none was picked.
+    const asked = this.ask("ruled", source, edges, { ...options, face: options.face !== null && isPlace(options.face) ? options.face : null });
+    const { distance, mode } = options, summary = `${edges.length} edges, distance ${distance}, ${mode.kind}${options.flip ? ", flipped" : ""}`;
+    this.finite([distance], "ruled", "the distance must be positive and finite", () => summary);
+    if (edges.length && mode.kind === "angle") {
+      this.finite([mode.angle], "ruled", "the angle must be finite, a full turn at most", () => summary);
+      this.finite(mode.reference ?? [], "ruled", "the reference direction must be finite", () => summary);
+    } else if (mode.kind === "direction") this.finite(mode.direction, "ruled", "the direction must be finite", () => summary);
+    return this.run(asked, summary);
+  }
+
+  blend(from: BlendSide, to: BlendSide): { body: Body; topology: Topology } {
+    const asked = this.ask("blend", from, to), summary = `${from.edges.length} + ${to.edges.length} edges, ${from.continuity}/${to.continuity}`;
+    this.finite([...(from.seam ?? []), ...(to.seam ?? [])], "blend", "the seams must be finite", () => summary);
+    return this.run(asked, summary);
+  }
+
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology } {
+    const summary = `face ${face}, ${edges.length} target edge(s), ${order}`;
+    const asked = this.ask("matchSurface", source, face, target, edges, order, asSaved);
+    if (!isPlace(face)) this.refuse("match", `the body has no face ${face}`, summary);
+    return this.run(asked, summary, "match");
+  }
+
+  boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology } {
+    const summary = `${sides.length} curves, crown ${crown}`;
+    if (sides.length >= 2 && sides.length <= 4) this.finite([crown], "boundary", "the crown must be between -0.9 and 3", () => summary);
+    this.finite([...frameNumbers(frame), ...sides.flatMap((s) => s.chain).flatMap(segmentNumbers)], "boundary", "the curves and their plane must be finite", () => summary);
+    return this.run(this.ask("boundaryLoop", frame, sides, crown), summary, "boundary");
+  }
+
+  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null } {
+    const summary = `${u.length} u-curves, ${v.length} v-curves`;
+    this.finite([...u, ...v].flatMap((c) => ("point" in c ? c.point : [...frameNumbers(c.frame), ...c.chain.flatMap(segmentNumbers)])), "boundary", "the curves and their planes must be finite", () => summary);
+    return this.run(this.ask("boundaryNetwork", u, v), summary, "boundary");
+  }
+
+  surfaceCorner(a: CornerSide, b: CornerSide, shape: CornerShape, trim: CornerTrim): { body: Body; topology: Topology } {
+    const round = shape.kind === "fillet", size = round ? shape.radius : shape.distance, operation = round ? "surfaceFillet" : "surfaceChamfer";
+    const asked = this.ask("surfaceCorner", a, b, shape, trim), summary = `${shape.kind} ${size} mm between ${a.name} and ${b.name}, trim ${trim}`;
+    this.finite([size], operation, `the ${round ? "radius" : "distance"} must be finite and at least ${MIN_LENGTH_MM} mm`, () => summary);
+    if (!round) this.finite([shape.distance2, shape.angle], operation, "the second distance and the angle must be finite", () => summary);
+    this.finite([...a.keep, ...b.keep], operation, "the points on what is kept must be finite", () => summary);
+    return this.run(asked, summary, operation);
+  }
+
+  fairFaces(source: NamedBody, faces: readonly number[] | "all", options: FairOptions): { body: Body; topology: Topology; report: FairReport } {
+    const summary = `${facesWord(faces)}, strength ${options.strength}, ${options.iterations} step(s), tolerance ${options.tolerance}${options.keepEdges ? ", edges kept" : ""}`;
+    const asked = this.ask("fairFaces", source, faces, options), bad = fairOptionsError(options);
+    if (bad) this.refuse("fair", bad, summary);
+    this.picked(source.body, faces, "fair", summary);
+    return this.run(asked, summary, "fair");
   }
 
   /** Bodies as bytes that `readBodies` takes, also in another instance of the same module. Parts they share stay shared. */

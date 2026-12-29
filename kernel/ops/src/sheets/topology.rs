@@ -62,7 +62,7 @@ pub fn nearest<T>(list: &[T], far: impl Fn(&T) -> f64) -> Option<(&T, f64)> {
 }
 
 /// The name noted for the face whose points lie nearest those of `at`.
-pub fn made_role<'a>(made: &'a [Placed], at: FacePoints) -> Option<&'a str> {
+pub fn made_role(made: &[Placed], at: FacePoints) -> Option<&str> {
     nearest(made, |m| dist(m.at.center, at.center) + dist(m.at.mid, at.mid)).filter(|(_, d)| *d < 1e-4).map(|(m, _)| m.role.as_str())
 }
 

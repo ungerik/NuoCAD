@@ -91,7 +91,7 @@ pub fn cutter_of(tool: Tool, sheet: &Shape, op: Op) -> Result<Shape> {
                 return Err(op.refused("the direction the curves are swept along must not be zero"));
             }
             let r = reach_past(sheet, frame.origin)?;
-            let start = Frame { origin: along(frame.origin, way, -r), ..frame.clone() };
+            let start = Frame { origin: along(frame.origin, way, -r), ..*frame };
             let swept = |chain: &SegmentChain| -> Result<Shape> {
                 Ok(prism(&chain_wire(op.name, chain, |p| in_space(&start, p), frame.normal, op.input)?, scale(way, 2.0 * r))?)
             };
@@ -158,6 +158,10 @@ pub struct Cut {
 impl Cut {
     pub fn is_on_cut(&self, edge: &Shape) -> bool {
         self.on_cut.get(edge) == Some(&true)
+    }
+    /// Whether any edge of the result lies along the cut.
+    pub fn has_edges(&self) -> bool {
+        self.on_cut.values.contains(&true)
     }
 }
 
@@ -230,7 +234,7 @@ pub fn cut_topology(out: &Shape, source: Source, cut: &Cut, kept: &[usize], tol:
 }
 
 /// The place of the face nearest `p` within `tol`, the last of equals.
-fn nearest_face(faces: &[Shape], p: Vec3, tol: f64) -> Result<Option<usize>> {
+pub fn nearest_face(faces: &[Shape], p: Vec3, tol: f64) -> Result<Option<usize>> {
     let (mut best, mut least) = (None, tol);
     for (k, f) in faces.iter().enumerate() {
         let d = f.point_distance(p)?;

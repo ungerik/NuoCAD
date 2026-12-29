@@ -34,6 +34,9 @@ pub enum Response {
     Stitched(Stitched),
     Unstitched(Unstitched),
     Split(SplitLumps),
+    Extended(Extended),
+    Network(NetworkSurface),
+    Faired(Faired),
     Bytes(Bytes),
     /// For the test of an answer that JSON cannot carry.
     Number(f64),

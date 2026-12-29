@@ -2,10 +2,12 @@
 //! no other crate says `unsafe` to OpenCascade.
 
 mod build;
+mod chamfer;
 #[allow(clippy::all)]
 #[rustfmt::skip]
 mod ffi;
 mod files;
+mod fill;
 mod measure;
 mod read;
 mod shape;
@@ -15,7 +17,9 @@ pub use build::{
     Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, circle_arc, closed_solid, draft, face_on, flat_face, line, primitive, prism, smooth_spline,
     spline, wire,
 };
+pub use chamfer::{Chamfer, Second};
 pub use files::{Step, read_shapes, write_shapes};
+pub use fill::{Derivatives, Filling, Foot, crossing, grid_face, lofted, near_edge, planar_loop_face, spline_loop_face};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};

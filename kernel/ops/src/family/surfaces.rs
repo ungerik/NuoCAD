@@ -5,7 +5,7 @@ use crate::body::Body;
 use crate::fault::Result;
 use crate::sheets::cut::Tool;
 use crate::sheets::split::{CutWith, With};
-use crate::sheets::{Source, cut, join, patch, split, untrim};
+use crate::sheets::{Source, blend, boundary, corner, cut, fair, fill, join, matched, patch, ruled, split, untrim};
 use crate::{Outcome, Session};
 use nuocad_kernel_api::*;
 use std::rc::Rc;
@@ -37,6 +37,14 @@ fn split_with<'a>(cut: &'a SplitCut, own: Option<&'a Rc<Body>>, op: &str) -> Res
         SplitTool::Curves { chain, frame, extend } => With::Curves { chain, frame, extend: *extend },
     };
     Ok(CutWith { tool, role: &cut.role, refusal: cut.refusal.as_deref() })
+}
+
+fn blend_end<'a>(side: &'a BlendSide, body: &'a Rc<Body>) -> blend::End<'a> {
+    blend::End { source: Source { shape: &body.shape, topology: &side.source.topology }, edges: &side.edges, continuity: side.continuity, seam: side.seam }
+}
+
+fn corner_side<'a>(side: &'a CornerSide, body: &'a Rc<Body>) -> corner::Side<'a> {
+    corner::Side { source: Source { shape: &body.shape, topology: &side.source.topology }, name: &side.name, keep: side.keep }
 }
 
 pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
@@ -104,6 +112,48 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
         Request::Untrim(Untrim { source, face, holes, outer, in_place }) => {
             let body = session.body(op, source.body)?;
             built(untrim::untrim(Source { shape: &body.shape, topology: &source.topology }, face as usize, &holes, outer, in_place)?)
+        }
+        Request::PatchEdges(PatchEdges { sources, edges, points, crown, as_saved }) => {
+            let bodies = sources.iter().map(|p| session.body(op, p.body)).collect::<Result<Vec<_>>>()?;
+            let sources: Vec<Source> = bodies.iter().zip(&sources).map(|(b, p)| Source { shape: &b.shape, topology: &p.topology }).collect();
+            let by = fill::PatchBy { points: &points, crown, as_saved: as_saved == Some(true) };
+            built(fill::patch_edges(&sources, &edges, by)?)
+        }
+        Request::Ruled(Ruled { source, edges, options }) => {
+            let body = session.body(op, source.body)?;
+            built(ruled::ruled(Source { shape: &body.shape, topology: &source.topology }, &edges, &options)?)
+        }
+        Request::Blend(Blend { from, to }) => {
+            let (a, b) = (session.body(op, from.source.body)?, session.body(op, to.source.body)?);
+            built(blend::blend(blend_end(&from, &a), blend_end(&to, &b), [0.0; 2], "blend")?)
+        }
+        Request::MatchSurface(MatchSurface { source, face, target, edges, order, as_saved }) => {
+            let (own, other) = (session.body("match", source.body)?, session.body("match", target.body)?);
+            let (from, to) = (Source { shape: &own.shape, topology: &source.topology }, Source { shape: &other.shape, topology: &target.topology });
+            built(matched::match_surface(from, face as usize, to, &edges, order, as_saved == Some(true))?)
+        }
+        Request::BoundaryLoop(BoundaryLoop { frame, sides, crown }) => built(boundary::boundary_loop(&frame, &sides, crown)?),
+        Request::BoundaryNetwork(BoundaryNetwork { u, v }) => {
+            let ((shape, topology), off) = boundary::boundary_network(&u, &v)?;
+            Outcome {
+                shapes: vec![Body::of(shape)],
+                history: History::default(),
+                value: Box::new(move |ids| Response::Network(NetworkSurface { body: ids[0], topology, off })),
+            }
+        }
+        Request::SurfaceCorner(SurfaceCorner { a, b, shape, trim }) => {
+            let name = if matches!(shape, CornerShape::Fillet { .. }) { "surfaceFillet" } else { "surfaceChamfer" };
+            let (one, two) = (session.body(name, a.source.body)?, session.body(name, b.source.body)?);
+            built(corner::surface_corner(corner_side(&a, &one), corner_side(&b, &two), shape, trim)?)
+        }
+        Request::FairFaces(FairFaces { source, faces, options }) => {
+            let body = session.body("fair", source.body)?;
+            let ((shape, topology), report) = fair::fair_faces(Source { shape: &body.shape, topology: &source.topology }, &faces, &options)?;
+            Outcome {
+                shapes: vec![Body::of(shape)],
+                history: History::default(),
+                value: Box::new(move |ids| Response::Faired(Faired { body: ids[0], topology, report })),
+            }
         }
         other => return Err(not_yet(&other)),
     })

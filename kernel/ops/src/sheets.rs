@@ -1,9 +1,17 @@
 //! Surface bodies. Translated from src/kernel/replicad.ts, whose functions of the same names these are; what upstream's
 //! rules each follows is written there.
 
+pub mod blend;
+pub mod boundary;
+pub mod corner;
 pub mod cut;
+mod edges;
+pub mod fair;
+pub mod fill;
 pub mod join;
+pub mod matched;
 pub mod patch;
+pub mod ruled;
 pub mod split;
 mod topology;
 pub mod untrim;

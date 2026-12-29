@@ -122,7 +122,7 @@ pub enum Image {
     Changed(Shapes),
 }
 
-fn image(call: impl FnOnce(*mut i32, *mut *mut ffi::nk_shapes) -> i32) -> Result<Image> {
+pub(crate) fn image(call: impl FnOnce(*mut i32, *mut *mut ffi::nk_shapes) -> i32) -> Result<Image> {
     let mut gone = 0;
     let made = list(|out| call(&raw mut gone, out))?;
     Ok(if gone != 0 {
