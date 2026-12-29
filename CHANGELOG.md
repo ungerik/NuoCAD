@@ -23,6 +23,55 @@ The first of the six families of step KM2 (moving the operations) of the kernel 
 - **The module's size** is projected at 5.23 to 5.84 MB compressed for all families, against a bound of 5.33; by what this
   family added, about 5.2.
 
+## v0.17.0 (2026-12-29): Sketches solved by solidcraft's own solver
+
+This is no port iteration. The solver is upstream's at the ledger pin (`0b976da3bc24`), built from its source and not
+copied. This is step KS3 (the Rust solver in PlaneGCS's place) of the
+[kernel module plan](docs/plans/2026-12-27-occt-kernel-module.md).
+
+**What you may notice in your designs**
+
+- **A sketch that is not fully constrained may open with points in another place** than it was saved with, and so may the
+  bodies made from it: its constraints leave several shapes open, and the new solver picks another one of them, usually
+  the one that moves everything least. What a sketch's constraints and dimensions determine stays where it was. To keep a
+  shape for good, constrain the sketch fully.
+- **Equal of two ellipses** makes both of their half-axes equal; before it was the minor one only.
+- **A solved sketch keeps its constraints.** Each solution is measured against every constraint and refused, by name, when
+  it misses one. PlaneGCS could leave a distance between crossing circles 5 mm off, or a slot twisted, and call it solved.
+  Where that happens and no constraints conflict, the sketch palette says "Does not solve" with the reason, which agents
+  read in `sketch.solve` and `sketch.inspect`.
+- **Larger sketches and drawings:** 4,000 unknowns (two for each point, one for each radius) in one connected group instead
+  of 600, and any number of groups. Which geometry is fully constrained shows in sketches of up to 1,000 points and radii
+  instead of 150. A solidcraft design that is opened keeps the constraints of its sketches up to the same size.
+- **Dragging:** a parallelogram linkage also follows its side links.
+- **If the solver crashes,** the design stays open, only the change that caused it fails, and Help › Save Sketch Solver
+  Report saves the sketch it crashed on, to report the fault. Agents do the same with `sketch.solver_report`.
+- A rounded corner that a dimension would turn over to its mirror image is refused, naming its tangents.
+
+**For apps that embed `nuocad`**
+
+- `@salusoft89/planegcs` is no peer dependency any more: remove it, the import of its `.wasm` file and its entry in
+  `optimizeDeps.exclude`. The worker calls `serveRuntime({ occt })`.
+- The solver's file is in the package. `nuocad/worker` names it for the bundler. A host that serves it from elsewhere
+  passes the address of `nuocad/sketch-solver.wasm` as `sketch`.
+- `initSketchSolver` takes the place of `initPlanegcsSolver`, and reports name their solver "solidcraft".
+- Ship `dist/lib/sketch-solver.LICENCES.txt` with the file. With PlaneGCS its LGPL notice and source are gone; OpenCascade's stay
+  ([docs/library.md](docs/library.md)).
+
+**For work on NuoCAD**
+
+- `scripts/kernel/sketch-file.sh` gets the solver's WebAssembly file (1.6 MB, 0.34 MB with Brotli), once after a checkout and
+  again after each change of the solver's sources. Where no release has it, it builds it, which takes Rust
+  ([kernel/README.md](kernel/README.md)).
+- The few functions the solver asks of solidcraft's geometry kernel are NuoCAD's own (`kernel/sketch-curves`), so the
+  file does without that kernel, which was three quarters of it.
+- **The sketch solver's requests and answers have a JSON Schema** (`src/kernel/generated/sketch.schema.json`), as the kernel's
+  have, and a test holds what NuoCAD asks and the solver answers against it.
+- CI no longer measures the size of the kernel module, which took 4 to 7 minutes and could fail nothing. `scripts/kernel/size.ts`
+  still does it by hand.
+- The recorded sessions `dimension-side-kept`, `ellipses`, `preferences-sketch`, `sketch-draw`, `sweep-loft`,
+  `constraints-wider`, `sketch-mixed`, `splines` and `dimension-type-case` are recorded again, each for a reason above.
+
 ## v0.16.0 (2026-12-29): The API of NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad. One fault of it is

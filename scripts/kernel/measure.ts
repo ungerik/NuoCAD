@@ -10,7 +10,7 @@ import { loadableCommands, loadedParamsError } from "../../src/ops/cadops.js";
 import { historyOf, replayLog } from "../../src/ops/player.js";
 import { parseLog } from "../../src/log/file.js";
 import { readProject } from "../../src/project/container.js";
-import { initPlanegcsSolver } from "../../src/sketch/planegcs.js";
+import { initSketchSolver } from "../../src/sketch/load-solver.js";
 import type { Body, GeometryKernel } from "../../src/kernel/types.js";
 import type { ModuleKernel } from "../../src/kernel/module.js";
 import { FLAT } from "../../tests/kernel-module/exercise.js";
@@ -78,7 +78,7 @@ if (wants("bytes")) {
   if (!project.ok) throw new Error(project.error.what);
   const log = parseLog(project.project.log, loadableCommands(), loadedParamsError);
   if (!log.ok) throw new Error("the session's log");
-  const ops = replayLog(watched, await initPlanegcsSolver(), historyOf(log.log.entries, "everything"));
+  const ops = replayLog(watched, await initSketchSolver(), historyOf(log.log.entries, "everything"));
   const names = ops.getState().bodies.map((b) => b.name);
   console.log(`\nThe session three-bodies-fillet ends with ${names.length} bodies (${names.join(", ")}); its steps made ${made.length}.\n`);
   const told = (b: Body) => JSON.stringify([kernel.topology(b), kernel.measure(b), kernel.faceSurfaces(b)]);

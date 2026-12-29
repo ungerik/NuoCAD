@@ -2,6 +2,7 @@
 
 use crate::trace;
 use nuocad_kernel_api::{Alert, Failure, FailureKind, Refusal};
+use solidcraft_sketch::MAX_COMPONENT_VARS;
 
 #[derive(Debug)]
 pub struct Fault {
@@ -25,7 +26,12 @@ impl Fault {
 
     /// More than upstream's solver takes at once.
     pub fn oversized(unknowns: usize) -> Self {
-        Self::refused(Refusal::Unsupported, format!("{unknowns} unknowns in one connected group are more than the sketch solver takes"))
+        Self::refused(
+            Refusal::Unsupported,
+            format!(
+                "the sketch joins {unknowns} unknowns (point coordinates and radii) in one connected group, more than the {MAX_COMPONENT_VARS} the solver takes at once: split it over several sketches, or make fewer copies of its patterns"
+            ),
+        )
     }
 
     /// Upstream's form does not take what was written for it: a fault of this crate, as after a change of the pin.

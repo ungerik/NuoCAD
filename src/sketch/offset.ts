@@ -317,7 +317,7 @@ export function saveSolveState(m: SketchModel): SolveState {
     curveList: [...m.curves],
     counters: { ...m.counters },
     points: new Map(m.points.map((p) => [p.id, p.pos])),
-    radii: new Map(m.curves.flatMap((c) => (c.type === "circle" ? [[c.id, c.r] as const] : []))),
+    radii: new Map(m.curves.flatMap((c) => (c.type === "circle" || c.type === "ellipse" ? [[c.id, c.r] as const] : []))),
     offsets: (m.offsets ?? []).map((o) => ({ o, distance: o.distance, outputs: o.outputs, retired: o.roles?.map((r) => r.retired) })),
   };
 }
@@ -328,7 +328,7 @@ export function restoreSolveState(m: SketchModel, s: SolveState): void {
   m.curves = [...s.curveList];
   m.counters = { ...s.counters };
   for (const p of m.points) p.pos = s.points.get(p.id) ?? p.pos;
-  for (const c of m.curves) if (c.type === "circle") c.r = s.radii.get(c.id) ?? c.r;
+  for (const c of m.curves) if (c.type === "circle" || c.type === "ellipse") c.r = s.radii.get(c.id) ?? c.r;
   for (const { o, distance, outputs, retired } of s.offsets) {
     o.distance = distance;
     o.outputs = outputs;

@@ -88,8 +88,8 @@ flags, CMake's options and the Emscripten version. With the cache all four jobs 
 frozen set three times.
 
 **The module is not published.** It is built inside each job and ends with it: the workflow uploads no artifact, and the cache
-holds OCCT's libraries, never a linked module. Locally it lies in `kernel/build/`, which git ignores. The release job
-measures the sizes itself for the same reason.
+holds OCCT's libraries, never a linked module. Locally it lies in `kernel/build/`, which git ignores. For the same reason
+the release job measured the sizes itself, until 2026-12-29; since then `scripts/kernel/size.ts` does it by hand only.
 
 ### Today's nine patches
 

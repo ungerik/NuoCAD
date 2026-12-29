@@ -87,7 +87,7 @@ export const STORAGE_HOSTS: readonly string[] = [
 ];
 
 /** The window's Content-Security-Policy, sent with the app's HTML. Scripts only from the app folder, and WASM compiled
- *  ('wasm-unsafe-eval', which OCCT and planegcs need); no frames, no plugins, no form posts. The page reaches the storage
+ *  ('wasm-unsafe-eval', which OCCT and the sketch solver need); no frames, no plugins, no form posts. The page reaches the storage
  *  services by name (STORAGE_HOSTS) and no other web server: compute goes through the main process (EL3, compute.ts),
  *  and loopback neither: agents reach the window over IPC from the main process's own listener (EL6, agentServer.ts),
  *  not through nuocad-bridge. */

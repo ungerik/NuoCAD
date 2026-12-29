@@ -1120,7 +1120,7 @@ describe("pre-landing review fixes, the granted round", () => {
 
   // Value: protects=a solve whose copies keep moving after the last round fails instead of reporting stale copies;
   // fails_when=the loop returns ok after its last re-solve without rebuilding the copies; why_new=codex adversarial;
-  // seam=none (solveFollowingSources is the solver's own entry, given a solve that never settles); no_claim=planegcs itself
+  // seam=none (solveFollowingSources is the solver's own entry, given a solve that never settles); no_claim=the solver itself
   it("fails a solve whose copies never settle rather than report copies their source has left", async () => {
     const { addConstraint, addLine, addPoint, emptySketch } = await import("../src/sketch/model.js");
     const { applyOffset, solveFollowingSources } = await import("../src/sketch/offset.js");
@@ -1229,7 +1229,7 @@ describe("code-review fixes", () => {
   // Value: protects=a solve whose later round fails takes back the corner arcs an earlier round's refresh retired, with the
   // positions; fails_when=the failure restores positions only and leaves the arcs out of the sketch and their neighbouring
   // lines apart; why_new=/code-review of the Offset branch; seam=solveFollowingSources given a solve that fails its second
-  // round; no_claim=planegcs itself
+  // round; no_claim=the solver itself
   it("takes back retired corner arcs when a later round of the solve fails", async () => {
     const { addConstraint, addLine, addPoint } = await import("../src/sketch/model.js");
     const { solveFollowingSources } = await import("../src/sketch/offset.js");

@@ -1,6 +1,5 @@
 // The sketch solver of NuoCAD's kernel behind SketchSolver: a sketch becomes a request (kernel/api/src/sketch.rs), which
-// upstream solidcraft's Rust solver answers in a WebAssembly file of its own (src/kernel/client/sketch.ts). The app still
-// solves with PlaneGCS; the kernel's lane runs this one (scripts/kernel/lane-sketch.sh).
+// upstream solidcraft's Rust solver answers in a WebAssembly file of its own (src/kernel/client/sketch.ts, load-solver.ts).
 //
 // What stays on this side is what NuoCAD does around any solver: the copies of an offset follow their sources after a
 // solve (offset.ts), the pattern copies nothing refers to stay out of it (pattern-copies.ts), and measured dimensions are
@@ -9,23 +8,29 @@
 import { writeReproduction, type SketchKernel, type SketchAnswerTo, type SketchResult } from "../kernel/client/sketch.js";
 import type { Failure } from "../kernel/generated/api.js";
 import type { Sketch, SketchConstraint, SketchConstraintKind, SketchCurve, SketchRequest, SolvedState, SolveSketch } from "../kernel/generated/sketch.js";
+import type { Vec2 } from "../kernel/types.js";
+import { missedBy, type Miss } from "./constraint-error.js";
 import { refreshDriven, type ConstraintKind, type SketchCurve as ModelCurve, type SketchModel } from "./model.js";
-import { offsetDetermination, offsetSolveTerms, solveFollowingSources } from "./offset.js";
+import { offsetDetermination, offsetSolveTerms, restoreSolveState, saveSolveState, solveFollowingSources } from "./offset.js";
 import { prunePatterns } from "./pattern.js";
 import { copiesInSolve, writeSolved } from "./pattern-copies.js";
-import { SolverCrashed, SolverRestarting, type Determination, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
+import { isApart } from "./spline.js";
+import { SolverCrashed, SolverRestarting, type Determination, type SolverCrash, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
 
 /** The name its reports carry: upstream's, whose solver it is. */
 export const SOLVER_NAME = "solidcraft";
 
+/** Where the file of a crash is, for a user and for an agent. */
+const REPORT = "Help › Save Sketch Solver Report (sketch.solver_report) saves the sketch it crashed on, to report the fault";
+
 const NOTHING: ReadonlySet<string> = new Set();
 
-/** `m` as a request has it, without the ids of `out`. A constraint the offsets answer for (offset.ts) and a dimension that
- *  only measures hold nothing, and stay out as well. */
+/** `m` as a request has it, without the ids of `out`. A constraint the offsets answer for (offset.ts), a dimension that only
+ *  measures and a join whose curves came apart (spline.ts isApart) hold nothing, and stay out as well. */
 export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING): Sketch {
   const { ignored } = offsetSolveTerms(m);
   const constraints: SketchConstraint[] = [];
-  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !out.has(id) && isRequested(kind)) constraints.push({ id, kind });
+  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind });
   const offsets = m.offsets?.map((o) => ({
     sources: o.sources.map(({ curve, forward }) => ({ curve, forward })),
     copies: o.roles ? o.roles.map((r) => (r.retired ? null : r.output)) : [...o.outputs],
@@ -65,17 +70,31 @@ export function solvedState(m: SketchModel): SolvedState {
 }
 
 export class KernelSolver implements SketchSolver {
+  crash: SolverCrash | null = null;
+
   constructor(readonly kernel: Pick<SketchKernel, "run" | "reproduction">) {}
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
     prunePatterns(model);
-    return model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.once(m, o)) : this.once(model, options);
+    const before = saveSolveState(model), { constraints } = model;
+    const report = model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.once(m, o)) : this.once(model, options);
+    if (report.status !== "ok") return report;
+    // Held against the constraints here and not in each round: an offset's copies are where they belong only now.
+    const missed = missedBy(model, offsetSolveTerms(model).ignored);
+    if (!missed[0]) return report;
+    restoreSolveState(model, before);
+    model.constraints = constraints;
+    const own = new Set(constraints.map((c) => c.id));
+    return { status: "failed", dof: -1, redundant: [], conflicting: missed.flatMap(({ id }) => (own.has(id) ? [id] : [])), solver: SOLVER_NAME, reason: missReason(missed[0], missed.length) };
   }
 
   private once(model: SketchModel, options: SolveOptions): SolveReport {
     const request = solveRequest(model, options);
     const first = this.ask(request);
     if (first.ok) return write(model, request.sketch, first.value);
+    const aside = offTheLines(request.sketch);
+    const moved = aside && this.ask({ ...request, sketch: aside });
+    if (moved?.ok) return write(model, request.sketch, moved.value);
     if (options.solved && !request.hold && !request.holdRadii && !request.toward) {
       const from = options.solved();
       const again = from && this.ask({ ...request, solved: solvedState(from) });
@@ -104,7 +123,10 @@ export class KernelSolver implements SketchSolver {
     const { kind, detail } = result.failure;
     if (kind.type === "notBuilt" || (kind.type === "refused" && kind.refusal === "unsupported")) return result;
     if (kind.type === "refused" && kind.refusal === "restarting") throw new SolverRestarting(detail);
-    if (kind.type === "crashed") throw new SolverCrashed(`${detail}; undo the last change, or make it another way`, writeReproduction(this.kernel.reproduction(request, result.failure)));
+    if (kind.type === "crashed") {
+      this.crash = { count: (this.crash?.count ?? 0) + 1, what: detail, file: writeReproduction(this.kernel.reproduction(request, result.failure)) };
+      throw new SolverCrashed(`${detail}; undo the last change, or make it another way. ${REPORT}`);
+    }
     throw kind.type === "refused" ? new RangeError(detail) : new Error(detail);
   }
 
@@ -132,6 +154,31 @@ function solveRequest(m: SketchModel, { hold = [], holdRadii = [], toward }: Sol
   };
 }
 
+/** How far a circle's centre is moved off a line it is on, for a solve to start from: less than anything can tell. */
+const ASIDE_MM = 1e-6;
+
+/** `sketch` with each circle and arc that is to touch a line through its centre a hair to the line's left; null when it has
+ *  none. The solver finds no way out of that place, where either side is as good as the other. */
+function offTheLines(sketch: Sketch): Sketch | null {
+  const curves = new Map(sketch.curves.map((c) => [c.id, c])), at = new Map(sketch.points.map((p) => [p.id, p]));
+  const moved = new Map<string, Vec2>();
+  for (const { kind } of sketch.constraints) {
+    if (kind.kind !== "tangent") continue;
+    const a = curves.get(kind.a), b = curves.get(kind.b);
+    const line = a?.type === "line" ? a : b, round = line === a ? b : a;
+    if (line?.type !== "line" || (round?.type !== "circle" && round?.type !== "arc")) continue;
+    const [p, q, centre] = [at.get(line.start)!, at.get(line.end)!, at.get(round.center)!];
+    const [x, y] = [q.pos[0] - p.pos[0], q.pos[1] - p.pos[1]], length = Math.hypot(x, y);
+    if (!(length > 0) || Math.abs(x * (centre.pos[1] - p.pos[1]) - y * (centre.pos[0] - p.pos[0])) / length >= ASIDE_MM) continue;
+    const by: Vec2 = [(-y / length) * ASIDE_MM, (x / length) * ASIDE_MM];
+    // The circle where it can move, else the line.
+    for (const [point, way] of centre.fixed ? ([[p, -1], [q, -1]] as const) : ([[centre, 1]] as const)) {
+      if (!point.fixed) moved.set(point.id, [point.pos[0] + way * by[0], point.pos[1] + way * by[1]]);
+    }
+  }
+  return moved.size ? { ...sketch, points: sketch.points.map((p) => (moved.has(p.id) ? { ...p, pos: moved.get(p.id)! } : p)) } : null;
+}
+
 /** Puts an answer's positions and radii, which are in the order of `sketch`, into the model. */
 function write(m: SketchModel, sketch: Sketch, { points, radii, dof, redundant }: SketchAnswerTo<{ op: "solveSketch" } & SolveSketch>): SolveReport {
   const at = new Map(sketch.points.map((p, i) => [p.id, points[i]!])), wide = new Map(sketch.curves.map((c, i) => [c.id, radii[i]!]));
@@ -139,13 +186,21 @@ function write(m: SketchModel, sketch: Sketch, { points, radii, dof, redundant }
     for (const p of m.points) p.pos = at.get(p.id) ?? p.pos;
     for (const c of m.curves) if (c.type === "circle" || c.type === "ellipse") c.r = wide.get(c.id) ?? c.r;
   });
-  if (reason) return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: SOLVER_NAME, reason };
+  if (reason) return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: SOLVER_NAME, reason, lasting: true };
   refreshDriven(m);
   return { status: "ok", dof, redundant, conflicting: [], solver: SOLVER_NAME };
 }
 
-/** A failure as the report of a solve: the constraints it names, or why it failed when no constraint is at fault. */
+/** Why a solution that misses something is not taken, whatever the solver says of it. */
+function missReason({ id, kind, error }: Miss, count: number): string {
+  const by = Number.isFinite(error) ? ` by ${Number(error.toPrecision(2))} mm` : "";
+  const more = count > 1 ? ` and ${count - 1} more` : "";
+  return `the sketch solver's solution misses ${id} (${kind.replaceAll("_", " ")})${by}${more}, so it is not used; make the change in smaller steps or another way`;
+}
+
+/** A failure as the report of a solve: the constraints it names, or why it failed when no constraint is at fault. A sketch
+ *  too large for the solver (the one refusal that comes here, ask) stays so. */
 function report({ kind, detail }: Failure): SolveReport {
   const conflicting = kind.type === "notBuilt" ? [...new Set(kind.alerts.flatMap((a) => a.constraints))] : [];
-  return { status: "failed", dof: -1, redundant: [], conflicting, solver: SOLVER_NAME, ...(conflicting.length ? {} : { reason: detail }) };
+  return { status: "failed", dof: -1, redundant: [], conflicting, solver: SOLVER_NAME, ...(conflicting.length ? {} : { reason: detail }), ...(kind.type === "refused" ? { lasting: true } : {}) };
 }

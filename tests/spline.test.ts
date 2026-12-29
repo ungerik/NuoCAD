@@ -334,7 +334,7 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
   // spline, as upstream's solver holds it (a residual over the curve); the other curve follows the spline's natural cubic
   // end direction, also after a fit point is dragged; fails_when=splineRefusal still refuses a fit spline, or the solve
   // holds the direction the spline had before the drag; why_new=TODOS "Sketch: what the 2026-11-22 round left" (Tangent
-  // Arc from a fit point spline); seam=planegcs-freeform fitTangentPrims, solveFollowingFitEnds; no_claim=two fit splines.
+  // Arc from a fit point spline); seam=the solver; no_claim=two fit splines.
   it("Tangent holds a fit spline's end direction against a line, an arc and a control spline, through a drag", () => {
     const ops = open();
     must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0], [30, 5]] }, meta(ops, "a fit spline")));
@@ -384,7 +384,7 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
 
   // Value: protects=the report of a fit point spline Tangent's solve is the sketch's own: the degrees of freedom and the
   // redundant constraints of a pass with nothing held, also with a Fix on a fit point; fails_when=the report is the held
-  // pass's (planegcs-freeform solveFollowingFitEnds: every spline point pinned, two freedoms fewer per point, the Fix
+  // pass's (every spline point pinned, two freedoms fewer per point, the Fix
   // named redundant beside the pin); why_new=/code-review of the fit spline Tangent; seam=solveFollowingFitEnds.
   it("a fit spline Tangent's solve reports the sketch's own freedoms after a drag", () => {
     const ops = open();
@@ -429,9 +429,8 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
   });
 
   // Value: protects=a fit spline Tangent's solve that fails leaves the sketch as it was: its points, and the driven
-  // (reference) values the first pass rewrote; fails_when=only points and curves go back (solveFollowingFitEnds), so a
-  // reference dimension reads the abandoned pass's geometry; why_new=/code-review of the fit spline Tangent;
-  // seam=solveFollowingFitEnds restore.
+  // (reference) values; fails_when=only points and curves go back, so a reference dimension reads the abandoned solve's
+  // geometry; why_new=/code-review of the fit spline Tangent; seam=KernelSolver solve.
   it("a fit spline Tangent's solve that fails puts the reference values back too", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[-10, 3], [0, 3]], infer: false }, meta(ops, "a line")));
@@ -439,11 +438,11 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
     must(ops.sketch.splineFitPoint({ points: ["l1.end", [10, 3], [20, 0], [30, 5]] }, meta(ops, "a fit spline from its end")));
     must(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")));
     const pts = spline(ops, "s1").points;
-    // The first pass solves (the line's direction is the spline's as it starts), and nothing can turn after it: the
-    // line stays horizontal, and the spline's first chord is held.
     must(ops.sketch.constraintFix({ entities: ["l1.end", pts[1]!] }, meta(ops, "the line's end and the next fit point held")));
     const ref = must(ops.sketch.dimension({ entities: [pts[3]!, "y"], driven: true }, meta(ops, "a reference"))).created!.dimensions[0]!;
     const m = structuredClone(model(ops)) as import("../src/sketch/model.js").SketchModel;
+    // Two held points 10 apart cannot be 5 apart.
+    m.constraints.push({ id: "k99", kind: { kind: "distance", a: "l1.end", b: pts[1]!, value: 5 }, driven: false });
     const was = structuredClone({ points: m.points, constraints: m.constraints });
     const r = solver.solve(m, { toward: { points: [[pts[2]!, [22, -6]]] } });
     expect(r.status).toBe("failed");
@@ -453,7 +452,7 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
 
   // Value: protects=a mirror axis resists moving (upstream #17852) also in the passes of a fit spline Tangent's solve
   // that hold the spline's points; fails_when=those holds count as the caller's (options.hold), which turns off the
-  // axis's own hold (planegcs.ts mirrorAxisEnds); why_new=/code-review of the fit spline Tangent; seam=PlanegcsSolver
+  // axis's own hold (the mirror's axis ends); why_new=/code-review of the fit spline Tangent; seam=KernelSolver
   // solve, solveOnce's pass.
   it("a mirror axis stays put while a fit spline Tangent follows a dimensioned fit point", () => {
     const ops = open();

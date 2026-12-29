@@ -43,7 +43,7 @@ describe("a tangent arc from a spline's end (leaving_dir's Spline arm)", () => {
   // its first leg, starts on that point, ends where asked, and is held tangent (a later move of the leg turns the arc
   // with it); fails_when=the command refuses a spline's end ("no line or arc ends at start"), leaves the wrong way, or
   // draws without the tangency; why_new=#21 landed splines after Tangent Arc took lines and arcs; seam=sketchops
-  // leavingDir and planegcs-freeform splineTangentPrims; no_claim=fit point splines (next test).
+  // leavingDir and the solver; no_claim=fit point splines (next test).
   it("leaves a control point spline's end along its end leg, held tangent", () => {
     for (const [which, end, want] of [["end", [40, 30], [1, 1]], ["start", [-20, 5], [-1, -1]]] as const) {
       const ops = open();
@@ -72,10 +72,10 @@ describe("a tangent arc from a spline's end (leaving_dir's Spline arm)", () => {
 
   // Value: protects=an arc leaves a fit point spline's end along its natural cubic's end tangent (upstream leaving_dir's
   // Spline arm, spline_end_tangent_mode), starts on that end, and stays tangent when a fit point is dragged and the
-  // spline's end direction turns (planegcs-freeform.ts solves again while it moves); fails_when=the command refuses the
+  // spline's end direction turns (the solver follows it); fails_when=the command refuses the
   // fit spline (TODOS "Sketch: what the 2026-11-22 round left"), leaves the wrong way, or the arc keeps its old direction
   // after the drag; why_new=Tangent to a fit point spline held; seam=sketchops leavingDir, spline.ts fitEndDirection,
-  // planegcs-freeform solveFollowingFitEnds; no_claim=two fit point splines tangent (refused).
+  // the solver; no_claim=two fit point splines tangent (refused).
   it("leaves a fit point spline's end along its end tangent, held tangent as the spline bends", () => {
     for (const which of ["end", "start"] as const) {
       const ops = open();

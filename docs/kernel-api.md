@@ -225,9 +225,11 @@ Looked at and left:
 
 `cargo run -p xtask -- types` (run in `kernel/`) writes [`api.ts`](../src/kernel/generated/api.ts) and
 [`api.schema.json`](../src/kernel/generated/api.schema.json); `--check` fails where they are out of date, and the kernel's lane
-runs it. The third file, [`sketch.ts`](../src/kernel/generated/sketch.ts), holds the requests of the sketch solver, which is a
-WebAssembly file of its own ([kernel/README.md](../kernel/README.md)); they share the envelope and the failures, and have no
-JSON Schema yet. `Request` is the schema `#/$defs/Request`; the answer to `op` is `#/$defs/answered.Answers/properties/<op>`.
+runs it. [`sketch.ts`](../src/kernel/generated/sketch.ts) and [`sketch.schema.json`](../src/kernel/generated/sketch.schema.json)
+hold the requests of the sketch solver, which is a WebAssembly file of its own ([kernel/README.md](../kernel/README.md)); they
+share the envelope and the failures. There a request is `#/$defs/SketchRequest` and its answer
+`#/$defs/answered.SketchAnswers/properties/<op>`, and `tests/sketch-schema.test.ts` holds both against what NuoCAD asks and
+the solver answers in recorded sessions. In `api.schema.json`, `Request` is the schema `#/$defs/Request`; the answer to `op` is `#/$defs/answered.Answers/properties/<op>`.
 In the JSON Schema, `edges` and `holes` midpoints accept `null` for a number that is not finite, and `#/$defs/done` accepts
 any `value`.
 
@@ -257,7 +259,7 @@ Five points of [the kernel plan](plans/2026-12-27-occt-kernel-module.md) were bu
 
 `scripts/kernel/module-id.sh` prints the name of the module that a checkout's sources make: 16 hex digits of a hash over OCCT's
 line in `licenses/sources.txt` and over every source, manifest, lock file, patch and toolchain version below `kernel/` except
-`kernel/sketch/` and `kernel/wasm-sketch/`, which build the separate sketch solver WebAssembly file. The flags are in
+`kernel/sketch/`, `kernel/sketch-curves/` and `kernel/wasm-sketch/`, which build the separate sketch solver WebAssembly file. The flags are in
 `kernel/xtask`, so they are in it too. It reads files only, and gives the same on a Mac and in the container. The module
 answers with it (`KernelInstance.build.id` in TypeScript), and its folder has it in `nuocad-kernel.id`. A checked build adds
 its variant (`…-asan`).

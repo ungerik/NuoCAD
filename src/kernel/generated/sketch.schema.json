@@ -1,0 +1,2127 @@
+{
+  "$comment": "Written by `cargo run -p xtask -- types` from the crate kernel/api. Do not edit. SPDX-License-Identifier: MIT OR Apache-2.0",
+  "$defs": {
+    "Determined": {
+      "description": "Ids of points and curves with no freedom left.",
+      "properties": {
+        "curves": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "points": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "points",
+        "curves"
+      ],
+      "type": "object"
+    },
+    "GrabbedLine": {
+      "properties": {
+        "line": {
+          "type": "string"
+        },
+        "spot": {
+          "description": "The spot in the line's own frame: along it from its start, then across it to its left, each as a share of the line's\nlength.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "line",
+        "spot"
+      ],
+      "type": "object"
+    },
+    "Sketch": {
+      "description": "A sketch as a solve reads it. Every id is the caller's, and points, curves and constraints each have ids of their own.",
+      "properties": {
+        "constraints": {
+          "description": "Those that hold the sketch. A dimension that only measures is left out.",
+          "items": {
+            "$ref": "#/$defs/SketchConstraint"
+          },
+          "type": "array"
+        },
+        "curves": {
+          "items": {
+            "$ref": "#/$defs/SketchCurve"
+          },
+          "type": "array"
+        },
+        "offsets": {
+          "description": "Curves that keep a distance from others.",
+          "items": {
+            "$ref": "#/$defs/SketchOffset"
+          },
+          "type": "array"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/SketchPoint"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "points",
+        "curves",
+        "constraints"
+      ],
+      "type": "object"
+    },
+    "SketchAxis": {
+      "enum": [
+        "horizontal",
+        "vertical"
+      ],
+      "type": "string"
+    },
+    "SketchConstraint": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SketchConstraintKind"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "SketchConstraintKind": {
+      "description": "What a constraint holds. `curve`, and `a` and `b` where they are no points, name curves. Angles are radians.",
+      "oneOf": [
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "horizontal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "curve"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "vertical",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "curve"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "horizontal_points",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "vertical_points",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "coincident",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "point_on_curve",
+              "type": "string"
+            },
+            "point": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "point",
+            "curve"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "midpoint",
+              "type": "string"
+            },
+            "point": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "point",
+            "curve"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "parallel",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "perpendicular",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "collinear",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "tangent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Equal lengths, equal radii, and of two ellipses both half-axes.",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "equal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "concentric",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The curves share an end, where they have one tangent and one curvature.",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "smooth",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Points `a` and `b` mirror each other about the line `curve`.",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "symmetric",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "curve"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "at": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "kind": {
+              "const": "fix",
+              "type": "string"
+            },
+            "point": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "point",
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "distance",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "distance_x",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "distance_y",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "point_line_distance",
+              "type": "string"
+            },
+            "point": {
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "point",
+            "curve",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "length",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "curve",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "From sketch +X to the line's direction, signed.",
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "line_angle",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "curve",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "radius",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "curve",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "diameter",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "curve",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "From the line `a` to the edge of the circle or arc `b`: the gap, or with `inside` how far the edge reaches past the\nline, or with `far` to the edge that faces away.",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "far": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "inside": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "line_circle_distance",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "From a point to the edge of a circle or arc, as `LineCircleDistance`; straight, or along an axis.",
+          "properties": {
+            "axis": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SketchAxis"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "curve": {
+              "type": "string"
+            },
+            "far": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "inside": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "point_circle_distance",
+              "type": "string"
+            },
+            "point": {
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "point",
+            "curve",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Between the edges of two circles or arcs; straight, or along an axis. Without `circles` they lie apart.",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "axis": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SketchAxis"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "b": {
+              "type": "string"
+            },
+            "circles": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TwoCircles"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "const": "circle_distance",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "arc_length",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "curve",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "From the direction of line `a` to that of line `b`, counter-clockwise; `flip` turns `b`'s round.",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "flip": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "angle",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The copy `q` is `p` turned by `angle` about `center`, moved by `offset`, and moved along and across lines.",
+          "properties": {
+            "angle": {
+              "format": "double",
+              "type": "number"
+            },
+            "center": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "directions": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  }
+                ],
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "pattern_point",
+              "type": "string"
+            },
+            "offset": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "p": {
+              "type": "string"
+            },
+            "q": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "p",
+            "q",
+            "angle",
+            "offset",
+            "directions"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The copy `b` keeps the radius of `a`.",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "pattern_radius",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The gap between the radii of two circles or arcs.",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "radius_gap",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SketchCurve": {
+      "description": "A curve on points of the sketch.",
+      "oneOf": [
+        {
+          "properties": {
+            "end": {
+              "type": "string"
+            },
+            "start": {
+              "type": "string"
+            },
+            "type": {
+              "const": "line",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "start",
+            "end"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "center": {
+              "type": "string"
+            },
+            "r": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "circle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "center",
+            "r"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Counter-clockwise from `start` to `end`.",
+          "properties": {
+            "center": {
+              "type": "string"
+            },
+            "end": {
+              "type": "string"
+            },
+            "start": {
+              "type": "string"
+            },
+            "type": {
+              "const": "arc",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "center",
+            "start",
+            "end"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`major` is the end of one axis, `r` the radius across it.",
+          "properties": {
+            "center": {
+              "type": "string"
+            },
+            "major": {
+              "type": "string"
+            },
+            "r": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "ellipse",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "center",
+            "major",
+            "r"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Through its points, or with `control` a clamped uniform B-spline of `degree` over them. A `periodic` one closes\nsmoothly, and its last point is its first.",
+          "properties": {
+            "control": {
+              "type": "boolean"
+            },
+            "degree": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "periodic": {
+              "type": "boolean"
+            },
+            "points": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "spline",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "points",
+            "control",
+            "degree",
+            "periodic"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "linked": {
+          "description": "Projected from elsewhere: a circle or an ellipse keeps its radius.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "SketchDrag": {
+      "description": "Points and radii that go toward a place, as near as the constraints let them. A place that cannot be reached is no\nconflict.",
+      "properties": {
+        "grabbed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GrabbedLine"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the points are the two ends of a line that was grabbed at one spot: when both cannot be met, the spot goes as\nnear to its place as the line lets it, and the line may turn."
+        },
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "radii": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "points",
+        "radii"
+      ],
+      "type": "object"
+    },
+    "SketchOffset": {
+      "description": "A chain of curves with its copy at a distance. A solve keeps the copies where they are, unless a constraint ties one to\nits source; whoever asks moves them after their sources.",
+      "properties": {
+        "closed": {
+          "type": "boolean"
+        },
+        "copies": {
+          "description": "The copy of each source, in their order; null for one that is not in the sketch now.",
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "distance": {
+          "description": "To the left of the chain as it is walked, negative to its right.",
+          "format": "double",
+          "type": "number"
+        },
+        "rounded": {
+          "description": "The copy of a closed outline with rounded corners, whose arcs may come and go.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SketchOffsetSource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sources",
+        "copies",
+        "distance",
+        "closed"
+      ],
+      "type": "object"
+    },
+    "SketchOffsetSource": {
+      "properties": {
+        "curve": {
+          "type": "string"
+        },
+        "forward": {
+          "description": "The chain walks it from its start to its end.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "curve",
+        "forward"
+      ],
+      "type": "object"
+    },
+    "SketchPoint": {
+      "properties": {
+        "fixed": {
+          "description": "It stays where it is: the origin, and the points of geometry projected from elsewhere.",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "pos": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "pos",
+        "fixed"
+      ],
+      "type": "object"
+    },
+    "SketchRequest": {
+      "description": "One request about a sketch, told by its `op`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SolveSketch",
+          "description": "Moves the sketch's points and radii so that its constraints hold.",
+          "properties": {
+            "op": {
+              "const": "solveSketch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Which points and curves the constraints of a solved sketch leave no freedom.",
+          "properties": {
+            "op": {
+              "const": "sketchDetermined",
+              "type": "string"
+            },
+            "sketch": {
+              "$ref": "#/$defs/Sketch"
+            }
+          },
+          "required": [
+            "op",
+            "sketch"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Which coordinates and radii of a solved sketch are free.",
+          "properties": {
+            "determined": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Determined"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What is known to be determined, and is not looked at."
+            },
+            "op": {
+              "const": "sketchFreedoms",
+              "type": "string"
+            },
+            "sketch": {
+              "$ref": "#/$defs/Sketch"
+            }
+          },
+          "required": [
+            "op",
+            "sketch"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Ends the instance with a panic: for the tests of what a crash does.",
+          "properties": {
+            "op": {
+              "const": "crashSketch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SolveSketch": {
+      "description": "The sketch to solve, and what holds for this solve only.",
+      "properties": {
+        "hold": {
+          "description": "Points that stay where they are.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "holdRadii": {
+          "description": "Circles, arcs and ellipses that keep their radius.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sketch": {
+          "$ref": "#/$defs/Sketch"
+        },
+        "solved": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SolvedState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The state this sketch was last solved in, where the sketch does not stand in it: the solve starts there and goes\nfrom its values to the sketch's. Not read by a solve that holds or drags something."
+        },
+        "toward": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SketchDrag"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is dragged, and where to."
+        }
+      },
+      "required": [
+        "sketch"
+      ],
+      "type": "object"
+    },
+    "SolvedState": {
+      "description": "Where a sketch stood when it was last solved, and for which values. What it leaves out is taken as the sketch has it.",
+      "properties": {
+        "points": {
+          "additionalProperties": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "radii": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Of circles and ellipses.",
+          "type": "object"
+        },
+        "values": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "The values of the dimensions, by constraint. One that is left out is measured where the sketch stood.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "points",
+        "radii",
+        "values"
+      ],
+      "type": "object"
+    },
+    "TwoCircles": {
+      "description": "Which edges of two circles a distance lies between, when they do not lie apart: they cross, one lies in the other, or it\ngoes to the far edge of both, of `a` or of `b`.",
+      "enum": [
+        "crossing",
+        "nested",
+        "overall",
+        "far_a",
+        "far_b"
+      ],
+      "type": "string"
+    },
+    "answered.Alert": {
+      "description": "What the kernel says is at fault, with what it names: the parts of bodies, or the constraints of a sketch.",
+      "properties": {
+        "code": {
+          "description": "The kernel's own word for it.",
+          "type": "string"
+        },
+        "constraints": {
+          "description": "The constraints of the request's sketch, by their ids. Empty for a request about bodies.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "parts": {
+          "description": "The parts of the inputs. One that the operation made on the way is in none and is not listed.",
+          "items": {
+            "$ref": "#/$defs/answered.PartAt"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "parts",
+        "constraints"
+      ],
+      "type": "object"
+    },
+    "answered.DebugRecord": {
+      "description": "For developers and agents. No sentence depends on it.",
+      "properties": {
+        "attempts": {
+          "description": "Every way that was tried, with what came of it.",
+          "items": {
+            "$ref": "#/$defs/answered.Tried"
+          },
+          "type": "array"
+        },
+        "build": {
+          "type": "string"
+        },
+        "built": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.PartCount"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same of the last body it had built when it failed; null where it had built none."
+        },
+        "call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.FailedCall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The call into the C++ side that failed."
+        },
+        "checks": {
+          "description": "Every check, with its result.",
+          "items": {
+            "$ref": "#/$defs/answered.Tried"
+          },
+          "type": "array"
+        },
+        "given": {
+          "description": "What each body it was given has, in the order of the request.",
+          "items": {
+            "$ref": "#/$defs/answered.PartCount"
+          },
+          "type": "array"
+        },
+        "liveBodies": {
+          "description": "How many bodies the session holds. None where the instance has ended and cannot be asked.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryBytes": {
+          "format": "double",
+          "type": "number"
+        },
+        "messages": {
+          "description": "What OCCT wrote to its messenger.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "panic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.Panic"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The panic that was caught."
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/answered.StageTime"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "call",
+        "panic",
+        "stages",
+        "attempts",
+        "checks",
+        "given",
+        "built",
+        "messages",
+        "memoryBytes",
+        "liveBodies",
+        "build"
+      ],
+      "type": "object"
+    },
+    "answered.Determined": {
+      "description": "Ids of points and curves with no freedom left.",
+      "properties": {
+        "curves": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "points": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "points",
+        "curves"
+      ],
+      "type": "object"
+    },
+    "answered.Done": {
+      "description": "What an operation made, where it came from and what it took.",
+      "properties": {
+        "history": {
+          "$ref": "#/$defs/answered.History"
+        },
+        "notices": {
+          "description": "What was built with a reservation.",
+          "items": {
+            "$ref": "#/$defs/answered.Notice"
+          },
+          "type": "array"
+        },
+        "spent": {
+          "$ref": "#/$defs/answered.Spent"
+        },
+        "value": true
+      },
+      "required": [
+        "value",
+        "history",
+        "notices",
+        "spent"
+      ],
+      "type": "object"
+    },
+    "answered.FaceOrigin": {
+      "properties": {
+        "face": {
+          "description": "The face of what was made.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "description": "The input's face.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input": {
+          "description": "The input body, counted from 0 in the order of the request.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "face",
+        "input",
+        "from"
+      ],
+      "type": "object"
+    },
+    "answered.FailedCall": {
+      "properties": {
+        "exception": {
+          "type": "string"
+        },
+        "function": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "function",
+        "step",
+        "exception",
+        "message"
+      ],
+      "type": "object"
+    },
+    "answered.Failure": {
+      "description": "A failure as a value: the sentence NuoCAD shows, and apart from it what a developer or an agent needs.",
+      "properties": {
+        "debug": {
+          "$ref": "#/$defs/answered.DebugRecord"
+        },
+        "detail": {
+          "description": "The sentence a user reads.",
+          "type": "string"
+        },
+        "input": {
+          "description": "What it was given, in short.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/answered.FailureKind"
+        },
+        "operation": {
+          "description": "What failed: the request's `op`, or a basic solid's kind.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation",
+        "kind",
+        "detail",
+        "input",
+        "debug"
+      ],
+      "type": "object"
+    },
+    "answered.FailureKind": {
+      "oneOf": [
+        {
+          "description": "NuoCAD does not do it, or not with this input.",
+          "properties": {
+            "refusal": {
+              "$ref": "#/$defs/answered.Refusal"
+            },
+            "type": {
+              "const": "refused",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "refusal"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The kernel gave up, or what it made is not the part.",
+          "properties": {
+            "alerts": {
+              "items": {
+                "$ref": "#/$defs/answered.Alert"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "notBuilt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "alerts"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The deadline passed.",
+          "properties": {
+            "afterMs": {
+              "format": "double",
+              "type": "number"
+            },
+            "stage": {
+              "type": "string"
+            },
+            "type": {
+              "const": "stopped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "stage",
+            "afterMs"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The instance trapped and takes no more calls. Written by the client, which outlives it.",
+          "properties": {
+            "retried": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "crashed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "retried"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The C++ side could not allocate. The instance is still usable.",
+          "properties": {
+            "type": {
+              "const": "outOfMemory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A fault in the kernel's own code, caught. With `unusable` the session was half changed, and the client takes the\ninstance for dead.",
+          "properties": {
+            "type": {
+              "const": "internal",
+              "type": "string"
+            },
+            "unusable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "unusable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "answered.FreePoint": {
+      "properties": {
+        "point": {
+          "type": "string"
+        },
+        "x": {
+          "type": "boolean"
+        },
+        "y": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "point",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "answered.History": {
+      "description": "Where the parts of what was made came from.",
+      "properties": {
+        "deleted": {
+          "$ref": "#/$defs/answered.Known"
+        },
+        "faces": {
+          "description": "The faces that came from a face of an input. One that is not listed is new.",
+          "items": {
+            "$ref": "#/$defs/answered.FaceOrigin"
+          },
+          "type": "array"
+        },
+        "generated": {
+          "$ref": "#/$defs/answered.Known"
+        },
+        "modified": {
+          "$ref": "#/$defs/answered.Known"
+        }
+      },
+      "required": [
+        "generated",
+        "modified",
+        "deleted",
+        "faces"
+      ],
+      "type": "object"
+    },
+    "answered.Known": {
+      "description": "How much is known of where parts came from.",
+      "oneOf": [
+        {
+          "enum": [
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "exact",
+          "description": "The kernel's own record.",
+          "type": "string"
+        },
+        {
+          "const": "inferred",
+          "description": "Read off the geometry.",
+          "type": "string"
+        }
+      ]
+    },
+    "answered.Notice": {
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/answered.NoticeCode"
+        },
+        "detail": {
+          "description": "The sentence a user reads.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "answered.NoticeCode": {
+      "oneOf": [
+        {
+          "const": "cornerFlat",
+          "description": "A chamfered corner that was to run to a point stayed flat.",
+          "type": "string"
+        },
+        {
+          "const": "unchecked",
+          "description": "A check of what was built could not be made.",
+          "type": "string"
+        }
+      ]
+    },
+    "answered.Panic": {
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "place": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "place"
+      ],
+      "type": "object"
+    },
+    "answered.PartAt": {
+      "description": "A part of an input body.",
+      "properties": {
+        "index": {
+          "description": "Its place among the input's distinct parts of that kind. For a face that is the topology's order.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input": {
+          "description": "The input body, counted from 0 in the order of the request; one it names twice counts once.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/answered.PartKind"
+        }
+      },
+      "required": [
+        "input",
+        "kind",
+        "index"
+      ],
+      "type": "object"
+    },
+    "answered.PartCount": {
+      "description": "How many distinct faces and edges a body has.",
+      "properties": {
+        "edges": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "faces": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "faces",
+        "edges"
+      ],
+      "type": "object"
+    },
+    "answered.PartKind": {
+      "enum": [
+        "face",
+        "edge",
+        "corner"
+      ],
+      "type": "string"
+    },
+    "answered.Refusal": {
+      "oneOf": [
+        {
+          "const": "input",
+          "description": "A value that no such operation takes.",
+          "type": "string"
+        },
+        {
+          "const": "unsupported",
+          "description": "Not supported yet.",
+          "type": "string"
+        },
+        {
+          "const": "missing",
+          "description": "A body or a part of one that is not there.",
+          "type": "string"
+        },
+        {
+          "const": "request",
+          "description": "The request cannot be read.",
+          "type": "string"
+        },
+        {
+          "const": "restarting",
+          "description": "The file that answers is being loaded again after it crashed. The same request can be asked again.",
+          "type": "string"
+        }
+      ]
+    },
+    "answered.SketchAnswers": {
+      "description": "By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request, and for the schema.",
+      "properties": {
+        "crashSketch": {
+          "type": "boolean"
+        },
+        "sketchDetermined": {
+          "$ref": "#/$defs/answered.Determined"
+        },
+        "sketchFreedoms": {
+          "$ref": "#/$defs/answered.SketchFreedoms"
+        },
+        "solveSketch": {
+          "$ref": "#/$defs/answered.SolvedSketch"
+        }
+      },
+      "required": [
+        "solveSketch",
+        "sketchDetermined",
+        "sketchFreedoms",
+        "crashSketch"
+      ],
+      "type": "object"
+    },
+    "answered.SketchFreedoms": {
+      "properties": {
+        "points": {
+          "description": "The points that can move, and along which axes. One that can only move aslant is free along both.",
+          "items": {
+            "$ref": "#/$defs/answered.FreePoint"
+          },
+          "type": "array"
+        },
+        "radii": {
+          "description": "The circles and ellipses whose radius can change.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "points",
+        "radii"
+      ],
+      "type": "object"
+    },
+    "answered.SolvedSketch": {
+      "description": "A sketch whose constraints hold. A sketch that cannot be solved is a [`Failure`] of the kind `notBuilt`, whose alerts\nname the constraints at fault: `conflict` those that cannot hold together, `turnedOver` those that hold only with a part\nof the sketch turned over.",
+      "properties": {
+        "dof": {
+          "description": "The degrees of freedom left.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "Where each point is, in the sketch's order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "radii": {
+          "description": "The radius of each curve, in the sketch's order; null for one without a radius of its own.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "redundant": {
+          "description": "The constraints that hold and take no freedom away.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "points",
+        "radii",
+        "dof",
+        "redundant"
+      ],
+      "type": "object"
+    },
+    "answered.Spent": {
+      "description": "What an operation took.",
+      "properties": {
+        "asked": {
+          "description": "How often the kernel looked at the deadline; 0 where it could not have stopped. Null without a deadline.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/answered.StageTime"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ms",
+        "stages",
+        "asked"
+      ],
+      "type": "object"
+    },
+    "answered.StageTime": {
+      "properties": {
+        "ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "stage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage",
+        "ms"
+      ],
+      "type": "object"
+    },
+    "answered.Tried": {
+      "properties": {
+        "outcome": {
+          "type": "string"
+        },
+        "what": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "answers": {
+      "$ref": "#/$defs/answered.SketchAnswers"
+    },
+    "done": {
+      "$ref": "#/$defs/answered.Done"
+    },
+    "failure": {
+      "$ref": "#/$defs/answered.Failure"
+    }
+  },
+  "$ref": "#/$defs/SketchRequest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NuoCAD's sketch solver: a request; in $defs its answers (answered.SketchAnswers, by op), the envelope and the failure"
+}

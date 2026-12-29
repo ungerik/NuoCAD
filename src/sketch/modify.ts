@@ -445,7 +445,7 @@ export function sharedEndAt(m: SketchModel, id: string, at: Vec2): string | null
   return m.points.some((p) => p.id !== end && groups.get(p.id) === root && usedByOther(p.id)) ? end : null;
 }
 
-/** Whether curves `a` and `b` meet at an end of each, by a shared point or a Coincident (as planegcs sharedEnd takes a
+/** Whether curves `a` and `b` meet at an end of each, by a shared point or a Coincident (as the solver takes a
  *  Tangent between them as tangency at that end). */
 function meetAtEnds(m: SketchModel, groups: ReadonlyMap<string, string>, a: string, b: string): boolean {
   const root = (p: string) => groups.get(p) ?? p;
@@ -456,7 +456,7 @@ function meetAtEnds(m: SketchModel, groups: ReadonlyMap<string, string>, a: stri
 /** Curve `id` no longer meets the curves at its end `end` (upstream separate_end): a shared point gives the curve its own
  *  point there (`<curve>.start` or `.end` when that id is free); a Coincident tie is let go, the points it held together
  *  with the end staying together. Both curves stay where they are. A Tangent that held the curve to one it no longer
- *  meets at any end goes too (NuoCAD's: upstream keeps it, but planegcs would take it as tangency to the whole circle,
+ *  meets at any end goes too (NuoCAD's: upstream keeps it, but the solver would take it as tangency to the whole circle,
  *  coupling the curves Break pulled apart and letting the solver shrink an arc onto the line). */
 function separateEnd(m: SketchModel, id: string, end: string): void {
   const tangents = (groups: ReadonlyMap<string, string>) =>

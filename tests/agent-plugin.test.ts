@@ -108,7 +108,7 @@ describe("the plugin's manifests", () => {
   });
 
   // Value: protects=what the launcher installs: the plugin's package.json names NuoCAD's release tarball of this
-  // version and the exact MCP SDK, replicad, OpenCascade and planegcs this checkout tests with, and its lockfile pins
+  // version and the exact MCP SDK, replicad and OpenCascade this checkout tests with, and its lockfile pins
   // every package with an sha512 from the npm registry or NuoCAD's own release, matching package.json (npm ci refuses
   // a lockfile that does not); fails_when=a release bumps package.json but the lockfile is not written again
   // (scripts/plugin-runtime-lock.sh), a dependency is bumped in the repo only, a package comes from anywhere else, or
@@ -120,9 +120,10 @@ describe("the plugin's manifests", () => {
     const installed = (name: string): string => (json(`node_modules/${name}/package.json`) as { version: string }).version;
     const tarball = `https://github.com/ungerik/NuoCAD/releases/download/v${runtime.version}/nuocad-${runtime.version}.tgz`;
     expect(runtime).toMatchObject({ license: PLUGIN_LICENSE, private: true });
-    expect(runtime.dependencies).toEqual({
+    // Named too while the plugin runs a release that asks for it (0.16 and before): its solver of sketches.
+    const { "@salusoft89/planegcs": _, ...dependencies } = runtime.dependencies;
+    expect(dependencies).toEqual({
       "@modelcontextprotocol/sdk": pkg.devDependencies["@modelcontextprotocol/sdk"],
-      "@salusoft89/planegcs": installed("@salusoft89/planegcs"),
       nuocad: tarball,
       replicad: installed("replicad"),
       "replicad-opencascadejs": installed("replicad-opencascadejs"),

@@ -1,5 +1,5 @@
 // Four fixes to upstream's own Levenberg-Marquardt solver since the pin (solidcraft 578451de), pinned as behaviours of
-// NuoCAD's planegcs solve: each upstream test's sketch, built with the commands an agent sends, and its expectation.
+// NuoCAD's solve: each upstream test's sketch, built with the commands an agent sends, and its expectation.
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
@@ -14,7 +14,7 @@ const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
 const at = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
 const own = (ops: PilotCadOps, curve: string, role: "start" | "end" | "center") => (view(ops).curves.find((c) => c.id === curve) as unknown as Record<string, string>)[role]!;
 
-describe("planegcs against upstream's solver fixes since the pin", () => {
+describe("upstream's solver fixes since the pin", () => {
   // Value: protects=a circle tangent to both lines of an angle stays inside it when a length dimension moves the
   // angle's far corner (upstream 0f5a5e22d, #18364/#18631, line_circle_tests.rs
   // adding_a_length_dimension_keeps_a_tangent_circle_inside_the_angle); fails_when=the circle jumps to the other side
@@ -80,7 +80,7 @@ describe("planegcs against upstream's solver fixes since the pin", () => {
     must(ops.sketch.line({ points: [[20, 5], [10, 0]], infer: false, connect: false }, meta(ops, "a line drawn leftwards")));
     const s = own(ops, "l1", "start"), e = own(ops, "l1", "end");
     const d = must(ops.sketch.dimension({ entities: [s, e], type: "horizontal", value: 10 }, meta(ops, "its width")));
-    // Upstream's LM shares the change between both ends equally ((18, 12) at 6); planegcs's DogLeg splits it unevenly
+    // Upstream's LM shares the change between both ends equally ((18, 12) at 6); the solver's DogLeg splits it unevenly
     // (about 3.08 and 0.92), a difference in what each solver moves least, not in the sides this pins: the start stays
     // right of the end, at 0 they are level, and every amend replays from the drawing, so 10 is the drawing again.
     for (const value of [6, 0, 10, 0, 4]) {
@@ -94,7 +94,7 @@ describe("planegcs against upstream's solver fixes since the pin", () => {
   // Value: protects=a point hung off a line that can still move is not reported determined when a distance dimension
   // holding the line is at its longest (square to the line), and the degrees of freedom match the slanted case
   // (upstream 91005b0bf #17842, tests.rs a_distance_at_its_longest_leaves_what_hangs_off_it_free); fails_when=the point
-  // reads as fixed or the count differs; why_new=the upstream fix; seam=sketch.inspect's determination (planegcs, by
+  // reads as fixed or the count differs; why_new=the upstream fix; seam=sketch.inspect's determination (the solver, by
   // holding each point).
   it("does not report a point fixed when a distance dimension is at its longest (#17842)", () => {
     const build = (q: [number, number]) => {

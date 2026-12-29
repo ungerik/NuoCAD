@@ -6,9 +6,8 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
-import { MAX_ENTITIES } from "../src/sketch/model.js";
-import { MAX_GROUP_UNKNOWNS, MAX_SOLVE_UNKNOWNS } from "../src/sketch/planegcs.js";
-import { boundsOf, douglasPeucker, simplifyLines, SOLVER_MAX_GROUP_UNKNOWNS, SOLVER_MAX_UNKNOWNS } from "../src/sketch/drawing.js";
+import { addArc, addPoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
+import { boundsOf, douglasPeucker, simplifyLines, SOLVER_MAX_GROUP_UNKNOWNS } from "../src/sketch/drawing.js";
 import { DrawingError, MAX_DRAWING_CHARS, MAX_USE_CHARS, readSvgDrawing, svgElements, svgNothingToImport, svgSheetAt, type DrawingGeom } from "../src/sketch/svg.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { agentCall } from "./agent-call.js";
@@ -616,8 +615,6 @@ describe("simplifying and bounding a drawing (upstream sketch_import.rs)", () =>
     const b = boundsOf([{ kind: "conic", a: [0, 0], apex: [1, 2], b: [2, 0], rho: 0.5, source: 0 }])!;
     expectClose([...b[0], ...b[1]], [0, 0, 2, 1], 1e-12);
     expect(boundsOf([])).toBeNull();
-    // The solver's limits drawing.ts counts are planegcs.ts's.
-    expect([SOLVER_MAX_UNKNOWNS, SOLVER_MAX_GROUP_UNKNOWNS]).toEqual([MAX_SOLVE_UNKNOWNS, MAX_GROUP_UNKNOWNS]);
   });
 });
 
@@ -797,8 +794,8 @@ describe("sketch.insert_svg", () => {
 
   // Value: protects=a drawing past the sketch's limits is refused before anything is added, naming the count and what
   // reduces it, and goes in simplified (simplify_takes_a_drawing_past_the_sketch_limit, #10874); fails_when=the insert
-  // adds part of it, throws, or lands a sketch the solver cannot take; why_new=port (NuoCAD's limits: 10000 entities,
-  // 2000 unknowns, 600 in one connected group); seam=none; no_claim=none.
+  // adds part of it, throws, or lands a sketch the solver cannot take; why_new=port (the limits: 10000 entities,
+  // NuoCAD's, and 4000 unknowns in one connected group, the solver's); seam=none; no_claim=none.
   it("refuses a drawing past the sketch's and the solver's limits, and takes it simplified", () => {
     const n = MAX_ENTITIES + 2000;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="-20 -20 40 40"><path d="${arcPath(n, 20, 2 * Math.PI)}"/></svg>`;
@@ -810,36 +807,32 @@ describe("sketch.insert_svg", () => {
     const r = must(insert(ops, { text: svg, simplify: 0.05 }));
     expect(r.curves).toBeGreaterThan(0);
     expect(view(ops).profiles).toHaveLength(1);
-    // Past the solver's limits (600 unknowns in one connected outline, 2000 in all) the sketch would land unsolved;
-    // a Fix holds a point with two equations, it stays two unknowns, so `fixed` does not lift them.
-    const chain = (n: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="400mm" height="10mm" viewBox="0 0 400 10"><path d="M0 0${Array.from({ length: n }, (_, i) => ` L${i + 1} ${(i % 2) * 5}`).join("")}"/></svg>`;
+    // Lines that share ends join no unknowns, so an outline of them may be as long as a sketch holds, or many apart.
+    const chain = (n: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="4000mm" height="10mm" viewBox="0 0 4000 10"><path d="M0 0${Array.from({ length: n }, (_, i) => ` L${i + 1} ${(i % 2) * 5}`).join("")}"/></svg>`;
     ops = open();
-    for (const fixed of [false, true]) {
-      const why = refused(insert(ops, { text: chain(300), fixed }), "BadParams").what;
-      expect(why).toContain("602 unknowns (point coordinates and radii) in one connected outline");
-      expect(why).toContain("simplify");
+    expect(must(insert(ops, { text: chain(3000) })).info).toEqual({ solved: true, dof: 6002 });
+    ops = open();
+    expect(must(insert(ops, { text: chain(3000), fixed: true })).info).toEqual({ solved: true, dof: 0 });
+    // Arcs do: each keeps its ends as far from its centre as each other. An arc of a run brings a centre and an end, four
+    // unknowns, and the first point two; one arc more than the solver takes is refused, and the solver refuses it too.
+    const arcs = (n: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="4000mm" height="10mm" viewBox="0 -5 4000 10"><path d="M0 0${" a1 1 0 0 1 2 0".repeat(n)}"/></svg>`;
+    const most = Math.floor((SOLVER_MAX_GROUP_UNKNOWNS - 2) / 4);
+    ops = open();
+    expect(must(insert(ops, { text: arcs(most) })).info?.solved).toBe(true);
+    ops = open();
+    const long = refused(insert(ops, { text: arcs(most + 1) }), "BadParams").what;
+    expect(long).toContain(`joins ${4 * most + 6} unknowns (point coordinates) in one run of arcs, more than the ${SOLVER_MAX_GROUP_UNKNOWNS}`);
+    expect(long).toContain("simplify");
+    // Held in place its points are no unknowns.
+    expect(must(insert(ops, { text: arcs(most + 1), fixed: true })).info).toEqual({ solved: true, dof: 0 });
+    const m = emptySketch();
+    let last = addPoint(m, [0, 0]);
+    for (let i = 0; i <= most; i++) {
+      const next = addPoint(m, [2 * i + 2, 0]), c = addPoint(m, [2 * i + 1, 0]);
+      addArc(m, { pos: c.pos, ref: c.id }, { pos: last.pos, ref: last.id }, { pos: next.pos, ref: next.id });
+      last = next;
     }
-    expect(must(insert(ops, { text: chain(299) })).curves).toBe(299);
-    let lines = "";
-    for (let i = 0; i < 1100; i++) lines += `<line x1="${(i % 100) * 2}" y1="${Math.floor(i / 100) * 2}" x2="${(i % 100) * 2 + 1}" y2="${Math.floor(i / 100) * 2}"/>`;
-    const many = (n: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="22mm" viewBox="0 0 200 22">${lines.split("/>").slice(0, n).join("/>")}/></svg>`;
-    ops = open();
-    expect(refused(insert(ops, { text: many(1100) }), "BadParams").what).toContain("4400 unknowns");
-    // Each Fix is two equations, and the solver's dense diagnosis runs out of memory past about 1.7M of
-    // unknowns × (equations + unknowns): measured, 230 lines inserted fixed solve and 240 abort.
-    expect(refused(insert(ops, { text: many(240), fixed: true }), "BadParams").what).toContain("960 unknowns and 960 equations");
-    const fixed = must(insert(ops, { text: many(200), fixed: true }));
-    expect([fixed.curves, fixed.fixed]).toEqual([200, 400]);
-    expect(fixed.info).toEqual({ solved: true, dof: 0 });
-    ops = open();
-    expect(must(insert(ops, { text: many(499) })).info).toEqual({ solved: true, dof: 1996 });
-    expect(refused(insert(ops, { text: many(2) }), "BadParams").what).toContain("2004 unknowns");
-    // A fixed arc's three Fixes are one equation more than its rules leave free (reported redundant, dof 0), and a
-    // system with redundant equations is diagnosed again: measured, 60 such arcs solve and 70 abort.
-    const arcs = (n: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="300mm" viewBox="0 0 300 300">${Array.from({ length: n }, (_, i) => `<path d="M${(i % 100) * 3} ${Math.floor(i / 100) * 3} a1 1 0 0 1 2 0"/>`).join("")}</svg>`;
-    ops = open();
-    expect(refused(insert(ops, { text: arcs(62), fixed: true }), "BadParams").what).toContain("558 unknowns and 620 equations");
-    expect(must(insert(ops, { text: arcs(60), fixed: true })).info).toEqual({ solved: true, dof: 0 });
+    expect(solver.solve(m)).toMatchObject({ status: "failed", conflicting: [], reason: expect.stringContaining(`joins ${4 * most + 6} unknowns (point coordinates and radii) in one connected group, more than the ${SOLVER_MAX_GROUP_UNKNOWNS} the solver takes at once`) });
   });
 
   // Value: protects=the one param NuoCAD refuses where upstream reads it (path); fails_when=a path is taken as a file to
@@ -984,7 +977,7 @@ describe("sketch.drawing_bounds", () => {
 
   // Value: protects=fit's auto distance is the smallest that fits on the 0.01 grid, and none fits pieces simplify
   // leaves as drawn (bounds_fit_finds_the_smallest_distance_that_fits); fails_when=the bisection or the count drifts
-  // from the insert's; why_new=port (NuoCAD's cap: MAX_ENTITIES); seam=none; no_claim=the solver's limit (fixed lifts it).
+  // from the insert's; why_new=port (NuoCAD's cap: MAX_ENTITIES); seam=none; no_claim=a run of arcs past the solver's limit.
   it("finds the smallest Simplify distance that fits", () => {
     const ops = new PilotCadOps(kernel, solver);
     const square = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
@@ -995,9 +988,9 @@ describe("sketch.drawing_bounds", () => {
     expect(Math.abs(auto * 100 - Math.round(auto * 100))).toBeLessThan(1e-9);
     expect(must(insert(open(), { text: dense, simplify: auto })).curves).toBeGreaterThan(0);
     expect(refused(insert(open(), { text: dense, simplify: Math.max(auto - 0.02, 0) }), "BadParams").what).toContain("simplify");
-    // 1000 circles are 3000 unknowns, and Simplify leaves circles as drawn.
+    // 5000 circles are as many centres too, and Simplify leaves circles as drawn.
     let circles = "";
-    for (let k = 0; k < 1000; k++) circles += `<circle cx="${((k % 100) * 0.2).toFixed(3)}" cy="${(Math.floor(k / 100) * 0.2).toFixed(3)}" r="0.05"/>`;
+    for (let k = 0; k < 5000; k++) circles += `<circle cx="${((k % 100) * 0.2).toFixed(3)}" cy="${(Math.floor(k / 100) * 0.2).toFixed(3)}" r="0.05"/>`;
     const many = `<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20">${circles}</svg>`;
     expect(must(bounds(ops, { text: many, fit: true }))).not.toHaveProperty("auto_simplify");
   });
