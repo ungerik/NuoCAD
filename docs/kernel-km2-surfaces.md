@@ -55,7 +55,9 @@ both adapters side by side, with the families of solids and sweeps in the module
 - **Order and names:** faces, edges and corners come in the same order with the same names, each compared with the place it
   names.
 - **Bodies that go in come out as they were.** The same file compares the bytes of every body before and after each of the
-  21 operations. OCCT notes curves and tolerances in what it works on, so the operations that would do so get copies.
+  21 operations. OCCT notes curves, tolerances and marks in what it works on, so the operations that would do so get copies.
+  `NUOCAD_KERNEL_INPUTS=1` with `tests/kernel-gate/module-through-bytes.ts` asks the same on the app's own tests. It found
+  that `stitch` and `trim` left a mark ("this face was looked at") in a given surface that closes, which is mended and has a test.
 
 ## What moved where
 
