@@ -193,7 +193,7 @@ export function CanvasImages() {
         ...(on && recover ? { recover } : {}),
       });
     }
-    if (ghost?.image) out.push({ key: "ghost", image: ghost.image, corners: ghost.corners, opacity: ghost.opacity, outline: "hover" });
+    if (ghost?.image) out.push({ key: "ghost", image: ghost.image, corners: ghost.corners, opacity: ghost.opacity, outline: "hover", ...(ghost.onFace ? { onFace: true } : {}) });
     return out;
   }, [canvases, sketches, selection, hover, ghost, bodies, meshes, section, hidden, dialog, wireframe]);
 
@@ -246,8 +246,8 @@ function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEn
     material.map = map;
     material.opacity = item.opacity;
     // A decal lies in its face, which is pushed back by its slope too (materials.ts): by less than that, or the face wins
-    // over parts of it, more the steeper it is seen.
-    material.polygonOffsetFactor = onFace ? 0 : 1;
+    // over parts of it, more the steeper it is seen. By some, as the face's edges draw on top of it.
+    material.polygonOffsetFactor = onFace ? 0.5 : 1;
     material.needsUpdate = true;
   }, [material, map, item.opacity, onFace]);
   const cadTokens = useCadTokens();

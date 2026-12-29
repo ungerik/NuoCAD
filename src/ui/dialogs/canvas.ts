@@ -131,7 +131,7 @@ export function insertCanvasIntent(file: string, label: string, decal = false): 
 export function placementGhost(target: PlacementTarget | null, image: InsertImage | null, decal = false): CanvasGhost | null {
   if (!target || "refused" in target || image?.state !== "ready") return null;
   const corners = placedCorners({ frame: target.frame, center: toLocal(target.frame, target.at), width: DEFAULT_CANVAS_WIDTH, angle: 0, flip: false, pixels: image.pixels });
-  return { image: image.key, corners, opacity: decal ? DEFAULT_DECAL_OPACITY : DEFAULT_CANVAS_OPACITY };
+  return { image: image.key, corners, opacity: decal ? DEFAULT_DECAL_OPACITY : DEFAULT_CANVAS_OPACITY, ...(target.plane && typeof target.plane === "object" && "face" in target.plane ? { onFace: true } : {}) };
 }
 
 /** The Resolution field (longest side, px), or null when it is not a whole number from 1 to MAX_SIDE. */

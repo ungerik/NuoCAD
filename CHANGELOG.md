@@ -26,7 +26,7 @@ and the pointer goes to the holes, regions and faces picked. A replayed Interfer
 reason and the requirement typed. The Emboss and Engrave dialogs were missing from every replay before, also of designs
 you recorded yourself.
 
-**Fixed:** a decal seen at a slant no longer loses parts of its picture, or all of it, to the face it lies on.
+**Fixed:** a decal seen at a slant no longer loses parts of its picture, or all of it, to the face it lies on, nor does its preview while you place it.
 
 Only `sketch.insert_geometry`, which no tool of the app draws with, and `appearance.paste` are in no demo.
 

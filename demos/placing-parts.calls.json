@@ -2,7 +2,7 @@
   "title": "Placing parts",
   "group": "Components",
   "order": 8.2,
-  "description": "A desk organizer put together from parts: a tray and a cup that is placed three times. Copy Instance and Move place the cup, Ground fixes the tray, Paste New makes a second kind of cup that is changed on its own, and the cups are moved into the tray, so that they go where it goes. A decal labels the tray. At the end the cup is made taller, and every place it stands in follows.",
+  "description": "A desk organizer put together from parts: a tray and three cups. Copy Instance and Move place the first cup again, Ground fixes the tray, Paste New makes a second kind of cup that is changed on its own, and the cups are moved into the tray, so that they go where it goes. A decal labels the tray. At the end the first cup is made taller, and its second place follows.",
   "assets": [
     "iVBORw0KGgoAAAANSUhEUgAAAKIAAABCCAIAAABb1JrOAAABDUlEQVR42u3dsa3CMBRAUUAsQcUilMzDCBTMxTJsQkcKiliO/ew8nVP9iohc2XrfRMrxcnscyO7kFshMEuffX5/3y+1I5np/Ws02bWRGZmRGZmRGZtYsxyMl/2VvVHIC0+paJVf/v1bdGVHd50TeVavZpo3MyIzMzDlp1013rSbSyF9IW83ekZ9sNSOzzMiMzGSatLPqd+5tNSMzMiMzMpu0S9Q9+dDqJLzftcbO8P2+l9Vs00ZmZEZmcj89Mv+1+k3IY5/AsZpt2siMzMiMp0fm12/2tpqRGZmRWWZM2pHGniHn+BZWs00bmZEZmQm3vLnGSxDy8RIEmzYyIzMyIzMyIzMFvNjXakZmduQL9oRKtEjtwmQAAAAASUVORK5CYII="
   ],

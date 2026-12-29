@@ -327,6 +327,8 @@ export function localImageBytes(key: string): Uint8Array | undefined {
 export interface CanvasGhost {
   readonly id?: string;
   readonly image?: string;
+  /** An image about to go on a body's face, which it must win over (CanvasImages.tsx). */
+  readonly onFace?: boolean;
   readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
   readonly opacity: number;
 }
