@@ -42,6 +42,10 @@ pub const EXPORTS: &[&str] = &[
     "nk_memory_used",
 ];
 
+/// What the build for tests has besides (kernel/wasm/src/for_tests.rs): measures apart from the kernel's operations, and
+/// the count of objects that are not freed.
+const FOR_TESTS: &[&str] = &["nuocad_test_volume", "nk_live_objects"];
+
 pub struct Made {
     pub js: PathBuf,
     pub wasm: PathBuf,
@@ -74,7 +78,8 @@ pub fn link(build: &Build) -> Outcome {
     let parts = prepared(build)?;
     let made = made(build);
     fs::create_dir_all(made.js.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
-    link_with(build, &parts, &made.js, EXPORTS, &[])?;
+    let more = if build.variant == Variant::Tests { FOR_TESTS } else { &[] };
+    link_with(build, &parts, &made.js, &[EXPORTS, more].concat(), &[])?;
     // Beside the module, so that what fetches or publishes one need not run it.
     fs::write(made.js.with_extension("id"), id(build)? + "\n").map_err(|e| e.to_string())?;
     fs::write(made.js.with_file_name("LICENCES.txt"), crate::licences::text(build)?).map_err(|e| e.to_string())?;
@@ -120,6 +125,8 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
         Variant::Assert => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=2", "-sSTACK_OVERFLOW_CHECK=2", "--profiling-funcs"],
         // The address sanitizer replaces the allocator, and Emscripten lets it replace only its own.
         Variant::Address => &["-O1", "-sFILESYSTEM=1", "-sMALLOC=dlmalloc", "-sASSERTIONS=1", "--profiling-funcs"],
+        // The release's objects, linked without the work on size.
+        Variant::Tests => &["-O1", "--profiling-funcs"],
         Variant::Undefined => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=1", "--profiling-funcs"],
     }
 }
@@ -127,7 +134,7 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
 /// The shim's objects, compiled anew where a file is younger than its object.
 fn shim(build: &Build, occt: &Path) -> Outcome<Vec<PathBuf>> {
     let from = build.kernel.join("occt/shim");
-    let to = build.own.join(format!("shim-{}", build.variant.name()));
+    let to = build.own.join(format!("shim-{}", build.variant.libraries().name()));
     fs::create_dir_all(&to).map_err(|e| e.to_string())?;
     let mut sources: Vec<PathBuf> = fs::read_dir(&from).map_err(|e| e.to_string())?.filter_map(|e| e.ok().map(|e| e.path())).collect();
     sources.sort();
@@ -172,14 +179,16 @@ fn shim(build: &Build, occt: &Path) -> Outcome<Vec<PathBuf>> {
     Ok(objects)
 }
 
-/// The Rust crates as one static library.
+/// The Rust crates as one static library. The build for tests takes the release's, which so says of itself that it is the
+/// release: with values of its own cargo would compile the operations anew for each of the two.
 fn crates(build: &Build) -> Outcome<PathBuf> {
+    let variant = if build.variant == Variant::Tests { Variant::Release } else { build.variant };
     run(Command::new("cargo")
-        .env("NUOCAD_KERNEL_ID", id(build)?)
+        .env("NUOCAD_KERNEL_ID", name(build, variant)?)
         .env("NUOCAD_KERNEL_OCCT", build.occt_version()?)
         .env("NUOCAD_KERNEL_RUST", output(Command::new("rustc").arg("--version"))?.trim())
         .env("NUOCAD_KERNEL_EMSCRIPTEN", build.emscripten()?)
-        .env("NUOCAD_KERNEL_FLAGS", flags(build))
+        .env("NUOCAD_KERNEL_FLAGS", flags(variant))
         .current_dir(&build.kernel)
         // Emscripten's catch and Rust's use the same instructions, so a panic unwinds through no C++ frame unseen.
         .env("CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS", "-Ctarget-feature=+simd128")
@@ -190,13 +199,17 @@ fn crates(build: &Build) -> Outcome<PathBuf> {
 }
 
 /// The flags of the C++ and of the link, for the build information.
-fn flags(build: &Build) -> String {
-    [build.variant.cxx(), LINK.to_vec(), optimized(build.variant).to_vec()].concat().join(" ")
+fn flags(variant: Variant) -> String {
+    [variant.cxx(), LINK.to_vec(), optimized(variant).to_vec()].concat().join(" ")
 }
 
 /// The name of a module: what scripts/kernel/module-id.sh makes of the sources, so that a script without cargo knows it
 /// too. A checked build says which one it is.
 pub fn id(build: &Build) -> Outcome<String> {
+    name(build, build.variant)
+}
+
+fn name(build: &Build, variant: Variant) -> Outcome<String> {
     let name = output(&mut Command::new(build.kernel.join("../scripts/kernel/module-id.sh")))?.trim().to_string();
-    Ok(if build.variant == Variant::Release { name } else { format!("{name}-{}", build.variant.name()) })
+    Ok(if variant == Variant::Release { name } else { format!("{name}-{}", variant.name()) })
 }

@@ -2679,7 +2679,7 @@
         },
         {
           "$ref": "#/$defs/Triangles",
-          "description": "A body's triangles with corners in double precision.",
+          "description": "A body's triangles, their corners rounded to single precision and answered as doubles.",
           "properties": {
             "op": {
               "const": "triangles",

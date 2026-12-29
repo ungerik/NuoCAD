@@ -5,7 +5,7 @@ import { everyCall } from "../kernel-gate/every.js";
 import { numbered, requestOf } from "../kernel-gate/wire.js";
 import { kernel as today } from "../support.js";
 import { answerTo, misfitOf } from "./conforms.js";
-import { everyOperation, FLAT, plate } from "./exercise.js";
+import { everyOperation, FLAT } from "./exercise.js";
 import { failureOf, holedPlates, MODULE_FOLDER, moduleFiles, openModule, stepFile } from "./module.js";
 import { KernelInstance } from "../../src/kernel/client/instance.js";
 import { FAMILIES, type Failure } from "../../src/kernel/generated/api.js";
@@ -30,7 +30,11 @@ describe("the module's interface", () => {
     const others = everyCall(today, stepFile()).filter((c) => !(MODULE_METHODS as readonly string[]).includes(c.method));
     expect(new Set(others.map((c) => c.method)).size).toBe(Object.values(FAMILIES).flat().length - FAMILIES.session.length - MODULE_METHODS.length);
     const b = numbered();
-    for (const c of others) expect(failureOf(kernel, requestOf(b, c)).kind, c.method).toEqual({ type: "refused", refusal: "unsupported" });
+    for (const c of others) {
+      const refused = failureOf(kernel, requestOf(b, c));
+      expect(refused.kind, c.method).toEqual({ type: "refused", refusal: "unsupported" });
+      expect(misfitOf(refused, "Failure"), c.method).toBeNull();
+    }
   });
 
   it("takes a picked point that is no number for a place where no edge is", () => {
@@ -50,6 +54,7 @@ describe("the module's interface", () => {
     expect(misfitOf(done, "Done<Topology>")).not.toBeNull();
   });
 
+  // What is not supported yet is above.
   it("says each kind of failure in the form of its type", () => {
     const cube = kernel.request({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT });
     if (!cube.ok) throw new Error("no cube");
@@ -58,13 +63,12 @@ describe("the module's interface", () => {
       failureOf(kernel, { op: "tessellate", body, purpose: "print", tolerance: -1 }),
       failureOf(kernel, { op: "measure", body: { ...body, serial: 1e9 } }),
       failureOf(kernel, { op: "measure" } as never),
-      failureOf(kernel, { op: "extrude", profiles: [plate(10, 10, [])], frame: FLAT, extent: { type: "span", low: 5, high: 10, taper: [5, 5] } } as never),
       failureOf(kernel, { op: "fillet", body, edges: "all", radius: 50 }),
       failureOf(kernel, large.join, { deadlineMs: 20 }),
       failureOf(kernel, { op: "fail", how: "panic" }),
     ];
     for (const f of failures) expect(misfitOf(f, "Failure"), f.detail).toBeNull();
-    expect(failures.map((f) => (f.kind.type === "refused" ? f.kind.refusal : f.kind.type))).toEqual(["input", "missing", "request", "unsupported", "notBuilt", "stopped", "internal"]);
+    expect(failures.map((f) => (f.kind.type === "refused" ? f.kind.refusal : f.kind.type))).toEqual(["input", "missing", "request", "notBuilt", "stopped", "internal"]);
   });
 
   it("says in the form of its type what the instance itself cannot say: that it crashed, or has no memory left", async () => {

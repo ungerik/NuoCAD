@@ -948,19 +948,22 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
-- **State 2026-12-29:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
-  scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. KM2 (the operations in six families) is
-  under way, a pull request per family or two; two are in the module since 2026-12-29, STEP files with solids from meshes,
-  and sections with outlines (`docs/kernel-km2-exchange-sections.md`). The module still refuses a STEP body that mixes
-  faces with surfaces and faces of triangles alone, which no test has. Left for later on purpose: publishing the first
-  module, which needs the owner's yes; its own line in `licenses/sources.txt` and in the written offer, which come with it;
-  counting who holds a body, which step KM3 (the switch) brings into replay; measuring the module's compressed size and the
-  projection (`scripts/kernel/size.ts`, which counts `MODULE_METHODS` now; the raw size after these two families is in the
-  report); and keeping the sign of a zero in a reproduction file, which loses `-0` when it is saved with `JSON.stringify`.
-  Open for the owner before step KM3 (the switch): OCCT writes the colours of an assembly's STEP file in an order that
-  changes from run to run, so the comparison now and then reports one test; recommended: the comparison takes the colour
-  blocks in any order now, and the module writes a fixed order after the switch (`docs/kernel-km2-exchange-sections.md`,
-  "A question for the owner").
+- **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
+  scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
+  families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
+  `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
+  brings into replay. **2026-12-29:** the first family of KM2, solids and reads, is moved, and the size is measured again
+  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later). Two more families are moved the same
+  day: STEP files with solids from meshes, and sections with outlines (`docs/kernel-km2-exchange-sections.md`). The module
+  still refuses a STEP body that mixes faces with surfaces and faces of triangles alone, which no test has.
+  - **The colours of an assembly's STEP file come in an order that changes from run to run,** in today's adapter too, so the
+    comparison now and then reports one test. Open for the owner before step KM3 (the switch); recommended: the comparison
+    takes the blocks of colours in any order now, and the module writes a fixed order after the switch
+    (`docs/kernel-km2-exchange-sections.md`, "A question for the owner").
+  - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in today's adapter, so a construction axis on the seam
+    says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
+  - **A reproduction file loses the sign of a zero** because it is written with `JSON.stringify` (`docs/kernel-api.md`,
+    "Reproduction files"), so a failure that hangs on `-0` may not repeat when it is run again.
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's

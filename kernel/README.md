@@ -5,10 +5,11 @@ plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-o
 solves its sketches with it; its solids are still today's adapter's. What is here:
 
 - **Solids:** OpenCascade (OCCT) as one WebAssembly module. The API is complete as types
-  ([docs/kernel-api.md](../docs/kernel-api.md)); the operations built so far are those of `MODULE_METHODS` in
-  `src/kernel/module.ts`, each compared with today's adapter, `src/kernel/replicad.ts`. The first 13 were the gate's
-  ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)); STEP files, meshes and sections came with step KM2 (moving the
-  operations; [docs/kernel-km2-exchange-sections.md](../docs/kernel-km2-exchange-sections.md)).
+  ([docs/kernel-api.md](../docs/kernel-api.md)). `MODULE_METHODS` in `src/kernel/module.ts` lists the operations that are
+  built, each compared with today's adapter, `src/kernel/replicad.ts`: the gate's
+  ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), and since step KM2 (moving the operations) those for solids and
+  for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), and those for STEP files, meshes and
+  sections ([docs/kernel-km2-exchange-sections.md](../docs/kernel-km2-exchange-sections.md)).
 - **Sketches,** the plan's steps KS1 (sketches in the API) and KS3 (the switch from PlaneGCS): a sketch is solved by a
   request, which upstream solidcraft's Rust sketch solver answers. The app, the package `nuocad` and the desktop app run it.
 
@@ -38,7 +39,7 @@ first build needs the network once to fetch the container base and OpenCascade:
 
 ```
 scripts/kernel/container.sh cargo run -p xtask -- occt                 # once, 4.5 to 6.5 min on a fast machine (20 to 26 in CI)
-scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module
+scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module, and the build for tests
 bunx vitest run --config scripts/kernel/vitest.config.ts               # its own checks
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against today's adapter, on the gate's frozen set
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test   # on every test, bodies handed over
@@ -50,8 +51,9 @@ scripts/kernel/source-archive.sh                                       # what ot
 scripts/kernel/newest.sh                                               # the same module at OCCT's newest release, and a report
 ```
 
-`scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build is built and
-checked. The three checked builds (assertions, address sanitizer and undefined behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
+`scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build, with
+the build for tests beside it, is built and checked. The three checked builds (assertions, address sanitizer and undefined
+behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
 (`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run the frozen
 comparison set. `bun scripts/kernel/symbols.ts <module folder>` reads a crash stack from standard input and turns its
 WebAssembly function numbers into names and source lines using the symbols file and source map beside the module.

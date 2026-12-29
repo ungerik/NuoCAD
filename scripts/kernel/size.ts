@@ -21,8 +21,8 @@ import type { Method } from "../../src/kernel/requests.js";
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const folder = path.resolve(process.argv[2] ?? path.join(ROOT, "kernel/build/size"));
 const TODAY = "node_modules/replicad-opencascadejs/dist/replicad_single.wasm";
-/** Of today's file, as compressed for the website; how much more a new one may be. */
-const BOUND = 1.1;
+/** The compressed bytes from which on the owner wants to be told of a projection (2026-12-29; before, 10% above today's). */
+const ALARM = 10e6;
 
 // ---- Sizes ----
 
@@ -90,7 +90,7 @@ const until = (method: Method, names: readonly string[]) => (METHODS.includes(me
  *  geometry, which `readStep` refuses until the module makes solids of meshes. */
 const LEFT = new Set([
   ...until("screwSweep", ["screwCheck", "screwFrame", "screwPoint", "screwWalls", "toScrew", "sectionCurves", "sectionPolygon"]),
-  ...until("meshToSolid", ["meshStepText", "planarFacets"]),
+  ...until("meshToSolid", ["triangulatedMesh"]),
 ]);
 
 interface Node { readonly type: string; readonly start: number; readonly end: number; readonly [k: string]: unknown }
@@ -180,7 +180,7 @@ const projected = (as: keyof Size) => {
 const { least, most, low, high } = projected("brotli");
 for (const as of ["raw", "gzip"] as const) console.log(`projected for all families, ${as}: ${mb(projected(as).low)} to ${mb(projected(as).high)} MB; today ${mb(today[as])} MB`);
 console.log(`bytes for each translated line, compressed (brotli): ${least.toFixed(1)} to ${most.toFixed(1)}`);
-console.log(`projected for all families, brotli: ${mb(low)} to ${mb(high)} MB; today ${mb(today.brotli)} MB, the bound ${mb(BOUND * today.brotli)} MB`);
+console.log(`projected for all families, brotli: ${mb(low)} to ${mb(high)} MB; today ${mb(today.brotli)} MB`);
 const part = (n: number) => `${n > today.brotli ? "+" : "−"}${Math.abs(100 * (n / today.brotli - 1)).toFixed(1)}%`;
-console.log(`against today: ${part(low)} to ${part(high)}: ${high <= BOUND * today.brotli ? "within the bound" : low > BOUND * today.brotli ? "over the bound" : "not decided"}`);
-console.log(`the bound is met as long as a line takes no more than ${((BOUND * today.brotli - whole.brotli) / left).toFixed(1)} compressed bytes`);
+console.log(`against today: ${part(low)} to ${part(high)}`);
+console.log(high < ALARM ? `below the ${mb(ALARM)} MB at which the owner wants to be told` : `TELL THE OWNER: the projection reaches ${mb(ALARM)} MB`);

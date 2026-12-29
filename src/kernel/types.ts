@@ -761,8 +761,8 @@ export interface GeometryKernel {
   /** The separate solids of a body, each a body of its own (what a cut left in several pieces, upstream Body::lumps); a
    *  mesh body is one. Empty for a surface body. */
   lumps(body: Body): Body[];
-  /** The body's triangles within `tolerance` mm of its surface, their corners as exact as the kernel's own (tessellate's
-   *  are rounded for the graphics card): what a rib's rays are cast at. */
+  /** The body's triangles within `tolerance` mm of its surface, in doubles, but with corners rounded to
+   *  single precision (about 0.0005 mm at 10 m from the origin): what a rib's rays are cast at. */
   triangles(body: Body, tolerance: number): { readonly positions: Float64Array; readonly indices: Uint32Array };
   /** Where each of `points` lies against a solid's exact faces: in its material, on its skin (within the kernel's
    *  tolerance), or outside. A mesh body and a surface body are refused. */

@@ -52,6 +52,18 @@ describe("the bodies a STEP file is written from", () => {
   });
 });
 
+describe("one body twice in a STEP file", () => {
+  it("is written under both names, the second as today's adapter copies it: without a coordinate of -0", async () => {
+    const kernel = await openModule(), zero = { origin: [-0, -0, -0], xDir: [-1, -0, -0], yDir: [-0, -1, -0], normal: [-0, -0, 1] } as const;
+    const { body } = kernel.primitive({ kind: "cylinder", radius: 4, height: 30 }, zero);
+    const text = kernel.writeStep("Two", [{ name: "First", body }, { name: "Second", body }]);
+    for (const name of ["First", "Second"]) expect(text).toContain(`MANIFOLD_SOLID_BREP('${name}'`);
+    // Points in space, which have three numbers: those on a face, in its two parameters, are not moved.
+    const [first, second] = text.split("MANIFOLD_SOLID_BREP('Second'").map((t) => [...t.matchAll(/CARTESIAN_POINT\('',\(([^,]*,[^,]*,[^)]*)\)\)/g)].some((m) => /-0\.(,|$)/.test(m[1]!)));
+    expect([first, second]).toEqual([true, false]);
+  });
+});
+
 describe("a mesh in a STEP file", () => {
   it("is written also where the kernel holds it as a body, a face without a surface", async () => {
     // Today's adapter makes one: no operation of the module does.

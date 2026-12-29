@@ -70,10 +70,3 @@ impl Drop for Document {
         unsafe { ffi::nk_document_free(self.0.as_ptr()) }
     }
 }
-
-impl Shape {
-    /// A copy with surfaces and curves of its own.
-    pub fn copy(&self) -> Result<Self> {
-        Self::made(|out| unsafe { ffi::nk_copy(self.raw(), out) })
-    }
-}

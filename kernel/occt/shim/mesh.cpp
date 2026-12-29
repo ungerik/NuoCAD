@@ -15,6 +15,7 @@
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -23,6 +24,7 @@
 struct nk_mesh {
   std::vector<float> points, normals, lines;
   std::vector<uint32_t> triangles, faces, edges;
+  nk::Counted counted{};
 };
 
 namespace {
@@ -37,17 +39,18 @@ void put(const gp_XYZ& p, std::vector<float>& to) {
   to.push_back(static_cast<float>(p.X())), to.push_back(static_cast<float>(p.Y())), to.push_back(static_cast<float>(p.Z()));
 }
 
-void add_face(const TopoDS_Face& face, nk_mesh& mesh) {
+void add_face(const TopoDS_Face& face, nk_mesh& mesh, bool with_normals) {
   const uint32_t start = static_cast<uint32_t>(mesh.triangles.size());
   TopLoc_Location place;
   const Handle(Poly_Triangulation)& t = BRep_Tool::Triangulation(face, place);
   if (!t.IsNull()) {
     const gp_Trsf& move = place.Transformation();
     const bool back = face.Orientation() == TopAbs_REVERSED;
-    BRepLib_ToolTriangulatedShape::ComputeNormals(face, t);
+    if (with_normals) BRepLib_ToolTriangulatedShape::ComputeNormals(face, t);
     const uint32_t base = static_cast<uint32_t>(mesh.points.size() / 3) - 1; // OCCT counts nodes from 1
     for (int i = 1; i <= t->NbNodes(); i++) {
       put(t->Node(i).Transformed(move).XYZ(), mesh.points);
+      if (!with_normals) continue;
       gp_Dir n = t->Normal(i);
       n.Transform(move);
       put((back ? n.Reversed() : n).XYZ(), mesh.normals);
@@ -97,7 +100,7 @@ void add_edge(const TopoDS_Edge& edge, const NCollection_List<TopoDS_Shape>* fac
 
 extern "C" {
 
-int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int lines, nk_mesh** out) {
+int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int what, nk_mesh** out) {
   NK_RECIPE({
     // Meshing leaves its triangles on the faces, and a body does not change once made. The copy shares the geometry.
     nk::step("copy");
@@ -111,10 +114,14 @@ int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int lines
     nk::check_stopped();
     nk::step("read");
     auto mesh = std::make_unique<nk_mesh>();
-    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
-    TopExp::MapShapes(copy, TopAbs_FACE, faces);
-    for (int i = 1; i <= faces.Extent(); i++) add_face(TopoDS::Face(faces(i)), *mesh);
-    if (lines) {
+    if (what & NK_MESH_REPEATED) {
+      for (TopExp_Explorer face(copy, TopAbs_FACE); face.More(); face.Next()) add_face(TopoDS::Face(face.Current()), *mesh, false);
+    } else {
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
+      TopExp::MapShapes(copy, TopAbs_FACE, faces);
+      for (int i = 1; i <= faces.Extent(); i++) add_face(TopoDS::Face(faces(i)), *mesh, true);
+    }
+    if (what & NK_MESH_LINES) {
       NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> beside;
       TopExp::MapShapesAndAncestors(copy, TopAbs_EDGE, TopAbs_FACE, beside);
       NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
@@ -131,6 +138,6 @@ const uint32_t* nk_mesh_triangles(const nk_mesh* mesh, uint32_t* count) { return
 const uint32_t* nk_mesh_faces(const nk_mesh* mesh, uint32_t* count) { return told(mesh->faces, count); }
 const float* nk_mesh_lines(const nk_mesh* mesh, uint32_t* count) { return told(mesh->lines, count); }
 const uint32_t* nk_mesh_edges(const nk_mesh* mesh, uint32_t* count) { return told(mesh->edges, count); }
-void nk_mesh_free(nk_mesh* mesh) { delete mesh; }
+NK_FREE(nk_mesh)
 
 } // extern "C"

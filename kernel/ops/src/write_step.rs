@@ -74,8 +74,8 @@ impl Writer<'_> {
                     let body = self.session.body(self.operation, id)?;
                     if self.places.find(&self.bodies, &body.shape).is_some() {
                         // Two bodies may be one shape (a file imported twice): the second is a copy, or it could have no name
-                        // of its own.
-                        body.shape.copy()?
+                        // of its own. Moved by nothing, as today's adapter copies it: that makes 0 of a coordinate of -0.
+                        body.shape.translated([0.0; 3])?
                     } else {
                         self.places.add(&body.shape, self.bodies.len());
                         self.bodies.push(body.shape.clone());

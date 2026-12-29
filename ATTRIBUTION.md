@@ -227,8 +227,13 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 
 The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices are in `kernel/NOTICE`. Most of it is
 translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
-(`kernel/ops/src/boolean.rs`, `extrude.rs`, `primitive.rs`, `step.rs`, `write_step.rs`, `mesh_solid.rs`, `sections.rs`:
-behaviour, not upstream's Rust).
+(`kernel/ops/src/boolean.rs`, `edges.rs`, `extended.rs`, `extrude.rs`, `face_set.rs`, `faces.rs`, `lost.rs`,
+`mesh_solid.rs`, `primitive.rs`, `screws.rs`, `sections.rs`, `sides.rs`, `step.rs`, `write_step.rs`: behaviour, not
+upstream's Rust).
+`kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
+`kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`.
+`kernel/ops/src/curves.rs` and `kernel/geom/src/curve.rs` are translated from `circumcenter`, `namedCurve`, `liftCurve`,
+`curveOf` and `splinePoints` of `src/kernel/replicad.ts`, which are NuoCAD's own.
 
 | NuoCAD file | Source | Licence | What was taken |
 |---|---|---|---|

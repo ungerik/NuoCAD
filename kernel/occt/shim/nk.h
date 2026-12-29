@@ -64,6 +64,8 @@ uint32_t nk_stop_questions(void);
 /* Bytes the instance's memory has, and bytes of it taken by the program so far. */
 double nk_memory_size(void);
 double nk_memory_used(void);
+/* How many of the objects this interface hands out are not freed yet. The build for tests exports it. */
+uint32_t nk_live_objects(void);
 
 /* ---- Shapes ---- */
 
@@ -106,6 +108,8 @@ int nk_explore(const nk_shape* shape, int kind, int distinct, nk_shapes** out);
 int nk_children(const nk_shape* shape, nk_shapes** out);
 /* A copy that shares nothing with it, parts in the same order, moved by a matrix of three rows of four. */
 int nk_transform(const nk_shape* shape, const double* matrix, nk_shape** out);
+/* The same, moved without turning: of a matrix the numbers would be rounded. */
+int nk_translate(const nk_shape* shape, const double* by, nk_shape** out);
 int nk_compound(const nk_shape* const* shapes, uint32_t count, nk_shape** out);
 int nk_shell(const nk_shape* const* faces, uint32_t count, nk_shape** out);
 /* A solid of a closed shell, turned outward. */
@@ -190,9 +194,13 @@ int nk_outer_wire(const nk_shape* face, nk_shape** out);
 #define NK_BY_GAUSS_KRONROD 1
 /* As above without the centre, which can take seconds. */
 #define NK_BY_GAUSS_KRONROD_VOLUME 2
-/* A volume and its centre, integrated one of three ways; `accuracy` is relative and unused at fixed order. */
+/* OCCT's adaptive integration, for the walls of a helical sweep. */
+#define NK_BY_ADAPTIVE 3
+/* A volume and its centre, integrated one of these ways; `accuracy` is relative and unused at fixed order. */
 int nk_volume(const nk_shape* shape, int method, double accuracy, double* volume, double* center3);
 int nk_area(const nk_shape* shape, double* out);
+/* The same by the adaptive integration, to a relative error. */
+int nk_area_within(const nk_shape* shape, double accuracy, double* out);
 /* The tight box round a shape. */
 int nk_bounds(const nk_shape* shape, double* min3, double* max3);
 
@@ -203,8 +211,9 @@ int nk_box_apart(const nk_box* a, const nk_box* b);
 void nk_box_free(nk_box* made);
 
 /* How two shapes lie to each other. `done`: whether OCCT found an answer; `solutions`: at how many places they are
- * nearest; `inner`: whether one lies inside the other. `distance` is written only where there is one. */
-int nk_distance(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner);
+ * nearest; `inner`: whether one lies inside the other. `distance` is written only where there is one, and the first
+ * of the places: `from3` on `a`, `to3` on `b`. Both can be null. */
+int nk_distance(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner, double* from3, double* to3);
 /* How far a point is from a shape; `done` as above. */
 int nk_point_distance(const nk_shape* shape, const double* point3, int* done, double* distance);
 int nk_point_inside(const nk_shape* solid, const double* point3, int* out);
@@ -249,6 +258,8 @@ typedef struct nk_boolean nk_boolean;
 int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, const nk_shape* const* tools, uint32_t tool_count, double fuzzy, int history, nk_boolean** out);
 /* Joins the edges, and with `faces` the faces, that lie side by side on one curve or surface. */
 int nk_boolean_simplify(nk_boolean* made, int faces, double angle);
+/* Takes out the edges that lie inside a face of the result and bound nothing. */
+int nk_boolean_drop_internals(nk_boolean* made);
 int nk_boolean_shape(nk_boolean* made, nk_shape** out);
 /* What became of a face of input `input`, the arguments counted before the tools: `gone`, else the parts of the result it
  * became, which can be itself. */
@@ -273,8 +284,6 @@ void nk_fillet_free(nk_fillet* made);
 
 /* The curves in which a plane cuts a body or a face, in one compound. */
 int nk_section(const nk_shape* shape, const double* origin3, const double* normal3, nk_shape** out);
-/* A square face of a plane round `origin3`, `reach` to each side. */
-int nk_plane_face(const double* origin3, const double* normal3, double reach, nk_shape** out);
 /* A face's area and its centre, integrated at fixed order. */
 int nk_face_area(const nk_shape* face, double* area, double* center3);
 /* The edges that are seen when a body is looked at against `normal3`, drawn on the plane of x and y through `origin3`: its sharp
@@ -285,8 +294,6 @@ int nk_outline(const nk_shape* shape, const double* origin3, const double* norma
 
 /* A flat face on the plane through `origin3`, inside `outer` less the holes, whichever way each wire runs. */
 int nk_facet(const double* origin3, const double* normal3, const nk_shape* outer, const nk_shape* const* holes, uint32_t count, nk_shape** out);
-/* Shapes sewn where their edges lie within `tolerance`: what OCCT makes of it, solids and closed shells not told apart. */
-int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out);
 /* One face that has triangles and no surface, in a solid or in a shell: what a STEP file calls tessellated. Three numbers per
  * point, three points per triangle, counted from 0. */
 int nk_tessellated(const double* points, uint32_t point_count, const uint32_t* triangles, uint32_t triangle_count, int solid, nk_shape** out);
@@ -295,12 +302,52 @@ int nk_face_mesh_size(const nk_shape* face, int* has, uint32_t* points, uint32_t
 /* These, as they lie in the body and turned as the face is. */
 int nk_face_mesh(const nk_shape* face, double* points, uint32_t* triangles);
 
+/* ---- Surface bodies ---- */
+
+/* The same part turned over, and whether it stands turned over in its body. */
+int nk_reversed(const nk_shape* shape, nk_shape** out);
+int nk_is_reversed(const nk_shape* shape, int* out);
+/* The same part as OCCT built it, not turned over. */
+int nk_forward(const nk_shape* shape, nk_shape** out);
+/* A copy with parts, surfaces and curves of its own. */
+int nk_copied(const nk_shape* shape, nk_shape** out);
+/* Shapes sewn where their edges lie within `tolerance`: what OCCT makes of it, solids and closed shells not told apart. */
+int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out);
+/* A flat square face round `origin3`, `half` to each side. */
+int nk_plane_face(const double* origin3, const double* normal3, double half, nk_shape** out);
+/* The bounds a face's surface itself has, as nk_surface_range, and its periods; 0 in a direction without one. */
+int nk_surface_bounds(const nk_shape* face, double* out4, double* periods2);
+/* A face on another's surface: inside `outer`, or where that is null over the parameters `box4`, less the holes. `fix`
+ * lets OCCT's repair of faces look over it. */
+int nk_face_within(const nk_shape* face, const nk_shape* outer, const double* box4, const nk_shape* const* holes, uint32_t count, int fix, nk_shape** out);
+
+/* Shapes cut where the tools cross them, both sides kept. OCCT works on copies (copies.hxx). */
+typedef struct nk_splitter nk_splitter;
+int nk_splitter_new(const nk_shape* const* args, uint32_t arg_count, const nk_shape* const* tools, uint32_t tool_count, double fuzzy, nk_splitter** out);
+int nk_splitter_shape(nk_splitter* made, nk_shape** out);
+/* What a face or edge of an input is in the result: the parts it was cut into, or itself. */
+int nk_splitter_image(nk_splitter* made, const nk_shape* part, nk_shapes** out);
+void nk_splitter_free(nk_splitter* made);
+
+/* ---- What single questions about a body need ---- */
+
+/* An edge's curve between its ends as Bezier pieces of one degree: how many, whether they have weights, and where `poles` is
+ * not null their control points, `degree` + 1 a piece, with a weight each. */
+int nk_edge_beziers(const nk_shape* edge, uint32_t* pieces, uint32_t* degree, int* rational, double* poles, double* weights);
+/* Whether a part runs in its body the way it was made. */
+int nk_is_forward(const nk_shape* shape, int* out);
+int nk_sphere_radius(const nk_shape* face, double* out);
+
 /* ---- Triangles ---- */
 
 typedef struct nk_mesh nk_mesh;
-/* The triangles of a shape's faces and, with `lines`, its edges as pairs of points: in the order of its distinct faces
- * and edges. Made on a copy. */
-int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int lines, nk_mesh** out);
+/* The triangles of a shape's distinct faces and, with NK_MESH_LINES, its distinct edges as pairs of points, both in the
+ * shape's order. Made on a copy. */
+#define NK_MESH_LINES 1
+/* Each face as often as the shape holds it: once for each of two solids that share it, turned out of each.
+ * Such a mesh has no normals. */
+#define NK_MESH_REPEATED 2
+int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int how, nk_mesh** out);
 const float* nk_mesh_points(const nk_mesh* mesh, uint32_t* count);
 const float* nk_mesh_normals(const nk_mesh* mesh, uint32_t* count);
 const uint32_t* nk_mesh_triangles(const nk_mesh* mesh, uint32_t* count);
@@ -343,8 +390,6 @@ int nk_turn_y_up(const nk_shape* shape, nk_shape** out);
 /* Products with their names, colours and places. Products and assemblies are counted from 0 in the order they are made. */
 typedef struct nk_document nk_document;
 int nk_document_new(nk_document** out);
-/* A copy with surfaces and curves of its own, moved by nothing: a coordinate of -0 is 0 in it. */
-int nk_copy(const nk_shape* shape, nk_shape** out);
 /* A copy on the same surfaces and curves, for a product to take in: OCCT notes in a shape that it is a part of another, and
  * its writer changes notes in the faces. The faces, edges and corners that two bodies share, their copies in one document
  * share. */

@@ -1,4 +1,4 @@
-//! Flat faces made one body, and faces that have triangles alone.
+//! Flat faces, and faces that have triangles alone.
 
 use crate::shape::raws;
 use crate::{Result, Shape, Vec3, done, ffi};
@@ -10,12 +10,6 @@ use crate::{Result, Shape, Vec3, done, ffi};
 pub fn facet(origin: Vec3, normal: Vec3, outer: &Shape, holes: &[Shape]) -> Result<Shape> {
     let raw = raws(holes);
     Shape::made(|out| unsafe { ffi::nk_facet(origin.as_ptr(), normal.as_ptr(), outer.raw(), raw.as_ptr(), raw.len() as u32, out) })
-}
-
-/// Shapes sewn where their edges lie within `tolerance`.
-pub fn sewn(shapes: &[&Shape], tolerance: f64) -> Result<Shape> {
-    let raw = raws(shapes.iter().copied());
-    Shape::made(|out| unsafe { ffi::nk_sewn(raw.as_ptr(), raw.len() as u32, tolerance, out) })
 }
 
 /// One face of these triangles without a surface, in a solid or in a shell: what a STEP file calls tessellated. Every

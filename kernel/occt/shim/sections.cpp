@@ -8,7 +8,6 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Section.hxx>
-#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepGProp.hxx>
 #include <BRepLib.hxx>
 #include <GProp_GProps.hxx>
@@ -64,10 +63,6 @@ int nk_section(const nk_shape* shape, const double* origin, const double* normal
     nk::reported(section, copies);
     *out = new nk_shape{section.Shape()};
   });
-}
-
-int nk_plane_face(const double* origin, const double* normal, double reach, nk_shape** out) {
-  NK_RECIPE({ *out = new nk_shape{BRepBuilderAPI_MakeFace(gp_Pln(point(origin), direction(normal)), -reach, reach, -reach, reach).Face()}; });
 }
 
 int nk_face_area(const nk_shape* face, double* area, double* center) {

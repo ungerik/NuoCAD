@@ -43,6 +43,8 @@ describe("a deadline", () => {
     for (const deadlineMs of [-5, 0, 0.1 * took, 0.3 * took, 0.6 * took].map(Math.floor)) {
       const f = stoppedBy(deadlineMs);
       expect(f.kind).toMatchObject({ type: "stopped" });
+      // Wherever it stopped, between two calls of OCCT too.
+      expect(f).toMatchObject({ operation: "boolean", input: "join of 1 target and 1 tool(s)" });
       expect(f.detail).toMatch(/^stopped at the deadline, after \d+ ms, during /);
       expect(answer()).toEqual(before);
     }

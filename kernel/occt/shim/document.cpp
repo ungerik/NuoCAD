@@ -6,7 +6,6 @@
 #include "kept.hxx"
 
 #include <APIHeaderSection_MakeHeader.hxx>
-#include <BRepBuilderAPI_Transform.hxx>
 #include <Interface_Static.hxx>
 #include <Quantity_ColorRGBA.hxx>
 #include <STEPCAFControl_Writer.hxx>
@@ -23,7 +22,6 @@
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XSControl_WorkSession.hxx>
 #include <gp_Trsf.hxx>
-#include <gp_Vec.hxx>
 #include <memory>
 #include <ostream>
 #include <vector>
@@ -37,6 +35,7 @@ struct nk_document {
   std::vector<TDF_Label> labels;
   // Of the bodies.
   nk::Copies copies;
+  nk::Counted counted{};
 };
 
 namespace {
@@ -62,14 +61,6 @@ int nk_document_new(nk_document** out) {
     XCAFDoc_ShapeTool::SetAutoNaming(false);
     made->shapes = XCAFDoc_DocumentTool::ShapeTool(made->document->Main());
     *out = made.release();
-  });
-}
-
-int nk_copy(const nk_shape* shape, nk_shape** out) {
-  NK_RECIPE({
-    gp_Trsf nowhere;
-    nowhere.SetTranslation(gp_Vec(0, 0, 0));
-    *out = new nk_shape{BRepBuilderAPI_Transform(shape->shape, nowhere, true, false).Shape()};
   });
 }
 
@@ -144,6 +135,6 @@ int nk_document_write(nk_document* document, nk_bytes** out) {
   });
 }
 
-void nk_document_free(nk_document* document) { delete document; }
+NK_FREE(nk_document)
 
 } // extern "C"

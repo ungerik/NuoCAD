@@ -1,10 +1,9 @@
-// Flat faces made one body, and faces that have triangles alone. SPDX-License-Identifier: MIT OR Apache-2.0
+// Flat faces, and faces that have triangles alone. SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts: facetedSolid, meshShape, triangulatedMesh).
 #include "guard.hxx"
 
 #include <BRepBuilderAPI_MakeFace.hxx>
-#include <BRepBuilderAPI_Sewing.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Poly_Triangulation.hxx>
@@ -27,17 +26,6 @@ int nk_facet(const double* origin, const double* normal, const nk_shape* outer, 
     ShapeFix_Face repair(made.Face());
     repair.FixOrientation();
     *out = new nk_shape{repair.Face()};
-  });
-}
-
-int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out) {
-  NK_RECIPE({
-    BRepBuilderAPI_Sewing sewing(tolerance, true, true, true, false);
-    for (uint32_t i = 0; i < count; i++) sewing.Add(shapes[i]->shape);
-    nk::step("sew");
-    sewing.Perform(nk::indicator()->Start());
-    nk::check_stopped();
-    *out = new nk_shape{sewing.SewedShape()};
   });
 }
 

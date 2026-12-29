@@ -128,6 +128,10 @@ impl Boolean {
     pub fn simplify(&mut self, faces: bool, angle: f64) -> Result<()> {
         done(unsafe { ffi::nk_boolean_simplify(self.0.as_ptr(), i32::from(faces), angle) })
     }
+    /// Takes out the edges that lie inside a face of the result and bound nothing.
+    pub fn drop_internals(&mut self) -> Result<()> {
+        done(unsafe { ffi::nk_boolean_drop_internals(self.0.as_ptr()) })
+    }
     pub fn shape(&self) -> Result<Shape> {
         Shape::made(|out| unsafe { ffi::nk_boolean_shape(self.0.as_ptr(), out) })
     }

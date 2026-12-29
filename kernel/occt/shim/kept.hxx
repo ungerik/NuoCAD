@@ -1,12 +1,15 @@
 // What is written into memory. SPDX-License-Identifier: MIT OR Apache-2.0
 #pragma once
 
+#include "guard.hxx"
+
 #include <ios>
 #include <streambuf>
 #include <string>
 
 struct nk_bytes {
   std::string data;
+  nk::Counted counted{};
 };
 
 namespace nk {

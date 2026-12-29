@@ -50,8 +50,3 @@ impl Shape {
         Ok((edges, y))
     }
 }
-
-/// A square face of a plane round `origin`, `reach` to each side.
-pub fn plane_face(origin: Vec3, normal: Vec3, reach: f64) -> Result<Shape> {
-    Shape::made(|out| unsafe { ffi::nk_plane_face(origin.as_ptr(), normal.as_ptr(), reach, out) })
-}

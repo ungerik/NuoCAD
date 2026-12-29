@@ -2,7 +2,7 @@
 //! of src/kernel/replicad.ts.
 
 use crate::boolean::merged_fuse;
-use crate::fault::{Explain, Fault, Result, not_built, refused, unsupported};
+use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::names::{faces_named, named_topology, unnumbered};
 use crate::parts::{faces_of, solid_count};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
@@ -165,7 +165,7 @@ fn extruded(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(Sha
         if taper.iter().any(|t| *t != 0.0) {
             // Each side is drafted from the start plane, so both ends must not lie on one side of it.
             if low > MIN_LENGTH_MM || high < -MIN_LENGTH_MM {
-                return Err(unsupported("extrude", "not supported yet: a taper on two sides whose ends lie on one side of the start", given()));
+                return Err(refused("extrude", "not supported yet: a taper on two sides whose ends lie on one side of the start", given()));
             }
             // OCCT's draft takes planes and cylinders.
             if let Some(free) = segments.iter().find(|s| matches!(s, ProfileSegment::Bezier { .. })) {
@@ -173,7 +173,7 @@ fn extruded(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(Sha
                     "not supported yet: a taper of a profile with a spline or an ellipse ({}); NuoCAD drafts walls of lines, arcs and circles",
                     free.curve_id()
                 );
-                return Err(unsupported("extrude", why, summary));
+                return Err(refused("extrude", why, summary));
             }
             sides = Some([(low, taper[0]), (high, taper[1])].into_iter().filter(|(reach, _)| reach.abs() >= MIN_LENGTH_MM).collect());
         }
