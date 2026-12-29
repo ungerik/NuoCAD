@@ -132,7 +132,7 @@ impl Session {
 
     /// A body's volume and its centre by Gauss–Kronrod integration alone, for tests of `measure`. None where that fails.
     pub fn volume_apart(&self, id: BodyId, accuracy: f64) -> Option<(f64, [f64; 3])> {
-        self.bodies.get(&id.serial)?.shape.volume_by(occt::Integration::GaussKronrod(accuracy)).ok()
+        self.bodies.get(&id.serial).filter(|_| id.session == self.id)?.shape.volume_by(occt::Integration::GaussKronrod(accuracy)).ok()
     }
 
     /// Runs one operation. All of its bodies are in the session after it, or none.

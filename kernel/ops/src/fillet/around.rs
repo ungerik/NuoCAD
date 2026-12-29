@@ -8,6 +8,7 @@ use crate::boolean::{Operand, run};
 use crate::fault::Result;
 use crate::names::{face, face_mids, number_duplicates_by, with_names};
 use crate::parts::{corners_of, edges_of, faces_of, solid_count};
+use crate::screws::is_screw;
 use crate::trace;
 use nuocad_kernel_api::{FaceInfo, FilletNames, Topology, Vec3};
 use nuocad_kernel_geom::js::compare;
@@ -168,6 +169,10 @@ fn reaches(x: &Feature, solid: &Shape, side: f64, of: impl Fn(&str) -> bool) -> 
             if past(p)? > SKIN_TOLERANCE_MM {
                 return Ok(true);
             }
+        }
+        // Each such question of a helical wall takes the kernel a quarter of a second.
+        if is_screw(face)? {
+            continue;
         }
         let far = match extreme_point(face, &past)? {
             Some(most) => past(most)? > SKIN_TOLERANCE_MM,

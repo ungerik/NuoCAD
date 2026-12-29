@@ -47,16 +47,18 @@ pub fn solid_count(shape: &Shape) -> Result<usize> {
 /// sphere's pole) bounds nothing.
 pub fn free_edges(shape: &Shape) -> Result<Shapes> {
     let (mut seen, mut counts, mut places) = (Shapes::new(), Vec::new(), Places::default());
-    for edge in shape.explore(Kind::Edge)? {
-        if edge.is_degenerated()? {
-            continue;
-        }
-        if let Some(k) = places.find(&seen, &edge) {
-            counts[k] += 1;
-        } else {
-            places.add(&edge, seen.len());
-            seen.push(edge);
-            counts.push(1);
+    for face in shape.explore(Kind::Face)? {
+        for edge in face.explore(Kind::Edge)? {
+            if edge.is_degenerated()? {
+                continue;
+            }
+            if let Some(k) = places.find(&seen, &edge) {
+                counts[k] += 1;
+            } else {
+                places.add(&edge, seen.len());
+                seen.push(edge);
+                counts.push(1);
+            }
         }
     }
     Ok(seen.into_iter().zip(counts).filter(|(_, n)| *n == 1).map(|(e, _)| e).collect())

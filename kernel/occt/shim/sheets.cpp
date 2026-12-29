@@ -78,8 +78,10 @@ int nk_face_within(const nk_shape* face, const nk_shape* outer, const double* bo
   NK_RECIPE({
     const Handle(Geom_Surface) surface = BRep_Tool::Surface(TopoDS::Face(face->shape));
     BRepBuilderAPI_MakeFace made = outer ? BRepBuilderAPI_MakeFace(surface, TopoDS::Wire(outer->shape), true) : BRepBuilderAPI_MakeFace(surface, box[0], box[1], box[2], box[3], 1e-7);
-    for (uint32_t i = 0; i < count; i++) made.Add(TopoDS::Wire(holes[i]->shape));
-    if (!made.IsDone()) throw nk::NotBuilt{"the kernel made no face on the surface"};
+    // Without a face there is nothing to add a hole to.
+    const auto check = [&] { if (!made.IsDone()) throw nk::NotBuilt{"the kernel made no face on the surface"}; };
+    check();
+    for (uint32_t i = 0; i < count; i++) made.Add(TopoDS::Wire(holes[i]->shape)), check();
     if (!fix) {
       *out = new nk_shape{made.Face()};
       return;

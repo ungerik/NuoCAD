@@ -152,7 +152,7 @@ A request crosses as JSON with buffers beside it, and so does the answer (`src/k
 | A number that is not finite, which JSON writes as `null` | The client refuses the request and names the place: "every number must be finite, and `profiles.0.outer.segments.2.to.1` is not". One exception: the lists of midpoints by which edges are picked (`edges` and `holes`, `PICKED` in `src/kernel/client/crossing.ts`), where the operation itself answers that no edge is there; they cross as `null`. A single point (`at` of `edgeCurve`, `edgePieces`, `edgesAt` and a patch's edge) is refused like any other number | The answer becomes a failure of kind `notBuilt`, "the kernel measured something that is not a finite number", with the place in its debug record, and the bodies it had made are freed. A `null` in an answer therefore always means what its type says |
 | Bulk numbers and files: `Float32Array`, `Float64Array`, `Uint32Array`, `Uint8Array` | Beside the text, which says `{"buffer": n}` where the n-th belongs. At any depth | The same. Every one is a copy that JavaScript owns: a view would end when the module's memory grows |
 | Integers of 64 bits | None is asked for | Ids, counts and sizes stay below 2⁵³ and are numbers |
-| The sign of zero | Kept: the client writes `-0`, which `JSON.stringify` alone would write as `0`. Where a whole number belongs (`WHOLE` in `crossing.ts`) it writes `0`. A revolve tells them apart: in a frame, it decides whether a whole round wall's angles run from −360° to 0° or from 0° to 360° | Kept |
+| The sign of zero | Kept by the client of the solids module: it writes `-0`, which `JSON.stringify` alone would write as `0`. Where a whole number belongs (`WHOLE` in `crossing.ts`) it writes `0`. A revolve tells them apart: in a frame, it decides whether a whole round wall's angles run from −360° to 0° or from 0° to 360°. The sketch solver's client still writes `0` | Kept |
 | Half of a surrogate pair in a text, which is no Unicode | Replaced by U+FFFD. Only names of a STEP file can hold one | Cannot occur |
 | A value left out against one that is `null` | Left out means the caller did not say; `null` is a value where the type has it | Every field is there; "none" is `null`. Fields that `GeometryKernel` leaves out are left out here too, so that both have one type |
 | A set | As an array | As an array, in a defined order |
@@ -197,8 +197,8 @@ where the request did not end in time: on a slower computer, one that did could 
   to every file and mesh the session was given.
 - Without the trace the file says what it lacks (`missing`, `complete: false`), and `reproduce` refuses to run it rather than
   run something else.
-
-- The sign of zero is lost when a file is saved with `JSON.stringify`, so a failure that hangs on it does not come back.
+- Because a file is written with `JSON.stringify`, it loses the sign of a zero, so a failure that hangs on `-0` may not
+  repeat when it is run again.
 
 A file holds the user's geometry. Nothing sends it anywhere.
 
@@ -313,8 +313,11 @@ built module can't stand in the sources that it is built from, so trust in it re
 (`kernel/wasm/src/for_tests.rs`): a body's volume by OCCT's own integration, whichever way `measure` takes, and how many
 objects of the C++ side are not freed. Tests that must not trust the operation they test ask it
 (`tests/kernel-module/for-tests.ts`). The link leaves both out of the module that would ship, and `publish.sh` refuses a
-build whose name is not the plain one. Its folder is named `…-tests`, but the module itself answers with the release's name and
-flags, because the crates are compiled once for both. So a stack of it is read with its own files, not the release's.
+build whose name is not the plain one. Because the crates are compiled once for both, its folder is named `…-tests` while
+the module itself answers with the release's name and flags. Its functions keep their names in the file, so a stack of it
+needs no symbols file; it has no source map, and the release's symbols file does not fit it even though the module's name is
+the same. Only the release's lane runs the tests that need this build: checked builds and the build at OCCT's newest release
+skip them.
 
 ## OCCT's newest release
 
