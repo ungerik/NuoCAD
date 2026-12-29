@@ -102,6 +102,8 @@ interface Item {
   readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
   readonly opacity: number;
   readonly outline: "selected" | "hover" | null;
+  /** It lies in a body's face: placed there, or shown under the pointer before the click that places it. */
+  readonly onFace?: "placed" | "preview";
   /** A decal's part of its face (decalCover.ts); absent: the whole picture. */
   readonly cover?: Cover;
   /** The bodies a decal's part of a face is on. */
@@ -185,12 +187,13 @@ export function CanvasImages() {
         corners,
         opacity,
         outline: cover?.positions.length === 0 ? null : picked.has(v.id) ? "selected" : hover?.kind === "canvas" && hover.id === v.id ? "hover" : null,
+        ...(v.face ? { onFace: "placed" as const } : {}),
         ...(cover ? { cover } : {}),
         ...(on ? { on } : {}),
         ...(on && recover ? { recover } : {}),
       });
     }
-    if (ghost?.image) out.push({ key: "ghost", image: ghost.image, corners: ghost.corners, opacity: ghost.opacity, outline: "hover" });
+    if (ghost?.image) out.push({ key: "ghost", image: ghost.image, corners: ghost.corners, opacity: ghost.opacity, outline: "hover", ...(ghost.onFace ? { onFace: "preview" } : {}) });
     return out;
   }, [canvases, sketches, selection, hover, ghost, bodies, meshes, section, hidden, dialog, wireframe]);
 
@@ -238,11 +241,17 @@ function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEn
       }),
     [],
   );
+  const { onFace } = item;
   useEffect(() => {
     material.map = map;
     material.opacity = item.opacity;
+    // A decal lies in its face, which is pushed back by its slope too (materials.ts): by less than that, or the face wins
+    // over parts of it, more the steeper it is seen. By some, as the face's edges draw on top of it. The face under the
+    // pointer is lit, pulled forward (scene.tsx FaceHighlight): the preview goes before that.
+    material.polygonOffsetFactor = onFace === "preview" ? -2 : onFace ? 0.5 : 1;
+    material.polygonOffsetUnits = onFace === "preview" ? -16 : 4;
     material.needsUpdate = true;
-  }, [material, map, item.opacity]);
+  }, [material, map, item.opacity, onFace]);
   const cadTokens = useCadTokens();
   const outline = useMemo(() => {
     if (!item.outline) return null;

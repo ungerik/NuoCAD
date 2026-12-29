@@ -153,11 +153,14 @@ describe("the canvas dialogs' params", () => {
     expect(placeOnPlane("XY", [10, 5, 0], [1, 0, -0.1])).toEqual({ refused: expect.stringContaining("edge-on") });
     const ghost = placementGhost(xy, { state: "ready", bytes: new Uint8Array(), format: "png", pixels: [200, 100], key: "local:x", side: null })!;
     expect(ghost).toMatchObject({ image: "local:x", opacity: 0.5 });
+    expect(ghost).not.toHaveProperty("onFace");
     expect(near(ghost.corners[0], [-40, -20, 0]) && near(ghost.corners[2], [60, 30, 0])).toBe(true);
     // A face: its step and role, as Create Sketch sends them; refused without a role or when curved.
     const top = placeOnFace({ step: "e1", role: "top" }, "Body1 · face 1 (top)", [0, 0, 1], [20, 15, 10]);
     expect(top).toMatchObject({ plane: { face: { step: "e1", role: "top" } }, at: [20, 15, 10] });
-    expect(placementGhost(top, { state: "ready", bytes: new Uint8Array(), format: "png", pixels: [200, 100], key: "k", side: null })!.corners.every((c) => Math.abs(c[2] - 10) < 1e-9)).toBe(true);
+    const onTop = placementGhost(top, { state: "ready", bytes: new Uint8Array(), format: "png", pixels: [200, 100], key: "k", side: null })!;
+    expect(onTop.corners.every((c) => Math.abs(c[2] - 10) < 1e-9)).toBe(true);
+    expect(onTop.onFace).toBe(true); // drawn over the face it lies in, not lost to it
     expect(placeOnFace(null, "", [0, 0, 1], [0, 0, 0])).toEqual({ refused: expect.stringContaining("no stable reference") });
     expect(placeOnFace({ step: "e1", role: "side:a1" }, "", null, [0, 0, 0])).toEqual({ refused: expect.stringContaining("curved") });
     const sketchFrame = { origin: [0, 0, 5] as Vec3, xDir: [1, 0, 0] as Vec3, yDir: [0, 1, 0] as Vec3, normal: [0, 0, 1] as Vec3 };

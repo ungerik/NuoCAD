@@ -1,0 +1,18 @@
+{
+  "title": "Combining bodies",
+  "group": "Solid modeling",
+  "order": 5.4,
+  "description": "A die and a stand that holds it. Combine's Intersect keeps what a cube and a ball share, which is a die with round corners; Cut takes the die out of a block and keeps the die, which leaves a nest of exactly its shape; Join adds a foot. Making the ball smaller at the end rounds the die further, and the nest follows.",
+  "calls": [
+    { "intent": "a cube", "say": "Box makes a cube of 20 mm.", "call": {"op": "execute", "id": "solid.box", "params": {"length": 20, "width": 20, "height": 20, "corner": [-10, -10, 10], "name": "Die"}} },
+    { "intent": "a ball around it", "say": "Sphere makes a second body around the same middle. It is wider than the cube's faces but not as wide as its corners.", "call": {"op": "execute", "id": "solid.sphere", "params": {"radius": 13.5, "center": [0, 0, 20], "operation": "new", "name": "Ball"}} },
+    { "intent": "keep what they share", "say": "Combine with Intersect keeps only the volume that lies in both: the ball has rounded off the cube's corners and edges.", "call": {"op": "solid.combine", "params": {"target": "Die", "tools": ["Ball"], "operation": "intersect"}} },
+    { "intent": "a dot for the one", "say": "A small sphere cut into the top marks the side with the one.", "call": {"op": "execute", "id": "solid.sphere", "params": {"radius": 2.5, "center": [0, 0, 31], "operation": "cut", "targets": ["Die"]}} },
+    { "intent": "a block for the stand", "say": "A block is made around the lower part of the die. For now the two bodies overlap.", "call": {"op": "execute", "id": "solid.box", "params": {"length": 34, "width": 34, "height": 14, "corner": [-17, -17, 4], "name": "Stand"}} },
+    { "intent": "cut the die out of it", "say": "Combine with Cut takes the die's shape out of the block. Keep Tools leaves the die itself in the design, so nothing has to be drawn twice.", "call": {"op": "solid.combine", "params": {"target": "Stand", "tools": ["Die"], "operation": "cut", "keep_tools": true}} },
+    { "intent": "a foot", "say": "A flat cylinder under the block, still a body of its own.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 56, "height": 4, "base": [0, 0, 0], "operation": "new", "name": "Foot"}} },
+    { "intent": "join the foot", "say": "Combine with Join makes one body of the block and the foot.", "call": {"op": "solid.combine", "params": {"target": "Stand", "tools": ["Foot"], "operation": "join"}} },
+    { "intent": "lift the die out", "say": "Move takes the die up, so that its nest shows.", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Die"], "translate": [0, 0, 16]}} },
+    { "intent": "a rounder die", "say": "Edit Feature on the ball: a radius of 12.5 mm instead of 13.5 rounds the die further. The nest in the stand follows, as it was cut with the same die.", "call": {"op": "amend", "stepId": "$1", "params": {"radius": 12.5}} }
+  ]
+}

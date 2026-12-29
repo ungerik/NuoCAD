@@ -4,6 +4,32 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.18.0 (2026-12-29): Demos for every major construction feature
+
+This is no port iteration.
+
+**Nine new demos under Help › Demos…**, thirty-six in all:
+
+- **Holes for screws and pins:** clearance holes with a counterbore or countersink for the screw's head, tapped and blind
+  holes, four at once on the points of a sketch.
+- **How far an Extrude goes:** a distance, up to a face, through everything, tapered and on two sides, and Fillet's Full Round.
+- **Combining bodies:** Combine with Intersect, Cut and Join: a die and a stand shaped to it.
+- **Embossing and engraving:** a door sign from a DXF outline, an SVG emblem and SVG lettering.
+- **Tracing a picture:** a scanned drawing brought to size, straightened, traced and extruded.
+- **Placing parts:** one cup placed twice, a copy of its own with a slot, a decal on the tray, and all three moved into the tray before it is turned.
+- **Parameters:** a drawer organizer whose table of named sizes drives its sketch, shell and pattern.
+- **Working with imported parts:** a mount built on a STEP motor, and an STL knob made a solid.
+- **Fits and clearances:** a press fit marked as intended, and requirements that say so when a change breaks them.
+
+While they play, the Hole, Emboss, Engrave, Insert SVG, Insert DXF, Interference and canvas dialogs show with their values,
+and the pointer goes to the holes, regions and faces picked. A replayed Interference dialog also lists the pair, the
+reason and the requirement typed. The Emboss and Engrave dialogs were missing from every replay before, also of designs
+you recorded yourself.
+
+**Fixed:** a decal seen at a slant no longer loses parts of its picture, or all of it, to the face it lies on, nor does its preview while you place it.
+
+Only `sketch.insert_geometry`, which no tool of the app draws with, and `appearance.paste` are in no demo.
+
 ## v0.17.2 (2026-12-29): Rounds and walls in NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.

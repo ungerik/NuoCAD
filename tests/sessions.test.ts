@@ -14,6 +14,7 @@ import { assetsOf, sessionsOf } from "../src/project/container.js";
 import { decodeOwnPng } from "../src/project/png.js";
 import { logIdOf } from "../src/project/track-file.js";
 import { DEMO_TRACK_ID, lastSection } from "../src/runtime/demo-track.js";
+import { captionFor, parseTrack } from "../src/ui/track.js";
 import { demoThumbnail, THUMB_HEIGHT, THUMB_WIDTH } from "../src/runtime/thumbnail.js";
 import { demoProblem, isDemo, recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { box, kernel, meta, must, solver } from "./support.js";
@@ -48,6 +49,12 @@ describe("demos", () => {
       expect(track, "a demo's project holds its generated track: record it again").toBeDefined();
       const header = JSON.parse(new TextDecoder().decode(track).split("\n")[0]!) as { log: { first: string; to: number } };
       expect(header.log).toMatchObject({ first: logIdOf(project.log).first, to: golden.entries.length });
+      // Every step shows a caption, and every caption written shows at some step, also of a call that lands no entry.
+      const shown = parseTrack(new TextDecoder().decode(track), logIdOf(project.log));
+      if (!shown.ok) throw new Error(shown.what);
+      const captions = golden.entries.map((_, i) => captionFor(shown.events, i + 1));
+      expect(captions.flatMap((c, i) => (c === null ? [i] : [])), "entries without a caption").toEqual([]);
+      expect(calls.calls.flatMap((c) => ("say" in c && c.say !== undefined && !captions.some((t) => t!.includes(c.say!)) ? [c.say] : [])), "captions no step shows").toEqual([]);
     });
 
     // Value: protects=every demo carries the gallery's picture of its finished part, of the size the gallery shows, and
@@ -86,75 +93,39 @@ describe("demos", () => {
 
 /** Commands no demo shows yet. The list may only shrink: a demo that shows one fails the gate until its name goes,
  *  and a new command fails it until a demo shows it (demos/README.md). */
-// The plan-scans commands (docs/plans/2026-12-13-plan-scans.md) landed on main while the demos were built: their demo
-// waits (TODOS.md, "Feature demos").
 const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
-  "sketch.insert_svg",
-  "sketch.insert_dxf",
-  "solid.emboss",
-  "solid.engrave",
-  "canvas.insert",
-  "canvas.edit",
-  "canvas.frame_sketch",
-  "canvas.calibrate",
-  "canvas.straighten",
-  "canvas.delete",
-  "canvas.to_sketch",
-  // Requirements and intended contacts (docs/plans/2026-12-16-clearance-requirements.md): a demo comes with their UI (R6).
-  "requirement.clearance",
-  "requirement.no_overlap",
-  "requirement.rationale",
-  "assembly.intended_contact.add",
-  "assembly.intended_contact.remove",
-  // STEP import (docs/plans/2026-11-18-extensions-mesh-assemblies.md, step X2): its demo waits for a look at Insert STEP
-  // in the app (TODOS.md, "Feature demos"); tests/sessions/step-import covers both.
-  "file.insert_step",
-  "file.import_body",
-  // The design's parameters (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): their demo is still to
-  // come (TODOS.md).
-  "parameters.add",
-  "parameters.change",
-  "parameters.rename",
-  "parameters.delete",
-  "parameters.favorite",
-  "parameters.move",
-  "parameters.comment",
-  "parameters.group.create",
-  "parameters.group.rename",
-  "parameters.group.delete",
-  "parameters.group.assign",
-  "parameters.name_driven",
-  "parameters.import",
-  // Mesh import (same plan, steps M3 and M5): its demo waits for a look at Insert Mesh in the app (TODOS.md, "Feature
-  // demos"); tests/sessions/mesh-import covers all three.
-  "file.insert_mesh",
-  "file.import_mesh",
-  "mesh.convert",
-  // Remove (step PN1 of the same plan's Paste New of moved work): its demo comes with the Paste New steps that use it;
-  // tests/sessions/solid-remove covers it.
-  "solid.remove",
   // Paste lands the look appearance.copy (a read) kept, and a demo holds no read: the appearances recording calls it.
   "appearance.paste",
   // No tool in the app draws with it: agents and the import of solidcraft designs do (tests/sessions/insert-geometry).
   "sketch.insert_geometry",
 ]);
 
+/** Commands no demo needs to show: reads, which a demo cannot hold; what lands another command's entry, which is shown
+ *  itself (undo and redo land a head entry); and the section on show, which is view state. */
+const NOT_FOR_DEMOS: ReadonlySet<string> = new Set(["inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "selection.delete", "construct.plane", "construct.axis", "construct.point", "inspect.section.show"]);
+
 describe("demo coverage", () => {
-  // Value: protects=every construction command a log can name, and the op, amend and undo/redo entries, is shown by
+  // Value: protects=every construction command, one the log names otherwise (Paste New, Decal, Move of an instance)
+  // included, and the op, amend and undo/redo entries, is shown by
   // some demo in the gallery (owner, 2026-12-14: a handful of demos covering every major construction feature), and the
   // list of gaps only shrinks; fails_when=a command is added without a demo that shows it, or a gap is closed without
-  // taking it off the list; why_new=the demo gallery's coverage (plan step D5); seam=the demos' logs against cadops.ts
+  // taking it off the list; why_new=the demo gallery's coverage (plan step D5); seam=the demos' logs and calls against cadops.ts
   // loadableCommands(); no_claim=which parameters a demo calls a command with.
   it("shows every command and entry kind in some demo, and lists only real gaps", () => {
     const seen = new Set<string>();
     for (const file of demos) {
+      for (const c of (JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, ".calls.json"), "utf8")) as CallsFile).calls) {
+        if (!("call" in c)) continue;
+        if (c.call.op === "execute") seen.add(c.call.id);
+        if (c.call.op === "sketch.edit") seen.add(c.call.command);
+      }
       for (const e of load(file).entries as Entry[]) {
         seen.add(`entry:${e.kind}`);
         if (e.kind === "op") seen.add(e.command);
         if (e.kind === "requirement") seen.add(e.check ? `requirement.${e.check}` : "requirement.rationale");
       }
     }
-    const wanted = [...[...loadableCommands()].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "head"].map((k) => `entry:${k}`)];
+    const wanted = [...[...loadableCommands()].filter((c) => !NOT_FOR_DEMOS.has(c)), ...["op", "amend", "head"].map((k) => `entry:${k}`)];
     const missing = wanted.filter((c) => !seen.has(c) && !DEMO_UNCOVERED.has(c));
     const closed = [...DEMO_UNCOVERED].filter((c) => seen.has(c));
     expect(missing, "no demo shows these: add them to the demo of their group (demos/README.md)").toEqual([]);

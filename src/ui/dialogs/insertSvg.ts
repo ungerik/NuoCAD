@@ -111,17 +111,18 @@ useStore.subscribe((s, prev) => {
  *  source the dialog reads. */
 export function newInsertSvgDialog(file: string, text: string): InsertSvgState {
   useInsertSvgSource.setState({ source: { file, text, classified: classifySvg(text) } });
-  return { ...opening(file), format: "svg" };
+  return { ...openingInsert(file), format: "svg" };
 }
 
 /** Insert DXF's dialog for a picked file (an ASCII DXF's text: a binary one's bytes go through dxfTextFromBytes first),
  *  as Insert SVG's opens. */
 export function newInsertDxfDialog(file: string, text: string): InsertSvgState {
   useInsertSvgSource.setState({ source: { file, text, classified: classifyDxf(text) } });
-  return { ...opening(file), format: "dxf" };
+  return { ...openingInsert(file), format: "dxf" };
 }
 
-function opening(file: string): InsertSvgState {
+/** The fields the dialog opens with for a file. */
+export function openingInsert(file: string): InsertSvgState {
   return {
     kind: "insertSvg",
     file,
