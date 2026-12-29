@@ -5,9 +5,8 @@
 //! A face grows from its first triangle across sides shared by exactly two triangles while every corner of the next one
 //! lies within the tolerance of the first triangle's plane, so a gently curved surface does not creep into one face.
 
-use crate::js::hypot;
 use crate::trimesh::TriMesh;
-use crate::vec3::sub;
+use crate::vec3::{cross, dot, length, sub, unit_or_zero};
 use nuocad_kernel_api::Vec3;
 use std::collections::{HashMap, HashSet};
 
@@ -28,8 +27,8 @@ pub fn planar_facets(mesh: &TriMesh, tolerance: f64) -> Vec<Facet> {
         .iter()
         .map(|t| {
             let n = mesh.twice_area(*t);
-            let length = hypot(&n);
-            (length > 0.0).then(|| n.map(|x| x / length))
+            let l = length(n);
+            (l > 0.0).then(|| n.map(|x| x / l))
         })
         .collect();
     let mut region_of: Vec<Option<usize>> = vec![None; triangles.len()];
@@ -46,17 +45,14 @@ pub fn planar_facets(mesh: &TriMesh, tolerance: f64) -> Vec<Facet> {
         region_of[seed] = Some(r);
         let normal = normals[seed].unwrap_or([0.0; 3]);
         let at = mesh.point(triangles[seed][0]);
-        let off = |v: u32| {
-            let p = mesh.point(v);
-            (normal[0] * (p[0] - at[0]) + normal[1] * (p[1] - at[1]) + normal[2] * (p[2] - at[2])).abs()
-        };
+        let off = |v: u32| dot(normal, sub(mesh.point(v), at)).abs();
         let mut i = 0;
         while i < members.len() {
             let t = members[i];
             i += 1;
             for k in 0..3 {
                 let Some(u) = neighbours.across(triangles[t], k).filter(|u| region_of[*u].is_none()) else { continue };
-                if normals[u].is_some_and(|n| n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2] <= 0.0) {
+                if normals[u].is_some_and(|n| dot(n, normal) <= 0.0) {
                     continue;
                 }
                 if triangles[u].iter().any(|v| off(*v) > tolerance) {
@@ -80,15 +76,14 @@ pub fn planar_facets(mesh: &TriMesh, tolerance: f64) -> Vec<Facet> {
         for t in members {
             let [a, b, c] = triangles[*t].map(|v| mesh.point(v));
             let n = mesh.twice_area(triangles[*t]).map(|x| x / 2.0);
-            let s = hypot(&n);
+            let s = length(n);
             area += s;
             for k in 0..3 {
                 sum[k] += n[k];
                 centre[k] += (s * (a[k] + b[k] + c[k])) / 3.0;
             }
         }
-        let length = hypot(&sum);
-        let normal = if length > 0.0 { sum.map(|x| x / length) } else { sum };
+        let normal = unit_or_zero(sum);
         let origin = if area > 0.0 { centre.map(|x| x / area) } else { mesh.point(triangles[members[0]][0]) };
         let outside = |t: usize, k: usize| neighbours.across(triangles[t], k).is_none_or(|u| region_of[u] != Some(r));
         let sides = members.iter().flat_map(|t| (0..3).filter(|k| outside(*t, *k)).map(|k| (triangles[*t][k], triangles[*t][(k + 1) % 3])));
@@ -163,23 +158,21 @@ fn simplified(ring: &[u32], mesh: &TriMesh, faces_at: &[HashSet<usize>]) -> Vec<
         }
         let [a, b, c] = [ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]].map(|v| mesh.point(v));
         let (u, w) = (sub(b, a), sub(c, b));
-        let sine = hypot(&[u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]);
-        let onward = u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
-        !(onward > 0.0 && sine <= 1e-9 * hypot(&u) * hypot(&w))
+        !(dot(u, w) > 0.0 && length(cross(u, w)) <= 1e-9 * length(u) * length(w))
     };
     let keep: Vec<u32> = (0..n).filter(|i| turns(*i)).map(|i| ring[i]).collect();
     if keep.len() >= 3 { &keep } else { ring }.iter().map(|v| mesh.point(*v)).collect()
 }
 
 fn loop_area(points: &[Vec3], normal: Vec3) -> f64 {
-    let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
+    let mut sum = [0.0; 3];
     for (i, a) in points.iter().enumerate() {
         let b = points[(i + 1) % points.len()];
-        x += (a[1] - b[1]) * (a[2] + b[2]);
-        y += (a[2] - b[2]) * (a[0] + b[0]);
-        z += (a[0] - b[0]) * (a[1] + b[1]);
+        sum[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        sum[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        sum[2] += (a[0] - b[0]) * (a[1] + b[1]);
     }
-    (x * normal[0] + y * normal[1] + z * normal[2]) / 2.0
+    dot(sum, normal) / 2.0
 }
 
 #[cfg(test)]

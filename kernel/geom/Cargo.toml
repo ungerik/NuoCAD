@@ -10,8 +10,6 @@ publish.workspace = true
 
 [dependencies]
 nuocad-kernel-api.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
 
 [lints]

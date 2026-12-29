@@ -145,14 +145,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const summary = `an assembly of ${products.length} products`;
     const place = (i: number) => Number.isInteger(i) && i >= 0 && i < 2 ** 32;
     if (!place(root)) this.refuse("writeStepAssembly", `no product ${root} to write`, summary);
-    // What nothing places is not looked at, as its bodies may be gone.
-    const placed = new Set([root]);
-    for (const i of placed) for (const c of products[i]?.children ?? []) {
-      if (!place(c.product)) this.refuse("writeStepAssembly", `a product is placed that is not in the list (${c.product})`, summary);
-      placed.add(c.product);
-    }
-    const asked = products.map((p, i) => (placed.has(i) ? p : { name: p.name, bodies: [], children: [] }));
-    return this.run(this.ask("writeStepAssembly", asked, root), summary);
+    for (const { children } of products) for (const c of children) if (!place(c.product)) this.refuse("writeStepAssembly", `a product is placed that is not in the list (${c.product})`, summary);
+    return this.run(this.ask("writeStepAssembly", products, root), summary);
   }
 
   meshToSolid(body: Body, tolerance: number): { body: Body; topology: Topology } {
@@ -223,8 +217,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return {
       id: (body) => this.id(operation, body),
       body: (id) => this.body(id),
-      // Without its paint, which no operation needs.
-      mesh: (body) => (isMeshBody(body) ? { positions: body.mesh.positions, indices: body.mesh.indices } : null),
+      mesh: (body) => (isMeshBody(body) ? body.mesh : null),
       meshBody: (mesh: TriMesh) => meshBody(mesh),
     };
   }

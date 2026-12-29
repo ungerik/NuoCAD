@@ -3,8 +3,8 @@
 //! src/meshbody.rs weld_mesh and src/measure.rs at b01cd9515700, MIT OR Apache-2.0; see ATTRIBUTION.md). How the triangles of
 //! a mesh are turned to agree is in the crate `geom-solidcore`.
 
-use crate::js::hypot;
 use crate::mesh::edge_defects;
+use crate::vec3::{cross, length, sub};
 use nuocad_kernel_api::Vec3;
 use std::collections::HashMap;
 
@@ -17,8 +17,6 @@ pub struct TriMesh {
 /// An undirected side: the triangles that have it, and which way they run it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Side {
-    pub a: u32,
-    pub b: u32,
     pub uses: u32,
     /// How many run it from the lower point to the higher.
     pub forward: u32,
@@ -49,7 +47,7 @@ impl TriMesh {
                 let (p, q) = (corners[k], corners[(k + 1) % 3]);
                 let (a, b) = (p.min(q), p.max(q));
                 let at = *found.entry((a, b)).or_insert_with(|| {
-                    sides.push(Side { a, b, uses: 0, forward: 0, triangles: [None; 2] });
+                    sides.push(Side { uses: 0, forward: 0, triangles: [None; 2] });
                     sides.len() - 1
                 });
                 let side = &mut sides[at];
@@ -68,10 +66,7 @@ impl TriMesh {
         let o = if self.positions.is_empty() { [0.0; 3] } else { self.point(0) };
         let mut six = 0.0;
         for t in self.triangles() {
-            let [a, b, c] = t.map(|v| {
-                let p = self.point(v);
-                [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
-            });
+            let [a, b, c] = t.map(|v| sub(self.point(v), o));
             six += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
         }
         six / 6.0
@@ -80,8 +75,7 @@ impl TriMesh {
     pub fn area(&self) -> f64 {
         let mut area = 0.0;
         for t in self.triangles() {
-            let n = self.twice_area(*t);
-            area += hypot(&n) / 2.0;
+            area += length(self.twice_area(*t)) / 2.0;
         }
         area
     }
@@ -89,8 +83,7 @@ impl TriMesh {
     /// The normal of a triangle, as long as twice its area.
     pub fn twice_area(&self, t: [u32; 3]) -> Vec3 {
         let [a, b, c] = t.map(|v| self.point(v));
-        let (u, w) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
-        [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+        cross(sub(b, a), sub(c, a))
     }
 }
 
@@ -137,7 +130,7 @@ mod tests {
     #[test]
     fn a_side_knows_its_triangles() {
         let m = TriMesh { positions: vec![0.0; 15], indices: vec![0, 1, 2, 1, 0, 3, 0, 1, 4] };
-        assert_eq!(m.sides()[0], Side { a: 0, b: 1, uses: 3, forward: 2, triangles: [Some(0), Some(1)] });
+        assert_eq!(m.sides()[0], Side { uses: 3, forward: 2, triangles: [Some(0), Some(1)] });
         assert_eq!(m.sides().len(), 7);
     }
 }

@@ -7,13 +7,20 @@ import { openModule } from "./module.js";
 
 describe("an assembly's STEP file", () => {
   it("takes no notice of a product that nothing places", async () => {
-    const kernel = await openModule(), { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
-    const part = { name: "Part", bodies: [{ name: "Block", body }], children: [] };
-    const stray = { name: "Stray", bodies: [{ name: "Gone", body: { __brand: "Body" } as never }], children: [{ product: -1, placement: [], name: "" }] };
-    const text = kernel.writeStepAssembly([part, stray], 0);
+    const kernel = await openModule(), ask = (root: number) => {
+      const made = kernel.request({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT });
+      if (!made.ok) throw new Error(made.failure.detail);
+      const { body } = made.value, gone = { ...body, serial: body.serial + 1000 };
+      const part = { name: "Part", bodies: [{ name: "Block", body }], children: [] };
+      const stray = { name: "Stray", bodies: [{ name: "Gone", body: gone }], children: [{ product: 7, placement: [], name: "" }] };
+      return kernel.request({ op: "writeStepAssembly", products: [part, stray], root });
+    };
+    const made = ask(0);
+    if (!made.ok) throw new Error(made.failure.detail);
+    const text = new TextDecoder().decode(made.value);
     expect(text).toContain("MANIFOLD_SOLID_BREP('Block'");
     expect(text).not.toContain("Stray");
-    expect(() => kernel.writeStepAssembly([part, stray], 1)).toThrow("a product is placed that is not in the list (-1)");
+    expect(ask(1)).toMatchObject({ ok: false, failure: { detail: "a product is placed that is not in the list (7)" } });
   });
 });
 

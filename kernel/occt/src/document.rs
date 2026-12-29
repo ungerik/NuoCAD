@@ -1,7 +1,6 @@
 //! STEP files with names, colours and assemblies.
 
 use crate::files::bytes;
-use crate::shape::raws;
 use crate::{Result, Shape, done, ffi};
 use std::ptr::{NonNull, null, null_mut};
 
@@ -27,10 +26,9 @@ impl Document {
         Ok(Product(out))
     }
 
-    /// A product of some shapes.
-    pub fn part<'a>(&mut self, name: &str, shapes: impl IntoIterator<Item = &'a Shape>) -> Result<Product> {
-        let raw = raws(shapes);
-        self.product(|at, out| unsafe { ffi::nk_document_part(at, name.as_ptr().cast(), name.len() as u32, raw.as_ptr(), raw.len() as u32, out) })
+    /// A product of a shape: a compound where it has several bodies.
+    pub fn part(&mut self, name: &str, shape: &Shape) -> Result<Product> {
+        self.product(|at, out| unsafe { ffi::nk_document_part(at, name.as_ptr().cast(), name.len() as u32, shape.raw(), out) })
     }
 
     /// An empty product that others are placed in.

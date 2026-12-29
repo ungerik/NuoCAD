@@ -3,7 +3,7 @@
 
 use crate::boolean::merged;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::names::{faces_named, named_topology};
+use crate::names::imported_topology;
 use crate::parts::open_edge_count;
 use crate::trace;
 use nuocad_kernel_api::{Mesh, Topology};
@@ -70,9 +70,8 @@ fn converted(mesh: &TriMesh, tolerance: f64, summary: &str) -> Result<(Shape, To
             "the solid's volume ({volume} mm³) is not the mesh's ({enclosed} mm³): a shell of the mesh faces inward outside every other, or shells cross"
         ));
     }
-    // As an imported body's: f1, f2… in the conversion's order, which the same mesh and tolerance always give.
-    let faces = faces_named(&shape, |k, _| Ok(format!("f{}", k + 1)))?;
-    let topology = named_topology(&shape, faces)?;
+    // The same mesh and tolerance always give the faces in the same order.
+    let topology = imported_topology(&shape)?;
     Ok((shape, topology))
 }
 
@@ -139,8 +138,8 @@ pub fn mesh_shape(mesh: &TriMesh) -> Result<Shape> {
 }
 
 /// The triangles of a body whose faces have no surfaces, as one mesh: only equal points are joined, and the sheets turned
-/// as most of their triangles face. None where a face has a surface, or no triangles.
-pub fn triangulated(shape: &Shape) -> Result<Option<TriMesh>> {
+/// as most of their triangles face; and whether it is closed. None where a face has a surface, or no triangles.
+pub fn triangulated(shape: &Shape) -> Result<Option<(TriMesh, bool)>> {
     let (mut points, mut triangles) = (Vec::new(), Vec::new());
     let faces = shape.explore(Kind::Face)?;
     for f in &faces {

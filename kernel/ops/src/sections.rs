@@ -2,6 +2,7 @@
 //! `sectionRegions`, `silhouette` and what they call.
 
 use crate::curves::curve_of;
+use crate::extrude::world;
 use crate::fault::{Explain, Fault, Result, refused};
 use crate::parts::{edges_of, faces_of};
 use crate::surfaces::face_surfaces;
@@ -10,7 +11,7 @@ use nuocad_kernel_api::{EdgeCurve, FaceSurface, Frame, Plane, SectionRegion, Vec
 use nuocad_kernel_geom::curve::lift_curve;
 use nuocad_kernel_geom::js::{self, json_numbers};
 use nuocad_kernel_geom::vec3::{along, dist, dot, length, sub, unit_or_zero};
-use nuocad_kernel_occt::{Boolean, BooleanKind, Code, Kind, Shape, clear_alerts, plane_face};
+use nuocad_kernel_occt::{Boolean, BooleanKind, Code, Kind, Shape, plane_face};
 
 /// How near a point has to lie to a face to be on it (mm).
 const ON_FACE_MM: f64 = 1e-6;
@@ -20,19 +21,14 @@ const ONE_REGION_ANGLE: f64 = 1e-9;
 /// The curves in which the plane of a frame cuts a body, or only the face of it that holds `face_at`.
 pub fn section(shape: &Shape, frame: &Frame, face_at: Option<Vec3>) -> Result<Vec<EdgeCurve>> {
     let cut = || -> Result<Vec<EdgeCurve>> {
-        let face = match face_at {
-            Some(p) => match trace::stage("find the face", || face_holding(shape, p))? {
-                Some(face) => Some(face),
-                None => return Ok(Vec::new()),
-            },
-            None => None,
-        };
-        let made = trace::stage("intersect", || face.as_ref().unwrap_or(shape).section(frame.origin, frame.normal))?;
+        let face = face_at.map(|p| trace::stage("find the face", || face_holding(shape, p))).transpose()?;
+        if matches!(face, Some(None)) {
+            return Ok(Vec::new());
+        }
+        let made = trace::stage("intersect", || face.flatten().as_ref().unwrap_or(shape).section(frame.origin, frame.normal))?;
         trace::stage("read the curves", || edges_of(&made)?.iter().map(curve_of).collect())
     };
-    let out = cut().explain("section", || format!("plane through {}", json_numbers(&frame.origin)))?;
-    clear_alerts();
-    Ok(out)
+    cut().explain("section", || format!("plane through {}", json_numbers(&frame.origin)))
 }
 
 /// The first face of a body that holds a point.
@@ -48,9 +44,7 @@ fn face_holding(shape: &Shape, p: Vec3) -> Result<Option<Shape>> {
 
 /// The regions in which a plane cuts a body, the largest first.
 pub fn section_regions(shape: &Shape, plane: &Plane) -> Result<Vec<SectionRegion>> {
-    let out = regions(shape, plane).explain("sectionRegions", || format!("plane through {}", json_numbers(&plane.origin)))?;
-    clear_alerts();
-    Ok(out)
+    regions(shape, plane).explain("sectionRegions", || format!("plane through {}", json_numbers(&plane.origin)))
 }
 
 fn regions(shape: &Shape, plane: &Plane) -> Result<Vec<SectionRegion>> {
@@ -67,12 +61,16 @@ fn regions(shape: &Shape, plane: &Plane) -> Result<Vec<SectionRegion>> {
         }
     }
     let origin = along(plane.origin, normal, shift.unwrap_or(0.0));
-    let foot = foot_of(shape, origin, normal)?;
-    let turned = length(normal) > 0.5;
-    if !turned {
+    if length(normal) <= 0.5 {
         return Err(refused("sectionRegions", "the plane's normal must not be zero", "a section plane"));
     }
-    let cutter = plane_face(foot, normal, reach_past(shape, foot)?)?;
+    // A plane named by a far point is cut near the body: round its point nearest the middle of the body's box, and far enough
+    // to each side to cross all of it.
+    let [low, high] = shape.bounds()?;
+    let middle: Vec3 = std::array::from_fn(|k| (low[k] + high[k]) / 2.0);
+    let foot = along(middle, normal, dot(sub(origin, middle), normal));
+    let reach = 4.0 * (dist(low, high) + dist(middle, foot)) + 10.0;
+    let cutter = plane_face(foot, normal, reach)?;
     let mut builder = trace::stage("intersect", || Boolean::new(BooleanKind::Common, &[&cutter], &[shape], 0.0, true)).map_err(|e| {
         if e.code == Code::NotBuilt { Fault::Plain("the plane and the body did not intersect (OCCT reported errors)".into()) } else { e.into() }
     })?;
@@ -94,24 +92,6 @@ fn region_of(face: &Shape) -> Result<SectionRegion> {
     Ok(SectionRegion { area_mm2, perimeter_mm, centroid, holes: (wires as u32).saturating_sub(1) })
 }
 
-/// The middle of a body's box, and the box's diagonal.
-fn middle_of(shape: &Shape) -> Result<(Vec3, f64)> {
-    let [a, b] = shape.bounds()?;
-    Ok((std::array::from_fn(|k| (a[k] + b[k]) / 2.0), dist(a, b)))
-}
-
-/// The point of a plane nearest the middle of a body: a plane named by a far point is cut near it.
-fn foot_of(shape: &Shape, origin: Vec3, normal: Vec3) -> Result<Vec3> {
-    let (middle, _) = middle_of(shape)?;
-    Ok(along(middle, normal, dot(sub(origin, middle), normal)))
-}
-
-/// How far past a body, and a point it is cut near, a plane has to reach to cross all of it.
-fn reach_past(shape: &Shape, at: Vec3) -> Result<f64> {
-    let (middle, diagonal) = middle_of(shape)?;
-    Ok(4.0 * (diagonal + dist(middle, at)) + 10.0)
-}
-
 /// The edges that are seen when a body is looked at against a frame's normal, laid onto the frame's plane.
 pub fn silhouette(shape: &Shape, frame: &Frame) -> Result<Vec<EdgeCurve>> {
     let look = || -> Result<Vec<EdgeCurve>> {
@@ -119,7 +99,7 @@ pub fn silhouette(shape: &Shape, frame: &Frame) -> Result<Vec<EdgeCurve>> {
         // The drawing is in its own coordinates: x along the frame's, y along the camera's, which can run against the frame's.
         let mirrored = dot(y, frame.y_dir) < 0.0;
         let flip = if mirrored { -1.0 } else { 1.0 };
-        let lift = |p: Vec3| along(along(frame.origin, frame.x_dir, p[0]), frame.y_dir, flip * p[1]);
+        let lift = |p: Vec3| world(frame, frame.origin, [p[0], flip * p[1]]);
         trace::stage("read the curves", || edges.iter().map(|e| Ok(lift_curve(curve_of(e)?, lift, mirrored, frame.normal))).collect())
     };
     look().explain("silhouette", || format!("along {}", json_numbers(&frame.normal)))

@@ -347,8 +347,8 @@ int nk_document_new(nk_document** out);
 int nk_copy(const nk_shape* shape, nk_shape** out);
 /* The same shape in a handle of its own, for a product to take in: OCCT notes in a shape that it is a part of another. */
 int nk_unused(const nk_shape* shape, nk_shape** out);
-/* A product of these shapes, in one compound. Texts are UTF-8. */
-int nk_document_part(nk_document* document, const char* name, uint32_t length, const nk_shape* const* shapes, uint32_t count, uint32_t* out);
+/* A product of a shape: a compound where it has several bodies. Texts are UTF-8. */
+int nk_document_part(nk_document* document, const char* name, uint32_t length, const nk_shape* shape, uint32_t* out);
 /* Gives a solid, shell or face of a product its own name, where `name` is not null, and its colour in linear RGB and how far it
  * covers, where `rgba4` is not null. One that is no part of the product is left out. */
 int nk_document_mark(nk_document* document, uint32_t part, const nk_shape* shape, const char* name, uint32_t length, const double* rgba4);

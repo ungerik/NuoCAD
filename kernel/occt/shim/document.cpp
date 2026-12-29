@@ -7,7 +7,6 @@
 
 #include <APIHeaderSection_MakeHeader.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
-#include <BRep_Builder.hxx>
 #include <Interface_Static.hxx>
 #include <Quantity_ColorRGBA.hxx>
 #include <STEPCAFControl_Writer.hxx>
@@ -19,7 +18,6 @@
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopLoc_Location.hxx>
-#include <TopoDS_Compound.hxx>
 #include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -77,14 +75,8 @@ int nk_unused(const nk_shape* shape, nk_shape** out) {
   NK_RECIPE({ *out = new nk_shape{nk::unused(shape->shape)}; });
 }
 
-int nk_document_part(nk_document* document, const char* name, uint32_t length, const nk_shape* const* shapes, uint32_t count, uint32_t* out) {
-  NK_RECIPE({
-    BRep_Builder builder;
-    TopoDS_Compound compound;
-    builder.MakeCompound(compound);
-    for (uint32_t i = 0; i < count; i++) builder.Add(compound, shapes[i]->shape);
-    *out = add(*document, document->shapes->AddShape(compound, false, false), name, length);
-  });
+int nk_document_part(nk_document* document, const char* name, uint32_t length, const nk_shape* shape, uint32_t* out) {
+  NK_RECIPE({ *out = add(*document, document->shapes->AddShape(shape->shape, false, false), name, length); });
 }
 
 int nk_document_mark(nk_document* document, uint32_t part, const nk_shape* shape, const char* name, uint32_t length, const double* rgba) {

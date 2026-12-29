@@ -207,6 +207,11 @@ pub fn primitive_topology(shape: &Shape, solid: &PrimitiveSolid, frame: &Frame) 
     Ok(t)
 }
 
+/// The names of a body from outside: its faces f1, f2… in their order, the rest after them.
+pub fn imported_topology(shape: &Shape) -> Result<Topology> {
+    named_topology(shape, faces_named(shape, |k, _| Ok(format!("f{}", k + 1)))?)
+}
+
 /// A body's parts, numbered.
 pub fn plain_topology(shape: &Shape) -> Result<Topology> {
     let faces = faces_named(shape, |k, _| Ok(format!("face:{k}")))?;

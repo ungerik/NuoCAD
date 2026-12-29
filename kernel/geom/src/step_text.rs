@@ -4,22 +4,27 @@
 /// inside a string too and even inside one UTF-8 character, which nobody could read then; ISO 10303-21 reads a string's line
 /// breaks as nothing.
 pub fn joined_strings(mut text: Vec<u8>) -> Vec<u8> {
-    let (mut kept, mut quoted, mut at) = (0, false, 0);
-    while at < text.len() {
-        let c = text[at];
-        // A comment outside a string stays as it is: a quote in it starts none.
-        let comment = !quoted && c == b'/' && text.get(at + 1) == Some(&b'*');
-        let end = if comment { text[at + 2..].windows(2).position(|w| w == b"*/").map_or(text.len(), |k| at + k + 4) } else { at + 1 };
-        if c == b'\'' {
-            quoted = !quoted;
+    // `from`: where what is not moved yet starts.
+    let (mut kept, mut from, mut at, mut quoted) = (0, 0, 0, false);
+    while let Some(c) = text.get(at) {
+        match c {
+            b'\'' => quoted = !quoted,
+            b'\n' | b'\r' if quoted => {
+                text.copy_within(from..at, kept);
+                kept += at - from;
+                from = at + 1;
+            }
+            // A comment outside a string stays as it is: a quote in it starts none.
+            b'/' if !quoted && text.get(at + 1) == Some(&b'*') => {
+                at = text[at + 2..].windows(2).position(|w| w == b"*/").map_or(text.len(), |k| at + k + 4);
+                continue;
+            }
+            _ => {}
         }
-        if !(quoted && matches!(c, b'\n' | b'\r')) {
-            text.copy_within(at..end, kept);
-            kept += end - at;
-        }
-        at = end;
+        at += 1;
     }
-    text.truncate(kept);
+    text.copy_within(from.., kept);
+    text.truncate(kept + text.len() - from);
     text
 }
 

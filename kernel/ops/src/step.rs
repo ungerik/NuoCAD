@@ -2,7 +2,7 @@
 
 use crate::fault::{Explain, Fault, Result, not_built, refused, unsupported};
 use crate::mesh_solid::triangulated;
-use crate::names::{faces_named, named_topology};
+use crate::names::imported_topology;
 use crate::parts::{faces_of, open_edge_count};
 use crate::trace;
 use nuocad_kernel_api::{FailureKind, StepFrame, StepUp, Topology};
@@ -63,14 +63,13 @@ fn read(bytes: &[u8], up: StepUp, frame: StepFrame, summary: &str) -> Result<(Ve
             let own = if frame == StepFrame::Part && location.is_some() { at.unplaced()? } else { at.clone() };
             let mut shape = if shell { solid_from_shell(&own)? } else { own };
             let location = location.map(|m| m.to_vec());
-            if let Some(mut mesh) = triangulated(&shape)? {
+            if let Some((mut mesh, solid)) = triangulated(&shape)? {
                 if up == StepUp::Y && frame == StepFrame::File {
                     for p in mesh.positions.as_chunks_mut::<3>().0 {
                         *p = [p[0], 0.0 - p[2], p[1]];
                     }
                 }
                 let topology = Topology { vertices: Some(Vec::new()), ..Topology::default() };
-                let solid = mesh.is_closed();
                 out.push(Read { body: Source::Mesh(mesh), topology, solid, valid: true, entity, location });
                 return Ok(());
             }
@@ -82,8 +81,7 @@ fn read(bytes: &[u8], up: StepUp, frame: StepFrame, summary: &str) -> Result<(Ve
             if up == StepUp::Y && frame == StepFrame::File {
                 shape = shape.turned_y_up()?;
             }
-            let faces = faces_named(&shape, |k, _| Ok(format!("f{}", k + 1)))?;
-            let topology = named_topology(&shape, faces)?;
+            let topology = imported_topology(&shape)?;
             let valid = shape.is_valid()?;
             out.push(Read { body: Source::Exact(shape), topology, solid, valid, entity, location });
             Ok(())

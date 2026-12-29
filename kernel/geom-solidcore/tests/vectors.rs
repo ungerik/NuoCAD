@@ -13,7 +13,7 @@ fn triangles_are_turned_as_in_typescript() {
         indices: v["indices"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect(),
     };
     for c in &cases {
-        assert_eq!(oriented(mesh(&c["welded"])), mesh(&c["oriented"]), "{}", c["name"]);
+        assert_eq!(oriented(mesh(&c["welded"])), (mesh(&c["oriented"]), !c["volume"].is_null()), "{}", c["name"]);
     }
     assert!(cases.iter().any(|c| c["welded"] != c["oriented"]), "none had a triangle to turn");
 }

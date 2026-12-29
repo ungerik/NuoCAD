@@ -214,7 +214,7 @@ unsafe extern "C" {
     pub fn nk_document_new(out: *mut *mut nk_document) -> c_int;
     pub fn nk_copy(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_unused(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_document_part(document: *mut nk_document, name: *const c_char, length: u32, shapes: *const *const nk_shape, count: u32, out: *mut u32) -> c_int;
+    pub fn nk_document_part(document: *mut nk_document, name: *const c_char, length: u32, shape: *const nk_shape, out: *mut u32) -> c_int;
     pub fn nk_document_mark(document: *mut nk_document, part: u32, shape: *const nk_shape, name: *const c_char, length: u32, rgba4: *const f64) -> c_int;
     pub fn nk_document_assembly(document: *mut nk_document, name: *const c_char, length: u32, out: *mut u32) -> c_int;
     pub fn nk_document_place(document: *mut nk_document, assembly: u32, part: u32, matrix12: *const f64, name: *const c_char, length: u32, placed: *mut c_int) -> c_int;
