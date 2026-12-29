@@ -26,6 +26,12 @@ impl Document {
         Ok(Product(out))
     }
 
+    /// A copy on the same surfaces and curves, for a product to take in: OCCT notes in a shape that it is a part of another, and
+    /// its writer changes notes in the faces. What two bodies share, their copies in one document share.
+    pub fn copy(&mut self, shape: &Shape) -> Result<Shape> {
+        Shape::made(|out| unsafe { ffi::nk_document_copy(self.0.as_ptr(), shape.raw(), out) })
+    }
+
     /// A product of a shape: a compound where it has several bodies.
     pub fn part(&mut self, name: &str, shape: &Shape) -> Result<Product> {
         self.product(|at, out| unsafe { ffi::nk_document_part(at, name.as_ptr().cast(), name.len() as u32, shape.raw(), out) })
@@ -68,9 +74,5 @@ impl Shape {
     /// A copy with surfaces and curves of its own.
     pub fn copy(&self) -> Result<Self> {
         Self::made(|out| unsafe { ffi::nk_copy(self.raw(), out) })
-    }
-    /// The same shape in a handle of its own, for a product to take in: OCCT notes in a shape that it is a part of another.
-    pub fn unused(&self) -> Result<Self> {
-        Self::made(|out| unsafe { ffi::nk_unused(self.raw(), out) })
     }
 }

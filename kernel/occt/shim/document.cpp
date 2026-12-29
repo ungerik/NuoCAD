@@ -35,6 +35,8 @@ struct nk_document {
   Handle(XCAFDoc_ColorTool) colors;
   // Of the products and assemblies.
   std::vector<TDF_Label> labels;
+  // Of the bodies.
+  nk::Copies copies;
 };
 
 namespace {
@@ -71,8 +73,9 @@ int nk_copy(const nk_shape* shape, nk_shape** out) {
   });
 }
 
-int nk_unused(const nk_shape* shape, nk_shape** out) {
-  NK_RECIPE({ *out = new nk_shape{nk::unused(shape->shape)}; });
+int nk_document_copy(nk_document* document, const nk_shape* shape, nk_shape** out) {
+  // The outermost part once more: two bodies that are one shape in two places have a name each.
+  NK_RECIPE({ *out = new nk_shape{nk::unused(document->copies.cloned(shape->shape))}; });
 }
 
 int nk_document_part(nk_document* document, const char* name, uint32_t length, const nk_shape* shape, uint32_t* out) {

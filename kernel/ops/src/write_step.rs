@@ -79,7 +79,7 @@ impl Writer<'_> {
                     } else {
                         self.places.add(&body.shape, self.bodies.len());
                         self.bodies.push(body.shape.clone());
-                        body.shape.unused()?
+                        self.document.copy(&body.shape)?
                     }
                 }
             };

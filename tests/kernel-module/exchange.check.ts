@@ -37,6 +37,19 @@ describe("an assembly asked for as the app does", () => {
   });
 });
 
+describe("the bodies a STEP file is written from", () => {
+  it("stay as they were, to the byte", async () => {
+    const kernel = await openModule();
+    const { body } = kernel.primitive({ kind: "box", size: [10, 20, 30] }, FLAT), was = kernel.writeBodies([body]);
+    const look = { color: "#ff0000", opacity: 1 };
+    kernel.writeStep("Box", [{ name: "Box", body, look, faces: [[2, look]] }]);
+    expect(kernel.writeBodies([body])).toEqual(was);
+    const at = (x: number) => ({ product: 0, placement: [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0], name: "Box" });
+    kernel.writeStepAssembly([{ name: "Box", bodies: [{ name: "Box", body }], children: [] }, { name: "Two", bodies: [], children: [at(0), at(50)] }], 1);
+    expect(kernel.writeBodies([body])).toEqual(was);
+  });
+});
+
 describe("a mesh in a STEP file", () => {
   it("is written with one form of zero", async () => {
     const kernel = await openModule();
