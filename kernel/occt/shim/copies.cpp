@@ -5,11 +5,13 @@
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_CurveOn2Surfaces.hxx>
+#include <BRep_CurveOnClosedSurface.hxx>
 #include <BRep_GCurve.hxx>
 #include <BRep_PointRepresentation.hxx>
 #include <BRep_TEdge.hxx>
 #include <BRep_TFace.hxx>
 #include <BRep_TVertex.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Iterator.hxx>
@@ -94,6 +96,28 @@ bool alike(const Part& a, const Part& b) {
       if (!same(xs[i], ys[i])) return false;
   }
   return true;
+}
+
+/// A curve on a surface, or the bend between two, with other surfaces under it.
+Curve on_others(const Curve& c, const Handle(Geom_Surface)& first, const Handle(Geom_Surface)& second) {
+  if (c->IsRegularity() && c->IsKind(STANDARD_TYPE(BRep_CurveOn2Surfaces))) return new BRep_CurveOn2Surfaces(first, second, c->Location(), c->Location2(), c->Continuity());
+  const Handle(BRep_CurveOnSurface) from = Handle(BRep_CurveOnSurface)::DownCast(c);
+  gp_Pnt2d a, b;
+  from->UVPoints(a, b);
+  Handle(BRep_CurveOnSurface) to;
+  if (const Handle(BRep_CurveOnClosedSurface) seam = Handle(BRep_CurveOnClosedSurface)::DownCast(c); !seam.IsNull()) {
+    const Handle(BRep_CurveOnClosedSurface) made = new BRep_CurveOnClosedSurface(seam->PCurve(), seam->PCurve2(), first, seam->Location(), seam->Continuity());
+    made->SetRange(from->First(), from->Last());
+    gp_Pnt2d a2, b2;
+    seam->UVPoints2(a2, b2);
+    made->SetUVPoints2(a2, b2);
+    to = made;
+  } else {
+    to = new BRep_CurveOnSurface(from->PCurve(), first, from->Location());
+    to->SetRange(from->First(), from->Last());
+  }
+  to->SetUVPoints(a, b);
+  return to;
 }
 
 bool has_ring_or_ball(const TopoDS_Shape& shape) {
@@ -204,6 +228,56 @@ TopoDS_Shape Copies::restored(const TopoDS_Shape& shape) {
   back.Bind(now, answer);
   out.TShape(answer);
   return out;
+}
+
+Handle(Geom_BSplineSurface) OwnSplines::spline(const Handle(Geom_Surface)& surface) {
+  const Handle(Geom_RectangularTrimmedSurface) trimmed = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface);
+  const Handle(Geom_BSplineSurface) found = Handle(Geom_BSplineSurface)::DownCast(trimmed.IsNull() ? surface : trimmed->BasisSurface());
+  return found.IsNull() || (found->IsUPeriodic() && found->IsVPeriodic()) ? Handle(Geom_BSplineSurface)() : found;
+}
+
+void OwnSplines::exchange(const TopoDS_Shape& shape, const Surfaces& by) {
+  if (by.IsEmpty()) return;
+  const auto other = [&](const Handle(Geom_Surface)& s) {
+    const Handle(Geom_Surface)* found = by.Seek(s);
+    return found ? *found : s;
+  };
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    const Handle(BRep_TFace) face = Handle(BRep_TFace)::DownCast(ex.Current().TShape());
+    face->Surface(other(face->Surface()));
+  }
+  for (TopExp_Explorer ex(shape, TopAbs_EDGE); ex.More(); ex.Next())
+    for (Curve& c : Handle(BRep_TEdge)::DownCast(ex.Current().TShape())->ChangeCurves()) {
+      const bool two = c->IsKind(STANDARD_TYPE(BRep_CurveOn2Surfaces));
+      if (!two && !c->IsCurveOnSurface()) continue;
+      const Handle(Geom_Surface) first = other(c->Surface()), second = two ? other(c->Surface2()) : first;
+      if (first != c->Surface() || (two && second != c->Surface2())) c = on_others(c, first, second);
+    }
+}
+
+OwnSplines::OwnSplines(const TopoDS_Shape& shape) {
+  const auto pair = [&](const Handle(Geom_Surface)& given, const Handle(Geom_Surface)& own) { own_of.Bind(given, own), given_of.Bind(own, given); };
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    const Handle(Geom_Surface) given = Handle(BRep_TFace)::DownCast(ex.Current().TShape())->Surface();
+    const Handle(Geom_BSplineSurface) from = spline(given);
+    if (from.IsNull() || own_of.IsBound(given)) continue;
+    if (!own_of.IsBound(from)) pair(from, Handle(Geom_Surface)::DownCast(from->Copy()));
+    if (given == from) continue;
+    // Faces trimmed from one surface stay so.
+    double u0, u1, v0, v1;
+    given->Bounds(u0, u1, v0, v1);
+    pair(given, new Geom_RectangularTrimmedSurface(own_of.Find(from), u0, u1, v0, v1));
+  }
+  exchange(shape, own_of);
+}
+
+void OwnSplines::settle(const TopoDS_Shape& shape) {
+  Surfaces back;
+  for (Surfaces::Iterator it(given_of); it.More(); it.Next()) {
+    const Handle(Geom_BSplineSurface) given = spline(it.Value()), own = spline(it.Key());
+    if (!own.IsNull() && own->IsUPeriodic() == given->IsUPeriodic() && own->IsVPeriodic() == given->IsVPeriodic()) back.Bind(it.Key(), it.Value());
+  }
+  exchange(shape, back);
 }
 
 } // namespace nk

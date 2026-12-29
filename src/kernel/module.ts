@@ -147,6 +147,11 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {
     const summary = `face at ${JSON.stringify(at)}, ${from} to ${to} mm`;
     this.finite([from, to, ...at], "faceSlab", `the offsets and the point must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
+    // The module never sees a mesh: what is wrong with the numbers is said here, before anything is said of the body.
+    if (isMeshBody(body)) {
+      if ([from, to, ...at].some((x) => Math.abs(x) > MODELLING_RANGE_MM)) this.refuse("faceSlab", `the offsets and the point must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
+      if (!(to - from >= MIN_LENGTH_MM)) this.refuse("faceSlab", `the slab must be at least ${MIN_LENGTH_MM} mm thick`, summary);
+    }
     return this.run(this.ask("faceSlab", body, at, from, to), summary);
   }
 
@@ -213,6 +218,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   holds(body: Body, at: Vec3): boolean {
+    // As today's adapter, which asks for the faces at the point first.
+    if (isMeshBody(body)) this.id("facesAt", body);
     return this.run(this.ask("holds", body, at), `a point at ${JSON.stringify(at)}`);
   }
 

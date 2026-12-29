@@ -1,4 +1,4 @@
-// Where a plane cuts a body, and how a body looks from a side. SPDX-License-Identifier: MIT OR Apache-2.0
+// The knots of a spline edge, and points along an edge. SPDX-License-Identifier: MIT OR Apache-2.0
 #include "guard.hxx"
 
 #include <BRepAdaptor_Curve.hxx>

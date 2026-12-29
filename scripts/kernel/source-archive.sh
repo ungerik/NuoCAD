@@ -91,7 +91,7 @@ cat > kernel/occt/patches/9999-changed.patch <<'PATCH'
 PATCH
 echo "building module $(scripts/kernel/module-id.sh) from the archive, one line of OCCT changed, without a network" >&2
 scripts/kernel/container.sh cargo run -q -p xtask -- occt
-scripts/kernel/dev.sh
+scripts/kernel/dev.sh release
 cd "$ROOT"
 NUOCAD_KERNEL_MODULE=$AGAIN/$NAME/kernel/build/module node --import tsx scripts/kernel/cube.ts 2000
 clean

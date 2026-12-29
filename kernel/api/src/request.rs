@@ -82,7 +82,7 @@ requests! {
     Topology(OfBody) = "topology" in Solids -> crate::Topology;
     /// A body's triangles, for drawing (with normals and edge lines) or for print (one closed mesh).
     Tessellate(Tessellate) = "tessellate" in Solids -> Tessellation;
-    /// A body's triangles with corners in double precision.
+    /// A body's triangles, their corners rounded to single precision and answered as doubles.
     Triangles(Triangles) = "triangles" in Solids -> ExactTriangles;
     /// The edge through a point, as a curve; null where none passes.
     EdgeCurve(AtPoint) = "edgeCurve" in Solids -> Option<crate::EdgeCurve>;

@@ -35,6 +35,7 @@ export async function openForTests(): Promise<TestModule> {
     kernel,
     gaussKronrod(body) {
       const { session, serial } = kernel.idOf(body), at = module._nuocad_alloc(32) >>> 0;
+      if (!at) throw new Error("no memory for the answer");
       try {
         if (module._nuocad_test_volume(session, serial, 1e-12, at) !== 0) throw new Error("OCCT could not integrate the body");
         const [volume, x, y, z] = new Float64Array(module.wasmMemory.buffer, at, 4) as unknown as [number, number, number, number];

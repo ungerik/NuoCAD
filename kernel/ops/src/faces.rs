@@ -144,7 +144,8 @@ pub fn faces_at(shape: &Shape, at: Vec3, within: Option<f64>) -> Result<Vec<u32>
 pub fn faces_among(shape: &Shape, indices: &[u32]) -> Result<Vec<FaceAmong>> {
     let summary = || format!("faces {}", indices.iter().map(u32::to_string).collect::<Vec<_>>().join(", "));
     let read = || -> Result<Vec<FaceAmong>> {
-        let all = shape.explore(Kind::Face)?;
+        // Today's adapter counts a face that two solids share twice here, and once where it reads the faces themselves.
+        let (all, faces) = (shape.explore(Kind::Face)?, faces_of(shape)?);
         if indices.iter().any(|k| *k as usize >= all.len()) {
             return Err(refused("facesAmong", format!("the body has {} faces", all.len()), summary()));
         }
@@ -158,25 +159,32 @@ pub fn faces_among(shape: &Shape, indices: &[u32]) -> Result<Vec<FaceAmong>> {
             near.sort_unstable();
             near.dedup();
         }
-        let inside = indices.iter().map(|k| inside_point(&all[*k as usize])).collect::<Result<Vec<_>>>()?;
+        let picked = |k: u32| faces.get(k as usize).ok_or_else(|| refused("facesAmong", format!("the body has no face {k}"), summary()));
+        let inside = indices.iter().map(|k| inside_point(picked(*k)?)).collect::<Result<Vec<_>>>()?;
         let mut out = Vec::new();
         for (i, k) in indices.iter().enumerate() {
-            let f = &all[*k as usize];
+            let f = picked(*k)?;
             let from = f.surface_point([0.0, 0.0])?;
             let axis = |to: Vec3| -> Vec3 {
                 let d = sub(to, from);
                 if length(d) > MIN_LENGTH_MM { unit(d) } else { [0.0; 3] }
             };
             let axes = [axis(f.surface_point([1.0, 0.0])?), axis(f.surface_point([0.0, 1.0])?)];
-            out.push(FaceAmong { inside: inside[i], area: f.area()?, round: round_it(f, i, &inside)?, beside: beside[*k as usize].clone(), axes });
+            out.push(FaceAmong {
+                inside: inside[i],
+                area: f.area()?,
+                round: round_it(f, &all[*k as usize], i, &inside)?,
+                beside: beside[*k as usize].clone(),
+                axes,
+            });
         }
         Ok(out)
     };
     read().explain("facesAmong", summary)
 }
 
-/// Which of some points, but for the `own`th, lie in the holes of a face.
-fn round_it(f: &Shape, own: usize, points: &[Vec3]) -> Result<Vec<u32>> {
+/// Which of some points, but for the `own`th, lie in the holes of a face, whose outlines are those of `outlined`.
+fn round_it(f: &Shape, outlined: &Shape, own: usize, points: &[Vec3]) -> Result<Vec<u32>> {
     let others = |on: &dyn Fn(Vec3) -> Result<bool>| -> Result<Vec<u32>> {
         let mut out = Vec::new();
         for (j, p) in points.iter().enumerate() {
@@ -191,10 +199,10 @@ fn round_it(f: &Shape, own: usize, points: &[Vec3]) -> Result<Vec<u32>> {
         let [min, max] = f.bounds()?;
         return others(&|p| Ok((0..3).all(|d| p[d] >= min[d] - ON_FACE_MM && p[d] <= max[d] + ON_FACE_MM)));
     }
-    if f.explore(Kind::Wire)?.len() < 2 {
+    if outlined.explore(Kind::Wire)?.len() < 2 {
         return Ok(Vec::new());
     }
-    match face_on(f, Some(&f.outer_wire()?)) {
+    match face_on(outlined, Some(&outlined.outer_wire()?)) {
         Ok(whole) => others(&|p| Ok(whole.point_distance(p)? <= ON_FACE_MM)),
         Err(e) if e.code == Code::NotBuilt => Ok(Vec::new()),
         Err(e) => Err(e.into()),

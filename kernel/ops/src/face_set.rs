@@ -15,7 +15,6 @@ use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::vec3::dot;
 use nuocad_kernel_occt::{BooleanKind, Code, Kind, Shape, Shapes, Solid, Splitter, Surface, compound, primitive};
 use std::cell::{Cell, OnceCell};
-use std::collections::HashMap;
 
 /// The share of a tool's volume by which its overlap with the body may miss what it must be.
 const TOOL_VOLUME: f64 = 1e-4;
@@ -311,8 +310,9 @@ struct Cells {
     cells: Vec<(Body, Vec<String>)>,
     area: f64,
     behind: Vec<usize>,
-    /// How much of a face beside the picked ones the cells take with them, where it closes them from the wrong side.
-    over: HashMap<usize, f64>,
+    /// How much of a face beside the picked ones the cells take with them, where it closes them from the wrong side. In the
+    /// order they were found, which `behind` keeps.
+    over: Vec<(usize, f64)>,
 }
 
 /// The solid that the faces `own` close in with the surfaces of the faces beside them, extended: a slot that runs out at the
@@ -353,7 +353,10 @@ fn cell_feature(net: &Net, own: &[usize], flush: bool, roles: &[String], cap: im
             // way round is right only (`flush`) on a part of the face itself, of which more is left.
             for x in outward.iter().filter(|x| x.same != *recess) {
                 if flush && x.on > 0.0 {
-                    *side.over.entry(x.face).or_default() += x.on;
+                    match side.over.iter_mut().find(|(face, _)| *face == x.face) {
+                        Some((_, taken)) => *taken += x.on,
+                        None => side.over.push((x.face, x.on)),
+                    }
                 } else {
                     push_new(&mut side.behind, x.face);
                 }
