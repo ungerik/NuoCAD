@@ -5165,7 +5165,7 @@ describe("the replay's presentation", () => {
     expect(await shown(1)).toMatchObject({ card: { title: "Create Sketch" }, caption: expect.stringContaining("Every part starts with a sketch"), out: commandLabel("sketch.line") });
     expect(await shown(2)).toMatchObject({ card: null, caption: expect.stringContaining("The Line tool draws a chain"), out: commandLabel("sketch.arc.tangent") });
     expect(await shown(11)).toEqual({
-      card: { title: "Extrude", fields: [["Distance", "5 mm"], ["Direction", "One side"], ["Profiles", "All profiles"]] },
+      card: { title: "Extrude", fields: [["Distance", "5 mm"], ["Direction", "One side"], ["Profiles", "1"]] },
       caption: expect.stringContaining("Extrude turns the profile into a solid"),
       out: null,
     });

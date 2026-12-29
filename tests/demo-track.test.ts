@@ -117,6 +117,10 @@ describe("a demo's generated track", () => {
     const r = parseTrack(demoTrack(steps, log), logIdOf(log));
     if (!r.ok) throw new Error(r.what);
     expect([1, 2, 3, 4].map((rev) => captionFor(r.events, rev))).toEqual(["Three at once.", "Three at once.", "Three at once.", "Go in. Convert it."]);
+    // One that lands nothing at the very end is said with the last step.
+    const end = parseTrack(demoTrack([...steps, { rev: 4, say: "Go out.", sketch: null, call: run("component.activate") }], log), logIdOf(log));
+    if (!end.ok) throw new Error(end.what);
+    expect(captionFor(end.events, 4)).toBe("Go in. Convert it. Go out.");
   });
 
   // Value: protects=a card counts the regions the call takes by itself, a hole in a region left out, as the dialog has
@@ -198,6 +202,8 @@ describe("a demo's generated track", () => {
     expect(dialogFields(made[1]!)).toEqual([["Type", "Deboss"], ["Depth", "0.8 mm"], ["Profiles", "1"], ["Target Face", "end"], ["Angle", "15 deg"]]);
     expect(dialogFields(made[7]!)).toEqual([["Bodies", "All bodies"], ["Clearance", "0"], ["Pair", "Pin · Block"], ["Reason", "press fit"]]);
     expect(dialogFields(made[8]!)).toEqual([["Bodies", "All bodies"], ["Pair", "Pin · Block"], ["Minimum gap", "0.1"], ["Requirement", "it turns"]]);
+    expect(dialogOf(run("requirement.clearance", { prose: "it turns", a: "Pin", b: "Block", min_mm: 0.1, max_mm: null }) as never)).toEqual(made[8]); // null: no largest gap
+    expect(dialogOf(run("canvas.decal", { path: "assets/0.png", face: { face }, name: "Label" }) as never)).toMatchObject({ kind: "insertCanvas", decal: true, file: "Label.png" });
     // A requirement the dialog cannot make has none: one in words, and one with a largest gap.
     expect(dialogOf(run("requirement.clearance", { prose: "it turns", a: "Pin", b: "Block", min_mm: 0.1, max_mm: 0.2 }) as never)).toBeNull();
     expect(dialogOf(run("requirement.rationale", { prose: "why" }) as never)).toBeNull();
@@ -240,6 +246,7 @@ describe("a demo's generated track", () => {
         c("a picture", { op: "execute", id: "canvas.insert", params: { ...insert.params, name: "Scan" } }),
         c("its size", run("canvas.calibrate", { canvas: "$9", a: [0, 0], b: [10, 0], distance: 20 })),
         c("fade it", run("canvas.edit", { canvas: "$9", opacity: 0.25 })),
+        c("a label", run("canvas.decal", { path: insert.params["path"], face: { face: { step: "$0", role: "+z" } }, width: 5 })),
       ],
     } as CallsFile);
     if (!r.ok || r.track === undefined) throw new Error(r.ok ? "no track" : r.what);
@@ -258,6 +265,9 @@ describe("a demo's generated track", () => {
     expect(card(9)).toMatchObject([{ kind: "insertCanvas" }]);
     expect(card(10)).toMatchObject([{ a: ["0", "0"], b: ["10", "0"], distance: "20 mm" }]);
     expect(card(11)).toMatchObject([{ kind: "editCanvas", name: "Scan", opacity: "0.25" }]);
+    expect(card(12)).toMatchObject([{ kind: "insertCanvas", decal: true }]);
+    expect(clicks(12)).toHaveLength(1); // on the face it is laid on
+    expect(clicks(12)[0]![2]).toBe(10);
   });
 
   it("keeps a Move/Copy card with an axis of its own, and drops one whose kept axis is no direction", () => {

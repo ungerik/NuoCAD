@@ -102,6 +102,8 @@ interface Item {
   readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
   readonly opacity: number;
   readonly outline: "selected" | "hover" | null;
+  /** It lies in a body's face, drawn on the part under it or whole (while it is edited). */
+  readonly onFace?: boolean;
   /** A decal's part of its face (decalCover.ts); absent: the whole picture. */
   readonly cover?: Cover;
   /** The bodies a decal's part of a face is on. */
@@ -185,6 +187,7 @@ export function CanvasImages() {
         corners,
         opacity,
         outline: cover?.positions.length === 0 ? null : picked.has(v.id) ? "selected" : hover?.kind === "canvas" && hover.id === v.id ? "hover" : null,
+        ...(v.face ? { onFace: true } : {}),
         ...(cover ? { cover } : {}),
         ...(on ? { on } : {}),
         ...(on && recover ? { recover } : {}),
@@ -238,7 +241,7 @@ function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEn
       }),
     [],
   );
-  const onFace = item.cover !== undefined;
+  const onFace = item.onFace === true;
   useEffect(() => {
     material.map = map;
     material.opacity = item.opacity;

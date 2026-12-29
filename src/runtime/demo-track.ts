@@ -4,9 +4,10 @@
 // each one draws on. It records no camera, so the replay turns to each new feature as it does for any track without one.
 //
 // Per call, at the revision before it lands (the revision a person's events carry while they work towards that step):
-// its caption (`say`), at each revision of a call that lands several log entries, and joined to the next step's when it
-// lands none (Activate Component); the tool, when it changes (a sketch command's own id, none outside a sketch); the
-// dialog the step is made in (dialogOf; demos/README.md lists them), closed again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
+// its caption (`say`), at each revision of a call that lands several log entries; one that lands none (Activate
+// Component) is said with the next step's, or with the last step's when none follows; the tool, when it changes (a sketch
+// command's own id, none outside a sketch); the dialog the step is made in (dialogOf; demos/README.md lists them), closed
+// again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
 // click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
 
 import { toWorld } from "../geom/frame.js";
@@ -106,6 +107,9 @@ export function demoTrack(steps: readonly DemoStep[], log: string, end: Snapshot
     for (let rev = s.rev + 1; rev < landed; rev++) events.push({ rev, t: rev * STEP_MS, kind: "caption", text: say });
   }
   const to = id.revision;
+  // The last calls landed nothing: the last step shown says their captions too, after its own.
+  const last = events.reduce((at, e, i) => (e.kind === "caption" ? i : at), -1), said = events[last];
+  if (unsaid.length && said?.kind === "caption") events[last] = { ...said, text: [said.text, ...unsaid].join(" ") };
   cut({ rev: to, t: to * STEP_MS }, end);
   if (dialogOpen) events.push({ rev: to, t: to * STEP_MS, kind: "dialog", dialog: null });
   if (tool !== null) events.push({ rev: to, t: to * STEP_MS, kind: "tool", tool: null });
@@ -222,7 +226,7 @@ function regionsOf(p: Record<string, unknown>, snap: Snapshot | null | undefined
 /** The Interference dialog as it stands when Make Requirement, or Mark or Unmark as Intended, is pressed in it; null for a
  *  requirement with a maximum, which the dialog does not make. */
 function interferenceDialogOf(id: string, p: Record<string, unknown>): Dialog | null {
-  if (p["max_mm"] !== undefined) return null;
+  if (p["max_mm"] !== undefined && p["max_mm"] !== null) return null;
   const text = (key: string) => (typeof p[key] === "string" ? p[key] : "");
   return {
     kind: "interference",
@@ -250,7 +254,11 @@ function tracedAt(p: Record<string, unknown>): [number, number][] {
 
 /** A canvas command's card, with the values the call sends; null for one made without a dialog (Frame in Sketch, Delete). */
 function canvasDialogOf(id: string, p: Record<string, unknown>, snap?: Snapshot | null): Dialog | null {
-  if (id === "canvas.insert") return newInsertCanvasDialog(`${typeof p["name"] === "string" ? p["name"] : "Canvas"}${/\.\w+$/.exec(String(p["path"]))?.[0] ?? ""}`, false, p["frame"] !== undefined && p["frame"] !== null && p["frame"] !== false);
+  if (id === "canvas.insert" || id === "canvas.decal") {
+    const decal = id === "canvas.decal";
+    const file = `${typeof p["name"] === "string" ? p["name"] : decal ? "Decal" : "Canvas"}${/\.\w+$/.exec(String(p["path"]))?.[0] ?? ""}`;
+    return newInsertCanvasDialog(file, false, p["frame"] !== undefined && p["frame"] !== null && p["frame"] !== false, decal);
+  }
   const v = canvasNamed(snap, p["canvas"]);
   if (!v) return null;
   const text = (q: unknown): [string, string] => (isXY(q) ? [String(q[0]), String(q[1])] : ["", ""]);
@@ -513,6 +521,12 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       if (call.id === "mesh.convert") out.push(named(p["body"]));
       // The two bodies a requirement or an intended contact is about.
       if (call.id.startsWith("requirement.") || call.id.startsWith("assembly.intended_contact.")) for (const b of [p["a"], p["b"]]) if (b !== undefined) out.push(named(b));
+      // Where a canvas or a decal is placed: the point clicked, else the face it goes on.
+      if (call.id === "canvas.insert" || call.id === "canvas.decal") {
+        const on = call.id === "canvas.decal" ? p["face"] : p["plane"];
+        const spot = [p["at"], on, o2(on)["face"]].find((q): q is number[] => Array.isArray(q) && q.length === 3 && q.every((x) => typeof x === "number"));
+        out.push(spot ? v3(spot) : at(on));
+      }
       // The two points a canvas is calibrated or straightened by, and the regions traced on it.
       if (call.id === "canvas.calibrate" || call.id === "canvas.straighten" || call.id === "canvas.to_sketch") {
         const v = canvasNamed(before, p["canvas"]);
