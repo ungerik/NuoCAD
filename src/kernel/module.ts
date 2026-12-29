@@ -151,7 +151,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
       placed.add(c.product);
     }
     // What nothing places is not looked at: its bodies may be gone, or another kernel's.
-    const asked = products.map((p, i) => (placed.has(i) ? p : { name: "", bodies: [], children: [] }));
+    const asked = Array.from(products, (p, i) => (placed.has(i) ? p : { name: "", bodies: [], children: [] }));
     return this.run(this.ask("writeStepAssembly", asked, root), summary);
   }
 

@@ -59,6 +59,8 @@ const SOUPS: readonly Soup[] = [
     [[0, 0, 0], [0, 10, 0], [10, 0, 0]], [[0, 0, 0], [5, 0, 0], [0, 0, 10]], [[5, 0, 0], [10, 0, 0], [0, 0, 10]],
     [[0, 0, 0], [10, 0, 0], [5, 0, 0]], [[0, 0, 0], [0, 0, 10], [0, 10, 0]], [[10, 0, 0], [0, 10, 0], [0, 0, 10]]], tolerance: 0.01 },
   { name: "three sheets at one side", triangles: [[[0, 0, 0], [0, 0, 10], [10, 0, 0]], [[0, 0, 0], [0, 0, 10], [-10, 1, 0]], [[0, 0, 10], [0, 0, 0], [0, 10, 0]]], tolerance: 0.01 },
+  // The points of one triangle say 0 and those of the other -0, first one way round and then the other.
+  { name: "both forms of zero", triangles: [[[0, -0, 0], [1, 0, -0], [0, 1, 0]], [[-0, 0, 0], [0, 1, -0], [-1, -0, 0]]], tolerance: 0.01 },
   { name: "triangles that collapse", triangles: [[[1, 1, 1], [1, 1, 1], [2, 2, 2]], [[0, 0, 0], [1, 0, 0], [0, 1, 0]]], tolerance: 0.01 },
 ];
 
@@ -85,6 +87,10 @@ describe("the shared vectors", () => {
     const now = SOUPS.map(answers);
     if (process.env.NUOCAD_WRITE_VECTORS === "1") fs.writeFileSync(FILE, `[\n${now.map(json).join(",\n")}\n]\n`);
     expect(JSON.parse(json(now))).toEqual(JSON.parse(fs.readFileSync(FILE, "utf8")));
+  });
+
+  it("hold both forms of zero", () => {
+    expect(answers(SOUPS.find((x) => x.name === "both forms of zero")!).oriented.positions.filter((x) => Object.is(x, -0)).length).toBeGreaterThan(1);
   });
 
   it("reach every branch worth it", () => {

@@ -43,7 +43,13 @@ export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
       return b;
     });
   };
+  /** A body handed over from the other adapter comes here for the first time. */
+  const note = (args: readonly unknown[]) => bodies(args, (b) => {
+    if (!written.has(b)) written.set(b, kernel.writeBodies([b]));
+    return b;
+  });
   const method = (m: ModuleMethod) => (...args: unknown[]) => {
+    if (inputs) note(args);
     try {
       return bodies((kernel[m] as (...a: unknown[]) => unknown)(...args), readBack);
     } finally {

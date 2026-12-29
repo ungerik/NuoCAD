@@ -27,7 +27,8 @@ impl Document {
     }
 
     /// A copy on the same surfaces and curves, for a product to take in: OCCT notes in a shape that it is a part of another, and
-    /// its writer changes notes in the faces. What two bodies share, their copies in one document share.
+    /// its writer changes notes in the faces. The faces, edges and corners that two bodies share, their copies in one document
+    /// share.
     pub fn copy(&mut self, shape: &Shape) -> Result<Shape> {
         Shape::made(|out| unsafe { ffi::nk_document_copy(self.0.as_ptr(), shape.raw(), out) })
     }

@@ -346,7 +346,8 @@ int nk_document_new(nk_document** out);
 /* A copy with surfaces and curves of its own, moved by nothing: a coordinate of -0 is 0 in it. */
 int nk_copy(const nk_shape* shape, nk_shape** out);
 /* A copy on the same surfaces and curves, for a product to take in: OCCT notes in a shape that it is a part of another, and
- * its writer changes notes in the faces. What two bodies share, their copies in one document share. */
+ * its writer changes notes in the faces. The faces, edges and corners that two bodies share, their copies in one document
+ * share. */
 int nk_document_copy(nk_document* document, const nk_shape* shape, nk_shape** out);
 /* A product of a shape: a compound where it has several bodies. Texts are UTF-8. */
 int nk_document_part(nk_document* document, const char* name, uint32_t length, const nk_shape* shape, uint32_t* out);

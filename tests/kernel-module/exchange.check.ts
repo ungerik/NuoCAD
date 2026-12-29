@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { meshBody } from "../../src/kernel/meshbody.js";
+import { initReplicadKernel, meshShape } from "../../src/kernel/replicad.js";
+import { bytesOf } from "../kernel-gate/carried.js";
 import { FLAT } from "./exercise.js";
 import { openModule } from "./module.js";
 
@@ -51,6 +53,16 @@ describe("the bodies a STEP file is written from", () => {
 });
 
 describe("a mesh in a STEP file", () => {
+  it("is written also where the kernel holds it as a body, a face without a surface", async () => {
+    // Today's adapter makes one: no operation of the module does.
+    await initReplicadKernel();
+    const positions = Float64Array.of(0, 0, 0, 10, 0, 0, 0, 10, 0), shape = meshShape({ positions, indices: Uint32Array.of(0, 1, 2) }, false);
+    const kernel = await openModule(), [body] = kernel.readBodies(bytesOf([{ shape } as never]), { apart: true });
+    const text = kernel.writeStep("Mesh", [{ name: "Mesh", body: body! }]);
+    expect(text).toContain("TRIANGULATED_FACE");
+    expect(text.replace(/\s/g, "")).toContain("((0.,0.,0.),(10.,0.,0.),(0.,10.,0.))");
+  });
+
   it("is written with one form of zero", async () => {
     const kernel = await openModule();
     const body = meshBody({ positions: Float64Array.of(-0, 0, 0, 1, -0, 0, 0, 1, 0), indices: Uint32Array.of(0, 1, 2) });
