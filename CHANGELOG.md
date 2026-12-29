@@ -23,8 +23,7 @@ copied. This is step KS3 (the Rust solver in PlaneGCS's place) of the
   read in `sketch.solve` and `sketch.inspect`.
 - **Larger sketches and drawings:** 4,000 unknowns (two for each point, one for each radius) in one connected group instead
   of 600, and any number of groups. Which geometry is fully constrained shows in sketches of up to 1,000 points and radii
-  instead of 150. A solidcraft
-  design that is opened keeps the constraints of its sketches up to the same size.
+  instead of 150. A solidcraft design that is opened keeps the constraints of its sketches up to the same size.
 - **Dragging:** a parallelogram linkage also follows its side links.
 - **If the solver crashes,** the design stays open, only the change that caused it fails, and Help › Save Sketch Solver
   Report saves the sketch it crashed on, to report the fault. Agents do the same with `sketch.solver_report`.
@@ -49,6 +48,8 @@ copied. This is step KS3 (the Rust solver in PlaneGCS's place) of the
   file does without that kernel, which was three quarters of it.
 - **The sketch solver's requests and answers have a JSON Schema** (`src/kernel/generated/sketch.schema.json`), as the kernel's
   have, and a test holds what NuoCAD asks and the solver answers against it.
+- CI no longer measures the size of the kernel module, which took 4 to 7 minutes and could fail nothing. `scripts/kernel/size.ts`
+  still does it by hand.
 - The recorded sessions `dimension-side-kept`, `ellipses`, `preferences-sketch`, `sketch-draw`, `sweep-loft`,
   `constraints-wider`, `sketch-mixed`, `splines` and `dimension-type-case` are recorded again, each for a reason above.
 

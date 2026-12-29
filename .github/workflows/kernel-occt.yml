@@ -109,8 +109,3 @@ jobs:
       - name: Build and check the module
         # Not scripts/test.sh --kernel, which runs the sketch solver's lane as well: kernel-sketch.yml has that one.
         run: scripts/kernel/lane-occt.sh ${{ matrix.variant != 'release' && format('--checked {0}', matrix.variant) || '' }}
-      - name: Sizes
-        if: matrix.variant == 'release'
-        run: |
-          scripts/kernel/container.sh bash -c 'cargo run -q -p xtask -- size && mkdir -p build/size && cp "$NUOCAD_KERNEL_OWN"/module-release/size/*.wasm "$NUOCAD_KERNEL_OWN"/module-release/size/*.symbols build/size/'
-          bun scripts/kernel/size.ts
