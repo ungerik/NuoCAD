@@ -77,17 +77,6 @@ void blamed(const TopoDS_Shape& named, const nk::Copies& copies, std::vector<Top
     parts.push_back(original);
 }
 
-/// Keeps what a boolean says of itself, its errors first.
-void reported(const BRepAlgoAPI_BooleanOperation& builder, const nk::Copies& copies) {
-  for (const Message_Gravity gravity : {Message_Fail, Message_Alarm, Message_Warning})
-    for (const Handle(Message_Alert)& given : builder.GetReport()->GetAlerts(gravity)) {
-      nk::Alert alert{given->GetMessageKey(), {}};
-      if (const Handle(TopoDS_AlertWithShape) named = Handle(TopoDS_AlertWithShape)::DownCast(given); !named.IsNull() && !named->GetShape().IsNull())
-        blamed(named->GetShape(), copies, alert.parts);
-      nk::alerts().push_back(std::move(alert));
-    }
-}
-
 const char* word(ChFiDS_ErrorStatus status) {
   switch (status) {
     case ChFiDS_Ok: return "ChFiDS_Ok";
@@ -115,6 +104,16 @@ void faulty(const nk_fillet& made) noexcept {
 }
 
 } // namespace
+
+void nk::reported(const BRepAlgoAPI_BuilderAlgo& builder, const nk::Copies& copies) {
+  for (const Message_Gravity gravity : {Message_Fail, Message_Alarm, Message_Warning})
+    for (const Handle(Message_Alert)& given : builder.GetReport()->GetAlerts(gravity)) {
+      nk::Alert alert{given->GetMessageKey(), {}};
+      if (const Handle(TopoDS_AlertWithShape) named = Handle(TopoDS_AlertWithShape)::DownCast(given); !named.IsNull() && !named->GetShape().IsNull())
+        blamed(named->GetShape(), copies, alert.parts);
+      nk::alerts().push_back(std::move(alert));
+    }
+}
 
 extern "C" {
 
@@ -264,7 +263,7 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
     nk::check_stopped();
     if (history || b.HasErrors()) {
       nk::alerts().clear();
-      reported(b, made->copies);
+      nk::reported(b, made->copies);
     }
     if (b.HasErrors()) throw nk::NotBuilt{"OCCT reported errors"};
     *out = made.release();

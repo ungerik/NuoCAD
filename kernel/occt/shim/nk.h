@@ -275,6 +275,33 @@ int nk_fillet_image(nk_fillet* made, const nk_shape* face, int* gone, nk_shapes*
 int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out);
 void nk_fillet_free(nk_fillet* made);
 
+/* ---- Surface bodies ---- */
+
+/* The same part turned over, and whether it stands turned over in its body. */
+int nk_reversed(const nk_shape* shape, nk_shape** out);
+int nk_is_reversed(const nk_shape* shape, int* out);
+/* The same part as OCCT built it, not turned over. */
+int nk_forward(const nk_shape* shape, nk_shape** out);
+/* A copy with parts, surfaces and curves of its own. */
+int nk_copied(const nk_shape* shape, nk_shape** out);
+/* Shapes sewn where their edges lie within `tolerance`: what OCCT makes of it, solids and closed shells not told apart. */
+int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out);
+/* A flat square face round `origin3`, `half` to each side. */
+int nk_plane_face(const double* origin3, const double* normal3, double half, nk_shape** out);
+/* The bounds a face's surface itself has, as nk_surface_range, and its periods; 0 in a direction without one. */
+int nk_surface_bounds(const nk_shape* face, double* out4, double* periods2);
+/* A face on another's surface: inside `outer`, or where that is null over the parameters `box4`, less the holes. `fix`
+ * lets OCCT's repair of faces look over it. */
+int nk_face_within(const nk_shape* face, const nk_shape* outer, const double* box4, const nk_shape* const* holes, uint32_t count, int fix, nk_shape** out);
+
+/* Shapes cut where the tools cross them, both sides kept. OCCT works on copies (copies.hxx). */
+typedef struct nk_splitter nk_splitter;
+int nk_splitter_new(const nk_shape* const* args, uint32_t arg_count, const nk_shape* const* tools, uint32_t tool_count, double fuzzy, nk_splitter** out);
+int nk_splitter_shape(nk_splitter* made, nk_shape** out);
+/* What a face or edge of an input is in the result: the parts it was cut into, or itself. */
+int nk_splitter_image(nk_splitter* made, const nk_shape* part, nk_shapes** out);
+void nk_splitter_free(nk_splitter* made);
+
 /* ---- What single questions about a body need ---- */
 
 /* An edge's curve between its ends as Bezier pieces of one degree: how many, whether they have weights, and where `poles` is

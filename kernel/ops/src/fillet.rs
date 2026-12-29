@@ -3,7 +3,7 @@
 //! through one: the checks are in `flaw`, and the way around, a round without the hole and the hole cut again, in `around`.
 
 mod around;
-mod features;
+pub mod features;
 mod flaw;
 mod named;
 pub mod places;

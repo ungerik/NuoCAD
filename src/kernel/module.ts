@@ -16,13 +16,13 @@ import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import {
   KernelFailure, MIN_LENGTH_MM,
   type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type Extent, type FaceAmong,
-  type FaceDescriptor, type FaceGeometry, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type Measures, type PointToSkin, type PrimitiveSolid, type Profile,
+  type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type Measures, type PointToSkin, type PrimitiveSolid, type Profile,
   type RoledBody, type SpacePiece, type StepFrame, type StepRead, type StepUp, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
 export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
-  "lumps", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
+  "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
   "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges"] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
@@ -136,6 +136,10 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     this.alive("lumps");
     if (isMeshBody(body)) return [body];
     return this.run(this.ask("lumps", body), "1 body");
+  }
+
+  faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
+    return this.run(this.ask("faceSetTool", body, faces.map(place), roles), `${faces.length} faces`);
   }
 
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {
