@@ -81,12 +81,13 @@ pub fn faces_named(shape: &Shape, mut role: impl FnMut(usize, &Shape) -> Result<
 }
 
 /// The middle and the ends of an edge.
-struct EdgePoints {
-    mid: Vec3,
-    ends: [Vec3; 2],
+pub struct EdgePoints {
+    pub mid: Vec3,
+    pub ends: [Vec3; 2],
 }
 
-fn face_edge_points(shape: &Shape) -> Result<Vec<Vec<EdgePoints>>> {
+/// Per face of a shape those of its edges.
+pub fn face_edge_points(shape: &Shape) -> Result<Vec<Vec<EdgePoints>>> {
     faces_of(shape)?.iter().map(|f| edges_of(f)?.iter().map(|e| Ok(EdgePoints { mid: e.middle()?, ends: e.ends()? })).collect()).collect()
 }
 
@@ -96,7 +97,7 @@ pub fn face_mids(shape: &Shape) -> Result<Vec<Vec<Vec3>>> {
 }
 
 /// Sorted by name, and numbered anew in that order.
-fn by_role<T: Named>(items: &mut [T], mut set: impl FnMut(&mut T, u32)) {
+pub fn by_role<T: Named>(items: &mut [T], mut set: impl FnMut(&mut T, u32)) {
     items.sort_by(|a, b| compare(a.role(), b.role()));
     for (k, item) in items.iter_mut().enumerate() {
         set(item, k as u32);

@@ -9,6 +9,7 @@
 // left as they were are the originals again in the result.
 #pragma once
 
+#include <BRepAlgoAPI_BuilderAlgo.hxx>
 #include <NCollection_DataMap.hxx>
 #include <Standard_Handle.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -56,5 +57,8 @@ private:
   };
   std::vector<Input> inputs;
 };
+
+/// Keeps what an algorithm that worked on copies says of itself, its errors first.
+void reported(const BRepAlgoAPI_BuilderAlgo& builder, const Copies& copies);
 
 } // namespace nk
