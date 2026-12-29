@@ -101,7 +101,20 @@ Their replacement, the Rust tests of `side.rs`, is built. The originals stay unt
 
 ## Size and work
 
-SIZE
+In MB, compressed as a release is, measured by `scripts/kernel/size.ts` as [for the gate](kernel-gate-km0.md#size). This
+branch holds the families of solids, sweeps and surfaces, 63 of the 75 methods, so the numbers are of the three together:
+
+| | The gate | With solids alone | With solids, sweeps and surfaces |
+|---|---|---|---|
+| Lines of TypeScript translated, of about 17,800 | 4,180 | 5,737 | 13,317 |
+| The module with every OCCT class today's adapter uses | 4.59 | 4.75 | 5.09 |
+| of it NuoCAD's own | 0.35 | 0.51 | 0.86 |
+| **Projected for all families** | 5.15 to 5.72 | 5.23 to 5.84 | **5.27 to 5.38** |
+
+Today's module has 4.85, and the bound of +10% is 5.33: the projection is 8.8% to 11.0% above today, and by the plan's method
+still "not decided". Three quarters of the lines are translated now, so the range is narrow. The lines of sweeps and surfaces
+added 0.35 MB for 7,580 lines, about 46 bytes a line. At that rate the 4,481 lines that are left bring the module to about 5.30 MB,
+just inside the bound.
 
 About 7,300 lines of Rust and C++ for the 21 operations, 1,500 of them geometry that needs no OCCT.
 
