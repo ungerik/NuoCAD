@@ -1,0 +1,18 @@
+{"commands": [
+  {"command": "parameters.add", "params": {"name": "width", "expression": "60 mm", "comment": "along the bend"}},
+  {"command": "parameters.add", "params": {"name": "thickness", "expression": "width / 10"}},
+  {"command": "sketch.create", "params": {"plane": "XZ", "name": "Profile"}},
+  {"command": "sketch.line", "params": {"points": [[0, 0], [40, 0], [40, 6], [6, 6], [6, 30], [0, 30]], "closed": true, "ids": ["a", "b", "c", "d", "e", "f"]}},
+  {"command": "sketch.constraint.horizontal", "params": {"line": "a"}},
+  {"command": "sketch.constraint.vertical", "params": {"line": "b"}},
+  {"command": "sketch.dimension", "params": {"entities": ["b"], "value": "thickness"}},
+  {"command": "sketch.finish", "params": {}},
+  {"command": "solid.extrude", "params": {"distance": "width", "direction": "negative", "body_name": "Bracket"}},
+  {"command": "solid.fillet", "params": {"edges": [[6, -30, -6]], "radius": 4}},
+  {"command": "sketch.create", "params": {"plane": "XY", "name": "Hole"}},
+  {"command": "sketch.circle.center", "params": {"center": [25, -30], "diameter": 8}},
+  {"command": "sketch.finish", "params": {}},
+  {"command": "solid.extrude", "params": {"distance": 10, "direction": "symmetric", "operation": "cut", "body_name": "Cut"}},
+  {"command": "solid.box", "params": {"length": 10, "width": 10, "height": 5, "corner": [0, 80, 0], "body_name": "Block"}},
+  {"command": "solid.chamfer", "params": {"edges": [[5, 80, 5]], "distance": 1}}
+]}

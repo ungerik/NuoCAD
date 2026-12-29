@@ -203,6 +203,23 @@ export function readZipEntry(bytes: Uint8Array, entryName: string): Uint8Array |
   return "code" in data ? null : data;
 }
 
+/** The names in a zip, and a reader of one of them: another program's zip (a solidcraft design, src/solidcraft/file.ts),
+ *  read under the checks and bounds a project's is. `read` gives null for a name the zip lacks. */
+export function openZip(bytes: Uint8Array, bounds: ReadBounds = PROJECT_BOUNDS): { readonly names: readonly string[]; read(name: string): Uint8Array | ProjectRefusal | null } | ProjectRefusal {
+  if (bytes.length > bounds.file) return { code: PROJECT_CODES.bounds, what: `the file is ${bytes.length} bytes, more than the ${bounds.file} a design file may be` };
+  const dir = centralDirectory(bytes);
+  if ("code" in dir) return dir;
+  const total = dir.reduce((n, e) => n + e.size, 0);
+  if (total > bounds.total) return { code: PROJECT_CODES.bounds, what: `the parts expand to more than ${bounds.total} bytes in total` };
+  return {
+    names: dir.map((e) => e.name),
+    read: (name) => {
+      const e = dir.find((x) => x.name === name);
+      return e ? expand(bytes, e) : null;
+    },
+  };
+}
+
 /** Fast-path thumbnail reader for `.nuocad` zips: extracts `preview.png` without unpacking `log.jsonl` or `assets/*`. */
 export function readZipPreview(bytes: Uint8Array): Uint8Array | null {
   return readZipEntry(bytes, PREVIEW_FILE);

@@ -5,6 +5,7 @@
 
 import { create } from "zustand";
 import type { Converted, ConvertRequest, FormatInfo } from "../formats/convert";
+import type { SolidcraftReport } from "../solidcraft/convert";
 import type { DisplayTessellation } from "../kernel/types";
 import { type EntityRef } from "../log/document";
 import type { OpResult, State as DesignState } from "../ops/cadops";
@@ -18,7 +19,7 @@ import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import { followRenames, type NamedBodies } from "./dialogs/followRenames";
 import type { HistoryLine } from "../ops/cadops";
-import type { BodyView, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
+import type { BodyView, DesignMark, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { PlaneName, Sel } from "../view/sel";
 import { stillSelected } from "../view/selection";
 import type { History } from "../ops/player";
@@ -743,10 +744,12 @@ export interface AppState {
   setSnap(v: boolean): void;
   requestLookAtSketch(): void;
   requestFit(): void;
+  /** A solidcraft file's design as a NuoCAD log for `replaceDocument`, with what became of it; the open design stays. */
+  convertSolidcraft(bytes: Uint8Array): Promise<{ ok: true; log: string; assets: Readonly<Record<string, Uint8Array>>; report: SolidcraftReport } | { ok: false; error: ErrorBase }>;
   /** Replaces the document with a log file's (Open) or an empty one (New Design), after the mutations queued so far; the
    *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was.
    *  `agent`: an agent opens it, not the person (StoreAct). */
-  replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }, agent?: boolean): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>>; over?: DesignMark } | { kind: "new" }, agent?: boolean): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
   /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
    *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it;
    *  `design` as in mutate. */
@@ -1035,7 +1038,10 @@ export const useStore = create<AppState>()((set, get) => {
         // Another client of the runtime (an agent's server beside the app) changed the design: draw it as it is now,
         // after the edits queued here have answered. The meshes held stay: only the bodies it changed are sent.
         fresh.onPush((p) => {
-          if (p.kind !== "revision" || client !== fresh) return;
+          if (client !== fresh) return;
+          // A status only, not a line of the message log each time.
+          if (p.kind === "design.converting") set({ status: { text: `Converting from solidcraft: ${p.done} of ${p.features} features…`, error: false, at: Date.now() } });
+          if (p.kind !== "revision") return;
           pushed = enqueue(async () => {
             const r = await fresh.request({ kind: "snapshot", refresh: true });
             if (client === fresh && r.kind === "snapshot") adopt(r.snapshot);
@@ -1301,6 +1307,16 @@ export const useStore = create<AppState>()((set, get) => {
 
     requestFit() {
       set((s) => ({ fitRequest: s.fitRequest + 1 }));
+    },
+
+    convertSolidcraft(bytes) {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
+      return enqueue(async () => {
+        const r = await c.request({ kind: "design.convert", bytes });
+        if (r.kind === "design.converted") return r;
+        return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+      });
     },
 
     replaceDocument(req, agent = agentIsActing()) {

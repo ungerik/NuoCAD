@@ -1361,6 +1361,30 @@
     height: auto;
   }
 
+  /* What a solidcraft design lost (dialogs/ImportReportWindow.tsx). */
+  .prefs.import-report {
+    width: min(640px, calc(100vw - 32px));
+    height: auto;
+    max-height: calc(100vh - 48px);
+  }
+
+  .import-report .about-body {
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .import-report h3 {
+    margin: 12px 0 4px;
+    font-weight: 600;
+  }
+
+  .import-report ul {
+    margin: 0;
+    padding-left: 18px;
+    list-style: disc;
+  }
+
   /* Design links (dialogs/LinkWindow.tsx, dialogs/CopyLinkWindow.tsx). */
   .prefs.link {
     width: min(480px, calc(100vw - 32px));
