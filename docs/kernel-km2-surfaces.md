@@ -115,6 +115,9 @@ The module's answers have a `history` that today's adapter lacks: which face cam
   cannot be negative or broken. Where something else is wrong with the request too, today's adapter may name that first: a
   body of one face has nothing to unstitch, a closed body is not matched.
 
+**A free-form curve that lacks points or weights** is refused as such ("piece b has fewer weights than points"), as in the
+family of sweeps. Today's adapter fails there with a message of the layer between JavaScript and C++.
+
 ## Kept as it is, on purpose
 
 Step KM2 matches today's behaviour first. All that today's adapter refuses as "not supported yet" the module refuses in the

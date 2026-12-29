@@ -2,7 +2,7 @@
 
 use super::walls::{Expected, motion_face, moved_cap, sewn_solid};
 use crate::fault::{Explain, Fault, Result, refused};
-use crate::limits::{in_range, short_of_weights, too_short};
+use crate::limits::{in_range, incomplete_curve, too_short};
 use crate::names::topology_by_roles;
 use crate::wires::in_space;
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
@@ -34,7 +34,7 @@ pub fn screw_sweep(ScrewSweep { section, frame, axis, pitch, turns }: &ScrewSwee
     if let Some(tiny) = too_short(&section.segments) {
         return Err(no(format!("piece {} is shorter than {} mm", tiny.curve_id(), number(MIN_LENGTH_MM))));
     }
-    if let Some(why) = short_of_weights(&section.segments) {
+    if let Some(why) = incomplete_curve(&section.segments) {
         return Err(no(why));
     }
     let f = screw_frame(axis.origin, axis.direction).ok_or_else(|| no("the axis has no direction".into()))?;

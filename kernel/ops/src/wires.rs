@@ -2,7 +2,7 @@
 //! `bsplineEdge`, `segmentEdge`, `spaceEdge`, `loopWire`, `pathWire` and `chainWire`.
 
 use crate::fault::{Fault, Result, refused};
-use crate::limits::short_of_weights;
+use crate::limits::incomplete_curve;
 use nuocad_kernel_api::{ProfileLoop, ProfileSegment, SpacePiece, Vec2, Vec3};
 pub use nuocad_kernel_geom::frame::in_space;
 use nuocad_kernel_geom::js::hypot;
@@ -116,7 +116,7 @@ pub fn closed_wire(l: &ProfileLoop, at: impl Fn(Vec2) -> Vec3, normal: Vec3, alo
 
 /// The edges of segments that run on from `first`, each from where the one before it ends; `closed`: back to `first`.
 fn edges_of(segments: &[ProfileSegment], at: impl Fn(Vec2) -> Vec3, first: Vec2, closed: bool, alone: impl Fn() -> Fault) -> Result<Vec<Shape>> {
-    if let Some(why) = short_of_weights(segments) {
+    if let Some(why) = incomplete_curve(segments) {
         return Err(Fault::Plain(why));
     }
     let mut from = first;
@@ -170,6 +170,9 @@ pub fn chain_wire(operation: &str, chain: &[ProfileSegment], at: impl Fn(Vec2) -
     let (Some(only), Some(last)) = (chain.first(), chain.last()) else { return Err(refused(operation, "an empty chain", summary)) };
     if let [ProfileSegment::Circle { center, r, cw, .. }] = chain {
         return Ok(wire(&[circle(at(*center), if *cw == Some(true) { axis.map(|x| -x) } else { axis }, *r)?])?);
+    }
+    if let Some(why) = incomplete_curve(chain) {
+        return Err(refused(operation, why, summary));
     }
     let (start, end) = (chain_ends(only).0, chain_ends(last).1);
     let closed = apart(end, start) < EPS;
