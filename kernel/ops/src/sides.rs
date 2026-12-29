@@ -64,7 +64,7 @@ pub fn distance(a: Side, b: Side, shift: Option<Vec3>) -> Result<BodyDistance> {
         format!("two bodies{}{}{moved}", faces(a, "first"), faces(b, "second"))
     };
     let picked = |of: Side, which: &str, by: Option<Vec3>| -> Result<Shape> {
-        // A moved copy keeps the order of the faces.
+        // Of a body with picked faces only those are copied and moved: a caller may ask at each step of a long way.
         let moved = |shape: &Shape| Ok(by.map_or_else(|| Ok(shape.clone()), |by| shape.translated(by))?);
         let Some(list) = of.faces else { return moved(of.shape) };
         if list.is_empty() {
