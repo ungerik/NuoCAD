@@ -9309,6 +9309,14 @@ export class Replayer {
     }
   }
 
+  /** What is kept beside `body` for as long as it is there, for heldBodies (held.ts): its placed copies, the tools made of
+   *  its faces, and the body it is the mirror image of. */
+  *keptBeside(body: Body): Iterable<unknown> {
+    yield this.placedBodies.get(body);
+    yield this.faceSets.get(body);
+    yield this.mirrored.get(body);
+  }
+
   /** For tests and diagnostics: how many entries the memo holds. */
   memoSize(): number {
     return this.memo.size;

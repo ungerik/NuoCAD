@@ -11,7 +11,7 @@
 // and the bytes the page asked for before some of them. The line is throttled in this server, not in Chrome, whose
 // emulation does not reach a worker's own requests: every response shares one rate and waits one round trip.
 //
-//   node --import tsx scripts/bench-startup.ts [--dir dist/app] [--mbit 20] [--rtt 40] [--runs 5] [--json]
+//   node --import tsx scripts/bench-startup.ts [--dir dist/app] [--mbit 20] [--rtt 40] [--runs 5] [--query kernel=replicad] [--json]
 //
 // Needs Google Chrome (CHROME=<path> for another build) and a build: `bun run build`. No network beyond loopback.
 
@@ -32,6 +32,8 @@ const dir = path.resolve(arg("dir", "dist/app"));
 const mbit = Number(arg("mbit", "20"));
 const rtt = Number(arg("rtt", "40"));
 const runs = Number(arg("runs", "5"));
+/** What the address asks for: `kernel=replicad` starts the kernel before NuoCAD's module. */
+const query = arg("query", "") && `?${arg("query", "")}`;
 const chrome = process.env["CHROME"] ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 // ---- the server -------------------------------------------------------------------------------------------------------
@@ -153,7 +155,7 @@ async function visit(page: Page): Promise<Marks & { bytesShell: number; bytesRea
   sent.length = 0;
   free = 0;
   const t0 = performance.now();
-  await page.send("Page.navigate", { url: `${origin}/` });
+  await page.send("Page.navigate", { url: `${origin}/${query}` });
   while (performance.now() - t0 < 60_000) {
     await sleep(50);
     const m = await page.eval<Marks | null>("globalThis.__marks ?? null").catch((e: Error) => {

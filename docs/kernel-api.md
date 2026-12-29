@@ -109,21 +109,31 @@ they share. `readBodies` with `apart: true` refuses bytes that hold one body and
 What the module makes on its way inside one operation belongs to no holder. It is freed when the operation returns, built,
 failed or stopped; bodies are entered into the session last, so a failure leaves the session as it was.
 
-**How holds are counted.** By body and holder, in the client: a body is released when its last holder lets it go. A holder
-takes a hold on each body once, however often the body stands in it, and lets go of all of them at once when it ends. A
-placed copy or face-set tool is held by its source and released with it; a mirrored body holds its source until the mirrored
-body is released. `KernelSession.release` frees only bodies of its own session. The module counts nothing: `release` is final
-there, and one for a body that is gone does nothing.
+**How it is known that nobody holds a body.** By looking, not by counting. `CadRuntime` looks between two requests, when no
+call is running and no answer holds a body: `heldBodies` (`src/ops/held.ts`) walks from the open design, the replay and the
+design converted last through everything they list, and asks each replayer it meets for what is kept beside a body it found
+(the copies, tools and mirror sources of the table). The kernel then frees every other body that was made for this runtime
+(`letGo` in `src/kernel/keeps.ts`). A look happens when a design was replaced, when the bodies are more than
+twice what the last look left and 32, and when the kernel's memory grew by 64 MB. The plan had each holder count its holds instead. A hold that
+is forgotten at one of the places in the table would then free a body that a later step reads, and a new holder would have
+to know of the count; the walk finds a new holder by itself.
 
-**What of this is built.** The ids, the sessions, `release` and `close` are. While `GeometryKernel` is the interface
-(until step KM7), nothing in it says that a body is let go, so the count cannot be kept yet. `ModuleKernel` stands in for it
-with one hold per body, the JavaScript object `Body`: every holder in the table holds that object, and a
-`FinalizationRegistry` releases the body once no one has it. That is right in what it frees and late in when: a finalizer runs
-when the engine likes, which does not see how much of the module's memory a small object stands for. Two things bound it.
-Closing a design closes its session, which frees everything at once. And `memoryBytes`, which every kernel now answers, is what
-the limits on many-variant tools look at. Step KM3 (the switch to the module) brings the count into replay, with the table
-above as its list, and tests it with the finalizers switched off over a long editing session. The registry then stays as a net
-that a test expects to catch nothing.
+Two things follow for code that keeps a body:
+
+- **It keeps it where the walk comes by,** in a field, a list, a `Map` or a `Set` of something the design reaches. A body that
+  only a closure or a `WeakMap` has is freed; one kept beside its source is named in `Replayer.keptBeside`.
+- **A body of a runtime's design is not kept outside of it** past the request that gave it, as an extension's module-level
+  variable would. Such a body answers `missing` once it was freed. A host that wants a body of its own makes it with a kernel
+  of its own (`initKernel`), or outside a runtime's requests: what no runtime asked for is left alone.
+
+The recorded sessions free after every step (`tests/sessions-recorded.ts`), so a body that goes too early fails them, and
+`tests/held-bodies.test.ts` has a long editing session with the finalizers switched off.
+
+**The net below.** Bodies made outside a runtime's requests, by a test, a script, or a solidcraft design being converted, are
+freed by a `FinalizationRegistry` once JavaScript has cleaned up the object `Body`. That is right in what it frees and late in
+when, because the engine does not see how much of the module's memory a small object stands for. `ModuleKernel.close()` frees
+everything at once. `KernelSession.release` frees only bodies of its own session; `release` is final in the module, and one
+for a body that is gone does nothing.
 
 **After a crash.** A trap (WebAssembly's word for an illegal access or a stack that ran over) ends the instance and with it
 every session and id. Releasing and closing then do nothing. No body survives; the app needs a reload, as today.
@@ -298,13 +308,17 @@ check the release files, uploading nothing, `scripts/kernel/lane-occt.sh`), and 
   scripts and `BUILDING.md`. CI builds the module from that archive alone, without a network and with one line of OCCT changed,
   and sees the change in an answer (`.github/workflows/kernel-source.yml`).
 
-Three things wait for the first published module, as doing them now would name something that is not there:
+**Who needs a published one.** Whatever goes to users: nuocad.com, the npm package, the desktop edition and the plugin's
+runtime take only a published module, because they link its release as the place of OCCT's source (`licences.txt`, `NOTICE`).
+The site has the source archive among its own too (`fetch.sh --source`). Tests need none: `kernel-module.yml` gets the
+published module for a run or, where there is none, builds it once and hands it to the run's jobs in the cache.
 
-- **A line of the module's own in `licenses/sources.txt`.** That file's hash names the release in which nuocad.com offers its
-  source archives, and the deployment fetches every line of it. The module's OCCT is the one in the line `occt` until then.
-- **The written offer** in `vite.config.ts`, `NOTICE` and [deploy.md](deploy.md) names the module's archive when the app first
-  ships a module (step KM3).
-- **The regular tests fetching the module.** `scripts/test.sh --all` still needs none.
+So a pull request that changes the module is checked without publishing anything. After its merge the deployment stops at
+"the kernel module of these sources is not published". Publish from `main` as above, with the owner's yes, then re-run the
+failed jobs.
+
+The module has no line of its own in `licenses/sources.txt`. That file is in the source archive, so a line with the archive's
+hash would change the archive it names. The app names the module's release by the module's name instead.
 
 `fetch.sh` checks a download against the sums in the same release. That finds a broken file, not a forged one: the sum of a
 built module can't stand in the sources that it is built from, so trust in it rests on who may write to the repository.
