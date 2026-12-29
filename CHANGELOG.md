@@ -14,6 +14,7 @@ published.
 
 - **The module writes STEP files,** of loose bodies and of assemblies, with names, colours and opacity, and makes a solid of
   a closed mesh. It reads a STEP body made of triangles without surfaces, which it refused before.
+- **A STEP file whose triangles name points that are not there is refused** by the module instead of importing a broken mesh.
 - **The module cuts sections and draws outlines:** the curves where a plane cuts a body, the regions with their areas, and
   the edges seen from a side.
 - **Compared with today's kernel on every test and recorded session that uses them.** Two things differ, and the files say

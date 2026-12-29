@@ -7,9 +7,9 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
 types cover every operation; `MODULE_METHODS` in [`src/kernel/module.ts`](../src/kernel/module.ts) lists the methods the
-module has so far (and the session's three beside them), and step KM2 (moving the operations) adds the rest family by family. "Built" and "planned" below mean that difference. Sessions, deadlines,
-reproduction files and the debug area described here are the solids module's; the sketch solver's are in
-[kernel/README.md](../kernel/README.md).
+module has so far (and the session's three beside them), and step KM2 (moving the operations) adds the rest family by
+family. "Built" and "planned" below mean that difference. Sessions, deadlines, reproduction files and the debug area
+described here are the solids module's; the sketch solver's are in [kernel/README.md](../kernel/README.md).
 
 Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-goes) ·
 [Mesh bodies](#exact-bodies-and-mesh-bodies) · [JSON](#what-json-cannot-carry) · [Failures](#failures) ·
@@ -64,9 +64,10 @@ order of a map keyed by addresses. A body is never changed: what an operation ne
 OCCT's appears in the types.
 
 **A deadline** (`Budget.deadlineMs`) is a duration from the start of the call. OCCT looks at the clock only at some points of
-booleans, meshing, offsets and STEP transfer, and never in fillets, chamfers, prisms, sweeps, lofts and revolves, so a stop
-can come late or not at all: `spent.asked` says how often the kernel looked (`0` where it could not have stopped), and for a
-stopped request `afterMs` of the failure kind `stopped` says how long it ran. A stopped step has not failed: replay sets no
+booleans, meshing, offsets, sewing (`nk_sewn` in `facets.cpp`), the plane cuts of sections and STEP transfer, and never in
+fillets, chamfers, prisms, sweeps, lofts and revolves; an outline can stop only between its stages. So a stop can come late
+or not at all: `spent.asked` says how often the kernel looked (`0` where it could not have stopped), and for a stopped
+request `afterMs` of the failure kind `stopped` says how long it ran. A stopped step has not failed: replay sets no
 deadline, or what a design builds would hang on how fast the machine is.
 
 ## Bodies: who holds one, and when it goes

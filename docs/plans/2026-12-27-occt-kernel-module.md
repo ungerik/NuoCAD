@@ -27,6 +27,10 @@ started it.
 its result, and says how each point this plan left to it was decided. Where the two differ, that document holds. No module
 is published.
 
+**State on 2026-12-29:** families e (exchange: STEP files and solids from meshes) and f (sections and outlines) of step
+KM2 (moving the operations) are in the module: [`../kernel-km2-exchange-sections.md`](../kernel-km2-exchange-sections.md)
+is their report. The app still runs on today's adapter until step KM3 (the switch), and no module is published.
+
 The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research.md).
 
 ## What the owner decided with the request (2026-12-27)
@@ -1368,12 +1372,13 @@ How a family moves:
     a pinched shape) or goes, with its reason in the family's report. The originals keep running on the old
     adapter until KM4.
 - **Geometry that is also used outside the kernel exists twice for a while.** `twist.ts`, `mitre.ts`, `helix.ts`,
-  `taperclose.ts`, `spacePath.ts`, `fair.ts`, `bezier.ts` and `tessellation.ts` are imported by `src/ops`,
-  `src/ui`, `src/sketch` or `src/mesh` (to refuse early, to preview, to resolve a path). Their TypeScript stays for
-  those callers, and the Rust copy is held to it by shared test vectors: the same inputs, the same outputs. KM7 ends
-  the second copy for callers that run beside the kernel; a caller in the UI thread keeps its TypeScript. The five
-  files only the adapter uses (`booleanCheck.ts`, `shellSamples.ts`, `heightFill.ts`, `matchSide.ts`,
-  `chamferSides.ts`) go at KM4.
+  `taperclose.ts`, `spacePath.ts`, `fair.ts`, `bezier.ts`, `tessellation.ts` and `src/mesh/trimesh.ts` are imported by
+  `src/ops`, `src/ui`, `src/sketch` or `src/mesh` (to refuse early, to preview, to resolve a path, or to import meshes).
+  Their TypeScript stays for those callers, and the Rust copy is held to it by shared test vectors: the same inputs, the
+  same outputs. Step KM7 (moving the app onto the new API) ends the second copy for callers that run beside the kernel; a
+  caller in the UI thread keeps its TypeScript. The files only the adapter uses (`booleanCheck.ts`, `shellSamples.ts`,
+  `heightFill.ts`, `matchSide.ts`, `chamferSides.ts`, `src/mesh/facets.ts` and `src/mesh/step.ts`) go at step KM4
+  (removing replicad).
 - **`main` keeps moving.** A method added to `GeometryKernel` while KM2 runs is added in Rust in the same pull
   request once its family has moved, and joins the family's list otherwise. Once a family has moved, new geometry
   for it that fills a gap of OCCT is written in Rust, in `kernel/geom`.

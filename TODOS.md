@@ -948,13 +948,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
-- **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
+- **State 2026-12-29:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. KM2 (the operations in six families) is
   under way, a pull request per family or two; two are in the module since 2026-12-29, STEP files with solids from meshes,
-  and sections with outlines (`docs/kernel-km2-exchange-sections.md`). The module still refuses a STEP body that mixes faces
-  with surfaces and faces of triangles alone, which no test has. Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
-  `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay; and measuring the module's size again after KM2's first family.
+  and sections with outlines (`docs/kernel-km2-exchange-sections.md`). The module still refuses a STEP body that mixes
+  faces with surfaces and faces of triangles alone, which no test has. Left for later on purpose: publishing the first
+  module, which needs the owner's yes; its own line in `licenses/sources.txt` and in the written offer, which come with it;
+  counting who holds a body, which step KM3 (the switch) brings into replay; measuring the module's compressed size and the
+  projection (`scripts/kernel/size.ts`, which counts `MODULE_METHODS` now; the raw size after these two families is in the
+  report); and keeping the sign of a zero in a reproduction file, which loses `-0` when it is saved with `JSON.stringify`.
+  Open for the owner before step KM3 (the switch): OCCT writes the colours of an assembly's STEP file in an order that
+  changes from run to run, so the comparison now and then reports one test; recommended: the comparison takes the colour
+  blocks in any order now, and the module writes a fixed order after the switch (`docs/kernel-km2-exchange-sections.md`,
+  "A question for the owner").
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
