@@ -56,15 +56,16 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 
 ## Testing
 
-- `bun install --frozen-lockfile` once (network) and `scripts/kernel/sketch-file.sh` (network, or cargo with rustup; once,
-  and again after each change of the sketch solver's sources), then `scripts/test.sh --all`: type check, vitest, app and
+- `bun install --frozen-lockfile` once (network), `scripts/kernel/sketch-file.sh` (network, or cargo with rustup) and
+  `scripts/kernel/fetch.sh` (network; where no module of the sources is published, `scripts/kernel/dev.sh release`, which
+  needs Docker), each once and again after a change of the sketch solver's or the kernel module's sources, then `scripts/test.sh --all`: type check, vitest, app and
   desktop release builds, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`, and optional `scripts/test.sh --bench` (BenchCAD STEP-comparison cases, run for changes to `src/kernel/` or `src/ops/replay.ts`).
 - While working, `scripts/test.sh --affected` runs only the vitest files that the branch's changes can affect, committed or
   not (`--since HEAD`: only what is not committed yet; `--list`: only names them), and the whole suite when it cannot tell.
   It is no check before a pull request: `scripts/test.sh --all` still is. It cannot see which files a test opens by path:
   `tests/affected.ts` lists those, so a test that comes to open another file gets it added there.
-- The kernel code (`kernel/`, of which the app uses the sketch solver) has lanes of its own: `scripts/test.sh --kernel` runs every executable
+- The app and the tests run on the kernel module and the sketch solver, both built from `kernel/`, which has lanes of its own: `scripts/test.sh --kernel` runs every executable
   `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel module's, `lane-occt.sh`, needs Docker and, once, the
   network. Run it for a change to `kernel/` (but `sketch/`, `sketch-curves/` and `wasm-sketch/`),
   `src/kernel/client/`, `src/kernel/generated/`, `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/replicad.ts`,

@@ -99,8 +99,8 @@ macOS binds keychain access ("NuoCAD Safe Storage") to the app's code-signing id
 
 ### Packaging, Updates, and LGPL 2.1 Compliance
 
-- **Unpacked WASM:** The `.wasm` files of OpenCascade (`replicad-opencascadejs`) and the sketch solver are unpacked outside `app.asar` (`asarUnpack: ["app/assets/*.wasm"]`) so users can inspect or swap the LGPL library OpenCascade (LGPL 2.1 §6(b)).
-- **Two-part LGPL source compliance:** OCCT's source archives live in the repository's `lgpl-sources-<hash>` GitHub release beside the desktop downloads (LGPL 2.1 §6(d)), verified public by `.github/workflows/release.yml` before any desktop release is published. Electron's own LGPL components (FFmpeg and Blink's WebKit/KHTML files) are covered by a 3-year written offer in the desktop build's `licences.txt` (LGPL 2.1 §6(c)) rather than attaching multi-gigabyte Chromium/FFmpeg tarballs to every release.
+- **Unpacked WASM:** The `.wasm` files of NuoCAD's kernel module, of the kernel before it (`replicad-opencascadejs`), both with OpenCascade inside, and of the sketch solver are unpacked outside `app.asar` (`asarUnpack: ["app/assets/*.wasm"]`) so users can inspect or swap the LGPL library OpenCascade (LGPL 2.1 §6(b)).
+- **Two-part LGPL source compliance:** OCCT's source archives live in the repository's `kernel-<name>` (the kernel module's) and `lgpl-sources-<hash>` GitHub releases beside the desktop downloads (LGPL 2.1 §6(d)), verified public by `.github/workflows/release.yml` before any desktop release is published. Electron's own LGPL components (FFmpeg and Blink's WebKit/KHTML files) are covered by a 3-year written offer in the desktop build's `licences.txt` (LGPL 2.1 §6(c)) rather than attaching multi-gigabyte Chromium/FFmpeg tarballs to every release.
 - **Privacy-respecting updates:** `createUpdates()` clears `electron-updater`'s `x-user-staging-id` header so update checks do not send a persistent per-install identifier to GitHub. **Restart to Update** closes the window *before* invoking `quitAndInstall()` so Electron's unsaved-changes confirmation runs before the installer terminates the process.
 
 ## Trade-Offs

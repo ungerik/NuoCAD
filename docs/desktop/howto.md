@@ -187,7 +187,7 @@ Build installable desktop packages or an unpacked app bundle in `dist/desktop/`,
 
 ### Troubleshooting
 
-- **`electron-package` fails with `package.json` or LGPL check errors:** Run `bash scripts/lgpl-sources.sh installed` to confirm the installed `replicad-opencascadejs` version matches `licenses/sources.txt`.
+- **`electron-package` fails with `package.json` or LGPL check errors:** Run `bash scripts/lgpl-sources.sh installed` to confirm the installed `replicad-opencascadejs` version matches `licenses/sources.txt`, and `scripts/kernel/fetch.sh` to get the kernel module of the checkout.
 - **Removing the macOS local signing identity:** Run `scripts/macos-local-signing.sh --remove` to revert local macOS builds to ad hoc signing.
 - **Why local builds show developer wording and disable auto-updates:** Only `--release` sets `VITE_DESKTOP_RELEASE=github` and writes `"updates": "install"` (or `"notify"`) into `electron/build.json`.
 

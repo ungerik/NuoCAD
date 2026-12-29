@@ -254,7 +254,8 @@ how many meshes have the same triangles.
 - **Tests that start a kernel of their own.** Forty-six tests listed by name under `OWN_KERNEL` in
   `tests/kernel-gate/left-out.ts` (`library` 6, `mcp` 6, `mcp-design-links` 6, `mcp-export-paths` 20, `mcp-extensions`
   5, `mcp-server` 2, `compare-picture` 1) call only the slice's methods, but on a kernel started through
-  `loadCadRuntime` or `loadParts` rather than `tests/support.ts`; they run on today's adapter whatever the switches say.
+  `loadCadRuntime` or `loadParts` rather than `tests/support.ts`; the switches do not reach them. They ran on today's adapter
+  until step KM3 (the switch) and run on the module since.
   One test of the frozen set runs in part on such a kernel (`tests/compare-designs.test.ts`, "nuocad-mcp > reads design
   files by their paths below its folder, and keeps none of them"). Tests that start a kernel in a process of their own
   were not seen and are in no list. Consequence for step KM0 (the kernel gate): these run on the new module only once

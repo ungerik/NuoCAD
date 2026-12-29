@@ -2,11 +2,12 @@
 
 A Rust interface in front of the libraries NuoCAD computes with, with TypeScript types generated from the Rust ones. The
 plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-occt-kernel-module.md). The app
-solves its sketches with it; its solids are still today's adapter's. What is here:
+builds its solids and solves its sketches with it. What is here:
 
 - **Solids:** OpenCascade (OCCT) as one WebAssembly module. The API is complete as types
   ([docs/kernel-api.md](../docs/kernel-api.md)). `MODULE_METHODS` in `src/kernel/module.ts` lists the operations that are
-  built, each compared with today's adapter, `src/kernel/replicad.ts`: the gate's
+  built, each compared with the adapter before it, `src/kernel/replicad.ts`, which stays selectable until step KM4 (removing
+  replicad): the gate's
   ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), and since step KM2 (moving the operations) those for solids and
   for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), the rounds and walls
   ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)), sweeps, revolves and lofts

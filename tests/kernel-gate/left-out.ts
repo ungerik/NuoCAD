@@ -20,8 +20,8 @@ export const LEFT_OUT: readonly { readonly file: string; readonly name: string; 
 export const NOT_COMPARED: typeof LEFT_OUT = LEFT_OUT.filter((x) => x.name);
 
 /** Tests that call only the slice's methods, too, but on a kernel they start themselves, as an embedding app or a server
- *  does (loadCadRuntime, loadParts), and not on the one of tests/support.ts that the harness replaces. They run on today's
- *  adapter whatever KERNEL says. Found on 2026-12-27 by recording every kernel that starts in the tests' own process; what
+ *  does (loadCadRuntime, loadParts), and not on the one of tests/support.ts that the harness replaces. They run on NuoCAD's
+ *  module since step KM3 (the switch), on today's adapter before it, whatever KERNEL says. Found on 2026-12-27 by recording every kernel that starts in the tests' own process; what
  *  a test starts in a process of its own was not seen. One test of the set runs in part on such a kernel:
  *  tests/compare-designs.test.ts, "nuocad-mcp > reads design files by their paths below its folder, and keeps none of
  *  them". */

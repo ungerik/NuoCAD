@@ -944,14 +944,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
-  families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
-  `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay. **2026-12-29:** all six families of KM2 are moved: solids and reads, with the size measured
+  families). Publishing the first module needs the owner's yes. **2026-12-29:** all six families of KM2 are moved: solids and reads, with the size measured
   again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
   (`docs/kernel-km2-rounds.md`), STEP files with solids from meshes and sections with outlines
   (`docs/kernel-km2-exchange-sections.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the
   owner, both answered), and surfaces (`docs/kernel-km2-surfaces.md`). The module still refuses a STEP body that mixes faces with
   surfaces and faces of triangles alone, which no test has.
+  **KM3 (the switch) is built (2026-12-29, `docs/kernel-km3-switch.md`):** the app, the tests and the package run on the
+  module. Next is KM4 (removing replicad).
+  - **The joins of `demos/construction-planes` take 70 ms in the module and 49 in replicad's adapter** (the comparison of a
+    join's result with what went in, `docs/kernel-km3-switch.md`). Look at it with the next change to the kernel's sources.
   - **After step KM3 (the switch), a fixed order for the colours of an assembly's STEP file** (owner, 2026-12-29): OCCT takes
     their order from memory addresses (`myMapCompMDGPR` in `STEPCAFControl_Writer.cxx`), so two exports of an unchanged
     design can differ. A patch of OCCT in `kernel/occt/patches/` writes them in a fixed order. The comparison of the two
@@ -1075,9 +1077,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   NVIDIA's, and one part of it was under "MIT OR Apache-2.0" before it moved into solidcore's workspace (the
   plan, "The geometry that follows solidcore"). A yes makes `kernel/geom-solidcore` smaller; no step waits for
   it.
-- **Before the first built module is published**: the root `LICENSE`, `NOTICE` and `package.json` now name
-  `kernel/`, `src/kernel/client/` and `src/kernel/generated/` as licensed apart (step KM1, 2026-12-28); only
-  nuocad.com's written offer remains to cover what linking NuoCAD's code with OCCT again takes (step KM3).
 - **To observe (owner, 2026-12-27: not built, kept in view):**
   - Recovery from a kernel crash by itself (the plan's step KM6, "Crashes and recovery"): a record of every body
     outside the kernel, a fresh kernel after a WebAssembly trap, and the same change retried once. Worth taking up

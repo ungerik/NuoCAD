@@ -38,6 +38,8 @@ fi
 need_tool cargo "https://rustup.rs (rustup reads the version from kernel/rust-toolchain.toml)"
 need_tool node "brew install node (≥ 22)"
 need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
+# The tests at the end run on the kernel module, too: said before anything long is built.
+[ "$BUILD_ONLY" = yes ] || "$HERE/fetch.sh" --check || exit 3
 
 # The generated TypeScript, before anything long is built.
 (cd "$ROOT/kernel" && cargo run --quiet --locked -p xtask -- types --check) || exit 1
