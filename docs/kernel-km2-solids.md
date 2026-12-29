@@ -15,8 +15,8 @@ Eleven of the 33 came with step KM0 (the kernel gate). This work moved the other
 | What was asked | Result |
 |---|---|
 | Every operation of the family is in the module, with its names, refusals, checks and part of the debug record | Done: all 33 are in `MODULE_METHODS` (`src/kernel/module.ts`) |
-| It agrees with today's adapter on every test and recorded session that uses it | EVERYTEST |
-| The gate's frozen set still agrees | FROZEN |
+| It agrees with today's adapter on every test and recorded session that uses it | It does: 9,736 tests, 109,963 calls of the 33 operations, no difference. Six of the tests ran into a time limit on a busy computer and passed when they ran again alone. More than 99.5% of the numbers of each operation are the same to the last bit; the rest are apart by at most 7 hundred-millionths of what the comparison allows |
+| The gate's frozen set still agrees | It does: 2,406 tests, no difference, and none either with unrelated memory allocated before each call |
 | What the built operations refused as "not supported yet" | Nothing of this family is left ("What was refused before", below) |
 | Every `solids` entry of `tests/kernel-gate/test-kinds.ts` has its replacement or its reason to go | Done ("The tests that cannot run on another kernel", below) |
 | The size, measured again | Projected for the whole module: 5.19 to 5.75 MB compressed, against a bound of 5.33. By what the lines of this family really added, about 5.2 ("Size", below) |
@@ -132,7 +132,7 @@ way: about 350 lines too few, so its projection was a little too high.
 
 | | |
 |---|---|
-| Agent work | HOURS |
+| Agent work | About five hours on 2026-12-29, the waiting for a computer shared with five other branches included |
 | Code | about 2,900 lines of Rust and 490 of C++ for the 1,545 lines of TypeScript, tests of the Rust among them |
 
 Most readings moved quickly. What took time was the boolean on twisted bodies, where the check for lost material depends on
