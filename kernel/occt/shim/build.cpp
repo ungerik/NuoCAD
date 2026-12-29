@@ -144,10 +144,8 @@ int nk_spline_edge(const double* poles, const double* weights, uint32_t count, c
 
 int nk_wire(const nk_shape* const* edges, uint32_t count, nk_shape** out) {
   NK_RECIPE({
-    // Where an edge joins on, OCCT raises the tolerance of the corner there, which can be a body's.
-    nk::Copies copies;
     BRepBuilderAPI_MakeWire wire;
-    for (uint32_t i = 0; i < count; i++) wire.Add(TopoDS::Edge(copies.cloned(edges[i]->shape)));
+    for (uint32_t i = 0; i < count; i++) wire.Add(TopoDS::Edge(edges[i]->shape));
     wire.Build();
     switch (wire.Error()) {
       case BRepBuilderAPI_WireDone: break;
@@ -156,7 +154,7 @@ int nk_wire(const nk_shape* const* edges, uint32_t count, nk_shape** out) {
       case BRepBuilderAPI_DisconnectedWire: throw nk::NotBuilt{"Failed to build the wire, disconnected wire"};
       default: throw nk::NotBuilt{"Failed to build the wire, unknown error"};
     }
-    *out = new nk_shape{copies.restored(wire.Wire())};
+    *out = new nk_shape{wire.Wire()};
   });
 }
 

@@ -29,17 +29,6 @@ const fn way(join: Join, all_faces: bool) -> OffsetWay {
 /// whose corners are sharp).
 const OFFSETS: [OffsetWay; 3] = [way(Join::Sharp, false), way(Join::Sharp, true), way(Join::Round, true)];
 
-/// A way with how its offset is asked and, by a detour, how much farther it goes first, as the debug record names it.
-fn told(name: &str, how: OffsetWay, past: f64) -> String {
-    let join = match how.join {
-        Join::Sharp => "sharp",
-        Join::Round => "round",
-    };
-    let crossed = if how.all_faces { ", all faces crossed" } else { "" };
-    let detour = if past > 0.0 { format!(", {} of the thickness too far and back", number(past)) } else { String::new() };
-    format!("{name} ({join}{crossed}{detour})")
-}
-
 /// The boolean of two shapes whose faces need no names.
 fn plain_boolean(kind: BooleanKind, a: &Shape, b: &Shape) -> Result<Shape> {
     let (a, b) = (Body::of(a.clone()), Body::of(b.clone()));
@@ -127,6 +116,22 @@ fn own(src: &Source) -> Result<(Shape, Shapes)> {
 }
 
 impl Wanted<'_> {
+    /// A way as the debug record names it: with the side and depth of the walls, how its offset is asked and, by a detour,
+    /// how much farther it goes first.
+    fn told(&self, name: &str, how: OffsetWay, past: f64) -> String {
+        let side = match self.side {
+            Side::Inward => "inward",
+            Side::Outward => "outward",
+        };
+        let join = match how.join {
+            Join::Sharp => "sharp",
+            Join::Round => "round",
+        };
+        let crossed = if how.all_faces { ", all faces crossed" } else { "" };
+        let detour = if past > 0.0 { format!(", {} of the thickness too far and back", number(past)) } else { String::new() };
+        format!("{name} ({} mm {side}, {join}{crossed}{detour})", number(self.t))
+    }
+
     /// The walls one way, `what`, builds, where they are right. `inset`: whether the way itself has checked the cavity's distance
     /// from the walls, closed, before it was opened.
     fn tried(&self, what: String, inset: bool, build: impl FnOnce() -> Result<Option<Shape>>) -> Result<Option<Right>> {
@@ -181,7 +186,7 @@ impl Wanted<'_> {
                     let made = if_built(Offset::new(&solid, side.sign() * t, *how, &open.iter().collect::<Vec<_>>()))?;
                     Ok(made.map(|made| made.shape()).transpose()?)
                 };
-                if let Some(out) = self.tried(told("OCCT's thick solid", *how, 0.0), false, build)? {
+                if let Some(out) = self.tried(self.told("OCCT's thick solid", *how, 0.0), false, build)? {
                     return Ok(Some(out));
                 }
             }
@@ -214,7 +219,7 @@ impl Wanted<'_> {
                             let opened = swept_on(&cavity.shape, out)?;
                             Ok(Some(plain_boolean(BooleanKind::Cut, &solid, &opened)?))
                         };
-                        if let Some(out) = self.tried(told("the body's inset, opened and cut out", *how, *past), true, build)? {
+                        if let Some(out) = self.tried(self.told("the body's inset, opened and cut out", *how, *past), true, build)? {
                             return Ok(Some(out));
                         }
                     }
@@ -229,7 +234,7 @@ impl Wanted<'_> {
                             let Some(cavity) = inset_of(piece, t, *how, *past, &[])? else { return Ok(None) };
                             Ok(Some(plain_boolean(BooleanKind::Cut, &solid, &cavity.shape)?))
                         };
-                        if let Some(out) = self.tried(told("the inset of the body carried on past its openings, cut out", *how, *past), true, build)? {
+                        if let Some(out) = self.tried(self.told("the inset of the body carried on past its openings, cut out", *how, *past), true, build)? {
                             return Ok(Some(out));
                         }
                     }
@@ -263,7 +268,7 @@ impl Wanted<'_> {
                 }
                 Ok(Some(out))
             };
-            if let Some(out) = self.tried(told("the grown body less the body", *how, 0.0), false, build)? {
+            if let Some(out) = self.tried(self.told("the grown body less the body", *how, 0.0), false, build)? {
                 return Ok(Some(out));
             }
         }

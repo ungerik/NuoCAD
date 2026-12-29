@@ -14,7 +14,7 @@ use nuocad_kernel_api::{FaceOrigin, History, Topology, Vec3};
 use nuocad_kernel_geom::js::{number, significant, sort_by, to_precision};
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::vec3::{by_place, dist};
-use nuocad_kernel_occt::{BooleanKind, Code, Kind, Shape, Shapes, face_in_plane, general_fuse, hollow_solid, line, ruled, sewn, solid_of_shell, wire};
+use nuocad_kernel_occt::{BooleanKind, Code, Kind, Shape, Shapes, Working, face_in_plane, general_fuse, hollow_solid, line, ruled, sewn, solid_of_shell, wire};
 use std::collections::HashMap;
 use std::slice::from_ref;
 
@@ -36,7 +36,10 @@ pub fn thicken(shape: &Shape, names: &Topology, thickness: f64, symmetric: bool)
         if let Some(why) = collapses(shape, thickness, symmetric, &names.faces, Verb::Thickening)? {
             return Err(fails(why));
         }
-        let faces = faces_of(shape)?;
+        // The walls are made from the surface's own edges, and OCCT writes into those.
+        let mut working = Working::of(shape)?;
+        let shape = working.shape()?;
+        let faces = faces_of(&shape)?;
         let source = Source { names, places: Places::of(&faces), faces };
         // Each shell on its own (a profile's outer loop and its hole are two): each closes into a solid of its own.
         let (mut solids, mut placed) = (Shapes::new(), Vec::new());
@@ -51,7 +54,7 @@ pub fn thicken(shape: &Shape, names: &Topology, thickness: f64, symmetric: bool)
         if let Some(why) = overlap(&solids)? {
             return Err(fails(why));
         }
-        let out = together(&solids)?;
+        let out = working.restored(&together(&solids)?)?;
         trace::built(&out);
         let (open, volume) = (open_edge_count(&out)?, volume_of(&out)?.0);
         if !trace::check("the thickened body closes", open == 0 && volume > 0.0) {

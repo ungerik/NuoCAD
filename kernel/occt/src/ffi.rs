@@ -75,6 +75,10 @@ pub struct nk_chamfer {
     _opaque: [u8; 0],
 }
 #[repr(C)]
+pub struct nk_working {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
 pub struct nk_normals {
     _opaque: [u8; 0],
 }
@@ -198,6 +202,10 @@ unsafe extern "C" {
     pub fn nk_chamfer_made(made: *mut nk_chamfer, part: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_chamfer_free(made: *mut nk_chamfer);
     pub fn nk_draft_faces(shape: *const nk_shape, faces: *const *const nk_shape, pulls: *const f64, count: u32, origin3: *const f64, normal3: *const f64, angle: f64, parts: *const *const nk_shape, part_count: u32, out: *mut *mut nk_shape, now: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_working_new(shape: *const nk_shape, out: *mut *mut nk_working) -> c_int;
+    pub fn nk_working_shape(of: *const nk_working, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_working_restored(of: *mut nk_working, made: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_working_free(of: *mut nk_working);
     pub fn nk_normals_new(face: *const nk_shape, out: *mut *mut nk_normals) -> c_int;
     pub fn nk_normals_at(of: *const nk_normals, u: f64, v: f64, point3: *mut f64, normal3: *mut f64) -> c_int;
     pub fn nk_normals_free(of: *mut nk_normals);

@@ -52,16 +52,14 @@ describe("a deadline", () => {
   });
 
   it("stops a long shell, and leaves its body as it was", async () => {
-    const kernel = await openModule(), { join } = holedPlates(kernel, FEW), made = kernel.request(join);
-    if (!made.ok) throw new Error(made.failure.detail);
-    const body = (made.value as BooleanResult).body!;
-    const shell = { op: "shell", body, open: [], options: { thickness: 0.2, direction: "outside", tangentChain: false } } as const;
+    const kernel = await openModule(), { a: body } = holedPlates(kernel, FEW);
+    const shell = { op: "shell", body, open: [], options: { thickness: 0.5, direction: "inside", tangentChain: false } } as const;
     const bytes = () => {
       const r = kernel.request({ op: "writeBodies", bodies: [body] });
       return r.ok ? [...r.value] : null;
     };
     const before = bytes(), t0 = performance.now();
-    kernel.request(shell);
+    expect(kernel.request(shell).ok).toBe(true);
     // Halved until it stops one: the first run is the slowest.
     let failure: Failure | null = null;
     for (let deadlineMs = Math.floor((performance.now() - t0) / 2); !failure; deadlineMs = Math.floor(deadlineMs / 2)) {

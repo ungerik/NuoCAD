@@ -66,6 +66,29 @@ impl Drop for Chamfer {
     }
 }
 
+/// A copy of a shape on the same surfaces and curves, for an operation of several steps that write into what they are given.
+pub struct Working(NonNull<ffi::nk_working>);
+
+impl Working {
+    pub fn of(shape: &Shape) -> Result<Self> {
+        let mut out = null_mut();
+        done(unsafe { ffi::nk_working_new(shape.raw(), &raw mut out) })?;
+        Ok(Self(NonNull::new(out).expect("the shim hands out a copy when it says it did")))
+    }
+    pub fn shape(&self) -> Result<Shape> {
+        Shape::made(|out| unsafe { ffi::nk_working_shape(self.0.as_ptr(), out) })
+    }
+    /// What was made from the copy, with the original in place of each part that is still like it but for rounding.
+    pub fn restored(&mut self, made: &Shape) -> Result<Shape> {
+        Shape::made(|out| unsafe { ffi::nk_working_restored(self.0.as_ptr(), made.raw(), out) })
+    }
+}
+impl Drop for Working {
+    fn drop(&mut self) {
+        unsafe { ffi::nk_working_free(self.0.as_ptr()) }
+    }
+}
+
 /// A face whose points and normals are read at many places.
 pub struct Normals(NonNull<ffi::nk_normals>);
 

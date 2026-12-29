@@ -34,6 +34,11 @@ struct nk_offset {
   nk::Copies copies;
 };
 
+struct nk_working {
+  nk::Copies copies;
+  TopoDS_Shape shape;
+};
+
 struct nk_normals {
   BRepGProp_Face face;
 };
@@ -54,6 +59,28 @@ int nk_normals_at(const nk_normals* of, double u, double v, double* point, doubl
 }
 
 void nk_normals_free(nk_normals* of) { delete of; }
+
+int nk_working_new(const nk_shape* shape, nk_working** out) {
+  NK_RECIPE({
+    auto made = std::make_unique<nk_working>();
+    made->shape = made->copies.cloned(shape->shape);
+    *out = made.release();
+  });
+}
+
+int nk_working_shape(const nk_working* of, nk_shape** out) {
+  NK_RECIPE({ *out = new nk_shape{of->shape}; });
+}
+
+int nk_working_restored(nk_working* of, const nk_shape* made, nk_shape** out) {
+  NK_RECIPE({
+    of->copies.changed();
+    // Far below any tolerance, and far above what a step rounds.
+    *out = new nk_shape{of->copies.restored(made->shape, 1e-10)};
+  });
+}
+
+void nk_working_free(nk_working* of) { delete of; }
 
 int nk_draft_faces(const nk_shape* shape, const nk_shape* const* faces, const double* pulls, uint32_t count, const double* origin, const double* normal, double angle, const nk_shape* const* parts, uint32_t part_count, nk_shape** out, nk_shapes** now) {
   NK_RECIPE({
@@ -124,17 +151,15 @@ void nk_offset_free(nk_offset* made) { delete made; }
 
 int nk_face_in_plane(const nk_shape* outer, const nk_shape* hole, nk_shape** out) {
   NK_RECIPE({
-    // OCCT raises the tolerances of the wire's own edges and corners here, which can be a body's.
-    nk::Copies copies;
-    BRepBuilderAPI_MakeFace face(TopoDS::Wire(copies.cloned(outer->shape)), true);
+    BRepBuilderAPI_MakeFace face(TopoDS::Wire(outer->shape), true);
     if (!face.IsDone()) throw nk::NotBuilt{"the outline does not lie in one plane"};
     if (hole) {
-      face.Add(TopoDS::Wire(copies.cloned(hole->shape)));
+      face.Add(TopoDS::Wire(hole->shape));
       ShapeFix_Face fix(face.Face());
       fix.FixOrientation();
-      *out = new nk_shape{copies.restored(fix.Face())};
+      *out = new nk_shape{fix.Face()};
     } else {
-      *out = new nk_shape{copies.restored(face.Face())};
+      *out = new nk_shape{face.Face()};
     }
   });
 }
