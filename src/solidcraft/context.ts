@@ -18,9 +18,11 @@ import { Reads } from "./reads.js";
 
 export const ROOT = "root";
 
-/** How the sketch solver says that it crashed, or is starting again after that (src/kernel/client/sketch.ts), and that it
- *  does not take a sketch (kernel/sketch/src/fault.rs). */
-const SOLVER_GONE = /the sketch solver crashed/, TOO_LARGE = /the sketch joins \d+ unknowns \(point coordinates and radii\)/;
+/** How the sketch solver says that it crashed (src/sketch/kernel-solver.ts) or is starting again after that
+ *  (src/kernel/client/sketch.ts), and that a sketch is too large for it (kernel/sketch/src/fault.rs). Whole sentences that end
+ *  a refusal: a name of the file's that holds one stands in quotes there. */
+const SOLVER_GONE = /the sketch solver crashed (?:\(.*to report the fault|and is starting again; try the step again)$/s;
+const TOO_LARGE = /the sketch joins \d+ unknowns \(point coordinates and radii\) in one connected group.*of its patterns$/s;
 
 /** The solver crashed on this or on an earlier sketch (PilotCadOps.solverCrashes tells which), and may need a moment to
  *  start again. */
@@ -88,9 +90,9 @@ export class Context {
   /** The features, which remember what is read of them. */
   readonly features: readonly Json[];
   readonly reads = new Reads();
-  /** Upstream sketches NuoCAD's solver does not take, by feature id, and why: they are drawn without what would have
-   *  to be solved. */
-  readonly unsolved = new Map<number, string>();
+  /** Upstream sketches NuoCAD's solver does not take, and why: they are drawn without what would have to be
+   *  solved. */
+  readonly unsolved = new Map<Json, string>();
   /** How many pieces each body was in after the last step looked at, by the step that made the body; one where absent. */
   readonly pieces = new Map<string, number>();
   private readonly changes = new Map<string, Set<string>>();
@@ -140,8 +142,8 @@ export class Context {
     const params = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, this.reads.raw(v)]));
     const intent = `From solidcraft: ${nameOf(this.current)}`.slice(0, MAX_INTENT_CHARS);
     const r = this.ops.batch([{ command, params, intent }], { intent, expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
-    if (!r.ok && this.solverGone(r.error.what)) throw new SolverGone(r.error.what);
-    if (!r.ok && TOO_LARGE.test(r.error.what) && !this.unsolved.has(Number(this.current["id"]))) throw new TooLarge(r.error.what);
+    if (!r.ok && SOLVER_GONE.test(r.error.what)) throw new SolverGone(r.error.what);
+    if (!r.ok && TOO_LARGE.test(r.error.what) && !this.unsolved.has(this.current)) throw new TooLarge(r.error.what);
     if (!r.ok) throw new LeftOut(r.error.what.replace(/^batch step 0 \([^)]*\): /, "").replace(/^step \S+ \([^)]*\) (?:is unbuildable|cannot be built): /, ""));
     this.done++;
     if (r.value.feature) {
@@ -165,12 +167,6 @@ export class Context {
     for (const a of this.added.splice(0)) this.ops.dropAsset(a);
   }
 
-  /** Whether a refusal comes from a crash of the solver. A name in the file can hold the same words, so one must have
-   *  happened. */
-  private solverGone(what: string): boolean {
-    return this.ops.solverCrashes > 0 && SOLVER_GONE.test(what);
-  }
-
   /** How many steps stand. */
   private done = 0;
   /** Where the design stands now, for `backTo`. */
@@ -180,7 +176,7 @@ export class Context {
   /** Takes back the last step; false when that is refused. */
   undo(): boolean {
     const r = this.ops.undo({ intent: "From solidcraft: taken back", expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
-    if (!r.ok && this.solverGone(r.error.what)) throw new SolverGone(r.error.what);
+    if (!r.ok && SOLVER_GONE.test(r.error.what)) throw new SolverGone(r.error.what);
     if (r.ok) this.done--;
     return r.ok;
   }

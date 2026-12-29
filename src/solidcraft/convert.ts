@@ -62,7 +62,7 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
   /** Converts a feature. Where the solver does not take its sketch, once more without what would have to be solved; and as
    *  often as it takes while the solver only starts again after a crash. */
   const feature = async (x: Json, type: string, convert: (c: Context, x: Json) => void): Promise<boolean> => {
-    const mark = c.mark, id = Number(x["id"]);
+    const mark = c.mark;
     for (let look = 0; look < SOLVER_LOOKS; look++) {
       const crashes = ops.solverCrashes;
       let took: string | null;
@@ -80,11 +80,12 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
       }
       if (!(await takeBack(mark))) break;
       if (took === null) continue;
-      if (c.unsolved.has(id)) {
-        leave(nameOf(x), type, `${took} again`);
+      const had = c.unsolved.get(x);
+      if (had !== undefined) {
+        leave(nameOf(x), type, `${had}; without its constraints it crashed the solver`);
         return false;
       }
-      c.unsolved.set(id, took);
+      c.unsolved.set(x, took);
     }
     leave(nameOf(x), type, "NuoCAD's sketch solver crashed and did not start again");
     return false;
@@ -437,7 +438,7 @@ function drawSketch(c: Context, x: Json, step: string, sketch: Json, drawn: Draw
     return mine;
   };
   // A sketch the solver does not take is drawn where upstream had it, on points that do not move.
-  const plain = c.unsolved.get(Number(x["id"]));
+  const plain = c.unsolved.get(x);
   const points = [...kept.points, ...drawn.points].map((p) => ({ ...p, id: claim(p.id!), ...(plain ? { fixed: true } : {}) }));
   const named = (id: string): string => ids.get(id) ?? id;
   const curves = [...kept.curves, ...drawn.curves].map((k) => renamed(k, claim(k.id!), named));

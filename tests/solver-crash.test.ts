@@ -131,7 +131,7 @@ describe("a crash while a solidcraft design is converted", () => {
     expect(volumes).toEqual({ Cube: expect.closeTo(1, 9) });
     expect(ops.sketches()).toEqual([]);
     expect(report.left_out.map((l) => l.feature)).toEqual(["Sketch1", "Extrude2"]);
-    expect(report.left_out[0]!.why).toBe("NuoCAD's sketch solver crashed on it again");
+    expect(report.left_out[0]!.why).toBe("NuoCAD's sketch solver crashed on it; without its constraints it crashed the solver");
   });
 
   it("waits for a solver that starts again after an earlier crash, and keeps the constraints", async () => {
@@ -150,10 +150,18 @@ describe("a crash while a solidcraft design is converted", () => {
     expect(ops.sketches()[0]!.constraints.map((k) => k.kind.kind)).toEqual(["equal"]);
   });
 
-  it("is not taken for one because a name in the file says so", async () => {
-    const { report } = await converted(documentOf([held("the sketch solver crashed"), { ...held("THE SKETCH SOLVER CRASHED"), id: 4 }], { params: [{ name: "the sketch solver crashed", expression: "1 mm" }] }), (await fragile()).solver);
-    expect(report.converted).toBe(2);
-    expect(report.left_out.map((l) => l.type)).toEqual(["parameter"]);
+  it("is not taken for one, nor a sketch for too large, because a name in the file says so", async () => {
+    // A name that differs in its case only is refused in a sentence that quotes the other.
+    for (const name of ["the sketch solver crashed", "the sketch joins 10 unknowns (point coordinates and radii)"]) {
+      const { solver, crashes } = await fragile();
+      const m = emptySketch();
+      addLineAt(m, { pos: [0, 0] }, { pos: [10, 3] });
+      crashes.due = 1;
+      expect(() => solver.solve(m)).toThrow("a panic on request");
+      const { ops, report } = await converted(documentOf([held(name), { ...held(name.toUpperCase()), id: 4 }], { params: [{ name, expression: "1 mm" }] }), solver);
+      expect(report.left_out.map((l) => l.type)).toEqual(["parameter"]);
+      expect(ops.sketches().map((s) => s.constraints.length)).toEqual([1, 1]);
+    }
   });
 });
 

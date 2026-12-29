@@ -114,6 +114,14 @@ describe("bodies are solidcraft's", () => {
   });
 });
 
+describe("a feature that cannot be read", () => {
+  it("costs itself only, whatever stands for its number", async () => {
+    const { report, volumes } = await converted(documentOf([{ id: { toString: null }, type: "sketch", name: "Odd", plane: { type: "origin", name: "XY" }, sketch: {} }, box(2, "B", [0, 0, 0], [1, 1, 1])]));
+    expect(volumes).toEqual({ B: expect.closeTo(1, 9) });
+    expect(report.left_out.map((l) => l.feature)).toEqual(["Odd"]);
+  });
+});
+
 describe("a sketch too large for the solver", () => {
   it("is drawn without its constraints, and what follows it is built", async () => {
     // A closed chain of short lines, more unknowns (two for each point) in one group than the solver takes.
