@@ -4,9 +4,12 @@
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "../../src/kernel/types.js";
 import { at, FLAT, plate } from "./exercise.js";
-import { openModule } from "./module.js";
+import { MODULE_FOLDER, openModule } from "./module.js";
 
 const kernel = await openModule();
+
+// The address sanitizer makes a fillet about a hundred times slower. The calls are as many in every build.
+const HOLES = MODULE_FOLDER.endsWith("-asan") ? [4, 8, 12] : [16, 34, 52];
 
 /** The calls of the last operation, those of one function in a row taken as one. */
 const calls = () => kernel.instance.debugArea()!.calls.at(-1)!.order;
@@ -29,7 +32,7 @@ describe("how often a fillet calls OCCT", () => {
       return calls();
     };
     // As many holes more cost the same on a small plate as on a larger one.
-    const [few, some, many] = [counted(16), counted(34), counted(52)];
+    const [few, some, many] = HOLES.map(counted) as [number, number, number];
     expect(some).toBeGreaterThan(few);
     expect(many - some).toBeLessThan(1.05 * (some - few));
   });
