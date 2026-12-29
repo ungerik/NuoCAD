@@ -19,7 +19,7 @@ import {
   KernelFailure, MIN_LENGTH_MM,
   type BlendSide, type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type CornerShape, type CornerSide, type CornerTrim,
   type CylinderAxis, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type ExtendLimit, type ExtendMode, type ExtendOptions, type Extent,
-  type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type LoftSection,
+  type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type LoftSection,
   type Measures, type NamedBody, type NetworkCurve, type PatchContinuity, type PatchEdge, type PlanarAxis, type PlanarPath, type PointToSkin,
   type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment, type RevolveSpan, type RoledBody, type RuledOptions, type SegmentChain,
   type SpacePath, type SpacePiece, type SplitCut, type SplitEdges, type SplitLumps, type StepFrame, type StepRead, type StepUp, type StitchOptions,
@@ -32,7 +32,7 @@ export const MODULE_METHODS = [
   "primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
   "extrudeSheet", "revolveSheet", "sweepSheet", "loftSheet", "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend",
   "ruled", "blend", "matchSurface", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "fairFaces",
-  "lumps", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
+  "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
   "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges",
   "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
 ] as const satisfies readonly Method[];
@@ -155,6 +155,10 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     this.alive("lumps");
     if (isMeshBody(body)) return [body];
     return this.run(this.ask("lumps", body), "1 body");
+  }
+
+  faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
+    return this.run(this.ask("faceSetTool", body, faces.map(place), roles), `${faces.length} faces`);
   }
 
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {

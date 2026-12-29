@@ -2,12 +2,13 @@
 //! `paramStep`, `grownFace`, `mergedFaces`, `keptPieceWith`, `maxDistanceFrom`, `facingWith`, `quadFace`, `stepForLength`,
 //! `taylorStrip`, `lawStrip` and `planarGrown` of src/kernel/replicad.ts.
 
-use super::cut::{Tool, centre_of, cutter_of, extended_face, nearest_face, pick_tolerance, reach_past, split_by};
+use super::cut::{Tool, cutter_of, extended_face, nearest_face, pick_tolerance, split_by};
 use super::edges::closed_loop;
 use super::extend_meets::{Grew, extension_meets};
 use super::join::{Named, closed_shells_solid, sheet_of};
 use super::topology::{Placed, Traces, carried_topology, face_points, traces_of};
 use super::{Op, Source, distinct};
+use crate::extended::{centre_of, reach_past};
 use crate::fault::{Explain, Fault, Result};
 use crate::parts::{edges_of, free_edges, inside_point, point_text, size_of, solid_count};
 use crate::trace;

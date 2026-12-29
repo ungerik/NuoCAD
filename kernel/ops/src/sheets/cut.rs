@@ -1,16 +1,17 @@
-//! Surface bodies cut. Translated from `trim`, `trimCutter`, `extendedFace`, `reachPast`, `insideTest`, `splitBy` and
+//! Surface bodies cut. Translated from `trim`, `trimCutter`, `insideTest`, `splitBy` and
 //! `cutTopology` of src/kernel/replicad.ts.
 
 use super::join::{Named, shell_of};
 use super::topology::{Placed, carried_topology, face_points, nearest, traces_of};
 use super::{ByPart, Groups, Op, Source, json_points};
+use crate::extended::{self, centre_of, reach_past};
 use crate::fault::{Explain, Result};
 use crate::parts::{edges_of, free_edges, inside_any, inside_point, point_text, size_of, solid_count, together};
 use crate::trace;
 use crate::wires::{chain_wire, in_space};
 use nuocad_kernel_api::{Frame, NamedPoint, SegmentChain, Topology, TrimKeep, Vec3};
 use nuocad_kernel_geom::vec3::{along, dist, dot, length, scale, sub, unit_or_zero};
-use nuocad_kernel_occt::{Kind, Range, Shape, Shapes, Splitter, face_over, plane_face, prism, solid_of_shell};
+use nuocad_kernel_occt::{Kind, Shape, Shapes, Splitter, plane_face, prism, solid_of_shell};
 use std::cell::RefCell;
 
 /// What a surface is cut with, or goes up to.
@@ -62,17 +63,6 @@ pub fn pick_tolerance(size: f64) -> f64 {
     ((if size.is_finite() && size > 0.0 { size } else { 1.0 }) * 1e-4).max(1e-5)
 }
 
-/// The centre of a shape's box.
-pub fn centre_of(shape: &Shape) -> Result<Vec3> {
-    let [a, b] = shape.bounds()?;
-    Ok([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0])
-}
-
-/// How far past a body, and a point it is cut near, a cutting plane or surface has to reach to cross all of it.
-pub fn reach_past(shape: &Shape, at: Vec3) -> Result<f64> {
-    Ok(4.0 * (size_of(shape)? + dist(centre_of(shape)?, at)) + 10.0)
-}
-
 /// The shape a tool cuts `sheet` with.
 pub fn cutter_of(tool: Tool, sheet: &Shape, op: Op) -> Result<Shape> {
     match tool {
@@ -100,22 +90,11 @@ pub fn cutter_of(tool: Tool, sheet: &Shape, op: Op) -> Result<Shape> {
     }
 }
 
-/// A face of a body as its whole surface: a direction that closes one whole turn from where the face starts, one without an
-/// end `reach` past the face both ways, any other to its own bounds.
+/// A face of a body as its whole surface, `reach` past the face where the surface has no end.
 pub fn extended_face(body: &Shape, index: usize, reach: f64, op: Op) -> Result<Shape> {
     let faces = body.explore(Kind::Face)?;
     let face = faces.get(index).ok_or_else(|| op.refused(format!("the tool body has no face {index}")))?;
-    let (own, periods) = face.surface_bounds()?;
-    let used = face.range()?;
-    let span = |period: Option<f64>, own: [f64; 2], used: [f64; 2]| {
-        if let Some(period) = period {
-            return [used[0], used[0] + period];
-        }
-        let ends = |x: f64| x.is_finite() && x.abs() < 1e50;
-        [if ends(own[0]) { own[0] } else { used[0] - reach }, if ends(own[1]) { own[1] } else { used[1] + reach }]
-    };
-    let range = Range { u: span(periods[0], own.u, used.u), v: span(periods[1], own.v, used.v) };
-    op.or_not_built(face_over(face, range), "the tool face's surface could not be extended")
+    extended::extended_face(face, reach, |detail| op.not_built(detail))
 }
 
 /// Tells whether points lie inside a solid, or a surface that closes.

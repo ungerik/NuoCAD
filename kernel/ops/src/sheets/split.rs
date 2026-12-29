@@ -1,10 +1,11 @@
 //! A body cut apart into several. Translated from `splitShape`, `splitCutter`, `extendedChain` and `joinedLumps` of
 //! src/kernel/replicad.ts.
 
-use super::cut::{InsideTest, Tool, centre_of, cutter_of, pick_tolerance, reach_past, split_by};
+use super::cut::{InsideTest, Tool, cutter_of, pick_tolerance, split_by};
 use super::join::{Named, shell_of};
 use super::topology::{Placed, carried_topology, face_points};
 use super::{ByPart, Op, Source, distinct};
+use crate::extended::{centre_of, reach_past};
 use crate::fault::{Explain, Result, not_built};
 use crate::measure::area_of;
 use crate::names::{faces_named, named_topology};

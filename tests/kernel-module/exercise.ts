@@ -55,6 +55,9 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   ask({ op: "faceStays", a: body, face: top(cut.topology), b: block.body, other: top(block.topology), between: [] });
   surfaces(ask);
   ask({ op: "lumps", body });
+  // The hole's wall alone: with its two mouths closed, the space of the hole.
+  const wall = cut.topology.faces.find((f) => f.role === "side")!.index;
+  ask({ op: "faceSetTool", body, faces: [wall], roles: cut.topology.faces.map((f) => f.role) });
   ask({ op: "faceSlab", body, at: [3, 3, 10], from: 0, to: 2 });
   ask({ op: "triangles", body, tolerance: 0.1 });
   const rim: Vec3 = [19, 10, 10];
