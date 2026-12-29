@@ -2,6 +2,7 @@
 // its tests: a plane's (or a line's) control net has zero thin-plate energy, so a bumped net must come back to it exactly,
 // its held layers bit for bit as they were, and a tolerance must bound how far any control point moves.
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { combinedReport, fairNet, localBasis, MAX_FAIR_POINTS, type ControlNet, type FairOptions } from "../src/kernel/fair.js";
 import type { Vec3 } from "../src/kernel/types.js";
@@ -231,5 +232,20 @@ describe("fairing a control net", () => {
       { energyBefore: 4, energyAfter: 1, steps: 1, movement: 0.25, energyTrace: [1] },
     ]);
     expect(r).toEqual({ energyBefore: 14, energyAfter: 3, steps: 2, movement: 0.5, energyTrace: [6, 3] });
+  });
+
+  // Value: protects=the commands and the kernel module fair alike: these are the numbers that the Rust copy of the fairing
+  // (kernel/geom/src/fair.rs) is held to as well; fails_when=one of the two changes alone; why_new=the fairing exists
+  // twice from step KM2 of the kernel plan on; seam=fairNet; no_claim=OCCT faces.
+  it("fairs the nets of the shared vectors as the kernel module does", () => {
+    const cases = JSON.parse(readFileSync(new URL("../kernel/geom/vectors/fair.json", import.meta.url), "utf8")) as { name: string; net: ControlNet; options: FairOptions; fair: ReturnType<typeof fairNet> }[];
+    expect(cases.length).toBeGreaterThan(5);
+    for (const { name, net, options, fair } of cases) {
+      const { points, report, moved } = fairNet(net, options);
+      expect([moved, report.steps, report.energyTrace.length], name).toEqual([fair.moved, fair.report.steps, fair.report.energyTrace.length]);
+      expect(worst(points, fair.points), name).toBeLessThan(1e-9);
+      expect(Math.abs(report.energyAfter - fair.report.energyAfter), name).toBeLessThan(1e-9 * (1 + report.energyBefore));
+      expect(Math.abs(report.movement - fair.report.movement), name).toBeLessThan(1e-9);
+    }
   });
 });

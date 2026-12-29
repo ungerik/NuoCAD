@@ -45,6 +45,7 @@ name = "nuocad-kernel-geom"
 version = "0.0.0"
 dependencies = [
  "nuocad-kernel-api",
+ "serde_json",
 ]
 
 [[package]]
