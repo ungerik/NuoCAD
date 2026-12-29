@@ -20,7 +20,7 @@ import {
 } from "./types.js";
 
 /** The methods the module has. */
-export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep"] as const satisfies readonly Method[];
+export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "fullRound", "draftFaces", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep"] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
 const MODELLING_RANGE_MM = 1e7;
@@ -74,6 +74,19 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const asked = this.ask("fillet", body, edges, radius, names, namedOn);
     this.finite([radius], "fillet", `radius must be finite and at least ${MIN_LENGTH_MM} mm`, () => `radius ${radius}`);
     return this.run(asked, `radius ${radius} on ${edges === "all" ? "all" : edges.length} edges`);
+  }
+
+  fullRound(body: Body, faces: readonly [number, number, number], names?: FilletNames): { body: Body; topology: Topology; radius: number } {
+    const asked = this.ask("fullRound", body, faces, names), summary = `faces ${faces.join(", ")}`;
+    this.places(faces, "fullRound", summary);
+    return this.run(asked, summary);
+  }
+
+  draftFaces(body: Body, topology: Topology, faces: readonly { readonly index: number; readonly pull: Vec3 }[], neutral: { readonly origin: Vec3; readonly normal: Vec3 }, degrees: number): { body: Body; topology: Topology } {
+    const asked = this.ask("draftFaces", body, topology, faces, neutral, degrees), summary = `${faces.length} faces by ${degrees}°`;
+    this.places(faces.map((x) => x.index), "draft", summary);
+    this.finite([degrees, ...faces.flatMap((x) => x.pull), ...neutral.origin, ...neutral.normal], "draft", "the angle, the pulls and the neutral plane must be finite", () => summary);
+    return this.run(asked, summary, "draft");
   }
 
   tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance = 0.01): TessellationFor<P> {

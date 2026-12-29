@@ -5,4 +5,5 @@ pub mod js;
 pub mod mesh;
 pub mod points;
 pub mod profile;
+pub mod shell_samples;
 pub mod vec3;

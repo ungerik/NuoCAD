@@ -9,12 +9,14 @@ mod files;
 mod measure;
 mod read;
 mod shape;
+mod walls;
 
 pub use build::{Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, closed_solid, draft, face_on, flat_face, line, primitive, prism, spline, wire};
 pub use files::{Step, read_shapes, write_shapes};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
+pub use walls::{Chamfer, Join, Offset, OffsetWay, Second, draft_faces, face_in_plane, general_fuse, hollow_solid, ruled, sewn, split, unified};
 
 use std::ffi::{CStr, c_char, c_int};
 

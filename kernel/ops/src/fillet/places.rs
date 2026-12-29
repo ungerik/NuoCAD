@@ -45,6 +45,15 @@ pub fn edge_owners(faces: &[Shape]) -> Result<Vec<Owned>> {
 /// A flat face's plane: a point of it, and its normal out of the material.
 type Plane = Option<(Vec3, Vec3)>;
 
+/// The plane of a flat face; none for another one.
+pub fn plane_of(face: &Shape) -> Result<Plane> {
+    if !face.is_plane()? {
+        return Ok(None);
+    }
+    let at = face.face_point(0.5, 0.5)?;
+    Ok(Some((at, normal_near(face, at)?)))
+}
+
 /// The faces of a body and which of them each of its edges joins.
 pub struct Skin {
     pub faces: Shapes,
@@ -63,13 +72,7 @@ impl Skin {
         if let Some(known) = self.planes[k].get() {
             return Ok(*known);
         }
-        let face = &self.faces[k];
-        let found = if face.is_plane()? {
-            let at = face.face_point(0.5, 0.5)?;
-            Some((at, normal_near(face, at)?))
-        } else {
-            None
-        };
+        let found = plane_of(&self.faces[k])?;
         Ok(*self.planes[k].get_or_init(|| found))
     }
 

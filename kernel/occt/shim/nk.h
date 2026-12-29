@@ -265,6 +265,63 @@ int nk_fillet_image(nk_fillet* made, const nk_shape* face, int* gone, nk_shapes*
 int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out);
 void nk_fillet_free(nk_fillet* made);
 
+/* A bevel on edges, on a copy of the shape as a round's. Each edge that is added brings those that run smoothly on from it:
+ * a chain. */
+typedef struct nk_chamfer nk_chamfer;
+int nk_chamfer_new(const nk_shape* shape, nk_chamfer** out);
+/* The same distance along both faces. */
+int nk_chamfer_add(nk_chamfer* made, const nk_shape* edge, double distance);
+/* `distance` along `face`, and `second` along the other one or, with `angle`, the bevel's angle to `face` in radians. */
+int nk_chamfer_add_along(nk_chamfer* made, const nk_shape* edge, const nk_shape* face, double distance, double second, int angle);
+int nk_chamfer_takes(const nk_chamfer* made, const nk_shape* edge, int* out);
+uint32_t nk_chamfer_chains(const nk_chamfer* made);
+int nk_chamfer_edges(const nk_chamfer* made, uint32_t chain, nk_shapes** out);
+/* Builds it. */
+int nk_chamfer_shape(nk_chamfer* made, nk_shape** out);
+/* What became of a face of the shape, as nk_boolean_image. */
+int nk_chamfer_image(nk_chamfer* made, const nk_shape* face, int* gone, nk_shapes** out);
+/* The faces the bevel of an edge or a corner made. */
+int nk_chamfer_made(nk_chamfer* made, const nk_shape* part, nk_shapes** out);
+void nk_chamfer_free(nk_chamfer* made);
+
+/* ---- Walls and offsets (walls.cpp) ---- */
+
+/* Faces of a solid leaned by `angle` radians, each along its own pull of three numbers, about the lines where they meet the
+ * plane through `origin3` square to `normal3`; per part what became of it. */
+int nk_draft_faces(const nk_shape* shape, const nk_shape* const* faces, const double* pulls, uint32_t count, const double* origin3, const double* normal3, double angle, const nk_shape* const* parts, uint32_t part_count, nk_shape** out, nk_shapes** now);
+
+/* A shell or solid offset along its faces' normals, on a copy; with `opened` a solid's walls, open at these faces. Where
+ * faces grow apart they meet at their intersection, or with `arcs` in a round. `intersection`: all faces are crossed with
+ * each other, not only neighbours. */
+typedef struct nk_offset nk_offset;
+int nk_offset_new(const nk_shape* shape, double distance, double tolerance, int intersection, int arcs, const nk_shape* const* opened, uint32_t count, nk_offset** out);
+int nk_offset_shape(nk_offset* made, nk_shape** out);
+/* The parts of one kind that were made of or from a part of the shape. */
+int nk_offset_images(nk_offset* made, const nk_shape* part, int kind, nk_shapes** out);
+void nk_offset_free(nk_offset* made);
+
+/* A face in the plane of a wire, less a hole where `hole` is not null. */
+int nk_face_in_plane(const nk_shape* outer, const nk_shape* hole, nk_shape** out);
+/* A face on another's surface between parameters: u from, u to, v from, v to. */
+int nk_face_between(const nk_shape* face, const double* range4, nk_shape** out);
+/* Straight lines from one edge to another. */
+int nk_ruled(const nk_shape* a, const nk_shape* b, nk_shape** out);
+/* Shapes sewn where their edges lie together. */
+int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out);
+/* The solid between two closed shells that both face outward. */
+int nk_hollow_solid(const nk_shape* outer, const nk_shape* inner, nk_shape** out);
+/* A solid cut up by faces: every piece. */
+int nk_split(const nk_shape* shape, const nk_shape* const* tools, uint32_t count, nk_shape** out);
+/* Shapes with every part split where another crosses it. */
+int nk_general_fuse(const nk_shape* const* shapes, uint32_t count, nk_shape** out);
+/* A shape whose edges and faces that lie side by side on one curve or surface are joined, but for the parts to keep. */
+int nk_unified(const nk_shape* shape, const nk_shape* const* keep, uint32_t count, double linear, double angular, nk_shape** out);
+
+/* How far a point is from the whole surface a face lies on; `done` as nk_distance has it. */
+int nk_surface_distance(const nk_shape* face, const double* point3, int* done, double* out);
+/* Whether a face's surface has a crease of its own, and whether it closes either way. */
+int nk_surface_joints(const nk_shape* face, int* kinked, int* periodic);
+
 /* ---- Triangles ---- */
 
 typedef struct nk_mesh nk_mesh;
