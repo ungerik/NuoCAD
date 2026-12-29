@@ -107,6 +107,13 @@ impl Shape {
         Self::made(|out| unsafe { ffi::nk_transform(self.raw(), matrix.as_ptr(), out) })
     }
 
+    /// The same, moved without turning. A matrix that only moves rounds otherwise, which can change where the wall round a
+    /// hole starts: at 0 or a whole turn before it.
+    pub fn translated(&self, by: Vec3) -> Result<Self> {
+        // SAFETY: the vector has the three numbers the shim reads.
+        Self::made(|out| unsafe { ffi::nk_translate(self.raw(), by.as_ptr(), out) })
+    }
+
     /// Turned a quarter turn about X: what pointed along Y points along Z.
     pub fn turned_y_up(&self) -> Result<Self> {
         // SAFETY: the handle is valid.

@@ -34,18 +34,11 @@ if [ "$VARIANT" = release ]; then
     cargo clippy -q --workspace --exclude xtask --target wasm32-unknown-emscripten -- -D warnings && cargo test -q'
 fi
 step "the module ($VARIANT)"
-# As in dev.sh: made here, the folder is not root's on Linux, and a copy that stops leaves no name.
-mkdir -p "$FOLDER"
-in_container bash -c '
-  set -e
-  cargo run -q -p xtask -- module --variant "$1"
-  from=$NUOCAD_KERNEL_OWN/module-$1 to=/repo/$2
-  rm -f "$to/nuocad-kernel.id"
-  for file in "$from"/nuocad-kernel.* "$from"/LICENCES.txt; do
-    case $file in *.id) ;; *) cp "$file" "$to/" ;; esac
-  done
-  cp "$from/nuocad-kernel.id" "$to/"
-' lane "$VARIANT" "$FOLDER"
+scripts/kernel/dev.sh "$VARIANT"
+if [ "$VARIANT" = release ]; then
+  step "the build for tests, which is never published"
+  scripts/kernel/dev.sh tests
+fi
 export NUOCAD_KERNEL_MODULE=$FOLDER
 
 step "the module's own checks"

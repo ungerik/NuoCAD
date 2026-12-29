@@ -2,6 +2,8 @@
 //! lies in the instance's memory until JavaScript has copied its parts out and frees it. The other side is
 //! src/kernel/client/instance.ts.
 
+mod for_tests;
+
 use nuocad_kernel::Session;
 use nuocad_kernel_api::{BodyId, Budget, Buffer, DebugRecord, Failure, FailureKind, Refusal, Request, json, put_in, take_out};
 use std::cell::RefCell;

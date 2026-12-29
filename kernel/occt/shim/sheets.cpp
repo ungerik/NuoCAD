@@ -22,6 +22,7 @@ struct nk_splitter {
   BRepAlgoAPI_Splitter builder;
   // Of the inputs, which OCCT works on.
   nk::Copies copies;
+  nk::Counted counted{};
 };
 
 namespace {

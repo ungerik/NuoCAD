@@ -66,7 +66,7 @@ pub fn distance(a: Side, b: Side, shift: Option<Vec3>) -> Result<BodyDistance> {
     let picked = |of: Side, which: &str, by: Option<Vec3>| -> Result<Shape> {
         // A moved copy keeps the order of the faces.
         let shape = match by {
-            Some([x, y, z]) => of.shape.transformed(&[1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z])?,
+            Some(by) => of.shape.translated(by)?,
             None => of.shape.clone(),
         };
         let Some(list) = of.faces else { return Ok(shape) };

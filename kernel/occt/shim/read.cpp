@@ -28,6 +28,7 @@
 
 struct nk_box {
   Bnd_Box box;
+  nk::Counted counted{};
 };
 
 namespace {

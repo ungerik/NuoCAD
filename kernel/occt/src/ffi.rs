@@ -106,6 +106,7 @@ unsafe extern "C" {
     pub fn nk_stop_questions() -> u32;
     pub fn nk_memory_size() -> f64;
     pub fn nk_memory_used() -> f64;
+    pub fn nk_live_objects() -> u32;
     pub fn nk_shape_free(shape: *mut nk_shape);
     pub fn nk_shape_clone(shape: *const nk_shape) -> *mut nk_shape;
     pub fn nk_shape_kind(shape: *const nk_shape) -> c_int;
@@ -121,6 +122,7 @@ unsafe extern "C" {
     pub fn nk_explore(shape: *const nk_shape, kind: c_int, distinct: c_int, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_children(shape: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_transform(shape: *const nk_shape, matrix: *const f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_translate(shape: *const nk_shape, by: *const f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_compound(shapes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_shell(faces: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_solid_of_shell(shell: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
