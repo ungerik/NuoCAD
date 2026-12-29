@@ -8,9 +8,10 @@
   "iou": 0.9872457394172622,
   "edit_from": 8,
   "loosened": {
-    "why": "A helix has no exact B-spline: by the tooth's area times the way its centroid runs, NuoCAD's volume is off by 2.3e-7 and the file's by 3e-8, and the file's box reaches 1.3e-5 mm past the tooth's 12.5 mm. NuoCAD winds a wall a turn, the file one for the whole thread.",
+    "why": "A helix has no exact B-spline: by the tooth's area times the way its centroid runs, NuoCAD's volume is off by 2.3e-7 and the file's by 3e-8, and the file's box reaches 1.3e-5 mm past the tooth's 12.5 mm. NuoCAD winds a wall a turn, the file one for the whole thread. OCCT's booleans fail on the two nearly equal threads (until 2026-12-29 one answered, on bodies that a failed one had changed), so their place is compared by sample points, which read coarse triangles: 0.9985 for the same part, 0.973 for the one without the slot.",
     "relative": 3e-7,
     "mm": 1.5e-5,
+    "iou": 0.998,
     "counts": {
       "orig": [20, 40],
       "gt": [25, 52]
