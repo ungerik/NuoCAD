@@ -692,7 +692,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls,
     added up over the pieces of a path). In the new kernel module none hung without the refusal: of 33 cases (11 pairs of
     twists, each joined, cut and intersected) 6 were built and 27 refused, as a part of a body was lost or the result was no
-    valid solid, after up to a minute, and a deadline stops them (`docs/kernel-km2-sweeps.md`, 2026-12-29). The refusal stays unless the owner says otherwise there.
+    valid solid, after up to a minute, and a deadline stops them (`docs/kernel-km2-sweeps.md`, 2026-12-29). The refusal stays (owner, 2026-12-29).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
   - A sweep whose section does not turn with a path that has corners gets a wrong volume and no warning where the path
@@ -940,16 +940,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   report could show it as inactive (`isApart` in `src/sketch/spline.ts`).
 - **Effort:** CC M. **Priority:** P2. **Depends on:** nothing.
 
-## P2 — A rounded corner that comes out mirrored
-
-- **What:** A dimension that turns one line of a filleted corner to the other side (an upright line set to -60°) is refused
-  as turned over, naming the corner's two tangents. Upstream runs the fillet's arc the other way then, which NuoCAD's
-  arcs cannot say: they go counter-clockwise from their start to their end.
-- **Idea:** give the arc its start and end point the other way round when that happens, so that it stays the short piece.
-  `<arc>.start` and `<arc>.end` then have to go on naming the same ends, as they do for a mirrored copy (`reversed`).
-- **Waits for:** the owner's choice between that and the refusal.
-- **Effort:** CC S-M. **Priority:** P2.
-
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
 - **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
@@ -960,12 +950,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
   (`docs/kernel-km2-rounds.md`), STEP files with solids from meshes and sections with outlines
   (`docs/kernel-km2-exchange-sections.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the
-  owner), and surfaces (`docs/kernel-km2-surfaces.md`). The module still refuses a STEP body that mixes faces with
+  owner, both answered), and surfaces (`docs/kernel-km2-surfaces.md`). The module still refuses a STEP body that mixes faces with
   surfaces and faces of triangles alone, which no test has.
-  - **The colours of an assembly's STEP file come in an order that changes from run to run,** in today's adapter too, so the
-    comparison now and then reports one test. Open for the owner before step KM3 (the switch); recommended: the comparison
-    takes the blocks of colours in any order now, and the module writes a fixed order after the switch
-    (`docs/kernel-km2-exchange-sections.md`, "A question for the owner").
+  - **After step KM3 (the switch), a fixed order for the colours of an assembly's STEP file** (owner, 2026-12-29): OCCT takes
+    their order from memory addresses (`myMapCompMDGPR` in `STEPCAFControl_Writer.cxx`), so two exports of an unchanged
+    design can differ. A patch of OCCT in `kernel/occt/patches/` writes them in a fixed order. The comparison of the two
+    kernels ignores the order since step KM3 (`docs/kernel-km2-exchange-sections.md`).
+  - **After step KM3 (the switch), the rings that a modelled thread cuts out of a round wall numbered from bottom to top,**
+    whatever rounding does (owner, 2026-12-29). Today `bore#2` and `bore#3` go by their centres' x, then y, then z, compared
+    exactly, and for an upright bore rounding decides (`docs/kernel-km2-sweeps.md`). Count an x or y that is equal to within
+    a tolerance as equal; replay the recorded sessions and look at every name that moves. A saved design may once find
+    another ring.
   - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in today's adapter, so a construction axis on the seam
     says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
   - **A wrap that reaches more than 180° from the line where its sketch touches the wall** can name a side wall after

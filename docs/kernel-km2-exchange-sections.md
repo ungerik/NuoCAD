@@ -28,7 +28,9 @@ are these.
 How it is compared is in [kernel-gate-km0-measuring.md](kernel-gate-km0-measuring.md): every call of a test or a recorded
 session runs on both kernels, and success or failure, the sentence of a failure, names, order and numbers have to agree.
 STEP text is compared line by line, without its header (which holds the time) and without the running number OCCT gives a
-placed part (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`). Neither what is compared nor a tolerance was changed.
+placed part (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`). Neither what is compared nor a tolerance was changed. (Since step KM3, the
+switch, the blocks of colours in an assembly's file may come in any order: "The order of colours: what the owner decided",
+below.)
 
 ## Two explained differences
 
@@ -137,16 +139,14 @@ into the module. The rest went into tests, looking for the causes of the two dif
 for the comparison, which takes 10 to 30 minutes on a machine shared with other work. It added about 2,000 lines to the
 kernel: 460 of C++, 220 of safe Rust over it, 560 of operations and 740 of geometry, its tests included.
 
-## A question for the owner
+## The order of colours: what the owner decided
 
-**How shall the changing order of colours in an assembly's STEP file be treated before the switch to the module (step
-KM3)?** The comparison of the two kernels will otherwise go on reporting this one test now and then, although both files say
-the same. Two ways, which do not exclude each other:
+The colours of an assembly's STEP file come in an order that changes from run to run, in both kernels ("The order of colours
+in an assembly's file", above), so the comparison reported one test now and then, although both files said the same. The owner
+decided on 2026-12-29:
 
-1. The comparison takes the blocks of colours in any order. It would then say "agrees" for the two files. This changes the
-   rules of the comparison, which is why it was not done here.
-2. The module writes the colours in a fixed order. Exports of an unchanged design would then be the same from one time to
-   the next, which today's are not. This changes OCCT's writer by a patch, and makes the module better than today's adapter,
-   so it belongs after the switch.
-
-Recommended: the first now, and the second after the switch.
+1. **The comparison takes the blocks of colours in any order.** Built with step KM3 (the switch), in
+   `tests/kernel-gate/step-colours.ts`. A colour that is missing, added, changed or on another part is still a difference
+   (`tests/kernel-gate-families.test.ts`), and so is every other line of the file.
+2. **The module writes the colours in a fixed order** in a change of its own after step KM3 (the switch), so that two exports
+   of an unchanged design are the same file. It takes a patch of OCCT's writer (`TODOS.md`).

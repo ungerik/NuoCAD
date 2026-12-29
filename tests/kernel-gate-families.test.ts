@@ -99,6 +99,62 @@ describe("the rules", () => {
   });
 });
 
+describe("the colours of an assembly's STEP file", () => {
+  /** An assembly of three coloured parts, one with a face of its own colour, as today's adapter writes it. */
+  const file = (() => {
+    let text = "";
+    return () =>
+      (text ||= (() => {
+        const part = (at: number) => kernel.primitive({ kind: "box", size: [10, 10 + at, 10] }, { ...XY, origin: [40 * at, 0, 0] }).body;
+        const look = (color: string, opacity = 1) => ({ color, opacity }), here = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+        const products = [["#ff0000", "#123456"], ["#00ff00"], ["#abcdef"]].map(([own, face], i) => ({ name: `P${i}`, children: [], bodies: [{ name: `b${i}`, body: part(i), look: look(own!, i ? 1 : 0.5), ...(face ? { faces: [[1, look(face)] as const] } : {}) }] }));
+        return kernel.writeStepAssembly([{ name: "A; #1 'x'", bodies: [], children: products.map((p, i) => ({ product: i + 1, placement: here, name: p.name })) }, ...products], 0);
+      })());
+  })();
+  const differs = (a: string, b: string) => compared({ method: "writeStepAssembly", args: [] } as unknown as Call, a, b);
+  const START = /^#(\d+) = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION/gm;
+  /** The file with its blocks of colours in the order of `order`, and numbered anew as OCCT would. */
+  function reordered(text: string, order: readonly number[]): string {
+    const at = [...text.matchAll(START)].map((m) => m.index), end = text.indexOf("ENDSEC;", at[0]);
+    const blocks = at.map((from, i) => text.slice(from, at[i + 1] ?? end)), first = Number(/\d+/.exec(blocks[0]!)![0]);
+    const moved = order.map((i) => blocks[i]!).join(""), ids = [...moved.matchAll(/^#(\d+) = /gm)].map((m) => m[1]!);
+    return text.slice(0, at[0]) + moved.replace(/#(\d+)/g, (s, id: string) => (ids.includes(id) ? `#${first + ids.indexOf(id)}` : s)) + text.slice(end);
+  }
+  /** `text` with `change` made to its blocks of colours. */
+  const recoloured = (text: string, change: (blocks: string) => string) => {
+    const at = text.search(new RegExp(START.source, "m")), changed = change(text.slice(at));
+    expect(changed).not.toBe(text.slice(at));
+    return text.slice(0, at) + changed;
+  };
+
+  it("may come in any order", () => {
+    expect([...file().matchAll(START)]).toHaveLength(3);
+    for (const order of [[0, 1, 2], [2, 0, 1], [1, 0, 2], [2, 1, 0]]) expect(differs(file(), reordered(file(), order)), order.join()).toEqual([]);
+    expect(reordered(file(), [2, 0, 1])).not.toBe(file());
+  });
+
+  it("are still compared: one that is missing, there twice, another one, or on another part", () => {
+    const text = file(), other = reordered(text, [2, 0, 1]);
+    expect(differs(text, reordered(text, [0, 1])).join()).toMatch(/colours that the other file has not/);
+    expect(differs(reordered(text, [0, 1]), text).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, recoloured(other, (s) => s.replace(/COLOUR_RGB\('',[\d.E-]+/, "COLOUR_RGB('',0.5"))).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, recoloured(other, (s) => s.replace("'green'", "'blue'"))).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, recoloured(other, (s) => s.replace("SURFACE_STYLE_TRANSPARENT(0.5)", "SURFACE_STYLE_TRANSPARENT(0.25)"))).join()).toMatch(/colours that the other file has not/);
+    // The face that has a colour of its own: the solid's instead.
+    const solid = /STYLED_ITEM\('color',\(#\d+\),(#\d+)\)/.exec(text)![1]!;
+    expect(differs(text, recoloured(text, (s) => s.replace(/(OVER_RIDING_STYLED_ITEM\('overriding color',\(#\d+\)),#\d+/, `$1,${solid}`))).join()).toMatch(/colours that the other file has not/);
+    // A second colour for one part, and an entity that belongs to none.
+    const last = Number([...text.matchAll(/^#(\d+) = /gm)].at(-1)![1]);
+    expect(differs(text, text.replace(/ENDSEC;\s*END-ISO/, `#${last + 1} = DRAUGHTING_PRE_DEFINED_COLOUR('blue');\n$&`)).join()).toMatch(/what stands behind the colours/);
+  });
+
+  it("leave the rest of the file, and a file of one part, to be the same line by line", () => {
+    const text = file();
+    expect(differs(text, text.replace("'P1'", "'P9'")).join()).toMatch(/line \d+ of the file's data/);
+    expect(compared({ method: "writeStep", args: [] } as unknown as Call, text, reordered(text, [2, 0, 1])).join()).toMatch(/line \d+ of the file's data/);
+  });
+});
+
 describe("triangles in double precision", () => {
   it("are compared as such, however far from the origin", () => {
     const mesh = (by: number) => ({ positions: Float64Array.of(1e6 + by, 0, 0, 1e6 + 1 + by, 0, 0, 1e6 + by, 1, 0), indices: Uint32Array.of(0, 1, 2) });

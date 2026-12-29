@@ -77,7 +77,7 @@ that refers to `bore#4` can therefore find another ring there on another compute
 everywhere, as its sine is part of it. Imitating one engine was not done: it would match one computer and leave the names as
 fragile as they are.
 
-What remains is a question for the owner, below.
+What the owner decided about it is below.
 
 ### A full turn's angles depend on the sign of zero
 
@@ -150,7 +150,8 @@ like a hang was a slow boolean with a slow check behind it.
 
 **The refusal stays as it is,** as today's behaviour comes first. It gives its reason at once, where the same answer or a
 body would take up to a minute. A deadline is a net below it: it stops pairs that the refusal does not foresee. Whether
-those pairs should be tried under a deadline instead of refused is a question for after the switch (question 2).
+those pairs should be tried under a deadline instead of refused was a question for the owner, who decided to keep the refusal
+(below).
 
 ## Decisions taken on the way
 
@@ -195,23 +196,14 @@ use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-sweep-vecto
 
 Most of the time went into comparing, reviews and the rings' numbers.
 
-## Questions for the owner
+## What the owner decided (2026-12-29)
 
-1. **Should the pieces of one wall be numbered in a way that rounding cannot change?** When a thread cuts a bore into several
-   rings, they are named `bore`, `bore#2`, `bore#3` and so on, in the order of their centres' x, then y, then z. All of them
-   lie on the bore's axis, so for an upright bore x and y are equal but for rounding, and rounding decides. A saved
-   design that refers to such a ring, for example as the face a sketch lies on, can find a neighbouring ring after the switch
-   to the new kernel (NuoCAD's own module in place of replicad), and can already do so today on a computer with another processor or browser.
-   - **(a) After the switch to the new kernel, count an x or y that is equal to within a tolerance as equal,** so that the
-     rings of an upright bore are numbered from bottom to top. The names then no longer depend on the computer. Designs
-     saved before may once find another ring. *Recommended,* as a change of its own, checked by replaying the
-     recorded sessions (`tests/sessions/`) and looking at every name that moves.
-   - **(b) Leave it.** Nothing to do, but a reference to such a ring stays a matter of luck.
-2. **Should a bar and the same bar twisted the other way, by more than 270° together, be tried instead of refused?** The
-   270° are the two twists added: 180° one way and 100° the other are 280°. Today NuoCAD refuses at once to join, cut or intersect such a pair (a knurl, for example), since it was thought to hang the
-   kernel for minutes.
-   - **(a) Keep refusing.** The user reads at once what to change. *Recommended:* of 33 cases tried (eleven pairs, each
-     joined, cut and intersected) only 6 were built, and the others are refused anyway, most of them after seconds.
-   - **(b) Try them under a time limit, once the new kernel runs in the app.** With a limit of 5 s, 2 of
-     the 33 would work; with one of a minute 6 would, 4 of them after 23 to 51 s on a busy computer. Most users would wait
-     for a refusal.
+1. **The rings that a thread leaves of one wall are to be numbered from bottom to top,** whatever rounding does: an x or y
+   that is equal to within a tolerance counts as equal, so the names no longer depend on the computer. When a thread cuts a
+   bore into several rings, they are named `bore`, `bore#2`, `bore#3` and so on in the order of their centres' x, then y, then
+   z; for an upright bore x and y are equal but for rounding, which decides today. It is a change of its own after step KM3
+   (the switch), checked by replaying the recorded sessions (`tests/sessions/`) and looking at every name that moves. A design
+   saved before may once find another ring. Until then the 27 tests above are explained differences (`TODOS.md`).
+2. **A bar and the same bar twisted the other way by more than 270° together stay refused at once,** instead of being tried
+   under a time limit. The 270° are the two twists added: 180° one way and 100° the other are 280°. Of the 33 cases tried only
+   6 were built, 4 of them after 23 to 51 s, and most users would have waited for a refusal.

@@ -120,6 +120,25 @@ the owner's call in any case, and the third before step KM4.
   takes the departure as accepted with the word to start. Nothing is removed before step KM4, so an objection
   costs nothing until then.
 
+### Answered with the start of step KM3 (2026-12-29)
+
+The owner approved starting step KM3 (the switch) and answered what the reports of step KM2 (moving the operations) and of
+the sketch solver had left open:
+
+- **The order of colours in an assembly's STEP file:** the comparison of the two kernels ignores it, and nothing else of
+  the colours. That the module writes a fixed order is a change of its own after step KM3 (`TODOS.md`;
+  [`../kernel-km2-exchange-sections.md`](../kernel-km2-exchange-sections.md)).
+- **The rings a modelled thread cuts out of a round wall** get their numbers from bottom to top, whatever rounding does. It
+  is a change of its own after step KM3 (`TODOS.md`). Until then the 27 tests that differ for this reason count as explained
+  ([`../kernel-km2-sweeps.md`](../kernel-km2-sweeps.md)).
+- **Two identical bars twisted in opposite directions by more than 270° together** stay refused at once.
+- **A sketch keeps refusing a dimension that would flip a rounded corner into its mirror image.**
+- **The sketch solver keeps its small file:** 0.34 MB compressed, with NuoCAD's own curve functions
+  (`kernel/sketch-curves`).
+- **The module's size is no question below 10 MB compressed.** The owner is told when a projection reaches that.
+
+Two things need a further yes: publishing the kernel module, the first ever, and merging the switch.
+
 ## Summary
 
 - **What gets built.** One WebAssembly module, built in this repository from four things: OCCT, a thin C++ shim,
@@ -1161,8 +1180,9 @@ it. Where the step came out differently from its row, or decided something:
 - **Size guards** are upstream's: 4,000 unknowns in one connected group, for a sketch and for a drawing that is imported.
 - **The side-by-side comparison** of both solvers went with PlaneGCS. Its last results are the gate's report and what the
   recorded sessions' new golden files say.
-- **Open:** a rounded corner that comes out mirrored is refused (`TODOS.md`), and constraints on free-form curves that the
-  solver holds and NuoCAD does not offer yet (`TODOS.md`).
+- **Decided 2026-12-29:** a rounded corner that a dimension would flip into its mirror image stays refused, naming the
+  corner's two tangents. Upstream runs the arc the other way then, which NuoCAD's arcs cannot say. The small file stays too.
+- **Open:** constraints on free-form curves that the solver holds and NuoCAD does not offer yet (`TODOS.md`).
 
 **What runs side by side.** The owner asked on 2026-12-27 for the steps that can run in parallel to be started,
 up to six at a time. From the start that is three pieces of work, because everything else waits for a gate. Six
