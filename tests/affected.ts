@@ -53,6 +53,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/blender-import.test.ts": ["tests/fixtures/blender/"],
   "tests/mesh-paint.test.ts": ["tests/fixtures/blender/"],
   "tests/mcp-design-links.test.ts": [PLATE],
+  "tests/held-bodies.test.ts": ["tests/fixtures/solidcraft/"],
   "tests/solidcraft-file.test.ts": ["tests/fixtures/solidcraft/", PLATE],
   "tests/solidcraft-features.test.ts": ["tests/fixtures/images/", "tests/fixtures/solidcraft/", "tests/fixtures/step/"],
   "tests/solidcraft-import.test.ts": ["tests/fixtures/images/", "tests/fixtures/solidcraft/"],

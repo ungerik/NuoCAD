@@ -27,8 +27,10 @@ and what a user notices.
 
 - **Every test ran on the module alone.** Of the 9,845 tests, 33 answered otherwise than on the old kernel when the module was
   complete. Each has a known reason: 27 of them hang on how rounding numbers the rings that a thread cuts out of a wall
-  ([kernel-km2-sweeps.md](kernel-km2-sweeps.md)), which gets a rule of its own after this step; the others are the differences
-  that the reports of step KM2 (moving the operations) explain.
+  ([kernel-km2-sweeps.md](kernel-km2-sweeps.md)), which gets a rule of its own after this step; in five a STEP file has `0.`
+  where replicad's has `-0.`; and in one the colours of an assembly's STEP file came in another order
+  ([kernel-km2-exchange-sections.md](kernel-km2-exchange-sections.md)), which the comparison no longer counts. A comparison
+  of every call in every test at the end of this step shows the other 32 and nothing else.
 - **No recorded session was recorded again** to make it pass.
 - **BenchCAD** (parts compared with reference STEP files): all cases pass. The two forms of the worm screw compare their place
   by sample points inside the part now, because the integral over its helical faces is less exact than the tolerance in
