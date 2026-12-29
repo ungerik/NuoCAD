@@ -139,6 +139,7 @@ pub struct Mesh(NonNull<ffi::nk_mesh>);
 /// The numbers of a mesh, as they lie in it.
 pub struct Triangles<'a> {
     pub points: &'a [f32],
+    /// Empty for `Mesh::closed`.
     pub normals: &'a [f32],
     pub indices: &'a [u32],
     /// Per face its start and count in `indices`.
@@ -155,6 +156,7 @@ impl Mesh {
     }
 
     /// With each face as often as the shape holds it: only so do the triangles of two solids that share a face close.
+    /// Without normals.
     pub fn closed(shape: &Shape, tolerance: f64, angle: f64) -> Result<Self> {
         Self::made(shape, tolerance, angle, ffi::NK_MESH_REPEATED)
     }

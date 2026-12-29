@@ -310,7 +310,8 @@ built module can't stand in the sources that it is built from, so trust in it re
 (`kernel/wasm/src/for_tests.rs`): a body's volume by OCCT's own integration, whichever way `measure` takes, and how many
 objects of the C++ side are not freed. Tests that must not trust the operation they test ask it
 (`tests/kernel-module/for-tests.ts`). The link leaves both out of the module that would ship, and `publish.sh` refuses a
-build whose name is not the plain one.
+build whose name is not the plain one. Its folder is named `…-tests`, but the module itself answers with the release's name and
+flags, because the crates are compiled once for both. So a stack of it is read with its own files, not the release's.
 
 ## OCCT's newest release
 

@@ -322,7 +322,8 @@ typedef struct nk_mesh nk_mesh;
 /* The triangles of a shape's distinct faces and, with NK_MESH_LINES, its distinct edges as pairs of points, both in the
  * shape's order. Made on a copy. */
 #define NK_MESH_LINES 1
-/* Each face as often as the shape holds it: once for each of two solids that share it, turned out of each. */
+/* Each face as often as the shape holds it: once for each of two solids that share it, turned out of each.
+ * Such a mesh has no normals. */
 #define NK_MESH_REPEATED 2
 int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int how, nk_mesh** out);
 const float* nk_mesh_points(const nk_mesh* mesh, uint32_t* count);
