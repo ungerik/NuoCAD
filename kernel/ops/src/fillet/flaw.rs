@@ -10,6 +10,7 @@ use super::wedges::{Side, Wedges, lie};
 use crate::body::Body;
 use crate::fault::{Fault, Result};
 use crate::parts::{FACE_SAMPLES, Places, free_edges, solid_count, strict_inside_point};
+use crate::screws::{SCREW_FUZZY_MM, is_screw};
 use crate::trace;
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::points::EPS;
@@ -281,6 +282,10 @@ fn notches_taken(skin: &Skin, gone: &[usize], rounded: &Rounded) -> Result<bool>
     }
     let sides = SolidSides::of(&rounded.body.shape)?;
     let wedges = Wedges::of(skin, rounded)?;
+    let mut helical = false;
+    for f in gone.iter().map(|k| &skin.faces[*k]).chain(&rounded.faces) {
+        helical = helical || is_screw(f)?;
+    }
     let mut left = gone.to_vec();
     while let Some(first) = left.first().copied() {
         // The faces that hang together, and the edges they end at on a face beside a rounded edge.
@@ -298,7 +303,7 @@ fn notches_taken(skin: &Skin, gone: &[usize], rounded: &Rounded) -> Result<bool>
             next += 1;
         }
         left.retain(|k| !part.contains(k));
-        if !(Notch { skin, rounded, beside: &beside, sides: &sides, wedges: &wedges, part }).is_taken()? {
+        if !(Notch { skin, rounded, beside: &beside, sides: &sides, wedges: &wedges, helical, part }).is_taken()? {
             return Ok(false);
         }
     }
@@ -313,6 +318,8 @@ struct Notch<'a> {
     beside: &'a [bool],
     sides: &'a SolidSides<'a>,
     wedges: &'a Wedges<'a>,
+    /// Whether a face that is gone, or one of the result, is a helical sweep's wall.
+    helical: bool,
     part: Vec<usize>,
 }
 
@@ -384,7 +391,7 @@ impl Notch<'_> {
             // exact.
             let kind = if side == Side::Behind { BooleanKind::Common } else { BooleanKind::Cut };
             let mut at = Vec::new();
-            for f in clipped_face(kind, &faces[*k], &self.rounded.body.shape)? {
+            for f in clipped_face(kind, &faces[*k], &self.rounded.body.shape, self.helical)? {
                 at.extend(strict_inside_point(&f, None)?);
                 at.extend(outline_points(&f)?);
             }
@@ -457,8 +464,9 @@ impl Notch<'_> {
 }
 
 /// The faces of the part of `face` that lies inside a solid (`Common`) or outside it (`Cut`).
-fn clipped_face(kind: BooleanKind, face: &Shape, solid: &Shape) -> Result<Shapes> {
-    let made = Boolean::new(kind, &[face], &[solid], 0.0, false).map_err(|e| {
+fn clipped_face(kind: BooleanKind, face: &Shape, solid: &Shape, helical: bool) -> Result<Shapes> {
+    let fuzzy = if helical { SCREW_FUZZY_MM } else { 0.0 };
+    let made = Boolean::new(kind, &[face], &[solid], fuzzy, false).map_err(|e| {
         if e.code == Code::NotBuilt {
             Fault::Plain(format!("the {} of a face did not build (OCCT reported errors)", crate::boolean::word(kind)))
         } else {

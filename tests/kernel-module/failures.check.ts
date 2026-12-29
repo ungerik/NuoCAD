@@ -86,6 +86,13 @@ describe("a failure", () => {
     expect(kernel.instance.crash).toBeNull();
   });
 
+  it("at the deadline says which operation it was and what that was given", async () => {
+    const session = (await openModule()).instance.open(), box = session.run(cube);
+    if (!box.ok) throw new Error("no cube");
+    const late = session.run({ op: "fillet", body: box.value.body, edges: "all", radius: 1 }, { deadlineMs: 0 });
+    expect(late.ok ? null : late.failure).toMatchObject({ operation: "fillet", kind: { type: "stopped" }, input: "radius 1 on all edges" });
+  });
+
   it("by a panic that leaves a session half changed ends the instance", async () => {
     const kernel = await openModule();
     const half = failureOf(kernel, { op: "fail", how: "panicHalfway" });

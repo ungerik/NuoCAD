@@ -1,4 +1,4 @@
-//! Where a plane cuts a body, and how a body looks from a side.
+//! The knots of a spline edge, and points along an edge.
 
 use crate::{Result, Shape, Vec3, done, ffi};
 

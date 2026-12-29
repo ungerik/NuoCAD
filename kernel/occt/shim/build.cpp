@@ -287,7 +287,13 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
 int nk_boolean_simplify(nk_boolean* made, int faces, double angle) {
   NK_RECIPE({
     made->copies.changed();
-    made->builder->SimplifyResult(true, faces != 0, angle);
+    if (!faces) {
+      made->builder->SimplifyResult(true, false, angle);
+      return;
+    }
+    nk::OwnSplines own(made->builder->Shape());
+    made->builder->SimplifyResult(true, true, angle);
+    own.settle(made->builder->Shape());
   });
 }
 
