@@ -20,11 +20,33 @@ with the same names, measures within the tolerances of `tests/kernel-gate/compar
 
 ## The result
 
-RESULT-TABLE
+| What was asked | Result |
+|---|---|
+| Every operation of the family is in the module, with its names, refusals, checks and part of the debug record | Done: all seven are in `MODULE_METHODS` (`src/kernel/module.ts`) |
+| It agrees with today's adapter on every test and recorded session that uses it | Yes: all 3,706 calls of the seven operations agree. After them, 39 of 8,600 booleans number the rings of a thread otherwise, in 27 of 9,738 tests (the first difference below) |
+| The gate's frozen set still agrees | Yes: 2,406 tests, no difference |
+| The geometry they need is tested in Rust, and held to the TypeScript that stays | Done: tests in `kernel/geom` and `kernel/geom-solidcore`, and 140 shared vectors |
+| Every `sweeps` entry of `tests/kernel-gate/test-kinds.ts` has its replacement or its reason to go | Done: there is one ("The tests of today's adapter's inside", below) |
 
 ## What was compared
 
-COMPARED
+`bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` runs the whole test suite on both kernels and
+compares every call. A body that the module can't make yet is handed to it as bytes. What it found on 2026-12-29 for this family:
+
+| Method | Calls | Of these refused, alike | Bodies | Numbers with the same bits |
+|---|---|---|---|---|
+| `sweep` | 245 | 2 | 243 | all |
+| `sweepPath` | 796 | 39 | 757 | 99.7% |
+| `screwSweep` | 342 | 19 | 323 | 99.4% |
+| `revolve` | 1,772 | 1 | 1,771 | all |
+| `revolveProfiles` | 273 | 14 | 259 | all |
+| `loftProfiles` | 199 | 0 | 199 | all |
+| `wrap` | 79 | 0 | 79 | 99.95% |
+
+No number is off by more than a five-millionth of its tolerance. One more call of `revolveProfiles` was not compared there, since its refusal
+("not supported yet: turning to a plane that does not hold the axis") reads as if the module lacked something. Asked by hand,
+both kernels give the same sentence. The frozen set ran in the kernel's lane (`scripts/kernel/lane-occt.sh`), on a module built from
+a clean checkout.
 
 ## Differences and their reasons
 
@@ -37,12 +59,14 @@ but for some 0.000000001 mm of rounding. So rounding decides the order, and with
 
 The module computes sine and cosine with Emscripten's C library, today's adapter with the JavaScript engine. Both are right
 to the last bit or the one beside it. Of 8,002 angles, 147 sines and 146 cosines came out one bit apart on Node 24. That is
-enough to swap rings: RING-COUNT.
+enough to swap rings: in 27 tests, 39 booleans number them otherwise. 16 are in `tests/thread.test.ts`, 8 replay the
+recorded session `demos/springs-and-threads.nuocad`, and one each is in `tests/ui-helix.test.ts`, `tests/sweep-twist.test.ts` and
+`tests/cross-component-frames.test.ts`.
 
-**The cause was shown by experiment.** With the four functions of `Math` in Node replaced by the module's own (Emscripten's,
+**The cause was shown by experiment.** The four functions of `Math` in Node were replaced by the module's own (Emscripten's,
 compiled to a small WebAssembly file and loaded before the tests), so that both kernels have the same sine and nothing else
-is changed, every test of `tests/thread.test.ts` (32) and `tests/ui-helix.test.ts` (16) agrees, and all 69 coils they make are the
-same bit for bit.
+is changed. Then all 2,004 tests in the 11 files with those 27 agree, and all 69 coils that `tests/thread.test.ts` and
+`tests/ui-helix.test.ts` make are the same bit for bit.
 
 **It is a weakness of today's adapter, not of the module.** Today's names already depend on the computer. Node's sine on an
 ARM Mac equals the textbook implementation (fdlibm) compiled with the processor's fused multiply-add for all 8,002 angles.
@@ -161,7 +185,12 @@ use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-vectors.tes
 
 ## What it took
 
-TOOK
+| | |
+|---|---|
+| Agent work | about 5 hours on 2026-12-29, from the start to the last comparison, waits for the shared computer among them. The operations themselves ran after half an hour |
+| Code | about 5,200 lines of Rust, tests among them, and 230 of C++ |
+
+Most of the time went into comparing, reviews and the rings' numbers.
 
 ## Questions for the owner
 
