@@ -954,15 +954,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
   families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay. **2026-12-29:** the first family of KM2, solids and reads, is moved, and the size is measured again
-  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later).
+  brings into replay. **2026-12-29:** two families of KM2 are moved: solids and reads, with the size measured again
+  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), and sweeps (`docs/kernel-km2-sweeps.md`,
+  which leaves two questions for the owner).
   - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in today's adapter, so a construction axis on the seam
     says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
-  - **A wrap that reaches more than 180° from the line where its sketch touches the wall** can name a side wall after the wrong curve, in today's adapter as
-    in the module (`wrapTopology` in `src/kernel/replicad.ts`, `topology_of` in `kernel/ops/src/sweeps/wrap.rs`): the angle
-    read back from the wall lies between -180° and 180°, that of the sketch goes on past it. To see it, wrap a rectangle from
-    0° to 200°: both its end walls get the name of the one at 0° (`side:l3` and `side:l3#2`). One from -150° to 150° is
-    named right. Fix both after step KM3 (the switch).
+  - **A wrap that reaches more than 180° from the line where its sketch touches the wall** can name a side wall after
+    the wrong curve, in today's adapter as in the module (`wrapTopology` in `src/kernel/replicad.ts`, `topology_of` in
+    `kernel/ops/src/sweeps/wrap.rs`): the angle read back from the wall lies between -180° and 180°, that of the sketch
+    goes on past it. To see it, wrap a rectangle from 0° to 200°: both its end walls get the name of the one at 0°
+    (`side:l3` and `side:l3#2`). One from -150° to 150° is named right. Fix both after step KM3 (the switch).
   - **A reproduction file loses the sign of a zero** because it is written with `JSON.stringify` (`docs/kernel-api.md`,
     "Reproduction files"), so a failure that hangs on `-0` may not repeat when it is run again.
 
