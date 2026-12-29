@@ -5,7 +5,7 @@ use crate::fault::Result;
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::js;
 use nuocad_kernel_geom::points::{EPS, PointCells};
-use nuocad_kernel_geom::vec3::{along, cross, dist, unit};
+use nuocad_kernel_geom::vec3::{along, cross, dist, unit_or_zero};
 use nuocad_kernel_occt::{Kind, QuickBox, Shape, Shapes, compound};
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -198,7 +198,7 @@ pub fn thin_inside_point(f: &Shape, off: Option<f64>) -> Result<Option<Vec3>> {
     }
     js::sort_by(&mut starts, |x, y| y.2.total_cmp(&x.2));
     for (at, tangent, length) in starts.into_iter().take(8) {
-        let inward = unit(cross(f.normal_near(at)?, tangent));
+        let inward = unit_or_zero(cross(f.normal_near(at)?, tangent));
         let mut step = length / 2.0;
         while step > inside.margin()? {
             for side in [step, -step] {
@@ -266,7 +266,7 @@ pub fn spread_points(face: &Shape, most: usize) -> Result<Vec<Vec3>> {
             continue;
         }
         let mid = e.middle()?;
-        let across = unit(cross(e.tangent_at(0.5)?, normal_near(face, mid)?));
+        let across = unit_or_zero(cross(e.tangent_at(0.5)?, normal_near(face, mid)?));
         for step in steps {
             for side in [1.0, -1.0] {
                 if out.len() < most {
@@ -281,7 +281,8 @@ pub fn spread_points(face: &Shape, most: usize) -> Result<Vec<Vec3>> {
     Ok(out)
 }
 
-/// The unit normal at the point of a face's surface nearest `at`. A cone's comes from OCCT with the length of its radius.
+/// The unit normal at the point of a face's surface nearest `at`; zero at the tip of a cone, which has none. A cone's comes
+/// from OCCT with the length of its radius.
 pub fn normal_near(face: &Shape, at: Vec3) -> Result<Vec3> {
-    Ok(unit(face.normal_near(at)?))
+    Ok(unit_or_zero(face.normal_near(at)?))
 }

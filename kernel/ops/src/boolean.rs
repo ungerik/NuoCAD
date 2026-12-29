@@ -6,11 +6,11 @@ use crate::body::Body;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::lost::lost_material;
 use crate::names::{face, named_topology};
-use crate::parts::{Places, faces_of, inside_any, open_edge_count, solid_count};
+use crate::parts::{Places, faces_of, inside_any, normal_near, open_edge_count, solid_count};
 use crate::screws::{SCREW_FUZZY_MM, WOUND_AGAINST, has_screws, wound_against};
 use crate::trace;
 use nuocad_kernel_api::{BooleanOperation, FaceOrigin, Topology, Vec3};
-use nuocad_kernel_geom::vec3::{along, unit};
+use nuocad_kernel_geom::vec3::along;
 use nuocad_kernel_occt::{Boolean, BooleanKind, Code, Image, Kind, Shape, Shapes, clear_alerts, compound, face_on, shell, solid_of_shell};
 use std::cell::OnceCell;
 
@@ -544,7 +544,7 @@ fn much(a: &Asked, others: &[&Asked], bounds: Box3, inside: bool, nothing: bool,
         }
         let [s, t, deep] = EVEN.map(|x| (0.5 + step * x) % 1.0);
         let at = faces[k].face_point(s, t)?;
-        let p = along(at, unit(faces[k].normal_near(at)?), -2.0 * deep * thick);
+        let p = along(at, normal_near(&faces[k], at)?, -2.0 * deep * thick);
         if bounds.iter().zip(p).any(|([low, high], x)| x < *low || x > *high) {
             continue;
         }

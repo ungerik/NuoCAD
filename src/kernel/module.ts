@@ -153,7 +153,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
-    return this.run(this.ask("faceSetTool", body, faces.map(place), roles), `${faces.length} faces`);
+    const asked = this.ask("faceSetTool", body, faces.map(place), roles), bad = faces.find((k) => place(k) !== k);
+    if (bad !== undefined) this.refuse("faceSetTool", `the body has no face ${bad}`, `${faces.length} faces`);
+    return this.run(asked, `${faces.length} faces`);
   }
 
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {
@@ -219,7 +221,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   smoothFaces(body: Body, index: number): number[] {
-    return this.run(this.ask("smoothFaces", body, place(index)), `face ${index}`);
+    const asked = this.ask("smoothFaces", body, place(index));
+    if (place(index) !== index) this.refuse("smoothFaces", `the body has no face ${index}`, `face ${index}`);
+    return this.run(asked, `face ${index}`);
   }
 
   holds(body: Body, at: Vec3): boolean {
