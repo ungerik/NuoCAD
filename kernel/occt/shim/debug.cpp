@@ -18,6 +18,8 @@
 #include <string>
 #include <unistd.h>
 
+uint32_t nk::Counted::live = 0;
+
 namespace {
 
 // The area JavaScript reads (src/kernel/client/debugRecord.ts knows this layout). It has to make sense after a trap at
@@ -263,6 +265,7 @@ __attribute__((weak)) struct mallinfo mallinfo(void) {
 }
 
 double nk_memory_size(void) { return static_cast<double>(emscripten_get_heap_size()); }
+uint32_t nk_live_objects(void) { return nk::Counted::live; }
 double nk_memory_used(void) { return static_cast<double>(static_cast<uint32_t>(mallinfo().uordblks)); }
 
 int nk_trap(void) {

@@ -90,7 +90,7 @@ fn wall_boundary(f: &Shape) -> Result<(bool, Vec<Vec<Vec3>>)> {
 
 /// The circle a surface round an axis has at `v`: its centre, its radius, and the way from the centre to where its turn
 /// starts. Read from three points a third of a turn apart.
-fn circle_at(f: &Shape, r: &Range, v: f64) -> Result<(Vec3, f64, Vec3)> {
+pub fn circle_at(f: &Shape, r: &Range, v: f64) -> Result<(Vec3, f64, Vec3)> {
     let mut p = [[0.0; 3]; 3];
     for (k, p) in p.iter_mut().enumerate() {
         *p = f.surface_point([r.u[0] + (k as f64 * 2.0 * PI) / 3.0, v])?;

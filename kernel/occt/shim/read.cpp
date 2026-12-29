@@ -28,6 +28,7 @@
 
 struct nk_box {
   Bnd_Box box;
+  nk::Counted counted{};
 };
 
 namespace {
@@ -202,6 +203,7 @@ int nk_volume(const nk_shape* shape, int method, double accuracy, double* volume
   NK_RECIPE({
     GProp_GProps props;
     if (method == NK_BY_FIXED_ORDER) BRepGProp::VolumeProperties(shape->shape, props, false, false, false);
+    else if (method == NK_BY_ADAPTIVE) BRepGProp::VolumeProperties(shape->shape, props, accuracy, false, false);
     else BRepGProp::VolumePropertiesGK(shape->shape, props, accuracy, false, true, method == NK_BY_GAUSS_KRONROD, false, false);
     *volume = props.Mass();
     if (method == NK_BY_GAUSS_KRONROD_VOLUME) center[0] = center[1] = center[2] = 0;
@@ -213,6 +215,14 @@ int nk_area(const nk_shape* shape, double* out) {
   NK_RECIPE({
     GProp_GProps props;
     BRepGProp::SurfaceProperties(shape->shape, props, false, false);
+    *out = props.Mass();
+  });
+}
+
+int nk_area_within(const nk_shape* shape, double accuracy, double* out) {
+  NK_RECIPE({
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(shape->shape, props, accuracy, false);
     *out = props.Mass();
   });
 }
@@ -235,16 +245,18 @@ int nk_box_of(const nk_shape* shape, double gap, nk_box** out) {
   });
 }
 int nk_box_apart(const nk_box* a, const nk_box* b) { return a->box.IsOut(b->box); }
-void nk_box_free(nk_box* made) { delete made; }
+NK_FREE(nk_box)
 
-int nk_distance(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner) {
+int nk_distance(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner, double* from, double* to) {
   NK_RECIPE({
     BRepExtrema_DistShapeShape d(a->shape, b->shape);
     *done = d.IsDone();
     *inner = d.InnerSolution();
     *solutions = d.IsDone() ? d.NbSolution() : 0;
     // Of two walls round one axis it can find no nearest points, and its value throws then.
-    if (*solutions) *distance = d.Value();
+    if (!*solutions) return;
+    *distance = d.Value();
+    if (from) put(d.PointOnShape1(1).XYZ(), from), put(d.PointOnShape2(1).XYZ(), to);
   });
 }
 

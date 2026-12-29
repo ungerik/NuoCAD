@@ -2,76 +2,76 @@
 //! calls, `surfaceArea` and `measure`; the measurements that chose each integration are written there.
 
 use crate::body::Body;
-use crate::fault::{Explain, Result, unsupported};
+use crate::fault::{Explain, Result};
 use crate::parts::{edges_of, faces_of, open_edge_count, solid_count};
+use crate::screws::{has_screws, is_screw};
 use nuocad_kernel_api::{Bounds, Measures, Vec3};
 use nuocad_kernel_geom::js::hypot;
 use nuocad_kernel_occt::{Integration, Kind, Shape, Surface, compound, vertex};
 
 /// The relative error the adaptive integration runs to on a body with a free-form face.
 const MEASURE_EPS: f64 = 1e-9;
-
-/// Whether a face lies on the wall of a helical or twisted sweep: a B-spline whose second direction is the screw motion's
-/// own (degree 5, every inner knot three times).
-fn is_screw(f: &Shape) -> Result<bool> {
-    if f.surface()? != Surface::Spline {
-        return Ok(false);
-    }
-    let s = f.spline()?;
-    if s.degree[1] != 5 || s.knots[1] < 3 {
-        return Ok(false);
-    }
-    let [_, v] = f.knots()?;
-    Ok(v[1..v.len() - 1].iter().all(|(_, repeats)| *repeats == 3))
-}
-
-/// Refuses a body with the walls of a helical or twisted sweep. No operation here makes one, and the checks they need are
-/// not translated: measured or combined as other bodies are, they come out wrong without a word.
-pub fn refuse_screws(operation: &str, faces: &[Shape]) -> Result<()> {
-    for f in faces {
-        if is_screw(f)? {
-            return Err(unsupported(operation, "not supported yet: a body with the walls of a helical or twisted sweep", "a helical body"));
-        }
-    }
-    Ok(())
-}
+/// The same over the walls of a helical sweep.
+const SCREW_MEASURE_EPS: f64 = 1e-7;
 
 /// The volume and the centre of mass. OCCT's fixed-order integration is exact on analytic faces and on a loft's untrimmed
 /// patches, close on a rational spline, and off by about 1e-5 over other free-form walls, which Gauss-Kronrod gets right.
+/// The walls of a helical sweep take the adaptive integration, which is off by up to 13 % over an extruded spline: a body
+/// with such walls has its other free-form faces integrated apart, as in a body without them.
 pub fn volume_of(shape: &Shape) -> Result<(f64, Vec3)> {
     let faces = faces_of(shape)?;
-    refuse_screws("measure", &faces)?;
-    let (mut free, mut patches, mut rational) = (0, Vec::new(), false);
+    // Per face, what it is.
+    let (mut free, mut patch, mut rational, mut helical) = (vec![false; faces.len()], vec![false; faces.len()], false, false);
     for (k, f) in faces.iter().enumerate() {
-        if f.surface()?.is_analytic() {
-            continue;
+        if is_screw(f)? {
+            helical = true;
+        } else if !f.surface()?.is_analytic() {
+            free[k] = true;
+            patch[k] = is_untrimmed_patch(f)?;
+            rational |= f.surface()? == Surface::Spline && f.spline()?.rational;
         }
-        free += 1;
-        if is_untrimmed_patch(f)? {
-            patches.push(k);
+    }
+    let rest = if rational || free == patch { Integration::FixedOrder } else { Integration::GaussKronrod(MEASURE_EPS) };
+    if !helical {
+        if rest == Integration::FixedOrder {
+            return Ok(shape.volume_by(rest)?);
         }
-        rational |= f.surface()? == Surface::Spline && f.spline()?.rational;
-    }
-    if patches.len() == free || rational {
-        return Ok(shape.volume_by(Integration::FixedOrder)?);
-    }
-    if patches.is_empty() || shape.explore(Kind::Face)?.len() != faces.len() {
-        return whole_by_gauss_kronrod(shape);
+        // Whether it holds one of its faces a second time, which its list of faces does not show.
+        if !patch.contains(&true) || shape.explore(Kind::Face)?.len() != faces.len() {
+            return whole_by_gauss_kronrod(shape);
+        }
+    } else if !free.contains(&true) {
+        return Ok(shape.volume_by(Integration::Adaptive(SCREW_MEASURE_EPS))?);
     }
     // What some of the faces add is the signed volume between them and a point, and both parts must take it from the same
     // one: OCCT takes it from the mean of a shape's vertices, so each part also holds those of the faces it leaves out.
-    let apart = |patch: bool, how: Integration| -> Result<(f64, Vec3)> {
+    let (first, how, others) =
+        if helical { (free, rest, Integration::Adaptive(SCREW_MEASURE_EPS)) } else { (patch, Integration::FixedOrder, Integration::GaussKronrod(MEASURE_EPS)) };
+    let apart = |firsts: bool, how: Integration| -> Result<(f64, Vec3)> {
         let (mut own, mut corners) = (Vec::new(), Vec::new());
-        for (k, f) in faces.iter().enumerate() {
-            if patches.contains(&k) == patch { own.push(f.clone()) } else { corners.extend(f.explore(Kind::Vertex)?) }
+        for (f, is_first) in faces.iter().zip(&first) {
+            if *is_first == firsts { own.push(f.clone()) } else { corners.extend(f.explore(Kind::Vertex)?) }
         }
         Ok(compound(own.iter().chain(&corners))?.volume_by(how)?)
     };
-    let (p, at_p) = apart(true, Integration::FixedOrder)?;
-    let (q, at_q) = apart(false, Integration::GaussKronrod(MEASURE_EPS))?;
+    let (p, at_p) = apart(true, how)?;
+    let (q, at_q) = apart(false, others)?;
     let volume = p + q;
     let mean = |k: usize| if volume == 0.0 { 0.0 } else { (at_p[k] * p + at_q[k] * q) / volume };
     Ok((volume, [mean(0), mean(1), mean(2)]))
+}
+
+/// The surface area. OCCT's fixed order is off by 1.6e-4 over a round section's helical wall, so such walls are integrated
+/// adaptively and the other faces by fixed order.
+pub fn area_of(shape: &Shape) -> Result<f64> {
+    if !has_screws(shape)? {
+        return Ok(shape.area()?);
+    }
+    let mut sum = 0.0;
+    for f in faces_of(shape)? {
+        sum += if is_screw(&f)? { f.area_within(SCREW_MEASURE_EPS)? } else { f.area()? };
+    }
+    Ok(sum)
 }
 
 /// The two integrated apart: the volume alone takes milliseconds, and its centre is taken from a point to the side, where no
@@ -129,11 +129,10 @@ pub fn measure(body: &Body) -> Result<Measures> {
         let props = if closed { Some(body.volume()?) } else { None };
         let [min, max] = shape.bounds()?;
         let faces = faces_of(shape)?;
-        refuse_screws("measure", &faces)?;
         Ok(Measures {
             closed,
             volume_mm3: props.map(|p| p.0),
-            area_mm2: shape.area()?,
+            area_mm2: area_of(shape)?,
             center_of_mass: props.map(|p| p.1),
             bbox: Bounds { min, max },
             faces: faces.len() as u32,

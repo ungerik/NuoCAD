@@ -21,27 +21,26 @@ export interface Entry {
   readonly then: string;
 }
 
-const TEST_ENTRY = "an entry of the module for tests only (kernel/wasm, a build of its own that is never published)";
-const LEAKS = "goes: the module's handles are Rust values, freed where they end; Rust tests of kernel/occt count the live ones";
+const APART = "tests/kernel-module/apart.check.ts";
 
 export const KINDS: readonly Entry[] = [
   // Independent measures
-  { file: "tests/sweep-loft.test.ts", kind: "measure", family: "solids", what: "volumes against OCCT's Gauss–Kronrod integration run to 1e-12 (gaussKronrod in tests/support.ts)", then: `asks ${TEST_ENTRY}, with the first family, as \`measure\` moves with it; its reference values stay` },
-  { file: "tests/surface-fair.test.ts", kind: "measure", family: "solids", what: "a volume by the same integration", then: "as sweep-loft" },
+  { file: "tests/sweep-loft.test.ts", kind: "measure", family: "solids", what: "volumes against OCCT's Gauss–Kronrod integration run to 1e-12 (gaussKronrod in tests/support.ts)", then: `${APART} has them, on the build of the module for tests (kernel/wasm/src/for_tests.rs, never published); the reference values stay` },
+  { file: "tests/surface-fair.test.ts", kind: "measure", family: "solids", what: "a volume by the same integration", then: `${APART} has it` },
   { file: "tests/step-import.test.ts", kind: "measure", family: "exchange", what: "an assembly written with OCCT's own document calls, as another CAD system would write it", then: "the file such a run wrote is kept as a fixture in tests/fixtures/step/, and the kernel under test only reads it" },
   { file: "tests/mesh-step.test.ts", kind: "measure", family: "exchange", what: "a mesh through OCCT's own STEP writer, and today's two functions between a mesh and a shape (meshShape, triangulatedMesh)", then: "the file OCCT wrote is kept as a fixture; a mesh through `writeStep` and back through `readStep` takes the place of the two functions' tests" },
 
   // The inside of today's adapter
   { file: "tests/replicad.test.ts", kind: "inside", family: "solids", what: "the latch after a trap, with a body whose every property throws and a fresh copy of the adapter; what is freed around one", then: "tests/kernel-module/failures.check.ts has the latch on the module, by a trap on request; what is freed is Rust's. The guards at the file's head are tests of behaviour" },
-  { file: "tests/tessellation.test.ts", kind: "inside", family: "solids", what: "bodies made by hand round a replicad shape: an open face, two boxes joined at an edge, a speck far out", then: "the open face is a sheet of `patchRegions`, the joined boxes a `boolean` of two, the speck a small `primitive`: the three are asked for through the interface. The tests of src/kernel/tessellation.ts stay, for the mesh bodies that use it" },
-  { file: "tests/stl-export.test.ts", kind: "inside", family: "solids", what: "one body made by hand round a replicad face", then: "a sheet of `patchRegions`" },
+  { file: "tests/tessellation.test.ts", kind: "inside", family: "solids", what: "bodies made by hand round a replicad shape: an open face, two boxes joined at an edge, a speck far out", then: "tests/kernel-module/beside.check.ts asks for the three through the interface, the speck a small `primitive` and the joined boxes a `boolean` of two; the open face is one handed over until `patchRegions` is in the module, which makes a sheet. The tests of src/kernel/tessellation.ts stay, for the mesh bodies that use it" },
+  { file: "tests/stl-export.test.ts", kind: "inside", family: "solids", what: "one body made by hand round a replicad face", then: "goes: the test after it has a sheet that a command made" },
   { file: "tests/fillet-features.test.ts", kind: "inside", family: "rounds", what: "OCCT's objects counted and its functions replaced: what a fillet frees, how often it searches, and a distance that fails", then: "the counts of searches become bounds on the calls in the module's record of its last calls; the failed distance becomes a Rust test of kernel/ops; what is freed goes, as in primitives" },
-  { file: "tests/primitives.test.ts", kind: "inside", family: "solids", what: "the handle a basic solid was copied from is freed", then: LEAKS },
+  { file: "tests/primitives.test.ts", kind: "inside", family: "solids", what: "the handle a basic solid was copied from is freed", then: `goes: ${APART} counts the objects of OCCT that the module holds, for every operation` },
   { file: "tests/helix.test.ts", kind: "inside", family: "sweeps", what: "no distance is searched for two helical bodies whose boxes lie apart: OCCT's search is replaced by one that throws", then: "a bound on the calls in the module's record of its last calls" },
   { file: "tests/step-export.test.ts", kind: "inside", family: "exchange", what: "how a line that OCCT's writer wrapped is joined (joinWrappedStrings)", then: "a Rust test of the same input beside the writer" },
   { file: "tests/chamfer.test.ts", kind: "inside", family: "rounds", what: "which side of a chain a bevel's first distance lies on (src/kernel/chamferSides.ts)", then: "a Rust test of the same inputs in kernel/geom" },
   { file: "tests/surface-match.test.ts", kind: "inside", family: "surfaces", what: "which side of a face an edge lies nearest (src/kernel/matchSide.ts)", then: "a Rust test of the same inputs in kernel/geom" },
-  { file: "tests/sweep-twist.test.ts", kind: "inside", family: "solids", what: "where a boolean's result is in doubt (src/kernel/booleanCheck.ts)", then: "a Rust test of the same inputs in kernel/geom. The tests of src/kernel/twist.ts stay with that file, which the commands use too" },
+  { file: "tests/sweep-twist.test.ts", kind: "inside", family: "solids", what: "where a boolean's result is in doubt (src/kernel/booleanCheck.ts)", then: "kernel/geom/src/doubts.rs tests the same inputs. The tests of src/kernel/twist.ts stay with that file, which the commands use too" },
 ];
 
 /** What tells that a test file reaches past GeometryKernel: replicad or OCCT itself, the shape in a body, or a file that

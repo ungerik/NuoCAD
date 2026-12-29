@@ -300,6 +300,17 @@ describe("file.save_mesh", () => {
     expect(refused(open.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toContain("; 3MF export takes closed solids only");
   });
 
+  // Value: protects=the same of a sheet that a command made, whichever adapter runs; fails_when=its open mesh is written, or
+  // the refusal does not name the body; why_new=the test above hands today's adapter a face made by hand, and goes with it.
+  it("refuses a design whose body is a sheet", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch")));
+    const { curves } = must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line"))).created!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.extrude({ curves, distance: 5, name: "Sheet" }, meta(ops, "a sheet")));
+    expect(refused(ops.file.saveMesh(), "KernelFailed").what).toMatch(/^file\.save_mesh: Sheet: the body is a surface body \(4 open edges\).*Thicken/);
+  });
+
   // Value: protects=an export never hands back a file with no triangles (an 84-byte STL, an empty solid, a 3MF of empty
   // objects): when every facet collapses at 32-bit precision it is refused, in each of the three writers, with a way out;
   // and any other kernel refusal to mesh a body names the body, while an error that is no kernel refusal is not turned

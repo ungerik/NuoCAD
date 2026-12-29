@@ -6,8 +6,9 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 [`src/kernel/generated/`](../src/kernel/generated/api.ts) from them. This document says what types cannot.
 
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
-types cover every operation; the module has 13 of the 75 methods so far (and the session's three), and step KM2 (moving the
-operations) adds the rest family by family. "Built" and "planned" below mean that difference. Sessions, deadlines,
+types cover every operation; which of the 75 methods the module has so far says `MODULE_METHODS` in
+[`src/kernel/module.ts`](../src/kernel/module.ts) (and it has the session's three), and step KM2 (moving the operations) adds
+the rest family by family, each with a report: [solids and reads](kernel-km2-solids.md). "Built" and "planned" below mean that difference. Sessions, deadlines,
 reproduction files and the debug area described here are the solids module's; the sketch solver's are in
 [kernel/README.md](../kernel/README.md).
 
@@ -16,7 +17,7 @@ Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-go
 [Reproduction files](#reproduction-files) · [Changes to `GeometryKernel`](#what-changed-in-geometrykernel-and-what-did-not) ·
 [The generated files](#the-generated-files) · [Where KM1 differs from the plan](#where-km1-differs-from-the-plan) ·
 [One name for a module](#one-name-for-a-module) · [Publishing](#publishing-a-module) ·
-[OCCT's newest release](#occts-newest-release)
+[The build for tests](#the-build-for-tests) · [OCCT's newest release](#occts-newest-release)
 
 ## Requests
 
@@ -150,7 +151,7 @@ A request crosses as JSON with buffers beside it, and so does the answer (`src/k
 | A number that is not finite, which JSON writes as `null` | The client refuses the request and names the place: "every number must be finite, and `profiles.0.outer.segments.2.to.1` is not". One exception: the lists of midpoints by which edges are picked (`edges` and `holes`, `PICKED` in `src/kernel/client/crossing.ts`), where the operation itself answers that no edge is there; they cross as `null`. A single point (`at` of `edgeCurve`, `edgePieces`, `edgesAt` and a patch's edge) is refused like any other number | The answer becomes a failure of kind `notBuilt`, "the kernel measured something that is not a finite number", with the place in its debug record, and the bodies it had made are freed. A `null` in an answer therefore always means what its type says |
 | Bulk numbers and files: `Float32Array`, `Float64Array`, `Uint32Array`, `Uint8Array` | Beside the text, which says `{"buffer": n}` where the n-th belongs. At any depth | The same. Every one is a copy that JavaScript owns: a view would end when the module's memory grows |
 | Integers of 64 bits | None is asked for | Ids, counts and sizes stay below 2⁵³ and are numbers |
-| The sign of zero | Lost: `-0` arrives as `0`. No operation tells them apart | Kept |
+| The sign of zero | Kept by the client of the solids module: it writes `-0`, which `JSON.stringify` alone would write as `0`. Where a whole number belongs (`WHOLE` in `crossing.ts`) it writes `0`. A revolve tells them apart: in a frame, it decides whether a whole round wall's angles run from −360° to 0° or from 0° to 360°. The sketch solver's client still writes `0` | Kept |
 | Half of a surrogate pair in a text, which is no Unicode | Replaced by U+FFFD. Only names of a STEP file can hold one | Cannot occur |
 | A value left out against one that is `null` | Left out means the caller did not say; `null` is a value where the type has it | Every field is there; "none" is `null`. Fields that `GeometryKernel` leaves out are left out here too, so that both have one type |
 | A set | As an array | As an array, in a defined order |
@@ -195,6 +196,8 @@ where the request did not end in time: on a slower computer, one that did could 
   to every file and mesh the session was given.
 - Without the trace the file says what it lacks (`missing`, `complete: false`), and `reproduce` refuses to run it rather than
   run something else.
+- Because a file is written with `JSON.stringify`, it loses the sign of a zero, so a failure that hangs on `-0` may not
+  repeat when it is run again.
 
 A file holds the user's geometry. Nothing sends it anywhere.
 
@@ -265,7 +268,7 @@ its variant (`…-asan`).
 
 | Script | What it does |
 |---|---|
-| `scripts/kernel/dev.sh` | builds the module into `kernel/build/module`: the two files of the module, its symbols file and source map, its name, and `LICENCES.txt` |
+| `scripts/kernel/dev.sh` | builds both of the following; `dev.sh release` or `dev.sh tests` builds one. The build for tests goes into `kernel/build/module-tests` ("The build for tests" below). The module goes into `kernel/build/module`: the two files of the module, its symbols file and source map, its name, and `LICENCES.txt` |
 | `scripts/kernel/lane-occt.sh --checked assert\|asan\|ubsan` | builds and tests a checked build; it never ships |
 | `scripts/kernel/fetch.sh` | gets the published module of this checkout's name, or says in one line that there is none and how to build it; if it stops halfway, it puts the old folder back |
 | `scripts/kernel/fetch.sh --check` | says whether the folder has this checkout's module; the module's tests and the comparison ask it first, so they never test a stale one |
@@ -302,6 +305,18 @@ Three things wait for the first published module, as doing them now would name s
 
 `fetch.sh` checks a download against the sums in the same release. That finds a broken file, not a forged one: the sum of a
 built module can't stand in the sources that it is built from, so trust in it rests on who may write to the repository.
+
+## The build for tests
+
+`scripts/kernel/dev.sh` builds a second module from the same objects, `kernel/build/module-tests`, with two functions more
+(`kernel/wasm/src/for_tests.rs`): a body's volume by OCCT's own integration, whichever way `measure` takes, and how many
+objects of the C++ side are not freed. Tests that must not trust the operation they test ask it
+(`tests/kernel-module/for-tests.ts`). The link leaves both out of the module that would ship, and `publish.sh` refuses a
+build whose name is not the plain one. Because the crates are compiled once for both, its folder is named `…-tests` while
+the module itself answers with the release's name and flags. Its functions keep their names in the file, so a stack of it
+needs no symbols file; it has no source map, and the release's symbols file does not fit it even though the module's name is
+the same. Only the release's lane runs the tests that need this build: checked builds and the build at OCCT's newest release
+skip them.
 
 ## OCCT's newest release
 

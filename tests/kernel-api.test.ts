@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { bodiesIn, withBuffers, written } from "../src/kernel/client/crossing.js";
+import { WHOLE, bodiesIn, withBuffers, written } from "../src/kernel/client/crossing.js";
 import type * as wire from "../src/kernel/generated/api.js";
 import { FAMILIES } from "../src/kernel/generated/api.js";
 import { REQUESTS } from "../src/kernel/requests.js";
@@ -180,6 +180,49 @@ describe("what JSON cannot carry", () => {
     expect(text(fillet({ names: undefined }))).not.toContain("names");
     expect(text(fillet({ namedOn: [null] }))).toContain('"namedOn":[null]');
     expect(unfit(json(fillet({ namedOn: [null] })), "Request")).toBeNull();
+  });
+
+  it("keeps the sign of zero, and a text that looks like one", () => {
+    const step = (product: string, zero: number): wire.Request => ({ op: "writeStep", product, bodies: [], at: [zero, 1, -0.5] }) as never;
+    expect(text(step("a", -0))).toContain('"at":[-0,1,-0.5]');
+    expect(text(step("a", 0))).toContain('"at":[0,1,-0.5]');
+    const both = JSON.parse(text(step("-0", -0))) as { product: string; at: number[] };
+    expect(both).toMatchObject({ product: "-0", at: [-0, 1, -0.5] });
+    expect((JSON.parse(text(step("-0~\ud800", -0))) as { product: string }).product).toBe("-0~\ufffd");
+  });
+
+  it("writes -0 as 0 where a whole number belongs, which Rust would not read", () => {
+    const body = { session: 1, serial: 1 };
+    const assembly: wire.Request = { op: "writeStepAssembly", root: -0, products: [{ name: "A", bodies: [{ name: "a", body, faces: [[-0, { color: "#ffffff", opacity: -0 }]] }], children: [{ product: -0, placement: [-0], name: "" }] }] };
+    const said = text(assembly);
+    expect(said).toContain('"root":0');
+    expect(said).toContain('"faces":[[0,{"color":"#ffffff","opacity":-0}]]');
+    expect(said).toContain('"product":0,"placement":[-0]');
+    expect(text({ op: "facesShare", a: body, face: -0, b: body, other: -0 } as never)).toContain('"face":0');
+  });
+
+  it("knows every whole number of a request by its field, and no other number", () => {
+    type Schema = { readonly [k: string]: unknown };
+    const { $defs } = JSON.parse(read("src/kernel/generated/api.schema.json")) as { $defs: Record<string, Schema> };
+    const whole = new Set<string>(), real = new Set<string>();
+    const walk = (s: Schema, at: string, inside: readonly string[]): void => {
+      const type = [s.type].flat();
+      if (type.includes("integer")) whole.add(at);
+      if (type.includes("number")) real.add(at);
+      if (typeof s.$ref === "string") {
+        const name = s.$ref.slice("#/$defs/".length);
+        if (!inside.includes(name)) walk($defs[name]!, at, [...inside, name]);
+      }
+      for (const k of ["anyOf", "oneOf", "allOf"]) for (const x of (s[k] ?? []) as Schema[]) walk(x, at, inside);
+      for (const [k, x] of Object.entries((s.properties ?? {}) as Record<string, Schema>)) walk(x, at ? `${at}.${k}` : k, inside);
+      ((s.prefixItems ?? []) as Schema[]).forEach((x, i) => walk(x, `${at}.${i}`, inside));
+      if (typeof s.items === "object") walk(s.items as Schema, `${at}.7`, inside);
+    };
+    walk($defs.Request!, "", ["Request"]);
+    expect(whole.size).toBeGreaterThan(20);
+    expect(real.size).toBeGreaterThan(100);
+    expect([...whole].filter((at) => !WHOLE.test(at))).toEqual([]);
+    expect([...real].filter((at) => WHOLE.test(at))).toEqual([]);
   });
 
   it("half a surrogate pair gets the replacement character, a whole one stays", () => {

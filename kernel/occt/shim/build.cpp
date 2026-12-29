@@ -22,6 +22,7 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepPrimAPI_MakeTorus.hxx>
+#include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <Geom_BSplineCurve.hxx>
@@ -45,10 +46,12 @@ struct nk_boolean {
   std::unique_ptr<BRepAlgoAPI_BooleanOperation> builder;
   // Of the inputs, which OCCT works on.
   nk::Copies copies;
+  nk::Counted counted{};
 };
 struct nk_fillet {
   std::unique_ptr<BRepFilletAPI_MakeFillet> builder;
   nk::Copies copies;
+  nk::Counted counted{};
 };
 
 namespace {
@@ -74,17 +77,6 @@ void blamed(const TopoDS_Shape& named, const nk::Copies& copies, std::vector<Top
     for (TopoDS_Iterator it(named); it.More(); it.Next()) blamed(it.Value(), copies, parts);
   else
     parts.push_back(original);
-}
-
-/// Keeps what a boolean says of itself, its errors first.
-void reported(const BRepAlgoAPI_BooleanOperation& builder, const nk::Copies& copies) {
-  for (const Message_Gravity gravity : {Message_Fail, Message_Alarm, Message_Warning})
-    for (const Handle(Message_Alert)& given : builder.GetReport()->GetAlerts(gravity)) {
-      nk::Alert alert{given->GetMessageKey(), {}};
-      if (const Handle(TopoDS_AlertWithShape) named = Handle(TopoDS_AlertWithShape)::DownCast(given); !named.IsNull() && !named->GetShape().IsNull())
-        blamed(named->GetShape(), copies, alert.parts);
-      nk::alerts().push_back(std::move(alert));
-    }
 }
 
 const char* word(ChFiDS_ErrorStatus status) {
@@ -114,6 +106,16 @@ void faulty(const nk_fillet& made) noexcept {
 }
 
 } // namespace
+
+void nk::reported(const BRepAlgoAPI_BuilderAlgo& builder, const nk::Copies& copies) {
+  for (const Message_Gravity gravity : {Message_Fail, Message_Alarm, Message_Warning})
+    for (const Handle(Message_Alert)& given : builder.GetReport()->GetAlerts(gravity)) {
+      nk::Alert alert{given->GetMessageKey(), {}};
+      if (const Handle(TopoDS_AlertWithShape) named = Handle(TopoDS_AlertWithShape)::DownCast(given); !named.IsNull() && !named->GetShape().IsNull())
+        blamed(named->GetShape(), copies, alert.parts);
+      nk::alerts().push_back(std::move(alert));
+    }
+}
 
 extern "C" {
 
@@ -263,7 +265,7 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
     nk::check_stopped();
     if (history || b.HasErrors()) {
       nk::alerts().clear();
-      reported(b, made->copies);
+      nk::reported(b, made->copies);
     }
     if (b.HasErrors()) throw nk::NotBuilt{"OCCT reported errors"};
     *out = made.release();
@@ -273,7 +275,22 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
 int nk_boolean_simplify(nk_boolean* made, int faces, double angle) {
   NK_RECIPE({
     made->copies.changed();
-    made->builder->SimplifyResult(true, faces != 0, angle);
+    if (!faces) {
+      made->builder->SimplifyResult(true, false, angle);
+      return;
+    }
+    nk::OwnSplines own(made->builder->Shape());
+    made->builder->SimplifyResult(true, true, angle);
+    own.settle(made->builder->Shape());
+  });
+}
+
+int nk_boolean_drop_internals(nk_boolean* made) {
+  NK_RECIPE({
+    made->copies.changed();
+    // In place: the faces stay the builder's own, so its record still finds them.
+    TopoDS_Shape whole = made->builder->Shape();
+    BRepTools::RemoveInternals(whole, false);
   });
 }
 
@@ -285,7 +302,7 @@ int nk_boolean_image(nk_boolean* made, uint32_t input, const nk_shape* face, int
   NK_RECIPE({ image(*made->builder, made->copies, made->copies.copy(input, face->shape), gone, out); });
 }
 
-void nk_boolean_free(nk_boolean* made) { delete made; }
+NK_FREE(nk_boolean)
 
 int nk_fillet_new(const nk_shape* shape, const nk_shape* const* edges, uint32_t count, double radius, nk_fillet** out) {
   NK_RECIPE({
@@ -336,6 +353,6 @@ int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out) {
   });
 }
 
-void nk_fillet_free(nk_fillet* made) { delete made; }
+NK_FREE(nk_fillet)
 
 } // extern "C"

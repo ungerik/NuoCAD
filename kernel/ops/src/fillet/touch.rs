@@ -5,7 +5,7 @@ use crate::fault::{Fault, Result};
 use crate::parts::normal_near;
 use crate::trace;
 use nuocad_kernel_api::Vec3;
-use nuocad_kernel_geom::js::sort_by;
+use nuocad_kernel_geom::js::{sign, sort_by};
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::vec3::{along, cross, dot, length, scale, sub, unit};
 use nuocad_kernel_occt::{Kind, Shape, Shapes};
@@ -162,10 +162,7 @@ fn overlap_depth(at: &EdgePlace, other: &Shape) -> Result<f64> {
         (before, after) = (off(t - step)?, off(t + step)?);
     }
     let depth = |angle: f64, curve: f64| angle.powi(2) / (4.0 * curve.abs().max(1e-12));
-    let signed = |v: Vec3, to: Vec3| {
-        let d = dot(to, v);
-        length(v) * if d == 0.0 { 0.0 } else { d.signum() }
-    };
+    let signed = |v: Vec3, to: Vec3| length(v) * sign(dot(to, v));
     if let (Some(before), Some(after)) = (before, after) {
         let (a, b) = (signed(before, before), signed(after, before));
         return Ok(depth((a - b) / 2.0, (a + b) / 2.0));
