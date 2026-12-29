@@ -1,5 +1,5 @@
-// Writes kernel/geom/vectors/fair.json: control nets with what src/kernel/fair.ts makes of them. The commands go on using
-// that file while the kernel module fairs in Rust (kernel/geom/src/fair.rs), and both are held to these numbers:
+// Writes kernel/geom/vectors/fair.json: control nets with what src/kernel/fair.ts makes of them. Today's adapter
+// fairs with that file and the kernel module in Rust (kernel/geom/src/fair.rs), and both are held to these numbers:
 // tests/fair.test.ts and the Rust tests read them. After a meant change to the fairing, run
 //
 //   bun scripts/kernel/fair-vectors.ts

@@ -527,9 +527,9 @@ mod tests {
         ControlNet { degree: [degree, 0], knots: [knots.to_vec(), vec![0.0, 1.0]], count: [points.len(), 1], points }
     }
 
-    /// The numbers of src/kernel/fair.ts, which the commands go on using (scripts/kernel/fair-vectors.ts writes them).
+    /// The numbers of src/kernel/fair.ts, with which today's adapter fairs (scripts/kernel/fair-vectors.ts writes them).
     #[test]
-    fn fairs_as_the_commands_do() {
+    fn fairs_as_todays_adapter_does() {
         let cases: Value = serde_json::from_str(include_str!("../vectors/fair.json")).unwrap();
         for case in cases.as_array().unwrap() {
             let (name, net, o, want) = (&case["name"], &case["net"], &case["options"], &case["fair"]);
