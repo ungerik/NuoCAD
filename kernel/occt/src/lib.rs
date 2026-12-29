@@ -2,6 +2,8 @@
 //! no other crate says `unsafe` to OpenCascade.
 
 mod build;
+mod document;
+mod facets;
 #[allow(clippy::all)]
 #[rustfmt::skip]
 mod ffi;
@@ -20,6 +22,8 @@ pub use build::{
     Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, circle_arc, closed_solid, draft, face_on, flat_face, line, primitive, prism, smooth_spline,
     spline, wire,
 };
+pub use document::{Document, Product};
+pub use facets::{facet, tessellated};
 pub use files::{Step, read_shapes, write_shapes};
 pub use fill::{Derivatives, Filling, Foot, crossing, grid_face, lofted, near_edge, planar_loop_face, spline_loop_face};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};

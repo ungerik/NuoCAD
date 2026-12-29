@@ -25,10 +25,13 @@ started it.
 
 **State on 2026-12-28:** both gates have their go. Step KM1 (the API) is built: [`../kernel-api.md`](../kernel-api.md) is
 its result, and says how each point this plan left to it was decided. Where the two differ, that document holds. No module
-is published. **State on 2026-12-29:** four of the six families of step KM2 (the operations) are moved: solids and reads
-([`../kernel-km2-solids.md`](../kernel-km2-solids.md)), rounds and walls ([`../kernel-km2-rounds.md`](../kernel-km2-rounds.md)),
-sweeps ([`../kernel-km2-sweeps.md`](../kernel-km2-sweeps.md)) and surfaces
-([`../kernel-km2-surfaces.md`](../kernel-km2-surfaces.md)). The app still runs on today's adapter.
+is published. **State on 2026-12-29:** step KM2 (the operations) is built, all six families: solids and reads
+([`../kernel-km2-solids.md`](../kernel-km2-solids.md)), rounds and walls
+([`../kernel-km2-rounds.md`](../kernel-km2-rounds.md)), sweeps
+([`../kernel-km2-sweeps.md`](../kernel-km2-sweeps.md)), surfaces
+([`../kernel-km2-surfaces.md`](../kernel-km2-surfaces.md)), and exchange (STEP files and solids from meshes) with sections
+and outlines ([`../kernel-km2-exchange-sections.md`](../kernel-km2-exchange-sections.md)). The app still runs on today's
+adapter until step KM3 (the switch).
 
 The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research.md).
 
@@ -1106,7 +1109,7 @@ took) turns them into hours.
 |---|---|---|---|
 | **KM0 The gate** | The toolchain, proved in CI by the kernel lane's first job. One slice through every layer, with its names and refusals in Rust, its generated TypeScript types and the first form of the harness that runs both adapters. The measurements below. A report for the owner's go or no-go. How each result is measured is fixed by a piece of work of its own, apart from the slice. Its module is not published and stays inside CI's jobs | the owner's word to start (decision 7), given 2026-12-27 | L |
 | **KM1 The API** (built 2026-12-28) | `kernel/api` complete, as types, the debug record among them. Who holds a body and when it is released, and how exact and mesh bodies sit side by side. What JSON cannot carry, each with its answer. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods, with paired bodies, and every test file sorted into one of three kinds with what it becomes ("KM2 in more detail"). The build and fetch scripts, which give each module one identity and write its symbols file, the checked builds and the source archive. What the repository's licence files say about `kernel/`, before the first module is published. The second build at OCCT's newest release, as a report | KM0 go | L |
-| **KM2 The operations,** in six families (solids and reads, rounds and walls, sweeps, and surfaces, built 2026-12-29) | Per family: the shim's functions with their part of the debug record, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family, and the family's tests that cannot run on another adapter have their replacement or their reason to go | KM1 | XL |
+| **KM2 The operations,** in six families (built 2026-12-29) | Per family: the shim's functions with their part of the debug record, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family, and the family's tests that cannot run on another adapter have their replacement or their reason to go | KM1 | XL |
 | **KM3 The switch** | First, every test and recorded session runs on the module alone; the old adapter's own tests keep running on it until KM4. Then the new adapter is the default. The old one stays selectable until KM4. The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages or starts the old kernel: `src/runtime/worker.ts`, `src/runtime/load.ts`, `src/lib/index.ts`, which exports `initReplicadKernel` to embedding apps, the scripts that start a kernel themselves (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), the release fixtures in `scripts/tests/run.sh`, which look for a file named `replicad_single-*.wasm` and its compressed copy, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2 | M |
 | **KM4 Remove replicad** | The old adapter, the tests of its inside, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The TypeScript copies of geometry that nothing outside the kernel uses go; their tests moved to Rust in KM2 | KM3 | S |
 | **KM5 Following OCCT** | `scripts/occt-bump.sh` and its report; the first move of the pin | KM3 | S |
@@ -1371,12 +1374,13 @@ How a family moves:
     a pinched shape) or goes, with its reason in the family's report. The originals keep running on the old
     adapter until KM4.
 - **Geometry that is also used outside the kernel exists twice for a while.** `twist.ts`, `mitre.ts`, `helix.ts`,
-  `taperclose.ts`, `spacePath.ts`, `fair.ts`, `bezier.ts` and `tessellation.ts` are imported by `src/ops`,
-  `src/ui`, `src/sketch` or `src/mesh` (to refuse early, to preview, to resolve a path). Their TypeScript stays for
-  those callers, and the Rust copy is held to it by shared test vectors: the same inputs, the same outputs. KM7 ends
-  the second copy for callers that run beside the kernel; a caller in the UI thread keeps its TypeScript. The five
-  files only the adapter uses (`booleanCheck.ts`, `shellSamples.ts`, `heightFill.ts`, `matchSide.ts`,
-  `chamferSides.ts`) go at KM4.
+  `taperclose.ts`, `spacePath.ts`, `fair.ts`, `bezier.ts`, `tessellation.ts` and `src/mesh/trimesh.ts` are imported by
+  `src/ops`, `src/ui`, `src/sketch` or `src/mesh` (to refuse early, to preview, to resolve a path, or to import meshes).
+  Their TypeScript stays for those callers, and the Rust copy is held to it by shared test vectors: the same inputs, the
+  same outputs. Step KM7 (moving the app onto the new API) ends the second copy for callers that run beside the kernel; a
+  caller in the UI thread keeps its TypeScript. The files only the adapter uses (`booleanCheck.ts`, `shellSamples.ts`,
+  `heightFill.ts`, `matchSide.ts`, `chamferSides.ts`, `src/mesh/facets.ts` and `src/mesh/step.ts`) go at step KM4
+  (removing replicad).
 - **`main` keeps moving.** A method added to `GeometryKernel` while KM2 runs is added in Rust in the same pull
   request once its family has moved, and joins the family's list otherwise. Once a family has moved, new geometry
   for it that fills a gap of OCCT is written in Rust, in `kernel/geom`.

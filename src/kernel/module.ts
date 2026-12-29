@@ -23,9 +23,10 @@ import {
   type ExtendOptions, type Extent, type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface,
   type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve, type PatchContinuity,
   type PatchEdge, type PlanarAxis, type PlanarPath, type PointToSkin, type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment,
-  type RevolveSpan, type RoledBody, type RuledOptions, type SegmentChain, type ShellNames, type ShellOptions, type SpacePath, type SpacePiece,
-  type SplitCut, type SplitEdges, type SplitLumps, type StepFrame, type StepRead, type StepUp, type StitchOptions, type SweepOptions,
-  type SweepOrientation, type SweepSection, type TessellationFor, type TessellationPurpose, type Topology, type TrimKeep, type TrimTool, type Vec3,
+  type RevolveSpan, type RoledBody, type RuledOptions, type SectionRegion, type SegmentChain, type ShellNames, type ShellOptions, type SpacePath,
+  type SpacePiece, type SplitCut, type SplitEdges, type SplitLumps, type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp,
+  type StitchOptions, type SweepOptions, type SweepOrientation, type SweepSection, type TessellationFor, type TessellationPurpose, type Topology,
+  type TrimKeep, type TrimTool, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
@@ -37,6 +38,7 @@ export const MODULE_METHODS = [
   "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
   "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges",
   "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
+  "writeStep", "writeStepAssembly", "meshToSolid", "section", "sectionRegions", "silhouette",
 ] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
@@ -579,6 +581,47 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const summary = `${profiles.length} profile(s), ${segments.length} curves, radius ${from} to ${to} mm round a wall of radius ${wall.radius} mm`;
     this.finite([from, to, wall.radius, ...wall.origin, ...wall.axis, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "wrap", `the profiles, the frame and the wall must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, { "no profile to wrap": !profiles.length });
     return this.run(this.ask("wrap", profiles, frame, wall, from, to), summary);
+  }
+
+  writeStep(product: string, bodies: readonly StepBody[]): string {
+    this.alive("writeStep");
+    const summary = `${bodies.length} bodies as ${JSON.stringify(product)}`;
+    return this.run(this.ask("writeStep", product, bodies), summary);
+  }
+
+  writeStepAssembly(products: readonly StepProduct[], root: number): string {
+    this.alive("writeStepAssembly");
+    const summary = `an assembly of ${products.length} products`;
+    const place = (i: number) => Number.isInteger(i) && i >= 0 && i < 2 ** 32;
+    if (!place(root)) this.refuse("writeStepAssembly", `no product ${root} to write`, summary);
+    const placed = new Set([root]);
+    for (const i of placed) for (const c of products[i]?.children ?? []) {
+      if (!place(c.product)) this.refuse("writeStepAssembly", `a product is placed that is not in the list (${c.product})`, summary);
+      placed.add(c.product);
+    }
+    // What nothing places is not looked at: its bodies may be gone, or another kernel's.
+    const asked = Array.from(products, (p, i) => (placed.has(i) ? p : { name: "", bodies: [], children: [] }));
+    return this.run(this.ask("writeStepAssembly", asked, root), summary);
+  }
+
+  meshToSolid(body: Body, tolerance: number): { body: Body; topology: Topology } {
+    this.alive("meshToSolid");
+    const asked = this.ask("meshToSolid", body, tolerance);
+    const summary = `a mesh of ${isMeshBody(body) ? body.mesh.indices.length / 3 : 0} triangles, tolerance ${tolerance} mm`;
+    if (!Number.isFinite(tolerance)) this.refuse("meshToSolid", `the tolerance must be more than 0 and at most 10 mm, not ${tolerance}`, summary);
+    return this.run(asked, summary);
+  }
+
+  section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[] {
+    return this.run(this.ask("section", body, frame, faceAt), `plane through ${JSON.stringify(frame.origin)}`);
+  }
+
+  sectionRegions(body: Body, plane: { readonly origin: Vec3; readonly normal: Vec3 }): SectionRegion[] {
+    return this.run(this.ask("sectionRegions", body, plane), `plane through ${JSON.stringify(plane.origin)}`);
+  }
+
+  silhouette(body: Body, frame: Frame): EdgeCurve[] {
+    return this.run(this.ask("silhouette", body, frame), `along ${JSON.stringify(frame.normal)}`);
   }
 
   /** Bodies as bytes that `readBodies` takes, also in another instance of the same module. Parts they share stay shared. */

@@ -5,13 +5,13 @@ is asked and what it answers. The types say most of it: they are written in Rust
 and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types and the JSON Schemas in
 [`src/kernel/generated/`](../src/kernel/generated/api.ts) from them. This document says what types cannot.
 
-It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad.
-The types cover every operation; which of the 75 methods the module has so far says `MODULE_METHODS` in
-[`src/kernel/module.ts`](../src/kernel/module.ts) (and it has the session's three), and step KM2 (moving the operations)
-adds the rest family by family, each with a report: [solids and reads](kernel-km2-solids.md),
-[rounds and walls](kernel-km2-rounds.md), [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). "Built" and "planned" below mean that difference.
-Sessions, deadlines, reproduction files and the debug area described here are the solids module's; the sketch solver's
-are in [kernel/README.md](../kernel/README.md).
+It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
+types cover every operation, and since step KM2 (moving the operations) the module has all 75 methods (`MODULE_METHODS` in
+[`src/kernel/module.ts`](../src/kernel/module.ts)) and the session's three. They were moved family by family, each with a
+report: [solids and reads](kernel-km2-solids.md), [rounds and walls](kernel-km2-rounds.md),
+[exchange and sections](kernel-km2-exchange-sections.md), [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md).
+Where "built" and "planned" differ below, "planned" is not in the module yet. Sessions, deadlines, reproduction files and
+the debug area described here are the solids module's; the sketch solver's are in [kernel/README.md](../kernel/README.md).
 
 Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-goes) ·
 [Mesh bodies](#exact-bodies-and-mesh-bodies) · [JSON](#what-json-cannot-carry) · [Failures](#failures) ·
@@ -66,9 +66,10 @@ order of a map keyed by addresses. A body is never changed: what an operation ne
 OCCT's appears in the types.
 
 **A deadline** (`Budget.deadlineMs`) is a duration from the start of the call. OCCT looks at the clock only at some points of
-booleans, meshing, offsets and STEP transfer, and never in fillets, chamfers, prisms, sweeps, lofts and revolves, so a stop
-can come late or not at all: `spent.asked` says how often the kernel looked (`0` where it could not have stopped), and for a
-stopped request `afterMs` of the failure kind `stopped` says how long it ran. A stopped step has not failed: replay sets no
+booleans, meshing, offsets, sewing (`nk_sewn` in `sheets.cpp`), the plane cuts of sections and STEP transfer, and never in
+fillets, chamfers, prisms, sweeps, lofts and revolves; an outline can stop only between its stages. So a stop can come late
+or not at all: `spent.asked` says how often the kernel looked (`0` where it could not have stopped), and for a stopped
+request `afterMs` of the failure kind `stopped` says how long it ran. A stopped step has not failed: replay sets no
 deadline, or what a design builds would hang on how fast the machine is.
 
 ## Bodies: who holds one, and when it goes

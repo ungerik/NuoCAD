@@ -23,7 +23,7 @@ with the same names, measures within the tolerances of `tests/kernel-gate/compar
 | What was asked | Result |
 |---|---|
 | Every operation of the family is in the module, with its names, refusals, checks and part of the debug record | Done: all seven are in `MODULE_METHODS` (`src/kernel/module.ts`) |
-| It agrees with today's adapter on every test and recorded session that uses it | Yes: all 3,706 calls of the seven operations agree. After them, 39 of 8,600 booleans number the rings of a thread otherwise, in 27 of 9,738 tests (the first difference below) |
+| It agrees with today's adapter on every test and recorded session that uses it | Yes: all 4,829 calls of the seven operations agree. After them, 39 of 9,123 booleans number the rings of a thread otherwise, in 27 of 9,845 tests (the first difference below) |
 | The gate's frozen set still agrees | Yes: 2,406 tests, no difference |
 | The geometry they need is tested in Rust, and held to the TypeScript that stays | Done: tests in `kernel/geom` and `kernel/geom-solidcore`, and 140 shared vectors |
 | Every `sweeps` entry of `tests/kernel-gate/test-kinds.ts` has its replacement or its reason to go | Done: there is one ("The tests of today's adapter's inside", below) |
@@ -31,21 +31,23 @@ with the same names, measures within the tolerances of `tests/kernel-gate/compar
 ## What was compared
 
 `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` runs the whole test suite on both kernels and
-compares every call. A body that the module can't make yet is handed to it as bytes. What it found on 2026-12-29 for this family:
+compares every call. A body that the module can't make yet is handed to it as bytes. What it found for this family on
+2026-12-29, with solids, rounds and walls, exchange and sections (`main` at 0.18.1) merged in:
 
 | Method | Calls | Of these refused, alike | Bodies | Numbers with the same bits |
 |---|---|---|---|---|
-| `sweep` | 245 | 2 | 243 | all |
+| `sweep` | 709 | 2 | 707 | all |
 | `sweepPath` | 796 | 39 | 757 | 99.7% |
 | `screwSweep` | 342 | 19 | 323 | 99.4% |
-| `revolve` | 1,772 | 1 | 1,771 | all |
+| `revolve` | 2,431 | 1 | 2,430 | all |
 | `revolveProfiles` | 273 | 14 | 259 | all |
 | `loftProfiles` | 199 | 0 | 199 | all |
 | `wrap` | 79 | 0 | 79 | 99.95% |
 
 No number is off by more than a five-millionth of its tolerance. One more call of `revolveProfiles` was not compared there, since its refusal
 ("not supported yet: turning to a plane that does not hold the axis") reads as if the module lacked something. Asked by hand,
-both kernels give the same sentence. The frozen set ran in the kernel's lane (`scripts/kernel/lane-occt.sh`), on a module built from
+both kernels give the same sentence. Six more tests differ in the text of a STEP file, which comes from the family of exchange
+and sections and is explained in [its report](kernel-km2-exchange-sections.md). The frozen set ran in the kernel's lane (`scripts/kernel/lane-occt.sh`), on a module built from
 a clean checkout.
 
 ## Differences and their reasons
@@ -181,7 +183,7 @@ between two coils whose boxes lie apart. `tests/kernel-module/sweeps.check.ts` n
 its last calls. The original stays until step KM4 (removing replicad).
 
 The plain geometry (`twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts`, `taperclose.ts`) stays in TypeScript for the commands and dialogs that
-use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-vectors.test.ts`), hold the Rust copy to it.
+use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-sweep-vectors.test.ts`), hold the Rust copy to it.
 
 ## What it took
 

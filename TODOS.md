@@ -956,10 +956,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
   families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay. **2026-12-29:** four families of KM2 are moved: solids and reads, with the size measured again
-  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
-  (`docs/kernel-km2-rounds.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the owner), and
-  surfaces (`docs/kernel-km2-surfaces.md`).
+  brings into replay. **2026-12-29:** all six families of KM2 are moved: solids and reads, with the size measured
+  again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
+  (`docs/kernel-km2-rounds.md`), STEP files with solids from meshes and sections with outlines
+  (`docs/kernel-km2-exchange-sections.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the
+  owner), and surfaces (`docs/kernel-km2-surfaces.md`). The module still refuses a STEP body that mixes faces with
+  surfaces and faces of triangles alone, which no test has.
+  - **The colours of an assembly's STEP file come in an order that changes from run to run,** in today's adapter too, so the
+    comparison now and then reports one test. Open for the owner before step KM3 (the switch); recommended: the comparison
+    takes the blocks of colours in any order now, and the module writes a fixed order after the switch
+    (`docs/kernel-km2-exchange-sections.md`, "A question for the owner").
   - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in today's adapter, so a construction axis on the seam
     says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
   - **A wrap that reaches more than 180° from the line where its sketch touches the wall** can name a side wall after

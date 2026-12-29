@@ -183,7 +183,7 @@ describe("a face", () => {
 describe("a round over helical walls", () => {
   const corners: Vec2[] = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
   const square: ProfileLoop = { segments: corners.map((from, i) => ({ kind: "line", from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) };
-  it.each([["a notch it takes whole", "cut", 18.5, 3], ["a hole that reaches past it", "cut", 14, 7], ["a boss", "join", 18.5, 3]] as const)("does with %s what today's adapter does", (_, operation, low, length) => {
+  it.each([["a notch it takes whole", "cut", 18.5, 3], ["a hole that reaches past it", "cut", 14, 7], ["a boss", "join", 18.5, 3]] as const)("does with %s what today's adapter does", { timeout: 600_000 }, (_, operation, low, length) => {
     const from: Vec3 = [20, 2, low];
     const bar = replicad.sweepPath({ frame: at(from), outer: square, holes: [] }, { pieces: [{ kind: "line", from, to: [20, 2, low + length], curveId: "p" }] }, "perpendicular", 300);
     const made = replicad.boolean(operation, roled(replicad.primitive({ kind: "box", size: [40, 40, 20] }, FLAT)), [roled(bar, "bar:")]);

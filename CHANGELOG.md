@@ -19,12 +19,13 @@ module, family by family). `docs/kernel-km2-surfaces.md` is its report. No modul
 - **Three pieces of geometry are now in Rust with tests of their own:** the smooth fill of a closed loop, which side of a
   face a surface match moves, and the fairing of control points, which the commands go on using in TypeScript too.
 
-## Unreleased: Sweeps, coils, revolves, lofts and wraps in NuoCAD's own kernel module (2026-12-29)
+## v0.18.2 (2026-12-29): Sweeps, coils, revolves, lofts and wraps in NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
 
-One of the six families of step KM2 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM2 moves the
-kernel's operations into the module). No module is published. The report is `docs/kernel-km2-sweeps.md`.
+The fifth of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-sweeps.md` is its report. The module now has 54 of the 75
+methods. No module is published.
 
 - **Seven operations moved:** `sweep`, `sweepPath`, `screwSweep`, `revolve`, `revolveProfiles`, `loftProfiles` and `wrap`, with
   their names, refusals and checks, and the geometry behind them (twisted sections, mitred corners, coils, paths in space)
@@ -34,6 +35,27 @@ kernel's operations into the module). No module is published. The report is `doc
 - **Found on the way:** the numbers in the names of the rings that a modelled thread leaves of one wall (`bore#2`, `bore#3`)
   hang on rounding, today as well: another processor or browser can number them otherwise. Nothing is changed yet; the
   report asks how it should be.
+
+## v0.18.1 (2026-12-29): STEP files, meshes and sections in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The third and fourth of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-exchange-sections.md` is their report. The module now has
+47 of the 75 methods. No module is published.
+
+- **The module writes STEP files,** of loose bodies and of assemblies, with names, colours and opacity, and makes a solid of
+  a closed mesh. It reads a STEP body made of triangles without surfaces, which it refused before.
+- **A STEP file whose triangles name points that are not there is refused** by the module instead of importing a broken mesh.
+- **The module cuts sections and draws outlines:** the curves where a plane cuts a body, the regions with their areas, and
+  the edges seen from a side.
+- **Compared with today's kernel on every test and recorded session that uses them.** Two things differ, and the files say
+  the same all the same: the order in which OpenCascade writes the colours of an assembly's parts, which changes from run to
+  run in today's kernel as well, and `0` against `-0` in a direction of a filleted part, which comes from the way the
+  comparison hands bodies from one kernel to the other.
+- **The mesh code that exists in TypeScript and in Rust is held together by one file of inputs and answers**
+  (`kernel/geom/tests/meshes.json`), which both sides have to give to the last bit.
+
 ## v0.18.0 (2026-12-29): Demos for every major construction feature
 
 This is no port iteration.

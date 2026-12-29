@@ -160,6 +160,11 @@ pub fn json_numbers(values: &[f64]) -> String {
     format!("[{}]", values.iter().map(one).collect::<Vec<_>>().join(","))
 }
 
+/// `JSON.stringify` of a text.
+pub fn json_text(text: &str) -> String {
+    serde_json::to_string(text).expect("a text is written as JSON")
+}
+
 /// How `<` orders two strings: by their UTF-16 units.
 pub fn compare(a: &str, b: &str) -> Ordering {
     if a.is_ascii() && b.is_ascii() { a.cmp(b) } else { a.encode_utf16().cmp(b.encode_utf16()) }
