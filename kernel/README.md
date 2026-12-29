@@ -5,8 +5,10 @@ plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-o
 it yet. What is here:
 
 - **Solids:** OpenCascade (OCCT) as one WebAssembly module. The API is complete as types
-  ([docs/kernel-api.md](../docs/kernel-api.md)); 13 of the operations are built, which were measured against today's
-  adapter, `src/kernel/replicad.ts` ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)).
+  ([docs/kernel-api.md](../docs/kernel-api.md)); the operations are built family by family (`MODULE_METHODS` in
+  `src/kernel/module.ts` lists them) and compared with today's adapter, `src/kernel/replicad.ts`
+  ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md) for the first 13,
+  [docs/kernel-km2-sweeps.md](../docs/kernel-km2-sweeps.md) for the sweeps).
 - **Sketches,** the plan's step KS1 (sketches in the API): a sketch is solved by a request, which upstream solidcraft's Rust
   sketch solver answers. The app solves with PlaneGCS until step KS3 (the switch to the Rust solver).
 

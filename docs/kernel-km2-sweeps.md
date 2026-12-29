@@ -1,0 +1,137 @@
+# The sweeps in NuoCAD's own kernel module
+
+The report on one of the six families of step KM2 (moving the kernel's operations) of the
+[kernel plan](plans/2026-12-27-occt-kernel-module.md). The plan replaces replicad, through which NuoCAD uses the C++ kernel
+OpenCascade (OCCT) today, with a WebAssembly module built in this repository. This family is the operations that carry a
+drawn shape along or round something:
+
+| Method of `GeometryKernel` | What it makes |
+|---|---|
+| `sweep` | a profile carried along a path drawn in a plane |
+| `sweepPath` | the same along a path in space, also twisted on the way or with mitred corners |
+| `screwSweep` | a coil: a profile turned about an axis while it moves along it |
+| `revolve`, `revolveProfiles` | a profile turned about an axis, by an angle or up to a point or plane |
+| `loftProfiles` | a body between two or more profiles |
+| `wrap` | a profile laid round a cylinder |
+
+The app still runs on today's adapter, `src/kernel/replicad.ts`. Three words used throughout: **today's adapter** is that
+file; **the module** is the new kernel; **a call agrees** when both give the same faces, edges and corners in the same order
+with the same names, measures within the tolerances of `tests/kernel-gate/compare.ts`, or the same refusal word for word.
+
+## The result
+
+RESULT-TABLE
+
+## What was compared
+
+COMPARED
+
+## Differences and their reasons
+
+### The numbers of the rings that a thread leaves of one wall depend on the last bit of a sine
+
+A modelled thread cuts a round wall into several rings. A boolean tells faces of one name apart by a number (`bore#4`,
+`side:c1#7`), counted in the order of the faces' centres: by x, then by y, then by z, compared exactly. The centres of such
+rings lie one above the other on the thread's axis. Along z they are far apart, but x comes first, and there they are equal
+but for some 0.000000001 mm of rounding. So rounding decides the order, and with it the names.
+
+The module computes sine and cosine with Emscripten's C library, today's adapter with the JavaScript engine. Both are right
+to the last bit or the one beside it. Of 8,002 angles, 147 sines and 146 cosines came out one bit apart on Node 24. That is
+enough to swap rings: RING-COUNT.
+
+**The cause was shown by experiment.** With the four functions of `Math` in Node replaced by the module's own (Emscripten's,
+compiled to a small WebAssembly file and loaded before the tests), so that both kernels have the same sine and nothing else
+is changed, RING-PROOF.
+
+**It is a weakness of today's adapter, not of the module.** Today's names already depend on the computer. Node's sine on an
+ARM Mac equals the textbook implementation (fdlibm) compiled with the processor's fused multiply-add for all 8,002 angles.
+Without that instruction, as on x86-64, 38 sines and 49 cosines differ. Browsers bring further implementations. A design
+that refers to `bore#4` can therefore find another ring there on another computer, today. The module gives the same bits
+everywhere, as its sine is part of it. Imitating one engine was not done: it would match one computer and leave the names as
+fragile as they are.
+
+What remains is a question for the owner, below.
+
+### A full turn's angles depend on the sign of zero
+
+`docs/kernel-api.md` said that a request loses the sign of zero and that no operation tells `-0` from `0`. A revolve does. In
+a thread's ring (`ringBody` in `src/ops/threadcut.ts`) the frame comes from cross products and holds `-0`. The middle of a
+wall that goes all the way round lies at exactly 180° there, and the sign of a zero decides between +180° and −180°, so the
+wall reads as reaching from 0° to 360° or from −360° to 0°. **Fixed in the client,** `src/kernel/client/crossing.ts`: a
+request now keeps the sign. All 256 combinations of signs in such a frame agree with today's adapter, and a test holds one
+of each kind (`tests/kernel-module/sweeps.check.ts`).
+
+### Two angles that today's adapter leaves to chance
+
+OCCT's class for sweeps (`BRepFill_PipeShell`) sets the two angles by which it recognises a corner only when a caller chooses
+how corners are made. Today's `sweep` never does, so it works with whatever the memory held. The module always chooses, with
+OCCT's own default. No call of the tests differs by it.
+
+## What was left out, and why
+
+- **The `solid` part of `pipeSweep`** in today's adapter is never reached and has no copy.
+- **Sheets** (open surfaces swept, turned or lofted) belong to the surfaces family. The shared part they need is here and was
+  handed over early: wires, paths, pipes, turns and lofts in `kernel/ops/src/wires.rs` and `kernel/ops/src/sweeps/`. What
+  only sheets use is compiled here and marked so; its first run is in that family.
+- **A deadline inside a sweep or a loft.** OCCT's `BRepOffsetAPI_MakePipeShell` and `BRepOffsetAPI_ThruSections` take a sign to
+  stop and ignore it. A deadline is therefore checked between the steps of these operations and not during one.
+
+## Twisted bodies whose boolean hung
+
+`TODOS.md` ("3D sketches") records that joining, cutting or intersecting the same bar twisted in opposite hands hung for
+minutes in 5 of 33 cases, for which today's adapter refuses such a pair above 270° together. The plan asked whether a
+deadline serves instead (KM0's seventh measurement, the deadlines).
+
+The trial: a module without that refusal, the same bar of 10 × 10 × 40 mm in eleven pairs of opposite twists, each joined, cut
+and intersected, with a deadline of 5 s.
+
+| Outcome | Of 33 |
+|---|---|
+| Refused, since the result had lost part of a body or was no valid solid (after 1.4 to 5.1 s) | 23 |
+| Stopped at the deadline, at most 60 ms late | 8 |
+| Built | 2 |
+| Hung | 0 |
+
+After every one of them the session went on. DEADLINE-LONG
+
+**The refusal stays as it is.** It gives its reason at once, and without it only 2 of the 33 would have been built. The
+deadline is a net below it: pairs that the refusal does not foresee can be stopped.
+
+## Decisions taken on the way
+
+- **What the module knows of its faces' origin.** An answer says of each part of its history whether the kernel recorded it
+  (`exact`) or it was told from the geometry (`inferred`). Walls of `sweep`, `sweepPath` and `screwSweep` are `exact`; those of
+  `revolve`, `revolveProfiles`, `loftProfiles` and `wrap` are `inferred`, as they are found by a point on each face. No body
+  goes in, so nothing is changed or deleted, which is `exact`.
+- **Licences.** Two units follow upstream's `cad-geom`, which is under Apache-2.0 alone: paths in space
+  (`src/kernel/spacePath.ts`) and the bend that folds a section (`foldingBend`). They are in `kernel/geom-solidcore`, the crate
+  under that licence, which `kernel/geom` must never need. So `kernel/geom/src/path.rs` takes what it has to know of a path
+  as functions handed to it, and `space_path.rs` hands them over.
+- **NuoCAD's TypeScript was translated, not upstream's Rust taken,** as decided. No strong reason for the other way turned up.
+- **One test was corrected.** A profile in `tests/revolve.test.ts` lacked its `area`, which the type requires. Today's adapter
+  never reads it, the module's types do.
+
+## The tests of today's adapter's inside
+
+`tests/kernel-gate/test-kinds.ts` names one for this family: a test in `tests/helix.test.ts` that no distance is searched
+between two coils whose boxes lie apart. `tests/kernel-module/sweeps.check.ts` now asks the module the same, by its record of
+its last calls. The original stays until step KM4 (removing replicad).
+
+The plain geometry (`twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts`) stays in TypeScript for the commands and dialogs that
+use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-vectors.test.ts`), hold the Rust copy to it.
+
+## What it took
+
+TOOK
+
+## Questions for the owner
+
+1. **Should the pieces of one wall be numbered in a way that rounding cannot change?** When a thread cuts a bore into several
+   rings, they are named `bore`, `bore#2`, `bore#3` and so on, in the order of their centres' x, then y, then z. All of them
+   lie on the bore's axis, so for an upright bore x and y are equal but for rounding, and rounding decides. A saved design that refers to such a ring, for example as the face a sketch lies on, can find a neighbouring ring after the
+   switch to the new kernel, and can already do so today on a computer with another processor or browser.
+   - **(a) After the switch to the new kernel, count an x or y that is equal to within a tolerance as equal,** so that the
+     rings of an upright bore are numbered from bottom to top. The names then no longer depend on the computer. Designs
+     saved before may once find another ring. *Recommended,* as a change of its own with the recorded
+     sessions as its check.
+   - **(b) Leave it.** Nothing to do, but a reference to such a ring stays a matter of luck.
