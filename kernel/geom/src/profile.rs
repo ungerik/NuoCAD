@@ -1,5 +1,5 @@
-//! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength` and
-//! `elevate` of src/kernel/replicad.ts).
+//! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength`,
+//! `elevate`, `segmentCoords`, `chainCoords`, `segmentSamples` and `nearestSegment` of src/kernel/replicad.ts).
 
 use crate::js::hypot;
 use nuocad_kernel_api::{ProfileSegment, Vec2};
@@ -74,6 +74,61 @@ pub fn chord_length(s: &ProfileSegment) -> f64 {
         }
         ProfileSegment::Line { from, to, .. } | ProfileSegment::Arc { from, to, .. } => hypot(&[to[0] - from[0], to[1] - from[1]]),
     }
+}
+
+/// The numbers a segment is drawn by. An arc's centre is left out: a nearly straight arc's lies far off, and its edge is made
+/// from its three points.
+pub fn drawn_numbers(s: &ProfileSegment) -> Vec<f64> {
+    match s {
+        ProfileSegment::Circle { center, r, .. } => vec![center[0], center[1], *r],
+        ProfileSegment::Arc { from, to, mid, .. } => [*from, *to, *mid].concat(),
+        ProfileSegment::Line { from, to, .. } => [*from, *to].concat(),
+        ProfileSegment::Bezier { from, to, pieces, weights, .. } => {
+            let mut all = [*from, *to].concat();
+            all.extend(pieces.iter().flatten().flatten());
+            all.extend(weights.iter().flatten().flatten());
+            all
+        }
+    }
+}
+
+/// Every number a segment is given by.
+pub fn numbers(s: &ProfileSegment) -> Vec<f64> {
+    let mut all = drawn_numbers(s);
+    if let ProfileSegment::Arc { center, .. } = s {
+        all.extend(center);
+    }
+    all
+}
+
+/// Points along a segment: a line's ends, 32 round a circle, an arc's three points and those of its circle's 32 that lie on
+/// it, 16 steps per piece of a free-form one.
+pub fn samples(s: &ProfileSegment) -> Vec<Vec2> {
+    let round =
+        |center: &Vec2, r: f64| (0..32).map(|i| f64::from(i) * PI / 16.0).map(|a| [center[0] + r * a.cos(), center[1] + r * a.sin()]).collect::<Vec<_>>();
+    match s {
+        ProfileSegment::Line { from, to, .. } => vec![*from, *to],
+        ProfileSegment::Bezier { pieces, weights, .. } => polyline(pieces, weights.as_ref()),
+        ProfileSegment::Circle { center, r, .. } => round(center, *r),
+        ProfileSegment::Arc { from, to, center, mid, .. } => {
+            let r = hypot(&[from[0] - center[0], from[1] - center[1]]);
+            let mut all = vec![*from, *mid, *to];
+            all.extend(round(center, r).into_iter().filter(|q| distance(s, *q) < 1e-9 * r.max(1.0)));
+            all
+        }
+    }
+}
+
+/// The segment nearest to `q`, the first of equals.
+pub fn nearest<'a>(segments: &[&'a ProfileSegment], q: Vec2) -> &'a ProfileSegment {
+    let (mut best, mut least) = (segments[0], f64::INFINITY);
+    for s in segments {
+        let d = distance(s, q);
+        if d < least {
+            (best, least) = (s, d);
+        }
+    }
+    best
 }
 
 /// The same Bézier piece at a higher degree: its points and their weights.
