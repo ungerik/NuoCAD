@@ -67,7 +67,7 @@ solidcore, which the crate geom-solidcore follows, rewritten for NuoCAD's own da
   state instead of a global context). Each ported Rust file names the upstream
   file(s) it derives from in its header.
 
-replicad (https://github.com/sgenoud/replicad), whose recipes occt/shim/build.cpp and occt/shim/read.cpp follow:
+replicad (https://github.com/sgenoud/replicad), whose recipes occt/shim/build.cpp, occt/shim/read.cpp and occt/shim/sections.cpp follow:
 
   Copyright 2023 QuaroTech Sàrl
 

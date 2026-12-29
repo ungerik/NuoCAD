@@ -106,8 +106,8 @@ impl Writer<'_> {
         }
         let product = self.document.part(name, &shapes)?;
         for (b, shape) in bodies.iter().zip(&shapes) {
-            // OCCT writes the name of a solid or a shell, never that of a compound.
-            let mut parts = if shape.is_compound() { shape.explore(Kind::Solid)? } else { vec![shape.clone()] };
+            // OCCT writes the name of a solid or a shell, never that of a shape that groups some. A solid is its own only part.
+            let mut parts = shape.explore(Kind::Solid)?;
             if parts.is_empty() {
                 parts = shape.explore_outside(Kind::Shell, Kind::Solid)?;
             }

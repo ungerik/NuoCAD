@@ -80,7 +80,7 @@ fn converted(mesh: &TriMesh, tolerance: f64, summary: &str) -> Result<(Shape, To
 /// a piece of the body; one that faces into itself, the skin of a void, is cut from it.
 fn faceted_solid(mesh: &TriMesh, tolerance: f64, summary: &str) -> Result<Shape> {
     let facets = trace::stage("find the flat faces", || Ok::<_, Fault>(planar_facets(mesh, tolerance)))?;
-    let faces = trace::stage("build the faces", || facets.iter().map(flat).collect::<Result<Vec<_>>>())?;
+    let faces = trace::stage("build the faces", || facets.iter().map(|f| flat(f, summary)).collect::<Result<Vec<_>>>())?;
     let whole = trace::stage("sew", || sewn(&faces.iter().collect::<Vec<_>>(), tolerance))?;
     let shells = whole.explore(Kind::Shell)?;
     if shells.is_empty() {
@@ -115,14 +115,18 @@ fn faceted_solid(mesh: &TriMesh, tolerance: f64, summary: &str) -> Result<Shape>
     Ok(solid)
 }
 
-fn flat(f: &Facet) -> Result<Shape> {
+fn flat(f: &Facet, summary: &str) -> Result<Shape> {
     trace::in_time()?;
     let mut wires = Vec::new();
     for corners in &f.loops {
         let edges = (0..corners.len()).map(|i| line(corners[i], corners[(i + 1) % corners.len()])).collect::<nuocad_kernel_occt::Result<Vec<_>>>()?;
         wires.push(wire(&edges)?);
     }
-    Ok(facet(f.origin, f.normal, &wires[0], &wires[1..])?)
+    // Triangles of no area that lie back to back have no side to anything else.
+    let Some((outside, holes)) = wires.split_first() else {
+        return Err(not_built(OP, "some triangles of the mesh enclose nothing: they have no area and lie on each other", summary));
+    };
+    Ok(facet(f.origin, f.normal, outside, holes)?)
 }
 
 /// A mesh as OCCT holds the triangles of a STEP file: one face without a surface, in a solid where the mesh is closed.

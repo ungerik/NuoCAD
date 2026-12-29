@@ -960,8 +960,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
 - **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
-  scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
-  families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
+  scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. KM2 (the operations in six families) is
+  under way, a pull request per family or two; two are in the module since 2026-12-29, STEP files with solids from meshes,
+  and sections with outlines (`docs/kernel-km2-exchange-sections.md`). The module still refuses a STEP body that mixes faces
+  with surfaces and faces of triangles alone, which no test has. Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
   brings into replay; and measuring the module's size again after KM2's first family.
 
