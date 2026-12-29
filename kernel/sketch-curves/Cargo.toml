@@ -1,0 +1,26 @@
+# What solidcraft's sketch solver builds on as `solidcraft-kernel`: solidcraft's own crate of that name, built without its
+# geometry kernel (solidcore), and the few curve functions that the solver then lacks, written here. Without them it would
+# refuse every spline through points, or take it for no curve at all. solidcore itself is 21 crates and about 6 MB more.
+#
+# scripts/kernel/solver-source.sh points solidcraft's workspace here, where the solver takes the crate from. The name is
+# the one the solver asks for; the version is not solidcraft's, as cargo tells the two apart by it.
+[package]
+name = "solidcraft-kernel"
+description = "The curve functions NuoCAD's sketches need of solidcraft's kernel, in front of its crate without a kernel"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ungerik/NuoCAD"
+publish = false
+workspace = "../wasm-sketch"
+
+[features]
+# solidcraft's crate with its kernel, to compare with: nothing of this one is used then.
+solidcore = ["upstream/solidcore"]
+
+[dependencies]
+upstream = { package = "solidcraft-kernel", path = "../build/solidcraft/crates/kernel", default-features = false }
+
+[lints]
+workspace = true

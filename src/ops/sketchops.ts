@@ -25,12 +25,12 @@ import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markReference, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
 import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
-import { constrainPolygon } from "../sketch/polygonConstraint.js";
+import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { consecutiveTogether, endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
 import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
@@ -119,6 +119,9 @@ export interface SketchEdit {
    *  line when its point was picked first, #5011); `holdSecond` is the way round tried next. */
   readonly holdFirst?: Hold;
   readonly holdSecond?: Hold;
+  /** The step's record is of a straight distance turned over to zero before 2026-12-24, which counts as determined by the
+   *  others (SketchDecision.flipAnew), whether or not the solver says so. */
+  readonly determined?: true;
   /** A dimension the sketch already determines becomes driven instead of refused (`if_redundant: "driven"`). */
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
@@ -531,6 +534,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   // A world copy off the plane turned the sketch 3D (spatialMove.ts); its decision records the 3D curves it made.
   if (command === "sketch.move" && p["spatial"] !== undefined && (wires as unknown[] | undefined)?.length) m.view = { ...m.view, three_d: true };
   followAnchors(m, d.anchors, d.points.map((q) => q.id));
+  if (command === "sketch.constraint.polygon" && d.curves[0]) followCorners(m, d.curves[0].id, d.constraints);
   if (d.links?.length) {
     m.links = [...linksOf(m), ...structuredClone(d.links)];
     // The step's `outline` as it is now: an amend of it alone keeps the record. A constraint's or dimension's links keep
@@ -598,6 +602,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
     ...(d.holdFirst ? { holdFirst: d.holdFirst } : {}),
     ...(d.holdSecond ? { holdSecond: d.holdSecond } : {}),
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
+    ...(d.flip && d.flipAnew !== true && primary && !primary.driven && primary.kind.kind === "distance" && primary.kind.value === 0 ? { determined: true as const } : {}),
     ...(big ? { scaled: d.scaled } : {}),
     ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
     ...(patterns && (patterns as SketchPattern[]).length ? { pattern: patternMadeOf(m, (patterns as SketchPattern[])[0]!.id) } : {}),
@@ -939,14 +944,13 @@ function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPatte
  *  not fit the sketch; the caller restores the model then. Linked reference geometry (sketch/link.ts) is fixed: an edit
  *  that would change it is refused as upstream's curve_by_id does ("projected from the model — use Break Link"); a copy
  *  of it (Mirror, Move with copy) is built as new, normal geometry. `read`: the references a Project, Intersect or Include 3D step
- *  reads, as replay read them. `redundant`: what the last solve of `m` named redundant, when it held (a drag then skips
- *  finding them again, dragEntity). */
-export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame, plane?: Frame): SketchEdit {
+ *  reads, as replay read them. */
+export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, owner?: Frame, plane?: Frame): SketchEdit {
   if (command === "canvas.to_sketch") return applyTraced(p, m);
   const action = KEEPS_LINKS[command];
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
-  const edit = applyEdit(command, p, m, solve, read, redundant, owner, plane);
+  const edit = applyEdit(command, p, m, solve, read, owner, plane);
   if (linked) {
     const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
     const changed = [...linked].find(([id, was]) => now.get(id) !== was);
@@ -955,7 +959,7 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   return edit;
 }
 
-function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame, plane?: Frame): SketchEdit {
+function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, owner?: Frame, plane?: Frame): SketchEdit {
   const before = sketchIds(m);
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
@@ -1267,6 +1271,9 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         if (pa === pb) throw new RangeError("choose two distinct points");
         const existing = m.constraints.find((c) => c.kind.kind === "coincident" && ((c.kind.a === pa && c.kind.b === pb) || (c.kind.a === pb && c.kind.b === pa)));
         if (existing) throw new RangeError(`${pa} and ${pb} are already coincident (${existing.id})`);
+        // Said before the solve, which finds no solution there: the spline has no curve to solve with.
+        const spline = m.curves.find((c) => c.type === "spline" && c.points.some((q, i) => i > 0 && [q, c.points[i - 1]].every((id) => id === pa || id === pb) && q !== c.points[i - 1]));
+        if (spline) throw new RangeError(consecutiveTogether(spline.id));
         // Two points curves are built on merge into one once the solve holds (upstream c_coincident, #20489): the older
         // stays, where the solve put it.
         const pair = coincidentMergePair(m, pa, pb);
@@ -1644,7 +1651,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     }
     case "sketch.drag": {
       if (!solve) throw new RangeError("sketch.drag needs the solver");
-      return applyDrag(p, m, solve, undefined, redundant);
+      return applyDrag(p, m, solve);
     }
     case "sketch.pattern.rectangular":
     case "sketch.pattern.circular": {
@@ -1701,7 +1708,7 @@ function applyTraced(p: Record<string, unknown>, m: SketchModel): SketchEdit {
  * (`recorded`), the snap's constraints are placed under the ids it recorded, under the same checks, instead of being
  * minted again.
  */
-export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Solve, recorded?: SketchDecision, redundant?: readonly string[]): SketchEdit {
+export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Solve, recorded?: SketchDecision): SketchEdit {
   const before = sketchIds(m);
   const w = p["with"];
   if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
@@ -1711,7 +1718,7 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
     const grabbed = entitiesOf(m, [str(p["entity"], "entity"), ...(others ?? [])]);
     refuseMovingCopies(m, grabbed.curves, grabbed.points);
   }
-  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}), ...(p["whole"] === true ? { whole: true } : {}) }, solve, redundant);
+  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}), ...(p["whole"] === true ? { whole: true } : {}) }, solve);
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
   const add = recorded ? () => { for (const k of recorded.constraints) placeConstraint(m, structuredClone(k)); return undefined; } : snap ? () => applySketchEdit(snap.command, snap.params, m, solve).constraint : null;
@@ -1754,7 +1761,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before, m.constraints.find((k) => k.id === main)?.kind));
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(inTheWay(m, before, report, solve), before, m.constraints.find((k) => k.id === main)?.kind));
     if (collapsed(before, m) || closedUp(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
@@ -1768,17 +1775,56 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
   }
 }
 
-/** Why a constraint is refused for over-constraining the sketch: the constraints it conflicts with that the sketch had
- *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason),
- *  and the curves Fix holds among them. A Collinear (`added`) says what keeps its lines apart. */
-export function conflictsWith(conflicting: readonly string[], before: SketchModel, added?: ConstraintKind): string {
-  const had = new Set(before.constraints.map((k) => k.id));
-  const others = conflicting.filter((c) => had.has(c));
+/** The most constraints a sketch may have for its conflict to be looked for one by one (upstream CONFLICT_PROBE_MAX). */
+const MOST_PROBED = 64;
+
+/** The constraints an edit conflicts with, of those the sketch had before it (`before`), not the ones the edit itself added
+ *  (upstream settle: a polygon's own equals are no reason). The solver names the ones it could not meet, which may leave out
+ *  some the conflict needs, a Fix always, and take in others. So each constraint without which the edited sketch `m` still
+ *  does not solve is dropped, and what is left is a set the edit conflicts with (upstream conflict_probe). The solver's names
+ *  stand where the sketch is too large for that or the edit fails without any of them. An offset's dimension is in the way
+ *  when they name it: the offset holds its distance itself, so the sketch solves no better without the dimension. So is a
+ *  constraint they name without which the solver cannot read the sketch; one they do not name is left out then. */
+export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: SolveReport, solve: Solve): string[] {
+  const had = new Set(before.constraints.map((k) => k.id)), named = conflicting.filter((c) => had.has(c));
+  if (m.constraints.length > MOST_PROBED) return named;
+  let kept = m.constraints;
+  const unread = new Set<string>();
+  /** Null where the solver takes no such sketch, which says nothing of the constraint left out. */
+  const holds = (constraints: SketchModel["constraints"]): boolean | null => {
+    const t = structuredClone({ ...m, constraints });
+    try {
+      return solve(t).status === "ok" && !collapsed(m, t);
+    } catch (e) {
+      if (e instanceof RangeError) return null;
+      throw e;
+    }
+  };
+  try {
+    if (holds(kept)) return named;
+    for (const k of m.constraints) {
+      const without = kept.filter((c) => c !== k);
+      const offset = k.kind.kind === "offset_distance";
+      if (!had.has(k.id)) continue;
+      const solves = offset ? named.includes(k.id) : holds(without);
+      if (solves === null && !named.includes(k.id)) unread.add(k.id);
+      else if (solves === false) kept = without;
+    }
+  } catch {
+    return named; // the solver crashed on one of them, and may not have started again for the next
+  }
+  const found = kept.flatMap((k) => (had.has(k.id) && !unread.has(k.id) ? [k.id] : []));
+  return found.length ? found : named;
+}
+
+/** Why a constraint is refused for over-constraining the sketch it was added to (`before`): the constraints in the way
+ *  (inTheWay), and the curves Fix holds among them. A Collinear (`added`) says what keeps its lines apart. */
+export function conflictsWith(others: readonly string[], before: SketchModel, added?: ConstraintKind): string {
   return collinearRefusal(before, added, others) ?? `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})${fixedInTheWay(before, others)}`;
 }
 
 /** Why an edit is refused that leaves a curve its drawing would have refused: an ellipse with no major axis (its major
- *  end on its centre: addEllipse refuses one drawn so, and planegcs cannot orient it), or a spline whose points no longer
+ *  end on its centre: addEllipse refuses one drawn so, and no solver can orient it), or a spline whose points no longer
  *  make a curve (spline.ts splineDefect); null when every curve is still one. */
 export function degenerateCurve(m: SketchModel): string | null {
   const e = m.curves.find((c) => c.type === "ellipse" && !(dist(pointById(m, c.center).pos, pointById(m, c.major).pos) >= 1e-9));
@@ -2403,11 +2449,11 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
  * (TODOS "An ellipse whose centre is dimensioned to fixed geometry shrinks"). Upstream solves a new dimension with
  * nothing held, by least-change steps in its own variables (an ellipse's centre, major end and minor radius): nothing
  * asks the minor radius to change, so it stays, and an ellipse with its major axis line (its centre bisecting it) moves
- * whole, the axis's midpoint spreading the centre's move over its ends. planegcs solves an ellipse through a hidden
- * focus and its minor radius, where the least change reshapes it (a centre dimensioned 10 mm along shrank the ellipse,
- * or the dimension was refused). So an ellipse with a major axis line moves whole (the mover try that keeps its major
- * axis and radius, holdTries), and one without moves its centre alone, its major end and minor radius held. Undefined
- * when the dimension names no ellipse's centre; a try that does not solve falls back to the ordinary solve.
+ * whole, the axis's midpoint spreading the centre's move over its ends. Without a hold the least change may reshape it (a
+ * centre dimensioned 10 mm along shrank the ellipse, or the dimension was refused). So an ellipse with a major axis line
+ * moves whole (the mover try that keeps its major axis and radius, holdTries), and one without moves its centre alone, its
+ * major end and minor radius held. Undefined when the dimension names no ellipse's centre; a try that does not solve falls
+ * back to the ordinary solve.
  */
 function ellipseCentreHold(m: SketchModel, k: DimensionKind): Hold | undefined {
   const refs = constraintRefs(k);

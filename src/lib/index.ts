@@ -15,7 +15,7 @@ export { registerExtension, registeredExtensions } from "../ops/commands/index.j
 // The operations under the runtime, called directly (as tests and agents do).
 export { COMMAND_IDS, loadableCommands, loadedParamsError, PilotCadOps, type CadOps, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 export { initReplicadKernel } from "../kernel/replicad.js";
-export { initPlanegcsSolver } from "../sketch/planegcs.js";
+export { initSketchSolver } from "../sketch/load-solver.js";
 
 // Design files: the log (`log.jsonl`), logical project tree, ignore rules, screenshots/preview, and the `.nuocad` zip.
 export { LOG_SCHEMA, parseLog, serializeLog, type LogHeader, type LogParse, type LogRefusal, type ParsedLog } from "../log/file.js";

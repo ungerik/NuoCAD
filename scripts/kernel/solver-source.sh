@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Puts upstream solidcraft's source where cargo builds the sketch solver from: kernel/build/solidcraft, at the commit
 # kernel/sketch/Cargo.toml names, with the fixes of kernel/sketch/patches applied. Nothing of it is committed. It fetches
-# that one commit, and of it the folders the solver needs (about 200 MB), when it is not there yet.
+# that one commit, and of it the folders the solver needs (about 200 MB), when it is not there yet. It also has the solver
+# take the crate solidcraft-kernel from kernel/sketch-curves, which stands in front of solidcraft's own.
 # scripts/kernel/lane-sketch.sh runs it first; run it by hand before a cargo command in kernel/wasm-sketch.
 # Exit 0 ok · 1 a patch does not apply, or the source was changed by hand · 2 usage · 3 environment.
 #
@@ -15,7 +16,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 
 case "${1:-}" in
   "") ;;
-  -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) usage_fail "usage: scripts/kernel/solver-source.sh" "unknown argument: $1" ;;
 esac
 need_tool git "brew install git (≥ 2.40)"
@@ -47,6 +48,8 @@ left() { upstream write-tree --missing-ok > "$TREE"; }
 by_hand() {
   ! upstream diff --quiet || [ "$(upstream write-tree --missing-ok)" != "$(cat "$TREE")" ] || [ -n "$(upstream ls-files --others --exclude-standard)" ]
 }
+# Where solidcraft's workspace says to find the crate, from its root: ours instead of its own.
+CURVES='solidcraft-kernel = { path = "../../sketch-curves"'
 NAMES=
 HASHES=
 for p in "$PATCHES"/*.patch; do
@@ -58,10 +61,10 @@ for p in "$PATCHES"/*.patch; do
 done
 WANTED="$REV${NAMES:+ with $NAMES}
 $FOLDERS
-$HASHES"
+$HASHES$CURVES"
 if [ -f "$TREE" ]; then
   if by_hand; then
-    echo "kernel/build/solidcraft was changed by hand: make a patch of it in kernel/sketch/patches (kernel/README.md), or delete the folder" >&2
+    echo "kernel/build/solidcraft was changed by hand, or a run was stopped while it wrote the files: make a patch of the change in kernel/sketch/patches (kernel/README.md), or delete the folder" >&2
     exit 1
   fi
   [ ! -f "$MADE" ] || [ "$(cat "$MADE")" != "$(echo "$WANTED"; cat "$TREE")" ] || exit 0
@@ -74,10 +77,11 @@ if ! GIT_NO_LAZY_FETCH=1 upstream cat-file -e "$REV^{commit}" 2>/dev/null; then
   echo "fetching solidcraft at $REV" >&2
   upstream fetch -q --depth 1 --filter=blob:none origin "$REV" || { echo "solidcraft cannot be fetched from $URL at $REV" >&2; exit 3; }
 fi
-# Not before the fetch, which may fail or be stopped: what is changed by hand until the next run is still found.
-rm -f "$TREE"
+# TREE stays what it was until the checkout is done: git fetches the files' contents before it writes any, so where that
+# fails, what is changed by hand until the next run is still found.
+[ -f "$TREE" ] || left
 # shellcheck disable=SC2086 # one argument each
-upstream sparse-checkout set --cone $FOLDERS
+upstream sparse-checkout set --cone $FOLDERS || { echo "solidcraft cannot be checked out at $REV" >&2; exit 3; }
 upstream checkout -q --force --detach "$REV" || { echo "solidcraft cannot be checked out at $REV" >&2; exit 3; }
 left
 
@@ -94,4 +98,9 @@ for p in "$PATCHES"/*.patch; do
   fi
   left
 done
+sed 's|^solidcraft-kernel = { path = "crates/kernel"|'"$CURVES"'|' "$SOURCE/Cargo.toml" > "$SOURCE/.git/nuocad-manifest"
+cat "$SOURCE/.git/nuocad-manifest" > "$SOURCE/Cargo.toml"
+grep -qF "$CURVES" "$SOURCE/Cargo.toml" || { echo "solidcraft's Cargo.toml at $REV names solidcraft-kernel in another way: change scripts/kernel/solver-source.sh" >&2; exit 1; }
+upstream add Cargo.toml
+left
 { echo "$WANTED"; cat "$TREE"; } > "$MADE"

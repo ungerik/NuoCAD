@@ -780,13 +780,14 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   // A sketch with no room for the pieces takes the spline as it did before, and the reply says why it was thinned.
   it("adds a long spline thinned when the sketch does not take it whole", () => {
     const ops = new PilotCadOps(kernel, solver);
-    const r = must(insertDxf(ops, { text: dxfOf(splineDxf(8, 3, LONG, [], [])) }));
+    const longer = Array.from({ length: MAX_ENTITIES }, (_, i) => [i / 10, (i % 7) * 3] as const);
+    const r = must(insertDxf(ops, { text: dxfOf(splineDxf(8, 3, longer, [], [])) }));
     expect(r.created!.curves).toHaveLength(1);
     const said = r.warnings.filter((w) => w.includes("thinned"));
     expect(said).toHaveLength(1);
     expect(said[0]).toMatch(/^the drawing could not be added with its long SPLINEs kept whole \(.*\), so each SPLINE with more than 500 control points was thinned to 500, as before$/);
     // Simplify's Auto counts what the insert would add: nothing to simplify, thinned.
-    expect(must(boundsOf(ops, { text: dxfOf(splineDxf(8, 3, LONG, [], [])), format: "dxf", fit: true }))).toMatchObject({ auto_simplify: 0 });
+    expect(must(boundsOf(ops, { text: dxfOf(splineDxf(8, 3, longer, [], [])), format: "dxf", fit: true }))).toMatchObject({ auto_simplify: 0 });
   });
 
   it("closes a periodic spline (a_periodic_spline_comes_in_closed_with_clamped_knots)", () => {

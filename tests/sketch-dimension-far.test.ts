@@ -71,7 +71,7 @@ function lineAndCircle(y: number): PilotCadOps {
 describe("sketch.dimension far (#26202)", () => {
   // Value: protects=both far edges measure the overall extent and drive it, one far edge measures from it to the other's
   // near edge; fails_when=far is ignored (the gap 12 is measured) or the overall drives the wrong centre distance;
-  // why_new=far is new; seam=edgeDimension's circles and the planegcs sum (planegcs-edges.ts).
+  // why_new=far is new; seam=edgeDimension's circles and the solver's distance between edges.
   it("dimensions two circles to their far edges (two_circles_dimension_to_their_far_edges)", () => {
     const ops = twoCircles(5, 20, 3);
     const r = must(ops.sketch.dimension({ entities: ["c1", "c2"], far: ["c1", "c2"] }, meta(ops, "the overall extent")));
@@ -257,7 +257,7 @@ describe("sketch.dimension to a circle's edge along x or y (082ddf5740, e0e562c8
   // Value: protects=the text of a dimension between circles chooses aligned, horizontal or vertical as for two points,
   // and a horizontal one drives along x only; fails_when=the text is ignored, the axis rule is the older one (text at
   // (40, 40) stays aligned), or the drive moves c2 off its height; why_new=the axis is new; seam=circlesAxis, linearAxis
-  // and the planegcs separation along x (planegcs-edges.ts).
+  // and the solver's separation along x.
   it("chooses aligned, horizontal or vertical by the text (the_text_of_a_dimension_between_circles_chooses_aligned_horizontal_or_vertical)", () => {
     const aligned = Math.hypot(20, 12) - 8;
     for (const [at, axis, want] of [[[14, 26], undefined, aligned], [[40, 40], "horizontal", 12], [[50, 20], "vertical", 4], [[0, -2], "horizontal", 12]] as const) {
@@ -371,7 +371,7 @@ describe("sketch.dimension to a circle's edge along x or y (082ddf5740, e0e562c8
 
   // Value: protects=a horizontal distance to a far edge drives the point along x only, follows an amend and undoes;
   // fails_when=the sum is wrong (the point lands elsewhere) or moves off its height; why_new=3680647ea1;
-  // seam=edgeSumPrims for a point (planegcs-edges.ts).
+  // seam=edgeSumPrims for a point.
   it("drives a horizontal distance to a far edge (a_horizontal_distance_to_a_circles_far_edge_drives_saves_reopens_and_undoes)", () => {
     const { ops, pt } = circleAndFreePoint([32, 24]);
     const before = view(ops).constraints.length;
@@ -422,7 +422,7 @@ describe("sketch.dimension to a circle's edge along x or y (082ddf5740, e0e562c8
   // Value: protects=two circles whose centres line up across the axis open the right way along it: a nested gap along x
   // shrinks as the centres move apart, so 1 puts the second centre at x = 1, past the first, started level or 0.5 along
   // (upstream bdc855078f, circle_edge_tests.rs); fails_when=the separation's sign is taken the other way and the centre
-  // lands at x = −1, or the solve fails at the level start; why_new=bdc855078f; seam=planegcs-edges.ts separation.
+  // lands at x = −1, or the solve fails at the level start; why_new=bdc855078f; seam=the solver.
   it("opens nested circles along x the right way (crossing_or_nested_circles_along_an_axis_open_the_right_way)", () => {
     for (const start of [0, 0.5]) {
       const ops = open();
@@ -439,7 +439,7 @@ describe("sketch.dimension to a circle's edge along x or y (082ddf5740, e0e562c8
 
   // Value: protects=with both centres fixed and lined up across the axis, a dimension along x changes the free radius
   // (upstream a_dimension_along_x_between_fixed_centres_changes_the_free_radius, bdc855078f); fails_when=the solve
-  // cannot move anything and refuses; why_new=bdc855078f; seam=planegcs-edges.ts.
+  // cannot move anything and refuses; why_new=bdc855078f; seam=the solver.
   it("changes the free radius between fixed centres (a_dimension_along_x_between_fixed_centres_changes_the_free_radius)", () => {
     const ops = open();
     circle(ops, [0, 0], 5, true);

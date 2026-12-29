@@ -9,7 +9,7 @@ name: deploy
 #
 #   tar -cz public | ssh deploy-nuocad@<server> release <40-char sha>
 #
-# The source archives of the LGPL libraries the app ships are too big for each release (about 69 MB): they live as the
+# The source archives of the LGPL libraries the app ships are too big for each release (about 66 MB): they live as the
 # assets of one GitHub release per version of licenses/sources.txt (scripts/lgpl-sources.sh), which the app's
 # licences.txt links, and which this workflow makes before the first upload that needs it. Rolling back is
 #   ssh deploy-nuocad@<server> rollback
@@ -49,6 +49,11 @@ jobs:
           bun-version: "1.5"
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
+      - name: The sketch solver's file, as the checks ran on it
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sketch-solver
+          path: kernel/build/sketch
       - name: Build the release
         run: scripts/build-release.sh "$GITHUB_SHA" release.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

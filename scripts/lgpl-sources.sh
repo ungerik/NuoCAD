@@ -38,11 +38,11 @@ verify() {
   [ "$(find "$dir" -type f | wc -l | tr -d ' ')" -eq $((count + 1)) ] || { echo "$dir holds files sources.txt does not name" >&2; return 1; }
 }
 
-# The npm packages whose builds the app ships, at the versions licenses/sources.txt and NOTICE are for. Changes to
-# either package require checking its gitHead and transitive build inputs, then updating both files and this list.
+# The npm package whose build the app ships, at the version licenses/sources.txt and NOTICE are for. A change of it
+# requires checking its gitHead and transitive build inputs, then updating both files and this list.
 installed() {
   (cd "$ROOT" && bun -e '
-    for (const [name, version] of [["@salusoft89/planegcs", "1.3.0"], ["replicad-opencascadejs", "1.2.1"]]) {
+    for (const [name, version] of [["replicad-opencascadejs", "1.2.1"]]) {
       const actual = (await Bun.file(`node_modules/${name}/package.json`).json()).version;
       if (actual !== version) {
         console.error(`node_modules holds ${name} ${actual}: update NOTICE, licenses/sources.txt and scripts/lgpl-sources.sh for it`);
