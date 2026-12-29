@@ -5,9 +5,9 @@ use crate::collapse::{Verb, collapses};
 use crate::fault::{Explain, Result, missing, not_built, refused};
 use crate::names::{by_role, corners_by_face, face, face_edge_points, number_duplicates};
 use crate::parts::{edges_of, faces_of, free_edges, together};
-use crate::skins::{FacePoints, Placed, closed_shells_solid, copied, face_points, made_at, nearest, origins, shell_of, smooth_chain};
+use crate::skins::{FacePoints, Placed, closed_shells_solid, copied, face_points, made_at, nearest, shell_of, smooth_chain};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, inferred, trace};
-use nuocad_kernel_api::{EdgeInfo, FaceInfo, History, OffsetFaces, Topology};
+use nuocad_kernel_api::{EdgeInfo, FaceInfo, FaceOrigin, History, OffsetFaces, Topology};
 use nuocad_kernel_geom::js::{compare, number};
 use nuocad_kernel_geom::points::PointCells;
 use nuocad_kernel_geom::vec3::dist;
@@ -92,15 +92,15 @@ fn offset(shape: &Shape, names: &Topology, all: &[Shape], chosen: &[usize], requ
         if solid { closed_shells_solid(&whole)? } else { whole }
     };
     trace::built(&out);
-    let topology = trace::stage("name the parts", || carried_topology(&out, &made, tolerance.max(1e-5)))?;
-    let history = inferred(origins(&out, &made)?);
-    Ok(((out, topology), history))
+    let (topology, origins) = trace::stage("name the parts", || carried_topology(&out, &made, tolerance.max(1e-5)))?;
+    Ok(((out, topology), inferred(origins)))
 }
 
 /// A topology for what an offset made: each face by the one noted at the same place, else `face:<k>`; each edge by the two
-/// faces that share it, a seam `seam:<face>`, an open edge `open:<face>`; corners by the faces that meet there.
-fn carried_topology(shape: &Shape, faces: &[Placed], tol: f64) -> Result<Topology> {
-    let mut raw = Vec::new();
+/// faces that share it, a seam `seam:<face>`, an open edge `open:<face>`; corners by the faces that meet there. With it,
+/// which face each one named comes from.
+fn carried_topology(shape: &Shape, faces: &[Placed], tol: f64) -> Result<(Topology, Vec<FaceOrigin>)> {
+    let (mut raw, mut origins) = (Vec::new(), Vec::new());
     for (k, f) in faces_of(shape)?.iter().enumerate() {
         let FacePoints { center, mid } = face_points(f)?;
         let best = nearest(faces, |m| {
@@ -108,7 +108,11 @@ fn carried_topology(shape: &Shape, faces: &[Placed], tol: f64) -> Result<Topolog
             let off = dist(m.at.center, center);
             off + dist(m.at.mid, mid).min(if off < tol { 0.0 } else { f64::INFINITY })
         });
-        let role = best.filter(|(_, d)| *d < tol * 2.0).map_or_else(|| format!("face:{k}"), |(m, _)| m.role.clone());
+        let known = best.filter(|(_, d)| *d < tol * 2.0).map(|(m, _)| m);
+        if let Some(from) = known.and_then(|m| m.from) {
+            origins.push(FaceOrigin { face: k as u32, input: 0, from });
+        }
+        let role = known.map_or_else(|| format!("face:{k}"), |m| m.role.clone());
         raw.push(face(k, role, center, f.normal()?));
     }
     number_duplicates(&mut raw);
@@ -122,7 +126,7 @@ fn carried_topology(shape: &Shape, faces: &[Placed], tol: f64) -> Result<Topolog
         [a] => format!("seam:{a}"),
         _ => format!("edge:{k}"),
     })?;
-    named.numbered(number_duplicates)
+    Ok((named.numbered(number_duplicates)?, origins))
 }
 
 /// A shape's faces with their names, and its edges with names that are not numbered yet.

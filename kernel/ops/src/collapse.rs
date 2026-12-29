@@ -54,8 +54,9 @@ fn trim_of(f: &Shape) -> Result<Trim> {
     Ok(Trim::new(loops))
 }
 
-/// How a curved face bends. `side`: the side to look for its tightest point on, once both radii are known.
-fn bend(f: &Shape, side: impl Fn(f64, f64) -> Facing) -> Result<Bend> {
+/// How a curved face bends, none where it does not fold. `folds`: from both radii, the side it folds on, on which its
+/// tightest point is looked for.
+fn bend(f: &Shape, folds: impl Fn(f64, f64) -> Option<Facing>) -> Result<Option<Bend>> {
     if f.surface()? == Surface::Cylinder {
         let c = f.cylinder()?;
         let p = f.face_point(0.5, 0.5)?;
@@ -63,7 +64,7 @@ fn bend(f: &Shape, side: impl Fn(f64, f64) -> Facing) -> Result<Bend> {
         let radial = unit(along(out, c.axis, -dot(out, c.axis)));
         let (front, back) = if dot(f.normal_near(p)?, radial) > 0.0 { (f64::INFINITY, c.radius) } else { (c.radius, f64::INFINITY) };
         // As tight everywhere.
-        return Ok(Bend { front, back, exact: true, tightest: Some((c.radius, p)) });
+        return Ok(folds(front, back).map(|_| Bend { front, back, exact: true, tightest: Some((c.radius, p)) }));
     }
     // The surface beyond the face's outline does not count: a fill's or an imported face's range reaches past it. The loops
     // of a face that closes on itself cross its seam, so all of its samples count.
@@ -71,9 +72,9 @@ fn bend(f: &Shape, side: impl Fn(f64, f64) -> Facing) -> Result<Bend> {
     let range = f.range()?;
     let face = Face { range: Range { u: range.u, v: range.v }, at: |u, v| f.surface_normal([u, v]), is_on: |u, v| trim.as_ref().is_none_or(|t| t.holds(u, v)) };
     let [front, back]: [Sample; 2] = face.radii()?;
-    let side = side(front.radius, back.radius);
+    let Some(side) = folds(front.radius, back.radius) else { return Ok(None) };
     let tightest = face.tightest(if side == Facing::Front { front } else { back }, side)?;
-    Ok(Bend { front: front.radius, back: back.radius, exact: false, tightest })
+    Ok(Some(Bend { front: front.radius, back: back.radius, exact: false, tightest }))
 }
 
 /// Why offsetting `shape` by `distance` folds one of its curved faces, or none. An offset toward a face's centre of
@@ -84,13 +85,20 @@ pub fn collapses(shape: &Shape, distance: f64, symmetric: bool, names: &[FaceInf
             continue;
         }
         crate::trace::in_time()?;
-        let side = |front: f64, back: f64| if if symmetric { front < back } else { distance > 0.0 } { Facing::Front } else { Facing::Back };
-        let bend = bend(&f, side)?;
-        let t = distance.abs();
-        let (reach, r) = if symmetric { (t / 2.0, bend.front.min(bend.back)) } else { (t, if distance > 0.0 { bend.front } else { bend.back }) };
-        if !(r.is_finite() && reach >= r - EPS) {
-            continue;
-        }
+        let reach = if symmetric { distance.abs() / 2.0 } else { distance.abs() };
+        let folds = |front: f64, back: f64| {
+            let is_front = if symmetric { front < back } else { distance > 0.0 };
+            let (side, r) = if is_front { (Facing::Front, front) } else { (Facing::Back, back) };
+            (r.is_finite() && reach >= r - EPS).then_some(side)
+        };
+        let Some(bend) = bend(&f, folds)? else { continue };
+        let r = if symmetric {
+            bend.front.min(bend.back)
+        } else if distance > 0.0 {
+            bend.front
+        } else {
+            bend.back
+        };
         let role = role_at(names, f.center()?).unwrap_or("a curved face");
         let least = bend.tightest.map_or(r, |(least, _)| r.min(least));
         let short = to_precision(least, if bend.exact { 6 } else { 3 }).parse().unwrap_or(least);

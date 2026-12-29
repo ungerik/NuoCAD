@@ -416,11 +416,11 @@ impl Walls<'_> {
         {
             return Ok(made);
         }
-        Err(self.cause(&size, &tangent, touching, holes()?)?)
+        Err(self.cause(&size, &tangent, touching, holes)?)
     }
 
     /// Why no way built the walls, from the body: OCCT answers none.
-    fn cause(&self, size: &str, tangent: &[Tangent], touching: Option<Touching>, holes: &[usize]) -> Result<Fault> {
+    fn cause<'h>(&self, size: &str, tangent: &[Tangent], touching: Option<Touching>, holes: impl Fn() -> Result<&'h Vec<usize>>) -> Result<Fault> {
         let Self { src, t, side, .. } = *self;
         if let Some(k) = src.first_wall(|k| Ok(self.gap(k)? <= NEAR_ROUND))? {
             return Ok(self.fails(format!(
@@ -478,6 +478,8 @@ impl Walls<'_> {
                 self.text(b)
             )));
         }
+        // Looked for last: on many holes the search is long.
+        let holes = holes()?;
         if holes.len() >= CROWD {
             return Ok(self.fails(format!(
                 "walls of {size} round {} blind holes run into each other or into other walls, where the kernel cannot build a cavity ({}); make them thinner, or shell the body before those holes",
