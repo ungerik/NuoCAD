@@ -1,7 +1,7 @@
 //! Faces of a solid leaned after it was made. Translated from src/kernel/replicad.ts: `draftedFaces`.
 
 use crate::fault::{Explain, Fault, Result, missing, not_built};
-use crate::names::{face, named_topology};
+use crate::names::{faces_named, named_topology};
 use crate::parts::{Places, faces_of, solid_count};
 use crate::{recorded, trace};
 use nuocad_kernel_api::{DraftedFace, FaceOrigin, History, Plane, Topology};
@@ -25,15 +25,13 @@ pub fn drafted_faces(solid: &Shape, topology: &Topology, tilted: &[DraftedFace],
         // OCCT's draft fails without a word of why when a face leans past its neighbour (Standard_NoSuchObject).
         let (shape, now) = built.map_err(|e| {
             let plain = e.code == Code::NotBuilt;
-            let mut fault = Fault::from(e);
+            let fault = Fault::from(e);
             if fault.is_final() {
                 return fault;
             }
-            fault = Fault::Told(fault.told("draft", &summary));
-            if let Fault::Told(t) = &mut fault {
-                t.detail = if plain { CLOSES.into() } else { format!("{CLOSES} ({})", t.detail) };
-            }
-            fault
+            let mut told = fault.told("draft", &summary);
+            told.detail = if plain { CLOSES.into() } else { format!("{CLOSES} ({})", told.detail) };
+            Fault::Told(told)
         })?;
         trace::built(&shape);
         let whole = solid_count(&shape)? == solid_count(solid)? && shape.is_valid()?;
@@ -50,11 +48,8 @@ pub fn drafted_faces(solid: &Shape, topology: &Topology, tilted: &[DraftedFace],
             roles[at] = topology.faces.iter().find(|x| x.index as usize == k).map(|x| x.role.as_str());
             origins.push(FaceOrigin { face: at as u32, input: 0, from: k as u32 });
         }
-        let mut raw = Vec::new();
-        for (k, f) in after.iter().enumerate() {
-            raw.push(face(k, roles[k].map_or_else(|| format!("face:{k}"), str::to_owned), f.center()?, f.normal()?));
-        }
-        let named = named_topology(&shape, raw)?;
+        let role = |k: usize, _: &Shape| Ok(roles[k].map_or_else(|| format!("face:{k}"), str::to_owned));
+        let named = named_topology(&shape, faces_named(&shape, role)?)?;
         Ok(((shape, named), recorded(origins)))
     };
     made().explain("draft", || summary.clone())

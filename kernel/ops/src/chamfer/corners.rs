@@ -3,7 +3,7 @@
 
 use crate::body::Body;
 use crate::boolean::UNIFY_ANGLE;
-use crate::fault::Result;
+use crate::fault::{Result, if_built};
 use crate::fillet::places::{height_over, plane_of};
 use crate::measure::volume_of;
 use crate::parts::{Places, boxes_apart, edges_of, faces_of, normal_near, solid_count, strict_inside_point};
@@ -12,9 +12,8 @@ use nuocad_kernel_geom::chain::edge_chain;
 use nuocad_kernel_geom::js::hypot;
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, sub};
-use nuocad_kernel_occt::{
-    Boolean, BooleanKind, Code, Error, Kind, Shape, Shapes, Solid, Surface, closed_solid, face_in_plane, line, primitive, split, unified, wire,
-};
+use nuocad_kernel_occt::{Boolean, BooleanKind, Kind, Shape, Shapes, Solid, Surface, closed_solid, face_in_plane, line, primitive, split, unified, wire};
+use std::collections::HashMap;
 use std::f64::consts::PI;
 
 /// What a chamfer says of corners it leaves cut flat though it was asked to run them to a point.
@@ -72,21 +71,12 @@ fn planes_meet([a, b, c]: [Plane; 3]) -> Option<Vec3> {
     Some(std::array::from_fn(|k| (da * bc[k] + db * ca[k] + dc * ab[k]) / det))
 }
 
-/// What the shim made; none where OCCT built nothing.
-fn built<T>(made: std::result::Result<T, Error>) -> Result<Option<T>> {
-    match made {
-        Ok(made) => Ok(Some(made)),
-        Err(e) if e.code == Code::NotBuilt => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
-
 /// A solid with these flat faces, each a loop of points; none when they do not close.
 fn polyhedron(loops: &[Vec<Vec3>]) -> Result<Option<Shape>> {
     let mut faces = Shapes::new();
     for points in loops {
         let sides = (0..points.len()).map(|k| line(points[k], points[(k + 1) % points.len()])).collect::<nuocad_kernel_occt::Result<Shapes>>()?;
-        let Some(face) = built(face_in_plane(&wire(&sides)?, None))? else { return Ok(None) };
+        let Some(face) = if_built(face_in_plane(&wire(&sides)?, None))? else { return Ok(None) };
         faces.push(face);
     }
     let Some((solid, _)) = closed_solid(&faces.iter().collect::<Vec<_>>(), EPS)? else { return Ok(None) };
@@ -193,10 +183,10 @@ fn curved_plug(faces: &[Shape], corner: Known) -> Result<Option<Plug>> {
         }
         let range = f.range()?;
         let u = if kind == Surface::Plane { [range.u[0] - 2.0 * reach, range.u[1] + 2.0 * reach] } else { [0.0, 2.0 * PI] };
-        let Some(grown) = built(f.face_between(u, [range.v[0] - 2.0 * reach, range.v[1] + 2.0 * reach]))? else { return Ok(None) };
+        let Some(grown) = if_built(f.face_between(u, [range.v[0] - 2.0 * reach, range.v[1] + 2.0 * reach]))? else { return Ok(None) };
         tools.push(grown);
     }
-    let Some(pieces) = built(split(&block, &tools.iter().collect::<Vec<_>>()))? else { return Ok(None) };
+    let Some(pieces) = if_built(split(&block, &tools.iter().collect::<Vec<_>>()))? else { return Ok(None) };
     let Some(in_patch) = strict_inside_point(patch, Some(EPS))? else { return Ok(None) };
     let mut inner = Shapes::new();
     for s in pieces.explore(Kind::Solid)? {
@@ -229,7 +219,7 @@ fn plugged(shape: &Shape, plugs: &[&Plug]) -> Result<Option<Plugged>> {
         if some.is_empty() {
             continue;
         }
-        let Some(made) = built(Boolean::new(kind, &[&now], &some, 0.0, false))? else { return Ok(None) };
+        let Some(made) = if_built(Boolean::new(kind, &[&now], &some, 0.0, false))? else { return Ok(None) };
         now = made.shape()?;
     }
     // Only what a plug brought or touched merges: every other edge and corner of the body stays as it is.
@@ -262,6 +252,15 @@ fn plugged(shape: &Shape, plugs: &[&Plug]) -> Result<Option<Plugged>> {
     let mut from: Vec<Option<usize>> = after.iter().map(|f| places.find(&before, f)).collect();
     let mut taken = vec![false; before.len()];
     from.iter().flatten().for_each(|k| taken[*k] = true);
+    let inside = |faces: &[Shape], known: &mut HashMap<usize, Option<Vec3>>, k: usize| -> Result<Option<Vec3>> {
+        if let Some(p) = known.get(&k) {
+            return Ok(*p);
+        }
+        let p = strict_inside_point(&faces[k], Some(EPS))?;
+        known.insert(k, p);
+        Ok(p)
+    };
+    let (mut of_before, mut of_after) = (HashMap::new(), HashMap::new());
     for old_in_new in [true, false] {
         for j in 0..after.len() {
             if from[j].is_some() {
@@ -271,8 +270,9 @@ fn plugged(shape: &Shape, plugs: &[&Plug]) -> Result<Option<Plugged>> {
                 if taken[b] {
                     continue;
                 }
-                let (inside, holder) = if old_in_new { (&before[b], &after[j]) } else { (&after[j], &before[b]) };
-                if let Some(p) = strict_inside_point(inside, Some(EPS))?
+                let (point, holder) =
+                    if old_in_new { (inside(&before, &mut of_before, b)?, &after[j]) } else { (inside(&after, &mut of_after, j)?, &before[b]) };
+                if let Some(p) = point
                     && holder.point_distance(p)? < EPS
                 {
                     (from[j], taken[b]) = (Some(b), true);

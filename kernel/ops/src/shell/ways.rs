@@ -1,17 +1,19 @@
 //! The ways a solid's walls are built. Translated from src/kernel/replicad.ts: `closedOffset`, `insetOf`, `sweptOn`,
 //! `pastPlane` and `shellWays`.
 
-use super::source::{Source, faces_apart, is_free};
+use super::check::{Explained, checked};
+use super::source::{Source, faces_apart};
 use super::{SHELL_TOL, slack};
 use crate::body::Body;
 use crate::boolean::{Operand, run};
-use crate::fault::Result;
+use crate::fault::{Result, if_built};
 use crate::parts::{edges_of, size_of, solid_count};
 use crate::skins::{closed_shells_solid, copied};
+use crate::trace;
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::shell_samples::Side;
 use nuocad_kernel_geom::vec3::{along, cross, dot, scale, sub, unit};
-use nuocad_kernel_occt::{BooleanKind, Code, Integration, Join, Kind, Offset, OffsetWay, Shape, Shapes, flat_face, line, prism, wire};
+use nuocad_kernel_occt::{BooleanKind, Integration, Join, Kind, Offset, OffsetWay, Shape, Shapes, flat_face, line, prism, wire};
 
 /// An offset exactly as deep as a round's radius, or to where two walls' far sides coincide, leaves nothing there, or two
 /// faces in one place, and OCCT fails on it. One that goes farther, by these parts of the thickness, and back does not.
@@ -50,11 +52,7 @@ struct Grown {
 /// The closed offset of a solid by `distance` (inward when negative), and what became of each face in `follow`. None when
 /// OCCT answers nothing, or nothing a boolean could take.
 fn closed_offset(solid: &Shape, distance: f64, how: OffsetWay, follow: &[Shape]) -> Result<Option<Grown>> {
-    let mut made = match Offset::new(solid, distance, how, &[]) {
-        Ok(made) => made,
-        Err(e) if e.code == Code::NotBuilt => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
+    let Some(mut made) = if_built(Offset::new(solid, distance, how, &[]))? else { return Ok(None) };
     let shape = closed_shells_solid(&made.shape()?)?;
     if solid_count(&shape)? == 0 || !shape.is_valid()? || !(shape.volume_by(Integration::FixedOrder)?.0 > 0.0) {
         return Ok(None);
@@ -101,17 +99,12 @@ pub struct Wanted<'a> {
     pub src: &'a Source,
     pub t: f64,
     pub side: Side,
-    /// Whether an opened face runs smoothly into a wall.
-    pub smooth: bool,
+    /// The opened faces that run smoothly into a wall.
+    pub smooth: &'a [usize],
 }
 
-/// One way of building a side's walls.
-pub struct Way<'a> {
-    pub name: &'static str,
-    pub build: &'a dyn Fn() -> Result<Option<Shape>>,
-    /// Whether the way itself has checked the cavity's distance from the walls, closed, before it was opened.
-    pub inset: bool,
-}
+/// Walls that are what a shell is, each face explained.
+type Right = (Shape, Vec<Explained>);
 
 /// The solid and its opened faces, copied: an offset that fails can leave the shape it was given changed.
 fn own(src: &Source) -> Result<(Shape, Shapes)> {
@@ -122,18 +115,41 @@ fn own(src: &Source) -> Result<(Shape, Shapes)> {
 }
 
 impl Wanted<'_> {
-    /// Tries the ways one side of a solid's walls is built, in order until `take` takes one: OCCT's thick solid, which opens
+    /// The walls one way builds, where they are right. `inset`: whether the way itself has checked the cavity's distance
+    /// from the walls, closed, before it was opened.
+    fn tried(&self, name: &'static str, inset: bool, build: impl FnOnce() -> Result<Option<Shape>>) -> Result<Option<Right>> {
+        trace::in_time()?;
+        let judged = || -> Result<_> {
+            let Some(made) = trace::stage("build walls", build)? else { return Ok(Err("not built")) };
+            trace::built(&made);
+            Ok(trace::stage("check walls", || checked(self, &made, inset))?.map(|parts| (made, parts)))
+        };
+        match judged() {
+            Ok(Ok(right)) => {
+                trace::tried(name, "sound");
+                Ok(Some(right))
+            }
+            Ok(Err(why)) => {
+                trace::tried(name, why);
+                Ok(None)
+            }
+            Err(e) if e.is_final() => Err(e),
+            Err(_) => {
+                trace::tried(name, "not built");
+                Ok(None)
+            }
+        }
+    }
+
+    /// Tries the ways one side of a solid's walls is built, in order until one is right: OCCT's thick solid, which opens
     /// a face itself, then the cavity (or the grown body) made apart and cut. `pasts`: by how much more than `t`, as parts
     /// of it, an offset into the body goes before it comes back (`DETOURS`), 0 for straight there. OCCT traps on some
     /// offsets that have no answer, and its module is lost then, so a way is left out where it cannot be right: the cavity
     /// where the holes are `crowded`. What only a later way needs to know is worked out when it is its turn: mostly the first
     /// one is right.
-    pub fn first<T>(&self, pasts: &[f64], crowded: impl Fn() -> Result<bool>, mut take: impl FnMut(Way) -> Result<Option<T>>) -> Result<Option<T>> {
+    pub fn first(&self, pasts: &[f64], crowded: impl Fn() -> Result<bool>) -> Result<Option<Right>> {
         let Self { src, t, side, smooth } = *self;
-        let mut flat = true;
-        for k in &src.open {
-            flat &= src.faces[*k].is_plane()?;
-        }
+        let flat = src.all_flat(&src.open)?;
         let mut outward = Vec::new();
         for k in &src.open {
             outward.push(match src.samples(*k)?.first() {
@@ -142,20 +158,17 @@ impl Wanted<'_> {
             });
         }
         // On a free-form wall each way takes seconds, and the others fail where the first does.
-        let offsets = if src.first_wall(|k| is_free(&src.faces[k]))?.is_some() { &OFFSETS[..1] } else { &OFFSETS[..] };
+        let offsets = if src.has_free_wall()? { &OFFSETS[..1] } else { &OFFSETS[..] };
         let inward = side == Side::Inward;
         // A flat opened face that runs smoothly into a wall comes back from OCCT's own operation without a cavity.
-        if !src.open.is_empty() && pasts.contains(&0.0) && !(inward && flat && smooth) {
+        if !src.open.is_empty() && pasts.contains(&0.0) && !(inward && flat && !smooth.is_empty()) {
             for how in offsets {
                 let build = || -> Result<Option<Shape>> {
                     let (solid, open) = own(src)?;
-                    match Offset::new(&solid, side.sign() * t, *how, &open.iter().collect::<Vec<_>>()) {
-                        Ok(made) => Ok(Some(made.shape()?)),
-                        Err(e) if e.code == Code::NotBuilt => Ok(None),
-                        Err(e) => Err(e.into()),
-                    }
+                    let made = if_built(Offset::new(&solid, side.sign() * t, *how, &open.iter().collect::<Vec<_>>()))?;
+                    Ok(made.map(|made| made.shape()).transpose()?)
                 };
-                if let Some(out) = take(Way { name: "OCCT's thick solid", build: &build, inset: false })? {
+                if let Some(out) = self.tried("OCCT's thick solid", false, build)? {
                     return Ok(Some(out));
                 }
             }
@@ -188,13 +201,13 @@ impl Wanted<'_> {
                             let opened = swept_on(&cavity.shape, out)?;
                             Ok(Some(plain_boolean(BooleanKind::Cut, &solid, &opened)?))
                         };
-                        if let Some(out) = take(Way { name: "the body's inset, opened and cut out", build: &build, inset: true })? {
+                        if let Some(out) = self.tried("the body's inset, opened and cut out", true, build)? {
                             return Ok(Some(out));
                         }
                     }
                 }
                 // The body carried on straight past its open faces, so that a hole or a step close to one is offset whole.
-                if !src.open.is_empty() && !smooth {
+                if !src.open.is_empty() && smooth.is_empty() {
                     for how in hows {
                         let build = || -> Result<Option<Shape>> {
                             let (solid, open) = own(src)?;
@@ -203,7 +216,7 @@ impl Wanted<'_> {
                             let Some(cavity) = inset_of(piece, t, *how, *past, &[])? else { return Ok(None) };
                             Ok(Some(plain_boolean(BooleanKind::Cut, &solid, &cavity.shape)?))
                         };
-                        if let Some(out) = take(Way { name: "the inset of the body carried on past its openings, cut out", build: &build, inset: true })? {
+                        if let Some(out) = self.tried("the inset of the body carried on past its openings, cut out", true, build)? {
                             return Ok(Some(out));
                         }
                     }
@@ -237,7 +250,7 @@ impl Wanted<'_> {
                 }
                 Ok(Some(out))
             };
-            if let Some(out) = take(Way { name: "the grown body less the body", build: &build, inset: false })? {
+            if let Some(out) = self.tried("the grown body less the body", false, build)? {
                 return Ok(Some(out));
             }
         }

@@ -10,16 +10,15 @@ use crate::fillet::flaw::new_face_crosses;
 use crate::fillet::named::named_places;
 use crate::fillet::places::{Owned, Skin, same};
 use crate::fillet::{OPEN_BODY, blend_names};
-use crate::names::{face, named_topology};
+use crate::names::{face_roles, faces_named, named_topology};
 use crate::parts::{Places, faces_of, normal_near, point_text, solid_count};
-use crate::{recorded, trace};
+use crate::{inferred, recorded, trace};
 use corners::{FlatCorner, flat_corners, mitred};
-use nuocad_kernel_api::{All, ChamferCorner, ChamferSize, EdgePick, FaceOrigin, FilletNames, History, Known, NoticeCode, Topology, Vec3};
+use nuocad_kernel_api::{All, ChamferCorner, ChamferSize, EdgePick, FaceOrigin, FilletNames, History, NoticeCode, Topology, Vec3};
 use nuocad_kernel_geom::js::{compare, number, rounded, sort_by};
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom_solidcore::chamfer_sides::{ChainEdge, FirstFace, first_faces};
 use nuocad_kernel_occt::{Chamfer, Image, Kind, Second, Shape, Shapes};
-use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::rc::Rc;
 
@@ -38,7 +37,7 @@ pub fn chamfer(
     size: ChamferSize,
     names: Option<FilletNames>,
     named_on: Option<&[Option<Rc<Body>>]>,
-) -> Result<((Shape, Topology), History)> {
+) -> Result<((Body, Topology), History)> {
     let (distance, angle) = (size.distance, size.angle.map(|a| a.0));
     let count = match edges {
         EdgePick::All(All::All) => "all".to_owned(),
@@ -86,7 +85,8 @@ struct Ask<'a> {
     /// The middle of each edge of the skin.
     mids: Vec<Vec3>,
     names: &'a FilletNames,
-    roles: HashMap<u32, &'a str>,
+    /// The name of each face of the skin.
+    roles: Vec<String>,
     size: ChamferSize,
     /// None for the same distance along both faces.
     second: Option<Second>,
@@ -123,13 +123,10 @@ impl<'a> Ask<'a> {
     fn of(body: &'a Body, names: &'a FilletNames, size: ChamferSize, second: Option<Second>, summary: &'a str) -> Result<Self> {
         let skin = Skin::of(&body.shape)?;
         let mids = skin.owners.iter().map(|x| Ok(x.edge.middle()?)).collect::<Result<_>>()?;
-        let roles = names.topology.faces.iter().map(|f| (f.index, f.role.as_str())).collect();
+        let roles = face_roles(&names.topology, skin.faces.len());
         Ok(Self { body, skin, mids, names, roles, size, second, summary })
     }
 
-    fn role_of(&self, k: usize) -> String {
-        self.roles.get(&(k as u32)).map_or_else(|| format!("face:{k}"), |r| (*r).to_owned())
-    }
     fn edge_role(&self, k: usize) -> Option<&str> {
         self.names.topology.edges.iter().find(|x| same(x.midpoint, self.mids[k])).map(|x| x.role.as_str())
     }
@@ -140,12 +137,12 @@ impl<'a> Ask<'a> {
         self.names.topology.vertices.iter().flatten().find(|x| same(x.point, at)).map(|x| x.role.as_str())
     }
 
-    fn made(&self, picked: &[usize], all: bool) -> Result<((Shape, Topology), History)> {
+    fn made(&self, picked: &[usize], all: bool) -> Result<((Body, Topology), History)> {
         let chains = trace::stage("find the chains", || self.chains(picked, all))?;
-        let sides = self.second.map(|second| Ok::<_, Fault>((second, self.sides(&chains, picked)?))).transpose()?;
+        let sides = if self.second.is_some() { self.sides(&chains, picked)? } else { Vec::new() };
         let every: Vec<usize> = (0..chains.len()).collect();
-        let Some(mut made) = self.tried(&chains, sides.as_ref(), &every)? else {
-            return Err(self.does_not_fit(&chains, sides.as_ref(), picked)?);
+        let Some(mut made) = self.tried(&chains, &sides, &every)? else {
+            return Err(self.does_not_fit(&chains, &sides, picked)?);
         };
         let mut roles: Vec<Option<String>> = vec![None; made.faces.len()];
         let mut claim = |at: &[usize], role: &dyn Fn() -> String| {
@@ -156,7 +153,7 @@ impl<'a> Ask<'a> {
         // A face of the input keeps its role, trimmed or as it was.
         let mut origins = Vec::new();
         for (k, now) in made.images.iter().enumerate() {
-            claim(now, &|| self.role_of(k));
+            claim(now, &|| self.roles[k].clone());
             origins.extend(now.iter().map(|face| FaceOrigin { face: *face as u32, input: 0, from: k as u32 }));
         }
         // A bevel is named after the edge it replaced, picked or of its chain, and the patch where bevels meet after its
@@ -190,7 +187,7 @@ impl<'a> Ask<'a> {
                         of.map(move |o| FaceOrigin { face: face as u32, ..*o }).collect::<Vec<_>>()
                     };
                     let faces = pointed.from.iter().enumerate().flat_map(follow).collect();
-                    history = History { generated: Known::Inferred, modified: Known::Inferred, deleted: Known::Inferred, faces };
+                    history = inferred(faces);
                     made.body = pointed.body;
                 }
                 if !flat.is_empty() {
@@ -198,12 +195,8 @@ impl<'a> Ask<'a> {
                 }
             }
         }
-        let mut raw = Vec::new();
-        for (k, f) in faces_of(&made.body.shape)?.iter().enumerate() {
-            raw.push(face(k, roles[k].as_str(), f.center()?, f.normal()?));
-        }
-        let topology = named_topology(&made.body.shape, raw)?;
-        Ok(((made.body.shape, topology), history))
+        let topology = named_topology(&made.body.shape, faces_named(&made.body.shape, |k, _| Ok(roles[k].clone()))?)?;
+        Ok(((made.body, topology), history))
     }
 
     /// The edges that are chamfered, as places in the skin: each picked one with the edges that run smoothly on from it. An
@@ -244,12 +237,11 @@ impl<'a> Ask<'a> {
             Ok(ChainEdge { faces: [a, b], up: [up(a)?, up(b)?], picked: picked.contains(k) })
         };
         let of = chains.iter().map(|chain| chain.iter().map(edge).collect::<Result<Vec<_>>>()).collect::<Result<Vec<_>>>()?;
-        let names: Vec<String> = (0..self.skin.faces.len()).map(|k| self.role_of(k)).collect();
-        Ok(first_faces(&of, self.size.flip, |k| names[k].as_str()))
+        Ok(first_faces(&of, self.size.flip, |k| self.roles[k].as_str()))
     }
 
-    /// The chamfer of some chains; none where it does not build or is not the part.
-    fn tried(&self, chains: &[Vec<usize>], sides: Option<&(Second, Vec<FirstFace>)>, which: &[usize]) -> Result<Option<Beveled>> {
+    /// The chamfer of some chains, `sides` per chain where two distances differ; none where it does not build or is not the part.
+    fn tried(&self, chains: &[Vec<usize>], sides: &[FirstFace], which: &[usize]) -> Result<Option<Beveled>> {
         let what = format!("bevels along {} of {} chain(s)", which.len(), chains.len());
         trace::in_time()?;
         match trace::stage("chamfer", || self.build(chains, sides, which)) {
@@ -265,13 +257,13 @@ impl<'a> Ask<'a> {
         }
     }
 
-    fn build(&self, chains: &[Vec<usize>], sides: Option<&(Second, Vec<FirstFace>)>, which: &[usize]) -> Result<Option<Beveled>> {
+    fn build(&self, chains: &[Vec<usize>], sides: &[FirstFace], which: &[usize]) -> Result<Option<Beveled>> {
         let mut builder = Chamfer::new(&self.body.shape)?;
         let edge = |c: usize, at: usize| &self.skin.owners[chains[c][at]].edge;
         for c in which {
-            match sides {
+            match self.second {
                 None => builder.add(edge(*c, 0), self.size.distance)?,
-                Some((second, first)) => builder.add_along(edge(*c, first[*c].edge), &self.skin.faces[first[*c].face], self.size.distance, *second)?,
+                Some(second) => builder.add_along(edge(*c, sides[*c].edge), &self.skin.faces[sides[*c].face], self.size.distance, second)?,
             }
         }
         let body = Body::of(builder.shape()?);
@@ -301,7 +293,7 @@ impl<'a> Ask<'a> {
     }
 
     /// Why the chamfer of all chains is not the part: the first chain that does not fit alone.
-    fn does_not_fit(&self, chains: &[Vec<usize>], sides: Option<&(Second, Vec<FirstFace>)>, picked: &[usize]) -> Result<Fault> {
+    fn does_not_fit(&self, chains: &[Vec<usize>], sides: &[FirstFace], picked: &[usize]) -> Result<Fault> {
         let mut bad = (chains.len() == 1).then_some(0);
         if bad.is_none() {
             for c in 0..chains.len().min(MAX_CHAINS_TRIED) {

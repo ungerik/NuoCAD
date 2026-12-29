@@ -46,8 +46,8 @@ fillet still refused" below). 778 bodies that the module cannot make yet were ha
 | `offsetFaces` | `kernel/ops/src/offset.rs`, `skins.rs`, `collapse.rs` | `offsetFaces`, `offsetShell`, `carriedTopology`, `collapseError` |
 | `thicken` | `kernel/ops/src/thicken.rs`, `skins.rs`, `collapse.rs` | `thicken`, `thickShell`, `thickTopology` |
 
-The calls into OCCT are in `kernel/occt/shim/chamfer.cpp` and `walls.cpp`, written anew. Geometry that needs no OCCT has
-Rust tests:
+The calls into OCCT are in `kernel/occt/shim/chamfer.cpp` and `walls.cpp`, written anew. The geometry in crates
+of its own has Rust tests; what lies between the calls into OCCT is tested through the built module, as all of `kernel/ops` is:
 
 | Rust | From | Tests |
 |---|---|---|

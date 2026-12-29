@@ -66,6 +66,28 @@ impl Drop for Chamfer {
     }
 }
 
+/// A face whose points and normals are read at many places.
+pub struct Normals(NonNull<ffi::nk_normals>);
+
+impl Normals {
+    pub fn of(face: &Shape) -> Result<Self> {
+        let mut out = null_mut();
+        done(unsafe { ffi::nk_normals_new(face.raw(), &raw mut out) })?;
+        Ok(Self(NonNull::new(out).expect("the shim hands out a reader when it says it did")))
+    }
+    /// What `Shape::surface_normal` answers.
+    pub fn at(&self, uv: [f64; 2]) -> Result<(Vec3, Vec3)> {
+        let (mut at, mut normal) = ([0.0; 3], [0.0; 3]);
+        done(unsafe { ffi::nk_normals_at(self.0.as_ptr(), uv[0], uv[1], at.as_mut_ptr(), normal.as_mut_ptr()) })?;
+        Ok((at, normal))
+    }
+}
+impl Drop for Normals {
+    fn drop(&mut self) {
+        unsafe { ffi::nk_normals_free(self.0.as_ptr()) }
+    }
+}
+
 /// A solid with faces leaned by `angle` radians, each along its own pull, about the lines where they meet the plane through
 /// `origin` square to `normal`; and per part what became of it.
 pub fn draft_faces(solid: &Shape, faces: &[(&Shape, Vec3)], origin: Vec3, normal: Vec3, angle: f64, parts: &[&Shape]) -> Result<(Shape, Shapes)> {

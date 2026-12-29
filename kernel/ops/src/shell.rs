@@ -9,22 +9,21 @@ mod ways;
 
 use crate::body::Body;
 use crate::boolean::{Operand, run};
-use crate::fault::{Explain, Fault, Result, missing, not_built, refused};
+use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::fillet::OPEN_BODY;
 use crate::inferred;
-use crate::measure::volume_of;
-use crate::names::{face, number_duplicates_by, plain_topology, with_names};
+use crate::names::{face, face_roles, number_duplicates_by, plain_topology, with_names};
 use crate::parts::{Places, open_edge_count, size_of, solid_count, together};
-use crate::skins::smooth_chain;
+use crate::skins::{picked_faces, smooth_chain};
 use crate::trace;
-use check::{Explained, Part, checked};
+use check::{Explained, Part};
 use limits::{CROWD, Touching, crowded_holes, is_drilled_tip, pinched_cone, walls_touch};
 use nuocad_kernel_api::{FaceInfo, FaceOrigin, History, NameRule, ShellDirection, ShellNames, ShellOptions, Topology, Vec3};
-use nuocad_kernel_geom::js::{number, to_precision};
+use nuocad_kernel_geom::js::{number, significant};
 use nuocad_kernel_geom::shell_samples::Side;
 use nuocad_kernel_geom::vec3::along;
 use nuocad_kernel_occt::{BooleanKind, Kind, Shape, Shapes};
-use source::{Source, has_tip, round_radius, solids_meet};
+use source::{Source, every, has_tip, round_radius, solids_meet};
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -45,7 +44,7 @@ fn slack(t: f64) -> f64 {
 
 /// A length to six digits.
 fn short(x: f64) -> String {
-    number(to_precision(x, 6).parse().unwrap_or(x))
+    number(significant(x, 6))
 }
 
 pub struct Shelled {
@@ -94,18 +93,9 @@ pub fn shell(body: &Body, open: &[u32], options: ShellOptions, names: Option<She
             None => ShellNames { topology: plain_topology(&body.shape)?, inner: rule("inner("), opening: rule("opening(") },
         };
         let faces = body.shape.explore(Kind::Face)?;
-        let roles = names.topology.faces.iter().map(|f| (f.index, f.role.clone())).collect();
+        let roles = face_roles(&names.topology, faces.len());
         let ask = Ask { shape: &body.shape, faces, names: &names, roles, thickness, direction, summary: &summary };
-        let mut picked = Vec::new();
-        for k in open.iter().map(|k| *k as usize) {
-            if k >= ask.faces.len() {
-                return Err(missing("shell", format!("the body has no face {k} (it has {})", ask.faces.len()), &summary));
-            }
-            if !picked.contains(&k) {
-                picked.push(k);
-            }
-        }
-        ask.shelled(&picked, tangent_chain)
+        ask.shelled(&picked_faces(open, ask.faces.len(), "shell", &summary)?, tangent_chain)
     };
     made().explain("shell", || summary.clone())
 }
@@ -115,7 +105,7 @@ struct Ask<'a> {
     shape: &'a Shape,
     faces: Shapes,
     names: &'a ShellNames,
-    roles: HashMap<u32, String>,
+    roles: Vec<String>,
     thickness: f64,
     direction: ShellDirection,
     summary: &'a str,
@@ -123,7 +113,7 @@ struct Ask<'a> {
 
 impl Ask<'_> {
     fn role_of(&self, k: usize) -> String {
-        self.roles.get(&(k as u32)).cloned().unwrap_or_else(|| format!("face:{k}"))
+        self.roles[k].clone()
     }
 
     fn shelled(&self, picked: &[usize], tangent_chain: bool) -> Result<Shelled> {
@@ -202,7 +192,7 @@ impl Ask<'_> {
                 let (grown, cavity) = (self.side(&src, half, Side::Outward)?, self.side(&src, half, Side::Inward)?);
                 let (a, b) = (Body::of(grown.shape), Body::of(cavity.shape));
                 let joined = run(BooleanKind::Fuse, &[Operand { body: &a, roles: &grown.roles }], &[Operand { body: &b, roles: &cavity.roles }], true)?;
-                let (whole, sum) = (joined.body.volume()?.0, volume_of(&a.shape)?.0 + volume_of(&b.shape)?.0);
+                let (whole, sum) = (joined.body.volume()?.0, a.volume()?.0 + b.volume()?.0);
                 let sound = joined.body.is_valid()? && open_edge_count(&joined.body.shape)? == 0 && !((whole - sum).abs() > 1e-6 * sum);
                 let roles: Vec<String> = joined.roles.iter().flatten().cloned().collect();
                 if !trace::check("the walls inside and outside the faces are joined", sound && roles.len() == joined.roles.len()) {
@@ -367,36 +357,8 @@ impl Walls<'_> {
             let found = if side == Side::Inward { crowded_holes(src, t)? } else { Vec::new() };
             Ok(crowd.get_or_init(|| found))
         };
-        let want = Wanted { src, t, side, smooth: !smooth.is_empty() };
-        let built = |pasts: &[f64]| {
-            want.first(
-                pasts,
-                || Ok(holes()?.len() >= CROWD),
-                |way| {
-                    trace::in_time()?;
-                    let tried = || -> Result<_> {
-                        let Some(made) = trace::stage("build walls", || (way.build)())? else { return Ok(Err("not built")) };
-                        trace::built(&made);
-                        Ok(trace::stage("check walls", || checked(&want, &made, &smooth, way.inset))?.map(|parts| (made, parts)))
-                    };
-                    match tried() {
-                        Ok(Ok(made)) => {
-                            trace::tried(way.name, "sound");
-                            Ok(Some(made))
-                        }
-                        Ok(Err(why)) => {
-                            trace::tried(way.name, why);
-                            Ok(None)
-                        }
-                        Err(e) if e.is_final() => Err(e),
-                        Err(_) => {
-                            trace::tried(way.name, "not built");
-                            Ok(None)
-                        }
-                    }
-                },
-            )
-        };
+        let want = Wanted { src, t, side, smooth: &smooth };
+        let built = |pasts: &[f64]| want.first(pasts, || Ok(holes()?.len() >= CROWD));
         let free = src.has_free_wall()?;
         let mut pasts = Vec::new();
         if free || least > SHELL_TOL {
@@ -445,12 +407,7 @@ impl Walls<'_> {
                 self.text(x.wall)
             )));
         }
-        let mut curved = Vec::new();
-        for k in &src.open {
-            if !src.faces[*k].is_plane()? {
-                curved.push(*k);
-            }
-        }
+        let curved = every(&src.open, |k| Ok(!src.faces[k].is_plane()?))?;
         if !curved.is_empty() {
             return Ok(self.fails(format!(
                 "the kernel cannot open {} between walls of {size}: a curved face opens only where the walls beside it meet it at an edge and go on past it; open a flat face instead, or cut the opening after the shell",
@@ -461,7 +418,10 @@ impl Walls<'_> {
             for k in &src.open {
                 let mut narrow = true;
                 for x in src.samples(*k)? {
-                    narrow &= src.wall_shape.point_distance(along(x.at, x.normal, -SHELL_TOL * 10.0))? < t;
+                    narrow = src.wall_shape.point_distance(along(x.at, x.normal, -SHELL_TOL * 10.0))? < t;
+                    if !narrow {
+                        break;
+                    }
                 }
                 if narrow {
                     return Ok(self.fails(format!(

@@ -80,6 +80,17 @@ pub fn faces_named(shape: &Shape, mut role: impl FnMut(usize, &Shape) -> Result<
     faces_of(shape)?.iter().enumerate().map(|(k, f)| Ok(face(k, role(k, f)?, f.center()?, f.normal()?))).collect()
 }
 
+/// The names of a body's `count` faces in face order, `face:<k>` for one that has none.
+pub fn face_roles(topology: &Topology, count: usize) -> Vec<String> {
+    let mut roles: Vec<String> = (0..count).map(|k| format!("face:{k}")).collect();
+    for f in &topology.faces {
+        if let Some(role) = roles.get_mut(f.index as usize) {
+            role.clone_from(&f.role);
+        }
+    }
+    roles
+}
+
 /// The middle and the ends of an edge.
 pub struct EdgePoints {
     pub mid: Vec3,

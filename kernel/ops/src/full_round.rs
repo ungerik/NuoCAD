@@ -107,7 +107,7 @@ fn section(faces: &[Shape], picks: [usize; 3]) -> Result<Section> {
 }
 
 pub struct Rounded {
-    pub built: (Shape, Topology),
+    pub built: (Body, Topology),
     pub radius: f64,
     pub history: History,
 }
@@ -184,5 +184,5 @@ fn rounded(body: &Body, picks: [usize; 3], names: &FilletNames) -> Result<Rounde
     let topology = named_topology(&made.body.shape, raw)?;
     // The wedges are no inputs of the request.
     let origins = made.origins.into_iter().filter(|o| o.input == 0).collect();
-    Ok(Rounded { built: (made.body.shape, topology), radius: r, history: recorded(origins) })
+    Ok(Rounded { built: (made.body, topology), radius: r, history: recorded(origins) })
 }

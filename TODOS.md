@@ -1378,7 +1378,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **A check that is never made:** `facesApart` measures between points when OCCT finds no nearest points between two faces
   about one axis or centre, but `shapeDistance` answers "infinitely far" there instead of failing. A wall that came out too
   thin round a bore could pass `checkedShell`. No such part is known. The kernel module does the same
-  (`faces_apart` in `kernel/ops/src/shell/source.rs`), so that both agree; to be changed after step KM3 (the app switches to
+  (`faces_apart` in `kernel/ops/src/shell/source.rs`), so that both agree. A chamfer takes the same answer for "clear of
+  each other" where it looks whether a bevel runs into another face, and a corner's point into another part; to be changed after step KM3 (the app switches to
   the module), when the module is the only one left to change.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.

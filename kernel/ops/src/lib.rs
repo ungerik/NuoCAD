@@ -98,8 +98,9 @@ impl Outcome {
     fn told(value: Response) -> Self {
         Self { shapes: Vec::new(), history: History::default(), value: Box::new(|_| value) }
     }
-    fn built((shape, topology): (Shape, Topology), history: History) -> Self {
-        Self { shapes: vec![Body::of(shape)], history, value: Box::new(|ids| Response::Built(Built { body: ids[0], topology })) }
+    /// A body, with what is known of it when the operation hands over more than its shape.
+    fn built((body, topology): (impl Into<Body>, Topology), history: History) -> Self {
+        Self { shapes: vec![body.into()], history, value: Box::new(|ids| Response::Built(Built { body: ids[0], topology })) }
     }
     fn body(shape: Shape, history: History) -> Self {
         Self { shapes: vec![Body::of(shape)], history, value: Box::new(|ids| Response::Body(ids[0])) }

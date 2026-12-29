@@ -27,9 +27,9 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
         }
         Request::FullRound(FullRound { body, faces, names }) => {
             let made = full_round::full_round(&*session.body(op, body)?, faces, names)?;
-            let ((shape, topology), radius) = (made.built, made.radius);
+            let ((body, topology), radius) = (made.built, made.radius);
             Outcome {
-                shapes: vec![Body::of(shape)],
+                shapes: vec![body],
                 history: made.history,
                 value: Box::new(move |ids| Response::FullRounded(FullRounded { body: ids[0], topology, radius })),
             }

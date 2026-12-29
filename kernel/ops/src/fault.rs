@@ -51,6 +51,15 @@ pub fn not_built(operation: &str, detail: impl Into<String>, input: impl Into<St
     told(FailureKind::NotBuilt { alerts: Vec::new() }, operation, detail, input)
 }
 
+/// What the shim made; none where OCCT built nothing.
+pub fn if_built<T>(made: std::result::Result<T, Error>) -> Result<Option<T>> {
+    match made {
+        Ok(made) => Ok(Some(made)),
+        Err(e) if e.code == Code::NotBuilt => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// The deadline passed between two calls. The session writes the sentence.
 pub fn stopped() -> Fault {
     told(FailureKind::Stopped { stage: String::new(), after_ms: 0.0 }, "", "", "")

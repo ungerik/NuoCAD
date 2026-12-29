@@ -55,6 +55,27 @@ pub struct Source {
     triangles: RefCell<Vec<(f64, Rc<Vec<FaceTriangles>>)>>,
 }
 
+/// The first of some faces for which something holds.
+pub fn first(some: &[usize], mut is: impl FnMut(usize) -> Result<bool>) -> Result<Option<usize>> {
+    for k in some {
+        if is(*k)? {
+            return Ok(Some(*k));
+        }
+    }
+    Ok(None)
+}
+
+/// All of them.
+pub fn every(some: &[usize], mut is: impl FnMut(usize) -> Result<bool>) -> Result<Vec<usize>> {
+    let mut out = Vec::new();
+    for k in some {
+        if is(*k)? {
+            out.push(*k);
+        }
+    }
+    Ok(out)
+}
+
 impl Source {
     pub fn of(solid: Shape, faces: Shapes, index: Vec<usize>, open: Vec<usize>, walls: Vec<usize>) -> Result<Self> {
         let mut joints = Vec::new();
@@ -120,13 +141,11 @@ impl Source {
     pub fn some(&self, of: &[usize]) -> Shapes {
         of.iter().map(|k| self.faces[*k].clone()).collect()
     }
-    pub fn first_wall(&self, mut is: impl FnMut(usize) -> Result<bool>) -> Result<Option<usize>> {
-        for k in &self.walls {
-            if is(*k)? {
-                return Ok(Some(*k));
-            }
-        }
-        Ok(None)
+    pub fn first_wall(&self, is: impl FnMut(usize) -> Result<bool>) -> Result<Option<usize>> {
+        first(&self.walls, is)
+    }
+    pub fn all_flat(&self, some: &[usize]) -> Result<bool> {
+        Ok(first(some, |k| Ok(!self.faces[k].is_plane()?))?.is_none())
     }
     pub fn has_free_wall(&self) -> Result<bool> {
         Ok(self.first_wall(|k| is_free(&self.faces[k]))?.is_some())
@@ -136,10 +155,7 @@ impl Source {
     /// offer measured on the shapes.
     pub fn room_behind(&self, from: &[usize], t: f64) -> Result<bool> {
         let mut own = [self.solid.clone()];
-        let mut flat = true;
-        for f in &self.faces {
-            flat &= f.is_plane()?;
-        }
+        let flat = self.all_flat(&self.walls)? && self.all_flat(&self.open)?;
         let wall = if from.len() == self.walls.len() { self.wall_shape.clone() } else { together(&self.some(from))? };
         let off = if flat { 0.0 } else { 2.0 * mesh_tolerance(t, self.size) };
         has_room(&self.triangles(t)?, from, t, SHELL_TOL * 10.0, off, |q| {
@@ -246,10 +262,8 @@ pub fn solids_meet(a: &Shape, b: &Shape) -> Result<bool> {
         return Ok(true);
     }
     let within = |inner: &[Shape], outer: &Shape| -> Result<bool> {
-        Ok(match (inner.first().map(|f| spread_points(f, 1)).transpose()?.as_deref(), outer) {
-            (Some([p, ..]), outer) => inside_any(&mut [outer.clone()], *p)?,
-            _ => false,
-        })
+        let points = inner.first().map(|f| spread_points(f, 1)).transpose()?;
+        Ok(if let Some([p, ..]) = points.as_deref() { inside_any(&mut [outer.clone()], *p)? } else { false })
     };
     Ok(within(&faces_a, b)? || within(&faces_b, a)?)
 }

@@ -11,6 +11,7 @@
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepGProp_Face.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
@@ -33,11 +34,31 @@ struct nk_offset {
   nk::Copies copies;
 };
 
+struct nk_normals {
+  BRepGProp_Face face;
+};
+
 extern "C" {
+
+int nk_normals_new(const nk_shape* face, nk_normals** out) {
+  NK_RECIPE({ *out = new nk_normals{BRepGProp_Face(TopoDS::Face(face->shape), false)}; });
+}
+
+int nk_normals_at(const nk_normals* of, double u, double v, double* point, double* normal) {
+  NK_RECIPE({
+    gp_Pnt p;
+    gp_Vec n;
+    of->face.Normal(u, v, p, n);
+    for (int i = 0; i < 3; i++) point[i] = p.Coord(i + 1), normal[i] = n.Coord(i + 1);
+  });
+}
+
+void nk_normals_free(nk_normals* of) { delete of; }
 
 int nk_draft_faces(const nk_shape* shape, const nk_shape* const* faces, const double* pulls, uint32_t count, const double* origin, const double* normal, double angle, const nk_shape* const* parts, uint32_t part_count, nk_shape** out, nk_shapes** now) {
   NK_RECIPE({
     const gp_Pln neutral(nk::point(origin), nk::direction(normal));
+    nk::alerts().clear();
     BRepOffsetAPI_DraftAngle draft(shape->shape);
     nk::step("add faces");
     for (uint32_t i = 0; i < count; i++) {
@@ -61,6 +82,7 @@ int nk_offset_new(const nk_shape* shape, double distance, double tolerance, int 
     auto made = std::make_unique<nk_offset>();
     const GeomAbs_JoinType join = arcs ? GeomAbs_Arc : GeomAbs_Intersection;
     const TopoDS_Shape own = made->copies.cloned(shape->shape);
+    nk::alerts().clear();
     nk::step("offset");
     if (count) {
       auto thick = std::make_unique<BRepOffsetAPI_MakeThickSolid>();
@@ -158,6 +180,7 @@ int nk_split(const nk_shape* shape, const nk_shape* const* tools, uint32_t count
     NCollection_List<TopoDS_Shape> a, t;
     a.Append(copies.of(shape->shape));
     for (uint32_t i = 0; i < count; i++) t.Append(copies.of(tools[i]->shape));
+    nk::alerts().clear();
     BRepAlgoAPI_Splitter splitter;
     splitter.SetArguments(a);
     splitter.SetTools(t);
@@ -174,6 +197,7 @@ int nk_general_fuse(const nk_shape* const* shapes, uint32_t count, nk_shape** ou
     nk::Copies copies;
     NCollection_List<TopoDS_Shape> list;
     for (uint32_t i = 0; i < count; i++) list.Append(copies.cloned(shapes[i]->shape));
+    nk::alerts().clear();
     BRepAlgoAPI_BuilderAlgo fuse;
     fuse.SetArguments(list);
     fuse.SetRunParallel(false);

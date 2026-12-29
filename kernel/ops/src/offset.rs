@@ -2,12 +2,12 @@
 //! src/kernel/replicad.ts: `offsetFaces`, `offsetShell` and `carriedTopology`.
 
 use crate::collapse::{Verb, collapses};
-use crate::fault::{Explain, Result, missing, not_built, refused};
-use crate::names::{by_role, corners_by_face, face, face_edge_points, number_duplicates};
+use crate::fault::{Explain, Result, not_built, refused};
+use crate::names::{by_role, corners_by_face, face, face_edge_points, face_roles, number_duplicates};
 use crate::parts::{edges_of, faces_of, free_edges, together};
-use crate::skins::{FacePoints, Placed, closed_shells_solid, copied, face_points, made_at, nearest, shell_of, smooth_chain};
+use crate::skins::{FacePoints, Placed, closed_shells_solid, copied, face_points, made_at, nearest, picked_faces, shell_of, smooth_chain};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, inferred, trace};
-use nuocad_kernel_api::{EdgeInfo, FaceInfo, FaceOrigin, History, OffsetFaces, Topology};
+use nuocad_kernel_api::{EdgeInfo, FaceInfo, FaceOrigin, History, OffsetFaces, Topology, Vec3};
 use nuocad_kernel_geom::js::{compare, number};
 use nuocad_kernel_geom::points::PointCells;
 use nuocad_kernel_geom::vec3::dist;
@@ -40,15 +40,7 @@ pub fn offset_faces(shape: &Shape, request: &OffsetFaces) -> Result<((Shape, Top
     }
     let made = || -> Result<((Shape, Topology), History)> {
         let all = shape.explore(Kind::Face)?;
-        let mut chosen = Vec::new();
-        for k in faces.iter().map(|k| *k as usize) {
-            if k >= all.len() {
-                return Err(missing("offsetFaces", format!("the body has no face {k} (it has {})", all.len()), &summary));
-            }
-            if !chosen.contains(&k) {
-                chosen.push(k);
-            }
-        }
+        let mut chosen = picked_faces(faces, all.len(), "offsetFaces", &summary)?;
         if *chain {
             chosen = smooth_chain(shape, &chosen)?;
         }
@@ -60,8 +52,8 @@ pub fn offset_faces(shape: &Shape, request: &OffsetFaces) -> Result<((Shape, Top
 fn offset(shape: &Shape, names: &Topology, all: &[Shape], chosen: &[usize], request: &OffsetFaces, summary: &str) -> Result<((Shape, Topology), History)> {
     let OffsetFaces { distance, tolerance, solid, .. } = *request;
     let mut trace = Vec::new();
-    for (k, f) in faces_of(shape)?.iter().enumerate() {
-        let role = names.faces.iter().rev().find(|x| x.index as usize == k).map_or_else(|| format!("face:{k}"), |x| x.role.clone());
+    let own = faces_of(shape)?;
+    for (k, (f, role)) in own.iter().zip(face_roles(names, own.len())).enumerate() {
         trace.push(Placed { at: face_points(f)?, role, from: Some(k as u32) });
     }
     let base = shell_of(&chosen.iter().map(|k| all[*k].clone()).collect::<Vec<_>>())?;
@@ -120,25 +112,23 @@ fn carried_topology(shape: &Shape, faces: &[Placed], tol: f64) -> Result<(Topolo
     for e in free_edges(shape)? {
         free.add(e.middle()?, ());
     }
-    let named = edges_by_owner(shape, raw, |k, owners, midpoint| match owners {
+    let name = |k: usize, owners: &[&str], midpoint: Vec3| match owners {
         [a, b] => format!("{a}|{b}"),
         [a] if !free.at(midpoint).is_empty() => format!("open:{a}"),
         [a] => format!("seam:{a}"),
         _ => format!("edge:{k}"),
-    })?;
-    Ok((named.numbered(number_duplicates)?, origins))
+    };
+    Ok((edges_by_owner(shape, raw, name, number_duplicates)?, origins))
 }
 
-/// A shape's faces with their names, and its edges with names that are not numbered yet.
-pub struct Named {
+/// The topology of a shape from its faces: each edge named from the names of the faces that hold it, in the order of their
+/// names, a face that holds two edges with one middle twice; `number` numbers the edges that share a name.
+pub fn edges_by_owner(
+    shape: &Shape,
     faces: Vec<FaceInfo>,
-    edges: Vec<EdgeInfo>,
-    corners: Vec<nuocad_kernel_api::VertexInfo>,
-}
-
-/// Names each edge from the names of the faces that hold it, in the order of their names; a face that holds two edges with
-/// one middle counts twice.
-pub fn edges_by_owner(shape: &Shape, faces: Vec<FaceInfo>, name: impl Fn(usize, &[&str], nuocad_kernel_api::Vec3) -> String) -> Result<Named> {
+    name: impl Fn(usize, &[&str], Vec3) -> String,
+    number: impl FnOnce(&mut [EdgeInfo]),
+) -> Result<Topology> {
     let face_edges = face_edge_points(shape)?;
     let mut holders = PointCells::new();
     for (f, es) in face_edges.iter().enumerate() {
@@ -152,14 +142,7 @@ pub fn edges_by_owner(shape: &Shape, faces: Vec<FaceInfo>, name: impl Fn(usize, 
         edges.push(EdgeInfo { index: k as u32, role: name(k, &owners, midpoint), of: None, midpoint });
     }
     let corners = corners_by_face(shape, &face_edges, &faces)?;
-    Ok(Named { faces, edges, corners })
-}
-
-impl Named {
-    /// The topology, the edges that share a name numbered by `number`.
-    pub fn numbered(mut self, number: impl FnOnce(&mut [EdgeInfo])) -> Result<Topology> {
-        number(&mut self.edges);
-        by_role(&mut self.edges, |e, k| e.index = k);
-        Ok(Topology { faces: self.faces, edges: self.edges, vertices: Some(self.corners) })
-    }
+    number(&mut edges);
+    by_role(&mut edges, |e, k| e.index = k);
+    Ok(Topology { faces, edges, vertices: Some(corners) })
 }

@@ -1,6 +1,6 @@
 //! Whether walls are what a shell is. Translated from src/kernel/replicad.ts: `shellFaces` and `checkedShell`.
 
-use super::source::{Joint, Source, face_triangles, faces_apart, mesh_tolerance};
+use super::source::{Joint, Source, every, face_triangles, faces_apart, first, mesh_tolerance};
 use super::ways::Wanted;
 use super::{SHELL_TOL, slack};
 use crate::fault::Result;
@@ -31,26 +31,6 @@ pub struct Explained {
     pub face: usize,
 }
 
-/// The first of some faces for which something holds.
-fn first(some: &[usize], mut is: impl FnMut(usize) -> Result<bool>) -> Result<Option<usize>> {
-    for k in some {
-        if is(*k)? {
-            return Ok(Some(*k));
-        }
-    }
-    Ok(None)
-}
-/// All of them.
-fn every(some: &[usize], mut is: impl FnMut(usize) -> Result<bool>) -> Result<Vec<usize>> {
-    let mut out = Vec::new();
-    for k in some {
-        if is(*k)? {
-            out.push(*k);
-        }
-    }
-    Ok(out)
-}
-
 /// The nearest to `q` of the faces, the first of two as near.
 fn nearest_of(src: &Source, some: &[usize], q: Vec3) -> Result<Option<usize>> {
     if some.len() < 2 {
@@ -67,8 +47,8 @@ fn nearest_of(src: &Source, some: &[usize], q: Vec3) -> Result<Option<usize>> {
 }
 
 /// What a face of a solid's walls is, read from where it lies; none when it is nothing a shell has.
-fn explained(want: &Wanted, face: &Shape, smooth: &[usize]) -> Result<Option<Explained>> {
-    let Wanted { src, t, side, .. } = *want;
+fn explained(want: &Wanted, face: &Shape) -> Result<Option<Explained>> {
+    let Wanted { src, t, side, smooth } = *want;
     let s = side.sign();
     let Some(p) = spread_points(face, 1)?.first().copied() else { return Ok(None) };
     let n = normal_near(face, p)?;
@@ -109,10 +89,9 @@ fn explained(want: &Wanted, face: &Shape, smooth: &[usize]) -> Result<Option<Exp
 /// A shell of one side of a solid's walls when it is what a shell is, each face explained; what is wrong with it when it is
 /// not. Checked against what the word means, not against how OCCT made it: every face of the body that stays is there
 /// whole, the other side of the walls is nowhere nearer to them than the thickness, and what lies deeper than the thickness
-/// is gone. OCCT answers walls that cross or bulge, with success. `smooth`: the opened faces that run smoothly into a wall;
-/// `inset`: the cavity's distance from the walls was checked before it was opened.
-pub fn checked(want: &Wanted, made: &Shape, smooth: &[usize], inset: bool) -> Result<std::result::Result<Vec<Explained>, &'static str>> {
-    let Wanted { src, t, side, .. } = *want;
+/// is gone. OCCT answers walls that cross or bulge, with success. `inset`: the cavity's distance from the walls was checked before it was opened.
+pub fn checked(want: &Wanted, made: &Shape, inset: bool) -> Result<std::result::Result<Vec<Explained>, &'static str>> {
+    let Wanted { src, t, side, smooth } = *want;
     let inward = side == Side::Inward;
     let mut solids = made.explore(Kind::Solid)?;
     if solids.is_empty() || !made.is_valid()? {
@@ -135,7 +114,7 @@ pub fn checked(want: &Wanted, made: &Shape, smooth: &[usize], inset: bool) -> Re
     let mut said = Vec::new();
     for f in &faces {
         trace::in_time()?;
-        let Some(x) = explained(want, f, smooth)? else { return Ok(Err("a face that no shell has")) };
+        let Some(x) = explained(want, f)? else { return Ok(Err("a face that no shell has")) };
         said.push(x);
     }
     // The walls whole: neither a hole's lost nor one cut short.
@@ -223,7 +202,7 @@ pub fn checked(want: &Wanted, made: &Shape, smooth: &[usize], inset: bool) -> Re
         return Ok(Err("the body is not what its triangles enclose"));
     }
     // The same all over the walls: a room OCCT left solid is a sound body in itself, and may lie between those points.
-    let flat = src.first_wall(|k| Ok(!src.faces[k].is_plane()?))?.is_none();
+    let flat = src.all_flat(&src.walls)?;
     let more = if flat { t * 0.01 } else { 5.0 * fine };
     for q in solid_behind_walls(&src.triangles(t)?, &src.walls, &meshed, side, t, more) {
         if left_solid(q, &mut own, &mut solids)? {
@@ -255,7 +234,10 @@ fn may_be_thicker(src: &Source, at: Vec3, t: f64, step: f64) -> Result<bool> {
         let mut beside = true;
         for k in walls {
             let d = src.faces[k].surface_distance(at)?;
-            beside &= d < t + step / 2.0 || d.is_infinite();
+            beside = d < t + step / 2.0 || d.is_infinite();
+            if !beside {
+                break;
+            }
         }
         if beside {
             return Ok(true);

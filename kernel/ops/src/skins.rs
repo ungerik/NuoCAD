@@ -2,12 +2,13 @@
 //! Translated from src/kernel/replicad.ts: `shellOf`, `closedShellsSolid`, `smoothChain`, `facePoints`, `madeRole` and
 //! `roleNear`.
 
-use crate::fault::{Result, not_built};
-use crate::parts::{Places, edges_of, faces_of, free_edges, together};
-use nuocad_kernel_api::{FaceInfo, FaceOrigin, Vec3};
+use crate::fault::{Result, missing, not_built};
+use crate::names::face_mids;
+use crate::parts::{Places, faces_of, free_edges, normal_near, together};
+use nuocad_kernel_api::{FaceInfo, Vec3};
 use nuocad_kernel_geom::points::EPS;
-use nuocad_kernel_geom::vec3::{dist, dot, unit};
-use nuocad_kernel_occt::{Kind, Shape, Shapes, compound, shell, solid_of_shell};
+use nuocad_kernel_geom::vec3::{dist, dot};
+use nuocad_kernel_occt::{Kind, Shape, Shapes, shell, solid_of_shell};
 
 /// How near two normals are, as the cosine of 1e-3 radians, where faces run smoothly into each other.
 pub fn is_smooth(a: Vec3, b: Vec3) -> bool {
@@ -48,7 +49,7 @@ pub fn shell_of(faces: &[Shape]) -> Result<Shape> {
     for r in roots {
         shells.push(shell(faces.iter().zip(&of).filter(|(_, own)| **own == r).map(|(f, _)| f))?);
     }
-    if let [one] = &shells[..] { Ok(one.clone()) } else { Ok(compound(&shells)?) }
+    together(&shells)
 }
 
 /// What sewing or an offset made: each shell that closes a solid, each open one left a surface, a face that no shell holds
@@ -75,11 +76,25 @@ pub fn closed_shells_solid(shape: &Shape) -> Result<Shape> {
     together(&pieces)
 }
 
+/// Picked faces, each once; a failure for one the body lacks. `count`: how many it has.
+pub fn picked_faces(picks: &[u32], count: usize, operation: &str, summary: &str) -> Result<Vec<usize>> {
+    let mut picked = Vec::new();
+    for k in picks.iter().map(|k| *k as usize) {
+        if k >= count {
+            return Err(missing(operation, format!("the body has no face {k} (it has {count})"), summary));
+        }
+        if !picked.contains(&k) {
+            picked.push(k);
+        }
+    }
+    Ok(picked)
+}
+
 /// The picked faces and those their smooth chains run over: each neighbour that meets a face of the chain tangent along an
 /// edge they share joins it.
 pub fn smooth_chain(shape: &Shape, picked: &[usize]) -> Result<Vec<usize>> {
     let faces = faces_of(shape)?;
-    let mids = faces.iter().map(|f| edges_of(f)?.iter().map(|e| Ok(e.middle()?)).collect()).collect::<Result<Vec<Vec<Vec3>>>>()?;
+    let mids = face_mids(shape)?;
     let mut out = picked.to_vec();
     let mut i = 0;
     while i < out.len() {
@@ -89,7 +104,7 @@ pub fn smooth_chain(shape: &Shape, picked: &[usize]) -> Result<Vec<usize>> {
                 continue;
             }
             let Some(shared) = mids[a].iter().find(|m| mids[b].iter().any(|q| dist(**m, *q) < EPS)) else { continue };
-            if is_smooth(unit(faces[a].normal_near(*shared)?), unit(faces[b].normal_near(*shared)?)) {
+            if is_smooth(normal_near(&faces[a], *shared)?, normal_near(&faces[b], *shared)?) {
                 out.push(b);
             }
         }
@@ -147,15 +162,4 @@ pub fn made_at(made: &[Placed], at: FacePoints) -> Option<&Placed> {
 /// The name of the face whose centre lies nearest `center`.
 pub fn role_at(faces: &[FaceInfo], center: Vec3) -> Option<&str> {
     nearest(faces, |f| dist(f.center, center)).filter(|(_, d)| *d < SAME_PLACE).map(|(f, _)| f.role.as_str())
-}
-
-/// Which faces of the body the operation was given the faces of its result come from.
-pub fn origins(shape: &Shape, made: &[Placed]) -> Result<Vec<FaceOrigin>> {
-    let mut out = Vec::new();
-    for (k, f) in faces_of(shape)?.iter().enumerate() {
-        if let Some(from) = made_at(made, face_points(f)?).and_then(|m| m.from) {
-            out.push(FaceOrigin { face: k as u32, input: 0, from });
-        }
-    }
-    Ok(out)
 }

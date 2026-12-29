@@ -7,16 +7,14 @@ use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::measure::volume_of;
 use crate::names::{Named, face};
 use crate::offset::{edges_by_owner, offset_shell};
-use crate::parts::{Places, faces_of, free_edges, open_edge_count, solid_count};
-use crate::skins::{Placed, face_points, made_at, nearest, origins, role_at};
+use crate::parts::{Places, faces_of, free_edges, open_edge_count, solid_count, together};
+use crate::skins::{Placed, face_points, made_at, nearest, role_at};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, inferred, trace};
-use nuocad_kernel_api::{EdgeInfo, History, Topology, Vec3};
-use nuocad_kernel_geom::js::{number, sort_by, to_precision};
+use nuocad_kernel_api::{FaceOrigin, History, Topology, Vec3};
+use nuocad_kernel_geom::js::{number, significant, sort_by, to_precision};
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::vec3::{by_place, dist};
-use nuocad_kernel_occt::{
-    BooleanKind, Code, Kind, Shape, Shapes, compound, face_in_plane, general_fuse, hollow_solid, line, ruled, sewn, solid_of_shell, wire,
-};
+use nuocad_kernel_occt::{BooleanKind, Code, Kind, Shape, Shapes, face_in_plane, general_fuse, hollow_solid, line, ruled, sewn, solid_of_shell, wire};
 use std::collections::HashMap;
 use std::slice::from_ref;
 
@@ -53,7 +51,7 @@ pub fn thicken(shape: &Shape, names: &Topology, thickness: f64, symmetric: bool)
         if let Some(why) = overlap(&solids)? {
             return Err(fails(why));
         }
-        let out = if let [one] = &solids[..] { one.clone() } else { compound(&solids)? };
+        let out = together(&solids)?;
         trace::built(&out);
         let (open, volume) = (open_edge_count(&out)?, volume_of(&out)?.0);
         if !trace::check("the thickened body closes", open == 0 && volume > 0.0) {
@@ -62,9 +60,9 @@ pub fn thicken(shape: &Shape, names: &Topology, thickness: f64, symmetric: bool)
                 to_precision(volume, 6)
             )));
         }
-        let topology = trace::stage("name the parts", || topology(&out, &placed)).explain("thicken", || format!("topology of the {summary} result"))?;
-        let history = inferred(origins(&out, &placed)?);
-        Ok(((out, topology), history))
+        let (topology, origins) =
+            trace::stage("name the parts", || topology(&out, &placed)).explain("thicken", || format!("topology of the {summary} result"))?;
+        Ok(((out, topology), inferred(origins)))
     };
     made().explain("thicken", || summary.clone())
 }
@@ -229,7 +227,7 @@ fn overlap(solids: &[Shape]) -> Result<Option<String>> {
                     "the thickened walls of the surface's shells {} and {} overlap by {} mm³ (a profile's outline and its hole grown into each other); thicken by less, or the other way",
                     i + 1,
                     j + 1,
-                    number(to_precision(shared, 6).parse().unwrap_or(shared))
+                    number(significant(shared, 6))
                 )));
             }
         }
@@ -258,20 +256,24 @@ fn number_repeats<T: Named>(items: &mut [T]) {
 }
 
 /// The names of a thickened body: each face by the one noted at its place, edges by the two faces that share them, corners
-/// by the faces that meet there.
-fn topology(shape: &Shape, made: &[Placed]) -> Result<Topology> {
-    let mut faces = Vec::new();
+/// by the faces that meet there. With them, which face of the surface each one comes from.
+fn topology(shape: &Shape, made: &[Placed]) -> Result<(Topology, Vec<FaceOrigin>)> {
+    let (mut faces, mut origins) = (Vec::new(), Vec::new());
     for (k, f) in faces_of(shape)?.iter().enumerate() {
         let at = face_points(f)?;
-        let role = made_at(made, at).map_or_else(|| format!("face:{k}"), |m| m.role.clone());
+        let known = made_at(made, at);
+        if let Some(from) = known.and_then(|m| m.from) {
+            origins.push(FaceOrigin { face: k as u32, input: 0, from });
+        }
+        let role = known.map_or_else(|| format!("face:{k}"), |m| m.role.clone());
         faces.push(face(k, role, at.center, f.normal()?));
     }
     number_repeats(&mut faces);
     // A closed body has no open edge: an edge of one face is that face's seam.
-    let named = edges_by_owner(shape, faces, |k, owners, _| match owners {
+    let name = |k: usize, owners: &[&str], _: Vec3| match owners {
         [a, b] => format!("{a}|{b}"),
         [a] => format!("seam:{a}"),
         _ => format!("edge:{k}"),
-    })?;
-    named.numbered(number_repeats::<EdgeInfo>)
+    };
+    Ok((edges_by_owner(shape, faces, name, number_repeats)?, origins))
 }
