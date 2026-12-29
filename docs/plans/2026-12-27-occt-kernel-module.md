@@ -1519,6 +1519,8 @@ work started".
    - No step of the timing table is more than 10% slower: extrude, fillet every edge, tessellate at 0.01 mm and
      amend, as medians of ten warm runs on one machine, beside today's adapter.
    - The compressed size projected for all families is at most 10% above today's 4.85 MB (brotli).
+     *(Changed by the owner, 2026-12-29: 5 or 6 MB make no difference. The size is measured on, and he is told when a
+     projection comes to 10 MB.)*
 
    Missing one of the last two is the owner's call, not an automatic no.
 
