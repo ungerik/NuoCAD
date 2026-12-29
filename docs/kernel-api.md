@@ -198,6 +198,8 @@ where the request did not end in time: on a slower computer, one that did could 
 - Without the trace the file says what it lacks (`missing`, `complete: false`), and `reproduce` refuses to run it rather than
   run something else.
 
+- The sign of zero is lost when a file is saved with `JSON.stringify`, so a failure that hangs on it does not come back.
+
 A file holds the user's geometry. Nothing sends it anywhere.
 
 ## What changed in `GeometryKernel`, and what did not
