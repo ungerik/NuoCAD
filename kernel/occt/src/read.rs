@@ -22,6 +22,12 @@ impl Curve {
     pub fn is_spline(self) -> bool {
         self.kind == ffi::NK_BSPLINE_CURVE
     }
+
+    /// The name NuoCAD's designs and tests know its kind by; none for a number that OCCT does not have.
+    pub fn name(self) -> Option<&'static str> {
+        const NAMES: [&str; 9] = ["LINE", "CIRCLE", "ELLIPSE", "HYPERBOLA", "PARABOLA", "BEZIER_CURVE", "BSPLINE_CURVE", "OFFSET_CURVE", "OTHER_CURVE"];
+        NAMES.get(usize::try_from(self.kind).ok()?).copied()
+    }
 }
 
 /// The kinds of surfaces.

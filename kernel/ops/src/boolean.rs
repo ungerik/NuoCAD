@@ -4,9 +4,10 @@
 
 use crate::body::Body;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::measure::refuse_screws;
+use crate::lost::lost_material;
 use crate::names::{face, named_topology};
 use crate::parts::{Places, faces_of, inside_any, open_edge_count, solid_count};
+use crate::screws::{SCREW_FUZZY_MM, WOUND_AGAINST, has_screws, wound_against};
 use crate::trace;
 use nuocad_kernel_api::{BooleanOperation, FaceOrigin, Topology, Vec3};
 use nuocad_kernel_geom::vec3::{along, unit};
@@ -17,6 +18,9 @@ use std::cell::OnceCell;
 pub const UNIFY_ANGLE: f64 = 1e-3;
 pub const WRONG_SOLID: &str = "the kernel answered a wrong solid where the bodies meet; take the last steps in another order, or do this one in two halves";
 pub const UNRESOLVED: &str = "the result is not a valid solid (the kernel could not resolve where the bodies meet)";
+
+const LOST_AT_HELIX: &str =
+    "the kernel lost part of a body at the helical or twisted faces; make one of the bodies a little larger or smaller, or move it a little sideways";
 
 pub fn word(kind: BooleanKind) -> &'static str {
     match kind {
@@ -141,9 +145,17 @@ fn through_union(made: &[FaceOrigin], union: &[FaceOrigin]) -> Vec<FaceOrigin> {
 
 /// A boolean that OCCT answered, valid before its faces are merged: merging the faces of what it could not resolve reads
 /// past an array, which ends the instance, or takes minutes.
-fn built(kind: BooleanKind, args: &[&Shape], tools: &[&Shape], merge: bool, errors: impl Fn() -> Fault, invalid: impl Fn() -> Fault) -> Result<Boolean> {
+fn built(
+    kind: BooleanKind,
+    args: &[&Shape],
+    tools: &[&Shape],
+    fuzzy: f64,
+    merge: bool,
+    errors: impl Fn() -> Fault,
+    invalid: impl Fn() -> Fault,
+) -> Result<Boolean> {
     let mut builder =
-        trace::stage("intersect", || Boolean::new(kind, args, tools, 0.0, true)).map_err(|e| if e.code == Code::NotBuilt { errors() } else { e.into() })?;
+        trace::stage("intersect", || Boolean::new(kind, args, tools, fuzzy, true)).map_err(|e| if e.code == Code::NotBuilt { errors() } else { e.into() })?;
     let bare = builder.shape()?;
     trace::built(&bare);
     if !trace::check(format!("the {} is a valid shape", word(kind)), trace::stage("check", || bare.is_valid())?) {
@@ -155,22 +167,44 @@ fn built(kind: BooleanKind, args: &[&Shape], tools: &[&Shape], merge: bool, erro
 
 /// The join of two shapes a feature is made of, refused as `invalid` says where OCCT could not resolve it.
 pub fn merged_fuse(a: &Shape, b: &Shape, invalid: impl Fn() -> Fault) -> Result<Shape> {
-    let joined = built(BooleanKind::Fuse, &[a], &[b], true, &invalid, &invalid)?.shape()?;
+    let joined = built(BooleanKind::Fuse, &[a], &[b], 0.0, true, &invalid, &invalid)?.shape()?;
     clear_alerts();
     Ok(joined)
 }
 
 /// One boolean of `args` with `tools`. `merge`: whether faces side by side on one surface become one.
 pub fn run(kind: BooleanKind, args: &[Operand], tools: &[Operand], merge: bool) -> Result<Made> {
-    for x in args.iter().chain(tools) {
-        refuse_screws("boolean", &faces_of(&x.body.shape)?)?;
-    }
+    run_with(kind, args, tools, merge, false)
+}
+
+/// The same for a caller that knows that no two of the bodies overlap: a volume that says so is believed.
+#[expect(dead_code, reason = "for a sweep of several profiles")]
+pub fn run_apart(kind: BooleanKind, args: &[Operand], tools: &[Operand], merge: bool) -> Result<Made> {
+    run_with(kind, args, tools, merge, true)
+}
+
+fn run_with(kind: BooleanKind, args: &[Operand], tools: &[Operand], merge: bool, apart: bool) -> Result<Made> {
     let shapes = |of: &[Operand]| of.iter().map(|x| x.body.shape.clone()).collect::<Shapes>();
     let (a, t) = (shapes(args), shapes(tools));
     let name = word(kind);
     let errors = || Fault::Plain(format!("the {name} did not build (OCCT reported errors)"));
     let invalid = || not_built("boolean", UNRESOLVED, format!("a {name}"));
-    let mut builder = built(kind, &a.iter().collect::<Vec<_>>(), &t.iter().collect::<Vec<_>>(), merge, errors, invalid)?;
+    let mut helical = false;
+    for x in args.iter().chain(tools) {
+        helical = helical || has_screws(&x.body.shape)?;
+    }
+    let with_helix = || format!("a {name} with a helical body");
+    // All of them: the boolean crosses its tools with each other too.
+    if helical && wound_against(&a.iter().chain(&t).collect::<Vec<_>>())? {
+        return Err(refused("boolean", WOUND_AGAINST, with_helix()));
+    }
+    let fuzzy = if helical { SCREW_FUZZY_MM } else { 0.0 };
+    let mut builder = built(kind, &a.iter().collect::<Vec<_>>(), &t.iter().collect::<Vec<_>>(), fuzzy, merge, errors, invalid)?;
+    if helical {
+        // A helical body's end that is flush with a flat face leaves its edge inside that face, where it bounds nothing, and
+        // the body would read as open.
+        builder.drop_internals()?;
+    }
     let answer = builder.shape()?;
     let mut whole = None;
     if merge {
@@ -181,14 +215,21 @@ pub fn run(kind: BooleanKind, args: &[Operand], tools: &[Operand], merge: bool) 
         if bare {
             whole = with_seams(&answer)?;
             if whole.is_none() {
-                return run(kind, args, tools, false);
+                return run_with(kind, args, tools, false, apart);
             }
         }
     }
     let faces = faces_of(&answer)?;
     let body = Body::of(whole.unwrap_or(answer));
-    if let [target] = args
-        && !trace::check(format!("the {name} left what the volumes allow"), trace::stage("compare", || is_right(kind, target.body, tools, &body))?)
+    if helical {
+        let [x, y] = [args, tools].map(|side| side.iter().map(|x| x.body).collect::<Vec<_>>());
+        // The volume is not enough: kernel/geom/src/doubts.rs.
+        let kept = trace::stage("compare", || Ok::<_, Fault>(allowed(kind, &x, &y, &body)? && !lost_material(kind, &x, &y, &body)?))?;
+        if !trace::check(format!("the {name} lost nothing at the helical faces"), kept) {
+            return Err(not_built("boolean", LOST_AT_HELIX, with_helix()));
+        }
+    } else if let [target] = args
+        && !trace::check(format!("the {name} left what the volumes allow"), trace::stage("compare", || is_right(kind, target.body, tools, &body, apart))?)
     {
         return Err(not_built("boolean", WRONG_SOLID, format!("a {name}")));
     }
@@ -277,20 +318,21 @@ const FILLED: f64 = 0.25;
 /// every wall.
 const ASKED_THICK_MM: f64 = 0.1;
 /// How near a wall OCCT takes a point for one on it (0.001 mm), and a little more.
-const ON_WALL_MM: f64 = 1.2e-3;
+pub const ON_WALL_MM: f64 = 1.2e-3;
 /// How far along each side of the box the next place lies: numbers whose multiples fill a box evenly, in no row.
 const EVEN: [f64; 3] = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703];
 const GOLDEN: f64 = 0.6180339887498949;
 
-/// What the volume says; none where no such bodies leave it. `all`: the most that can be left.
-fn said_by_volume(kind: BooleanKind, target: f64, tools: &[f64], v: f64, all: f64) -> Option<Said> {
-    let sum: f64 = tools.iter().sum();
+/// What the volume says; none where no such bodies leave it. `beyond`: how far past the bodies' limits, as a share of
+/// `all`, is out of the question.
+fn said_by_volume(kind: BooleanKind, args: &[f64], tools: &[f64], v: f64, beyond: f64, all: f64) -> Option<Said> {
+    let (own, sum): (f64, f64) = (args.iter().sum(), tools.iter().sum());
     let (least, most) = match kind {
-        BooleanKind::Fuse => (tools.iter().copied().fold(target, f64::max), target + sum),
-        BooleanKind::Cut => (target - sum, target),
-        BooleanKind::Common => (0.0, target.min(sum)),
+        BooleanKind::Fuse => (args.iter().chain(tools).copied().fold(f64::NEG_INFINITY, f64::max), own + sum),
+        BooleanKind::Cut => (own - sum, own),
+        BooleanKind::Common => (0.0, own.min(sum)),
     };
-    if v < least - IMPOSSIBLE * all || v > most + IMPOSSIBLE * all {
+    if v < least - beyond * all || v > most + beyond * all {
         return None;
     }
     let (apart, within) = match kind {
@@ -309,6 +351,15 @@ fn said_by_volume(kind: BooleanKind, target: f64, tools: &[f64], v: f64, all: f6
     })
 }
 
+/// Whether a boolean of helical bodies leaves a volume that such bodies can leave.
+fn allowed(kind: BooleanKind, args: &[&Body], tools: &[&Body], made: &Body) -> Result<bool> {
+    let volumes = |of: &[&Body]| of.iter().map(|b| Ok(b.volume()?.0)).collect::<Result<Vec<f64>>>();
+    let (a, t) = (volumes(args)?, volumes(tools)?);
+    let v = if solid_count(&made.shape)? == 0 { 0.0 } else { made.volume()?.0 };
+    let all = a.iter().chain(&t).sum();
+    Ok(said_by_volume(kind, &a, &t, v, VOLUME_EXACT, all).is_some())
+}
+
 /// The most volume a boolean's result can have, which its volume's error goes by.
 fn most_left(kind: BooleanKind, target: f64, tools: &[f64]) -> f64 {
     let others: f64 = tools.iter().sum();
@@ -323,7 +374,7 @@ fn most_left(kind: BooleanKind, target: f64, tools: &[f64]) -> f64 {
 /// body at a round wall and answers a valid solid of the wrong size, with no error. Its volume is held against the
 /// operands' own, and where it says that they don't meet, or that one lies in the other, the bodies are asked at places
 /// spread over where their boxes overlap.
-fn is_right(kind: BooleanKind, target: &Body, tools: &[Operand], made: &Body) -> Result<bool> {
+fn is_right(kind: BooleanKind, target: &Body, tools: &[Operand], made: &Body, apart: bool) -> Result<bool> {
     let bodies: Vec<&Body> = std::iter::once(target).chain(tools.iter().map(|x| x.body)).collect();
     // The volume takes seconds for free-form faces.
     for b in &bodies {
@@ -341,11 +392,12 @@ fn is_right(kind: BooleanKind, target: &Body, tools: &[Operand], made: &Body) ->
     let nothing = solid_count(&made.shape)? == 0;
     let v = if nothing { 0.0 } else { made.volume()?.0 };
     let all = most_left(kind, volumes[0], &volumes[1..]);
-    let said = match said_by_volume(kind, volumes[0], &volumes[1..], v, all) {
+    let said = match said_by_volume(kind, &volumes[..1], &volumes[1..], v, IMPOSSIBLE, all) {
         None => return Ok(false),
         // An inside out body has no volume to compare.
         Some(Said::Overlap) => return Ok(true),
         Some(_) if !(all > 0.0) => return Ok(true),
+        Some(Said::Apart) if apart => return Ok(true),
         Some(said) => said,
     };
     let mut thinnest = f64::INFINITY;

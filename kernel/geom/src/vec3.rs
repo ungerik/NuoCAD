@@ -33,6 +33,10 @@ pub fn unit(a: Vec3) -> Vec3 {
     let l = length(a);
     [a[0] / l, a[1] / l, a[2] / l]
 }
+/// `a` divided by its length, or zero for a zero vector (`unit` of src/kernel/replicad.ts).
+pub fn unit_or_zero(a: Vec3) -> Vec3 {
+    if length(a) > 0.0 { unit(a) } else { [0.0; 3] }
+}
 /// By x, then y, then z.
 pub fn by_place(a: &Vec3, b: &Vec3) -> std::cmp::Ordering {
     let of = |k: usize| a[k].partial_cmp(&b[k]).unwrap_or(std::cmp::Ordering::Equal);
