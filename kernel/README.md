@@ -20,8 +20,8 @@ cannot take the solids with it.
 | Folder | What it holds |
 |---|---|
 | `api` | The requests, answers and failures. The TypeScript types in `src/kernel/generated/` are written from it |
-| `geom` | Plain arithmetic: points, profiles, meshes |
-| `geom-solidcore` | Geometry that follows upstream's solidcore, under the Apache License alone |
+| `geom` | Plain arithmetic: points, profiles, meshes, coils, twisted sections, mitred corners, sketches laid round a wall, whether a loft crosses itself |
+| `geom-solidcore` | Geometry that follows upstream's solidcore, under the Apache License alone: where a taper closes, the pieces of a path in space, bends too tight for a section |
 | `occt` | The C interface to OCCT (`shim/`, C++), the Rust calls to it, and the patches OCCT is built with |
 | `ops` | The operations: names, refusals and checks |
 | `wasm` | What JavaScript calls; the other side is `src/kernel/client/` |

@@ -36,6 +36,9 @@ export class Trace {
   }
 }
 
+/** A saved request as text that tells -0 from 0, as a request does and JSON.stringify does not. */
+const exactly = (request: SavedRequest | undefined): string => JSON.stringify(request, (_, x: unknown) => (Object.is(x, -0) ? "-0" : x));
+
 function saved(request: Request): SavedRequest | null {
   const w = written(request);
   return "broken" in w ? null : { json: JSON.parse(w.text) as unknown, buffers: w.buffers.map(toBase64) };
@@ -48,7 +51,7 @@ export function reproductionOf(session: KernelSession, request: Request, failure
   if (session.isLate(failure)) throw new Error("the request came after its session was closed: a file is replayed in an open one");
   // The last call of the trace is the one that failed. Nothing is traced once the instance has ended.
   const last = all.at(-1), before = all.slice(0, -1);
-  if (session.trace && JSON.stringify(last?.request) !== JSON.stringify(own)) throw new Error("the request is not the last one the session ran: a traced session's file is of its last request");
+  if (session.trace && exactly(last?.request) !== exactly(own)) throw new Error("the request is not the last one the session ran: a traced session's file is of its last request");
   const made = new Set(before.flatMap((c) => c.made).map(keyOf)), named = bodiesIn(request).filter((id) => !made.has(keyOf(id)));
   const bytes = (ids: readonly BodyId[]): Uint8Array | null => {
     const r = ids.length ? session.untraced({ op: "writeBodies", bodies: ids }) : null;

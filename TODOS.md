@@ -692,9 +692,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     thick. A body thinner than about 0.006 mm is refused for that reason.
     The same profile twisted in opposite hands by more than 270 deg together is refused before the boolean, which hung
     for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls,
-    added up over the pieces of a path). In the new kernel module none of 33 such pairs hung without the refusal: 6 were
-    built and 27 refused for lost parts, after up to a minute, and a deadline stops them (`docs/kernel-km2-sweeps.md`,
-    2026-12-29). The refusal stays unless the owner says otherwise there.
+    added up over the pieces of a path). In the new kernel module none hung without the refusal: of 33 cases (11 pairs of
+    twists, each joined, cut and intersected) 6 were built and 27 refused, as a part of a body was lost or the result was no
+    valid solid, after up to a minute, and a deadline stops them (`docs/kernel-km2-sweeps.md`, 2026-12-29). The refusal stays unless the owner says otherwise there.
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
   - A sweep whose section does not turn with a path that has corners gets a wrong volume and no warning where the path
@@ -958,6 +958,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later).
   - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in today's adapter, so a construction axis on the seam
     says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
+  - **A wrap that reaches more than 180° from the line where its sketch touches the wall** can name a side wall after the wrong curve, in today's adapter as
+    in the module (`wrapTopology` in `src/kernel/replicad.ts`, `topology_of` in `kernel/ops/src/sweeps/wrap.rs`): the angle
+    read back from the wall lies between -180° and 180°, that of the sketch goes on past it. To see it, wrap a rectangle from
+    0° to 200°: both its end walls get the name of the one at 0° (`side:l3` and `side:l3#2`). One from -150° to 150° is
+    named right. Fix both after step KM3 (the switch).
   - **A reproduction file loses the sign of a zero** because it is written with `JSON.stringify` (`docs/kernel-api.md`,
     "Reproduction files"), so a failure that hangs on `-0` may not repeat when it is run again.
 - **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with today's

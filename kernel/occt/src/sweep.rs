@@ -1,7 +1,7 @@
 //! Sections moved through space: along a path, about an axis, from one to the next, and round a cylinder.
 
 use crate::shape::{list, raws};
-use crate::{Result, Shape, Shapes, Vec3, done, ffi};
+use crate::{Error, Result, Shape, Shapes, Vec3, done, ffi};
 use std::ptr::{NonNull, null, null_mut};
 
 // SAFETY, for every block below: the handles are valid, each list goes with its length, and what is handed out is taken
@@ -112,10 +112,19 @@ pub struct Knots<'a> {
     pub repeats: &'a [i32],
     pub degree: usize,
 }
+impl Knots<'_> {
+    fn fit(&self) -> bool {
+        !self.values.is_empty() && self.values.len() == self.repeats.len()
+    }
+}
 /// A face over a whole B-spline surface, from its rows of poles with a weight for each row.
 pub fn spline_face(poles: &[Vec<Vec3>], weights: Option<&[f64]>, u: Knots, v: Knots) -> Result<Shape> {
     let flat: Vec<Vec3> = poles.concat();
     let columns = poles.first().map_or(0, Vec::len);
+    assert!(poles.iter().all(|row| row.len() == columns) && u.fit() && v.fit(), "rows of one length, and a repeat for each knot");
+    if weights.is_some_and(|w| w.len() != poles.len()) {
+        return Err(Error::not_built("nk_spline_face", "a surface needs a weight for each row of its poles"));
+    }
     Shape::made(|out| unsafe {
         ffi::nk_spline_face(
             flat.as_ptr().cast(),

@@ -63,6 +63,15 @@ describe("surfaces beside today's adapter", () => {
     (k, wall) => k.extend(wall, [[Number.NaN, 0, 10]], "natural", { distance: 5 }, HOW),
     (k, wall) => k.extend(wall, [], "law", { distance: 5 }, { ...HOW, angle: Number.NaN }),
     (k, wall) => k.extend(wall, [TOP], "law", { distance: 5 }, { ...HOW, angle: Number.NaN }),
+    // Two mistakes at once: the first that today's adapter looks for is named.
+    (k) => k.extrudeSheet([], FLAT, up(Number.NaN)),
+    (k) => k.revolveSheet([[]], FLAT, AXIS, { start: Number.NaN, sweep: 90 }, SHEET),
+    (k) => k.sweepSheet([], { ...FLAT, origin: [Number.NaN, 0, 0] }, PATH, AHEAD),
+    (k) => k.sweepSheet([line([0, 0], [Number.NaN, 0])], FLAT, { ...PATH, segments: [] }, AHEAD),
+    (k) => k.loftSheet([{ frame: FLAT, chain: line([0, 0], [Number.NaN, 0]) }], SHEET),
+    (k) => k.patchRegions([], { ...FLAT, origin: [Number.NaN, 0, 0] }),
+    (k) => k.boundaryLoop({ ...FLAT, origin: [Number.NaN, 0, 0] }, [], 0),
+    (k) => k.boundaryNetwork([], [{ frame: { ...FLAT, origin: [Number.NaN, 0, 0] }, chain: line([0, 0], [20, 0]), label: "v" }]),
     // Four edges that run smoothly on, along walls square to the plane they lie in: no height field, and no side to cut.
     (k) => {
       const tube = k.extrudeSheet([TUBE], FLAT, up(10));
@@ -101,6 +110,16 @@ describe("the module's surfaces", () => {
     for (const k of [await initReplicadKernel(), await openModule()] as readonly Slice[]) {
       const { body } = k.extend(wallOf(k), [TOP], "natural", { distance: 5 }, { ...HOW, angle: Number.NaN });
       expect(k.measure(body).area_mm2).toBeCloseTo(300, 6);
+    }
+  });
+
+  it("draw a curve whose last piece has no weights of its own", async () => {
+    // The pieces meet in a corner, so each grows a wall.
+    const pieces: Vec2[][] = [[[0, 0], [5, 5], [10, 0]], [[10, 0], [15, 5], [20, 0]]];
+    for (const k of [await initReplicadKernel(), await openModule()] as readonly Slice[]) {
+      const [short, full] = [[[1, 1, 1]], [[1, 1, 1], [1, 1, 1]]].map((weights) => k.extrudeSheet([[{ kind: "bezier", from: [0, 0], to: [20, 0], pieces, weights, curveId: "b" }]], FLAT, up(10)));
+      expect(short!.topology).toEqual(full!.topology);
+      expect(short!.topology.faces.length).toBe(2);
     }
   });
 

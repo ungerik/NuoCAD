@@ -68,6 +68,20 @@ OCCT's class for sweeps (`BRepFill_PipeShell`) sets the two angles by which it r
 how corners are made. Today's `sweep` never does, so it works with whatever the memory held. The module always chooses, with
 OCCT's own default. No call of the tests differs by it.
 
+### Refusals that only the module gives
+
+None of them can come from a drawing or a recorded session; they are for a caller that hands over broken numbers.
+
+- **`loftProfiles`** refuses a number that is not finite ("the sections must be finite"), where today's adapter goes on and
+  fails somewhere in OCCT. `sweep` and `revolve` look at the directions of the frame too, where today's adapter looks at its
+  origin only.
+- **A free-form curve with fewer weights than points** is refused as such ("piece b has fewer weights than points"). Today's
+  adapter fails with a message of the layer between JavaScript and C++. An empty list of weights for a piece of a path
+  counts as none, where OCCT refuses it today.
+- **A path piece without points** "has no direction", where today's adapter ends in a `TypeError`.
+- **Two faults at once** come in today's order, but for one: a twist that is not a number is refused before the checks of the
+  path's directions and lengths.
+
 ## What was left out, and why
 
 - **The `solid` part of `pipeSweep`** in today's adapter is never reached and has no copy.
@@ -75,12 +89,12 @@ OCCT's own default. No call of the tests differs by it.
   handed over early: wires, paths, pipes, turns and lofts in `kernel/ops/src/wires.rs` and `kernel/ops/src/sweeps/`. What
   only sheets use is compiled here and marked so; its first run is in that family.
 - **A deadline inside a sweep or a loft.** OCCT's `BRepOffsetAPI_MakePipeShell` and `BRepOffsetAPI_ThruSections` take a sign to
-  stop and ignore it. A deadline is therefore checked between the steps of these operations and not during one.
-
+  stop and ignore it, and its turn (`BRepPrimAPI_MakeRevol`) takes none. A deadline is therefore checked between the steps of
+  these operations and not during one. Sewing, by which coils, twisted sweeps and wraps end, does take it.
 - **Rust that no operation of the module calls yet.** Some shared geometry is asked by NuoCAD's commands and dialogs before
   the kernel is, not by the kernel: whether a path bends too tightly, runs into itself or comes back, whether a twist makes
   too many walls, where a taper would have closed (`folding_bend`, `runs_into_itself`, `comes_back`, `twist_walls_error`,
-  `has_corner`, `built_past_closing` and most of `kernel/geom/src/polygon.rs`). The plan moves it with the family, and
+  `has_corner`, `built_past_closing`, and `inside_polygon` for the second of them). The plan moves it with the family, and
   only the shared vectors run it until something asks for it.
 
 ## Twisted bodies whose boolean was said to hang
@@ -122,11 +136,14 @@ those pairs should be tried under a deadline instead of refused is a question fo
 - **NuoCAD's TypeScript was translated, not upstream's Rust taken,** as decided. No strong reason for the other way turned up.
 - **One test was corrected.** A profile in `tests/revolve.test.ts` lacked its `area`, which the type requires. Today's adapter
   never reads it, the module's types do.
-
 - **What the reviews found.** Two reviews of the branch found faults that no test of the set shows. The one that changed a
   body: a twisted sweep whose path crosses the profile's plane twice started at the wrong crossing (3,106 mm³ instead of
   1,632), as "the middle of the outline" had been taken for its centre of area and not for the mean of its points. A test
-  holds it now. The others were about numbers that are none (NaN) and the sign of zero in a sort.
+  holds it now. The others were about numbers that are none (NaN) and the sign of zero in a sort. A third found that a path
+  with fewer weights than points made OCCT read past the end of the list, and that two faults at once were refused in
+  another order than today. Both are mended and tested (`tests/kernel-module/sweeps.check.ts`).
+- **A fault that both have is left:** a wrap that reaches more than 180° from the line where its sketch touches the wall can
+  name a side wall after the wrong curve (`TODOS.md`, on the kernel plan).
 - **Operations leave the bodies they are given alone.** The operations of this family take none. The gate's check of it went
   over the first 13 methods only and goes over all of the module's now (`tests/kernel-gate/module-through-bytes.ts` with
   `NUOCAD_KERNEL_INPUTS=1`). On this family's test files, `tests/thread.test.ts` among them, no operation changed a body.
@@ -137,7 +154,7 @@ those pairs should be tried under a deadline instead of refused is a question fo
 between two coils whose boxes lie apart. `tests/kernel-module/sweeps.check.ts` now asks the module the same, by its record of
 its last calls. The original stays until step KM4 (removing replicad).
 
-The plain geometry (`twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts`) stays in TypeScript for the commands and dialogs that
+The plain geometry (`twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts`, `taperclose.ts`) stays in TypeScript for the commands and dialogs that
 use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-vectors.test.ts`), hold the Rust copy to it.
 
 ## What it took
@@ -150,16 +167,17 @@ TOOK
    rings, they are named `bore`, `bore#2`, `bore#3` and so on, in the order of their centres' x, then y, then z. All of them
    lie on the bore's axis, so for an upright bore x and y are equal but for rounding, and rounding decides. A saved
    design that refers to such a ring, for example as the face a sketch lies on, can find a neighbouring ring after the switch
-   to the new kernel, and can already do so today on a computer with another processor or browser.
+   to the new kernel (NuoCAD's own module in place of replicad), and can already do so today on a computer with another processor or browser.
    - **(a) After the switch to the new kernel, count an x or y that is equal to within a tolerance as equal,** so that the
      rings of an upright bore are numbered from bottom to top. The names then no longer depend on the computer. Designs
-     saved before may once find another ring. *Recommended,* as a change of its own with the recorded
-     sessions as its check.
+     saved before may once find another ring. *Recommended,* as a change of its own, checked by replaying the
+     recorded sessions (`tests/sessions/`) and looking at every name that moves.
    - **(b) Leave it.** Nothing to do, but a reference to such a ring stays a matter of luck.
-2. **Should a bar and the same bar twisted the other way, by more than 270° together, be tried instead of refused?** Today
-   NuoCAD refuses at once to join, cut or intersect such a pair (a knurl, for example), since it was thought to hang the
+2. **Should a bar and the same bar twisted the other way, by more than 270° together, be tried instead of refused?** The
+   270° are the two twists added: 180° one way and 100° the other are 280°. Today NuoCAD refuses at once to join, cut or intersect such a pair (a knurl, for example), since it was thought to hang the
    kernel for minutes.
-   - **(a) Keep refusing.** The user reads at once what to change. *Recommended:* of 33 such pairs only 6 were built, and
-     the others are refused anyway, most of them after seconds.
-   - **(b) Try them under a time limit, once the new kernel runs in the app.** Some 6 of 33 would work, after 4 to 51 s, and
-     most users would wait for a refusal.
+   - **(a) Keep refusing.** The user reads at once what to change. *Recommended:* of 33 cases tried (eleven pairs, each
+     joined, cut and intersected) only 6 were built, and the others are refused anyway, most of them after seconds.
+   - **(b) Try them under a time limit, once the new kernel runs in the app.** With a limit of 5 s, 2 of
+     the 33 would work; with one of a minute 6 would, 4 of them after 23 to 51 s on a busy computer. Most users would wait
+     for a refusal.

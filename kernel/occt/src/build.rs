@@ -24,21 +24,32 @@ pub fn circle_arc(center: Vec3, normal: Vec3, x: Vec3, radius: f64, [from, to]: 
 /// A B-spline edge; `weights` empty for a polynomial one.
 pub fn spline(poles: &[Vec3], weights: &[f64], knots: &[(f64, i32)], degree: usize) -> Result<Shape> {
     let (values, repeats): (Vec<f64>, Vec<i32>) = knots.iter().copied().unzip();
-    let weights = if weights.is_empty() { null() } else { weights.as_ptr() };
+    let (weight_count, weights) = (weights.len() as u32, if weights.is_empty() { null() } else { weights.as_ptr() });
     Shape::made(|out| unsafe {
-        ffi::nk_spline_edge(poles.as_ptr().cast(), weights, poles.len() as u32, values.as_ptr(), repeats.as_ptr(), values.len() as u32, degree as i32, out)
+        ffi::nk_spline_edge(
+            poles.as_ptr().cast(),
+            weights,
+            weight_count,
+            poles.len() as u32,
+            values.as_ptr(),
+            repeats.as_ptr(),
+            values.len() as u32,
+            degree as i32,
+            out,
+        )
     })
 }
 /// The same with one repeat less at each inner knot, given with as many as the degree, so that the curve is smooth there;
 /// none where that would move it by more than `within`.
 pub fn smooth_spline(poles: &[Vec3], weights: &[f64], knots: &[(f64, i32)], degree: usize, within: f64) -> Result<Option<Shape>> {
     let (values, repeats): (Vec<f64>, Vec<i32>) = knots.iter().copied().unzip();
-    let weights = if weights.is_empty() { null() } else { weights.as_ptr() };
+    let (weight_count, weights) = (weights.len() as u32, if weights.is_empty() { null() } else { weights.as_ptr() });
     let (count, mut out) = (values.len() as u32, null_mut());
     done(unsafe {
         ffi::nk_smooth_spline_edge(
             poles.as_ptr().cast(),
             weights,
+            weight_count,
             poles.len() as u32,
             values.as_ptr(),
             repeats.as_ptr(),

@@ -231,11 +231,11 @@ int nk_arc(const double* a3, const double* mid3, const double* b3, nk_shape** ou
 int nk_circle(const double* center3, const double* normal3, double radius, nk_shape** out);
 /* The part of a circle from one angle to another, in radians from `x3` about `normal3`. */
 int nk_circle_arc(const double* center3, const double* normal3, const double* x3, double radius, double from, double to, nk_shape** out);
-/* `weights` null for a polynomial curve. */
-int nk_spline_edge(const double* poles, const double* weights, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, nk_shape** out);
+/* `weights` null for a polynomial curve; OCCT refuses more or fewer of them than poles. */
+int nk_spline_edge(const double* poles, const double* weights, uint32_t weight_count, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, nk_shape** out);
 /* The same with one repeat less at each inner knot, given with as many as the degree; null where that would move the curve by
  * more than `within`. */
-int nk_smooth_spline_edge(const double* poles, const double* weights, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, double within, nk_shape** out);
+int nk_smooth_spline_edge(const double* poles, const double* weights, uint32_t weight_count, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, double within, nk_shape** out);
 int nk_wire(const nk_shape* const* edges, uint32_t count, nk_shape** out);
 /* A flat face inside a wire, less the holes. */
 int nk_flat_face(const nk_shape* outer, const nk_shape* const* holes, uint32_t count, nk_shape** out);

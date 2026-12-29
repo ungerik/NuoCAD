@@ -1,7 +1,7 @@
 //! Where a path bends more tightly than a section swept along it allows (`foldingBend` of src/kernel/twist.ts).
 //!
-//! Follows solidcraft solidcore/crates/cad-geom/src/path.rs (folding_bend, #39597; Apache-2.0), by way of the TypeScript;
-//! see ATTRIBUTION.md. SPDX-License-Identifier: Apache-2.0
+//! Follows solidcraft solidcore/crates/cad-geom/src/path.rs (folding_bend, #39597) at
+//! 0b976da3bc2406ccde5b057f049805e1a13a8ab6 (Apache-2.0), by way of the TypeScript; see ATTRIBUTION.md. SPDX-License-Identifier: Apache-2.0
 
 use crate::space_path::READS;
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
