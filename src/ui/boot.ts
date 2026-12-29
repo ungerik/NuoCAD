@@ -3,7 +3,10 @@
 // loaded and run. The build lists the app's own chunks in index.html (vite.config.ts firstPaint), so importing them
 // here costs no further round trip.
 
-const runtime = new Worker(new URL("../runtime/worker.ts", import.meta.url), { type: "module" });
+// `?kernel=replicad` runs the design on the kernel before NuoCAD's own, until that one goes (src/runtime/worker-replicad.ts).
+const runtime = new URLSearchParams(location.search).get("kernel") === "replicad"
+  ? new Worker(new URL("../runtime/worker-replicad.ts", import.meta.url), { type: "module" })
+  : new Worker(new URL("../runtime/worker.ts", import.meta.url), { type: "module" });
 // A worker that did not load says so at once, before the app is there to hear it. (A hello said that early is asked for
 // again, src/runtime/client.ts.)
 let failed: ErrorEvent | null = null;

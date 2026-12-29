@@ -1,11 +1,12 @@
 // The comparison's rules for every method (tests/kernel-gate/families/) and the bodies one adapter hands to the other
-// (tests/kernel-gate/carried.ts), with today's adapter as both. tests/kernel-gate.test.ts has the harness itself and the
+// (tests/kernel-gate/carried.ts), with replicad's adapter as both. tests/kernel-gate.test.ts has the harness itself and the
 // slice's methods, one fault at a time.
 
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FAMILIES } from "../src/kernel/generated/api.js";
+import { initReplicadKernel } from "../src/kernel/replicad.js";
 import type { Method } from "../src/kernel/requests.js";
 import type { Body, Frame, GeometryKernel, NamedBody, RoledBody } from "../src/kernel/types.js";
 import type { SecondAdapter } from "./kernel-gate/adapter.js";
@@ -22,15 +23,17 @@ import { SWEEPS } from "./kernel-gate/families/sweeps.js";
 import { METHODS } from "./kernel-gate/methods.js";
 import { pair, Watch } from "./kernel-gate/pair.js";
 import { handled } from "./kernel-gate/today.js";
-import { kernel } from "./support.js";
 
 const STEP = path.resolve(import.meta.dirname, "fixtures/step/cylinder_twice.step");
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
 const roled = (x: NamedBody): RoledBody => ({ body: x.body, faceRoles: x.topology.faces.map((f) => f.role) });
 
 const stepFile = () => new Uint8Array(fs.readFileSync(STEP));
-let steps: Call[] = [];
-beforeAll(() => void (steps = everyCall(kernel, stepFile())));
+let kernel: GeometryKernel, steps: Call[] = [];
+beforeAll(async () => {
+  kernel = await initReplicadKernel();
+  steps = everyCall(kernel, stepFile());
+});
 
 const compared = ({ method, args }: Call, a: unknown, b: unknown): readonly string[] => {
   const c = new Comparison();

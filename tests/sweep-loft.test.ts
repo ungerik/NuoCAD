@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
-import { expectClose, gaussKronrod, kernel, meta, must, solver } from "./support.js";
+import { gaussKronrod } from "./gauss-kronrod.js";
+import { expectClose, kernel, meta, must, onReplicad, solver } from "./support.js";
 
 type P2 = [number, number];
 
@@ -243,6 +244,17 @@ describe("solid.sweep refuses what crosses itself", () => {
   /** The parabola y = (x − 10)²/10 − 10: radius 5 at (10, −10), 29.578857151 long, turning by 2 atan 2. */
   const parabola = spline([0, 0], [10, -20], [20, 0]), across: P2 = [2 / Math.sqrt(5), 1 / Math.sqrt(5)], length = 29.578_857_151;
 
+  // The largest disc that the next test's bend takes; the volume is OCCT's own integration.
+  it("joins and cuts a profile that just fits a bend, to its volume", onReplicad(() => {
+    const half = (π * 4.99 * 4.99 * length) / 2;
+    for (const [operation, want] of [["join", half], ["cut", -half]] as const) {
+      // The whole block is far larger than the tube, so its volume is read as exactly as OCCT can.
+      const { ops, r } = swept(across, disc(4.99), parabola, { operation });
+      must(r);
+      expect(Math.abs(gaussKronrod(ops, "Base").volume - block - want)).toBeLessThan(1e-3 * half);
+    }
+  }));
+
   // Value: protects=upstream a_sweep_too_wide_for_its_path_says_so_whatever_its_operation and ..._gives_its_reason_wherever_
   // the_operation_stops (#39597): a disc wider than the path's tightest bend is refused with the place and the sizes, the
   // same for every operation, and one just inside it is swept to its volume; the reach counts towards the inside of the
@@ -252,13 +264,6 @@ describe("solid.sweep refuses what crosses itself", () => {
   it("refuses a profile too wide for a bend, by its reach towards the inside", () => {
     const words = "the profile reaches too far into a bend in the path: at (10, -10, 0) the path's radius is 5 mm and the profile reaches 6 mm towards the inside of the bend";
     for (const operation of ["new", "join", "cut", "intersect"]) expect(refusal(swept(across, disc(6), parabola, { operation }).r)).toContain(words);
-    const half = (π * 4.99 * 4.99 * length) / 2;
-    for (const [operation, want] of [["join", half], ["cut", -half]] as const) {
-      // The whole block is far larger than the tube, so its volume is read as exactly as OCCT can.
-      const { ops, r } = swept(across, disc(4.99), parabola, { operation });
-      must(r);
-      expect(Math.abs(gaussKronrod(ops, "Base").volume - block - want)).toBeLessThan(1e-3 * half);
-    }
     // 6 mm towards the outside, 2 towards the inside: its centre runs 2 mm outside the path.
     const outward = swept(across, rectangle([-2, 0], [6, 4]), parabola, { name: "Rail" });
     const inward = swept(across, rectangle([-6, 0], [2, 4]), parabola, { name: "Rail" });
@@ -433,7 +438,7 @@ describe("solid.loft", () => {
   // does not integrate exactly, or the patch test passes a trimmed or many-span face; why_new=fixed order for loft walls
   // (2026-12-21: Gauss–Kronrod took seconds a loft and a fifth of the test suite's time); seam=volumeProperties,
   // untrimmedPatch; no_claim=how fast it is.
-  it("measures a smooth loft as Gauss–Kronrod does", () => {
+  it("measures a smooth loft as Gauss–Kronrod does", onReplicad(() => {
     const ops = new PilotCadOps(kernel, solver);
     const foot = sketch(ops, "Foot", at(0), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-20, -20], p1: [20, 20] }, meta(o, "the foot"))));
     const shoulder = sketch(ops, "Shoulder", at(50), (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: 18 }, meta(o, "the shoulder"))));
@@ -442,12 +447,12 @@ describe("solid.loft", () => {
     const m = measures(ops, "Jug"), gk = gaussKronrod(ops, "Jug");
     expectClose(m.volume_mm3!, gk.volume, 1e-12 * gk.volume);
     expectClose(m.center_of_mass!, gk.centre, 1e-10);
-  });
+  }));
 
   // A hole through one wall trims it: that wall alone needs Gauss–Kronrod (volumeProperties), which took 2.3 s over the whole
   // body and 80 ms over the wall. The two parts add up to the whole, far from the origin too, where the cones they are
   // integrated as are large and cancel.
-  it.each([["at the origin", 0], ["far from it", 400]])("measures a smooth loft with a hole in one wall as Gauss–Kronrod does, %s", (_, x) => {
+  it.each([["at the origin", 0], ["far from it", 400]])("measures a smooth loft with a hole in one wall as Gauss–Kronrod does, %s", onReplicad((_, x) => {
     const ops = new PilotCadOps(kernel, solver);
     const foot = sketch(ops, "Foot", at(0), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 20, -20], p1: [x + 20, 20] }, meta(o, "the foot"))));
     const waist = sketch(ops, "Waist", at(30), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 12, -12], p1: [x + 12, 12] }, meta(o, "the waist"))));
@@ -461,7 +466,7 @@ describe("solid.loft", () => {
     expect(m.volume_mm3!).toBeLessThan(whole - 100);
     expectClose(m.volume_mm3!, gk.volume, 1e-10);
     expectClose(m.center_of_mass!, gk.centre, 1e-9);
-  });
+  }));
 
   // Value: protects=what is not ported is refused by name, a section of several profiles or a point between the ends
   // is refused before anything lands, and a loft joins as an extrude does; fails_when=an unported param is dropped

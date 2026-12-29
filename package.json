@@ -39,6 +39,15 @@
       "types": "./dist/types/lib/mcp-server.d.ts",
       "import": "./dist/lib/mcp/server.js"
     },
+    "./kernel": {
+      "types": "./dist/types/lib/kernel.d.ts",
+      "import": "./dist/lib/kernel.js"
+    },
+    "./replicad": {
+      "types": "./dist/types/lib/replicad.d.ts",
+      "import": "./dist/lib/replicad.js"
+    },
+    "./kernel.wasm": "./dist/lib/nuocad-kernel.wasm",
     "./sketch-solver.wasm": "./dist/lib/sketch-solver.wasm",
     "./package.json": "./package.json"
   },
@@ -105,6 +114,12 @@
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "replicad": {
+      "optional": true
+    },
+    "replicad-opencascadejs": {
       "optional": true
     },
     "three": {

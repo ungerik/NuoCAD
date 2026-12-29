@@ -15,7 +15,7 @@ import { binaryStlBytes, f32Text, fromBase64, stlAscii, stlBinary, stlHeader, to
 import { f32Plain, modelXml, write3mf, xmlText } from "../src/ops/threemf.js";
 import { cleanNote, cleanText } from "../src/ops/unicode.js";
 import { svgElements } from "../src/sketch/svg.js";
-import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
+import { box, kernel, kernelReads, meta, must, onReplicad, refused, solver } from "./support.js";
 
 type Facet = { normal: number[]; corners: number[][] };
 
@@ -277,7 +277,7 @@ describe("file.save_mesh", () => {
   // docs/plans/2026-12-07-surfaces.md:25,68 (STL refuses a surface); seam=a kernel whose print tessellation is handed an
   // open replicad face (a surface body, refused before meshing since S1), and one whose print mesh fails the closed
   // check (no real closed body meshes open); no_claim=the mesh check's counts on a real body.
-  it("refuses a body whose mesh is not closed, with upstream's reason", () => {
+  it("refuses a body whose mesh is not closed, with upstream's reason", onReplicad(() => {
     const face = { __brand: "Body", shape: (drawRectangle(10, 10).sketchOnPlane("XY") as Sketch).face() } as unknown as Body;
     const withPrint = (tessellate: GeometryKernel["tessellate"]): GeometryKernel => ({
       ...kernelReads(kernel),
@@ -298,7 +298,7 @@ describe("file.save_mesh", () => {
     const r = refused(open.file.saveMesh(), "KernelFailed");
     expect(r.what).toBe("file.save_mesh: Box: the mesh written is not a clean closed surface (4 open edges, 0 edges run twice the same way); STL export takes closed solids only, as a slicer would report or repair it");
     expect(refused(open.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toContain("; 3MF export takes closed solids only");
-  });
+  }));
 
   // Value: protects=the same of a sheet that a command made, whichever adapter runs; fails_when=its open mesh is written, or
   // the refusal does not name the body; why_new=the test above hands today's adapter a face made by hand, and goes with it.

@@ -2,9 +2,9 @@
 // Result unwrapping, refusals, tolerant comparison, and the sketch → rectangle → finish → extrude box.
 
 import { beforeAll, expect } from "vitest";
-import { initReplicadKernel } from "../src/kernel/replicad.js";
+import { initKernel } from "../src/kernel/load-module.js";
+import type { GeometryKernel } from "../src/kernel/types.js";
 import { initSketchSolver } from "../src/sketch/load-solver.js";
-import { getOC } from "replicad";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type Meta, type OpResult } from "../src/ops/cadops.js";
 import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
@@ -13,19 +13,37 @@ import type { ToolContext } from "../src/mcp/context.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { gateFromEnvironment } from "./kernel-gate/switch.js";
 
-export let kernel: Awaited<ReturnType<typeof initReplicadKernel>>;
+export let kernel: GeometryKernel;
 export let solver: Awaited<ReturnType<typeof initSketchSolver>>;
 
 beforeAll(async () => {
-  kernel = await initReplicadKernel();
-  if (gate) kernel = await gate.kernel(kernel);
+  kernel = gate ? await gate.kernel(await replicadKernel()) : await initKernel();
   solver = await initSketchSolver();
 });
 
-/** The kernel gate's switches (tests/kernel-gate/switch.ts, docs/kernel-gate-km0-measuring.md): KERNEL=second or both runs a
- *  second adapter in today's place or beside it. None is set in an ordinary run, which is then as if this were not here. */
+/** The kernel before NuoCAD's own module, loaded only where a test or a comparison asks for it. */
+const replicadKernel = async () => (await import("../src/kernel/replicad.js")).initReplicadKernel();
+
+/** The kernel gate's switches (tests/kernel-gate/switch.ts, docs/kernel-gate-km0-measuring.md): KERNEL=today runs the tests
+ *  on replicad's adapter, second or both a second adapter in its place or beside it. None is set in an ordinary run, which
+ *  is then as if this were not here. */
 const gate = gateFromEnvironment();
 gate?.hook();
+
+/** A test of the inside of replicad's adapter, or one that measures with replicad (tests/kernel-gate/test-kinds.ts): `kernel`
+ *  is that adapter while it runs. It goes with the adapter, at step KM4 of docs/plans/2026-12-27-occt-kernel-module.md. */
+export function onReplicad<A extends readonly unknown[]>(test: (...args: A) => unknown): (...args: A) => Promise<void> {
+  return async (...args) => {
+    const own = kernel;
+    // Where the tests run on it anyway, watched or beside another, they stay on that.
+    if (!gate?.onToday) kernel = await replicadKernel();
+    try {
+      await test(...args);
+    } finally {
+      kernel = own;
+    }
+  };
+}
 
 /** Changes to the design of `ctx`, each on the revision it has then: the feature the change made, or an error with what
  *  refused it. */
@@ -265,26 +283,4 @@ export function bracket(ops: PilotCadOps, o: { circle?: boolean } = {}): { sketc
   must(ops.sketch.dimension({ entities: ["l5"], value: 10 }, meta(ops, "the short leg's end is 10")));
   if (o.circle !== false) must(ops.sketch.circleCenter({ center: [45, 5], radius: 2.5 }, meta(ops, "a bolt hole")));
   return { sketch };
-}
-
-/** Body `name`'s volume and centre of mass by OCCT's Gauss–Kronrod integration run to 1e-12, apart from the kernel's
- *  own choice of integration (volumeProperties): the reference a body's measures are checked against. */
-export function gaussKronrod(ops: PilotCadOps, name: string): { volume: number; centre: [number, number, number] } {
-  const body = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!.body as unknown as { shape: { wrapped: unknown } };
-  const o = getOC() as unknown as {
-    GProp_GProps: new () => { Mass(): number; CentreOfMass(): { X(): number; Y(): number; Z(): number; delete(): void }; delete(): void };
-    BRepGProp: { VolumePropertiesGK(s: unknown, p: unknown, eps: number, onlyClosed: boolean, isUseSpan: boolean, cgFlag: boolean, iFlag: boolean, skipShared: boolean): number };
-  };
-  const props = new o.GProp_GProps();
-  try {
-    o.BRepGProp.VolumePropertiesGK(body.shape.wrapped, props, 1e-12, false, true, true, false, false);
-    const c = props.CentreOfMass();
-    try {
-      return { volume: props.Mass(), centre: [c.X(), c.Y(), c.Z()] };
-    } finally {
-      c.delete();
-    }
-  } finally {
-    props.delete();
-  }
 }

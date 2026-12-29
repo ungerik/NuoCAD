@@ -1,10 +1,12 @@
-// The replicad kernel adapter at the GeometryKernel seam (src/kernel/replicad.ts): the guards that keep inputs OCCT
-// does not return on, or builds it silently gets wrong, from reaching it. The API refuses these inputs earlier
-// (tests/cadops-edges.test.ts); these cases hold for a log that reaches the kernel anyway (a future loader). The
-// trap latch is module state: each trap test latches a fresh instance of the adapter module, never the shared one.
+// The kernel at the GeometryKernel seam: the guards that keep inputs OCCT does not return on, or builds it silently gets
+// wrong, from reaching it, and what replicad's adapter (src/kernel/replicad.ts) does after a WebAssembly trap. The API
+// refuses these inputs earlier (tests/cadops-edges.test.ts); these cases hold for a log that reaches the kernel anyway (a
+// future loader). The trap latch is module state: each trap test latches a fresh instance of the adapter module, never the
+// shared one.
 
 import { Edge, Face, getOC } from "replicad";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2, type Vec3 } from "../src/kernel/types.js";
 import { kernel } from "./support.js";
 
@@ -154,6 +156,8 @@ describe("a WebAssembly trap", () => {
   // test and bodies whose every property access traps; no_claim=re-instantiating the module (the process restarts).
   const trap = () => new WebAssembly.RuntimeError("call_indirect to a signature that does not match");
   const trapping = { __brand: "Body", shape: new Proxy({}, { get: () => { throw trap(); } }) } as unknown as Body;
+  let shared: Awaited<ReturnType<typeof initReplicadKernel>>;
+  beforeAll(async () => void (shared = await initReplicadKernel()));
   /** A fresh copy of the adapter module (its own latch); replicad and the OCCT instance are shared. */
   const fresh = async () => {
     vi.resetModules();
@@ -371,6 +375,6 @@ describe("a WebAssembly trap", () => {
     refusesEverything(k);
   });
   it("leaves the shared kernel alone", () => {
-    expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" }).topology.faces).toHaveLength(6);
+    expect(shared.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" }).topology.faces).toHaveLength(6);
   });
 });

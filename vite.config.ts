@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
-import { solverFile, SOLVER_LICENCES } from "./scripts/lib/viteSolverFile.js";
+import { WASM_LICENCES, wasmFiles } from "./scripts/lib/viteWasmFiles.js";
 import { versionFile } from "./scripts/lib/viteVersion.js";
 import { scopeCssToRoot } from "./src/ui/theme/cssScope.js";
 
@@ -136,7 +136,7 @@ const licences: Plugin = {
   },
   generateBundle() {
     const files = ["LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "licenses/LGPL-2.1.txt", "licenses/OCCT-LGPL-exception.txt",
-      "licenses/sources.txt", "ATTRIBUTION.md", SOLVER_LICENCES];
+      "licenses/sources.txt", "ATTRIBUTION.md", ...WASM_LICENCES];
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
     const desktop = process.env["VITE_EDITION"] === "desktop";
     const source = [
@@ -188,7 +188,7 @@ const firstPaint: Plugin = {
 
 export default defineConfig({
   root: "src/ui",
-  plugins: [versionFile(), solverFile("app"), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss, firstPaint],
+  plugins: [versionFile(), wasmFiles("app"), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss, firstPaint],
   worker: { format: "es" },
   // OCCT's package locates its .wasm through the URL the worker passes; pre-bundling would move it. replicad is
   // named because the worker imports it late (src/runtime/worker.ts), where the dev server's scan does not look: found

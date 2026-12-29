@@ -14,7 +14,7 @@ import { appFile, APP_ORIGIN, contentType } from "../src/electron/appFiles.js";
 import { findChrome, launchChrome, type Chrome, type Page } from "./browser/chrome.js";
 
 const CHROME = findChrome();
-const OCCT = /\/replicad_single-[\w-]+\.wasm$/;
+const KERNEL = /\/nuocad-kernel-[\w-]+\.wasm$/;
 const APP = /\/assets\/main-[\w-]+\.js$/;
 
 /** What the page shows once it settled: the app running with solids, or why not. */
@@ -83,9 +83,9 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     expect(html).toContain("Loading NuoCAD…");
   });
 
-  it("runs, and asks for OpenCascade once", async () => {
+  it("runs, and asks for the kernel once", async () => {
     expect(await settled()).toBe("runs");
-    expect(asked.filter((u) => OCCT.test(u))).toHaveLength(1);
+    expect(asked.filter((u) => KERNEL.test(u))).toHaveLength(1);
     expect(page!.errors).toEqual([]);
   }, 120_000);
 
@@ -133,10 +133,10 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     expect(page!.errors).toEqual([]);
   }, 150_000);
 
-  it("runs when the download of OpenCascade breaks off once", async () => {
+  it("runs when the download of the kernel breaks off once", async () => {
     let broken = 0;
     fault = (url, file, res) => {
-      if (!OCCT.test(url) || broken++ > 0) return false;
+      if (!KERNEL.test(url) || broken++ > 0) return false;
       const bytes = readFileSync(file);
       res.writeHead(200, { "content-type": "application/wasm", "content-length": bytes.length });
       res.write(bytes.subarray(0, bytes.length >> 2), () => res.destroy());
@@ -146,19 +146,19 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     expect(broken).toBe(2);
   }, 120_000);
 
-  it.each(["application/wasm; charset=utf-8", "application/octet-stream"])("runs when the host sends OpenCascade as %s", async (type) => {
+  it.each(["application/wasm; charset=utf-8", "application/octet-stream"])("runs when the host sends the kernel as %s", async (type) => {
     fault = (url, file, res) => {
-      if (!OCCT.test(url)) return false;
+      if (!KERNEL.test(url)) return false;
       res.writeHead(200, { "content-type": type }).end(readFileSync(file));
       return true;
     };
     expect(await settled()).toBe("runs");
-    expect(asked.filter((u) => OCCT.test(u))).toHaveLength(1);
+    expect(asked.filter((u) => KERNEL.test(u))).toHaveLength(1);
   }, 120_000);
 
-  it("says why when OpenCascade is not there", async () => {
-    fault = (url, _file, res) => OCCT.test(url) && !!res.writeHead(404).end();
-    expect(await settled()).toMatch(/^the CAD runtime did not start: .*replicad_single.*HTTP 404/);
+  it("says why when the kernel is not there", async () => {
+    fault = (url, _file, res) => KERNEL.test(url) && !!res.writeHead(404).end();
+    expect(await settled()).toMatch(/^the CAD runtime did not start: .*nuocad-kernel.*HTTP 404/);
   }, 120_000);
 
   it("says so in the page's frame when the app's own code did not load, light for who chose Light", async () => {
@@ -184,7 +184,7 @@ describe.skipIf(!CHROME)("the built app starting", () => {
       const body = html.indexOf("<body>");
       res.writeHead(200, { "content-type": contentType(file), "cache-control": "no-store" });
       res.write(html.slice(0, body));
-      const rest = () => (asked.some((u) => OCCT.test(u)) && asked.some((u) => APP.test(u)) ? setTimeout(() => res.end(html.slice(body)), 1_500) : setTimeout(rest, 50));
+      const rest = () => (asked.some((u) => KERNEL.test(u)) && asked.some((u) => APP.test(u)) ? setTimeout(() => res.end(html.slice(body)), 1_500) : setTimeout(rest, 50));
       rest();
       return true;
     };

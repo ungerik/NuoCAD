@@ -1,7 +1,7 @@
 // The package build (docs/library.md): the entries and the nuocad-mcp and nuocad-bridge commands of src/lib as ES modules in dist/lib, for an embedding app
 // that installs NuoCAD built and never compiles it (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
-// Dependencies stay imports: the peers (OCCT, React, three) are the host's single copy, so OCCT loads once, and its .wasm
-// file comes from there, emitted by the host's bundler. The sketch solver's is in the package (viteSolverFile.ts). Type declarations come from tsconfig.lib.json.
+// Dependencies stay imports: the peers (React, three) are the host's single copy. The kernel module's and the sketch
+// solver's .wasm files are in the package (viteWasmFiles.ts). Type declarations come from tsconfig.lib.json.
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -10,7 +10,7 @@ import pkg from "./package.json" with { type: "json" };
 import { versionFile } from "./scripts/lib/viteVersion.js";
 import { scopeCssToRoot } from "./src/ui/theme/cssScope.js";
 import { mcpAppViewer } from "./scripts/lib/mcpAppViewer.js";
-import { solverFile } from "./scripts/lib/viteSolverFile.js";
+import { wasmFiles } from "./scripts/lib/viteWasmFiles.js";
 
 /** Scopes every emitted rule in `nuocad/ui/style.css` (Tailwind `:root, :host` tokens, utilities, and component
  *  selectors) to `.nuocad-root` so importing the library stylesheet never mutates unrelated host DOM elements. */
@@ -34,7 +34,7 @@ export default defineConfig({
   // Relative asset URLs (the UI's project worker, which reads and writes project files), resolved against the module that loads them in the host.
   base: "./",
   // mcpAppViewer: the live 3D view's HTML (three.js inlined) for nuocad-mcp and nuocad-bridge, which serve it.
-  plugins: [versionFile(), solverFile("package"), mcpAppViewer(), tailwindcss(), react(), scopeNuocadCss],
+  plugins: [versionFile(), wasmFiles("package"), mcpAppViewer(), tailwindcss(), react(), scopeNuocadCss],
   worker: { format: "es" },
   // nuocad-mcp bundles the MCP SDK's v2 (a devDependency, unlike v1), whose shims Vite would take for a browser's: that one
   // refuses to serve stdio.
@@ -55,6 +55,8 @@ export default defineConfig({
         ui: "src/lib/ui.ts",
         viewer: "src/lib/viewer.ts",
         worker: "src/lib/worker.ts",
+        kernel: "src/lib/kernel.ts",
+        replicad: "src/lib/replicad.ts",
         mcp: "src/lib/mcp.ts",
         "mcp/server": "src/lib/mcp-server.ts",
         // package.json's bin, not an export: no declarations (tsconfig.lib.json leaves it out).

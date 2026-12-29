@@ -296,8 +296,9 @@ describe("the runtime's commands, describe and check messages", () => {
   });
 });
 
-/** The relative imports of a source file, resolved to files (a `.js` specifier names its `.ts` or `.tsx`). A relative
- *  import with a bundler query (`?raw`, `?worker`) does not resolve, unless `bundler` names its file without the query. */
+/** The relative imports of a source file, resolved to files (a `.js` specifier names its `.ts` or `.tsx`, or a built file).
+ *  A relative import with a bundler query (`?raw`, `?worker`) does not resolve, unless `bundler` names its file without the
+ *  query. */
 function importsOf(file: string, bundler = false): { local: string[]; bare: string[] } {
   const text = fs.readFileSync(file, "utf8");
   const local: string[] = [];
@@ -310,7 +311,7 @@ function importsOf(file: string, bundler = false): { local: string[]; bare: stri
       continue;
     }
     const base = path.resolve(path.dirname(file), (bundler ? spec.replace(/\?.*$/, "") : spec).replace(/\.js$/, ""));
-    const found = [".ts", ".tsx", ""].map((ext) => base + ext).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
+    const found = [".ts", ".tsx", "", ".js"].map((ext) => base + ext).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
     if (!found) throw new Error(`${path.relative(ROOT, file)}: cannot resolve ${spec}`);
     local.push(found);
   }
@@ -337,7 +338,7 @@ function closure(entry: string, bundler = false): { files: Set<string>; packages
 
 it("nuocad/viewer loads without the editor store, a CAD runtime, WebGL or the kernel", () => {
   const { files, packages } = closure("src/lib/viewer.ts", true);
-  expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => /^src\/(ui\/(store|App|mount)\.|runtime\/|kernel\/replicad)/.test(f))).toEqual([]);
+  expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => /^src\/(ui\/(store|App|mount)\.|runtime\/|kernel\/(replicad|module|load-module)\.)/.test(f))).toEqual([]);
   expect([...packages].filter((p) => /^(zustand|three|@react-three|replicad|@salusoft89)/.test(p))).toEqual([]);
 });
 

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { edgeDefects, weldGap, weldWithin } from "../src/kernel/tessellation.js";
 import { KernelFailure, type Body, type Tessellation } from "../src/kernel/types.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { box, bracket, kernel, meta, must, solver } from "./support.js";
+import { box, bracket, kernel, meta, must, onReplicad, solver } from "./support.js";
 
 /** The volume a closed mesh encloses (divergence theorem); positive when its triangles face out. */
 function enclosed(t: Tessellation): number {
@@ -76,7 +76,7 @@ describe("tessellate for print", () => {
   // Extended: Value: protects=two boxes fused along one edge (no open edge, but four triangles at that edge) are
   // refused too; fails_when=the refusal looks at open edges only; why_new=the open face has open edges, so it never
   // reaches the over-shared count alone; seam=a replicad fuse handed to the kernel as a body; no_claim=mesh bodies.
-  it("refuses an open shape, and one whose faces meet four at an edge", () => {
+  it("refuses an open shape, and one whose faces meet four at an edge", onReplicad(() => {
     const face = (drawRectangle(10, 10).sketchOnPlane("XY") as Sketch).face();
     const open = { __brand: "Body", shape: face } as unknown as Body;
     expect(kernel.tessellate(open, "display").indices.length).toBe(6);
@@ -85,23 +85,23 @@ describe("tessellate for print", () => {
     expect(() => kernel.tessellate(open, "print")).toThrow(/surface body \(4 open edges\)/);
     const pinched = { __brand: "Body", shape: makeBox([0, 0, 0], [10, 10, 10]).fuse(makeBox([10, 10, 0], [20, 20, 10])) } as unknown as Body;
     expect(() => kernel.tessellate(pinched, "print")).toThrow(/not closed: 0 open edges, 2 edges run twice the same way/);
-  });
+  }));
 
   // Value: protects=a body welding collapses to a point (0.1 µm at 1 m, below the 0.48 µm gap there) is refused,
   // not handed out as an empty print mesh that M4 would write as a solid; fails_when=the print check counts open
   // edges only, and no triangles have none; why_new=/ship review of M1 (red-team finding, QA
   // probes 002/003); seam=a replicad box handed to the kernel as a body; no_claim=where the weld gap should stop.
-  it("refuses a print mesh that welding leaves empty", () => {
+  it("refuses a print mesh that welding leaves empty", onReplicad(() => {
     const speck = { __brand: "Body", shape: makeBox([1000, 0, 0], [1000.0001, 0.0001, 0.0001]) } as unknown as Body;
     expect(kernel.tessellate(speck, "display").indices.length).toBe(36);
     expect(() => kernel.tessellate(speck, "print")).toThrow(/the print mesh is empty/);
-  });
+  }));
 
   // Value: protects=a 0.3 mm boss on a plate 10 m out keeps its triangles in the print mesh, and a plate 100 m out,
   // where the weld gap would pass the tolerance and weld the boss away unseen, is refused; fails_when=the gap widens
   // past a few float32 steps again, or the gap check is dropped; why_new=/ship adversarial finding (D1: A) on the
   // 64-step gap; seam=replicad shapes handed to the kernel as bodies; no_claim=OCCT twin points more than 4 steps apart.
-  it("keeps small features far from the origin, and refuses a body whose weld gap passes the tolerance", () => {
+  it("keeps small features far from the origin, and refuses a body whose weld gap passes the tolerance", onReplicad(() => {
     const bossed = (x: number) => ({ __brand: "Body", shape: makeBox([x, 0, 0], [x + 100, 100, 10]).fuse(makeBox([x + 40, 40, 10], [x + 60, 60, 10.3])) }) as unknown as Body;
     const near = kernel.tessellate(bossed(0), "print");
     const far = kernel.tessellate(bossed(1e4), "print");
@@ -109,7 +109,7 @@ describe("tessellate for print", () => {
     expect(far.indices.length).toBe(near.indices.length);
     expect(near.positions.length / 3).toBe(16);
     expect(() => kernel.tessellate(bossed(1e5), "print")).toThrow(/too far from the origin to print within 0.01 mm/);
-  });
+  }));
 
   // Value: protects=a plain-JS caller of the old tessellate(body, tolerance) is told so, rather than handed a display
   // mesh at the default tolerance with a number as its purpose; fails_when=any purpose other than "print" falls

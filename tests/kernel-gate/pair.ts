@@ -85,6 +85,8 @@ const calling = (k: object, m: Method) => (k as Record<Method, Call | undefined>
 /** The second adapter on its own, in today's place. */
 export function alone(second: SecondAdapter, watch: Watch, disturb = false): GeometryKernel {
   return withMethods(second.kernel, (m) => {
+    // Said beside the module's methods, as no operation of it.
+    if (m === "memoryBytes" && second.kernel.memoryBytes) return () => second.kernel.memoryBytes!();
     const f = second.methods.includes(m) ? calling(second.kernel, m) : undefined;
     if (!f) return outside(watch, second, m);
     return (...args) => {
