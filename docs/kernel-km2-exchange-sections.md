@@ -18,7 +18,25 @@ How it is compared is in [kernel-gate-km0-measuring.md](kernel-gate-km0-measurin
 session runs on both kernels, and success or failure, the sentence of a failure, names, order and numbers have to agree.
 STEP text is compared line by line, without the time in its header. Neither what is compared nor a tolerance was changed.
 
-## The one explained difference: the order of colours in an assembly's file
+## Two explained differences
+
+### The sign of a zero that a fillet made
+
+`writeStep` and `writeStepAssembly` write `DIRECTION('',(1.,0.,0.))` where today's adapter writes `(1.,0.,-0.)`, in a few
+lines of files with a filleted part. The two say the same direction. The writer only makes it visible: the body it is given
+has the other zero already. It comes from the module's `fillet`, which was built before this step and belongs to the family of
+rounds and walls. The comparison of bodies takes 0 and -0 for the same number; the text of a file shows them apart.
+
+Measured on a plate with a bore and one rounded edge: before the fillet both kernels' bodies give the same text; after it they
+differ in two or three lines; and the module's fillet gives the same zero when it starts from today's own body, handed over as
+bytes. Each kernel repeats its own answer every time. Why the two fillets differ is not known, and the thread of work on
+rounds and walls has been told.
+
+Five tests meet it: "folds the steps before an outside cut into the snapshot and rebinds the later ones" and "brings a hole made
+from outside into the copy as its own step" in `tests/paste-new-moved.test.ts`, and the recorded sessions `paste-new-frozen`,
+`paste-new-outside` and `step-colours` in `tests/sessions-rerecord.test.ts`.
+
+### The order of colours in an assembly's file
 
 `writeStepAssembly` writes the colours of an assembly's parts in an order that OCCT takes from the addresses of the shapes in
 memory (`myMapCompMDGPR` in its `STEPCAFControl_Writer.cxx`, a table keyed by address, which it walks from end to end). So the

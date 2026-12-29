@@ -16,8 +16,10 @@ published.
   a closed mesh. It reads a STEP body made of triangles without surfaces, which it refused before.
 - **The module cuts sections and draws outlines:** the curves where a plane cuts a body, the regions with their areas, and
   the edges seen from a side.
-- **Compared with today's kernel on every test and recorded session that uses them.** One thing differs from run to run,
-  in today's kernel as well: the order in which OpenCascade writes the colours of an assembly's parts.
+- **Compared with today's kernel on every test and recorded session that uses them.** Two things differ, and the files say
+  the same all the same: the order in which OpenCascade writes the colours of an assembly's parts, which changes from run to
+  run in today's kernel as well, and `0` against `-0` in a direction of a filleted part, which comes from the module's fillet.
+- **A request to the module keeps the sign of zero,** which JSON as JavaScript writes it would lose.
 - **The mesh code that exists in TypeScript and in Rust is held together by one file of inputs and answers**
   (`kernel/geom/tests/meshes.json`), which both sides have to give to the last bit.
 
