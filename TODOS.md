@@ -958,7 +958,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later).
 - **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with today's
   adapter (`docs/kernel-km2-surfaces.md`, 2026-12-29). Left for after step KM3 (the switch): a history of which face came
-  from which for the 14 operations on given bodies, and what they refuse as not supported yet.
+  from which for the 14 operations on given bodies, what they refuse as not supported yet, and a smooth patch over the rim
+  of a round tube drawn as four or more arcs, which both kernels refuse for a cut that is not needed (`in_pieces` in
+  `kernel/ops/src/sheets/fill.rs`).
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's

@@ -12,7 +12,7 @@ surface body: faces without a volume.
 
 RESULT
 
-- **Refusals** are the same sentences. `tests/kernel-module/surfaces.check.ts` asks both adapters for 41 more that no test
+- **Refusals** are the same sentences. `tests/kernel-module/surfaces.check.ts` asks both adapters for 45 more that no test
   of the app reaches: no curves, a length that is no number, a curve past the modelling range, a face the body lacks.
 - **Order and names:** faces, edges and corners come in the same order with the same names, each compared with the place it
   names.
@@ -37,7 +37,8 @@ The operations are in `kernel/ops/src/sheets/`:
 | `matchSurface`, `fairFaces` | `matched.rs`, `fair.rs` | `matchSurfaceShapes`, `fairFaceShapes` |
 
 `edges.rs` and `topology.rs` hold what several of them share: chains of picked edges, and the names a body's parts keep.
-The calls into OCCT are in `kernel/occt/shim/sheets.cpp` and `fill.cpp`, written anew. `chamfer.cpp` beside them, for the
+The calls into OCCT are in `kernel/occt/shim/sheets.cpp` and `fill.cpp`, written anew. The build for tests counts their
+objects: none is left when the bodies are released (`tests/kernel-module/apart.check.ts`). `chamfer.cpp` beside them, for the
 bevel between two surfaces, is the file of the family of rounds and walls, word for word.
 
 Geometry that needs no OCCT has Rust tests:
@@ -66,18 +67,25 @@ The module's answers have a `history` that today's adapter lacks: which face cam
 
 ## What differs, and why
 
-**Two sentences,** both for requests that no command of the app makes:
+**Two sentences,** both for requests that no command of the app was found to make:
 
 - **A surface match without target edges** is refused with "the picked target edges do not make one chain". Today's adapter
   runs into a TypeError there and passes its text on.
-- **Unstitching a face number that counts no face** (−1, 1.5) from a body of one face is refused because there is no such
-  face. Today's adapter says first that a body of one face has nothing to unstitch.
+- **A face number that counts no face** (−1, 1.5) is refused before anything else is looked at, as the module's own numbers
+  cannot be negative or broken. Where something else is wrong with the request too, today's adapter may name that first: a
+  body of one face has nothing to unstitch, a closed body is not matched.
 
 ## Kept as it is, on purpose
 
 Step KM2 matches today's behaviour first. All that today's adapter refuses as "not supported yet" the module refuses in the
 same words; `TODOS.md`, "Surfaces and thicken", lists it. The larger ones: a match or a fill that keeps the curvature (g2) beside a
 face, a blend between closed chains, a crown on a patch through three or four curves, and fairing a periodic face.
+
+One limit came to light in the review and is not in that list: **a loop of four or more edges that run smoothly on, along
+walls square to its plane** (the rim of a round tube drawn as four arcs, patched smoothly), is refused with "the loop's edge
+could not be cut into sides to fill between". No cut is needed there: OCCT is asked for one all the same, and today's
+adapter takes "nothing was cut" for a failure. The module refuses it as well. Whether OCCT fills such loops well has not
+been tried.
 
 ## Tests that cannot run on the module
 
