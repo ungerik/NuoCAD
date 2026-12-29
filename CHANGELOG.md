@@ -8,8 +8,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
 
-One of the six families of step KM2 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM2 moves the
-kernel's operations into the module). No module is published. The report is `docs/kernel-km2-sweeps.md`.
+The fifth of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-sweeps.md` is its report. The module now has 54 of the 75
+methods. No module is published.
 
 - **Seven operations moved:** `sweep`, `sweepPath`, `screwSweep`, `revolve`, `revolveProfiles`, `loftProfiles` and `wrap`, with
   their names, refusals and checks, and the geometry behind them (twisted sections, mitred corners, coils, paths in space)
