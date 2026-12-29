@@ -129,7 +129,7 @@ those pairs should be tried under a deadline instead of refused is a question fo
   holds it now. The others were about numbers that are none (NaN) and the sign of zero in a sort.
 - **Operations leave the bodies they are given alone.** The operations of this family take none. The gate's check of it went
   over the first 13 methods only and goes over all of the module's now (`tests/kernel-gate/module-through-bytes.ts` with
-  `NUOCAD_KERNEL_INPUTS=1`). INPUTS-RESULT
+  `NUOCAD_KERNEL_INPUTS=1`). On this family's test files, `tests/thread.test.ts` among them, no operation changed a body.
 
 ## The tests of today's adapter's inside
 
