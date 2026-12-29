@@ -8,11 +8,22 @@ adapter, `src/kernel/replicad.ts`, until step KM3 (the switch).
 
 ## The result
 
-RESULTS
+On the whole test suite and every recorded session, with `main` at 0.17.0 merged in, the seven methods agree with today's
+adapter on every number, to the last bit, and on every name and every refusal. What differs is text in STEP files, in five
+tests, for the reason explained below. The comparison was
+`bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test`: 9,736 tests passed and 6 failed. Five are
+the explained ones. The sixth, "keeps the check's cost reasonable on a component of about 30 steps" in
+`tests/paste-new-moved.test.ts`, allows 10 seconds and took 14.9, with every call done twice on a busy machine.
 
 | Method | Calls compared | Refused by both | Differ |
 |---|---|---|---|
-TABLE
+| `readStep` | 643 | 3 | 0 |
+| `writeStep` | 294 | 0 | 5, all by the sign of a zero |
+| `writeStepAssembly` | 43 | 0 | 1, by the sign of a zero |
+| `meshToSolid` | 79 | 2 | 0 |
+| `section` | 86 | 0 | 0 |
+| `sectionRegions` | 32 | 0 | 0 |
+| `silhouette` | 15 | 0 | 0 |
 
 How it is compared is in [kernel-gate-km0-measuring.md](kernel-gate-km0-measuring.md): every call of a test or a recorded
 session runs on both kernels, and success or failure, the sentence of a failure, names, order and numbers have to agree.
@@ -96,12 +107,15 @@ now `kernel/geom/src/curve.rs`, with Rust tests.
 - **Memory.** 3,000 calls of each of the seven methods in one instance left no more memory in use than a run without any
   calls, within 0.6 MB. A leak of 8 KB a call, made on purpose, showed as 8 MB per 1,000 calls.
 - **Colours.** Each of the 256 values of a colour's channel comes out as the same number in the file as from today's adapter.
-- **Size.** The module grew from 17,603,118 to 18,593,515 bytes uncompressed: 0.44 MB for sections and outlines, 0.55 MB for
+- **Size.** The module grew from 17,603,118 to 18,594,300 bytes uncompressed: 0.44 MB for sections and outlines, 0.55 MB for
   exchange, which brings OCCT's writer for STEP documents.
 
 ## What it took
 
-EFFORT
+About two and a half hours by the clock for one agent, on 2026-12-29, of which the first 25 minutes brought both families
+into the module. The rest went into tests, looking for the causes of the two differences, a review, a cleanup and waiting for
+the comparison, which takes 10 to 18 minutes on a machine shared with other work. It added about 1,900 lines to the kernel:
+460 of C++, 220 of safe Rust over it, 560 of operations and 740 of geometry, its tests included.
 
 ## A question for the owner
 
