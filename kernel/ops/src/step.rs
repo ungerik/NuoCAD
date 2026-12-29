@@ -63,7 +63,7 @@ fn read(bytes: &[u8], up: StepUp, frame: StepFrame, summary: &str) -> Result<(Ve
             let own = if frame == StepFrame::Part && location.is_some() { at.unplaced()? } else { at.clone() };
             let mut shape = if shell { solid_from_shell(&own)? } else { own };
             let location = location.map(|m| m.to_vec());
-            if let Some((mut mesh, solid)) = triangulated(&shape)? {
+            if let Some((mut mesh, solid)) = triangulated(&shape, summary)? {
                 if up == StepUp::Y && frame == StepFrame::File {
                     for p in mesh.positions.as_chunks_mut::<3>().0 {
                         *p = [p[0], 0.0 - p[2], p[1]];

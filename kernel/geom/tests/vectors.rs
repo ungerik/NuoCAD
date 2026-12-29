@@ -11,6 +11,10 @@ fn cases() -> Vec<Value> {
 fn numbers(v: &Value) -> Vec<f64> {
     v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect()
 }
+/// Numbers as they are held, so that the sign of a zero counts too.
+fn bits(numbers: &[f64]) -> Vec<u64> {
+    numbers.iter().map(|x| x.to_bits()).collect()
+}
 fn places(v: &Value) -> Vec<u32> {
     v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()
 }
@@ -21,7 +25,8 @@ fn mesh(v: &Value) -> TriMesh {
 #[test]
 fn points_are_joined_as_in_typescript() {
     for c in cases() {
-        assert_eq!(weld_equal(&numbers(&c["positions"]), places(&c["triangles"]).as_chunks().0), mesh(&c["welded"]), "{}", c["name"]);
+        let (found, wanted) = (weld_equal(&numbers(&c["positions"]), places(&c["triangles"]).as_chunks().0), mesh(&c["welded"]));
+        assert_eq!((bits(&found.positions), found.indices), (bits(&wanted.positions), wanted.indices), "{}", c["name"]);
     }
 }
 
@@ -43,9 +48,9 @@ fn flat_faces_are_those_of_typescript() {
         let found = planar_facets(&mesh(&c["oriented"]), c["tolerance"].as_f64().unwrap());
         assert_eq!(found.len(), wanted.len(), "{}", c["name"]);
         for (f, w) in found.iter().zip(wanted) {
-            assert_eq!([f.origin, f.normal].as_flattened(), [numbers(&w["origin"]), numbers(&w["normal"])].concat(), "{}", c["name"]);
-            let loops: Vec<Vec<Vec<f64>>> = w["loops"].as_array().unwrap().iter().map(|l| l.as_array().unwrap().iter().map(numbers).collect()).collect();
-            assert_eq!(f.loops.iter().map(|l| l.iter().map(|p| p.to_vec()).collect::<Vec<_>>()).collect::<Vec<_>>(), loops, "{}", c["name"]);
+            assert_eq!(bits([f.origin, f.normal].as_flattened()), bits(&[numbers(&w["origin"]), numbers(&w["normal"])].concat()), "{}", c["name"]);
+            let loops: Vec<Vec<_>> = w["loops"].as_array().unwrap().iter().map(|l| l.as_array().unwrap().iter().map(|p| bits(&numbers(p))).collect()).collect();
+            assert_eq!(f.loops.iter().map(|l| l.iter().map(|p| bits(p)).collect::<Vec<_>>()).collect::<Vec<_>>(), loops, "{}", c["name"]);
         }
         compared += 1;
     }

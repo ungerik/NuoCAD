@@ -134,12 +134,15 @@ pub fn mesh_shape(mesh: &TriMesh) -> Result<Shape> {
         return Err(refused("meshShape", "the mesh has no triangles", "mesh of 0 triangles"));
     }
     let summary = || format!("mesh of {} triangles", mesh.triangles().len());
-    tessellated(mesh.positions.as_chunks().0, mesh.triangles(), mesh.is_closed()).explain("meshShape", summary)
+    // A file says 0 for both forms of zero.
+    let positions: Vec<f64> = mesh.positions.iter().map(|x| x + 0.0).collect();
+    tessellated(positions.as_chunks().0, mesh.triangles(), mesh.is_closed()).explain("meshShape", summary)
 }
 
 /// The triangles of a body whose faces have no surfaces, as one mesh: only equal points are joined, and the sheets turned
-/// as most of their triangles face; and whether it is closed. None where a face has a surface, or no triangles.
-pub fn triangulated(shape: &Shape) -> Result<Option<(TriMesh, bool)>> {
+/// as most of their triangles face; and whether it is closed. None where a face has a surface, or no triangles. A file can
+/// name points that are not there, and OCCT hands them on.
+pub fn triangulated(shape: &Shape, summary: &str) -> Result<Option<(TriMesh, bool)>> {
     let (mut points, mut triangles) = (Vec::new(), Vec::new());
     let faces = shape.explore(Kind::Face)?;
     for f in &faces {
@@ -147,6 +150,9 @@ pub fn triangulated(shape: &Shape) -> Result<Option<(TriMesh, bool)>> {
             return Ok(None);
         }
         let Some((own, corners)) = f.face_mesh()? else { return Ok(None) };
+        if corners.as_flattened().iter().any(|v| *v as usize >= own.len()) {
+            return Err(refused("readStep", "the file is broken: a triangle names a point that its face has not", summary));
+        }
         let base = (points.len() / 3) as u32;
         points.extend(own.into_iter().flatten());
         triangles.extend(corners.into_iter().map(|t| t.map(|v| base + v)));

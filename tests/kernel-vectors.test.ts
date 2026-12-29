@@ -77,12 +77,14 @@ function answers({ name, triangles, tolerance }: Soup) {
   };
 }
 
+/** JSON with the sign of zero, which JSON.stringify leaves out and JSON.parse reads. */
+const json = (x: unknown): string => JSON.stringify(x, (_, v: unknown) => (Object.is(v, -0) ? "-0" : v)).replaceAll('"-0"', "-0");
+
 describe("the shared vectors", () => {
   it("are what TypeScript answers", () => {
     const now = SOUPS.map(answers);
-    if (process.env.NUOCAD_WRITE_VECTORS === "1") fs.writeFileSync(FILE, `[\n${now.map((x) => JSON.stringify(x)).join(",\n")}\n]\n`);
-    // As JSON holds them: it knows no negative zero.
-    expect(JSON.parse(JSON.stringify(now))).toEqual(JSON.parse(fs.readFileSync(FILE, "utf8")));
+    if (process.env.NUOCAD_WRITE_VECTORS === "1") fs.writeFileSync(FILE, `[\n${now.map(json).join(",\n")}\n]\n`);
+    expect(JSON.parse(json(now))).toEqual(JSON.parse(fs.readFileSync(FILE, "utf8")));
   });
 
   it("reach every branch worth it", () => {

@@ -1,5 +1,7 @@
 // STEP files and solids from meshes on the module, where no test of the app comes.
 
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { meshBody } from "../../src/kernel/meshbody.js";
 import { FLAT } from "./exercise.js";
@@ -24,7 +26,45 @@ describe("an assembly's STEP file", () => {
   });
 });
 
+describe("an assembly asked for as the app does", () => {
+  it("takes no notice of what nothing places, broken numbers and another kernel's bodies included", async () => {
+    const kernel = await openModule(), other = await openModule();
+    const [mine, its] = [kernel, other].map((k) => k.primitive({ kind: "box", size: [10, 10, 10] }, FLAT).body);
+    const part = { name: "Part", bodies: [{ name: "Block", body: mine! }], children: [] };
+    const stray = { name: "Stray", bodies: [{ name: "Its", body: its! }], children: [{ product: -1, placement: [], name: "" }] };
+    expect(kernel.writeStepAssembly([part, stray], 0)).toContain("MANIFOLD_SOLID_BREP('Block'");
+    expect(() => kernel.writeStepAssembly([part, stray], 1)).toThrow(/a product is placed that is not in the list \(-1\)/);
+  });
+});
+
+describe("a mesh in a STEP file", () => {
+  it("is written with one form of zero", async () => {
+    const kernel = await openModule();
+    const body = meshBody({ positions: Float64Array.of(-0, 0, 0, 1, -0, 0, 0, 1, 0), indices: Uint32Array.of(0, 1, 2) });
+    const text = kernel.writeStep("Mesh", [{ name: "Mesh", body }]);
+    expect(text.replace(/\s/g, "")).toContain("((0.,0.,0.),(1.,0.,0.),(0.,1.,0.))");
+  });
+
+  it("is refused where a triangle names a point that its face has not", async () => {
+    const kernel = await openModule();
+    const text = fs.readFileSync(path.join(import.meta.dirname, "../fixtures/step/mesh_beside_solid.step"), "utf8");
+    const triangle = "(1,2,3)\n    ,(1,3,4)";
+    expect(text.split(triangle)).toHaveLength(2);
+    for (const wrong of ["99", "0"]) {
+      const broken = text.replace(triangle, triangle.replace("1", wrong));
+      expect(() => kernel.readStep(new TextEncoder().encode(broken), "z")).toThrow(/^readStep: the file is broken: a triangle names a point that its face has not/);
+    }
+  });
+});
+
 describe("a solid from a mesh", () => {
+  it("says what was stopped when its time is over", async () => {
+    const kernel = await openModule();
+    const mesh = { positions: Float64Array.of(0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10), indices: Uint32Array.of(0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2) };
+    const made = kernel.request({ op: "meshToSolid", mesh, tolerance: 0.01 }, { deadlineMs: 0 });
+    expect(made).toMatchObject({ ok: false, failure: { operation: "meshToSolid", input: "a mesh of 4 triangles, tolerance 0.01 mm", kind: { type: "stopped" } } });
+  });
+
   it("is refused where triangles of no area lie on each other, and the kernel goes on", async () => {
     const kernel = await openModule();
     const tetrahedron = [0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2], flat = [4, 5, 6, 4, 6, 5];
