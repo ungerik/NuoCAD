@@ -58,7 +58,8 @@ describe("the module's interface", () => {
       failureOf(kernel, { op: "tessellate", body, purpose: "print", tolerance: -1 }),
       failureOf(kernel, { op: "measure", body: { ...body, serial: 1e9 } }),
       failureOf(kernel, { op: "measure" } as never),
-      failureOf(kernel, { op: "extrude", profiles: [plate(10, 10, [])], frame: FLAT, extent: { type: "span", low: 5, high: 10, taper: [5, 5] } } as never),
+      // To a plane beside the axis.
+      failureOf(kernel, { op: "revolveProfiles", profiles: [plate(10, 10, [])], frame: FLAT, axis: { origin: [-5, 0], direction: [0, 1] }, span: { toPlane: { origin: [20, 0, 0], normal: [1, 0, 0] } } }),
       failureOf(kernel, { op: "fillet", body, edges: "all", radius: 50 }),
       failureOf(kernel, large.join, { deadlineMs: 20 }),
       failureOf(kernel, { op: "fail", how: "panic" }),
