@@ -27,8 +27,8 @@ adapters side by side: 9,697 tests passed, none failed, and in none did a result
 | `offsetFaces` | 121 | 0 | 99.728% | 0.1 billionths |
 | `thicken` | 253 | 8 | 100% | none |
 
-Five of the family's 2,819 calls were left to today's adapter, and 778 bodies that the module cannot make yet were handed
-to it.
+Five more calls, fillets of bodies with the walls of a thread or a twisted sweep, were left to today's adapter ("What the
+fillet still refused" below). 778 bodies that the module cannot make yet were handed to it.
 
 - **Refusals** are the same sentences. `tests/kernel-module/beside.check.ts` asks both adapters for 27 more that no test of
   the app reaches (a length that is no number, a face the body lacks, a shell with every face open).
@@ -64,15 +64,18 @@ removed) and need no shared test vectors.
 Every answer says for each face what it came from, and how surely:
 
 - **`exact`,** from OCCT's own record: fillets, full rounds, chamfers and drafts.
-- **`inferred`,** from where the face lies: shells, offsets and thickening. OCCT's record of an offset has gaps, and a wall
-  may be built in one of several ways, so names go by place here, as they do today.
+- **`inferred`,** from where the face lies: shells, offsets and thickening, and a chamfer whose corners were run to a point.
+  OCCT's record of an offset has gaps, and a wall may be built in one of several ways, so names go by place here, as they
+  do today.
 
 ## What differs, and why
 
-**Two sentences,** both for a face number that no body can have or that this body lacks. A draft of a face number the body does not have is refused as missing, "the body has no face 7". Today's
-adapter runs into a TypeError there and then says that the draft is too steep, which is wrong. No test of the app asks for
-such a face. And a negative or broken face number (−1, 1.5) is refused with "no such face" by all four operations that take
-numbers, before the module is asked, since its own numbers cannot be negative; today's adapter says it in other words.
+**Two sentences,** both for a face number that the body does not have. No test of the app asks for one.
+
+- **A draft of such a face** is refused as missing, "the body has no face 7". Today's adapter runs into a TypeError
+  there and then says that the draft is too steep, which is wrong.
+- **A negative or broken face number** (−1, 1.5) is refused with "no such face" by the four operations that take face
+  numbers, before the module is asked, since its own numbers cannot be negative. Today's adapter says it in other words.
 
 ## Kept as it is, on purpose
 
