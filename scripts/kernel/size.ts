@@ -101,14 +101,18 @@ function namesIn(node: unknown, to = new Set<string>()): Set<string> {
   if (Array.isArray(node)) node.forEach((n) => namesIn(n, to));
   else if (isNode(node)) {
     if (node.type === "Identifier") to.add(node.name as string);
+    if (node.type === "MemberExpression" && (node.object as Node).type === "ThisExpression" && !node.computed) to.add(`this.${(node.property as Node).name as string}`);
     for (const [k, v] of Object.entries(node)) if (k !== "type" && typeof v === "object") namesIn(v, to);
   }
   return to;
 }
 
-/** Each declaration of a file with its lines, the comment over it included, and the names it uses. */
-function pieces(file: string): Map<string, Piece> {
-  const text = fs.readFileSync(path.join(ROOT, file), "utf8"), out = new Map<string, Piece>();
+interface Source { readonly pieces: ReadonlyMap<string, Piece>; readonly imports: ReadonlyMap<string, { readonly file: string; readonly name: string }> }
+
+/** Each declaration of a file with its lines, the comment over it included, and the names it uses; and what it imports from
+ *  the files beside it, by the name it has here. */
+function source(file: string): Source {
+  const text = fs.readFileSync(path.join(ROOT, file), "utf8"), out = new Map<string, Piece>(), imports = new Map<string, { file: string; name: string }>();
   const lineOf = (at: number) => text.slice(0, at).split("\n").length;
   let last = 0;
   const put = (names: readonly string[], node: Node) => {
@@ -117,29 +121,29 @@ function pieces(file: string): Map<string, Piece> {
     names.forEach((n, i) => out.set(n, { lines: (out.get(n)?.lines ?? 0) + (i ? 0 : lines), uses: new Set([...(out.get(n)?.uses ?? []), ...namesIn(node), ...names]) }));
   };
   for (const s of (parseAst(text, { lang: "ts" }) as unknown as Node).body as Node[]) {
+    if (s.type === "ImportDeclaration") {
+      const from = path.join(path.dirname(file), (s.source as Node).value as string).replace(/\.js$/, ".ts");
+      for (const i of s.specifiers as Node[]) if (i.type === "ImportSpecifier") imports.set((i.local as Node).name as string, { file: from, name: (i.imported as Node).name as string });
+    }
     const d = s.type.startsWith("Export") && isNode(s.declaration) ? s.declaration : s;
     const name = isNode(d.id) ? (d.id.name as string) : null;
     if (d.type === "ClassDeclaration" && name === "ReplicadKernel") for (const m of (d.body as Node).body as Node[]) put([`this.${(m.key as Node).name as string}`], m);
     else if (d.type === "VariableDeclaration") put((d.declarations as Node[]).map((v) => ((v.id as Node).name as string | undefined) ?? "(pattern)"), d);
     else put([name ?? "(imports)"], d);
   }
-  return out;
+  return { pieces: out, imports };
 }
 
 function translated(): { done: number; all: number } {
-  const files = [ADAPTER, ...GEOMETRY].map((f) => pieces(f));
-  const todo = METHODS.map((m) => `this.${m}`), seen = new Set<string>();
+  const files = new Map([ADAPTER, ...GEOMETRY].map((f) => [f, source(f)]));
+  const todo = METHODS.map((m) => ({ name: `this.${m}`, file: ADAPTER })), seen = new Set<Piece>();
   let done = 0;
-  for (const name of todo) {
-    if (seen.has(name) || LEFT.has(name)) continue;
-    seen.add(name);
-    for (const f of files) {
-      const p = f.get(name);
-      if (!p) continue;
-      done += p.lines;
-      todo.push(...p.uses);
-      if (name.startsWith("this.") && p.uses.has("topology")) todo.push("this.topology");
-    }
+  for (const { name, file } of todo) {
+    const piece = LEFT.has(name) ? undefined : files.get(file)?.pieces.get(name);
+    if (!piece || seen.has(piece)) continue;
+    seen.add(piece);
+    done += piece.lines;
+    for (const use of piece.uses) todo.push(files.get(file)!.imports.get(use) ?? { name: use, file });
   }
   const all = [ADAPTER, ...GEOMETRY].reduce((n, f) => n + fs.readFileSync(path.join(ROOT, f), "utf8").split("\n").length - 1, 0);
   return { done, all };
