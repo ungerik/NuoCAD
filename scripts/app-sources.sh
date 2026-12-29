@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run after vite build: fetches the source archives of licenses/sources.txt into <app dir>/sources (default dist/app,
-# where `bun run build:distribution` builds; scripts/build-release.sh passes its own). Keep the offline test build
+# where `bun run build:distribution` builds, which then adds the kernel module's by scripts/kernel/fetch.sh --source). Keep the offline test build
 # independent of source downloads.
 #
 #   scripts/app-sources.sh [<app dir>]

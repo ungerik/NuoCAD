@@ -1,12 +1,12 @@
 // The NuoCAD browser app (src/ui), a port of solidcraft's desktop UI (crates/ui-egui) to React. The CAD runtime runs
-// in a module worker (src/runtime/worker.ts) that loads OCCT and the sketch solver as separately loaded WASM.
+// in a module worker (src/runtime/worker.ts) that loads the kernel module and the sketch solver as separately loaded WASM.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
-import { WASM_LICENCES, wasmFiles } from "./scripts/lib/viteWasmFiles.js";
+import { KERNEL_ID, WASM_LICENCES, wasmFiles } from "./scripts/lib/viteWasmFiles.js";
 import { versionFile } from "./scripts/lib/viteVersion.js";
 import { scopeCssToRoot } from "./src/ui/theme/cssScope.js";
 
@@ -39,12 +39,14 @@ const watchDemos: Plugin = {
 const OFFER_HEADING = "Written offer of source (LGPL 2.1, section 6(c))";
 const OFFER_CHARGE = "The charge is no more than the cost of performing this distribution, such as a storage medium and postage; as a download it is free.";
 
-/** Where the source archives of licenses/sources.txt are offered: the GitHub release whose tag carries that file's hash
- *  (scripts/lgpl-sources.sh tag computes the same, docs/deploy.md). `place` names who ships the libraries: nuocad.com,
- *  or the desktop app, whose download sits beside the archives on the same repository's releases (LGPL 2.1 §6(d),
+/** Where the source of the LGPL libraries is offered: the archives of licenses/sources.txt at the GitHub release whose
+ *  tag carries that file's hash (scripts/lgpl-sources.sh tag computes the same, docs/deploy.md), and the kernel module's,
+ *  which holds its OpenCascade, at the module's own release (docs/kernel-api.md "Publishing a module"). `module` is the
+ *  module's name (kernel/build/module/nuocad-kernel.id). `place` names who ships the libraries: nuocad.com, or the desktop
+ *  app, whose download sits beside the archives on the same repository's releases (LGPL 2.1 §6(d),
  *  docs/plans/2026-12-20-electron-edition.md "EL4 in more detail"). With `offer`, nuocad.com's release adds its written
  *  offer of the same source (sourceOffer). */
-export function lgplSources(sourcesTxt: string, { offer = false, place = "nuocad.com" }: { readonly offer?: boolean; readonly place?: string } = {}): string {
+export function lgplSources(sourcesTxt: string, module: string, { offer = false, place = "nuocad.com" }: { readonly offer?: boolean; readonly place?: string } = {}): string {
   const tag = `lgpl-sources-${createHash("sha256").update(sourcesTxt).digest("hex").slice(0, 12)}`;
   const names = sourcesTxt.split("\n").map(line => line.trim().split(/\s+/)[0]).filter(Boolean);
   const base = "https://github.com/ungerik/NuoCAD/releases";
@@ -53,8 +55,11 @@ export function lgplSources(sourcesTxt: string, { offer = false, place = "nuocad
     "carries them in sources/ beside this file instead):",
     `${base}/tag/${tag}`,
     ...names.map(name => `  ${base}/download/${tag}/${name}.tar.gz`),
+    "And of NuoCAD's kernel module, with all that building it again with a changed library takes:",
+    `${base}/tag/kernel-${module}`,
+    `  ${base}/download/kernel-${module}/nuocad-kernel-${module}-source.tar.gz`,
     "",
-    ...(offer ? [sourceOffer(tag), ""] : []),
+    ...(offer ? [sourceOffer(tag, module), ""] : []),
   ].join("\n");
 }
 
@@ -62,17 +67,17 @@ export function lgplSources(sourcesTxt: string, { offer = false, place = "nuocad
  *  nuocad.com: it binds nuocad.com's operator, so only that site's release carries it (VITE_LEGAL_LINKS, as
  *  scripts/build-release.sh builds; docs/deploy.md "The source archives"). Another host's build carries the archives
  *  in sources/ itself, and an embedding app has its own distributor. */
-export function sourceOffer(tag: string): string {
+export function sourceOffer(tag: string, module: string): string {
   return [
     OFFER_HEADING,
     "",
     "Erik Unger, who operates nuocad.com, offers any person who received NuoCAD from nuocad.com the complete",
-    "corresponding machine-readable source code of the LGPL library in that copy: Open CASCADE Technology (through",
-    "replicad-opencascadejs and opencascade.js), as the archives above hold it, including any changes made to them for",
-    "NuoCAD and the scripts that build it. The charge is no more than the cost of performing this distribution, such",
-    "as a storage medium and postage; as a download it is free. The offer is valid for at least three years after the",
-    "last day nuocad.com serves NuoCAD with this version of the library. To ask, write to contact@unger.software and",
-    `name the source release ${tag}.`,
+    "corresponding machine-readable source code of the LGPL library in that copy: Open CASCADE Technology (in NuoCAD's",
+    "kernel module, and through replicad-opencascadejs and opencascade.js), as the archives above hold it, including any",
+    "changes made to them for NuoCAD and the scripts that build it. The charge is no more than the cost of performing",
+    "this distribution, such as a storage medium and postage; as a download it is free. The offer is valid for at least",
+    "three years after the last day nuocad.com serves NuoCAD with this version of the library. To ask, write to",
+    `contact@unger.software and name the source releases kernel-${module} and ${tag}.`,
     "NuoCAD's own source code, which uses this library, is public at https://github.com/ungerik/NuoCAD.",
   ].join("\n");
 }
@@ -141,7 +146,7 @@ const licences: Plugin = {
     const desktop = process.env["VITE_EDITION"] === "desktop";
     const source = [
       ...files.map(read),
-      lgplSources(read("licenses/sources.txt"), desktop ? { place: "this app" } : { offer: releaseOffer }),
+      lgplSources(read("licenses/sources.txt"), read(KERNEL_ID).trim(), desktop ? { place: "this app" } : { offer: releaseOffer }),
       ...(desktop ? [electronNotice(read("node_modules/electron/LICENSE"), (JSON.parse(read("node_modules/electron/package.json")) as { version: string }).version)] : []),
     ].join("\n\n");
     this.emitFile({ type: "asset", fileName: "licences.txt", source });
@@ -190,9 +195,10 @@ export default defineConfig({
   root: "src/ui",
   plugins: [versionFile(), wasmFiles("app"), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss, firstPaint],
   worker: { format: "es" },
-  // OCCT's package locates its .wasm through the URL the worker passes; pre-bundling would move it. replicad is
-  // named because the worker imports it late (src/runtime/worker.ts), where the dev server's scan does not look: found
-  // only then, it would be bundled while the page loads, and every library the page is loading answers 504.
+  // For ?kernel=replicad (src/runtime/worker-replicad.ts): OCCT's package locates its .wasm through the URL the worker
+  // passes; pre-bundling would move it. replicad is named because that worker imports it late, where the dev server's scan
+  // does not look: found only then, it would be bundled while the page loads, and every library the page is loading
+  // answers 504.
   // What the worker alone loads, and later (the readers of packed and compressed model files), is named here: found only as
   // a file is inserted, the dev server would bundle it then and reload the page under the user.
   optimizeDeps: { include: ["replicad", "fzstd", "meshoptimizer/decoder", "three/examples/jsm/loaders/EXRLoader.js", "three/examples/jsm/loaders/TGALoader.js", "three/examples/jsm/loaders/TIFFLoader.js"], exclude: ["replicad-opencascadejs"] },

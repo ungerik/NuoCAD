@@ -72,7 +72,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:distribution": "vite build && bash scripts/app-sources.sh",
+    "build:distribution": "vite build && bash scripts/app-sources.sh && bash scripts/kernel/fetch.sh --source dist/app/sources",
     "build:lib": "rm -rf dist/types && vite build --config vite.lib.config.ts && tsc -p tsconfig.lib.json",
     "build:electron": "VITE_EDITION=desktop vite build && vite build --config vite.electron.config.ts && vite build --config vite.electron.config.ts --mode preload",
     "electron": "bun run build:electron && electron dist/electron/main.js",

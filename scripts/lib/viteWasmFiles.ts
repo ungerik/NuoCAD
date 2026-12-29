@@ -44,6 +44,9 @@ const SOLVER = {
 } as const satisfies WasmFile;
 const FILES: readonly WasmFile[] = [KERNEL, SOLVER];
 
+/** The kernel module's name, from the repository's root. */
+export const KERNEL_ID = "kernel/build/module/nuocad-kernel.id";
+
 /** The lists of what is in the two files, with their licences, from the repository's root. */
 export const WASM_LICENCES: readonly string[] = [KERNEL.licences, SOLVER.licences];
 

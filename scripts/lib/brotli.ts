@@ -3,7 +3,7 @@
 //
 //   bun scripts/lib/brotli.ts <file>
 //
-// OpenCascade's 23 MB take half a minute at this level and change only with the library, so the result is kept by the
+// The kernel module's 23 MB take half a minute at this level and change only with its sources, so the result is kept by the
 // file's hash in node_modules/.cache/. Kept or new, it is written only once it decompresses to the file's own bytes.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

@@ -1422,6 +1422,7 @@ expect "release: a short sha is refused" 2 "not a full commit sha: abc1234" -- "
 expect "release: an upper-case sha is refused" 2 "not a full commit sha" -- "$S/build-release.sh" 0123456789ABCDEF0123456789ABCDEF01234567 "$TMP/r.tar.gz"
 expect "release: --help prints the tar's layout" 0 "public/" -- "$S/build-release.sh" --help
 REL_SHA=0123456789abcdef0123456789abcdef01234567
+KERNEL_ID=$(cat "$S/../kernel/build/module/nuocad-kernel.id")
 # Value: protects=the tar lands where a relative <out.tar.gz> names it, as deploy.yml passes release.tar.gz;
 # fails_when=OUT is no longer made absolute and tar -C writes it into the stage the trap deletes;
 # why_new=the fixture passed an absolute path only; seam=none; no_claim=the upload itself.
@@ -1434,20 +1435,20 @@ expect "release: ... holding public/ alone: the app, its notices, its legal page
   grep -qx 'public/favicon.ico' '$TMP/release.list' &&
   grep -qx 'public/licences.txt' '$TMP/release.list' && ! grep -q '^public/sources/' '$TMP/release.list' &&
   grep -qx 'public/legal-notice/index.html' '$TMP/release.list' && grep -qx 'public/privacy/index.html' '$TMP/release.list' &&
-  grep -q '^public/assets/replicad_single-.*\\.wasm\$' '$TMP/release.list'"
+  grep -q '^public/assets/nuocad-kernel-.*\\.wasm\$' '$TMP/release.list'"
 # nuocad.com's host sends the .br file in place of the 23 MB one, so a wrong or missing copy is a broken or a slow start.
-release_occt_br() {
+release_kernel_br() {
   mkdir "$TMP/release-br" && tar -xzf "$TMP/release.tar.gz" -C "$TMP/release-br" || return 1
   node -e '
     const { readFileSync, readdirSync } = require("node:fs");
     const dir = process.argv[1], names = readdirSync(dir), br = names.filter((name) => name.endsWith(".br"));
-    if (br.length !== 1 || !/^replicad_single-.*\.wasm\.br$/.test(br[0])) throw new Error("compressed files: " + br);
+    if (br.length !== 1 || !/^nuocad-kernel-.*\.wasm\.br$/.test(br[0])) throw new Error("compressed files: " + br);
     const wasm = readFileSync(dir + "/" + br[0].slice(0, -3)), packed = readFileSync(dir + "/" + br[0]);
     if (!require("node:zlib").brotliDecompressSync(packed).equals(wasm)) throw new Error("other bytes than the .wasm");
-    if (packed.length > 0.22 * wasm.length) throw new Error(packed.length + " bytes: not the highest level");
+    if (packed.length > 0.24 * wasm.length) throw new Error(packed.length + " bytes: not the highest level");
   ' "$TMP/release-br/public/assets"
 }
-expect "release: ... OpenCascade also as a Brotli file of the same bytes, at the highest level" 0 "" -- release_occt_br
+expect "release: ... the kernel module also as a Brotli file of the same bytes, at the highest level" 0 "" -- release_kernel_br
 # Value: protects=nuocad.com's Help menu offers its legal notice (Impressum) and privacy policy: its release sets them;
 # fails_when=build-release.sh stops setting VITE_LEGAL_LINKS or main.tsx stops reading it, so the bundle drops both
 # pages; why_new=ui-about.test.ts sets them itself; seam=none; no_claim=the pages' content or that the menu renders them.
@@ -1463,7 +1464,7 @@ release_offer() {
   f="$TMP/release/public/licences.txt"
   grep -qxF 'Written offer of source (LGPL 2.1, section 6(c))' "$f" && grep -qF 'at least three years' "$f" &&
     grep -qF 'no more' "$f" && grep -qF 'contact@unger.software' "$f" &&
-    grep -qF "name the source release $("$S/lgpl-sources.sh" tag)." "$f"
+    grep -qF "name the source releases kernel-$KERNEL_ID and $("$S/lgpl-sources.sh" tag)." "$f"
 }
 expect "release: ... whose licences.txt carries the written offer of source, for three years, at cost, by email" 0 "" -- release_offer
 # Value: protects=nuocad.com's release shows visitors plain wording for what is not there yet (src/ui/unportedVisitor.ts),
@@ -1508,41 +1509,43 @@ for a; do [ "$prev" = --outDir ] && out=$a; prev=$a; done
 mkdir -p "$out/assets"
 echo '<script type="module" src="/assets/index-0a1b2c3d.js"></script><link rel="license" href="./licences.txt">' > "$out/index.html"
 echo 'export {}' > "$out/assets/index-0a1b2c3d.js"
-printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\nWritten offer of source (LGPL 2.1, section 6(c))\n... name the source release %s.\n' "$FAKE_TAG" "$FAKE_TAG" > "$out/licences.txt"
+printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\nWritten offer of source (LGPL 2.1, section 6(c))\n... name the source releases %s and %s.\n' "$FAKE_TAG" "$FAKE_KERNEL" "$FAKE_KERNEL" "$FAKE_TAG" > "$out/licences.txt"
 echo icon > "$out/favicon.ico"
 echo callback > "$out/oauth-callback.html"
-echo occt > "$out/assets/replicad_single-0a1b2c3d.wasm"
+echo kernel > "$out/assets/nuocad-kernel-0a1b2c3d.wasm"
 case "$FAKE_BUILD" in
   no-notices) rm "$out/licences.txt" ;;
   no-favicon) rm "$out/favicon.ico" ;;
   no-callback) rm "$out/oauth-callback.html" ;;
   no-release) echo notices > "$out/licences.txt" ;;
-  no-offer) printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" > "$out/licences.txt" ;;
+  no-kernel-release) printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" > "$out/licences.txt" ;;
+  no-offer) printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" "$FAKE_KERNEL" > "$out/licences.txt" ;;
   link) ln -s index-0a1b2c3d.js "$out/assets/again.js" ;;
   outside) echo '<script src="https://cdn.example.invalid/x.js"></script>' >> "$out/index.html" ;;
   outside-single) echo "<script src='https://cdn.example.invalid/x.js'></script>" >> "$out/index.html" ;;
   missing) echo '<link rel="stylesheet" href="/assets/index-0a1b2c3d.css">' >> "$out/index.html" ;;
   no-script) echo '<link rel="license" href="./licences.txt">' > "$out/index.html" ;;
-  no-occt) rm "$out"/assets/*.wasm ;;
+  no-kernel) rm "$out"/assets/*.wasm ;;
   huge) head -c 100000100 /dev/urandom > "$out/assets/huge-0a1b2c3d.bin" ;;
   clash) mkdir "$out/privacy" && echo 'the build' > "$out/privacy/index.html" ;;
 esac
 EOF
 chmod +x "$TMP/fakebin/bunx"
-fake_release() { env PATH="$TMP/fakebin:$PATH" FAKE_BUILD="$1" FAKE_TAG="$("$S/lgpl-sources.sh" tag)" "$S/build-release.sh" "$REL_SHA" "$TMP/fake.tar.gz"; }
+fake_release() { env PATH="$TMP/fakebin:$PATH" FAKE_BUILD="$1" FAKE_TAG="$("$S/lgpl-sources.sh" tag)" FAKE_KERNEL="kernel-$KERNEL_ID" "$S/build-release.sh" "$REL_SHA" "$TMP/fake.tar.gz"; }
 expect "release: the stand-in build passes every check" 0 "release $REL_SHA" -- fake_release ok
 expect "release: a failed build fails the release" 1 "the build failed" -- fake_release fail
 expect "release: a build without licences.txt is refused" 1 "public/licences.txt is missing" -- fake_release no-notices
 expect "release: a build without favicon.ico is refused" 1 "public/favicon.ico is missing" -- fake_release no-favicon
 expect "release: a build without the page a sign-in comes back to is refused" 1 "public/oauth-callback.html is missing" -- fake_release no-callback
 expect "release: notices that do not link the source release are refused" 1 "does not link the source archives' release lgpl-sources-" -- fake_release no-release
-expect "release: notices without the written offer of source are refused" 1 "does not carry the written offer of source for lgpl-sources-" -- fake_release no-offer
+expect "release: notices that do not link the kernel module's release are refused" 1 "does not link the kernel module's release kernel-$KERNEL_ID" -- fake_release no-kernel-release
+expect "release: notices without the written offer of source are refused" 1 "does not carry the written offer of source for kernel-$KERNEL_ID and lgpl-sources-" -- fake_release no-offer
 expect "release: a link in public/ is refused" 1 "holds something other than files and directories" -- fake_release link
 expect "release: index.html loading a file from outside assets/ is refused" 1 "loads a file from outside the build's assets/" -- fake_release outside
 expect "release: ... with a single-quoted URL too" 1 "loads a file from outside the build's assets/: https://cdn.example.invalid/x.js" -- fake_release outside-single
 expect "release: index.html loading a file the build does not hold is refused" 1 "loads /assets/index-0a1b2c3d.css, which the build does not hold" -- fake_release missing
 expect "release: index.html loading no script is refused" 1 "loads no script from the build's assets/" -- fake_release no-script
-expect "release: a build without OpenCascade's file is refused" 1 "public/assets/ does not hold one replicad_single-" -- fake_release no-occt
+expect "release: a build without the kernel module's file is refused" 1 "public/assets/ does not hold one nuocad-kernel-" -- fake_release no-kernel
 expect "release: a tar over the host's 100 MB is refused" 1 "the host takes at most 100 MB" -- fake_release huge
 expect "release: a page of site/ that would replace a file of the build is refused" 1 "site/privacy would replace public/privacy of the build" -- fake_release clash
 expect "sources: the release tag carries the hash of licenses/sources.txt" 0 "lgpl-sources-" -- "$S/lgpl-sources.sh" tag
@@ -1582,8 +1585,8 @@ $COPY "$ROOT/licenses" "$ROOT/site" "$ROOT/parts" "$ROOT/.agents" "$ROOT/.claude
 mkdir "$D/.claude"; $COPY "$ROOT/.claude/skills" "$D/.claude/"
 # Nor what cargo built under kernel/, which is several GB.
 git -C "$ROOT" ls-files -co --exclude-standard kernel | while read -r f; do [ ! -f "$ROOT/$f" ] || { mkdir -p "$D/${f%/*}" && cp "$ROOT/$f" "$D/$f"; }; done
-# The sketch solver's file, which test.sh wants first: git ignores it here as it does there.
-mkdir -p "$D/kernel/build"; $COPY "$ROOT/kernel/build/sketch" "$D/kernel/build/"
+# The kernel module and the sketch solver's file, which test.sh wants first: git ignores them here as it does there.
+mkdir -p "$D/kernel/build"; $COPY "$ROOT/kernel/build/module" "$ROOT/kernel/build/sketch" "$D/kernel/build/"
 ag() { git -C "$D" -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null "$@"; }
 ag init -q -b main && ag add -A && ag commit -q -m "fixture: the base" && ag checkout -q -b work
 affected() { "$D/scripts/test.sh" --affected --since main "$@"; }
@@ -1748,6 +1751,7 @@ rm "$TMP/mvbin/mv"; chmod +x "$TMP/mvbin/curl"
 expect "fetch: a run without symbols leaves those of another" 0 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh"
 expect "fetch: ... where they are" 0 "" -- two
 rm -rf "$D/kernel/build/module"; echo more >> "$TMP/releases/kernel-$KID/nuocad-kernel-$KID.tar.gz"
+expect "fetch: --source gets the archive that building it again takes" 0 "" -- sh -c "'$K/fetch.sh' --source '$TMP/their/sources' && cmp '$TMP/their/sources/nuocad-kernel-$KID-source.tar.gz' '$TMP/releases/kernel-$KID/nuocad-kernel-$KID-source.tar.gz' && test ! -e '$D/kernel/build/module'"
 expect "fetch: refuses a file with another hash than the release says" 1 "SHA-256 mismatch for nuocad-kernel-$KID.tar.gz" -- "$K/fetch.sh"
 expect "fetch: ... and puts nothing in the module's place" 1 "" -- test -e "$D/kernel/build/module"
 unset NUOCAD_KERNEL_RELEASES

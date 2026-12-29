@@ -1,0 +1,39 @@
+name: OCCT's libraries
+description: >-
+  Compiles OCCT's static libraries for one variant of the kernel module, or takes them from the cache. They land below
+  NUOCAD_KERNEL_VOLUME, a folder that the job sets in place of scripts/kernel/container.sh's Docker volume, so that the
+  cache action can read it.
+inputs:
+  variant:
+    description: release, asan or ubsan
+    required: true
+runs:
+  using: composite
+  steps:
+    # The libraries' name is a hash over the pin, the patches, the flags and the Emscripten version.
+    - id: occt
+      shell: bash
+      env:
+        VARIANT: ${{ inputs.variant }}
+      run: |
+        mkdir -p "$NUOCAD_KERNEL_VOLUME"
+        echo "folder=$(realpath "$NUOCAD_KERNEL_VOLUME")" >> "$GITHUB_OUTPUT"
+        key=$(scripts/kernel/container.sh cargo run -q -p xtask -- key --variant "$VARIANT")
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      with:
+        path: ${{ steps.occt.outputs.folder }}/${{ steps.occt.outputs.key }}
+        key: ${{ steps.occt.outputs.key }}-${{ runner.arch }}
+    # 20 to 26 minutes on a runner's four cores.
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VARIANT: ${{ inputs.variant }}
+      run: scripts/kernel/container.sh cargo run -q -p xtask -- occt --variant "$VARIANT"
+    # Several jobs share the release's libraries. Whichever is late finds them saved, which is no error.
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: ${{ steps.occt.outputs.folder }}/${{ steps.occt.outputs.key }}
+        key: ${{ steps.occt.outputs.key }}-${{ runner.arch }}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The source archives of the LGPL libraries the browser app ships (licenses/sources.txt, NOTICE), as nuocad.com
-# offers them: the assets of one GitHub release of ungerik/NuoCAD per version of licenses/sources.txt, whose tag
+# offers them, but the kernel module's own, which is at its release (scripts/kernel/publish.sh): the assets of one GitHub release of ungerik/NuoCAD per version of licenses/sources.txt, whose tag
 # carries that file's hash, so it changes only when a library does. The app's licences.txt links to the release
 # (vite.config.ts); .github/workflows/deploy.yml makes it before a release of nuocad.com goes up (docs/deploy.md).
 #

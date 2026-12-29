@@ -460,31 +460,44 @@ MCP TypeScript SDK and what it builds on:
   ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
   POSSIBILITY OF SUCH DAMAGE.
 
-The browser app uses Open CASCADE Technology. It bundles its JavaScript
-bindings in the worker and loads a separate WebAssembly file. The nuocad
-library package leaves the package as a peer dependency. Its licence permits
-modification and reverse engineering for debugging those modifications.
-NuoCAD's licence does not restrict those rights.
+NuoCAD uses Open CASCADE Technology (OCCT), copyright Open CASCADE SAS and
+contributors, under the GNU Lesser General Public License 2.1 with the Open
+CASCADE exception 1.0. Its licence permits modification and reverse engineering
+for debugging those modifications. NuoCAD's licence does not restrict those
+rights. OCCT 8.0.1 is in two WebAssembly files, each apart from NuoCAD's own code:
 
-- replicad-opencascadejs 1.2.1 by Steve Genoud (LGPL 2.1) uses Open CASCADE
-  Technology 8.0.1, copyright Open CASCADE SAS and contributors, under LGPL
-  2.1 with the Open CASCADE exception 1.0. The exception applies to OCCT.
+- nuocad-kernel.wasm, NuoCAD's kernel module, with its start script
+  nuocad-kernel.js: in the browser app, the desktop app and the nuocad package.
+  The list beside it (nuocad-kernel.LICENCES.txt in the package, part of
+  licences.txt in the apps) names all that is in it, with every licence.
+- replicad_single.wasm of replicad-opencascadejs 1.2.1 by Steve Genoud (LGPL
+  2.1), which the apps load only when asked for the kernel NuoCAD had before
+  (?kernel=replicad). The nuocad package leaves it to an optional peer.
 
 See licenses/LGPL-2.1.txt, licenses/OCCT-LGPL-exception.txt and
-licenses/sources.txt (also included in the browser app's licences.txt).
-The browser distribution provides these source archives: nuocad.com as the
-assets of the GitHub release of github.com/ungerik/NuoCAD that its
-licences.txt links (tag lgpl-sources-<hash of licenses/sources.txt>), and a
-build with bun run build:distribution beside licences.txt in the sources/
-directory. nuocad.com's licences.txt also carries a written offer, valid for
-at least three years, to give its users the same source for no more than the
-cost of the distribution. The pinned upstream URLs follow the licence texts.
+licenses/sources.txt (also included in the apps' licences.txt).
 
-  sources/replicad.tar.gz        packages/replicad-opencascadejs, buildSingle
-  sources/opencascade-js.tar.gz  Build image v3.1.0, patches and DEPS.json
-  sources/occt.tar.gz            OCCT source pinned by that DEPS.json
+The source is offered as assets of the releases of github.com/ungerik/NuoCAD
+that licences.txt links, and a build with bun run build:distribution carries it
+in the sources/ directory beside licences.txt. nuocad.com's licences.txt also
+carries a written offer, valid for at least three years, to give its users the
+same source for no more than the cost of the distribution.
 
-To replace the library, install a compatible build of the peer package in a
-NuoCAD checkout after bun install --frozen-lockfile, then run bun run
-build to regenerate the worker and WASM assets together. For redistribution
-update licenses/sources.txt to match any replacement builds.
+- Release kernel-<name>, where the first line of the module's list says its
+  name:
+  nuocad-kernel-<name>-source.tar.gz  OCCT, the changes NuoCAD builds it with,
+                                      the kernel's own source, the crates and
+                                      the build scripts
+- Release lgpl-sources-<hash of licenses/sources.txt>, whose upstream URLs
+  follow the licence texts:
+  replicad.tar.gz        packages/replicad-opencascadejs, buildSingle
+  opencascade-js.tar.gz  Build image v3.1.0, patches and DEPS.json
+  occt.tar.gz            OCCT source pinned by that DEPS.json
+
+To replace the library in the kernel module, build the module again from its
+source archive (its BUILDING.md says how) and put the two files in place of
+nuocad-kernel.js and nuocad-kernel.wasm: in the nuocad package under dist/lib, in
+a NuoCAD checkout under kernel/build/module, before bun run build. To replace
+the other, install a compatible build of the peer package in a NuoCAD checkout
+after bun install --frozen-lockfile. For redistribution, offer the source of the
+builds you put in their place.
