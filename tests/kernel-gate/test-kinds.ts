@@ -40,7 +40,7 @@ export const KINDS: readonly Entry[] = [
   { file: "tests/helix.test.ts", kind: "inside", family: "sweeps", what: "no distance is searched for two helical bodies whose boxes lie apart: OCCT's search is replaced by one that throws", then: "a bound on the calls in the module's record of its last calls" },
   { file: "tests/step-export.test.ts", kind: "inside", family: "exchange", what: "how a line that OCCT's writer wrapped is joined (joinWrappedStrings)", then: "a Rust test of the same input beside the writer" },
   { file: "tests/chamfer.test.ts", kind: "inside", family: "rounds", what: "which side of a chain a bevel's first distance lies on (src/kernel/chamferSides.ts)", then: "a Rust test of the same inputs in kernel/geom" },
-  { file: "tests/surface-match.test.ts", kind: "inside", family: "surfaces", what: "which side of a face an edge lies nearest (src/kernel/matchSide.ts)", then: "a Rust test of the same inputs in kernel/geom" },
+  { file: "tests/surface-match.test.ts", kind: "inside", family: "surfaces", what: "which side of a face an edge lies nearest (src/kernel/matchSide.ts)", then: "the Rust tests of the same inputs in kernel/geom-solidcore/src/side.rs, built" },
   { file: "tests/sweep-twist.test.ts", kind: "inside", family: "solids", what: "where a boolean's result is in doubt (src/kernel/booleanCheck.ts)", then: "a Rust test of the same inputs in kernel/geom. The tests of src/kernel/twist.ts stay with that file, which the commands use too" },
 ];
 

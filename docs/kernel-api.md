@@ -5,11 +5,11 @@ is asked and what it answers. The types say most of it: they are written in Rust
 and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types and the JSON Schemas in
 [`src/kernel/generated/`](../src/kernel/generated/api.ts) from them. This document says what types cannot.
 
-It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
-types cover every operation; the module has 13 of the 75 methods so far (and the session's three), and step KM2 (moving the
-operations) adds the rest family by family. "Built" and "planned" below mean that difference. Sessions, deadlines,
-reproduction files and the debug area described here are the solids module's; the sketch solver's are in
-[kernel/README.md](../kernel/README.md).
+It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad.
+The types cover every operation; which of the 75 methods the module has so far is the list `MODULE_METHODS` in
+`src/kernel/module.ts` (and the session's three); step KM2 (moving the operations) adds them family by family. "Built"
+and "planned" below mean that difference. Sessions, deadlines, reproduction files and the debug area described here are
+the solids module's; the sketch solver's are in [kernel/README.md](../kernel/README.md).
 
 Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-goes) ·
 [Mesh bodies](#exact-bodies-and-mesh-bodies) · [JSON](#what-json-cannot-carry) · [Failures](#failures) ·

@@ -964,6 +964,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
   brings into replay; and measuring the module's size again after KM2's first family.
+- **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with today's
+  adapter (`docs/kernel-km2-surfaces.md`, 2026-12-29). Left for after step KM3 (the switch): a history of which face came
+  from which for the 14 operations on given bodies, and what they refuse as not supported yet.
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's

@@ -55,6 +55,13 @@ describe("surfaces beside today's adapter", () => {
     (k, wall) => k.trim(wall, { kind: "plane", origin: [0, 0, 5], normal: [0, 0, 0] }, { side: [0, 0, 1] }),
     (k, wall) => k.unstitch(wall, [0]),
     (k, wall) => k.reverseFaces(wall, [3]),
+    // Numbers that count no face, which the module's own cannot be.
+    (k, wall) => k.reverseFaces(wall, [-1]),
+    (k, wall) => k.untrim(wall, 1.5, [], true, true),
+    (k, wall) => k.matchSurface(wall, -1, wall, [TOP], "g1"),
+    (k, wall) => k.fairFaces(wall, [-1], { strength: 0.5, iterations: 2, keepEdges: true, tolerance: 0.1 }),
+    (k, wall) => k.trim(wall, { kind: "surface", body: wall.body, face: -1 }, { side: [0, 0, 1] }),
+    (k, wall) => k.split(wall, [{ tool: { kind: "faces", body: wall.body, faces: [-1] }, role: "cut", refusal: null }]),
   ];
 
   it("are refused in the same words", async () => {

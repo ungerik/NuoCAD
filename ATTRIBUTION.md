@@ -197,8 +197,8 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 | `src/kernel/spacePath.ts` | `cad-geom` `path.rs` (PathSpan) |
 | `src/kernel/twist.ts` (foldingBend) | `cad-geom` `path.rs` (folding_bend) |
 | `src/kernel/chamferSides.ts` | `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) |
-| `src/kernel/heightFill.ts` | `solidcore-nurbs` `fill.rs`, `loop_dome.rs` |
-| `src/kernel/matchSide.ts` | `solidcore-kernel` `eval/surface.rs` (SurfaceEval::match_side) |
+| `src/kernel/heightFill.ts`, `kernel/geom-solidcore/src/height.rs` | `solidcore-nurbs` `fill.rs`, `loop_dome.rs` |
+| `src/kernel/matchSide.ts`, `kernel/geom-solidcore/src/side.rs` | `solidcore-kernel` `eval/surface.rs` (SurfaceEval::match_side) |
 | `src/kernel/taperclose.ts`, `kernel/geom-solidcore/src/taper.rs` | `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` |
 | `src/view/cover.ts` | `cad-geom` `cover.rs` |
 
@@ -223,12 +223,17 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 
 The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices are in `kernel/NOTICE`. Most of it is
 translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
-(`kernel/ops/src/boolean.rs`, `extrude.rs`, `lost.rs`, `primitive.rs`, `screws.rs`, `step.rs`: behaviour, not upstream's Rust).
+(`kernel/ops/src/boolean.rs`, `extrude.rs`, `lost.rs`, `primitive.rs`, `screws.rs`, `step.rs`, `sheets.rs`, `sheets/`:
+behaviour, not upstream's Rust).
 `kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
 
 | NuoCAD file | Source | Licence | What was taken |
 |---|---|---|---|
 | `kernel/geom-solidcore/src/taper.rs` | `src/kernel/taperclose.ts`, which follows `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` and the wording of `crates/kernel-solidcore/src/smlib_sweeps.rs` (WallClosing) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | where a taper closes a profile |
+| `kernel/geom-solidcore/src/height.rs` | `src/kernel/heightFill.ts`, which is ported in method from `solidcore-nurbs` `fill.rs` and `loop_dome.rs` at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | the height-field fill of a closed loop and its crown |
+| `kernel/geom-solidcore/src/side.rs` | `src/kernel/matchSide.ts`, which follows `solidcore-kernel` `eval/surface.rs` (SurfaceEval::match_side; #35139) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | which side of a face a surface match moves |
+| `kernel/geom/src/fair.rs` | `src/kernel/fair.ts`, which is adapted from solidcraft's `crates/kernel-solidcore/src/fair.rs` at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | MIT (SolidCraft's notice in `kernel/NOTICE`) | the thin-plate energy, its solver and the step inside the tolerance |
+| `kernel/occt/shim/fill.cpp` (nk_near_edge) | replicad 1.2.2, `shapeHelpers.ts` (makeBSplineApproximation) | MIT (Copyright 2023 QuaroTech Sàrl) | which OCCT calls fit an edge to points, and the sentence when they fail. Translated to C++ |
 | `kernel/occt/shim/build.cpp`, `kernel/occt/shim/read.cpp` | replicad 1.2.2 (https://github.com/sgenoud/replicad), `shapeHelpers.ts`, `addThickness.ts` and the readers of its shape classes | MIT (Copyright 2023 QuaroTech Sàrl) | which OCCT calls make a line, an arc, a circle, a wire, a flat face and a prism, and which read a middle, a centre and a box; the sentences for a wire or face that fails. Translated to C++ |
 | `kernel/geom/src/js.rs` (hypot) | V8, `src/builtins/math.tq` (MathHypot) | BSD 3-Clause (Copyright 2014, the V8 project authors) | in which order `Math.hypot` scales and sums, so that a length is the same to the last bit. Rewritten in Rust |
 | `kernel/occt/patches/0001` to `0005` | opencascade.js, `src/patches/patch_*.py` at `341fa789`, the build of `replicad-opencascadejs` 1.2.1 | LGPL 2.1 with Open CASCADE's exception, as the files of OCCT they change | five changes to OCCT, as patches (`kernel/occt/patches/README.md`) |

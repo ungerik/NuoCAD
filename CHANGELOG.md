@@ -4,6 +4,21 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Surfaces in NuoCAD's own kernel module (2026-12-29)
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+A part of step KM2 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM2 moves the operations to the
+module, family by family). `docs/kernel-km2-surfaces.md` is its report. No module is published.
+
+- **All 21 operations on surface bodies are in the module:** sheets drawn from curves (extrude, revolve, sweep, loft),
+  stitch, unstitch, reverse, patch, trim, split, untrim, extend, ruled, blend, boundary, rounds and bevels between
+  surfaces, match and fair.
+- **They answer as today's kernel does,** on every test and recorded session that uses them: the same faces, edges and
+  names in the same order, the same sizes, and the same sentence for what is refused.
+- **Three pieces of geometry are now in Rust with tests of their own:** the smooth fill of a closed loop, which side of a
+  face a surface match moves, and the fairing of control points, which the commands go on using in TypeScript too.
+
 ## v0.16.0 (2026-12-29): The API of NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad. One fault of it is
