@@ -1,7 +1,7 @@
 //! What is read off a body's faces. Translated from src/kernel/replicad.ts: `faceInside`, `facesAmong`, `faceNormal`,
 //! `faceNearest`, `smoothFaces`, `faceGeometry`, `faceDescriptors`, `facesAt`, `faceSlab`, and what they call.
 
-use crate::curves::curve_of;
+use crate::edges::known_curve;
 use crate::fault::{Explain, Result, refused};
 use crate::fillet::places::edge_owners;
 use crate::names::{face, face_mids, named_topology};
@@ -83,7 +83,7 @@ pub fn face_geometry(shape: &Shape, at: Vec3) -> Result<Option<FaceGeometry>> {
         let plane = if f.is_plane()? { Some(Plane { origin: inside_point(&f)?, normal: f.normal()? }) } else { None };
         let outer = f.outer_wire()?;
         let inner = f.distinct(Kind::Wire)?.into_iter().filter(|w| !w.is_same(&outer)).collect::<Shapes>();
-        let of = |w: &Shape| edges_of(w)?.iter().map(curve_of).collect::<Result<Vec<_>>>();
+        let of = |w: &Shape| edges_of(w)?.iter().filter_map(|e| known_curve(e).transpose()).collect::<Result<Vec<_>>>();
         let loops = std::iter::once(&outer).chain(&inner).map(of).collect::<Result<_>>()?;
         Ok(Some(FaceGeometry { plane, loops }))
     };

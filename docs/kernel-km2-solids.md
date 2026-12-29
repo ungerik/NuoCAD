@@ -1,0 +1,121 @@
+# Step KM2, family a: solids and reads
+
+A report on the first of the six families of step KM2 (moving the operations) of
+[the kernel plan](plans/2026-12-27-occt-kernel-module.md): the 33 operations that make plain solids and read a body are now
+in NuoCAD's own kernel module (`kernel/`: OpenCascade, short OCCT, behind a C++ shim and a Rust kernel). The app still runs on
+today's adapter, `src/kernel/replicad.ts`; it changes over at step KM3 (the switch). No module is published.
+
+Eleven of the 33 came with step KM0 (the kernel gate). This work moved the other 22: `lumps`, `faceSetTool`, `faceSlab`,
+`triangles`, `edgeCurve`, `edgePieces`, `edgesAt`, `edgeEnds`, `edgeTopology`, `faceGeometry`, `faceDescriptors`, `facesAt`,
+`facesAmong`, `faceInside`, `faceNormal`, `faceNearest`, `smoothFaces`, `holds`, `where`, `distance`, `signedDistances` and
+`openEdges`.
+
+## The result
+
+| What was asked | Result |
+|---|---|
+| Every operation of the family is in the module, with its names, refusals, checks and part of the debug record | Done: all 33 are in `MODULE_METHODS` (`src/kernel/module.ts`) |
+| It agrees with today's adapter on every test and recorded session that uses it | EVERYTEST |
+| The gate's frozen set still agrees | FROZEN |
+| What the built operations refused as "not supported yet" | Nothing of this family is left ("What was refused before", below) |
+| Every `solids` entry of `tests/kernel-gate/test-kinds.ts` has its replacement or its reason to go | Done ("The tests that cannot run on another kernel", below) |
+| The size, measured again | Projected for the whole module: 5.23 to 5.84 MB compressed, against a bound of 5.33. By what the lines of this family really added, about 5.2 ("Size", below) |
+
+## What was compared
+
+- **Every test, call by call.** `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` runs the whole
+  suite on both kernels. A body that the module cannot make yet is handed to it as bytes.
+- **Every reading, on the bodies of all SESSIONCOUNT recorded sessions** (`tests/kernel-module/reads.check.ts`). The commands ask
+  some readings of few bodies, and no command calls `edgePieces`, so the tests alone would have compared five of the 22
+  hardly at all. This check asks every reading of up to eight bodies of a recording, on up to 30 edges and 30 faces of
+  each. It found every difference listed below but the first. The lane runs it on one recording in eight;
+  `NUOCAD_KERNEL_READS=<i>/<n>` takes other shares.
+- **The module alone** (`bunx vitest run --config scripts/kernel/vitest.config.ts`): every request once in the form of its type,
+  in Node, Bun and a browser's worker, with the same answers to the last bit.
+- **What is freed.** The build for tests counts the objects of the C++ side. After every operation has run, and a few have
+  failed, the bodies are released, and none is left.
+
+## Differences, each with its reason
+
+None changes a part. In each of them the module does what today's adapter means to do.
+
+| Where | Today's adapter | The module | Why |
+|---|---|---|---|
+| `edgePieces` and `edgesAt` at the pole of a ball | end the whole kernel (a WebAssembly trap) | leave out the edge that has no curve | OCCT is asked for a curve that is not there. No command was found that gets there: the pole's edge has no name that a command takes |
+| `edgeCurve`, `edgePieces`, `edgesAt` and `faceGeometry` at the tip of a cone | answer an arc whose centre and radius are `NaN` | leave it out | Such an arc is none, and in the module an answer that holds a number that is not finite is a failure, which would have refused the whole cone |
+| `signedDistances` of a point as far from two faces | names one of them, and another once the body was meshed | names the same one before and after | OCCT's order among equals follows the boxes round the faces, which a mesh stored in the body changes. The module stores no mesh in a body. The distance is the same |
+| The wall of a round hole in a `faceSlab` | starts its angle at 0 or a turn before it | on a body handed over as bytes, sometimes the other | The same wall. On 240 slabs of bodies that each kernel made itself there is no difference |
+
+**Two faults of the module** were found on the way and are fixed. It accepted a wrong cut of two bars twisted in opposite hands,
+which today's adapter refuses: a mesh had each face once, so two solids that share a face had open meshes, and the check for
+lost material said nothing. And it moved a face by a matrix, which rounds, where today's adapter moves it by a vector.
+
+## What was refused before
+
+[The gate's report](kernel-gate-km0.md#what-the-slice-does-not-do) lists four inputs that the module refused as "not supported
+yet":
+
+- **A body with the walls of a helical or twisted sweep** is taken now: its volume and area, the booleans' tolerance for such
+  walls, the refusal of two bars that turn against each other, and the check for material that a boolean lost or added
+  (`kernel/ops/src/screws.rs`, `lost.rs`; `kernel/geom/src/doubts.rs` is the whole of `src/kernel/booleanCheck.ts`).
+- **A taper on two sides whose ends lie on one side of the start** is no gap. Today's adapter refuses it in the same words, and
+  so does the module, now as an ordinary refusal that the comparison looks at. The same holds for a taper of a profile with
+  a spline or an ellipse.
+- **A rule for a fillet's names** belongs to the family of rounds and walls, and **a STEP body of triangles without surfaces** to
+  the one for exchange.
+
+## The tests that cannot run on another kernel
+
+`tests/kernel-gate/test-kinds.ts` lists the test files that reach into today's adapter. The originals stay until step KM4
+(removing replicad). For this family:
+
+| Test file | What it does today | From now on |
+|---|---|---|
+| `sweep-loft`, `surface-fair` | a volume beside OCCT's own integration to 1e-12 | `tests/kernel-module/apart.check.ts` has the same parts, on the build for tests |
+| `replicad` | how the kernel refuses every call after a trap | `tests/kernel-module/failures.check.ts` had it already |
+| `tessellation` | an open face, two boxes joined at an edge, a speck and a boss far out, made by hand | `tests/kernel-module/beside.check.ts` asks for them through the interface. **The open face is still one that is handed over:** `patchRegions`, which makes a sheet, comes with the surfaces |
+| `stl-export` | the same open face | a new test beside it, whose sheet a command makes |
+| `primitives` | a handle of OCCT is freed | `apart.check.ts` counts them, for every operation |
+| `sweep-twist` | where a boolean's result is in doubt | the same inputs in Rust, in `kernel/geom/src/doubts.rs` |
+
+**The build for tests** is a second link of the same objects with two functions more, `kernel/build/module-tests`
+([docs/kernel-api.md](kernel-api.md#the-build-for-tests)). It is never published, and the module that would ship has neither.
+
+## Size
+
+In MB, compressed as a release is, measured by `scripts/kernel/size.ts` as
+[for the gate](kernel-gate-km0.md#size):
+
+| | The gate | Before this family | With it |
+|---|---|---|---|
+| Lines of TypeScript translated, of about 17,800 | 4,180 | 4,185 | 5,737 |
+| The module with every OCCT class today's adapter uses | 4.59 | 4.69 | 4.75 |
+| of it NuoCAD's own | 0.35 | 0.45 | 0.51 |
+| **Projected for all families** | 5.15 to 5.72 | 5.26 to 6.14 | **5.23 to 5.84** |
+
+Today's module has 4.85, and the bound of +10% is 5.33. By the method the plan fixed, the projection is still "not decided".
+It spreads the whole of NuoCAD's part over the lines translated so far, though the types of all requests are in it since
+step KM1 (the API) and hardly grow any more. **What this family really added is 0.06 MB for 1,552 lines, about 39 bytes a
+line. At that rate the whole module comes to about 5.2 MB, inside the bound,** which holds while a line takes no more than
+48. Both sizes are rounded to 0.01 MB, so the rate can be off by a sixth. The families still to come may be denser:
+lofts, sweeps and shells were not in this measurement.
+
+`size.ts` now takes the list of methods from `MODULE_METHODS`, so that the branch of each family measures its own state.
+
+## What it took
+
+| | |
+|---|---|
+| Agent work | HOURS |
+| Code | about 2,750 lines of Rust and 370 of C++ for 1,552 lines of TypeScript, tests of the Rust among them |
+
+Most readings moved quickly. What took time was the boolean on twisted bodies, where the check for lost material depends on
+how a shape is meshed, and telling a difference of the module from one of the handover or of today's adapter.
+
+## Left for later
+
+- **`extended_face`** (`kernel/ops/src/extended.rs`, a face continued past its edges) exists on the branch of the surfaces too.
+  Whichever of the two is merged second drops one copy. The same holds for the shim's files for sheets and for splines.
+- **The open face** of `beside.check.ts` becomes a sheet of `patchRegions` once that is in the module.
+- **A cone's seam has the same name as its tip** in today's adapter (`seam:side:<curve>`), and a reference finds the tip first, so
+  a construction axis on the seam says "a later step changed it". The names stay as they are until after step KM3.
