@@ -77,6 +77,12 @@ OCCT's own default. No call of the tests differs by it.
 - **A deadline inside a sweep or a loft.** OCCT's `BRepOffsetAPI_MakePipeShell` and `BRepOffsetAPI_ThruSections` take a sign to
   stop and ignore it. A deadline is therefore checked between the steps of these operations and not during one.
 
+- **Rust that no operation of the module calls yet.** Some shared geometry is asked by NuoCAD's commands and dialogs before
+  the kernel is, not by the kernel: whether a path bends too tightly, runs into itself or comes back, whether a twist makes
+  too many walls, where a taper would have closed (`folding_bend`, `runs_into_itself`, `comes_back`, `twist_walls_error`,
+  `has_corner`, `built_past_closing` and most of `kernel/geom/src/polygon.rs`). The plan moves it with the family, and
+  only the shared vectors run it until something asks for it.
+
 ## Twisted bodies whose boolean was said to hang
 
 `TODOS.md` ("3D sketches") records that joining, cutting or intersecting the same bar twisted in opposite hands hung for
@@ -117,6 +123,14 @@ those pairs should be tried under a deadline instead of refused is a question fo
 - **One test was corrected.** A profile in `tests/revolve.test.ts` lacked its `area`, which the type requires. Today's adapter
   never reads it, the module's types do.
 
+- **What the reviews found.** Two reviews of the branch found faults that no test of the set shows. The one that changed a
+  body: a twisted sweep whose path crosses the profile's plane twice started at the wrong crossing (3,106 mm³ instead of
+  1,632), as "the middle of the outline" had been taken for its centre of area and not for the mean of its points. A test
+  holds it now. The others were about numbers that are none (NaN) and the sign of zero in a sort.
+- **Operations leave the bodies they are given alone.** The operations of this family take none. The gate's check of it went
+  over the first 13 methods only and goes over all of the module's now (`tests/kernel-gate/module-through-bytes.ts` with
+  `NUOCAD_KERNEL_INPUTS=1`). INPUTS-RESULT
+
 ## The tests of today's adapter's inside
 
 `tests/kernel-gate/test-kinds.ts` names one for this family: a test in `tests/helix.test.ts` that no distance is searched
@@ -134,8 +148,9 @@ TOOK
 
 1. **Should the pieces of one wall be numbered in a way that rounding cannot change?** When a thread cuts a bore into several
    rings, they are named `bore`, `bore#2`, `bore#3` and so on, in the order of their centres' x, then y, then z. All of them
-   lie on the bore's axis, so for an upright bore x and y are equal but for rounding, and rounding decides. A saved design that refers to such a ring, for example as the face a sketch lies on, can find a neighbouring ring after the
-   switch to the new kernel, and can already do so today on a computer with another processor or browser.
+   lie on the bore's axis, so for an upright bore x and y are equal but for rounding, and rounding decides. A saved
+   design that refers to such a ring, for example as the face a sketch lies on, can find a neighbouring ring after the switch
+   to the new kernel, and can already do so today on a computer with another processor or browser.
    - **(a) After the switch to the new kernel, count an x or y that is equal to within a tolerance as equal,** so that the
      rings of an upright bore are numbered from bottom to top. The names then no longer depend on the computer. Designs
      saved before may once find another ring. *Recommended,* as a change of its own with the recorded
