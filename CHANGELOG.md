@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: sketches solved by solidcraft's own solver (2026-12-28)
+## v0.17.0 (2026-12-29): Sketches solved by solidcraft's own solver
 
 This is no port iteration. The solver is upstream's at the ledger pin (`0b976da3bc24`), built from its source and not
 copied. This is step KS3 (the Rust solver in PlaneGCS's place) of the
