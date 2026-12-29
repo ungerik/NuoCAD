@@ -159,10 +159,10 @@ branch holds the families of solids, sweeps and surfaces, 63 of the 75 methods, 
 | of it NuoCAD's own | 0.35 | 0.51 | 0.85 |
 | **Projected for all families** | 5.15 to 5.72 | 5.23 to 5.84 | **5.22 to 5.29** |
 
-Today's module has 4.85, and the bound of +10% is 5.33. The projection is 7.7% to 9.2% above today, so it is **within the
-bound**, for the first time by the plan's own method. Four fifths of the lines are translated now, so the range is narrow. The lines
-of sweeps and surfaces added 0.34 MB for 8,294 lines, about 41 bytes a line; the bound holds as long as each of the 3,428 lines
-that are left takes no more than 70. The projections of the first two columns rest on an older count of the lines, which
+Today's module has 4.85, so the projection is 7.7% to 9.2% above it. The owner decided on 2026-12-29 that 5 or 6 MB are
+fine and wants to hear of the size when it gets to 10. Four fifths of the lines are translated now, so the range is narrow.
+The lines of sweeps and surfaces added 0.34 MB for 8,294 lines, about 41 bytes a line; 3,428 lines are left.
+The projections of the first two columns rest on an older count of the lines, which
 left some out (the gate's lines too).
 
 About 6,800 lines of Rust and C++ for the 21 operations, 1,500 of them geometry that needs no OCCT.
