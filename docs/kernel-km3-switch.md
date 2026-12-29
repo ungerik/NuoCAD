@@ -39,7 +39,7 @@ and what a user notices.
   and started under Node, with and without the old kernel's packages; the MCP server started without a window from an
   installation as the agent plugin makes one, where it measured a design; the desktop app, from the checkout with either
   kernel and as a packaged macOS app with the module. Not tried: the packaged desktop app on Windows and Linux, which the
-  release workflow builds and starts.
+  release workflow builds but does not start.
 
 ## What a user notices
 
