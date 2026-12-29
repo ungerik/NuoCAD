@@ -35,9 +35,11 @@
 
 struct nk_pipe {
   BRepOffsetAPI_MakePipeShell builder;
+  nk::Counted counted{};
 };
 struct nk_loft {
   BRepOffsetAPI_ThruSections builder;
+  nk::Counted counted{};
 };
 
 namespace {
