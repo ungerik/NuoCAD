@@ -17,6 +17,8 @@ now given.
 `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` ran the whole test suite on both
 adapters side by side: in none of its 9,732 tests did a result differ. One test, which bounds the milliseconds that a check
 of about 30 steps takes, was over its bound while other work kept the computer busy, and passed when run again.
+A second run of the suite with `NUOCAD_KERNEL_INPUTS=1` and `tests/kernel-gate/module-through-bytes.ts` compared the
+bytes of every body before and after each operation: all 9,732 tests passed, and no operation changed a body it was given.
 
 | Method | Calls | Refused by both | Numbers the same bit for bit | Largest difference, as a share of the tolerance |
 |---|---|---|---|---|
@@ -167,7 +169,7 @@ In MB, compressed as a release is:
 |---|---|---|---|
 | Today's module | 22.94 | 7.21 | 4.85 |
 | NuoCAD's module before this family (step KM1, the API) | 17.60 | 5.90 | 4.08 |
-| with the family | 19.97 | 6.55 | 4.50 |
+| with the family | 19.98 | 6.56 | 4.50 |
 
 The family adds 0.42 MB with brotli. Part of it is OCCT's own code for offsets, chamfers and drafts, which nothing linked
 before and which the gate's projection counts apart. So this is no measure of a line of translated code, and the
