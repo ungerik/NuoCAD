@@ -954,6 +954,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   the first module, which needs the owner's yes; its own line in `licenses/sources.txt` and in the written offer, which
   come with it; counting who holds a body, which KM3 (the switch) brings into replay; and projecting the module's size
   for all families again (the family of rounds and walls added 0.42 MB compressed).
+- **Small fixes left for later:**
+  - **Offset naming of two cylinders with one centre:** when two faces about one axis with one centre (a cylinder inside
+    another) are offset together, the second is named and attributed after the first (`side#2`) in both today's adapter
+    and the module, because `carriedTopology` matches by centre; to change after step KM3 (the switch), when the module is
+    the only one left to change.
+  - **OOM handle leak in `nk_shapes::add` (`kernel/occt/shim/guard.hxx`):** when a list of shapes is handed out and memory
+    runs out while the vector grows, one `nk_shape` handle leaks; very unlikely, older than the rounds-and-walls change.
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's

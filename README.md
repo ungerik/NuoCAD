@@ -336,7 +336,8 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS (NuoCAD's until 2026-12-28) and upstream's Rust solver, the LGPL, the toolchain |
 | [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` (not used by the app yet) built and measured against today's adapter |
 | [docs/kernel-api.md](docs/kernel-api.md) | The API of that module: requests, bodies, failures, what JSON cannot carry, and how a module is named, fetched and published |
-| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver, which the app runs, and the OpenCascade module slice, which it does not use yet |
+| [docs/kernel-km2-rounds.md](docs/kernel-km2-rounds.md) | Step KM2 (rounds and walls) report: fillet, full round, chamfer, shell, draft, offset of faces and thicken in the kernel module, compared with today's adapter |
+| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver, which the app runs, and the OpenCascade module, which is partly built and not used by the app yet |
 | [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compared with PlaneGCS on NuoCAD's tests and recordings before it replaced it, which designs moved and what was decided |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
@@ -363,8 +364,8 @@ the software renderer for agent pictures), and the shared helpers in `geom` and 
 generated catalogue, examples),
 `scripts/` (port extraction/sync, reference captures of upstream's app, generators, test and packaging checks),
 `tests/` (unit, oracle, UI, and recorded sessions), `demos/` (the feature demos the app bundles), `plugins/` (the agent
-plugin), `listings/` (its prepared directory listings), `kernel/` (NuoCAD's own kernel in Rust: a slice of its
-OpenCascade module, and the API for sketches with solidcraft's sketch solver behind it; not used by the app yet),
+plugin), `listings/` (its prepared directory listings), `kernel/` (NuoCAD's own kernel in Rust: the sketch solver, which
+the app runs, and the OpenCascade module, which is partly built and not used by the app yet),
 `site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence texts and the source pin), and `parts/`
 (home of upcoming engineering knowledge units).
 

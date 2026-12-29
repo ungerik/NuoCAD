@@ -228,8 +228,9 @@ The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices 
 translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
 (`kernel/ops/src/boolean.rs`, `extrude.rs`, `primitive.rs`, `step.rs`: behaviour, not upstream's Rust). The same holds
 for `chamfer.rs` and `chamfer/`, `full_round.rs`, `shell.rs` and `shell/`, `draft.rs`, `offset.rs`, `thicken.rs`,
-`collapse.rs` and `skins.rs` in that folder. `kernel/geom/src/shell_samples.rs`, `chain.rs` and `curvature.rs` are
-translated from `src/kernel/shellSamples.ts` and `src/kernel/replicad.ts`, which are NuoCAD's own there.
+`collapse.rs` and `skins.rs` in that folder, and for `kernel/geom/src/chain.rs` (`edgeChain`).
+`kernel/geom/src/shell_samples.rs` and `curvature.rs` are translated from `src/kernel/shellSamples.ts` and
+`src/kernel/replicad.ts`, which are NuoCAD's own there.
 
 | NuoCAD file | Source | Licence | What was taken |
 |---|---|---|---|

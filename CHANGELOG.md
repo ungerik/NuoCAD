@@ -15,8 +15,12 @@ the module, family by family). `docs/kernel-km2-rounds.md` is its report. No mod
   the family of rounds and walls is complete, and the module has 19 of the 75 methods.
 - **They answer as today's kernel does,** on every test and recorded session that uses them: the same faces, edges and
   names in the same order, the same sizes, and the same sentence for what is refused.
-- **Three pieces of geometry are now in Rust with tests of their own:** the points that tell whether a shell was really
-  hollowed out, how tightly a surface bends, and which face a chamfer's first distance runs along.
+- **No operation changes the body it is given:** drafts and thickening work on copies so input bodies stay unchanged, and
+  the module lane's unchanged-inputs check now covers every method of the module and bodies carried over from today's
+  adapter.
+- **Four pieces of geometry are now in Rust with tests of their own:** the points that tell whether a shell was really
+  hollowed out, how tightly a surface bends, the order of a chain of edges, and which face a chamfer's first distance runs
+  along.
 
 ## v0.17.0 (2026-12-29): Sketches solved by solidcraft's own solver
 

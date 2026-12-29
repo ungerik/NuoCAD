@@ -38,8 +38,8 @@ describe("the body an operation is given stays as it is", () => {
     expect(builds(sheet.body, () => kernel.thicken(sheet.body, thickness, symmetric, sheet.topology))).toBe(built);
   });
 
-  // A cylinder's side leaned to a cone's and cut in half: neither its arcs nor its slanted edges lie in one plane with
-  // their offsets, so ruled walls are made from them.
+  // A cylinder's side leaned to a cone's and cut in half: its arcs do not lie in one plane with their offsets, so ruled
+  // walls are made from them. (Its slanted edges do, and get flat walls.)
   it("when a sheet is thickened whose walls are not flat", () => {
     const pin = kernel.primitive({ kind: "cylinder", radius: 10, height: 12 }, FLAT), side = pin.topology.faces.findIndex((f) => Math.abs(f.normal[2]) < 0.9);
     const cone = kernel.draftFaces(pin.body, pin.topology, [{ index: side, pull: [0, 0, 1] }], { origin: [0, 0, 0], normal: [0, 0, 1] }, 10);

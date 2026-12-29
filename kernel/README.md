@@ -17,7 +17,7 @@ cannot take the solids with it.
 | Folder | What it holds |
 |---|---|
 | `api` | The requests, answers and failures. The TypeScript types in `src/kernel/generated/` are written from it |
-| `geom` | Plain arithmetic: points, profiles, meshes, how surfaces bend, samples of walls |
+| `geom` | Plain arithmetic: points, profiles, meshes, how surfaces bend, samples of walls, chains of edges |
 | `geom-solidcore` | Geometry that follows upstream's solidcore, under the Apache License alone |
 | `occt` | The C interface to OCCT (`shim/`, C++), the Rust calls to it, and the patches OCCT is built with |
 | `ops` | The operations: names, refusals and checks |
@@ -50,9 +50,14 @@ scripts/kernel/newest.sh                                               # the sam
 ```
 
 `scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build is built and
-checked. The three checked builds (assertions, address sanitizer and undefined behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
-(`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run the frozen
-comparison set. `bun scripts/kernel/symbols.ts <module folder>` reads a crash stack from standard input and turns its
+checked. The release lane runs the frozen comparison set three times: as it is, with unrelated memory allocated before each
+call (`--disturb`), and with `NUOCAD_KERNEL_INPUTS=1` through `tests/kernel-gate/module-through-bytes.ts` to check that no
+operation changes the bodies it is given (`module-through-bytes.ts` wraps every method in `MODULE_METHODS` and bodies
+carried over from today's adapter, so adding `--every-test` checks all built operations across the suite; direct cases sit
+in `tests/kernel-module/inputs.check.ts`). The three checked builds (assertions, address sanitizer and undefined behaviour
+sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
+(`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run that unchanged-inputs
+comparison on the frozen set. `bun scripts/kernel/symbols.ts <module folder>` reads a crash stack from standard input and turns its
 WebAssembly function numbers into names and source lines using the symbols file and source map beside the module.
 
 Build outputs live in the Docker volume `nuocad-kernel-build`. Compiled OCCT libraries are shared by all checkouts, while
