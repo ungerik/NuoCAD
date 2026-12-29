@@ -116,12 +116,12 @@ In MB, compressed as a release is, measured by `scripts/kernel/size.ts` as
 | of it NuoCAD's own | 0.35 | 0.45 | 0.52 |
 | **Projected for all families** | 5.15 to 5.72 | about 5.21 to 6.02 | **5.21 to 5.78** |
 
-Today's module has 4.85, and the bound of +10% is 5.33. By the method the plan fixed, the projection is still "not decided".
-It spreads the whole of NuoCAD's part over the lines translated so far, though the types of all requests are in it since
-step KM1 (the API) and hardly grow any more. **What this family really added is 236,000 bytes, about 61,000 of them
-compressed, for 1,545 lines: 40 bytes a line. At that rate the whole module comes to about 5.2 MB, inside the bound,** which holds
-while a line takes no more than 48. (Compressed, it is taken to shrink as well as all of NuoCAD's part does.) The families still to come may be denser:
-lofts, sweeps and shells were not in this measurement.
+Today's module has 4.85, and the bound of +10% is 5.33. By the method the plan fixed, the projection is still "not
+decided". It spreads the whole of NuoCAD's part over the lines translated so far, though the types of all requests are
+in it since step KM1 (the API) and hardly grow any more. **What this family really added is 236,000 bytes, about 61,000
+of them compressed, for 1,545 lines: 40 bytes a line. At that rate the whole module comes to about 5.2 MB, inside the
+bound,** which holds while a line takes no more than 48. (Compressed, it is taken to shrink as well as all of NuoCAD's
+part does.) The families still to come may be denser: lofts, sweeps and shells were not in this measurement.
 
 `size.ts` now takes the list of methods from `MODULE_METHODS`, so that the branch of each family measures its own state. Its count
 of translated lines is corrected too: it missed the adapter's private methods, such as most of the extrusion, and counted
