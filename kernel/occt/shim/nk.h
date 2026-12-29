@@ -351,6 +351,28 @@ int nk_surface_distance(const nk_shape* face, const double* point3, int* done, d
 /* Whether a face's surface has a crease of its own, and whether it closes either way. */
 int nk_surface_joints(const nk_shape* face, int* kinked, int* periodic);
 
+/* ---- Sections and outlines ---- */
+
+/* The curves in which a plane cuts a body or a face, in one compound. */
+int nk_section(const nk_shape* shape, const double* origin3, const double* normal3, nk_shape** out);
+/* A face's area and its centre, integrated at fixed order. */
+int nk_face_area(const nk_shape* face, double* area, double* center3);
+/* The edges that are seen when a body is looked at against `normal3`, drawn on the plane of x and y through `origin3`: its sharp
+ * edges, then its smooth ones, then where its round faces turn away. `y3`: the direction of the drawing's y. */
+int nk_outline(const nk_shape* shape, const double* origin3, const double* normal3, const double* x3, double* y3, nk_shapes** out);
+
+/* ---- Bodies of triangles ---- */
+
+/* A flat face on the plane through `origin3`, inside `outer` less the holes, whichever way each wire runs. */
+int nk_facet(const double* origin3, const double* normal3, const nk_shape* outer, const nk_shape* const* holes, uint32_t count, nk_shape** out);
+/* One face that has triangles and no surface, in a solid or in a shell: what a STEP file calls tessellated. Three numbers per
+ * point, three points per triangle, counted from 0. */
+int nk_tessellated(const double* points, uint32_t point_count, const uint32_t* triangles, uint32_t triangle_count, int solid, nk_shape** out);
+/* How many points and triangles a face has with it; `has` is 0 where it has none of its own. */
+int nk_face_mesh_size(const nk_shape* face, int* has, uint32_t* points, uint32_t* triangles);
+/* These, as they lie in the body and turned as the face is. */
+int nk_face_mesh(const nk_shape* face, double* points, uint32_t* triangles);
+
 /* ---- Surface bodies ---- */
 
 /* The same part turned over, and whether it stands turned over in its body. */
@@ -433,6 +455,27 @@ int nk_solid_from_shell(const nk_shape* shell, nk_shape** out);
 int nk_face_bare(const nk_shape* face, int* out);
 /* A copy turned a quarter turn about X: what pointed along Y points along Z. */
 int nk_turn_y_up(const nk_shape* shape, nk_shape** out);
+
+/* ---- A STEP file to write ---- */
+
+/* Products with their names, colours and places. Products and assemblies are counted from 0 in the order they are made. */
+typedef struct nk_document nk_document;
+int nk_document_new(nk_document** out);
+/* A copy on the same surfaces and curves, for a product to take in: OCCT notes in a shape that it is a part of another, and
+ * its writer changes notes in the faces. The faces, edges and corners that two bodies share, their copies in one document
+ * share. */
+int nk_document_copy(nk_document* document, const nk_shape* shape, nk_shape** out);
+/* A product of a shape: a compound where it has several bodies. Texts are UTF-8. */
+int nk_document_part(nk_document* document, const char* name, uint32_t length, const nk_shape* shape, uint32_t* out);
+/* Gives a solid, shell or face of a product its own name, where `name` is not null, and its colour in linear RGB and how far it
+ * covers, where `rgba4` is not null. One that is no part of the product is left out. */
+int nk_document_mark(nk_document* document, uint32_t part, const nk_shape* shape, const char* name, uint32_t length, const double* rgba4);
+int nk_document_assembly(nk_document* document, const char* name, uint32_t length, uint32_t* out);
+/* `matrix12`: three rows of four. `placed` is 0 where OCCT would not. */
+int nk_document_place(nk_document* document, uint32_t assembly, uint32_t part, const double* matrix12, const char* name, uint32_t length, int* placed);
+/* The document as a STEP file (AP242, mm). */
+int nk_document_write(nk_document* document, nk_bytes** out);
+void nk_document_free(nk_document* document);
 
 /* ---- For the tests of what a failure does ---- */
 

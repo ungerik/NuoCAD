@@ -32,7 +32,7 @@ mkdir -p kernel/build/release
 if [ "${1:-}" = "" ]; then
   # What is hashed into the module's name, and the texts and scripts beside it.
   { "$HERE/module-id.sh" --files
-    git ls-files -co --exclude-standard -- kernel/LICENSE-MIT kernel/LICENSE-APACHE kernel/NOTICE kernel/README.md kernel/BUILDING.md kernel/occt/patches/README.md \
+    git ls-files -co --exclude-standard -- kernel/LICENSE-MIT kernel/LICENSE-APACHE kernel/NOTICE kernel/README.md kernel/BUILDING.md kernel/occt/patches/README.md kernel/geom/tests/meshes.json \
       src/kernel/generated src/kernel/client licenses/LGPL-2.1.txt licenses/OCCT-LGPL-exception.txt licenses/sources.txt \
       scripts/kernel/module-id.sh scripts/kernel/container.sh scripts/kernel/dev.sh
   } | sort -u > "kernel/build/release/$NAME.files"

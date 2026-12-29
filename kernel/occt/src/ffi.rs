@@ -105,6 +105,10 @@ pub struct nk_bytes {
 pub struct nk_step {
     _opaque: [u8; 0],
 }
+#[repr(C)]
+pub struct nk_document {
+    _opaque: [u8; 0],
+}
 
 unsafe extern "C" {
     pub fn nk_error_class() -> *const c_char;
@@ -234,6 +238,13 @@ unsafe extern "C" {
     pub fn nk_unified(shape: *const nk_shape, keep: *const *const nk_shape, count: u32, linear: f64, angular: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_surface_distance(face: *const nk_shape, point3: *const f64, done: *mut c_int, out: *mut f64) -> c_int;
     pub fn nk_surface_joints(face: *const nk_shape, kinked: *mut c_int, periodic: *mut c_int) -> c_int;
+    pub fn nk_section(shape: *const nk_shape, origin3: *const f64, normal3: *const f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_face_area(face: *const nk_shape, area: *mut f64, center3: *mut f64) -> c_int;
+    pub fn nk_outline(shape: *const nk_shape, origin3: *const f64, normal3: *const f64, x3: *const f64, y3: *mut f64, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_facet(origin3: *const f64, normal3: *const f64, outer: *const nk_shape, holes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_tessellated(points: *const f64, point_count: u32, triangles: *const u32, triangle_count: u32, solid: c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_face_mesh_size(face: *const nk_shape, has: *mut c_int, points: *mut u32, triangles: *mut u32) -> c_int;
+    pub fn nk_face_mesh(face: *const nk_shape, points: *mut f64, triangles: *mut u32) -> c_int;
     pub fn nk_reversed(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_is_reversed(shape: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_forward(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
@@ -270,5 +281,13 @@ unsafe extern "C" {
     pub fn nk_solid_from_shell(shell: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_face_bare(face: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_turn_y_up(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_document_new(out: *mut *mut nk_document) -> c_int;
+    pub fn nk_document_copy(document: *mut nk_document, shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_document_part(document: *mut nk_document, name: *const c_char, length: u32, shape: *const nk_shape, out: *mut u32) -> c_int;
+    pub fn nk_document_mark(document: *mut nk_document, part: u32, shape: *const nk_shape, name: *const c_char, length: u32, rgba4: *const f64) -> c_int;
+    pub fn nk_document_assembly(document: *mut nk_document, name: *const c_char, length: u32, out: *mut u32) -> c_int;
+    pub fn nk_document_place(document: *mut nk_document, assembly: u32, part: u32, matrix12: *const f64, name: *const c_char, length: u32, placed: *mut c_int) -> c_int;
+    pub fn nk_document_write(document: *mut nk_document, out: *mut *mut nk_bytes) -> c_int;
+    pub fn nk_document_free(document: *mut nk_document);
     pub fn nk_trap() -> c_int;
 }

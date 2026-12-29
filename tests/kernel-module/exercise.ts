@@ -89,17 +89,30 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   ask({ op: "signedDistances", body, points: [[1, 5, 5], [-5, 5, 5]] });
   ask({ op: "openEdges", body });
   ask({ op: "readStep", file: stepFile, up: "z", frame: "part" });
+  const painted = { color: "#ff8800", opacity: 0.5 };
+  const tetrahedron = { positions: Float64Array.from([0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10]), indices: Uint32Array.from([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]) };
+  ask({ op: "writeStep", product: "Part", bodies: [{ name: "Bohrung ⌀8", body, look: painted, faces: [[0, painted]] }, { name: "Mesh", body: tetrahedron }] });
+  const block1 = { product: 1, placement: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0], name: "Block 1" };
+  ask({ op: "writeStepAssembly", products: [{ name: "Whole", bodies: [], children: [block1] }, { name: "Block", bodies: [{ name: "Block", body: block.body }], children: [] }], root: 0 });
+  ask({ op: "meshToSolid", mesh: tetrahedron, tolerance: 0.01 });
+  ask({ op: "section", body, frame: at([0, 0, 5]) });
+  ask({ op: "sectionRegions", body, plane: { origin: [0, 10, 0], normal: [0, 1, 0] } });
+  ask({ op: "silhouette", body, frame: FLAT });
   const bytes = ask({ op: "writeBodies", bodies: [body, block.body] });
   ask({ op: "readBodies", file: bytes });
   return steps;
 }
+
+/** A STEP file from its data on: its header holds the time it was written. */
+const written = (file: Uint8Array): string => new TextDecoder().decode(file).replace(/^.*?(?=DATA;)/s, "");
 
 /** What `everyOperation` answered and one failure said, without what differs from run to run: times and memory. */
 export async function exercise(start: StartModule, stepFile: Uint8Array, wasm?: WebAssembly.Module): Promise<string> {
   const kernel = await initModuleKernel(start, wasm ? { module: wasm } : {});
   const steps = everyOperation(kernel, stepFile).map(({ op, result }) => {
     if (!result.ok) throw new Error(op);
-    return { op, value: result.value, history: result.history };
+    const { value, history } = result;
+    return { op, value: op.startsWith("writeStep") ? written(value as Uint8Array) : value, history };
   });
   const cube: { body: Body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
   let said = "";

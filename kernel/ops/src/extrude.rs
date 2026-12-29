@@ -266,7 +266,7 @@ fn solid(profiles: &[Profile], frame: &Frame, origin: Vec3, length: f64, sides: 
 }
 
 /// A point of the sketch plane in space.
-fn world(frame: &Frame, origin: Vec3, p: Vec2) -> Vec3 {
+pub fn world(frame: &Frame, origin: Vec3, p: Vec2) -> Vec3 {
     along(along(origin, frame.x_dir, p[0]), frame.y_dir, p[1])
 }
 

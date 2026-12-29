@@ -34,6 +34,8 @@ pub enum Response {
     Share(Option<Facing>),
     Step(StepRead),
     Bytes(Bytes),
+    Curves(Vec<EdgeCurve>),
+    Regions(Vec<SectionRegion>),
     Triangles(ExactTriangles),
     Curve(Option<EdgeCurve>),
     Pieces(Option<Vec<SpacePiece>>),

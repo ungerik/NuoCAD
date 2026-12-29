@@ -195,7 +195,7 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 | `src/sketch/svg.ts` (cubicChordBound) | `solidcore-kernel` `curve/hermite_curve.rs` (cubic_chord_bound) |
 | `src/sketch/dxf3d.ts` | `cad-geom` `placement3.rs` (ocs_to_world, dxf_arc_pieces, bulge_midpoint, arc_extremes) |
 | `src/sketch/pastOutlines.ts` | `cad-geom` `profile.rs` (uncovered_by) |
-| `src/mesh/trimesh.ts` | `solidcore-faceted` `faceted_exchange/winding.rs` (orient_like_source) |
+| `src/mesh/trimesh.ts`, `kernel/geom-solidcore/src/winding.rs` | `solidcore-faceted` `faceted_exchange/winding.rs` (orient_like_source) |
 | `src/mesh/read/polygon.ts` | `cad-geom` `ring.rs` (outline_a_fan_leaves) |
 | `src/kernel/spacePath.ts` | `cad-geom` `path.rs` (PathSpan) |
 | `src/kernel/twist.ts` (foldingBend) | `cad-geom` `path.rs` (folding_bend) |
@@ -219,6 +219,7 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 | `tests/fixtures/web-grids.json` | grids made for NuoCAD, measured with solidcraft's CLI at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | NuoCAD's own | test inputs of `solid.web`; the volumes, areas, face counts and refusals are upstream's output |
 | `tests/fixtures/images/*` | made for NuoCAD with ImageMagick 7 from generated test pictures (the commands are in `tests/image-decode.test.ts`) | NuoCAD's own | test inputs; their decoded hashes are upstream decoders' output |
 | `tests/fixtures/step/cylinder_twice.step` | step-conformance (https://github.com/dan335/step-conformance), `corpus/generated` commit 96f30bb, as solidcraft keeps it at `tests/step-conformance/cylinder_twice.step` (`b01cd9515700fedc2f2bc2051b472dc93859d65e`) | CC0 1.0 | a STEP assembly placing one cylinder twice, copied unmodified: the test input of `tests/step-assembly.test.ts` |
+| `tests/fixtures/step/two_parts_placed.step`, `tests/fixtures/step/mesh_beside_solid.step` | made for NuoCAD on 2026-12-29 by `tests/step-import.test.ts` and `tests/mesh-step.test.ts` with OCCT's own calls | NuoCAD's own | STEP files not written by NuoCAD's kernel: the test inputs of `tests/step-kernel-files.test.ts` |
 | `tests/fixtures/benchcad/*/` (`orig.step`, `gt.step`, `orig.py`, `gt.py`, the record's fields in `case.json`) | BenchCAD 1.0's edit records (https://huggingface.co/datasets/BenchCAD/BenchCAD, revision `5919f578ab09ec283603a082fab07c7639ab56eb`) | CC BY 4.0 (BenchCAD Authors); the notice is `tests/fixtures/benchcad/NOTICE.md` | reference parts and edit instructions, the STEP and Python files unmodified: the test inputs of `tests/benchcad.test.ts` |
 | `tests/bench/score.ts` (`benchcadIou`) | BenchCAD's `benchcad_core/scoring/iou.py` (https://github.com/BenchCAD/BenchCAD-main, commit `83883c84424389e3f83bdb6c422286335f813088`) | MIT | how it normalises and voxelises two shapes; re-implemented from reading, no code copied |
 
@@ -226,10 +227,10 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 
 The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices are in `kernel/NOTICE`. Most of it is
 translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
-(`kernel/ops/src/boolean.rs`, `edges.rs`, `extended.rs`, `extrude.rs`, `face_set.rs`, `faces.rs`, `lost.rs`, `primitive.rs`,
-`screws.rs`, `sides.rs`, `step.rs`: behaviour, not upstream's Rust). The same holds for `chamfer.rs` and `chamfer/`,
-`full_round.rs`, `shell.rs` and `shell/`, `draft.rs`, `offset.rs`, `thicken.rs`, `collapse.rs` and `skins.rs` in that
-folder, and for `kernel/geom/src/chain.rs` (`edgeChain`).
+(`kernel/ops/src/boolean.rs`, `edges.rs`, `extended.rs`, `extrude.rs`, `face_set.rs`, `faces.rs`, `lost.rs`,
+`mesh_solid.rs`, `primitive.rs`, `screws.rs`, `sections.rs`, `sides.rs`, `step.rs`, `write_step.rs`: behaviour, not
+upstream's Rust). The same holds for `chamfer.rs` and `chamfer/`, `full_round.rs`, `shell.rs` and `shell/`, `draft.rs`,
+`offset.rs`, `thicken.rs`, `collapse.rs` and `skins.rs` in that folder, and for `kernel/geom/src/chain.rs` (`edgeChain`).
 `kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
 `kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`.
 `kernel/ops/src/curves.rs` and `kernel/geom/src/curve.rs` are translated from `circumcenter`, `namedCurve`, `liftCurve`,
@@ -241,6 +242,9 @@ folder, and for `kernel/geom/src/chain.rs` (`edgeChain`).
 |---|---|---|---|
 | `kernel/geom-solidcore/src/chamfer_sides.rs` | `src/kernel/chamferSides.ts`, which follows `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | Apache-2.0 alone | which face a chamfer's first distance runs along, and how a chain and a tie keep it |
 | `kernel/geom-solidcore/src/taper.rs` | `src/kernel/taperclose.ts`, which follows `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` and the wording of `crates/kernel-solidcore/src/smlib_sweeps.rs` (WallClosing) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | where a taper closes a profile |
+| `kernel/geom-solidcore/src/winding.rs` | `orientMesh` of `src/mesh/trimesh.ts`, which follows `solidcore-faceted` `faceted_exchange/winding.rs` (orient_like_source) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | Apache-2.0 alone | how the triangles of a mesh are turned to agree |
+| `kernel/geom/src/trimesh.rs`, `kernel/geom/src/facets.rs` | `src/mesh/trimesh.ts` and `src/mesh/facets.ts`, which follow solidcraft's `crates/kernel-solidcore/src/meshbody.rs` (weld_mesh), `crates/kernel-solidcore/src/measure.rs` and `crates/kernel-api/src/mesh_fit.rs` at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | MIT OR Apache-2.0 | how points are joined, how a mesh is measured, and which triangles make one flat face |
+| `kernel/occt/shim/sections.cpp` (`nk_outline`) | replicad 1.2.2, `makeProjectedEdges.ts`, `ProjectionCamera.ts` | MIT (Copyright 2023 QuaroTech Sàrl) | which edges of OCCT's hidden line removal make an outline, in which order, and the camera they are seen with. Translated to C++ |
 | `kernel/occt/shim/build.cpp`, `kernel/occt/shim/read.cpp` | replicad 1.2.2 (https://github.com/sgenoud/replicad), `shapeHelpers.ts`, `addThickness.ts` and the readers of its shape classes | MIT (Copyright 2023 QuaroTech Sàrl) | which OCCT calls make a line, an arc, a circle, a wire, a flat face and a prism, and which read a middle, a centre and a box; the sentences for a wire or face that fails. Translated to C++ |
 | `kernel/geom/src/js.rs` (hypot) | V8, `src/builtins/math.tq` (MathHypot) | BSD 3-Clause (Copyright 2014, the V8 project authors) | in which order `Math.hypot` scales and sums, so that a length is the same to the last bit. Rewritten in Rust |
 | `kernel/occt/patches/0001` to `0005` | opencascade.js, `src/patches/patch_*.py` at `341fa789`, the build of `replicad-opencascadejs` 1.2.1 | LGPL 2.1 with Open CASCADE's exception, as the files of OCCT they change | five changes to OCCT, as patches (`kernel/occt/patches/README.md`) |

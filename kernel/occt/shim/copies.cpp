@@ -45,8 +45,11 @@ Part like(const Part& from, const std::vector<TopoDS_Shape>& under) {
   // What an empty copy leaves out.
   if (const Handle(BRep_TVertex) vertex = Handle(BRep_TVertex)::DownCast(from); !vertex.IsNull())
     for (const Handle(BRep_PointRepresentation)& p : vertex->Points()) Handle(BRep_TVertex)::DownCast(to)->ChangePoints().Append(p);
-  if (const Handle(BRep_TFace) face = Handle(BRep_TFace)::DownCast(from); !face.IsNull())
+  if (const Handle(BRep_TFace) face = Handle(BRep_TFace)::DownCast(from); !face.IsNull()) {
     Handle(BRep_TFace)::DownCast(to)->NaturalRestriction(face->NaturalRestriction());
+    // Without a surface the triangles are all it has.
+    if (face->Surface().IsNull()) Handle(BRep_TFace)::DownCast(to)->Triangulation(face->ActiveTriangulation());
+  }
   to->Modified(from->Modified());
   to->Checked(from->Checked());
   to->Orientable(from->Orientable());

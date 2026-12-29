@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.18.1 (2026-12-29): STEP files, meshes and sections in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The third and fourth of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-exchange-sections.md` is their report. The module now has
+47 of the 75 methods. No module is published.
+
+- **The module writes STEP files,** of loose bodies and of assemblies, with names, colours and opacity, and makes a solid of
+  a closed mesh. It reads a STEP body made of triangles without surfaces, which it refused before.
+- **A STEP file whose triangles name points that are not there is refused** by the module instead of importing a broken mesh.
+- **The module cuts sections and draws outlines:** the curves where a plane cuts a body, the regions with their areas, and
+  the edges seen from a side.
+- **Compared with today's kernel on every test and recorded session that uses them.** Two things differ, and the files say
+  the same all the same: the order in which OpenCascade writes the colours of an assembly's parts, which changes from run to
+  run in today's kernel as well, and `0` against `-0` in a direction of a filleted part, which comes from the way the
+  comparison hands bodies from one kernel to the other.
+- **The mesh code that exists in TypeScript and in Rust is held together by one file of inputs and answers**
+  (`kernel/geom/tests/meshes.json`), which both sides have to give to the last bit.
+
 ## v0.18.0 (2026-12-29): Demos for every major construction feature
 
 This is no port iteration.

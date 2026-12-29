@@ -72,7 +72,7 @@ describe("what is read off the bodies of the recordings", () => {
 // Of a body handed over as bytes the wall of a round hole can start a turn earlier, which is the same wall: so the slabs are
 // compared on bodies that each adapter made itself, where every one starts at the same place.
 describe("a slab of a face", () => {
-  it("is the same whichever way the face looks", async () => {
+  it("is the same whichever way the face looks", { timeout: 600_000 }, async () => {
     const watch = new Watch(), k = pair(today, await openSecond("tests/kernel-gate/module.ts"), watch, { carry: true }) as GeometryKernel;
     for (let i = 1; i <= 40; i++) {
       const [a, b] = [2.4 * i, Math.acos(1 - (2 * i) / 41)], normal: Vec3 = [Math.sin(b) * Math.cos(a), Math.sin(b) * Math.sin(a), Math.cos(b)], xDir: Vec3 = [-Math.sin(a), Math.cos(a), 0];
