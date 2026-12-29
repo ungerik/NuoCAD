@@ -148,6 +148,7 @@ describe("a sweep given what it cannot take", () => {
   // Today's adapter fails too, by the words of the layer that broke.
   const few: [string, (section: ProfileLoop) => Call][] = [
     ["sweepPath", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, up, "perpendicular")],
+    ["sweepPath round a corner", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, { pieces: [...up.pieces, { kind: "line", from: [10, 0, 20], to: [40, 0, 20], curveId: "q" }] }, "perpendicular")],
     ["a twisted sweepPath", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, up, "perpendicular", 30)],
     ["screwSweep", (s) => (k) => k.screwSweep(s, AXIAL, Z, 5, 2)],
     ["revolve", (s) => (k) => k.revolve(s, AXIAL, Y, 90)],
@@ -157,6 +158,13 @@ describe("a sweep given what it cannot take", () => {
     expect(refusal(kernel, of(curved([1, 1]))).detail).toBe("piece b has fewer weights than points");
     refusal(await initReplicadKernel(), of(curved([1, 1])));
     expect(kernel.measure(of(curved([1, 1, 1]))(kernel).body).volume_mm3).toBeGreaterThan(0);
+  });
+
+  it.each(few)("refuses a drawn curve with a part that has no points: %s", async (_, of) => {
+    const section: ProfileLoop = { segments: [
+      { kind: "bezier", from: [9, 0], to: [11, 0], pieces: [[[9, 0], [10, 2], [11, 0]], []], curveId: "b" }, { kind: "line", from: [11, 0], to: [9, 0], curveId: "l" },
+    ] };
+    expect(refusal(kernel, of(section)).detail).toBe("piece b has a part without points");
   });
 
   it("refuses a coil of a curve with more weights than points", async () => {

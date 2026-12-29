@@ -78,6 +78,7 @@ None of them can come from a drawing or a recorded session; they are for a calle
 - **A free-form curve with fewer weights than points** is refused as such ("piece b has fewer weights than points"). Today's
   adapter fails with a message of the layer between JavaScript and C++. An empty list of weights for a piece of a path
   counts as none, where OCCT refuses it today.
+- **A free-form curve with a part that has no points** is refused as such ("piece b has a part without points").
 - **A path piece without points** "has no direction", where today's adapter ends in a `TypeError`.
 - **Two faults at once** come in today's order, but for one: a twist that is not a number is refused before the checks of the
   path's directions and lengths.

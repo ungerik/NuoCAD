@@ -8,7 +8,7 @@ use super::walls::{Expected, motion_face, moved_cap, sewn_solid};
 use crate::body::Body;
 use crate::boolean::{Made, Operand, all_named, boolean, run, run_apart};
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::limits::{in_range, short_of_weights, too_short};
+use crate::limits::{in_range, incomplete_curve, too_short};
 use crate::names::{topology_by_roles, unnumbered};
 use crate::parts::solid_count;
 use crate::primitive::primitive;
@@ -135,6 +135,10 @@ fn swept(section: &SweepSection, pieces: &[SpacePiece], orientation: &SweepOrien
     }
     let job = Job { section, loops, pieces, orientation, summary: summary.clone() };
     let turn = job.twist(twist)?;
+    // A path with corners reads the section's points before any edge is made of them.
+    if let Some(why) = incomplete_curve(job.loops.iter().flat_map(|l| &l.segments)) {
+        return Err(no(why));
+    }
     // Round corners: OCCT's own mitres where they are right, so that a sweep keeps the faces it had, else upstream's way.
     let round = if turn.is_some() || as_saved { None } else { mitred_path(&READS, pieces, orientation, frame, &job.loops).map_err(no)? };
     job.build(turn.as_ref(), round.as_ref()).explain("sweep", || summary.clone())
@@ -212,7 +216,7 @@ impl Job<'_> {
             ));
         }
         let no = |why: String| -> Fault { refused("sweep", why, format!("{}, twisted {} deg", self.summary, number(twist))) };
-        if let Some(why) = short_of_weights(self.loops.iter().flat_map(|l| &l.segments)) {
+        if let Some(why) = incomplete_curve(self.loops.iter().flat_map(|l| &l.segments)) {
             return Err(no(why));
         }
         let own = &self.section.frame;

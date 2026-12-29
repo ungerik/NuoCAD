@@ -11,13 +11,17 @@ pub fn too_short<'a>(segments: impl IntoIterator<Item = &'a ProfileSegment>) -> 
     segments.into_iter().find(|s| size(s) < MIN_LENGTH_MM)
 }
 
-/// Why a free-form piece whose weights end before its points do cannot be built: one that has them needs one for each point.
-pub fn short_of_weights<'a>(segments: impl IntoIterator<Item = &'a ProfileSegment>) -> Option<String> {
-    let short = |s: &ProfileSegment| match s {
-        ProfileSegment::Bezier { pieces, weights: Some(weights), .. } => pieces.iter().zip(weights).any(|(points, own)| own.len() < points.len()),
-        _ => false,
-    };
-    segments.into_iter().find(|s| short(s)).map(|s| format!("piece {} has fewer weights than points", s.curve_id()))
+/// Why the first free-form piece that lacks points or weights cannot be built: each of its Bézier pieces needs points, and
+/// one that has weights needs one for each point. The arithmetic of sections reads both without asking.
+pub fn incomplete_curve<'a>(segments: impl IntoIterator<Item = &'a ProfileSegment>) -> Option<String> {
+    segments.into_iter().find_map(|s| {
+        let ProfileSegment::Bezier { pieces, weights, curve_id, .. } = s else { return None };
+        if pieces.is_empty() || pieces.iter().any(Vec::is_empty) {
+            return Some(format!("piece {curve_id} has a part without points"));
+        }
+        let short = weights.iter().flatten().zip(pieces).any(|(own, points)| own.len() < points.len());
+        short.then(|| format!("piece {curve_id} has fewer weights than points"))
+    })
 }
 
 /// Whether numbers are finite and within the modelling range.
