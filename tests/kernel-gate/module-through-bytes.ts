@@ -26,7 +26,7 @@ function bodies(x: unknown, f: (b: Body) => Body): unknown {
   return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, bodies(v, f)]));
 }
 
-/** `kernel` with the module's methods as said above. */
+/** `kernel` with its methods as said above. */
 export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
   const inputs = process.env.NUOCAD_KERNEL_INPUTS === "1", written = new WeakMap<Body, Uint8Array>();
   const readBack = (b: Body): Body => {
@@ -43,13 +43,9 @@ export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
       return b;
     });
   };
-  /** A body handed over from the other adapter comes here for the first time. */
-  const note = (args: readonly unknown[]) => bodies(args, (b) => {
-    if (!written.has(b)) written.set(b, kernel.writeBodies([b]));
-    return b;
-  });
   const method = (m: ModuleMethod) => (...args: unknown[]) => {
-    if (inputs) note(args);
+    // One handed over from today's adapter was not seen yet.
+    if (inputs) bodies(args, (b) => (written.has(b) ? b : readBack(b)));
     try {
       return bodies((kernel[m] as (...a: unknown[]) => unknown)(...args), readBack);
     } finally {
