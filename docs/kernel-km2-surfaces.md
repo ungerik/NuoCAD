@@ -13,7 +13,7 @@ surface body: faces without a volume.
 All 21 operations are in the module and agree with today's adapter on every test and recorded session that uses them: no
 answer of theirs differs in 3,855 calls.
 
-`bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` ran the whole test suite, 9,737 tests, on
+`bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` ran the whole test suite, 9,739 tests, on
 both adapters side by side, with the families of solids and sweeps in the module too:
 
 | Method | Calls | Refused by both | Numbers the same bit for bit | Largest difference, as a share of the tolerance |
@@ -40,17 +40,19 @@ both adapters side by side, with the families of solids and sweeps in the module
 | `matchSurface` | 59 | 4 | 98.4% | 2.2 billionths |
 | `fairFaces` | 64 | 2 | 98.2% | 0.2 billionths |
 
+- **The gate's frozen set** of 2,406 tests agrees: 0 differ, also with unrelated memory allocated before each call, and no
+  operation changes a body it is given (`scripts/kernel/lane-occt.sh`).
 - **27 tests differ, none of them in an operation of this family.** All 27 are booleans on a body with a modelled thread or a
   twisted sweep, where both adapters find the same rings of one round wall and number them otherwise (`bore#8` for
   `bore#9`). Rounding decides that order, and the sine of today's adapter and of the module differ in the last bit. The
   [report of the sweeps](kernel-km2-sweeps.md) shows the cause by experiment and asks the owner what to do about it.
-- **One test hit its time limit** of 60 seconds, a twisted sweep in `tests/sweep-twist.test.ts`, on a busy computer. It passed when that
-  file ran alone.
+- **One test went over its time bound** on a busy computer: `tests/paste-new-moved.test.ts` bounds how long a check of about 30
+  steps may take. It passed when that file ran alone.
 - **Five calls were left to today's adapter,** all refused as "not supported yet" by the module: one of `patchEdges`, one of
   `boundaryLoop`, one of `extend` and two of `blend`. The comparison does that with every refusal of this kind. Today's
   adapter refuses the five as well, in the same words.
 - **145 bodies** that the module cannot make yet were handed to it.
-- **Refusals** are the same sentences. `tests/kernel-module/surfaces.check.ts` asks both adapters for 45 more that no test
+- **Refusals** are the same sentences. `tests/kernel-module/surfaces.check.ts` asks both adapters for 53 more that no test
   of the app reaches: no curves, a length that is no number, a curve past the modelling range, a face the body lacks.
 - **Order and names:** faces, edges and corners come in the same order with the same names, each compared with the place it
   names.
@@ -149,17 +151,18 @@ branch holds the families of solids, sweeps and surfaces, 63 of the 75 methods, 
 
 | | The gate | With solids alone | With solids, sweeps and surfaces |
 |---|---|---|---|
-| Lines of TypeScript translated, of about 17,800 | 4,180 | 5,737 | 13,317 |
+| Lines of TypeScript translated, of about 17,800 | 4,180 | 6,076 | 14,370 |
 | The module with every OCCT class today's adapter uses | 4.59 | 4.75 | 5.09 |
-| of it NuoCAD's own | 0.35 | 0.51 | 0.86 |
-| **Projected for all families** | 5.15 to 5.72 | 5.23 to 5.84 | **5.27 to 5.38** |
+| of it NuoCAD's own | 0.35 | 0.51 | 0.85 |
+| **Projected for all families** | 5.15 to 5.72 | 5.23 to 5.84 | **5.22 to 5.29** |
 
-Today's module has 4.85, and the bound of +10% is 5.33: the projection is 8.8% to 11.0% above today, and by the plan's method
-still "not decided". Three quarters of the lines are translated now, so the range is narrow. The lines of sweeps and surfaces
-added 0.35 MB for 7,580 lines, about 46 bytes a line. At that rate the 4,481 lines that are left bring the module to about 5.30 MB,
-just inside the bound.
+Today's module has 4.85, and the bound of +10% is 5.33. The projection is 7.7% to 9.2% above today, so it is **within the
+bound**, for the first time by the plan's own method. Four fifths of the lines are translated now, so the range is narrow. The lines
+of sweeps and surfaces added 0.34 MB for 8,294 lines, about 41 bytes a line; the bound holds as long as each of the 3,428 lines
+that are left takes no more than 70. The projections of the first two columns rest on an older count of the lines, which
+left some out (the gate's lines too).
 
-About 7,300 lines of Rust and C++ for the 21 operations, 1,500 of them geometry that needs no OCCT.
+About 6,800 lines of Rust and C++ for the 21 operations, 1,500 of them geometry that needs no OCCT.
 
 ## What it is built on
 
