@@ -12,6 +12,12 @@ pub struct Body {
     valid: OnceCell<bool>,
 }
 
+impl From<Shape> for Body {
+    fn from(shape: Shape) -> Self {
+        Self::of(shape)
+    }
+}
+
 impl Body {
     pub fn of(shape: Shape) -> Self {
         crate::trace::built(&shape);

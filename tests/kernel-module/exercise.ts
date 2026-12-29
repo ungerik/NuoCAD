@@ -43,6 +43,14 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   // One optional value given, one left out.
   ask({ op: "fillet", body, edges: [upright.midpoint], radius: 2, namedOn: [block.body] });
   ask({ op: "fillet", body, edges: "all", radius: 1, names: { topology: cut.topology, blend: { before: "round:", after: "" } } });
+  const byRole = (t: Topology, role: string) => t.faces.find((f) => f.role === role)!;
+  const [front, , end] = ["-y", "+y", "+x"].map((role) => byRole(block.topology, role).index);
+  ask({ op: "chamfer", body, edges: [upright.midpoint], size: { distance: 1, distance2: 2, angle: null, flip: false, corner: "chamfer" }, namedOn: [block.body] });
+  ask({ op: "fullRound", body: block.body, faces: [front!, end!, byRole(block.topology, "+y").index] });
+  const hollow = ask({ op: "shell", body: block.body, open: [byRole(block.topology, "+z").index], options: { thickness: 1, direction: "inside", tangentChain: false } });
+  ask({ op: "draftFaces", source: block, faces: [{ index: end!, pull: [0, 0, 1] }], neutral: { origin: [0, 0, 0], normal: [0, 0, 1] }, angle: 5 });
+  const sheet = ask({ op: "offsetFaces", source: hollow, faces: [hollow.topology.faces[0]!.index], distance: 2, tolerance: 1e-4, chain: false, solid: false });
+  ask({ op: "thicken", source: sheet, thickness: 1.5, symmetric: true });
   ask({ op: "tessellate", body, purpose: "display", tolerance: 0.1 });
   ask({ op: "tessellate", body, purpose: "print", tolerance: 0.1 });
   ask({ op: "measure", body });
@@ -94,17 +102,30 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   ask({ op: "loftProfiles", sections: [{ frame: FLAT, profile: square }, { point: [2, 2, 12] }] });
   ask({ op: "wrap", profiles: [square], frame: { ...across, origin: [10, 0, 10] }, wall: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 10 }, from: 9, to: 11 });
   ask({ op: "readStep", file: stepFile, up: "z", frame: "part" });
+  const painted = { color: "#ff8800", opacity: 0.5 };
+  const tetrahedron = { positions: Float64Array.from([0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10]), indices: Uint32Array.from([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]) };
+  ask({ op: "writeStep", product: "Part", bodies: [{ name: "Bohrung ⌀8", body, look: painted, faces: [[0, painted]] }, { name: "Mesh", body: tetrahedron }] });
+  const block1 = { product: 1, placement: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0], name: "Block 1" };
+  ask({ op: "writeStepAssembly", products: [{ name: "Whole", bodies: [], children: [block1] }, { name: "Block", bodies: [{ name: "Block", body: block.body }], children: [] }], root: 0 });
+  ask({ op: "meshToSolid", mesh: tetrahedron, tolerance: 0.01 });
+  ask({ op: "section", body, frame: at([0, 0, 5]) });
+  ask({ op: "sectionRegions", body, plane: { origin: [0, 10, 0], normal: [0, 1, 0] } });
+  ask({ op: "silhouette", body, frame: FLAT });
   const bytes = ask({ op: "writeBodies", bodies: [body, block.body] });
   ask({ op: "readBodies", file: bytes });
   return steps;
 }
+
+/** A STEP file from its data on: its header holds the time it was written. */
+const written = (file: Uint8Array): string => new TextDecoder().decode(file).replace(/^.*?(?=DATA;)/s, "");
 
 /** What `everyOperation` answered and one failure said, without what differs from run to run: times and memory. */
 export async function exercise(start: StartModule, stepFile: Uint8Array, wasm?: WebAssembly.Module): Promise<string> {
   const kernel = await initModuleKernel(start, wasm ? { module: wasm } : {});
   const steps = everyOperation(kernel, stepFile).map(({ op, result }) => {
     if (!result.ok) throw new Error(op);
-    return { op, value: result.value, history: result.history };
+    const { value, history } = result;
+    return { op, value: op.startsWith("writeStep") ? written(value as Uint8Array) : value, history };
   });
   const cube: { body: Body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
   let said = "";

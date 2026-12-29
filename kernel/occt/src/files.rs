@@ -2,6 +2,7 @@
 
 use crate::shape::{list, raws};
 use crate::{Result, Shape, Shapes, done, ffi};
+use std::ffi::c_int;
 use std::ptr::{NonNull, null_mut};
 
 // SAFETY, for every block below: the handles are valid, the shim reads the bytes only during the call, and what is handed
@@ -10,8 +11,13 @@ use std::ptr::{NonNull, null_mut};
 /// Shapes in OCCT's binary format, without triangles. What they share, those read back share again.
 pub fn write_shapes<'a>(shapes: impl IntoIterator<Item = &'a Shape>) -> Result<Vec<u8>> {
     let raw = raws(shapes);
+    bytes(|out| unsafe { ffi::nk_write(raw.as_ptr(), raw.len() as u32, out) })
+}
+
+/// What a call of the shim that hands out bytes gave.
+pub(crate) fn bytes(call: impl FnOnce(*mut *mut ffi::nk_bytes) -> c_int) -> Result<Vec<u8>> {
     let mut out = null_mut();
-    done(unsafe { ffi::nk_write(raw.as_ptr(), raw.len() as u32, &raw mut out) })?;
+    done(call(&raw mut out))?;
     unsafe {
         let mut length = 0;
         let at = ffi::nk_bytes_data(out, &raw mut length);

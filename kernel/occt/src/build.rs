@@ -61,6 +61,7 @@ pub fn smooth_spline(poles: &[Vec3], weights: &[f64], knots: &[(f64, i32)], degr
     })?;
     Ok(NonNull::new(out).map(Shape::own))
 }
+/// Edges joined into a wire. OCCT may change the edges: give it none of a body that is kept.
 pub fn wire(edges: &[Shape]) -> Result<Shape> {
     let raw = raws(edges);
     Shape::made(|out| unsafe { ffi::nk_wire(raw.as_ptr(), raw.len() as u32, out) })
@@ -132,7 +133,7 @@ pub enum Image {
     Changed(Shapes),
 }
 
-fn image(call: impl FnOnce(*mut i32, *mut *mut ffi::nk_shapes) -> i32) -> Result<Image> {
+pub(crate) fn image(call: impl FnOnce(*mut i32, *mut *mut ffi::nk_shapes) -> i32) -> Result<Image> {
     let mut gone = 0;
     let made = list(|out| call(&raw mut gone, out))?;
     Ok(if gone != 0 {

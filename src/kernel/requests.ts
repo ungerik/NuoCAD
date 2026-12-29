@@ -46,7 +46,12 @@ const cornerSide = (b: Bodies, x: CornerSide): api.CornerSide => ({ ...x, source
 const trimTool = (b: Bodies, x: TrimTool): api.TrimTool => (x.kind === "sheet" || x.kind === "surface" ? { ...x, body: b.id(x.body) } : x);
 const splitTool = (b: Bodies, x: SplitTool): api.SplitTool => (x.kind === "surface" || x.kind === "faces" ? { ...x, body: b.id(x.body) } : x);
 const limitOf = (b: Bodies, x: ExtendLimit): api.ExtendLimit => ("upTo" in x ? { upTo: trimTool(b, x.upTo) } : x);
-const stepBody = (b: Bodies, x: StepBody): api.StepBody => ({ ...x, body: b.mesh(x.body) ?? b.id(x.body) });
+/** A mesh body's triangles, without their paint, which no operation needs; null for an exact body. */
+const triangles = (b: Bodies, body: Body): api.Mesh | null => {
+  const mesh = b.mesh(body);
+  return mesh && { positions: mesh.positions, indices: mesh.indices };
+};
+const stepBody = (b: Bodies, x: StepBody): api.StepBody => ({ ...x, body: triangles(b, x.body) ?? b.id(x.body) });
 /** The bodies whose edges a fillet's midpoints were read from; null for the filleted body itself. */
 const namedOn = (b: Bodies, body: Body, on: readonly Body[]) => on.map((x) => (x === body ? null : b.id(x)));
 
@@ -182,7 +187,7 @@ export const REQUESTS: { readonly [M in Method]: Entry<M> } = {
   },
   meshToSolid: {
     request: (b, body, tolerance) => {
-      const mesh = b.mesh(body);
+      const mesh = triangles(b, body);
       if (!mesh) throw new KernelFailure("meshToSolid", "the body is not a mesh body", "a B-rep body");
       return { op: "meshToSolid", mesh, tolerance };
     },

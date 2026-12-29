@@ -10,7 +10,8 @@ sketch/patches are NuoCAD's changes to it, and hold the lines of SolidCraft they
 of the projects that are followed or changed:
 
 SolidCraft (https://github.com/tangency-labs/solidcraft), whose rules for names and extents the operations follow, whose
-splines sketch-curves computes, and whose sketch solver the files in sketch/patches change:
+ways to join, measure and flatten meshes geom/src/trimesh.rs and geom/src/facets.rs follow, whose splines sketch-curves
+computes, and whose sketch solver the files in sketch/patches change:
 
   MIT License
 
@@ -67,7 +68,7 @@ solidcore, which the crate geom-solidcore follows, rewritten for NuoCAD's own da
   state instead of a global context). Each ported Rust file names the upstream
   file(s) it derives from in its header.
 
-replicad (https://github.com/sgenoud/replicad), whose recipes occt/shim/build.cpp and occt/shim/read.cpp follow:
+replicad (https://github.com/sgenoud/replicad), whose recipes occt/shim/build.cpp, occt/shim/read.cpp and occt/shim/sections.cpp follow:
 
   Copyright 2023 QuaroTech Sàrl
 

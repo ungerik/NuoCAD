@@ -3,6 +3,7 @@
 //
 // The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts), its numbers included.
 #include "guard.hxx"
+#include "recipes.hxx"
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -44,8 +45,8 @@ struct nk_loft {
 
 namespace {
 
-gp_Pnt point(const double* p) { return gp_Pnt(p[0], p[1], p[2]); }
-gp_Dir direction(const double* d) { return gp_Dir(d[0], d[1], d[2]); }
+using nk::direction;
+using nk::point;
 
 nk_shape* some(const TopoDS_Shape& shape) { return shape.IsNull() ? nullptr : new nk_shape{shape}; }
 

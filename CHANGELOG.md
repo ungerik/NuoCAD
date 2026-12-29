@@ -20,6 +20,44 @@ kernel's operations into the module). No module is published. The report is `doc
   hang on rounding, today as well: another processor or browser can number them otherwise. Nothing is changed yet; the
   report asks how it should be.
 
+## v0.17.3 (2026-12-29): STEP files, meshes and sections in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The third and fourth of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-exchange-sections.md` is their report. The module now has
+47 of the 75 methods. No module is published.
+
+- **The module writes STEP files,** of loose bodies and of assemblies, with names, colours and opacity, and makes a solid of
+  a closed mesh. It reads a STEP body made of triangles without surfaces, which it refused before.
+- **A STEP file whose triangles name points that are not there is refused** by the module instead of importing a broken mesh.
+- **The module cuts sections and draws outlines:** the curves where a plane cuts a body, the regions with their areas, and
+  the edges seen from a side.
+- **Compared with today's kernel on every test and recorded session that uses them.** Two things differ, and the files say
+  the same all the same: the order in which OpenCascade writes the colours of an assembly's parts, which changes from run to
+  run in today's kernel as well, and `0` against `-0` in a direction of a filleted part, which comes from the way the
+  comparison hands bodies from one kernel to the other.
+- **The mesh code that exists in TypeScript and in Rust is held together by one file of inputs and answers**
+  (`kernel/geom/tests/meshes.json`), which both sides have to give to the last bit.
+
+## v0.17.2 (2026-12-29): Rounds and walls in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The second of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-rounds.md` is its report. No module is published.
+
+- **Six more operations in the module:** chamfer, full round, shell, draft, offset of faces and thicken. With the fillet
+  the family of rounds and walls is complete, and the module has 41 of the 75 methods.
+- **They answer as today's kernel does,** on every test and recorded session that uses them: the same faces, edges and
+  names in the same order, the same sizes, and the same sentence for what is refused.
+- **No operation changes the body it is given:** drafts and thickening work on copies so input bodies stay unchanged, and
+  the module lane's unchanged-inputs check now covers every method of the module and bodies carried over from today's
+  adapter.
+- **Four pieces of geometry are now in Rust with tests of their own:** the points that tell whether a shell was really
+  hollowed out, how tightly a surface bends, the order of a chain of edges, and which face a chamfer's first distance runs
+  along.
+
 ## v0.17.1 (2026-12-29): Solids and every reading of a body in NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.

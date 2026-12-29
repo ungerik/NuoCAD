@@ -1,6 +1,7 @@
-//! The knots of a spline edge, and points along an edge.
+//! Where a plane cuts a body, and how a body looks from a side.
 
-use crate::{Result, Shape, Vec3, done, ffi};
+use crate::shape::list;
+use crate::{Result, Shape, Shapes, Vec3, done, ffi};
 
 /// The numbers of a spline edge.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,5 +28,25 @@ impl Shape {
         let mut out = vec![[0.0; 3]; parameters.len()];
         done(unsafe { ffi::nk_edge_values(self.raw(), parameters.as_ptr(), parameters.len() as u32, out.as_mut_ptr().cast()) })?;
         Ok(out)
+    }
+
+    /// The curves in which a plane cuts it, in one compound.
+    pub fn section(&self, origin: Vec3, normal: Vec3) -> Result<Self> {
+        Self::made(|out| unsafe { ffi::nk_section(self.raw(), origin.as_ptr(), normal.as_ptr(), out) })
+    }
+
+    /// A face's area and its centre, integrated at fixed order.
+    pub fn area_and_center(&self) -> Result<(f64, Vec3)> {
+        let (mut area, mut center) = (0.0, [0.0; 3]);
+        done(unsafe { ffi::nk_face_area(self.raw(), &raw mut area, center.as_mut_ptr()) })?;
+        Ok((area, center))
+    }
+
+    /// The edges seen when it is looked at against `normal`, drawn on the plane of x and y through `origin`; and which way
+    /// the drawing's y runs.
+    pub fn outline(&self, origin: Vec3, normal: Vec3, x: Vec3) -> Result<(Shapes, Vec3)> {
+        let mut y = [0.0; 3];
+        let edges = list(|out| unsafe { ffi::nk_outline(self.raw(), origin.as_ptr(), normal.as_ptr(), x.as_ptr(), y.as_mut_ptr(), out) })?;
+        Ok((edges, y))
     }
 }

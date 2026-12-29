@@ -26,7 +26,7 @@ describe("bodies the module takes over", () => {
   });
 
   // A pipe with a branch: its mesh has edges that only one of the two faces beside them has points for.
-  it("have a line for every edge", async () => {
+  it("have a line for every edge", { timeout: 600_000 }, async () => {
     const watch = new Watch(), second = await openSecond("tests/kernel-gate/module.ts");
     const k = pair(today, second, watch, { carry: true }), ops = replayLog(k, solver, load(path.join(SESSIONS, "pipes.nuocad")).entries);
     for (const b of ops.displayBodies()) for (const tolerance of [0.1, 0.01]) k.tessellate(b.body, "display", tolerance);

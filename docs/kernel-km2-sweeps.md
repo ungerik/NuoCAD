@@ -181,7 +181,7 @@ between two coils whose boxes lie apart. `tests/kernel-module/sweeps.check.ts` n
 its last calls. The original stays until step KM4 (removing replicad).
 
 The plain geometry (`twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts`, `taperclose.ts`) stays in TypeScript for the commands and dialogs that
-use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-vectors.test.ts`), hold the Rust copy to it.
+use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-sweep-vectors.test.ts`), hold the Rust copy to it.
 
 ## What it took
 

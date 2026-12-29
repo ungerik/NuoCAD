@@ -18,7 +18,8 @@ pub enum Kind {
     Vertex = ffi::NK_VERTEX,
 }
 
-/// A handle to a shape, which never changes. Two handles can name the same part of a body.
+/// A handle to a shape. Two handles can name the same part of a body. A shape does not change, but for the edges given to
+/// `wire`, `face_in_plane` and `ruled`, which are to be one's own or those of a `Working` copy.
 pub struct Shape {
     at: NonNull<ffi::nk_shape>,
     /// What a face is asked for again and again.

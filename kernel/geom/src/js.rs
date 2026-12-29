@@ -149,10 +149,20 @@ pub fn rounded(x: f64, places: usize) -> String {
     number(to_fixed(x, places).parse().unwrap_or(f64::NAN))
 }
 
+/// The number nearest `x` that so many significant digits write.
+pub fn significant(x: f64, digits: usize) -> f64 {
+    to_precision(x, digits).parse().unwrap_or(x)
+}
+
 /// `JSON.stringify` of a list of numbers.
 pub fn json_numbers(values: &[f64]) -> String {
     let one = |x: &f64| if x.is_finite() { number(*x) } else { "null".into() };
     format!("[{}]", values.iter().map(one).collect::<Vec<_>>().join(","))
+}
+
+/// `JSON.stringify` of a text.
+pub fn json_text(text: &str) -> String {
+    serde_json::to_string(text).expect("a text is written as JSON")
 }
 
 /// How `<` orders two strings: by their UTF-16 units.

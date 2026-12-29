@@ -3,7 +3,10 @@
 
 mod body;
 mod boolean;
+mod chamfer;
+mod collapse;
 mod curves;
+mod draft;
 mod edges;
 mod extended;
 mod extrude;
@@ -12,21 +15,29 @@ mod faces;
 mod family;
 mod fault;
 mod fillet;
+mod full_round;
 mod limits;
 mod lost;
 mod measure;
+mod mesh_solid;
 mod names;
+mod offset;
 mod overlay;
 mod parts;
 mod primitive;
 mod screws;
+mod sections;
+mod shell;
 mod sides;
+mod skins;
 mod step;
 mod surfaces;
 mod sweeps;
 mod tessellate;
+mod thicken;
 mod trace;
 mod wires;
+mod write_step;
 
 use body::Body;
 use fault::{Fault, Result, Told, missing};
@@ -101,8 +112,9 @@ impl Outcome {
     fn told(value: Response) -> Self {
         Self { shapes: Vec::new(), history: History::default(), value: Box::new(|_| value) }
     }
-    fn built((shape, topology): (Shape, Topology), history: History) -> Self {
-        Self { shapes: vec![Body::of(shape)], history, value: Box::new(|ids| Response::Built(Built { body: ids[0], topology })) }
+    /// A body, with what is known of it when the operation hands over more than its shape.
+    fn built((body, topology): (impl Into<Body>, Topology), history: History) -> Self {
+        Self { shapes: vec![body.into()], history, value: Box::new(|ids| Response::Built(Built { body: ids[0], topology })) }
     }
     fn body(shape: Shape, history: History) -> Self {
         Self { shapes: vec![Body::of(shape)], history, value: Box::new(|ids| Response::Body(ids[0])) }
@@ -112,6 +124,11 @@ impl Outcome {
 /// OCCT's own record of what became of the inputs' faces.
 fn recorded(faces: Vec<FaceOrigin>) -> History {
     History { generated: Known::Exact, modified: Known::Exact, deleted: Known::Exact, faces }
+}
+
+/// The same told from where each face lies, for operations whose record OCCT keeps with gaps or not at all.
+fn inferred(faces: Vec<FaceOrigin>) -> History {
+    History { generated: Known::Inferred, modified: Known::Inferred, deleted: Known::Inferred, faces }
 }
 
 impl Session {
