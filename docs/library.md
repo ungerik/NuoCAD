@@ -13,6 +13,7 @@ tool, or using it for evaluation, testing or development, is free. Embedding it 
 service made available to third parties outside your organization — free or paid — requires a commercial licence
 (`erik@erikunger.com`, [unger.software](https://unger.software/)). Hosts that bundle the LGPL peer packages (`replicad-opencascadejs`, `@salusoft89/planegcs`)
 must ship their notices and corresponding source (`NOTICE`, `licenses/`).
+The types of NuoCAD's geometry kernel that the package holds are licensed apart, under "MIT OR Apache-2.0" (`kernel/NOTICE`).
 
 ## Install
 

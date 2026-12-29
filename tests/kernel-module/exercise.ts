@@ -54,8 +54,8 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   ask({ op: "facesShare", a: body, face: top(cut.topology), b: block.body, other: top(block.topology) });
   ask({ op: "faceStays", a: body, face: top(cut.topology), b: block.body, other: top(block.topology), between: [] });
   ask({ op: "readStep", file: stepFile, up: "z", frame: "part" });
-  const bytes = ask({ op: "writeBody", body });
-  ask({ op: "readBody", file: bytes });
+  const bytes = ask({ op: "writeBodies", bodies: [body, block.body] });
+  ask({ op: "readBodies", file: bytes });
   return steps;
 }
 

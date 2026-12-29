@@ -5827,7 +5827,7 @@ export class PilotCadOps implements CadOps {
     // Asked first before the first copy, not for every read: one that needs no kernel must not wait for it to load.
     let memoryBefore: number | null = null;
     const shortOfMemory = () => {
-      const now = this.kernel.memoryBytes?.() ?? 0;
+      const now = this.kernel.memoryBytes();
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };

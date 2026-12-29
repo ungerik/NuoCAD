@@ -1,18 +1,20 @@
 // Triangles, written from OCCT's interface alone. SPDX-License-Identifier: MIT OR Apache-2.0
 #include "guard.hxx"
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Tool.hxx>
+#include <GCPnts_TangentialDeflection.hxx>
 #include <IMeshTools_Parameters.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
 #include <Poly_Polygon3D.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
 #include <TopExp.hxx>
-#include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -61,24 +63,30 @@ void add_face(const TopoDS_Face& face, nk_mesh& mesh) {
   mesh.faces.push_back(static_cast<uint32_t>(mesh.triangles.size()) - start);
 }
 
-/// An edge's points as pairs: read off the triangles of a face it bounds, so that lines and faces meet exactly, else off
-/// its own polygon.
-void add_edge(const TopoDS_Edge& edge, const TopoDS_Face* face, nk_mesh& mesh) {
+/// An edge's points as pairs: read off the triangles of a face it bounds, so that lines and faces meet exactly.
+/// Not every face the mesher cut into triangles has them for each of its edges (tests/kernel-module/carried.check.ts has a
+/// pipe of which five edges lack them on one side), so the next face is asked, then the edge's own polygon and its curve.
+void add_edge(const TopoDS_Edge& edge, const NCollection_List<TopoDS_Shape>* faces, const IMeshTools_Parameters& how, nk_mesh& mesh) {
   const uint32_t start = static_cast<uint32_t>(mesh.lines.size() / 3);
   std::vector<gp_Pnt> at;
   TopLoc_Location place;
-  if (face) {
-    const Handle(Poly_Triangulation)& t = BRep_Tool::Triangulation(*face, place);
-    if (!t.IsNull()) {
+  if (faces)
+    for (NCollection_List<TopoDS_Shape>::Iterator face(*faces); face.More() && at.empty(); face.Next()) {
+      const Handle(Poly_Triangulation)& t = BRep_Tool::Triangulation(TopoDS::Face(face.Value()), place);
+      if (t.IsNull()) continue;
       const Handle(Poly_PolygonOnTriangulation)& line = BRep_Tool::PolygonOnTriangulation(edge, t, place);
       if (!line.IsNull())
         for (int i = 1; i <= line->NbNodes(); i++) at.push_back(t->Node(line->Node(i)).Transformed(place.Transformation()));
     }
-  }
   if (at.empty()) {
     const Handle(Poly_Polygon3D)& line = BRep_Tool::Polygon3D(edge, place);
     if (!line.IsNull())
       for (int i = 1; i <= line->NbNodes(); i++) at.push_back(line->Nodes().Value(i).Transformed(place.Transformation()));
+  }
+  if (at.empty() && BRep_Tool::IsGeometric(edge) && !BRep_Tool::Degenerated(edge)) {
+    const BRepAdaptor_Curve curve(edge);
+    const GCPnts_TangentialDeflection points(curve, how.Angle, how.Deflection);
+    for (int i = 1; i <= points.NbPoints(); i++) at.push_back(points.Value(i));
   }
   for (size_t i = 1; i < at.size(); i++) put(at[i - 1].XYZ(), mesh.lines), put(at[i].XYZ(), mesh.lines);
   mesh.edges.push_back(start);
@@ -107,16 +115,11 @@ int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int lines
     TopExp::MapShapes(copy, TopAbs_FACE, faces);
     for (int i = 1; i <= faces.Extent(); i++) add_face(TopoDS::Face(faces(i)), *mesh);
     if (lines) {
-      NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> owner;
-      for (int i = 1; i <= faces.Extent(); i++)
-        for (TopExp_Explorer ex(faces(i), TopAbs_EDGE); ex.More(); ex.Next())
-          if (!owner.Contains(ex.Current())) owner.Add(ex.Current(), faces(i));
+      NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> beside;
+      TopExp::MapShapesAndAncestors(copy, TopAbs_EDGE, TopAbs_FACE, beside);
       NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
       TopExp::MapShapes(copy, TopAbs_EDGE, edges);
-      for (int i = 1; i <= edges.Extent(); i++) {
-        const TopoDS_Shape* face = owner.Seek(edges(i));
-        add_edge(TopoDS::Edge(edges(i)), face ? &TopoDS::Face(*face) : nullptr, *mesh);
-      }
+      for (int i = 1; i <= edges.Extent(); i++) add_edge(TopoDS::Edge(edges(i)), beside.Seek(edges(i)), how, *mesh);
     }
     *out = mesh.release();
   });

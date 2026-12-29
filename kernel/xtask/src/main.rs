@@ -7,6 +7,7 @@
 //! cargo run -p xtask -- types  [--check]            write src/kernel/generated/, or fail where it is out of date
 //! cargo run -p xtask -- size                        the links that scripts/kernel/size.ts measures
 //! cargo run -p xtask -- key    [--variant <name>]   the name of OCCT's build, for a cache
+//! cargo run -p xtask -- installed [--variant <name>]  the folder of OCCT's build
 //! ```
 //!
 //! What it makes lies under `NUOCAD_KERNEL_BUILD` (default `kernel/build`): OCCT, which every checkout can share. What is
@@ -14,6 +15,7 @@
 
 mod build;
 mod ffi;
+mod licences;
 mod module;
 mod size;
 mod types;
@@ -39,10 +41,14 @@ fn run(args: &[String]) -> Outcome {
         Some("ffi") => ffi::write(args.iter().any(|a| a == "--check")),
         Some("types") => types::write(args.iter().any(|a| a == "--check")),
         Some("size") => size::links(&Build::new(variant)?),
+        Some("installed") => {
+            println!("{}", Build::new(variant)?.installed()?.display());
+            Ok(())
+        }
         Some("key") => {
             println!("{}", Build::new(variant)?.key()?);
             Ok(())
         }
-        _ => Err("usage: xtask occt | module | ffi | types | size | key  (see the top of kernel/xtask/src/main.rs)".into()),
+        _ => Err("usage: xtask occt | module | ffi | types | size | key | installed  (see the top of kernel/xtask/src/main.rs)".into()),
     }
 }

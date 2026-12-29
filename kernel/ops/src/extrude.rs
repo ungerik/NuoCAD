@@ -6,7 +6,7 @@ use crate::fault::{Explain, Fault, Result, not_built, refused, unsupported};
 use crate::names::{faces_named, named_topology, unnumbered};
 use crate::parts::{faces_of, solid_count};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
-use nuocad_kernel_api::{Direction, Extent, Frame, Profile, ProfileLoop, ProfileSegment, Topology, Vec2, Vec3};
+use nuocad_kernel_api::{Degrees, Direction, Extent, Frame, Profile, ProfileLoop, ProfileSegment, Topology, Vec2, Vec3};
 use nuocad_kernel_geom::js::{hypot, json_numbers, number};
 use nuocad_kernel_geom::profile;
 use nuocad_kernel_geom::vec3::{along, dot, scale, sub};
@@ -33,9 +33,14 @@ pub fn extrude(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(
 /// that can't be read off the profile.
 fn taper_closes(profiles: &[Profile], extent: &Extent, extruded: impl Fn(&Extent) -> Result<(Shape, Topology)>) -> Result<Option<String>> {
     let Extent::Span { low, high, taper: Some(taper), first_below } = extent else { return Ok(None) };
+    let taper = taper.map(|t| t.0);
     let builds = |reach: f64, deg: f64| -> Result<bool> {
-        let tried =
-            Extent::Span { low: reach.min(0.0), high: reach.max(0.0), taper: Some(if reach < 0.0 { [deg, 0.0] } else { [0.0, deg] }), first_below: None };
+        let tried = Extent::Span {
+            low: reach.min(0.0),
+            high: reach.max(0.0),
+            taper: Some((if reach < 0.0 { [deg, 0.0] } else { [0.0, deg] }).map(Degrees)),
+            first_below: None,
+        };
         match extruded(&tried) {
             Err(e) if e.is_final() => Err(e),
             other => {
@@ -93,7 +98,7 @@ fn extent_text(extent: &Extent) -> String {
         }
         Extent::Symmetric { distance } => format!("{{\"type\":\"symmetric\",\"distance\":{}}}", number(*distance)),
         Extent::Span { low, high, taper, first_below } => {
-            let taper = taper.map_or_else(String::new, |t| format!(",\"taper\":{}", json_numbers(&t)));
+            let taper = taper.map_or_else(String::new, |t| format!(",\"taper\":{}", json_numbers(&t.map(|t| t.0))));
             let first = if *first_below == Some(true) { ",\"firstBelow\":true" } else { "" };
             format!("{{\"type\":\"span\",\"low\":{},\"high\":{}{taper}{first}}}", number(*low), number(*high))
         }
@@ -142,7 +147,7 @@ fn extruded(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(Sha
     }
     // Where the solid runs along the normal, from the plane.
     let (low, high, taper) = match extent {
-        Extent::Span { low, high, taper, .. } => (*low, *high, *taper),
+        Extent::Span { low, high, taper, .. } => (*low, *high, taper.map(|t| t.map(|t| t.0))),
         Extent::Symmetric { distance } => (-distance / 2.0, distance / 2.0, None),
         Extent::Distance { distance, direction: Direction::Negative } => (-distance, 0.0, None),
         Extent::Distance { distance, .. } => (0.0, *distance, None),

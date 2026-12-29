@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
+import { namedAs, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type Notice, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -2745,9 +2745,9 @@ export class Replayer {
     });
     for (const [maker, mids] of picked) {
       const b = now.get(maker)!, topology = ctx.topologyOf.get(b.body) ?? this.kernel.topology(b.body);
-      const names = { topology, blend: (replaced: string) => `${step.stepId}:blend(${replaced})` };
-      const made: { body: Body; topology: Topology; warning?: string } = typeof a.size === "number" ? this.kernel.fillet(b.body, mids, a.size, names) : this.kernel.chamfer(b.body, mids, a.size, names);
-      if (made.warning) warnings.push(made.warning);
+      const names = { topology, blend: namedAs(`${step.stepId}:blend`) };
+      const made: { body: Body; topology: Topology; notices?: readonly Notice[] } = typeof a.size === "number" ? this.kernel.fillet(b.body, mids, a.size, names) : this.kernel.chamfer(b.body, mids, a.size, names);
+      for (const n of made.notices ?? []) warnings.push(n.detail);
       put(b, made.body, made.topology);
     }
     return out;
@@ -3954,9 +3954,11 @@ export class Replayer {
           // Faces the fillet did not replace keep their roles; a round is `<fillet step>:blend(<edge>)`, qualified by the
           // step so a boolean keeps it as it is (qualified).
           const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
-          const names = { topology, blend: (replaced: string) => `${step.stepId}:blend(${replaced})` };
-          const made = chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, namedOn) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
-          return { ...made, applied: [{ kind: "blend", label: step.stepId, component: current.component, body: current.maker, size: chamfer ? chamfer.size : (radius as number), mids: all ? "all" : mids }] };
+          const names = { topology, blend: namedAs(`${step.stepId}:blend`) };
+          const made: { body: Body; topology: Topology; notices?: readonly Notice[] } = chamfer
+            ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, namedOn)
+            : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
+          return { body: made.body, topology: made.topology, ...(made.notices ? { warning: made.notices.map((n) => n.detail).join("; ") } : {}), applied: [{ kind: "blend", label: step.stepId, component: current.component, body: current.maker, size: chamfer ? chamfer.size : (radius as number), mids: all ? "all" : mids }] };
         });
       }
       default:
@@ -6786,7 +6788,7 @@ export class Replayer {
     const xDir = normalize(Math.abs(tangent[0]) < 0.9 ? [0, -tangent[2], tangent[1]] : [-tangent[2], 0, tangent[0]]);
     const yDir: Vec3 = [tangent[1] * xDir[2] - tangent[2] * xDir[1], tangent[2] * xDir[0] - tangent[0] * xDir[2], tangent[0] * xDir[1] - tangent[1] * xDir[0]];
     const ring = (radius: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as Vec2, r: radius, curveId }] });
-    const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: (c: string) => c };
+    const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: { before: "", after: "" } };
     const asSaved = step.decided?.["mitred"] !== true;
     // The whole tube, bore and all: its walls cross where two tubes do, however thin they are.
     const outline = [{ outer: section.outer, holes: [] }], flaw = () => sweepFlaw(pieces, "perpendicular", section.frame, outline);
@@ -7159,7 +7161,7 @@ export class Replayer {
     const prefixed = rolesUnder(prefix, topology);
     const key = hash([step.stepId, open, options.thickness, options.direction, options.tangentChain, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
-      const made = this.kernel.shell(body.body, open, options, { topology, inner: (role) => `${step.stepId}:inner(${role})`, opening: (role) => `${step.stepId}:opening(${role})` });
+      const made = this.kernel.shell(body.body, open, options, { topology, inner: namedAs(`${step.stepId}:inner`), opening: namedAs(`${step.stepId}:opening`) });
       return {
         changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
         primary: body.name,
@@ -7221,7 +7223,7 @@ export class Replayer {
     }
     const key = hash([step.stepId, "full_round", at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     return this.buildBodies(step, ctx, key, [body.name], () => {
-      const made = this.kernel.fullRound(body.body, at as [number, number, number], { topology, blend: (role) => `${step.stepId}:blend(${role})` });
+      const made = this.kernel.fullRound(body.body, at as [number, number, number], { topology, blend: namedAs(`${step.stepId}:blend`) });
       return { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, radiusApplied: made.radius };
     });
   }
@@ -7266,7 +7268,7 @@ export class Replayer {
     const byPlane = (plane: { origin: Vec3; normal: Vec3 }, role: string, refusal: string | null) => {
       const normal = unit(plane.normal), round = Array.isArray(faced) && turnedRound(faced[cuts.length], normal);
       facing.push(round ? scale(normal, -1) : normal);
-      cuts.push({ tool: { kind: "plane", origin: plane.origin, normal: facing.at(-1)! }, role: () => role, refusal });
+      cuts.push({ tool: { kind: "plane", origin: plane.origin, normal: facing.at(-1)! }, role, refusal });
       cutKey.push(["plane", plane.origin, facing.at(-1)!]);
     };
     /** The plane of a flat face, facing out of its body. */
@@ -7309,7 +7311,7 @@ export class Replayer {
         const face = this.faceOnBody(step, folded, ctx, by.face, bodyOf);
         if ("retracted" in face) return off();
         if ("result" in face) return face;
-        cuts.push({ tool: { kind: "surface", body: face.body.body, face: face.index }, role: () => cutRole(), refusal: "the tool does not split the body" });
+        cuts.push({ tool: { kind: "surface", body: face.body.body, face: face.index }, role: cutRole(), refusal: "the tool does not split the body" });
         cutKey.push(["surface", hashOf(face.body), face.index]);
         break;
       }
@@ -7324,8 +7326,7 @@ export class Replayer {
           if (face.body.maker !== tool.maker) return fail(`the tool faces are on more than one body (${tool.name} and ${face.body.name}): pick faces of one body`);
           if (!at.includes(face.index)) at.push(face.index);
         }
-        const roles = named(tool!).faces;
-        cuts.push({ tool: { kind: "faces", body: tool!.body, faces: at }, role: ({ face }) => cutRole(at.length > 1 ? (roles.find((f) => f.index === face)?.role ?? String(face)) : undefined), refusal: "the tool faces do not cut the body through" });
+        cuts.push({ tool: { kind: "faces", body: tool!.body, faces: at }, role: at.length > 1 ? rolesOf(named(tool!)).map(cutRole) : cutRole(), refusal: "the tool faces do not cut the body through" });
         cutKey.push(["faces", hashOf(tool!), at]);
         break;
       }
@@ -7339,11 +7340,10 @@ export class Replayer {
           if (seen.includes(tool.maker)) return fail(`\`${tool.name}\` is a splitting tool twice`);
           seen.push(tool.maker);
           toolNames.push(tool.name);
-          const roles = named(tool).faces, several = by.bodies.length > 1;
-          const roleAt = (face: number) => roles.find((f) => f.index === face)?.role ?? String(face);
+          const several = by.bodies.length > 1;
           // One surface body cuts a solid as its picked faces do, and is refused in the same words.
           const sheet = !several && solid && this.isSurface(tool.body);
-          cuts.push({ tool: { kind: "faces", body: tool.body, faces: "all" }, role: ({ face }) => cutRole(several && !qualified(ctx, roleAt(face)) ? `${tool.maker}:${roleAt(face)}` : roleAt(face)), refusal: sheet ? "the tool faces do not cut the body through" : `\`${tool.name}\` does not cut ${self} through` });
+          cuts.push({ tool: { kind: "faces", body: tool.body, faces: "all" }, role: rolesOf(named(tool)).map((r) => cutRole(several && !qualified(ctx, r) ? `${tool.maker}:${r}` : r)), refusal: sheet ? "the tool faces do not cut the body through" : `\`${tool.name}\` does not cut ${self} through` });
           cutKey.push(["body", hashOf(tool)]);
         }
         break;
@@ -7366,7 +7366,7 @@ export class Replayer {
         // Upstream runs a chain the way its first curve is drawn, and an arc counter-clockwise.
         const first = curves[0]!, chain = first.type === "arc" && first.reversed ? reversedChain(chains[0]!) : chains[0]!;
         const line = solid && by.extend && chain.length === 1 && chain[0]!.kind === "line";
-        cuts.push({ tool: { kind: "curves", chain, frame: sketch.frame, extend: by.extend }, role: ({ curve }) => cutRole(curve), refusal: line ? missed("the plane through the sketch line") : `the sketch curves do not cut ${self} through` });
+        cuts.push({ tool: { kind: "curves", chain, frame: sketch.frame, extend: by.extend }, role: namedAs(cutRole()), refusal: line ? missed("the plane through the sketch line") : `the sketch curves do not cut ${self} through` });
         cutKey.push(["curves", chain, sketch.frame, by.extend]);
       }
     }
@@ -7379,39 +7379,29 @@ export class Replayer {
         if (new Set(lumps.map((l) => l.key)).size < 2) throw new KernelFailure("split", "the trimming planes do not split the body", `${cuts.length} plane(s)`);
         if (lumps.length > MAX_SPLIT_PIECES) throw new KernelFailure("split", `a plane trim can produce at most ${MAX_SPLIT_PIECES} pieces`, `${lumps.length} pieces`);
       };
+      const { had, lumps, edges } = this.kernel.split(source, cuts, one ? undefined : recorded?.map((r) => r.key));
+      const joined = (group: readonly number[]) => this.kernel.joinLumps(group.map((i) => lumps[i]!), edges);
       if (one) {
         const side = one.sides.map((s) => (s ? "+" : "-")).join("");
-        const made = this.kernel.split(source, cuts, (lumps) => {
-          together(lumps);
-          return lumps.flatMap((l, i) => (l.key === side ? [[i]] : []));
-        });
+        together(lumps);
+        const made = lumps.flatMap((l, i) => (l.key === side ? [joined([i])] : []));
         const hit = one.at ? made.filter((x) => this.kernel.holds(x.body, one.at!)) : made;
         if (hit.length !== 1) throw new KernelFailure("split", "the selected trim piece can no longer be identified", `${made.length} piece(s) on those sides`);
         // No further pieces: the steps of those it made before an edit kept one piece alone go (splitPieceBody).
         return outcome(hit[0]!, { split: { pieces: [], fresh: false, facing } });
       }
       if (recorded) {
-        let more = false, groups: number[][] = [];
-        const made = this.kernel.split(source, cuts, (lumps) => {
-          ({ groups, more } = recordedGroups(lumps, recorded));
-          return groups.filter((g) => g.length);
-        }, new Set(recorded.map((r) => r.key)));
-        let at = 0;
-        const pieces = recorded.map((record, i): SplitMade => ({ record, made: groups[i]!.length ? made[at++]! : null }));
+        const { groups, more } = recordedGroups(lumps, recorded);
+        const pieces = recorded.map((record, i): SplitMade => ({ record, made: groups[i]!.length ? joined(groups[i]!) : null }));
         const first = pieces.findIndex((x) => x.record.piece === undefined);
         const kept = pieces[first]?.made;
-        if (!kept) throw new KernelFailure("split", `the piece that keeps the name ${self} is no longer there: edit the split`, `${made.length} of ${recorded.length} pieces`);
+        if (!kept) throw new KernelFailure("split", `the piece that keeps the name ${self} is no longer there: edit the split`, `${groups.filter((g) => g.length).length} of ${recorded.length} pieces`);
         return outcome(kept, { split: { pieces, fresh: false, facing }, ...(more ? { warning: `${self} falls into more pieces than when it was split: each new one stays with the piece next to it (edit the split to make bodies of them)` } : {}) });
       }
-      let records: SplitPiece[] = [];
-      const made = this.kernel.split(source, cuts, (lumps, had) => {
-        if (by.kind === "planes" && by.several) together(lumps);
-        const groups = splitGroups(lumps, had, by.kind === "planes" && by.several);
-        if (groups.length > MAX_SPLIT_PIECES) throw new KernelFailure("split", `a split can make at most ${MAX_SPLIT_PIECES} bodies`, `${groups.length} pieces`);
-        records = groups.map((g) => splitPiece(lumps, g));
-        return groups;
-      });
-      const pieces = made.map((x, i): SplitMade => ({ record: records[i]!, made: x }));
+      if (by.kind === "planes" && by.several) together(lumps);
+      const groups = splitGroups(lumps, had, by.kind === "planes" && by.several);
+      if (groups.length > MAX_SPLIT_PIECES) throw new KernelFailure("split", `a split can make at most ${MAX_SPLIT_PIECES} bodies`, `${groups.length} pieces`);
+      const pieces = groups.map((g): SplitMade => ({ record: splitPiece(lumps, g), made: joined(g) }));
       if (pieces.length < 2) throw new KernelFailure("split", "the tool does not split the body", "one piece");
       if (nameAt) {
         const hit = pieces.filter((x) => this.kernel.holds(x.made!.body, nameAt));

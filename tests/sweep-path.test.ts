@@ -125,7 +125,7 @@ describe("sweepPath", () => {
   });
 
   it("names the walls with the section's own rule (a pipe's side and inner)", () => {
-    const pipe: SweepSection = { frame: XY, outer: circle(5, "side"), holes: [circle(3, "inner")], wallRole: (id) => id };
+    const pipe: SweepSection = { frame: XY, outer: circle(5, "side"), holes: [circle(3, "inner")], wallRole: { before: "", after: "" } };
     const made = kernel.sweepPath(pipe, { pieces: [line([0, 0, 0], [0, 0, 50])] }, "perpendicular");
     expect(rel(volume(made), Math.PI * 16 * 50)).toBeLessThan(1e-9);
     expect(made.topology.faces.map((f) => f.role).sort()).toEqual(["end", "inner", "side", "start"]);

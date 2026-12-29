@@ -35,7 +35,8 @@ impl Fault {
 
     /// The sketch has no solution, or none that was found; `alerts` as code and constraints, those without any left out.
     pub fn not_built(detail: impl Into<String>, alerts: impl IntoIterator<Item = (&'static str, Vec<String>)>) -> Self {
-        let alerts = alerts.into_iter().filter(|(_, parts)| !parts.is_empty()).map(|(code, parts)| Alert { code: code.to_owned(), parts }).collect();
+        let named = alerts.into_iter().filter(|(_, constraints)| !constraints.is_empty());
+        let alerts = named.map(|(code, constraints)| Alert { code: code.to_owned(), parts: Vec::new(), constraints }).collect();
         Self { kind: FailureKind::NotBuilt { alerts }, detail: detail.into() }
     }
 

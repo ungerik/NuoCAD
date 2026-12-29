@@ -4,6 +4,36 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.16.0 (2026-12-29): The API of NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad. One fault of it is
+fixed, the first point below; otherwise it does what it did.
+
+Step KM1 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM1 writes down the whole API, so that the
+operations can move to the module family by family). `docs/kernel-api.md` describes it. No module is published.
+
+- **Measuring a gap no longer changes a body.** `inspect.gap` from a named face, and a requirement that uses one, could take
+  a piece off a round wall that had been cut away and filled up again: one part's area went from 1,233.49 to 1,107.82 mm²,
+  and every later measurement and export of that body was wrong. The kernel now compares copies of the faces.
+- **Every operation of the kernel as data** (`kernel/api`): 78 requests with their answers, failures with a kind, a debug
+  record and OpenCascade's alerts, and a file that reproduces a failure. The TypeScript types and JSON Schemas are generated
+  from it, and a test holds them against today's interface. The module still has 13 of the 75 methods (the gate's slice)
+  and the session's three operations.
+- **`GeometryKernel` changed in five places,** for replicad's adapter as for the module: names an operation gives are rules
+  as data, `split` answers the pieces and `joinLumps` makes bodies of them, `warning` became `notices`, `where` takes many
+  points, and `memoryBytes` is always there. Code that calls the kernel of `initReplicadKernel` itself has to follow;
+  designs, commands and MCP tools are as they were.
+- **The comparison of the two kernels reaches every method across the test suite** (`scripts/kernel/compare.ts --every-test`):
+  bodies one kernel can't make yet are handed over (six tests are left out by name, and tests that start a kernel of
+  their own are not reached). It found two faults of the module and the one of today's kernel above, all now fixed.
+- **A number that is not finite is a failure,** where the module's answer had `null` in its place.
+- **Scripts to name, fetch, pack and publish a module,** with its symbols, the list of licences in it and the source archive
+  the LGPL asks for, from which CI builds the module again with a changed OpenCascade. A weekly run builds it at
+  OpenCascade's newest release and reports what differs.
+- **The licence files say that the geometry kernel is licensed apart:** `kernel/`, `src/kernel/client/` and
+  `src/kernel/generated/` are under "MIT OR Apache-2.0", `kernel/geom-solidcore` under Apache-2.0 alone. NuoCAD's own licence
+  is unchanged.
+
 ## v0.15.0 (2026-12-28): Open solidcraft designs as editable NuoCAD designs
 
 This is no port iteration: no solidcraft code is copied. The files are read as solidcraft writes them at the ledger pin

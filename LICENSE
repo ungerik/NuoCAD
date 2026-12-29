@@ -6,9 +6,19 @@ License text copyright © 2017 MariaDB Corporation Ab, All Rights Reserved.
 Parameters
 
 Licensor:             Erik Unger
-Licensed Work:        NuoCAD. The Licensed Work is (c) 2026 Erik Unger. Third-party
-                      material listed in NOTICE and ATTRIBUTION.md keeps its own
-                      license.
+Licensed Work:        NuoCAD, except its geometry kernel. The Licensed Work is
+                      (c) 2026 Erik Unger. Third-party material listed in NOTICE
+                      and ATTRIBUTION.md keeps its own license.
+
+                      The geometry kernel is the folders kernel/,
+                      src/kernel/client/ and src/kernel/generated/. It is not
+                      part of the Licensed Work. It is (c) 2026 Erik Unger and
+                      licensed under the MIT License (kernel/LICENSE-MIT) or the
+                      Apache License, Version 2.0 (kernel/LICENSE-APACHE), at
+                      your choice, except for the crate kernel/geom-solidcore,
+                      which is licensed under the Apache License, Version 2.0
+                      alone, and for third-party material listed in
+                      kernel/NOTICE, which keeps its own license.
 Additional Use Grant: You may make production use of the Licensed Work, free of
                       charge, solely for your own personal use or for your
                       organization's own internal purposes (including those of

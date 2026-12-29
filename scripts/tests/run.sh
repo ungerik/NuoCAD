@@ -1576,6 +1576,156 @@ expect "test.sh --affected --list: ... also the one that opens the page" 0 "" --
 ag checkout -q -- src; printf 'x\n' > "$D/unheard-of.txt"
 expect "test.sh --affected --list: a file nobody knows is the full suite" 0 "unheard-of.txt: no test imports it and no rule in tests/affected.ts names it" -- affected_list
 expect "test.sh --affected --list: ... and says so" 0 "" -- grep -q "^FULL SUITE (" "$TMP/affected.txt"
+
+elif part 11; then
+# --- the kernel module's scripts: its name, fetching and publishing it (no cargo, Docker or network) -------------------
+# In a small checkout with a history of its own. Nothing may reach GitHub from here: gh is a stand-in that writes down what
+# it was asked, and the place the module is fetched from is a folder.
+D="$TMP/kernel-checkout"; K="$D/scripts/kernel"
+mkdir -p "$K" "$D/scripts/lib" "$D/kernel/ops/src" "$D/kernel/sketch" "$D/licenses" "$D/kernel/build/module" "$D/kernel/build/release"
+for f in module-id fetch publish source-archive newest; do cp "$S/kernel/$f.sh" "$K/"; done
+cp "$S/lib/errors.sh" "$D/scripts/lib/"
+printf 'fn main() {}\n' > "$D/kernel/ops/src/lib.rs"; printf '[package]\n' > "$D/kernel/Cargo.toml"; echo text > "$D/kernel/README.md"
+printf 'the library' > "$TMP/occt.tar.gz"
+OCCT_SHA=$(shasum -a 256 "$TMP/occt.tar.gz" | cut -d' ' -f1)
+printf 'other %s https://example.invalid/other\nocct %s https://example.invalid/occt\n' "$OCCT_SHA" "$OCCT_SHA" > "$D/licenses/sources.txt"
+printf '/kernel/build/\n' > "$D/.gitignore"
+kg() { git -C "$D" -c user.name=fixture -c user.email=fixture@example.invalid -c core.hooksPath=/dev/null "$@"; }
+kg init -q -b main && kg add -A && kg commit -q -m "fixture: the base" && kg update-ref refs/remotes/origin/main HEAD
+KID=$("$K/module-id.sh")
+
+# The name: 16 hex digits that move with every source and OCCT's line, and with nothing else.
+name_is() { [ "$("$K/module-id.sh")" = "$1" ]; }
+moves() { cp "$D/$1" "$TMP/kept"; echo "// more" >> "$D/$1"; local now; now=$("$K/module-id.sh"); cp "$TMP/kept" "$D/$1"; [ "$now" != "$KID" ] && name_is "$KID"; }
+expect "module-id: 16 hex digits" 0 "" -- sh -c "echo '$KID' | grep -qxE '[0-9a-f]{16}'"
+expect "module-id: moves with a source" 0 "" -- moves kernel/ops/src/lib.rs
+expect "module-id: moves with a manifest" 0 "" -- moves kernel/Cargo.toml
+stays() {
+  echo more >> "$D/kernel/README.md"; echo x > "$D/kernel/sketch/a.rs"
+  printf 'other %s https://example.invalid/another\nocct %s https://example.invalid/occt\n' "$OCCT_SHA" "$OCCT_SHA" > "$D/licenses/sources.txt"
+  local r=0; name_is "$KID" || r=1
+  kg checkout -q -- . && rm "$D/kernel/sketch/a.rs"
+  return $r
+}
+expect "module-id: stays with a text, the sketch solver's gate and another library's line" 0 "" -- stays
+other_occt() { [ "$(NUOCAD_KERNEL_OCCT_SOURCE="$OCCT_SHA https://example.invalid/newer" "$K/module-id.sh")" != "$KID" ]; }
+expect "module-id: another OCCT gives another name" 0 "" -- other_occt
+
+# Whether the folder has this checkout's module.
+expect "fetch: --check without a module says how to build it" 1 "build it with scripts/kernel/dev.sh" -- "$K/fetch.sh" --check
+put() { echo "$1" > "$D/kernel/build/module/nuocad-kernel.id"; printf 'wasm %s' "$KID" > "$D/kernel/build/module/nuocad-kernel.wasm"; echo js > "$D/kernel/build/module/nuocad-kernel.js"; }
+put 0123456789abcdef
+expect "fetch: --check names the module of other sources" 1 "has module 0123456789abcdef, and not the kernel module of this checkout's sources, $KID" -- "$K/fetch.sh" --check
+put "$KID-asan"
+expect "fetch: --check takes a checked build of the same sources" 0 "" -- "$K/fetch.sh" --check
+put "$KID"
+expect "fetch: does nothing when the module is there" 0 "" -- env NUOCAD_KERNEL_RELEASES=file:///nowhere "$K/fetch.sh"
+
+# Packing it. The source archive is a stand-in: source-archive.sh needs Docker, and kernel-source.yml runs it.
+expect "publish: refuses a module without its symbols" 1 "nuocad-kernel.js.symbols is missing" -- "$K/publish.sh"
+echo symbols > "$D/kernel/build/module/nuocad-kernel.js.symbols"; echo map > "$D/kernel/build/module/nuocad-kernel.wasm.map"
+expect "publish: ... or without its list of licences" 1 "LICENCES.txt is missing" -- "$K/publish.sh"
+printf 'module %s\nOpen CASCADE\nApache License\nnuocad-kernel-%s-source.tar.gz\n' "$KID" "$KID" > "$D/kernel/build/module/LICENCES.txt"
+expect "publish: ... or whose list lacks the LGPL's text" 1 "GNU LESSER GENERAL PUBLIC LICENSE" -- "$K/publish.sh"
+echo "GNU LESSER GENERAL PUBLIC LICENSE" >> "$D/kernel/build/module/LICENCES.txt"
+echo "a notice from after the build" > "$D/kernel/NOTICE"
+expect "publish: ... or was built before a notice was added" 1 "does not have all of kernel/NOTICE" -- "$K/publish.sh"
+rm "$D/kernel/NOTICE"
+A="nuocad-kernel-$KID-source"
+OCCT_FILE=occt/occt-$(printf %s "$OCCT_SHA" | cut -c1-16).tar.gz
+pack() { tar -czf "$D/kernel/build/release/$A.tar.gz" -C "$TMP/a" "$A"; }
+archive() { # [<file to leave out>]
+  rm -rf "$TMP/a"; mkdir -p "$TMP/a/$A/.cargo" "$TMP/a/$A/occt"; cp -R "$D/kernel" "$D/scripts" "$D/licenses" "$TMP/a/$A/"; rm -rf "$TMP/a/$A/kernel/build"
+  for f in BUILDING.md TOOLCHAIN.txt .cargo/config.toml scripts/kernel/container.sh scripts/kernel/dev.sh licenses/LGPL-2.1.txt; do echo x > "$TMP/a/$A/$f"; done
+  cp "$TMP/occt.tar.gz" "$TMP/a/$A/$OCCT_FILE"
+  [ -z "${1:-}" ] || rm "$TMP/a/$A/$1"
+  pack
+}
+archive kernel/ops/src/lib.rs
+expect "publish: refuses a source archive that lacks a source" 1 "does not hold kernel/ops/src/lib.rs" -- "$K/publish.sh"
+archive BUILDING.md
+expect "publish: ... or how to build it" 1 "does not hold BUILDING.md" -- "$K/publish.sh"
+archive; printf 'another library' > "$TMP/a/$A/$OCCT_FILE"; pack
+expect "publish: ... or holds another OCCT than the pin" 1 "does not hold the OCCT of licenses/sources.txt" -- "$K/publish.sh"
+archive; echo older > "$TMP/a/$A/scripts/kernel/newest.sh"; pack
+expect "publish: ... or was made before a script changed that does not move the name" 1 "has another scripts/kernel/newest.sh than this checkout" -- "$K/publish.sh"
+archive
+
+# Uploading it: never by itself, never without the module's name, never from anywhere but main.
+mkdir -p "$TMP/ghbin"
+cat > "$TMP/ghbin/gh" <<'EOF'
+#!/bin/sh
+echo "gh $*" >> "$GH_ASKED"
+[ "$1 $2" != "release view" ] || [ -n "${GH_HAS:-}" ]
+EOF
+chmod +x "$TMP/ghbin/gh"
+export GH_ASKED="$TMP/gh.asked"; : > "$GH_ASKED"
+publish() { env PATH="$TMP/ghbin:$PATH" "$K/publish.sh" "$@"; }
+asked_nothing() { [ ! -s "$GH_ASKED" ]; }
+expect "publish: without --publish it packs and uploads nothing" 0 "nothing was uploaded" -- publish
+expect "publish: --publish alone is refused" 1 "the owner's to decide" -- publish --publish
+expect "publish: ... and with another module's name" 1 "set NUOCAD_KERNEL_PUBLISH=$KID" -- env NUOCAD_KERNEL_PUBLISH=0123456789abcdef PATH="$TMP/ghbin:$PATH" "$K/publish.sh" --publish
+export NUOCAD_KERNEL_PUBLISH="$KID"
+echo change > "$D/note.txt"
+expect "publish: refuses a checkout with changes" 1 "changes that are not committed" -- publish --publish
+kg add -A && kg commit -q -m "fixture: not on main"
+expect "publish: refuses a commit that is not on main" 1 "not on origin/main" -- publish --publish
+kg reset -q --hard origin/main
+expect "publish: none of these asked GitHub for anything" 0 "" -- asked_nothing
+expect "publish: with the owner's word it makes the release" 0 "" -- publish --publish
+made() { grep "^gh release create kernel-$KID " "$GH_ASKED" | grep "nuocad-kernel-$KID.tar.gz " | grep "nuocad-kernel-$KID-symbols.tar.gz " | grep "$A.tar.gz " | grep "SHA256SUMS " | grep -q -- "--latest=false"; }
+expect "publish: ... with its four files, and not as the latest" 0 "" -- made
+: > "$GH_ASKED"
+expect "publish: a release that is there is left as it is" 0 "is published already" -- env GH_HAS=1 PATH="$TMP/ghbin:$PATH" "$K/publish.sh" --publish
+expect "publish: ... and nothing is made" 1 "" -- grep -q "release create" "$GH_ASKED"
+unset NUOCAD_KERNEL_PUBLISH
+
+# Fetching what was packed.
+export NUOCAD_KERNEL_RELEASES="file://$TMP/releases"
+mkdir -p "$TMP/releases"; rm -rf "$D/kernel/build/module"
+expect "fetch: a module that is not published says how to build it" 1 "build it with scripts/kernel/dev.sh" -- "$K/fetch.sh"
+cp -R "$D/kernel/build/release" "$TMP/releases/kernel-$KID"
+expect "fetch: takes the module of this checkout" 0 "kernel module $KID in" -- "$K/fetch.sh"
+expect "fetch: ... which --check then finds" 0 "" -- "$K/fetch.sh" --check
+whole() { [ -s "$D/kernel/build/module/LICENCES.txt" ] && [ ! -e "$D/kernel/build/module/nuocad-kernel.js.symbols" ] && [ -z "$(find "$D/kernel/build" -name 'fetch.*' -o -name '*.old')" ]; }
+expect "fetch: ... with its licences, without the symbols, and leaves nothing else behind" 0 "" -- whole
+expect "fetch: --symbols gets the symbols too" 0 "" -- sh -c "'$K/fetch.sh' --symbols && test -s '$D/kernel/build/module/nuocad-kernel.js.symbols'"
+# A run that stops after it has taken the old folder away.
+mkdir -p "$TMP/mvbin"
+printf '#!/bin/sh\ncase $1 in */fetch.*/module) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$TMP/mvbin/mv"; chmod +x "$TMP/mvbin/mv"
+echo older > "$D/kernel/build/module/nuocad-kernel.id"
+expect "fetch: a run that stops halfway fails" 1 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh"
+expect "fetch: ... and puts the old folder back" 0 "" -- grep -qx older "$D/kernel/build/module/nuocad-kernel.id"
+# Another run that puts the module there, without its symbols, just before this one does.
+printf '#!/bin/sh\ncase $1 in */fetch.*/module) mkdir "$2"; cp "$1"/* "$2/"; rm "$2"/*.symbols ;; esac\nexec /bin/mv "$@"\n' > "$TMP/mvbin/mv"
+expect "fetch: two at a time lose no symbols" 0 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh" --symbols
+two() { [ -s "$D/kernel/build/module/nuocad-kernel.js.symbols" ] && [ ! -e "$D/kernel/build/module/module" ]; }
+expect "fetch: ... and leave one folder" 0 "" -- two
+# Another run that brings the symbols while this one, which asks for none, is still loading.
+cp -R "$D/kernel/build/module" "$TMP/with-symbols"; rm -rf "$D/kernel/build/module"
+printf '#!/bin/sh\n[ -d "%s" ] || cp -R "%s" "%s"\nexec "%s" "$@"\n' "$D/kernel/build/module" "$TMP/with-symbols" "$D/kernel/build/module" "$(command -v curl)" > "$TMP/mvbin/curl"
+rm "$TMP/mvbin/mv"; chmod +x "$TMP/mvbin/curl"
+expect "fetch: a run without symbols leaves those of another" 0 "" -- env PATH="$TMP/mvbin:$PATH" "$K/fetch.sh"
+expect "fetch: ... where they are" 0 "" -- two
+rm -rf "$D/kernel/build/module"; echo more >> "$TMP/releases/kernel-$KID/nuocad-kernel-$KID.tar.gz"
+expect "fetch: refuses a file with another hash than the release says" 1 "SHA-256 mismatch for nuocad-kernel-$KID.tar.gz" -- "$K/fetch.sh"
+expect "fetch: ... and puts nothing in the module's place" 1 "" -- test -e "$D/kernel/build/module"
+unset NUOCAD_KERNEL_RELEASES
+# Without Docker the newest release was never tried: that is no report that it does not compile.
+mkdir -p "$TMP/nodocker"
+printf '#!/bin/sh\necho 0123456789012345678901234567890123456789 refs/tags/V9_9_9\n' > "$TMP/nodocker/git"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/nodocker/docker"; chmod +x "$TMP/nodocker/git" "$TMP/nodocker/docker"
+expect "newest: without a running Docker can't start" 3 "start Docker" -- env PATH="$TMP/nodocker:$PATH" "$K/newest.sh"
+printf '#!/bin/sh\necho occt refs/tags/V8_0_1\necho 0123456789012345678901234567890123456789 refs/tags/V9_9_9\n' > "$TMP/nodocker/git"
+expect "newest: the pin's own tag is not called the newest release" 0 "" -- sh -c "PATH='$TMP/nodocker:$PATH' '$K/newest.sh' V8_0_1 | grep -qx 'The pin is V8_0_1: nothing to compare.'"
+expect "source-archive: refuses another OCCT than licenses/sources.txt has" 3 "NUOCAD_KERNEL_OCCT_SOURCE is set" -- env NUOCAD_KERNEL_OCCT_SOURCE="$OCCT_SHA https://example.invalid/newer" "$K/source-archive.sh"
+for s in module-id fetch publish source-archive newest; do
+  expect "$s.sh: --help exits 0" 0 "scripts/kernel/$s.sh" -- "$K/$s.sh" --help
+  expect "$s.sh: unknown flag exits 2 with usage" 2 "usage: scripts/kernel/$s.sh" -- "$K/$s.sh" --no-such-flag
+done
+# The first published module needs the owner's word, so nothing that runs by itself may name the script or its switch.
+# (The kernel lane packs and checks the files, which uploads nothing.)
+expect "publish: no workflow and no lane makes a release with it" 1 "" -- grep -rlE 'publish\.sh.*--publish|NUOCAD_KERNEL_PUBLISH' "$ROOT/.github" "$ROOT/package.json" "$S/test.sh" "$S/kernel/lane-occt.sh" "$S/kernel/dev.sh" "$S/kernel/newest.sh" "$S/kernel/source-archive.sh"
 fi
 settle_later
 printf '  part %s of %s: %s passed, %s failed (%ss)\n' "$PART" "$PARTS" "$PASS" "$FAIL" "$SECONDS" >&2

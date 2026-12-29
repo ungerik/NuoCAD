@@ -1,16 +1,17 @@
 //! Shapes as bytes, and STEP files.
 
-use crate::shape::raws;
-use crate::{Result, Shape, done, ffi};
+use crate::shape::{list, raws};
+use crate::{Result, Shape, Shapes, done, ffi};
 use std::ptr::{NonNull, null_mut};
 
 // SAFETY, for every block below: the handles are valid, the shim reads the bytes only during the call, and what is handed
 // out is taken once.
 
-/// A shape in OCCT's binary format, without triangles.
-pub fn write_shape(shape: &Shape) -> Result<Vec<u8>> {
+/// Shapes in OCCT's binary format, without triangles. What they share, those read back share again.
+pub fn write_shapes<'a>(shapes: impl IntoIterator<Item = &'a Shape>) -> Result<Vec<u8>> {
+    let raw = raws(shapes);
     let mut out = null_mut();
-    done(unsafe { ffi::nk_write(shape.raw(), &raw mut out) })?;
+    done(unsafe { ffi::nk_write(raw.as_ptr(), raw.len() as u32, &raw mut out) })?;
     unsafe {
         let mut length = 0;
         let at = ffi::nk_bytes_data(out, &raw mut length);
@@ -20,8 +21,8 @@ pub fn write_shape(shape: &Shape) -> Result<Vec<u8>> {
     }
 }
 
-pub fn read_shape(bytes: &[u8]) -> Result<Shape> {
-    Shape::made(|out| unsafe { ffi::nk_read(bytes.as_ptr(), bytes.len() as u32, out) })
+pub fn read_shapes(bytes: &[u8]) -> Result<Shapes> {
+    list(|out| unsafe { ffi::nk_read(bytes.as_ptr(), bytes.len() as u32, out) })
 }
 
 /// A STEP file that was read.

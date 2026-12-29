@@ -5,6 +5,7 @@
 //                              both, each call compared; a test whose calls differ fails when it ends
 //   KERNEL_SECOND=<file>       the second adapter (adapter.ts); today's once more without it
 //   KERNEL_SET=frozen          only the tests of the frozen set, the others skipped
+//                              (without it a second adapter that has only some of the methods is compared on those)
 //   KERNEL_DISTURB=1           unrelated memory is allocated before every call
 //   KERNEL_REPORT=<directory>  what was compared, one file per test file
 //   KERNEL_RECORD=<directory>  which methods each test calls, one file per test file (recorder.ts)
@@ -17,6 +18,7 @@ import { afterAll, afterEach, beforeEach, expect } from "vitest";
 import type { ReplicadKernel } from "../../src/kernel/replicad.js";
 import { openSecond } from "./adapter.js";
 import { frozenSet, inFrozenSet } from "./frozen.js";
+import { NOT_COMPARED } from "./left-out.js";
 import { alone, pair, Watch, type Tallies } from "./pair.js";
 import { CallRecorder, reportName } from "./recorder.js";
 
@@ -55,14 +57,15 @@ export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { ker
       if (disturb && !second.disturb) throw new Error(`KERNEL_DISTURB: ${name} has no disturb (tests/kernel-gate/adapter.ts)`);
       if (which === "second") return alone(second, watch, disturb) as ReplicadKernel;
       const { disturbance } = await import("./today.js"), ours = disturb ? disturbance() : undefined;
-      return pair(today, second, watch, ours && (() => (ours(), second.disturb!())));
+      return pair(today, second, watch, { disturb: ours && (() => (ours(), second.disturb!())), carry: !set && !!second.carrying });
     },
     hook() {
       // Registered as support.ts loads, before a test file's own hooks: it starts before them and ends after them.
       let runs = true;
       beforeEach(({ task, skip }) => {
-        runs = !set || inFrozenSet(set, file(), task.fullTestName);
-        if (!runs) skip("not in the kernel gate's frozen set");
+        const not = which === "both" && !set ? NOT_COMPARED.find((x) => x.file === file() && task.fullTestName.startsWith(x.name)) : undefined;
+        runs = !not && (!set || inFrozenSet(set, file(), task.fullTestName));
+        if (!runs) skip(not?.reason ?? "not in the kernel gate's frozen set");
         recorder?.start(task.fullTestName);
       });
       afterEach(({ task }) => {

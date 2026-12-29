@@ -146,6 +146,6 @@ function write(m: SketchModel, sketch: Sketch, { points, radii, dof, redundant }
 
 /** A failure as the report of a solve: the constraints it names, or why it failed when no constraint is at fault. */
 function report({ kind, detail }: Failure): SolveReport {
-  const conflicting = kind.type === "notBuilt" ? [...new Set(kind.alerts.flatMap((a) => a.parts))] : [];
+  const conflicting = kind.type === "notBuilt" ? [...new Set(kind.alerts.flatMap((a) => a.constraints))] : [];
   return { status: "failed", dof: -1, redundant: [], conflicting, solver: SOLVER_NAME, ...(conflicting.length ? {} : { reason: detail }) };
 }

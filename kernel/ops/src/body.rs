@@ -14,6 +14,7 @@ pub struct Body {
 
 impl Body {
     pub fn of(shape: Shape) -> Self {
+        crate::trace::built(&shape);
         Self { shape, volume: OnceCell::new(), valid: OnceCell::new() }
     }
 

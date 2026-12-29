@@ -2,17 +2,74 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /* eslint-disable */
 
-/**
- * What the kernel says is at fault, with the parts it names.
- */
-export type Alert = { code: string, parts: ReadonlyArray<string>, };
+/** The operations by family, each by its `op`. */
+export const FAMILIES = {
+  solids: ["primitive", "extrude", "boolean", "lumps", "transform", "faceSetTool", "faceSlab", "measure", "topology", "tessellate", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceSurfaces", "faceDescriptors", "facesAt", "facesAmong", "faceInside", "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "meets", "distance", "signedDistances", "facesShare", "faceStays", "openEdges"],
+  rounds: ["fillet", "fullRound", "chamfer", "shell", "draftFaces", "offsetFaces", "thicken"],
+  sweeps: ["sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap"],
+  surfaces: ["extrudeSheet", "revolveSheet", "sweepSheet", "loftSheet", "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend", "ruled", "blend", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "matchSurface", "fairFaces"],
+  exchange: ["readStep", "writeStep", "writeStepAssembly", "meshToSolid"],
+  sections: ["section", "sectionRegions", "silhouette"],
+  session: ["writeBodies", "readBodies", "fail"],
+} as const;
 
-export type AllEdges = "all";
+/**
+ * What the kernel says is at fault, with what it names: the parts of bodies, or the constraints of a sketch.
+ */
+export type Alert = { 
+/**
+ * The kernel's own word for it.
+ */
+code: string, 
+/**
+ * The parts of the inputs. One that the operation made on the way is in none and is not listed.
+ */
+parts: ReadonlyArray<PartAt>, 
+/**
+ * The constraints of the request's sketch, by their ids. Empty for a request about bodies.
+ */
+constraints: ReadonlyArray<string>, };
+
+export type All = "all";
 
 /**
  * By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request.
  */
-export type Answers = { primitive: Built, extrude: Built, boolean: BooleanResult, fillet: Built, tessellate: Tessellation, measure: Measures, topology: Topology, faceSurfaces: ReadonlyArray<FaceSurface>, meets: boolean, transform: BodyId, facesShare: Facing | null, faceStays: boolean, readStep: StepRead, writeBody: Bytes, readBody: BodyId, fail: boolean, };
+export type Answers = { primitive: Built, extrude: Built, boolean: BooleanResult, lumps: ReadonlyArray<BodyId>, transform: BodyId, faceSetTool: FaceSetAnswer, faceSlab: Built, measure: Measures, topology: Topology, tessellate: Tessellation, triangles: ExactTriangles, edgeCurve: EdgeCurve | null, edgePieces: ReadonlyArray<SpacePiece> | null, edgesAt: ReadonlyArray<EdgeAt>, edgeEnds: ReadonlyArray<EdgeEnds>, edgeTopology: EdgeTopology, faceGeometry: FaceGeometry | null, faceSurfaces: ReadonlyArray<FaceSurface>, faceDescriptors: ReadonlyArray<FaceDescriptor>, facesAt: ReadonlyArray<number>, facesAmong: ReadonlyArray<FaceAmong>, faceInside: readonly [number, number, number] | null, faceNormal: readonly [number, number, number] | null, faceNearest: NearestPoint | null, smoothFaces: ReadonlyArray<number>, holds: boolean, where: ReadonlyArray<Place>, meets: boolean, distance: BodyDistance, signedDistances: ReadonlyArray<PointToSkin>, facesShare: Facing | null, faceStays: boolean, openEdges: number, fillet: Built, fullRound: FullRounded, chamfer: Built, shell: Shelled, draftFaces: Built, offsetFaces: Built, thicken: Built, sweep: Built, sweepPath: Built, screwSweep: Built, revolve: Built, revolveProfiles: Built, loftProfiles: Lofted, wrap: Built, extrudeSheet: Built, revolveSheet: Built, sweepSheet: Built, loftSheet: Built, stitch: Stitched, unstitch: Unstitched, reverseFaces: Built, patchRegions: Built, patchEdges: Built, trim: Built, split: SplitLumps, joinLumps: Built, untrim: Built, extend: Extended, ruled: Built, blend: Built, boundaryLoop: Built, boundaryNetwork: NetworkSurface, surfaceCorner: Built, matchSurface: Built, fairFaces: Faired, readStep: StepRead, writeStep: Bytes, writeStepAssembly: Bytes, meshToSolid: Built, section: ReadonlyArray<EdgeCurve>, sectionRegions: ReadonlyArray<SectionRegion>, silhouette: ReadonlyArray<EdgeCurve>, writeBodies: Bytes, readBodies: ReadonlyArray<BodyId>, fail: boolean, };
+
+/**
+ * A question about the part of a body at a point.
+ */
+export type AtPoint = { body: BodyId, at: readonly [number, number, number], };
+
+export type AtPoints = { body: BodyId, points: ReadonlyArray<readonly [number, number, number]>, };
+
+/**
+ * A point of an axis and the way it runs.
+ */
+export type Axis = { origin: readonly [number, number, number], direction: readonly [number, number, number], };
+
+export type Blend = { from: BlendSide, to: BlendSide, };
+
+export type BlendSide = { source: NamedBody, 
+/**
+ * By their midpoints.
+ */
+edges: ReadonlyArray<readonly [number, number, number]>, continuity: PatchContinuity, 
+/**
+ * The end of the chain nearer to this point is its start.
+ */
+seam: readonly [number, number, number] | null, };
+
+export type BodyDistance = { distance: number, 
+/**
+ * The closest point on the first body, and on the second.
+ */
+from: readonly [number, number, number], to: readonly [number, number, number], 
+/**
+ * One solid lies inside the other: they overlap, at distance 0.
+ */
+inner: boolean, };
 
 /**
  * A body of a session. A session gives each id out once, so a late release never frees another body.
@@ -22,6 +79,8 @@ export type BodyId = { session: number,
  * Below 2^53, so that JavaScript's numbers hold it exactly.
  */
 serial: number, };
+
+export type Boolean = { operation: BooleanOperation, target: RoledBody, tools: ReadonlyArray<RoledBody>, };
 
 export type BooleanOperation = "join" | "cut" | "intersect";
 
@@ -37,6 +96,24 @@ topology: Topology,
  * The solids in it.
  */
 pieces: number, };
+
+export type BoundaryLoop = { frame: Frame, sides: ReadonlyArray<BoundarySide>, 
+/**
+ * How far the middle bows along the normal, between two curves.
+ */
+crown: number, };
+
+export type BoundaryNetwork = { u: ReadonlyArray<NetworkCurve>, 
+/**
+ * Each crosses every curve of `u`; none lofts through those alone.
+ */
+v: ReadonlyArray<NetworkCurve>, };
+
+export type BoundarySide = { chain: ReadonlyArray<ProfileSegment>, 
+/**
+ * What refusals call it.
+ */
+label: string, continuity: PatchContinuity, };
 
 export type Bounds = { min: readonly [number, number, number], max: readonly [number, number, number], };
 
@@ -68,6 +145,52 @@ export type Built = { body: BodyId, topology: Topology, };
  */
 export type Bytes = Uint8Array;
 
+export type Chamfer = { body: BodyId, edges: EdgePick, size: ChamferSize, names?: FilletNames, 
+/**
+ * As a fillet's.
+ */
+namedOn?: ReadonlyArray<BodyId | null>, };
+
+export type ChamferCorner = "mitre" | "chamfer";
+
+/**
+ * `distance` back from the edge along both faces, or along the first with `distance2` along the second, or with the bevel
+ * at `angle` to the first.
+ */
+export type ChamferSize = { distance: number, distance2: number | null, angle: Radians | null, 
+/**
+ * The first face is the one that looks up most; with this, the other.
+ */
+flip: boolean, 
+/**
+ * Where all three edges of a corner are chamfered.
+ */
+corner: ChamferCorner, };
+
+export type CornerShape = { "kind": "fillet", radius: number, } | { "kind": "chamfer", distance: number, distance2: number | null, angle: Radians | null, flip: boolean, };
+
+export type CornerSide = { source: NamedBody, 
+/**
+ * What refusals call the body.
+ */
+name: string, 
+/**
+ * A point on what is kept.
+ */
+keep: readonly [number, number, number], };
+
+/**
+ * Which of the two bodies are cut back and sewn to what is built.
+ */
+export type CornerTrim = "both" | "first" | "none";
+
+/**
+ * The name of a face along a cut.
+ */
+export type CutRole = string | ReadonlyArray<string> | NameRule;
+
+export type CylinderAxis = { origin: readonly [number, number, number], axis: readonly [number, number, number], radius: number, };
+
 /**
  * For developers and agents. No sentence depends on it.
  */
@@ -89,6 +212,14 @@ attempts: ReadonlyArray<Tried>,
  */
 checks: ReadonlyArray<Tried>, 
 /**
+ * What each body it was given has, in the order of the request.
+ */
+given: ReadonlyArray<PartCount>, 
+/**
+ * The same of the last body it had built when it failed; null where it had built none.
+ */
+built: PartCount | null, 
+/**
  * What OCCT wrote to its messenger.
  */
 messages: ReadonlyArray<string>, memoryBytes: number, 
@@ -97,7 +228,22 @@ messages: ReadonlyArray<string>, memoryBytes: number,
  */
 liveBodies: number | null, build: string, };
 
+/**
+ * An angle in degrees.
+ */
+export type Degrees = number;
+
 export type Direction = "positive" | "negative";
+
+export type Distance = { a: BodyId, b: BodyId, 
+/**
+ * Only these faces of `a`; the whole body where it is left out.
+ */
+aFaces?: ReadonlyArray<number>, bFaces?: ReadonlyArray<number>, 
+/**
+ * Measures `a` as if it were moved by this.
+ */
+shift?: readonly [number, number, number], };
 
 /**
  * What an operation made, where it came from and what it took.
@@ -109,6 +255,72 @@ export type Done<T> = { value: T, history: History,
 notices: ReadonlyArray<Notice>, spent: Spent, };
 
 /**
+ *Numbers of 64 bits, which JavaScript gets as an array it owns.
+ */
+export type Doubles = Float64Array;
+
+export type DraftFaces = { source: NamedBody, faces: ReadonlyArray<DraftedFace>, 
+/**
+ * Each face turns about the line where it meets this plane.
+ */
+neutral: Plane, 
+/**
+ * Positive leans in along each face's `pull`.
+ */
+angle: Degrees, };
+
+export type DraftedFace = { index: number, pull: readonly [number, number, number], };
+
+/**
+ * An edge through a point.
+ */
+export type EdgeAt = { 
+/**
+ * Its midpoint.
+ */
+mid: readonly [number, number, number], curve: EdgeCurve, pieces: ReadonlyArray<SpacePiece>, 
+/**
+ * Whether it ends at the point.
+ */
+ends: boolean, 
+/**
+ * The way it runs there, where the point is an end or the midpoint.
+ */
+dir?: readonly [number, number, number], };
+
+/**
+ * A curve in space: exact for a line, a circle and an arc, points along any other.
+ */
+export type EdgeCurve = { "kind": "line", a: readonly [number, number, number], b: readonly [number, number, number], } | { "kind": "circle", center: readonly [number, number, number], normal: readonly [number, number, number], r: number, } | { "kind": "arc", center: readonly [number, number, number], normal: readonly [number, number, number], a: readonly [number, number, number], b: readonly [number, number, number], mid: readonly [number, number, number], } | { "kind": "other", 
+/**
+ * The kernel's word for its type.
+ */
+type: string, points: ReadonlyArray<readonly [number, number, number]>, };
+
+/**
+ * The two ends of an edge and the way its curve runs at each.
+ */
+export type EdgeEnds = { mid: readonly [number, number, number], start: readonly [number, number, number], startDir: readonly [number, number, number], end: readonly [number, number, number], endDir: readonly [number, number, number], };
+
+export type EdgeFacts = { 
+/**
+ * The faces it bounds: one for an open edge, or for a seam its face uses twice.
+ */
+faces: ReadonlyArray<number>, 
+/**
+ * The ends of an exactly straight edge.
+ */
+line: readonly [readonly [number, number, number], readonly [number, number, number]] | null, 
+/**
+ * How far the two faces' outward normals turn across it at its sharpest point; null where it has not two faces.
+ */
+turn: Degrees | null, 
+/**
+ * Whether the material's corner there points outward; null where that cannot be told.
+ */
+convex: boolean | null, };
+
+/**
  * An edge of a body, named by the faces it joins.
  */
 export type EdgeInfo = { index: number, role: string, of?: string, midpoint: readonly [number, number, number], };
@@ -116,17 +328,97 @@ export type EdgeInfo = { index: number, role: string, of?: string, midpoint: rea
 /**
  * Edges by their midpoints, or every edge.
  */
-export type EdgePick = AllEdges | ReadonlyArray<readonly [number, number, number]>;
+export type EdgePick = All | ReadonlyArray<readonly [number, number, number]>;
 
 /**
  * The points of one edge in `lines`, in the body's order of edges.
  */
 export type EdgeRange = { start: number, count: number, midpoint: readonly [number, number, number], };
 
+export type EdgeTopology = { edges: ReadonlyArray<EdgeFacts>, faces: ReadonlyArray<FaceLoops>, };
+
+export type ExactTriangles = { positions: Doubles, indices: Indices, };
+
+export type Extend = { source: NamedBody, 
+/**
+ * By their midpoints.
+ */
+edges: ReadonlyArray<readonly [number, number, number]>, mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions, };
+
+export type ExtendLimit = { "distance": number } | { "upTo": TrimTool } | { "bounds": true };
+
+export type ExtendMode = "natural" | "tangent" | "curvature" | "law";
+
+export type ExtendOptions = { 
+/**
+ * Of a `law` strip to the surface.
+ */
+angle: Radians, 
+/**
+ * The edges beside a moved one are lengthened to meet it.
+ */
+neighbours: boolean, solid: boolean, };
+
+export type Extended = { body: BodyId, topology: Topology, 
+/**
+ * What an extension by a distance runs through, where it does.
+ */
+meets?: ExtensionMeets, };
+
+export type ExtensionMeets = "own" | "unread" | "other";
+
 /**
  * How far a profile is extruded along its frame's normal.
  */
-export type Extent = { "type": "distance", distance: number, direction: Direction, } | { "type": "symmetric", distance: number, } | { "type": "span", low: number, high: number, taper?: readonly [number, number], firstBelow?: boolean, };
+export type Extent = { "type": "distance", distance: number, direction: Direction, } | { "type": "symmetric", distance: number, } | { "type": "span", low: number, high: number, taper?: readonly [Degrees, Degrees], firstBelow?: true, };
+
+export type Extrude = { profiles: ReadonlyArray<Profile>, frame: Frame, extent: Extent, };
+
+export type ExtrudeSheet = { chains: ReadonlyArray<ReadonlyArray<ProfileSegment>>, frame: Frame, extent: Extent, };
+
+/**
+ * One of several faces asked of together.
+ */
+export type FaceAmong = { 
+/**
+ * A point on it.
+ */
+inside: readonly [number, number, number], area: number, 
+/**
+ * Which of the others, by their place in the request, lie in its holes.
+ */
+round: ReadonlyArray<number>, 
+/**
+ * The body's faces it shares an edge with.
+ */
+beside: ReadonlyArray<number>, 
+/**
+ * The ways its surface's two parameters run at one place of them; zeros where one has none.
+ */
+axes: readonly [readonly [number, number, number], readonly [number, number, number]], };
+
+/**
+ * What tells a face again in another read of the same file.
+ */
+export type FaceDescriptor = { type: SurfaceKind, area: number, 
+/**
+ * Of a surface of revolution. Its direction has no sense of its own.
+ */
+axis?: Axis, 
+/**
+ * A cylinder's, a cone's where it is measured, a sphere's, a torus's larger one.
+ */
+radius?: number, };
+
+export type FaceGeometry = { 
+/**
+ * Its plane with the outward normal, where it is flat.
+ */
+plane: Plane | null, 
+/**
+ * The outer loop first.
+ */
+loops: ReadonlyArray<ReadonlyArray<EdgeCurve>>, };
 
 /**
  * A face of a body with its name.
@@ -150,6 +442,12 @@ also?: ReadonlyArray<string>,
  */
 mixed?: true, center: readonly [number, number, number], normal: readonly [number, number, number], };
 
+export type FaceLoops = { flat: boolean, 
+/**
+ * The edges of each loop in the order they run round the face, the outer loop first. A seam stands in its loop twice.
+ */
+loops: ReadonlyArray<ReadonlyArray<number>>, };
+
 export type FaceOrigin = { 
 /**
  * The face of what was made.
@@ -165,9 +463,53 @@ input: number,
 from: number, };
 
 /**
+ * Faces by their place in the body's order, or every face.
+ */
+export type FacePick = All | ReadonlyArray<number>;
+
+/**
  * The indices of one face's triangles, in the body's order of faces.
  */
 export type FaceRange = { start: number, count: number, center: readonly [number, number, number], };
+
+export type FaceSet = { body: BodyId, faces: ReadonlyArray<number>, 
+/**
+ * The names of all the body's faces, in its order.
+ */
+roles: ReadonlyArray<string>, };
+
+/**
+ * The solids that picked faces close in, or why they close in none.
+ */
+export type FaceSetAnswer = FaceSetTool | FaceSetRefusal;
+
+export type FaceSetRefusal = "open" | "empty" | "mixed";
+
+export type FaceSetTool = { 
+/**
+ * One solid for each pocket, hole or boss. A face that closes it where it opens on the body's face `r` is `mouth(r)`.
+ */
+tools: ReadonlyArray<RoledBody>, 
+/**
+ * Whether it is material of the body, which a copy is joined to, and not space, which a copy is cut from.
+ */
+joins: boolean, 
+/**
+ * The faces that were not picked and that the solids need to close.
+ */
+added: ReadonlyArray<number>, };
+
+export type FaceSlab = { body: BodyId, 
+/**
+ * A point on the face.
+ */
+at: readonly [number, number, number], 
+/**
+ * How far off the face the slab begins and ends, along its outward normal.
+ */
+from: number, to: number, };
+
+export type FaceStays = { a: BodyId, face: number, b: BodyId, other: number, between: ReadonlyArray<PickedFaces>, };
 
 /**
  * The surface a face lies on.
@@ -182,9 +524,9 @@ convex: boolean,
  */
 along: readonly [number, number], xDir: readonly [number, number, number], 
 /**
- * From where to where it reaches round the axis, in radians from `xDir`.
+ * From where to where it reaches round the axis, from `xDir`.
  */
-angles: readonly [number, number], fullTurn: boolean, 
+angles: readonly [Radians, Radians], fullTurn: boolean, 
 /**
  * Whether it is a rectangle in angle and height.
  */
@@ -194,9 +536,23 @@ rectangular: boolean,
  */
 holes: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>>, } | { "kind": "other", type: string, marks: ReadonlyArray<readonly [number, number, number]>, sizes: ReadonlyArray<number>, };
 
+export type FacesAt = { body: BodyId, at: readonly [number, number, number], 
+/**
+ * How near a face must be; a ten-thousandth of the body's size where it is left out, 1e-5 mm at least.
+ */
+within?: number, };
+
+export type FacesShare = { a: BodyId, face: number, b: BodyId, other: number, };
+
 export type Facing = "same" | "opposite";
 
-export type FailHow = "panic" | "panicHalfway" | "trap";
+export type Fail = { how: FailHow, 
+/**
+ * A body it asks the session for first.
+ */
+body?: BodyId, };
+
+export type FailHow = "panic" | "panicHalfway" | "trap" | "notFinite";
 
 export type FailedCall = { function: string, step: string, exception: string, message: string, };
 
@@ -219,8 +575,47 @@ input: string, debug: DebugRecord, };
 
 export type FailureKind = { "type": "refused", refusal: Refusal, } | { "type": "notBuilt", alerts: ReadonlyArray<Alert>, } | { "type": "stopped", stage: string, afterMs: number, } | { "type": "crashed", retried: boolean, } | { "type": "outOfMemory" } | { "type": "internal", unusable: boolean, };
 
+export type FairFaces = { source: NamedBody, faces: FacePick, options: FairOptions, };
+
+export type FairOptions = { 
 /**
- * How a fillet names its faces: the names of the body it rounds, and the rule for a face that a round made.
+ * The fraction of each step that is taken, above 0 and at most 1.
+ */
+strength: number, iterations: number, 
+/**
+ * Keeps the tangents at the face's edges as well.
+ */
+keepEdges: boolean, 
+/**
+ * The farthest a control point may move.
+ */
+tolerance: number, };
+
+export type FairReport = { energyBefore: number, energyAfter: number, steps: number, 
+/**
+ * The farthest a control point moved.
+ */
+movement: number, 
+/**
+ * The energy after each step.
+ */
+energyTrace: ReadonlyArray<number>, };
+
+export type Faired = { body: BodyId, topology: Topology, report: FairReport, };
+
+export type Fillet = { body: BodyId, edges: EdgePick, radius: number, 
+/**
+ * How the faces are named; the body's own numbered names where it is left out.
+ */
+names?: FilletNames, 
+/**
+ * Per picked edge the earlier body its midpoint was read from, null for the body itself.
+ */
+namedOn?: ReadonlyArray<BodyId | null>, };
+
+/**
+ * How a fillet names its faces: the names of the body it rounds, and the rule for a face that took the place of an edge, a
+ * corner or a face.
  */
 export type FilletNames = { topology: Topology, blend: NameRule, };
 
@@ -233,6 +628,14 @@ export type Floats = Float32Array;
  * A plane with its axes: `xDir`, `yDir` and `normal` are unit vectors square to each other.
  */
 export type Frame = { origin: readonly [number, number, number], xDir: readonly [number, number, number], yDir: readonly [number, number, number], normal: readonly [number, number, number], };
+
+export type FullRound = { body: BodyId, 
+/**
+ * One side, the end between them, the other side.
+ */
+faces: readonly [number, number, number], names?: FilletNames, };
+
+export type FullRounded = { body: BodyId, topology: Topology, radius: number, };
 
 /**
  * Where the parts of what was made came from.
@@ -248,26 +651,235 @@ faces: ReadonlyArray<FaceOrigin>, };
  */
 export type Indices = Uint32Array;
 
+export type JoinLumps = { lumps: ReadonlyArray<RoledBody>, 
+/**
+ * The split's `edges`.
+ */
+edges: SplitEdges, };
+
+export type KeptOrientation = "perpendicular" | "parallel";
+
 /**
  * How much is known of where parts came from.
  */
 export type Known = "exact" | "inferred" | "unknown";
+
+export type LoftProfiles = { 
+/**
+ * Ruled between two, smooth through more.
+ */
+sections: ReadonlyArray<LoftSection>, };
+
+export type LoftSection = { frame: Frame, profile: Profile, } | { point: readonly [number, number, number], };
+
+export type LoftSheet = { 
+/**
+ * All open or all closed. Ruled between two, smooth through more.
+ */
+sections: ReadonlyArray<PlacedChain>, options: SheetOptions, };
+
+export type Lofted = { body: BodyId, topology: Topology, 
+/**
+ * Flat walls of a smooth loft pass through each other, which OCCT takes for a valid body.
+ */
+crosses: boolean, };
+
+export type MatchSurface = { source: NamedBody, face: number, target: NamedBody, 
+/**
+ * Edges of the target, by their midpoints.
+ */
+edges: ReadonlyArray<readonly [number, number, number]>, order: PatchContinuity, 
+/**
+ * Built as before upstream's changes, for the steps recorded then.
+ */
+asSaved?: boolean, };
 
 /**
  * A body's measures. A surface body encloses nothing: its volume and centre are null.
  */
 export type Measures = { closed: boolean, volume_mm3: number | null, area_mm2: number, center_of_mass: readonly [number, number, number] | null, bbox: Bounds, faces: number, edges: number, };
 
+export type Meets = { a: BodyId, b: BodyId, };
+
+/**
+ * Triangles. A mesh body is JavaScript's own and has no id: a request that needs one brings it along.
+ */
+export type Mesh = { 
+/**
+ * x, y and z per point.
+ */
+positions: Doubles, 
+/**
+ * Three points per triangle, counter-clockwise seen from outside.
+ */
+indices: Indices, };
+
+export type MeshToSolid = { mesh: Mesh, tolerance: number, };
+
 /**
  * A naming rule as data: the name of what was replaced, between two texts.
  */
 export type NameRule = { before: string, after: string, };
 
-export type Notice = { code: string, detail: string, };
+/**
+ * A body with the names of its parts.
+ */
+export type NamedBody = { body: BodyId, topology: Topology, };
+
+/**
+ * An edge by its midpoint, with its name.
+ */
+export type NamedPoint = { at: readonly [number, number, number], role: string, };
+
+/**
+ * A question about a face near a place.
+ */
+export type NearFace = { body: BodyId, face: number, at: readonly [number, number, number], };
+
+export type NearestPoint = { at: readonly [number, number, number], normal: readonly [number, number, number], };
+
+export type NetworkCurve = { frame: Frame, chain: ReadonlyArray<ProfileSegment>, label: string, } | { point: readonly [number, number, number], label: string, };
+
+export type NetworkSurface = { body: BodyId, topology: Topology, 
+/**
+ * Why it does not run along an outer curve, or null.
+ */
+off: string | null, };
+
+export type Notice = { code: NoticeCode, 
+/**
+ * The sentence a user reads.
+ */
+detail: string, };
+
+export type NoticeCode = "cornerFlat" | "unchecked";
+
+/**
+ * A question about one body.
+ */
+export type OfBody = { body: BodyId, };
+
+/**
+ * A question about one face.
+ */
+export type OfFace = { body: BodyId, face: number, };
+
+/**
+ * Faces of a body with its names.
+ */
+export type OfFaces = { source: NamedBody, faces: FacePick, };
+
+export type OfTheseFaces = { body: BodyId, faces: ReadonlyArray<number>, };
+
+export type OffsetFaces = { source: NamedBody, faces: ReadonlyArray<number>, 
+/**
+ * 0 copies them.
+ */
+distance: number, 
+/**
+ * How near two offsets must meet to be joined.
+ */
+tolerance: number, 
+/**
+ * Takes each face's smooth chain of faces with it.
+ */
+chain: boolean, 
+/**
+ * A result that closes becomes a solid.
+ */
+solid: boolean, };
 
 export type Panic = { message: string, place: string, };
 
+/**
+ * A part of an input body.
+ */
+export type PartAt = { 
+/**
+ * The input body, counted from 0 in the order of the request; one it names twice counts once.
+ */
+input: number, kind: PartKind, 
+/**
+ * Its place among the input's distinct parts of that kind. For a face that is the topology's order.
+ */
+index: number, };
+
+/**
+ * How many distinct faces and edges a body has.
+ */
+export type PartCount = { faces: number, edges: number, };
+
+export type PartKind = "face" | "edge" | "corner";
+
+/**
+ * How a surface meets the face beside it.
+ */
+export type PatchContinuity = "g0" | "g1" | "g2";
+
+export type PatchEdge = { 
+/**
+ * Its midpoint.
+ */
+at: readonly [number, number, number], continuity: PatchContinuity, };
+
+export type PatchEdges = { 
+/**
+ * The body the edges are looked for on first, and the others the loop may run across.
+ */
+sources: ReadonlyArray<NamedBody>, edges: ReadonlyArray<PatchEdge>, 
+/**
+ * Points the patch passes through.
+ */
+points: ReadonlyArray<readonly [number, number, number]>, 
+/**
+ * How much fuller the middle is, by the loop's size.
+ */
+crown: number, 
+/**
+ * Built as before upstream's change of the crown, for the steps recorded then.
+ */
+asSaved?: boolean, };
+
+export type PatchRegions = { profiles: ReadonlyArray<Profile>, frame: Frame, };
+
 export type PickedFaces = { body: BodyId, faces: ReadonlyArray<number>, };
+
+export type Place = "in" | "on" | "out";
+
+export type PlacedChain = { frame: Frame, chain: ReadonlyArray<ProfileSegment>, };
+
+export type PlacedProduct = { product: number, 
+/**
+ * Three rows of four.
+ */
+placement: ReadonlyArray<number>, name: string, };
+
+/**
+ * An axis in a frame's plane, in the frame's coordinates.
+ */
+export type PlanarAxis = { origin: readonly [number, number], direction: readonly [number, number], };
+
+/**
+ * A path on a frame's plane, open or closed.
+ */
+export type PlanarPath = { frame: Frame, segments: ReadonlyArray<ProfileSegment>, };
+
+/**
+ * A point of a plane and the way it faces.
+ */
+export type Plane = { origin: readonly [number, number, number], normal: readonly [number, number, number], };
+
+export type PointToSkin = { 
+/**
+ * Negative inside the material.
+ */
+distance: number, closest: readonly [number, number, number], 
+/**
+ * A face that holds `closest`.
+ */
+face: number, };
+
+export type Primitive = { solid: PrimitiveSolid, frame: Frame, };
 
 /**
  * A basic solid by its sizes: a box's along the frame's x, y and normal.
@@ -295,25 +907,225 @@ export type ProfileSegment = { "kind": "line", from: readonly [number, number], 
 
 export type Purpose = "display" | "print";
 
+/**
+ * An angle in radians.
+ */
+export type Radians = number;
+
+export type ReadBodies = { file: Bytes, 
+/**
+ * The bytes hold one compound, and what it is made of are the bodies: OCCT's own writer takes one shape, so another
+ * program keeps the parts that several bodies share by putting them into one.
+ */
+apart?: boolean, };
+
+export type ReadStep = { file: Bytes, up: StepUp, frame: StepFrame, };
+
 export type Refusal = "input" | "unsupported" | "missing" | "request" | "restarting";
+
+/**
+ * A request that failed, with everything it was given, as one JSON file. The client writes and reads it
+ * (src/kernel/client/reproduction.ts). It holds the user's geometry.
+ */
+export type Reproduction = { 
+/**
+ * `nuocad-kernel-reproduction`.
+ */
+format: string, 
+/**
+ * 1.
+ */
+version: number, 
+/**
+ * The module it failed on.
+ */
+build: BuildInfo, 
+/**
+ * Everything the session was asked before, oldest first, where it was traced: for a failure that depends on it.
+ */
+before: ReadonlyArray<SavedCall>, 
+/**
+ * The bodies that were freed between the last of `before` and the request that failed.
+ */
+released: ReadonlyArray<BodyId>, 
+/**
+ * The request that failed.
+ */
+request: SavedRequest, 
+/**
+ * The deadline it had, in ms.
+ */
+deadlineMs: number | null, 
+/**
+ * The bodies the request names, where `before` is empty.
+ */
+bodies: SavedBodies, 
+/**
+ * Bodies that could not be saved: what the file lacks to fail again.
+ */
+missing: ReadonlyArray<BodyId>, 
+/**
+ * Whether nothing is missing.
+ */
+complete: boolean, failure: Failure, };
 
 /**
  * One operation, told by its `op`.
  */
-export type Request = { "op": "primitive", solid: PrimitiveSolid, frame: Frame, } | { "op": "extrude", profiles: ReadonlyArray<Profile>, frame: Frame, extent: Extent, } | { "op": "boolean", operation: BooleanOperation, target: RoledBody, tools: ReadonlyArray<RoledBody>, } | { "op": "fillet", body: BodyId, edges: EdgePick, radius: number, 
+export type Request = { "op": "primitive" } & Primitive | { "op": "extrude" } & Extrude | { "op": "boolean" } & Boolean | { "op": "lumps" } & OfBody | { "op": "transform" } & Transform | { "op": "faceSetTool" } & FaceSet | { "op": "faceSlab" } & FaceSlab | { "op": "measure" } & OfBody | { "op": "topology" } & OfBody | { "op": "tessellate" } & Tessellate | { "op": "triangles" } & Triangles | { "op": "edgeCurve" } & AtPoint | { "op": "edgePieces" } & AtPoint | { "op": "edgesAt" } & AtPoint | { "op": "edgeEnds" } & OfBody | { "op": "edgeTopology" } & OfBody | { "op": "faceGeometry" } & AtPoint | { "op": "faceSurfaces" } & OfBody | { "op": "faceDescriptors" } & OfBody | { "op": "facesAt" } & FacesAt | { "op": "facesAmong" } & OfTheseFaces | { "op": "faceInside" } & OfFace | { "op": "faceNormal" } & NearFace | { "op": "faceNearest" } & NearFace | { "op": "smoothFaces" } & OfFace | { "op": "holds" } & AtPoint | { "op": "where" } & AtPoints | { "op": "meets" } & Meets | { "op": "distance" } & Distance | { "op": "signedDistances" } & AtPoints | { "op": "facesShare" } & FacesShare | { "op": "faceStays" } & FaceStays | { "op": "openEdges" } & OfBody | { "op": "fillet" } & Fillet | { "op": "fullRound" } & FullRound | { "op": "chamfer" } & Chamfer | { "op": "shell" } & Shell | { "op": "draftFaces" } & DraftFaces | { "op": "offsetFaces" } & OffsetFaces | { "op": "thicken" } & Thicken | { "op": "sweep" } & Sweep | { "op": "sweepPath" } & SweepPath | { "op": "screwSweep" } & ScrewSweep | { "op": "revolve" } & Revolve | { "op": "revolveProfiles" } & RevolveProfiles | { "op": "loftProfiles" } & LoftProfiles | { "op": "wrap" } & Wrap | { "op": "extrudeSheet" } & ExtrudeSheet | { "op": "revolveSheet" } & RevolveSheet | { "op": "sweepSheet" } & SweepSheet | { "op": "loftSheet" } & LoftSheet | { "op": "stitch" } & Stitch | { "op": "unstitch" } & OfFaces | { "op": "reverseFaces" } & OfFaces | { "op": "patchRegions" } & PatchRegions | { "op": "patchEdges" } & PatchEdges | { "op": "trim" } & Trim | { "op": "split" } & Split | { "op": "joinLumps" } & JoinLumps | { "op": "untrim" } & Untrim | { "op": "extend" } & Extend | { "op": "ruled" } & Ruled | { "op": "blend" } & Blend | { "op": "boundaryLoop" } & BoundaryLoop | { "op": "boundaryNetwork" } & BoundaryNetwork | { "op": "surfaceCorner" } & SurfaceCorner | { "op": "matchSurface" } & MatchSurface | { "op": "fairFaces" } & FairFaces | { "op": "readStep" } & ReadStep | { "op": "writeStep" } & WriteStep | { "op": "writeStepAssembly" } & WriteStepAssembly | { "op": "meshToSolid" } & MeshToSolid | { "op": "section" } & Section | { "op": "sectionRegions" } & SectionRegions | { "op": "silhouette" } & Silhouette | { "op": "writeBodies" } & WriteBodies | { "op": "readBodies" } & ReadBodies | { "op": "fail" } & Fail;
+
+export type Revolve = { section: ProfileLoop, frame: Frame, axis: PlanarAxis, 
 /**
- * How the faces are named; the body's own numbered names where it is left out.
+ * Above 0 and at most 360, counter-clockwise about the axis.
  */
-names?: FilletNames, 
+angle: Degrees, };
+
+export type RevolveProfiles = { profiles: ReadonlyArray<Profile>, frame: Frame, axis: PlanarAxis, span: RevolveSpan, };
+
+export type RevolveSheet = { chains: ReadonlyArray<ReadonlyArray<ProfileSegment>>, frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: SheetOptions, };
+
 /**
- * Per picked edge the earlier body its midpoint was read from, null for the body itself.
+ * Where a turn runs. Its positive sense carries what is turned toward the frame's normal.
  */
-namedOn?: ReadonlyArray<BodyId | null>, } | { "op": "tessellate", body: BodyId, purpose: Purpose, tolerance: number, } | { "op": "measure", body: BodyId, } | { "op": "topology", body: BodyId, } | { "op": "faceSurfaces", body: BodyId, } | { "op": "meets", a: BodyId, b: BodyId, } | { "op": "transform", body: BodyId, matrix: ReadonlyArray<number>, } | { "op": "facesShare", a: BodyId, face: number, b: BodyId, other: number, } | { "op": "faceStays", a: BodyId, face: number, b: BodyId, other: number, between: ReadonlyArray<PickedFaces>, } | { "op": "readStep", file: Bytes, up: StepUp, frame: StepFrame, } | { "op": "writeBody", body: BodyId, } | { "op": "readBody", file: Bytes, } | { "op": "fail", how: FailHow, };
+export type RevolveSpan = { start: Degrees, sweep: Degrees, } | { toPoint: readonly [number, number, number], } | { toPlane: Plane, };
 
 /**
  * A body and the name of each of its faces, in its order of faces.
  */
 export type RoledBody = { body: BodyId, faceRoles: ReadonlyArray<string>, };
+
+export type Ruled = { source: NamedBody, 
+/**
+ * By their midpoints.
+ */
+edges: ReadonlyArray<readonly [number, number, number]>, options: RuledOptions, };
+
+export type RuledMode = { "kind": "normal" } | { "kind": "tangent" } | { "kind": "angle", angle: Radians, reference: readonly [number, number, number] | null, } | { "kind": "direction", direction: readonly [number, number, number], };
+
+export type RuledOptions = { distance: number, mode: RuledMode, 
+/**
+ * The face the directions come from; null: the one beside the most picked edges.
+ */
+face: number | null, flip: boolean, solid: boolean, };
+
+/**
+ * Bodies in one stream, so that parts they share stay shared.
+ */
+export type SavedBodies = { 
+/**
+ * The ids the requests call them by, in the stream's order.
+ */
+ids: ReadonlyArray<BodyId>, 
+/**
+ * What `writeBodies` answers, as base64; empty where there is none.
+ */
+file: string, };
+
+/**
+ * A request that went before, and what came of it.
+ */
+export type SavedCall = { 
+/**
+ * The bodies that were freed since the request before it.
+ */
+released: ReadonlyArray<BodyId>, request: SavedRequest, deadlineMs: number | null, 
+/**
+ * The bodies it made, in the order they stand in its answer.
+ */
+made: ReadonlyArray<BodyId>, 
+/**
+ * Its times; null where it failed.
+ */
+spent: Spent | null, };
+
+/**
+ * A request as the module was given it: the text, and the buffers beside it as base64.
+ */
+export type SavedRequest = { 
+/**
+ * A `Request` whose arrays are the places of their buffers.
+ */
+json: unknown, buffers: ReadonlyArray<string>, };
+
+export type ScrewSweep = { section: ProfileLoop, frame: Frame, axis: Axis, 
+/**
+ * How far it moves along the axis in one turn; negative for a left-handed screw.
+ */
+pitch: number, 
+/**
+ * Counter-clockwise about the axis.
+ */
+turns: number, };
+
+export type Section = { body: BodyId, frame: Frame, 
+/**
+ * Only the face that holds this point is cut.
+ */
+faceAt?: readonly [number, number, number], };
+
+/**
+ * One region of a section, its holes taken away.
+ */
+export type SectionRegion = { area_mm2: number, 
+/**
+ * Of the outer loop and the holes.
+ */
+perimeter_mm: number, centroid: readonly [number, number, number], holes: number, };
+
+export type SectionRegions = { body: BodyId, plane: Plane, };
+
+export type SheetOptions = { 
+/**
+ * Each face looks the way the curve's direction crossed with the frame's normal does; else as OCCT leaves it.
+ */
+faced: boolean, 
+/**
+ * A result that closes becomes a solid.
+ */
+solid: boolean, };
+
+/**
+ * As `SweepOrientation`, a direction written as it is.
+ */
+export type SheetOrientation = KeptOrientation | readonly [number, number, number];
+
+export type Shell = { body: BodyId, 
+/**
+ * The faces left open; none leaves a closed cavity.
+ */
+open: ReadonlyArray<number>, options: ShellOptions, names?: ShellNames, };
+
+export type ShellDirection = "inside" | "outside" | "both";
+
+/**
+ * How a shell names its faces: the names of the body it hollows, and from a face's name that of its wall's inner side and
+ * of the side of the opening cut through it.
+ */
+export type ShellNames = { topology: Topology, inner: NameRule, opening: NameRule, };
+
+export type ShellOptions = { thickness: number, direction: ShellDirection, 
+/**
+ * Opens every face an opened one runs smoothly into as well.
+ */
+tangentChain: boolean, };
+
+export type Shelled = { body: BodyId, topology: Topology, 
+/**
+ * The solids in it, which a cavity can cut apart.
+ */
+pieces: number, };
+
+export type Silhouette = { body: BodyId, frame: Frame, };
+
+/**
+ * A path in space: pieces end to end, open or closed.
+ */
+export type SpacePath = { pieces: ReadonlyArray<SpacePiece>, };
+
+/**
+ * A piece of a path in space, with the id of the curve it came from.
+ */
+export type SpacePiece = { "kind": "line", from: readonly [number, number, number], to: readonly [number, number, number], curveId: string, } | { "kind": "arc", center: readonly [number, number, number], x: readonly [number, number, number], y: readonly [number, number, number], radius: number, start: Degrees, end: Degrees, curveId: string, } | { "kind": "bezier", points: ReadonlyArray<readonly [number, number, number]>, weights?: ReadonlyArray<number>, curveId: string, };
 
 /**
  * What an operation took.
@@ -324,12 +1136,86 @@ export type Spent = { ms: number, stages: ReadonlyArray<StageTime>,
  */
 asked: number | null, };
 
+export type Split = { source: NamedBody, 
+/**
+ * One after another.
+ */
+cuts: ReadonlyArray<SplitCut>, 
+/**
+ * The keys (`SplitLump`) there may be: a cut that would make only others is not made there. Any where it is left out.
+ */
+sides?: ReadonlyArray<string>, };
+
+export type SplitCut = { tool: SplitTool, role: CutRole, 
+/**
+ * The sentence a split is refused with whose cut goes through no piece the cuts before it left; null: it may miss.
+ */
+refusal: string | null, };
+
+/**
+ * The names a split gives a surface body's edges.
+ */
+export type SplitEdges = { 
+/**
+ * Those the cuts opened, then the body's own.
+ */
+named: ReadonlyArray<NamedPoint>, 
+/**
+ * How near a midpoint has to lie to be the one named, in mm: it goes by the size of the body that was split.
+ */
+within: number, };
+
+/**
+ * One connected piece of a split body.
+ */
+export type SplitLump = { 
+/**
+ * The piece alone. It may share faces with the others.
+ */
+body: BodyId, faceRoles: ReadonlyArray<string>, 
+/**
+ * On which side of each cut it lies: `+` or `-` per cut.
+ */
+key: string, 
+/**
+ * Its volume, or a surface's area.
+ */
+size: number, center: readonly [number, number, number], };
+
+/**
+ * What the cuts of a split left.
+ */
+export type SplitLumps = { 
+/**
+ * How many connected pieces the body was in before.
+ */
+had: number, lumps: ReadonlyArray<SplitLump>, 
+/**
+ * For `joinLumps`, which names the edges of a surface body by them.
+ */
+edges: SplitEdges, };
+
+export type SplitTool = { "kind": "plane", origin: readonly [number, number, number], normal: readonly [number, number, number], } | { "kind": "surface", body: BodyId, face: number, } | { "kind": "faces", body: BodyId, faces: FacePick, } | { "kind": "curves", chain: ReadonlyArray<ProfileSegment>, frame: Frame, extend: boolean, };
+
 export type StageTime = { stage: string, ms: number, };
+
+export type StepBody = { name: string, body: StepSource, look?: StepLook | null, 
+/**
+ * Looks of single faces.
+ */
+faces?: ReadonlyArray<readonly [number, StepLook]>, };
 
 /**
  * Where a file's bodies are left: where the file places them, or each in its own part's frame.
  */
 export type StepFrame = "file" | "part";
+
+/**
+ * A colour as `#rrggbb` (sRGB), and how far it covers: 0 is clear, 1 is solid.
+ */
+export type StepLook = { color: string, opacity: number, };
+
+export type StepProduct = { name: string, bodies: ReadonlyArray<StepBody>, children: ReadonlyArray<PlacedProduct>, };
 
 /**
  * The bodies of a STEP file: its solids, then the shells that lie in none.
@@ -340,7 +1226,7 @@ export type StepRead = { shapes: ReadonlyArray<StepShape>,
  */
 leftOut: number, };
 
-export type StepShape = { body: BodyId, topology: Topology, solid: boolean, 
+export type StepShape = { body: StepSource, topology: Topology, solid: boolean, 
 /**
  * Whether the checker finds nothing wrong with it.
  */
@@ -355,9 +1241,94 @@ entity: number | null,
 location: ReadonlyArray<number> | null, };
 
 /**
+ * A body of the session; or a mesh, which a file holds as triangles.
+ */
+export type StepSource = BodyId | Mesh;
+
+/**
  * The axis that points up in a file.
  */
 export type StepUp = "z" | "y";
+
+export type Stitch = { parts: ReadonlyArray<NamedBody>, 
+/**
+ * How near two edges must be; 0 for one from the bodies' size.
+ */
+tolerance: number, 
+/**
+ * A result that closes stays a surface body.
+ */
+staysSurface: boolean, 
+/**
+ * Counts the edges that faces of two parts share.
+ */
+countSeams: boolean, };
+
+export type Stitched = { body: BodyId, topology: Topology, 
+/**
+ * Its open edges.
+ */
+open: number, 
+/**
+ * The edges that faces of two parts share, where they were counted.
+ */
+seams: number | null, };
+
+export type SurfaceCorner = { a: CornerSide, b: CornerSide, shape: CornerShape, trim: CornerTrim, };
+
+export type SurfaceKind = "plane" | "cylinder" | "cone" | "sphere" | "torus" | "bspline" | "other";
+
+export type Sweep = { 
+/**
+ * In coordinates at the path's start: x along the path's tangent × `binormal`, y along `binormal`.
+ */
+section: ProfileLoop, path: PlanarPath, binormal: readonly [number, number, number], };
+
+/**
+ * How a section turns along its path.
+ */
+export type SweepOrientation = "perpendicular" | "parallel" | { "direction": readonly [number, number, number] };
+
+export type SweepPath = { 
+/**
+ * Used where it lies.
+ */
+section: SweepSection, path: SpacePath, orientation: SweepOrientation, 
+/**
+ * How far the section turns about the path over its length, evenly along it.
+ */
+twist?: Degrees, 
+/**
+ * Built as before the corners were ported, for the steps recorded then.
+ */
+asSaved?: boolean, };
+
+/**
+ * A closed region to sweep, in its frame's coordinates.
+ */
+export type SweepSection = { frame: Frame, outer: ProfileLoop, holes: ReadonlyArray<ProfileLoop>, 
+/**
+ * The name of the wall a curve grows, from the curve's id; `side:<curve id>` where it is left out.
+ */
+wallRole?: NameRule, };
+
+export type SweepSheet = { chains: ReadonlyArray<ReadonlyArray<ProfileSegment>>, frame: Frame, path: PlanarPath, options: SweepSheetOptions, };
+
+export type SweepSheetOptions = { orientation: SheetOrientation, 
+/**
+ * The curves' scale at the path's end, growing evenly along it; 1 where it is left out.
+ */
+scale?: number, 
+/**
+ * As in `SheetOptions`.
+ */
+faced: boolean, solid: boolean, };
+
+export type Tessellate = { body: BodyId, purpose: Purpose, 
+/**
+ * How far the triangles may lie from the exact surface.
+ */
+tolerance: number, };
 
 /**
  * A body's triangles.
@@ -376,6 +1347,16 @@ indices: Indices, faces: ReadonlyArray<FaceRange>,
  */
 lines: Floats, edges: ReadonlyArray<EdgeRange>, } | { "purpose": "print", positions: Floats, indices: Indices, faces: ReadonlyArray<FaceRange>, };
 
+export type Thicken = { source: NamedBody, 
+/**
+ * Along the faces' normals; negative against them.
+ */
+thickness: number, 
+/**
+ * Half to each side.
+ */
+symmetric: boolean, };
+
 /**
  * The named parts of a body, each list in the order the API defines: faces as the body holds them, edges and corners by
  * name.
@@ -386,9 +1367,67 @@ export type Topology = { faces: ReadonlyArray<FaceInfo>, edges: ReadonlyArray<Ed
  */
 vertices?: ReadonlyArray<VertexInfo>, };
 
+export type Transform = { body: BodyId, 
+/**
+ * Three rows of four: a rigid placement or a reflection.
+ */
+matrix: ReadonlyArray<number>, };
+
+export type Triangles = { body: BodyId, tolerance: number, };
+
 export type Tried = { what: string, outcome: string, };
+
+export type Trim = { source: NamedBody, tool: TrimTool, keep: TrimKeep, };
+
+export type TrimKeep = { "side": readonly [number, number, number] } | { "regions": ReadonlyArray<readonly [number, number, number]> };
+
+export type TrimTool = { "kind": "plane", origin: readonly [number, number, number], normal: readonly [number, number, number], } | { "kind": "sheet", body: BodyId, sides?: boolean, } | { "kind": "surface", body: BodyId, face: number, } | { "kind": "curves", chains: ReadonlyArray<ReadonlyArray<ProfileSegment>>, frame: Frame, along: readonly [number, number, number], };
+
+export type Unstitched = { taken: Built, 
+/**
+ * What is left of the body; null where nothing is.
+ */
+rest: Built | null, };
+
+export type Untrim = { source: NamedBody, face: number, 
+/**
+ * The holes to take away, each by a point on it, or every one.
+ */
+holes: EdgePick, 
+/**
+ * Also gives the face its surface's whole span.
+ */
+outer: boolean, 
+/**
+ * Replaces the face in the body; else it is a surface body alone.
+ */
+inPlace: boolean, };
 
 /**
  * A corner of a body, named by the faces that meet there.
  */
 export type VertexInfo = { index: number, role: string, of?: string, point: readonly [number, number, number], };
+
+export type Wrap = { profiles: ReadonlyArray<Profile>, 
+/**
+ * A plane that touches the wall. Lengths across its line of contact become lengths along the wall.
+ */
+frame: Frame, wall: CylinderAxis, 
+/**
+ * The radii between which the solid lies.
+ */
+from: number, to: number, };
+
+export type WriteBodies = { bodies: ReadonlyArray<BodyId>, };
+
+export type WriteStep = { product: string, bodies: ReadonlyArray<StepBody>, };
+
+export type WriteStepAssembly = { 
+/**
+ * Each is written once, however often it is placed.
+ */
+products: ReadonlyArray<StepProduct>, 
+/**
+ * The one the file is of, by its place in `products`.
+ */
+root: number, };

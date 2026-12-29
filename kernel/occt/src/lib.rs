@@ -11,7 +11,7 @@ mod read;
 mod shape;
 
 pub use build::{Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, closed_solid, draft, face_on, flat_face, line, primitive, prism, spline, wire};
-pub use files::{Step, read_shape, write_shape};
+pub use files::{Step, read_shapes, write_shapes};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
@@ -102,6 +102,20 @@ pub fn clear_debug() {
 pub fn messages() -> Vec<String> {
     // SAFETY: as `text` says.
     text(unsafe { ffi::nk_messages() }).lines().map(str::to_owned).collect()
+}
+
+/// What the last boolean or round said is at fault: OCCT's own word, and the parts it names. A part of an input is that
+/// part itself.
+pub fn alerts() -> Vec<(String, Shapes)> {
+    // SAFETY: the shim answers as many as it counts.
+    let one = |at| unsafe { (text(ffi::nk_alert_code(at)), shape::list(|out| ffi::nk_alert_parts(at, out)).unwrap_or_default()) };
+    (0..unsafe { ffi::nk_alerts_count() }).map(one).collect()
+}
+
+/// Forgets them, with the shapes they hold.
+pub fn clear_alerts() {
+    // SAFETY: it takes nothing.
+    unsafe { ffi::nk_alerts_clear() }
 }
 
 /// When the running operation should stop, on the clock of `now`; none for never.

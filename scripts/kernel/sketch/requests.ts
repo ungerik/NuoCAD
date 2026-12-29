@@ -36,7 +36,7 @@ const near = (a: number | null | undefined, b: number) => a !== null && a !== un
 /** The kind of a failure, or its refusal. */
 const why = (r: SketchResult<unknown>) => (r.ok ? "ok" : r.failure.kind.type === "refused" ? r.failure.kind.refusal : r.failure.kind.type);
 /** The constraints a failure names. */
-const named = (r: SketchResult<unknown>) => (!r.ok && r.failure.kind.type === "notBuilt" ? r.failure.kind.alerts.flatMap((a) => a.parts).sort() : []);
+const named = (r: SketchResult<unknown>) => (!r.ok && r.failure.kind.type === "notBuilt" ? r.failure.kind.alerts.flatMap((a) => a.constraints).sort() : []);
 /** An answer without what it took, which is another time each time. */
 const told = (r: SketchResult<unknown>) => JSON.stringify(r.ok ? r.value : [r.failure.operation, r.failure.kind, r.failure.detail, r.failure.input, r.failure.debug.attempts, r.failure.debug.panic]);
 
@@ -121,7 +121,7 @@ const onward = (r: SketchResult<SketchAnswerTo<Solve>>) => {
 const drags = [[-0.2, -14.8], [12, -12], [5, -9], [20, 12], [14, 30]].map((to) => solve(corner, { toward: { points: [["t", to as [number, number]]], radii: [] } }));
 check("a fillet stays between its lines wherever one of them is dragged", drags.every((r) => r.ok && onward(r) >= 0), drags.map((r) => [onward(r), r]));
 const mirrored = [-20, -60, -89].map((degrees) => solve({ ...corner, constraints: [...corner.constraints, { id: "k5", kind: { kind: "line_angle", curve: "l2", value: (degrees * Math.PI) / 180 } }] }));
-check("a corner that comes out mirrored is a failure that names its tangents", mirrored.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: ["k2", "k3"] }] })), mirrored);
+check("a corner that comes out mirrored is a failure that names its tangents", mirrored.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: [], constraints: ["k2", "k3"] }] })), mirrored);
 // The same with the upright line's end on a circle, whose radius is dragged until that end is below the fillet.
 const onRim: Sketch = {
   points: [...corner.points, point("m", 12, 20, true)],
@@ -129,7 +129,7 @@ const onRim: Sketch = {
   constraints: [...corner.constraints, ...held({ k5: { kind: "vertical", curve: "l2" }, k6: { kind: "point_on_curve", point: "t", curve: "rim" } })],
 };
 const grown = [24, 30, 40].map((r) => solve(onRim, { toward: { points: [["m", [12, 20]]], radii: [["rim", r]] } }));
-check("a radius dragged until a corner is mirrored is refused by the corner's tangents", grown.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: ["k2", "k3"] }] })), grown);
+check("a radius dragged until a corner is mirrored is refused by the corner's tangents", grown.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: [], constraints: ["k2", "k3"] }] })), grown);
 
 // NuoCAD's fixes to upstream's solver (kernel/sketch/patches).
 const cubic = (id: string, ...points: string[]): SketchCurve => ({ id, type: "spline", points, control: true, degree: 3, periodic: false });

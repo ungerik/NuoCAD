@@ -959,6 +959,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
+- **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
+  scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
+  families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
+  `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
+  brings into replay; and measuring the module's size again after KM2's first family.
+
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
   kernel in Rust and TypeScript types generated from it; it replaces replicad and its OCCT build. The Rust API starts
@@ -1066,9 +1072,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   NVIDIA's, and one part of it was under "MIT OR Apache-2.0" before it moved into solidcore's workspace (the
   plan, "The geometry that follows solidcore"). A yes makes `kernel/geom-solidcore` smaller; no step waits for
   it.
-- **Before the first built module is published** (step KM1): the root `LICENSE`, `NOTICE` and `package.json`
-  put everything of NuoCAD's under the Business Source License today and have to name `kernel/` as licensed
-  apart; nuocad.com's written offer has to cover what linking NuoCAD's code with OCCT again takes.
+- **Before the first built module is published**: the root `LICENSE`, `NOTICE` and `package.json` now name
+  `kernel/`, `src/kernel/client/` and `src/kernel/generated/` as licensed apart (step KM1, 2026-12-28); only
+  nuocad.com's written offer remains to cover what linking NuoCAD's code with OCCT again takes (step KM3).
 - **To observe (owner, 2026-12-27: not built, kept in view):**
   - Recovery from a kernel crash by itself (the plan's step KM6, "Crashes and recovery"): a record of every body
     outside the kernel, a fresh kernel after a WebAssembly trap, and the same change retried once. Worth taking up

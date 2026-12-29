@@ -25,6 +25,9 @@ Offering NuoCAD to third parties outside your organization as part of a product 
 or paid — requires a commercial licence. Each version converts to Apache License 2.0 four years
 after its first public distribution under the BSL.
 
+The geometry kernel (`kernel/`, `src/kernel/client/`, `src/kernel/generated/`) is under the MIT licence or the Apache
+License 2.0 instead ([LICENSE](LICENSE) says exactly what), and so are contributions to it.
+
 The CLA lets the maintainer include your work in both the public and commercial versions of
 NuoCAD. Third-party material remains subject to its own terms.
 

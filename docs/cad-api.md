@@ -620,7 +620,7 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves; 2026-12-25), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
+- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves into its connected pieces, of which joinLumps makes the bodies wanted; 2026-12-25, in two calls since 2026-12-28), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
   offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), measure,
   tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, edgePieces, edgesAt, edgeEnds, faceNearest, smoothFaces,
@@ -628,9 +628,9 @@ upstream at `b01cd951`):
   facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), holds (whether a point is in a body or on its faces), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
   point on each, optionally with the first body shifted; 2026-12-18), signedDistances (how far points lie from a closed
-  solid's skin, negative inside its material, with the closest point and its face; 2026-12-25), the optional memoryBytes
+  solid's skin, negative inside its material, with the closest point and its face; 2026-12-25), memoryBytes
   (what the kernel's memory takes now, of OCCT's 4 GB: past 3 GB, `inspect.parameter_variants` and
-  `inspect.parameter_sweep` stop with `KernelFailed` if it grew during the call; 2026-12-25), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22), triangles (a body's own triangles in double precision), where (whether a point is in, on or outside a body) and draftFaces (chosen faces leaned about a plane; all three for `solid.rib` and `solid.web`, 2026-12-25) and revolve
+  `inspect.parameter_sweep` stop with `KernelFailed` if it grew during the call; 2026-12-25), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22), triangles (a body's own triangles in double precision), where (whether each of many points is in, on or outside a body) and draftFaces (chosen faces leaned about a plane; all three for `solid.rib` and `solid.web`, 2026-12-25) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
@@ -644,7 +644,10 @@ patchEdges, trim, untrim, extend, ruled, blend, boundaryLoop, boundaryNetwork, s
 chamfer), matchSurface and fairFaces, and revolveProfiles, revolveSheet, sweepSheet, loftProfiles and
 loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths are in mm; the command API
   takes angles in degrees, while internal `GeometryKernel` methods take radians or degrees as typed in `src/kernel/types.ts`
-  and adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`).
+  and adapters convert. Names an operation gives are rules as data (`NameRule`: a text before the replaced name and one
+  after it), never functions, and what a user should hear of a result is a `Notice` in its `notices` (2026-12-28).
+  Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`). Every method is also a request to NuoCAD's own kernel module
+  ([kernel-api.md](kernel-api.md)), which has 13 of them so far and which the app does not use yet.
 - `SketchSolver` (`src/sketch/solver.ts`): `solve`, optional `determined` and `freedoms`, with `SolveReport { status, dof, redundant, conflicting,
   solver, reason? }` (`solveAfterValueEdit` remains in draft `spec/cad-api.ts` only). Implementation: `PlanegcsSolver` first (gate uc2b), the ported LM solver later.
 - `ExpressionEvaluator`: `evaluate(expr, parameters)` in mm and degrees, `references(expr)` for the

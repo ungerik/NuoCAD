@@ -6,6 +6,7 @@
 #include <Message_ProgressIndicator.hxx>
 #include <Standard_Handle.hxx>
 #include <TopoDS_Shape.hxx>
+#include <string>
 #include <vector>
 
 struct nk_shape {
@@ -35,6 +36,14 @@ int caught(const char* function) noexcept;
 struct NotBuilt {
   const char* sentence;
 };
+
+/// What an algorithm says is at fault, with the parts it names.
+struct Alert {
+  std::string code;
+  std::vector<TopoDS_Shape> parts;
+};
+/// Those of the algorithm that ran last. One that starts clears them.
+std::vector<Alert>& alerts();
 
 /// The indicator that ends a running algorithm at the deadline. OCCT asks it at points of its own choosing.
 Handle(Message_ProgressIndicator) indicator();
