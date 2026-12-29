@@ -23,7 +23,7 @@ describe("sketch.solve on the bracket", () => {
   it("reports the bracket as solved with 5 degrees of freedom and 2 profiles", () => {
     const ops = new PilotCadOps(kernel, solver);
     bracket(ops);
-    expect(must(ops.sketch.solve({}))).toEqual({ status: "solved", dof: 5, failing: [], redundant: [], solver: "planegcs", profiles: 2 });
+    expect(must(ops.sketch.solve({}))).toEqual({ status: "solved", dof: 5, failing: [], redundant: [], solver: "solidcraft", profiles: 2 });
   });
 });
 
@@ -68,8 +68,8 @@ describe("what stage 1 adds to sketch.inspect", () => {
   // Value: protects=which coordinates are still free per point and per circle, from solver probes (criterion 11): the
   // inner corners can move in y only, the circle's centre in x and y, its radius too, and l1's ends nothing;
   // fails_when=free names a coordinate whose pinning removes no freedom, or a determined point is reported free;
-  // why_new=free is stage 1's; seam=PilotCadOps over PlanegcsSolver.freedoms; no_claim=points with one freedom along a
-  // slanted line (tests/planegcs.test.ts).
+  // why_new=free is stage 1's; seam=PilotCadOps over KernelSolver.freedoms; no_claim=points with one freedom along a
+  // slanted line (tests/sketch-solver.test.ts).
   it("names the free coordinates of every point and circle", () => {
     const ops = new PilotCadOps(kernel, solver);
     bracket(ops);
@@ -83,8 +83,8 @@ describe("what stage 1 adds to sketch.inspect", () => {
     expect(s.curves.find((c) => c.id === "l1")).toMatchObject({ free: [], fully_constrained: true });
   });
 
-  // Value: protects=a sketch past the probe budget leaves `free` off rather than running hundreds of solves (criterion
-  // 12), as #23's report says determination "skipped"; fails_when=the budget is not applied (the worker would hang), or
+  // Value: protects=a sketch past FREEDOM_PROBES (replay.ts) leaves `free` off rather than asking hundreds of questions
+  // (criterion 12), while what is determined is still measured; fails_when=the budget is not applied (the worker would hang), or
   // `free` is left stale on an entity; why_new=free is stage 1's; seam=PilotCadOps.read; no_claim=the budget's value.
   it("leaves free off past the probe budget", () => {
     const ops = new PilotCadOps(kernel, solver);
@@ -92,7 +92,7 @@ describe("what stage 1 adds to sketch.inspect", () => {
     for (let i = 0; i < 40; i++) must(ops.sketch.rectangleTwoPoint({ p0: [(i % 8) * 20, Math.floor(i / 8) * 20], p1: [(i % 8) * 20 + 10, Math.floor(i / 8) * 20 + 10] }, meta(ops, `plate ${i}`)));
     const s = must(ops.sketch.inspect({}));
     expect(s.points.length).toBeGreaterThanOrEqual(160);
-    expect(s.determination).toBe("skipped");
+    expect(s.determination).toBe("measured");
     for (const e of [...s.points, ...s.curves]) expect("free" in e).toBe(false);
   });
 

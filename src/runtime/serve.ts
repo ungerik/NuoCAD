@@ -1,5 +1,5 @@
-// What an embedding app's worker calls (`nuocad/worker`): serves a CadRuntime from the worker, loading OCCT and planegcs
-// from the .wasm URLs the host's bundler emitted. How requests are answered, and while OCCT still loads, is in answer.ts.
+// What an embedding app's worker calls (`nuocad/worker`): serves a CadRuntime from the worker, loading OCCT from
+// the .wasm URL the host's bundler emitted, and the sketch solver. How requests are answered, and while OCCT still loads, is in answer.ts.
 
 import type { OpsOptions } from "../ops/cadops.js";
 import { serveLoading, type WorkerScope } from "./answer.js";

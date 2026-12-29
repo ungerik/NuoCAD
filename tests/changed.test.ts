@@ -1,5 +1,6 @@
 // The change report and notices on every mutation result (docs/plans/2026-11-21-agent-interface.md, stage 1, part 1c,
-// criteria 17 to 26), through PilotCadOps as an agent calls it. Positions after a solve are the planegcs solver's.
+// criteria 17 to 26), through PilotCadOps as an agent calls it. A line with both ends
+// free grows by as much at each.
 
 import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
@@ -23,8 +24,8 @@ describe("the change report of a sketch edit", () => {
     const row = sketchRow(r);
     expect(row.change).toBe("changed");
     expect(row.moved!.map((m) => m.point)).toEqual(["l3.end", "l4.end"]);
-    expectClose([...row.moved![0]!.from, ...row.moved![0]!.to], [10, 10, 10, -33.261], 0.001);
-    expectClose([...row.moved![1]!.from, ...row.moved![1]!.to], [10, 40, 10, 65.739], 0.001);
+    expectClose([...row.moved![0]!.from, ...row.moved![0]!.to], [10, 10, 10, -24.5], 1e-6);
+    expectClose([...row.moved![1]!.from, ...row.moved![1]!.to], [10, 40, 10, 74.5], 1e-6);
     expect(row.profiles).toMatchObject({ before: 1, after: 3 });
     expect(row.dof).toEqual({ before: 10, after: 9 });
     expect(r.notices).toEqual([expect.objectContaining({ code: "profiles_changed", what: "the regions of the sketch changed although no curve was added or removed: 1 before, 3 after" })]);
@@ -268,7 +269,7 @@ describe("the change report's other rows (coverage audit)", () => {
     must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
     must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
     const r = must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 6 }, meta(ops, "6 across")));
-    expect(sketchRow(r).resized).toEqual([{ curve: "e1", from: 4, to: 6 }]);
+    expect(sketchRow(r).resized).toEqual([{ curve: "e1", from: 4, to: expect.closeTo(6, 9) }]);
   });
 
   // Value: protects=a retract that leaves an extrude without a profile reports the extrude failed and the fillet on it

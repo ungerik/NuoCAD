@@ -470,7 +470,7 @@ describe("sketch patterns and the other sketch commands", () => {
   it("solves a pattern of 500 instances, the copies nothing else refers to placed from their seeds", () => {
     const ops = open();
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [2, 1] }, meta(ops, "a vent")));
-    // Every copy in the solve would exhaust planegcs's fixed heap (planegcs-pattern.ts); this grid solves at all only
+    // Every copy in the solve would pass the solver's largest group; this grid solves at all only
     // because the copies nothing else refers to are placed after it.
     const out = must(ops.sketch.patternRectangular({ entities: ["l1", "l2", "l3", "l4"], count: 25, spacing: 3, count2: 20, spacing2: 2 }, meta(ops, "a vent grid")));
     expect(out.created!.curves).toHaveLength(499 * 4);
@@ -640,7 +640,7 @@ describe("sketch pattern params", () => {
 });
 
 describe("sketch patterns, /ship review fixes", () => {
-  // Value: protects=a copied arc in the solve is held exactly once (planegcs's own arc rule plus one angle for its end), so
+  // Value: protects=a copied arc in the solve is held exactly once (the solver's own arc rule plus one angle for its end), so
   // ties to the ends of copied arcs in several instances solve; fails_when=a copy arc's end gets a full relation again
   // (false redundancy, then a conflict that refuses an ordinary tie); why_new=only circle and line seeds were tied to;
   // seam=none; no_claim=ellipses and splines (not in the model).
@@ -677,7 +677,7 @@ describe("sketch patterns, /ship review fixes", () => {
     expect(refused(ops.sketch.patternCircular({ pattern: circ.pattern!, center: copyPoint }, meta(ops, "turn about a copy")), "BadParams").what).toContain("own copies");
   });
 
-  // Value: protects=Extend in a sketch with a large pattern solves within planegcs's fixed heap (its holds on copies do
+  // Value: protects=Extend in a sketch with a large pattern solves within the solver's largest group (its holds on copies do
   // not pull every instance into the solve); fails_when=holds count as references again (out of memory, Extend refused);
   // why_new=found by the /ship Red Team; seam=none; no_claim=other commands that hold every point (none known).
   it("extends a line in a sketch with a 500-instance pattern", () => {
@@ -854,7 +854,7 @@ describe("sketch patterns, /ship review fixes (pass 3)", () => {
 });
 
 describe("sketch patterns, coverage audit", () => {
-  // Value: protects=a copy at zero spacing is held on its seed in the solve (planegcs-pattern.ts falls back to coincidence);
+  // Value: protects=a copy at zero spacing is held on its seed in the solve (which falls back to coincidence);
   // fails_when=a relation that moves nothing gives no primitive, so a dimension on the copy leaves the seed behind;
   // why_new=every pattern tested moved its copies; seam=none; no_claim=the dialog, which refuses zero spacing itself.
   it("holds a copy at zero spacing on its seed when a dimension on the copy sizes it", () => {
@@ -953,7 +953,7 @@ describe("sketch patterns, /ship run 2 review fixes", () => {
         ? ops.sketch.patternCircular({ entities: arcs, center: "origin", count: 3 }, meta(ops, "around"))
         : ops.sketch.patternRectangular({ entities: arcs, count: 2, spacing: 30, dir: [0, 1] }, meta(ops, "a row")));
       // A reference dimension on the copied arc brings both copied arcs into the solve without moving them (moving a broken
-      // circle far fails on main too, with no pattern: planegcs's duplicate arc rules).
+      // circle far fails on main too, with no pattern: the solver's duplicate arc rules).
       must(ops.sketch.dimension({ entities: [out.created!.curves[0]!], type: "radius", driven: true }, meta(ops, "the copy's radius, as a reference")));
       must(ops.sketch.drag({ entity: "l1.end", from: [30, 0], to: [32, 0] }, meta(ops, "solve the sketch again")));
       expect([view(ops).report.status, view(ops).report.conflicting]).toEqual(["ok", []]);

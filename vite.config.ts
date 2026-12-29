@@ -1,11 +1,12 @@
 // The NuoCAD browser app (src/ui), a port of solidcraft's desktop UI (crates/ui-egui) to React. The CAD runtime runs
-// in a module worker (src/runtime/worker.ts) that loads OCCT and planegcs as separately loaded WASM.
+// in a module worker (src/runtime/worker.ts) that loads OCCT and the sketch solver as separately loaded WASM.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
+import { solverFile, SOLVER_LICENCES } from "./scripts/lib/viteSolverFile.js";
 import { versionFile } from "./scripts/lib/viteVersion.js";
 import { scopeCssToRoot } from "./src/ui/theme/cssScope.js";
 
@@ -66,13 +67,13 @@ export function sourceOffer(tag: string): string {
     OFFER_HEADING,
     "",
     "Erik Unger, who operates nuocad.com, offers any person who received NuoCAD from nuocad.com the complete",
-    "corresponding machine-readable source code of the LGPL libraries in that copy: Open CASCADE Technology (through",
-    "replicad-opencascadejs and opencascade.js) and PlaneGCS (through @salusoft89/planegcs), as the archives above",
-    "hold them, including any changes made to them for NuoCAD and the scripts that build them. The charge is no more",
-    "than the cost of performing this distribution, such as a storage medium and postage; as a download it is free.",
-    "The offer is valid for at least three years after the last day nuocad.com serves NuoCAD with these versions",
-    `of the libraries. To ask, write to contact@unger.software and name the source release ${tag}.`,
-    "NuoCAD's own source code, which uses these libraries, is public at https://github.com/ungerik/NuoCAD.",
+    "corresponding machine-readable source code of the LGPL library in that copy: Open CASCADE Technology (through",
+    "replicad-opencascadejs and opencascade.js), as the archives above hold it, including any changes made to them for",
+    "NuoCAD and the scripts that build it. The charge is no more than the cost of performing this distribution, such",
+    "as a storage medium and postage; as a download it is free. The offer is valid for at least three years after the",
+    "last day nuocad.com serves NuoCAD with this version of the library. To ask, write to contact@unger.software and",
+    `name the source release ${tag}.`,
+    "NuoCAD's own source code, which uses this library, is public at https://github.com/ungerik/NuoCAD.",
   ].join("\n");
 }
 
@@ -135,7 +136,7 @@ const licences: Plugin = {
   },
   generateBundle() {
     const files = ["LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "licenses/LGPL-2.1.txt", "licenses/OCCT-LGPL-exception.txt",
-      "licenses/sources.txt", "ATTRIBUTION.md"];
+      "licenses/sources.txt", "ATTRIBUTION.md", SOLVER_LICENCES];
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
     const desktop = process.env["VITE_EDITION"] === "desktop";
     const source = [
@@ -187,14 +188,14 @@ const firstPaint: Plugin = {
 
 export default defineConfig({
   root: "src/ui",
-  plugins: [versionFile(), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss, firstPaint],
+  plugins: [versionFile(), solverFile("app"), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss, firstPaint],
   worker: { format: "es" },
-  // The WASM packages locate their .wasm through the URLs the worker passes; pre-bundling would move them. replicad is
+  // OCCT's package locates its .wasm through the URL the worker passes; pre-bundling would move it. replicad is
   // named because the worker imports it late (src/runtime/worker.ts), where the dev server's scan does not look: found
   // only then, it would be bundled while the page loads, and every library the page is loading answers 504.
   // What the worker alone loads, and later (the readers of packed and compressed model files), is named here: found only as
   // a file is inserted, the dev server would bundle it then and reload the page under the user.
-  optimizeDeps: { include: ["replicad", "fzstd", "meshoptimizer/decoder", "three/examples/jsm/loaders/EXRLoader.js", "three/examples/jsm/loaders/TGALoader.js", "three/examples/jsm/loaders/TIFFLoader.js"], exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },
+  optimizeDeps: { include: ["replicad", "fzstd", "meshoptimizer/decoder", "three/examples/jsm/loaders/EXRLoader.js", "three/examples/jsm/loaders/TGALoader.js", "three/examples/jsm/loaders/TIFFLoader.js"], exclude: ["replicad-opencascadejs"] },
   build: { outDir: "../../dist/app", emptyOutDir: true, target: "es2022" },
   server: { port: 5173, strictPort: false },
 });

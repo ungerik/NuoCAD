@@ -18,11 +18,17 @@ import { Reads } from "./reads.js";
 
 export const ROOT = "root";
 
-/** How the sketch solver (src/sketch/planegcs.ts) says that it ran out of memory, and that it does not take a sketch. */
-const SOLVER_GONE = /sketch solver ran out of memory/, TOO_LARGE = /unknowns \(point coordinates and radii\)/;
+/** How the sketch solver says that it crashed (src/sketch/kernel-solver.ts) or is starting again after that
+ *  (src/kernel/client/sketch.ts), and that a sketch is too large for it (kernel/sketch/src/fault.rs). Whole sentences that end
+ *  a refusal: a name of the file's that holds one stands in quotes there. */
+const SOLVER_GONE = /the sketch solver crashed (?:\(.*to report the fault|and is starting again; try the step again)$/s;
+const TOO_LARGE = /the sketch joins \d+ unknowns \(point coordinates and radii\) in one connected group.*of its patterns$/s;
 
-/** A sketch is too large for the solver, which may have run out of memory on it and need a moment to start again. */
+/** The solver crashed on this or on an earlier sketch (PilotCadOps.solverCrashes tells which), and may need a moment to
+ *  start again. */
 export class SolverGone extends Error {}
+/** The solver does not take a sketch of this size. */
+export class TooLarge extends SolverGone {}
 
 /** A feature that cannot be converted, and why, in a reader's words. */
 export class LeftOut extends Error {}
@@ -84,8 +90,9 @@ export class Context {
   /** The features, which remember what is read of them. */
   readonly features: readonly Json[];
   readonly reads = new Reads();
-  /** Upstream sketches too large for NuoCAD's solver, by feature id: they are drawn without what would have to be solved. */
-  readonly unsolved = new Set<number>();
+  /** Upstream sketches NuoCAD's solver does not take, and why: they are drawn without what would have to be
+   *  solved. */
+  readonly unsolved = new Map<Json, string>();
   /** How many pieces each body was in after the last step looked at, by the step that made the body; one where absent. */
   readonly pieces = new Map<string, number>();
   private readonly changes = new Map<string, Set<string>>();
@@ -135,7 +142,8 @@ export class Context {
     const params = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, this.reads.raw(v)]));
     const intent = `From solidcraft: ${nameOf(this.current)}`.slice(0, MAX_INTENT_CHARS);
     const r = this.ops.batch([{ command, params, intent }], { intent, expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
-    if (!r.ok && (SOLVER_GONE.test(r.error.what) || (TOO_LARGE.test(r.error.what) && !this.unsolved.has(Number(this.current["id"]))))) throw new SolverGone();
+    if (!r.ok && this.ops.solverCrashes > 0 && SOLVER_GONE.test(r.error.what)) throw new SolverGone(r.error.what);
+    if (!r.ok && TOO_LARGE.test(r.error.what) && !this.unsolved.has(this.current)) throw new TooLarge(r.error.what);
     if (!r.ok) throw new LeftOut(r.error.what.replace(/^batch step 0 \([^)]*\): /, "").replace(/^step \S+ \([^)]*\) (?:is unbuildable|cannot be built): /, ""));
     this.done++;
     if (r.value.feature) {
@@ -168,7 +176,7 @@ export class Context {
   /** Takes back the last step; false when that is refused. */
   undo(): boolean {
     const r = this.ops.undo({ intent: "From solidcraft: taken back", expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
-    if (!r.ok && SOLVER_GONE.test(r.error.what)) throw new SolverGone();
+    if (!r.ok && this.ops.solverCrashes > 0 && SOLVER_GONE.test(r.error.what)) throw new SolverGone(r.error.what);
     if (r.ok) this.done--;
     return r.ok;
   }
@@ -657,6 +665,6 @@ export const turned = (f: Frame, aboutY: boolean): Frame => {
   return { origin: f.origin, xDir: aboutY ? neg(f.xDir) : f.xDir, yDir: aboutY ? f.yDir : neg(f.yDir), normal: neg(f.normal) };
 };
 
-export const nameOf = (f: Json): string => text(f["name"]) ?? `${text(f["type"]) ?? "feature"} ${String(f["id"] ?? "")}`.trim();
+export const nameOf = (f: Json): string => text(f["name"]) ?? `${text(f["type"]) ?? "feature"} ${typeof f["id"] === "object" ? "" : String(f["id"] ?? "")}`.trim();
 export const round = (n: number): string => String(Number(n.toFixed(4)));
 export const unique = (refs: readonly PickRef[]): PickRef[] => refs.filter((r, i) => refs.findIndex((q) => q.step === r.step && q.role === r.role) === i);

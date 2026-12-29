@@ -4,13 +4,13 @@ Copyright (c) 2026 Erik Unger
 Licensed under the MIT licence (LICENSE-MIT) or the Apache License, Version 2.0 (LICENSE-APACHE), at your choice, but
 for the crate geom-solidcore, which is under the Apache License, Version 2.0 alone, and the files in occt/patches, which
 change Open CASCADE and are under its licence. What follows other projects is listed in ../ATTRIBUTION.md ("Code of the
-kernel module (`kernel/`)" and, for sketch/patches, "Code and data adapted from SolidCraft"). The sketch solver of
+kernel module (`kernel/`)" and, for sketch/patches and sketch-curves, "Code and data adapted from SolidCraft"). The sketch solver of
 SolidCraft, which the crate sketch calls, is not here: a build fetches it, and it has its own licences. The files in
 sketch/patches are NuoCAD's changes to it, and hold the lines of SolidCraft they change and those beside them. Notices
 of the projects that are followed or changed:
 
-SolidCraft (https://github.com/tangency-labs/solidcraft), whose rules for names and extents the operations follow, and
-whose sketch solver the files in sketch/patches change:
+SolidCraft (https://github.com/tangency-labs/solidcraft), whose rules for names and extents the operations follow, whose
+splines sketch-curves computes, and whose sketch solver the files in sketch/patches change:
 
   MIT License
 

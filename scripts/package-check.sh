@@ -7,8 +7,8 @@
 #      reads the live 3D view's page;
 #   2. type-checks a host's code against the shipped declarations (moduleResolution bundler and nodenext);
 #   3. renders the React viewer with no WebGL or kernel packages available;
-#   4. bundles a host page with Vite: `nuocad/ui`, `nuocad/viewer`, the stylesheet, and a worker serving `nuocad/worker` with the
-#      .wasm files of the peer packages, and checks both .wasm files were emitted.
+#   4. bundles a host page with Vite: `nuocad/ui`, `nuocad/viewer`, the stylesheet, and a worker serving `nuocad/worker` with
+#      OCCT's .wasm file, and checks that it and the sketch solver's, which the package holds, were emitted.
 # Needs the network (npm installs the tarball's dependencies and peers). The release workflow runs it on every tag and
 # on a manual run (workflow_dispatch); scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
 #
@@ -40,15 +40,15 @@ TARBALL=$(npm pack --silent --pack-destination "$WORK" | tail -1)
 TARBALL="$WORK/$TARBALL"
 LISTING=$(tar -tzf "$TARBALL")
 for want in package/dist/lib/index.js package/dist/lib/ui.js package/dist/lib/viewer.js package/dist/types/lib/viewer.d.ts package/dist/lib/worker.js package/dist/lib/sdk.js \
-  package/dist/lib/style.css package/dist/types/lib/index.d.ts package/LICENSE package/NOTICE \
+  package/dist/lib/sketch-solver.wasm package/dist/lib/sketch-solver.LICENCES.txt package/dist/lib/style.css package/dist/types/lib/index.d.ts package/LICENSE package/NOTICE \
   package/licenses/Apache-2.0.txt package/licenses/LGPL-2.1.txt package/licenses/OCCT-LGPL-exception.txt package/licenses/sources.txt \
   package/kernel/LICENSE-MIT package/kernel/LICENSE-APACHE package/kernel/NOTICE \
   package/CLA.md package/CONTRIBUTING.md; do
   # Not printf | grep -q: grep stops at the match, and pipefail then takes printf's SIGPIPE for a missing file.
   grep -qx "$want" <<<"$LISTING" || { echo "the tarball lacks $want" >&2; exit 1; }
 done
-if printf '%s\n' "$LISTING" | grep -E '^package/(src|tests|scripts|spec)/|\.wasm$' >&2; then
-  echo "the tarball carries sources, tests or WebAssembly (listed above)" >&2
+if printf '%s\n' "$LISTING" | grep -vx package/dist/lib/sketch-solver.wasm | grep -E '^package/(src|tests|scripts|spec)/|\.wasm$' >&2; then
+  echo "the tarball carries sources, tests or WebAssembly other than the sketch solver (listed above)" >&2
   exit 1
 fi
 # The build writes no source maps (vite.lib.config.ts); one that embeds its sources would ship the TypeScript.
@@ -250,7 +250,7 @@ const html = renderToStaticMarkup(createElement(DesignViewer, { snapshot }));
 if (!html.includes("3D design viewer") || !html.includes("Display settings")) throw new Error(html);
 EOF
 mkdir "$WORK/viewer-aside"
-mv node_modules/three node_modules/@react-three node_modules/replicad node_modules/replicad-opencascadejs node_modules/@salusoft89 "$WORK/viewer-aside/"
+mv node_modules/three node_modules/@react-three node_modules/replicad node_modules/replicad-opencascadejs "$WORK/viewer-aside/"
 node viewer.mjs
 mv "$WORK/viewer-aside/"* node_modules/
 
@@ -270,17 +270,16 @@ mountNuoCAD(document.getElementById("root"), { runtime });
 EOF
 cat >"$HOST/src/cad.worker.js" <<'EOF'
 import occt from "replicad-opencascadejs/wasm?url";
-import planegcs from "@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm?url";
 import { serveRuntime } from "nuocad/worker";
 
-void serveRuntime({ occt, planegcs });
+void serveRuntime({ occt });
 EOF
 cat >"$HOST/vite.config.js" <<'EOF'
-export default { worker: { format: "es" }, optimizeDeps: { exclude: ["nuocad", "replicad-opencascadejs", "@salusoft89/planegcs"] } };
+export default { worker: { format: "es" }, optimizeDeps: { exclude: ["nuocad", "replicad-opencascadejs"] } };
 EOF
 npx --no-install vite build --logLevel error >/dev/null
 WASMS=$(find "$HOST/dist" -name '*.wasm' | wc -l | tr -d ' ')
-[ "$WASMS" -eq 2 ] || { echo "the host's bundle has $WASMS .wasm files, expected 2 (OCCT and planegcs)" >&2; exit 1; }
+[ "$WASMS" -eq 2 ] || { echo "the host's bundle has $WASMS .wasm files, expected 2 (OCCT and the sketch solver)" >&2; exit 1; }
 ls "$HOST"/dist/assets/*.css >/dev/null 2>&1 || { echo "the host's bundle has no stylesheet" >&2; exit 1; }
 
 echo "package check passed: $(basename "$TARBALL")" >&2

@@ -24,6 +24,7 @@ import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, ty
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
 import type { SketchPictureParams, SketchPictureResult } from "./commands/sketch.picture.js";
+import type { SolverReport } from "./commands/sketch.solver_report.js";
 import type { ParameterSweepParams, ParameterSweepResult, ParameterVariantsParams, ParameterVariantsResult } from "./commands/inspect.parameter_sweep.js";
 import type { SilhouetteParams, SilhouetteResult } from "./commands/inspect.silhouette.js";
 import type { CompareParams, CompareResult } from "./commands/inspect.compare.js";
@@ -852,6 +853,8 @@ export interface CadOps {
     solve(params: { sketch?: string }): Result<SketchSolved>;
     /** NuoCAD's own sketch.sweep, a read (src/ops/commands/sketch.sweep.ts): drives one driving dimension through a range on a copy to find where a planar linkage solves or locks. */
     sweep(params: SketchSweepParams): Result<SketchSwept>;
+    /** NuoCAD's own sketch.solver_report, a read (src/ops/commands/sketch.solver_report.ts): the file of the solver's last crash. */
+    solverReport(params?: { path?: null }): Result<SolverReport>;
     /** NuoCAD's own sketch.picture, a read (src/ops/commands/sketch.picture.ts): one sketch plane drawn at a known mm per pixel. */
     picture(params?: SketchPictureParams): Result<SketchPictureResult>;
   };
@@ -1707,6 +1710,7 @@ export class PilotCadOps implements CadOps {
     inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
     solve: (params: { sketch?: string }): Result<SketchSolved> => this.read("sketch.solve", params) as Result<SketchSolved>,
     sweep: (params: SketchSweepParams): Result<SketchSwept> => this.read("sketch.sweep", params) as Result<SketchSwept>,
+    solverReport: (params: { path?: null } = {}): Result<SolverReport> => this.read("sketch.solver_report", params) as Result<SolverReport>,
     picture: (params: SketchPictureParams = {}): Result<SketchPictureResult> => this.read("sketch.picture", params) as Result<SketchPictureResult>,
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
@@ -5831,7 +5835,7 @@ export class PilotCadOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), solverCrash: this.solver.crash ?? null, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6638,6 +6642,11 @@ export class PilotCadOps implements CadOps {
     return this.log.revision;
   }
 
+  /** How often the sketch solver crashed since it was loaded, whatever sketch it was. */
+  get solverCrashes(): number {
+    return this.solver.crash?.count ?? 0;
+  }
+
   /** Active component id (session state; `"root"` for the design itself). */
   get activeComponent(): string {
     return this._activeComponent;
@@ -7062,7 +7071,7 @@ export class PilotCadOps implements CadOps {
         return { error: unresolvedReference(ref, ref.step, e.conflict.candidates) };
       }
       if (e.status === "skipped") return { error: disabled(command, e.reason ?? "a step it reads did not build", "an amend or retract of that step") };
-      if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, "the solver aborted while solving the typed values") };
+      if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, `the solver aborted while solving the typed values${e.sketch.reason ? `: ${e.sketch.reason}` : ""}`) };
       const landRefusal = this.draft.state.steps.find((s) => s.stepId === stepId)?.landRefusal;
       if (landRefusal && !held) return { error: sketchRefused(command, landRefusal) };
       // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
@@ -8458,9 +8467,7 @@ export class PilotCadOps implements CadOps {
       model: sk.model,
       report: sk.report,
       profiles: this.replayer.profiles(sk).profiles,
-      // The display's probe budget (replay.ts DETERMINED_PROBES): measuring past it, one solve per point at two poses,
-      // ran planegcs out of WebAssembly memory near 480 points (/ship adversarial review), and the module does not
-      // recover from that. A larger sketch reports determination: "skipped".
+      // A sketch past replay.ts DETERMINED_MAX reports determination: "skipped".
       determined: this.replayer.determined(sk.model),
       open: !sk.closed,
     });

@@ -31,7 +31,7 @@ export const OWN_KERNEL: Readonly<Record<string, readonly string[]>> = {
   ],
   "tests/library.test.ts": [
     "nuocad (the core entry) > loads a runtime that opens and builds a project file",
-    "nuocad (the core entry) > shares OCCT and planegcs between runtimes and keeps their documents apart",
+    "nuocad (the core entry) > shares OCCT and the sketch solver between runtimes and keeps their documents apart",
     "nuocad/worker > serves the runtime to a RuntimeClient, as in a host's Web Worker",
     "nuocad/worker > answers only tagged requests, and waits for a tagged hello",
     "nuocad/worker > answers a request whose answer cannot be posted, and sends that answer's meshes again",

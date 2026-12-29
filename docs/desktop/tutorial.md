@@ -15,9 +15,10 @@ From the repository root, install the pinned dependencies (including Electron):
 
 ```bash
 bun install --frozen-lockfile
+scripts/kernel/sketch-file.sh
 ```
 
-This downloads the exact Electron version pinned in `package.json` alongside Vite, React, Three.js, OpenCascade WASM, and PlaneGCS.
+The first command downloads the exact Electron version pinned in `package.json` alongside Vite, React, Three.js and OpenCascade WASM. The second gets the sketch solver's WebAssembly file, or builds it with Rust where no release has it.
 
 ## Step 2: Build and Launch NuoCAD Desktop
 

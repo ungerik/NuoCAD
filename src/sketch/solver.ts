@@ -1,5 +1,5 @@
-// The SketchSolver seam (plan §7). The report shape follows upstream's SolveReport (dof, redundant,
-// failing) so a second implementation (the ported LM solver, later) is a drop-in.
+// The SketchSolver seam (plan §7), which kernel-solver.ts fills with upstream's own solver. The report's shape follows
+// upstream's SolveReport (dof, redundant, failing).
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SketchModel } from "./model.js";
@@ -14,9 +14,14 @@ export interface SolveReport {
   readonly conflicting: readonly string[];
   /** Solver that produced the positions; oracle values that depend on it are tagged with this name. */
   readonly solver: string;
-  /** Why a failed solve failed when no constraint conflicts: the solution would put a pattern copy outside the modelling
-   *  range (planegcs.ts). An edit whose solve fails so is refused (replay.ts), since every later solve would fail too. */
+  /** Why a failed solve failed, where that is not a conflict of the constraints named above (kernel-solver.ts): the solution
+   *  misses one of them (`conflicting` names those it misses), puts a pattern copy outside the modelling range or has a
+   *  place that is no number, or the sketch is too large. A solution with a part of the sketch turned over has none: it
+   *  names the constraints that turned as conflicting. */
   readonly reason?: string;
+  /** Every later solve of the sketch would fail for the same `reason`, whatever is changed next: a pattern copy outside the
+   *  modelling range, or a sketch too large for the solver. An edit whose solve fails so is refused (replay.ts). */
+  readonly lasting?: true;
 }
 
 export interface SolveOptions {
@@ -57,22 +62,30 @@ export interface Freedoms {
   readonly radii: ReadonlySet<string>;
 }
 
-/** The solver cannot answer now but will on a retry (planegcs replacing a module that ran out of memory): a caller that
- *  caches answers by sketch content caches nothing for this. */
+/** The solver crashed before and has not started again yet; a retry may find it running. A caller that caches answers by
+ *  sketch content caches nothing for this. */
 export class SolverRestarting extends Error {}
 
-/** The solver crashed on this solve: it is started again, and the same solve would crash it again. `file` is the text of a
- *  file that reproduces it, for whoever looks into it. */
-export class SolverCrashed extends Error {
-  constructor(message: string, readonly file: string) {
-    super(message);
-  }
+/** The solver crashed on this solve: it was started again, and the same solve would crash it again. */
+export class SolverCrashed extends Error {}
+
+/** The last crash of a solver, for whoever looks into it (sketch.solver_report). */
+export interface SolverCrash {
+  /** How many there were since the solver was loaded, this one included. */
+  readonly count: number;
+  /** What happened, in a sentence. */
+  readonly what: string;
+  /** The text of a file that reproduces it (src/kernel/client/sketch.ts readReproduction): the sketch it was given, what the
+   *  solver was doing, and which build it is. */
+  readonly file: string;
 }
 
 /** A solve as callers hand it on: SketchSolver.solve, bound. */
 export type Solve = (model: SketchModel, options?: SolveOptions) => SolveReport;
 
 export interface SketchSolver {
+  /** Its last crash; null or absent when it had none. */
+  readonly crash?: SolverCrash | null;
   /** Solves the model in place (point positions and radii updated on success) and reports. Never throws for a
    *  solvable-or-not sketch; only for a malformed model (unknown ids). */
   solve(model: SketchModel, options?: SolveOptions): SolveReport;

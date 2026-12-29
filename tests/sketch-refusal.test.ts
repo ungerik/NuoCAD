@@ -52,6 +52,24 @@ describe("a refusal names the fixed curves in the way", () => {
   });
 });
 
+describe("a refusal names what the conflict needs, and no more", () => {
+  // Value: protects=the constraints a refusal names are each needed for the conflict, and all of them are named;
+  // fails_when=the solver's own names are passed on (they leave out what holds the sketch elsewhere, a Fix always, and
+  // may take in others); why_new=step KS3, the solver changed; seam=inTheWay; no_claim=a sketch of more than 64 constraints,
+  // which keeps the solver's names.
+  it("names both lengths and the Fix a third one conflicts with, not what holds another line", () => {
+    const ops = open();
+    line(ops, [10, 10], [50, 10], [90, 10]);
+    line(ops, [10, 60], [50, 60]);
+    must(ops.sketch.constraintHorizontalVertical({ line: "l3" }, meta(ops, "level, and nothing to do with it")));
+    must(ops.sketch.constraintCollinear({ a: "l1", b: "l2" }, meta(ops, "on one line")));
+    const along = [["l1.start", "l1.end"], ["l2.start", "l2.end"]].map((entities) => must(ops.sketch.dimension({ entities, type: "horizontal", value: 40 }, meta(ops, "40 along x"))).created!.dimensions[0]!);
+    const what = refused(ops.sketch.dimension({ entities: ["l1.start", "l2.end"], type: "horizontal", value: 90 }, meta(ops, "90 in all")), "BadParams").what;
+    expect(what).toContain(`(it conflicts with ${along.join(", ")})`);
+    expect(what).not.toContain(idOf(ops, "horizontal"));
+  });
+});
+
 describe("a_refused_collinear_says_why_in_plain_words_and_names_the_constraints", () => {
   const corner = () => {
     const ops = open();

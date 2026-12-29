@@ -1,20 +1,19 @@
-// Free-form curves in both builds of the module (step KS0 of docs/plans/2026-12-27-occt-kernel-module.md, measurement 5):
+// Splines on the sketch solver:
 //
-//   node --import tsx scripts/kernel/sketch/freeform.ts [--check]
+//   node --import tsx scripts/kernel/sketch/freeform.ts [--check] [--solidcore]
 //
-// Every kind of spline NuoCAD has (fit and control, open and closed), each constraint that can name one, solved by the build
-// with upstream's kernel, by the one without, and by PlaneGCS. What a solve came to is measured here, from the points it gives: how far the point is from the
-// curve, how far the line misses touching it, the angle and the bend at a joint. `--check` ends with 1 when the build with
-// the kernel fails one that has a solution, or misses it by more than the gate's tolerance (a tangent away from the curve's
-// ends: 0.001 mm).
+// Every kind of spline NuoCAD has (fit and control, open and closed), each constraint that can name one, solved by the file
+// NuoCAD uses, whose curve functions are kernel/sketch-curves; with --solidcore also by the build with upstream's geometry
+// kernel, whose functions those stand in for. What a solve came to is measured here, from the points it
+// gives: how far the point is from the curve, the angle and the bend at a joint.
+// `--check` ends with 1 when either build fails a case that has a solution, or misses it by more than TOLERANCE_MM. A line that touches a spline away from its ends is not among them: NuoCAD offers no such constraint,
+// and its check of every answer (kernel-solver.ts) refuses one.
 
 import type { Vec2 } from "../../../src/kernel/types.js";
 import { addLine, addPoint, addSpline, curveById, emptySketch, pointById, type ConstraintKind, type SketchModel, type SketchSpline } from "../../../src/sketch/model.js";
 import { splinePieces } from "../../../src/sketch/spline.js";
 import { collapsed } from "../../../src/ops/sketchops.js";
-import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
-import { TOLERANCE_MM } from "./bar.js";
-import { misses } from "./constraint-error.js";
+import { misses, TOLERANCE_MM } from "../../../src/sketch/constraint-error.js";
 import type { SketchSolver } from "../../../src/sketch/solver.js";
 import { loadSolver } from "./built.js";
 
@@ -68,30 +67,9 @@ function least(f: (t: number) => number): number {
   return Math.min(f(near / N), f((lo + hi) / 2));
 }
 
-/** How far the infinite line through `a` and `b` is from touching the curve: over the places where the curve runs along the
- *  line's direction, the least distance between them. */
-function touching(at: (t: number) => Vec2, a: Vec2, b: Vec2): number {
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]), off = (t: number) => { const p = at(t); return ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / l; };
-  const N = 4000;
-  let best = Infinity;
-  for (let i = 1; i < N; i++) {
-    const [x, y, z] = [off((i - 1) / N), off(i / N), off((i + 1) / N)];
-    if ((y - x) * (z - y) > 0) continue;
-    const sign = y >= x ? -1 : 1;
-    let lo = (i - 1) / N, hi = (i + 1) / N;
-    for (let k = 0; k < 60; k++) {
-      const s = lo + (hi - lo) / 3, t = hi - (hi - lo) / 3;
-      if (sign * off(s) < sign * off(t)) hi = t;
-      else lo = s;
-    }
-    best = Math.min(best, Math.abs(off((lo + hi) / 2)));
-  }
-  return best;
-}
-
-interface Case { readonly name: string; readonly open?: true; /** NuoCAD's own measure refuses it. */ readonly own?: true; /** What it may be missed by in the build with the kernel, in mm, where that is more than the gate's tolerance. */ readonly close?: number; /** Has no solution with a control spline held: only a fit spline ends without a bend. */ readonly unsolvable?: true; readonly build: (m: SketchModel, s: SketchSpline) => void; readonly missed: (m: SketchModel, curve: Curve) => number }
+interface Case { readonly name: string; readonly open?: true; /** Has no solution with a control spline held: only a fit spline ends without a bend. */ readonly unsolvable?: true; readonly build: (m: SketchModel, s: SketchSpline) => void; readonly missed: (m: SketchModel, curve: Curve) => number }
 const hold = (m: SketchModel, ids: readonly string[]) => void (m.points = m.points.map((p) => (ids.includes(p.id) ? { ...p, fixed: true } : p)));
-/** Without NuoCAD's own check, which refuses what PlaneGCS cannot solve (a point on a spline, splineRefusal). */
+/** Without NuoCAD's own check, which refuses a point on a spline (splineRefusal). */
 const constrain = (m: SketchModel, kind: ConstraintKind) => void (m.constraints = [...m.constraints, { id: `k${m.constraints.length + 1}`, kind, driven: false } as SketchModel["constraints"][number]]);
 const pos = (m: SketchModel, id: string) => pointById(m, id).pos;
 const ends = (m: SketchModel, id: string): [Vec2, Vec2] => { const l = curveById(m, id) as { start: string; end: string }; return [pos(m, l.start), pos(m, l.end)]; };
@@ -100,18 +78,6 @@ const CASES: Case[] = [
     name: "Point on curve",
     build: (m, s) => void constrain(m, { kind: "point_on_curve", point: addPoint(m, [17, 5], "q").id, curve: s.id }),
     missed: (m, { at }) => least((t) => Math.hypot(at(t)[0] - pos(m, "q")[0], at(t)[1] - pos(m, "q")[1])),
-  },
-  {
-    name: "Tangent to a line that does not meet its end",
-    own: true,
-    // Upstream finds the place where the line touches on a polyline of the curve.
-    close: 1e-3,
-    build: (m, s) => {
-      const l = addLine(m, addPoint(m, [-5, 20]).id, addPoint(m, [40, 21]).id, false, "l");
-      hold(m, [l.start]);
-      constrain(m, { kind: "tangent", a: l.id, b: s.id });
-    },
-    missed: (m, { at }) => touching(at, ...ends(m, "l")),
   },
   {
     name: "Tangent to a line at its end",
@@ -135,12 +101,13 @@ const CASES: Case[] = [
   },
 ];
 
-if (process.env["NUOCAD_SKETCH_WASM"]) throw new Error("NUOCAD_SKETCH_WASM names one file, and this compares the two builds");
-const planegcs = await initPlanegcsSolver();
-const solidcore = await loadSolver("solidcore"), plain = await loadSolver("plain");
+if (process.env["NUOCAD_SKETCH_WASM"]) throw new Error("NUOCAD_SKETCH_WASM names one file, and this may compare two builds");
+const builds = process.argv.includes("--solidcore") ? (["plain", "solidcore"] as const) : (["plain"] as const);
+const solvers = await Promise.all(builds.map(loadSolver));
 let wrong = 0;
-console.log("How far the constraint is missed, in mm, by the points each solver gives.\n");
-console.log("| Curve | Constraint | Curve held | PlaneGCS | With the kernel | Without it |\n|---|---|---|---|---|---|");
+console.log("How far the constraint is missed, in mm, by the points the solver gives.\n");
+const columns = ["Curve", "Constraint", "Curve held", ...builds.map((b) => (b === "plain" ? "The file NuoCAD uses" : "With upstream's kernel"))];
+console.log(`| ${columns.join(" | ")} |\n|${"---|".repeat(columns.length)}`);
 for (const kind of KINDS) for (const c of CASES) for (const held of [true, false]) {
   if (c.open && kind.periodic) continue;
   const m = emptySketch();
@@ -152,23 +119,23 @@ for (const kind of KINDS) for (const c of CASES) for (const held of [true, false
     try {
       const { status, dof } = solver.solve(own);
       if (status !== "ok") {
-        if (solver === solidcore && !(held && c.unsolvable && kind.control)) wrong++;
+        if (!(held && c.unsolvable && kind.control)) wrong++;
         return "fails";
       }
       // A line of no length has every direction.
       const off = collapsed(m, own) ? Infinity : c.missed(own, curveOf(own, own.curves[0] as SketchSpline));
-      // The gate's own measure has to say the same.
-      const also = c.own ? off : (misses(own)[0]?.error ?? 0);
-      if (solver === solidcore && !(off <= (c.close ?? TOLERANCE_MM))) wrong++;
+      // NuoCAD's own measure has to say the same.
+      const also = misses(own)[0]?.error ?? 0;
+      if (!(off <= TOLERANCE_MM)) wrong++;
       return `${off.toExponential(1)}${off < 1e-6 !== also < 1e-6 ? ` (${also.toExponential(1)} by constraint-error.ts)` : ""}, ${dof} free`;
     } catch (e) {
-      if (solver === solidcore) wrong++;
+      wrong++;
       return `throws: ${String(e).slice(0, 80)}`;
     }
   };
-  console.log(`| ${kind.name} | ${c.name} | ${held ? "yes" : "no"} | ${shown(planegcs)} | ${shown(solidcore)} | ${shown(plain)} |`);
+  console.log(`| ${kind.name} | ${c.name} | ${held ? "yes" : "no"} | ${solvers.map(shown).join(" | ")} |`);
 }
 if (process.argv.includes("--check") && wrong) {
-  console.log(`\nWRONG: ${wrong} constraints fail in the build with the kernel, or are missed by more than the check allows`);
+  console.log(`\nWRONG: ${wrong} constraints fail, or are missed by more than the check allows`);
   process.exitCode = 1;
 }

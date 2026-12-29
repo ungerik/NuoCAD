@@ -11,8 +11,9 @@ extension SDK (E2, E3) widen the surface below.
 `nuocad` is licensed under the [Business Source License 1.1](../LICENSE) (`BUSL-1.1`). Embedding it in an internal
 tool, or using it for evaluation, testing or development, is free. Embedding it in any product, software, hardware or
 service made available to third parties outside your organization — free or paid — requires a commercial licence
-(`erik@erikunger.com`, [unger.software](https://unger.software/)). Hosts that bundle the LGPL peer packages (`replicad-opencascadejs`, `@salusoft89/planegcs`)
-must ship their notices and corresponding source (`NOTICE`, `licenses/`).
+(`erik@erikunger.com`, [unger.software](https://unger.software/)). Hosts that bundle the LGPL peer package
+`replicad-opencascadejs` must ship its notices and corresponding source (`NOTICE`, `licenses/`). The sketch solver inside
+`nuocad` is under permissive licences; ship the list of them, `dist/lib/sketch-solver.LICENCES.txt`, with it.
 The types of NuoCAD's geometry kernel that the package holds are licensed apart, under "MIT OR Apache-2.0" (`kernel/NOTICE`).
 
 ## Install
@@ -27,10 +28,12 @@ npm install https://github.com/ungerik/NuoCAD/releases/download/vX.Y.Z/nuocad-X.
 A host that needs a version between releases installs a tarball packed from a checkout: `npm pack` in the repository
 (it builds first), then `npm install ./nuocad-X.Y.Z.tgz` in the host.
 
-OCCT, planegcs, React and three are **peer dependencies**: the host installs them, and NuoCAD uses the host's copy, so
-the 23 MB OCCT WebAssembly loads once. The two `.wasm` files come with those peers, and the host's bundler emits them.
+OCCT, React and three are **peer dependencies**: the host installs them, and NuoCAD uses the host's copy, so the 23 MB
+OCCT WebAssembly loads once. OCCT's `.wasm` file comes with its peer, the sketch solver's (1.6 MB) with `nuocad` itself,
+and the host's bundler emits both.
 Keep each shared package at the same range in both `package.json` files. A host that only runs the core (a server, a
-script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`; React and react-dom are optional peers for `nuocad/viewer` and `nuocad/ui`.
+script) installs `replicad` and `replicad-opencascadejs`; React and react-dom are optional peers for `nuocad/viewer` and
+`nuocad/ui`.
 Only the full editor needs `@react-three/fiber` and `three`, except that reading OpenEXR, TIFF and TGA images in
 Blender files also needs `three` (without it those images are left out with a warning and their surfaces keep a plain
 colour). For TypeScript install the matching React types.
@@ -72,8 +75,8 @@ solidcraft design), which are asynchronous, `handle` answers a `failed` value po
 in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `aside`, in which case it converts
 nothing, mesh files pass through unchanged and solidcraft designs are refused. `runtime.ops` is the open document's
 `PilotCadOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
-revision, operation id). OCCT and planegcs load once per process; several runtimes share them and keep their documents
-apart.
+revision, operation id). OCCT loads once per process, and several runtimes share it and keep their documents apart. Each
+runtime has a sketch solver of its own, made from one compiled file.
 
 ## Read-only React viewer
 
@@ -124,15 +127,14 @@ display settings. There are no editing tools, design commands or global keyboard
 
 ## In a browser host
 
-The host writes a worker module, so its own bundler emits the two `.wasm` files and passes their URLs (Vite shown):
+The host writes a worker module, so its own bundler emits OCCT's `.wasm` file and passes its URL (Vite shown):
 
 ```ts
 // cad.worker.ts
 import occt from "replicad-opencascadejs/wasm?url";
-import planegcs from "@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm?url";
 import { serveRuntime } from "nuocad/worker";
 
-void serveRuntime({ occt, planegcs });
+void serveRuntime({ occt });
 ```
 
 ```ts
@@ -145,13 +147,17 @@ const app = mountNuoCAD(document.getElementById("root")!, { runtime });
 await app.ready; // the runtime answered its first snapshot, or the app shows why it did not start
 ```
 
+The sketch solver's file needs no line: `nuocad/worker` names it with `new URL(…, import.meta.url)`, which the bundler
+follows. A host whose bundler does not do that serves the file itself (`nuocad/sketch-solver.wasm`) and passes its
+address: `serveRuntime({ occt, sketch })`.
+
 `app.ready` comes with the sketch solver. OpenCascade (23 MB) may still load then: sketches, parameters and construction geometry that
 needs no body work already, a call that needs a solid is answered once it is there, with every later call of any client behind it, and the
 app says so. A client of your own sees it as `RuntimeClient.kernelLoading`, and `RuntimeClient.kernel` settles when it
 loaded or did not. Create the worker as early as you can, before the code that mounts NuoCAD has loaded: the client asks a
 runtime that was ready first for its hello.
 
-Vite: set `worker.format: "es"` and add `nuocad`, `replicad-opencascadejs` and `@salusoft89/planegcs` to
+Vite: set `worker.format: "es"` and add `nuocad` and `replicad-opencascadejs` to
 `optimizeDeps.exclude`; pre-bundling moves the files their `new URL(…, import.meta.url)` points at. (The app's
 project worker, which reads the file Open picks and writes the file Save writes, does that work on the page when its
 file is not found, so Open and Save still work, only on the main thread.)
@@ -405,7 +411,7 @@ const area = defineCommand({ id: "my.parts/area", effects: "read-only", summary:
 const analyse = defineCommand({ id: "my.parts/analyse", effects: "external", summary: "An analysis the host runs.", params: object({ step: text() }), result: object({}) });
 
 registerExtension({ id: "my.parts", version: "1.0.0", commands: [plate, area, analyse] });
-void serveRuntime({ occt, planegcs });
+void serveRuntime({ occt });
 ```
 
 - **A step** (`mutating`, with `build`): `execute` lands each generated step as an ordinary step owned by it, then the

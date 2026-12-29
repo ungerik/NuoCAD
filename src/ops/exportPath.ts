@@ -1,4 +1,4 @@
-// The `path` of an export (file.save_mesh, sketch.export_dxf, file.export_step). NuoCAD's core writes no files: an export
+// The `path` of an export (file.save_mesh, sketch.export_dxf, file.export_step, sketch.solver_report). NuoCAD's core writes no files: an export
 // is a read that returns the file, and the app saves it where the person picks. A host that writes files (nuocad-mcp,
 // src/mcp/files.ts) takes `path` through its `file` tool, runs the read without it and writes the file it returns, inside
 // its own directory, with an evidence record (step M4's open item in docs/plans/2026-11-18-extensions-mesh-assemblies.md).
@@ -21,11 +21,13 @@ export function pathRefused(id: string, path: string): ErrorBase {
 
 /** The exports a host writes to a path, with the file extensions each writes (lower case), the format an extension
  *  picks when the call names none (upstream file.export: the extension decides), and whether the export's `name` comes
- *  from the file stem when the call gives none (upstream: the path's file stem names the solid or product). */
-export const PATH_EXPORTS: Readonly<Record<string, { readonly extensions: Readonly<Record<string, string | null>>; readonly what: string; readonly stemName: boolean }>> = {
+ *  from the file stem when the call gives none (upstream: the path's file stem names the solid or product). `none`: why the
+ *  read may have no file to write. `design` false: the file is no export of the design, which keeps no record of it. */
+export const PATH_EXPORTS: Readonly<Record<string, { readonly extensions: Readonly<Record<string, string | null>>; readonly what: string; readonly stemName: boolean; readonly none?: string; readonly design?: false }>> = {
   "file.save_mesh": { extensions: { ".stl": "stl", ".3mf": "3mf" }, what: "an STL (.stl) or 3MF (.3mf) file", stemName: true },
   "sketch.export_dxf": { extensions: { ".dxf": null }, what: "a DXF file (.dxf)", stemName: false },
   "file.export_step": { extensions: { ".step": null, ".stp": null }, what: "a STEP file (.step or .stp)", stemName: true },
+  "sketch.solver_report": { extensions: { ".json": null }, what: "a JSON file (.json)", stemName: false, none: "the sketch solver has not crashed since NuoCAD started, so there is nothing to report", design: false },
 };
 
 /** The most characters an export's `name` may have (file.save_mesh's and file.export_step's schema, in UTF-16 units). */
@@ -49,13 +51,14 @@ export function exportedBytes(id: string, value: unknown): Uint8Array | null {
   if (v === null || typeof v !== "object") return null;
   if (id === "file.save_mesh" && typeof v["data"] === "string") return v["encoding"] === "base64" ? fromBase64(v["data"]) : new TextEncoder().encode(v["data"]);
   if (id === "sketch.export_dxf" && typeof v["dxf"] === "string") return new TextEncoder().encode(v["dxf"]);
+  if (id === "sketch.solver_report" && typeof v["file"] === "string") return new TextEncoder().encode(v["file"]);
   if (id === "file.export_step" && typeof v["data"] === "string") return new TextEncoder().encode(v["data"]);
   return null;
 }
 
-/** An export's result without the file itself (`data`, `dxf`): what a host that wrote the file answers with. */
+/** An export's result without the file itself (`data`, `dxf`, `file`): what a host that wrote the file answers with. */
 export function withoutFile(value: unknown): Record<string, unknown> {
-  const { data: _d, dxf: _x, encoding: _e, ...rest } = (value ?? {}) as Record<string, unknown>;
-  void _d, void _x, void _e;
+  const { data: _d, dxf: _x, file: _f, encoding: _e, ...rest } = (value ?? {}) as Record<string, unknown>;
+  void _d, void _x, void _f, void _e;
   return rest;
 }
