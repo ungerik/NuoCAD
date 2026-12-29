@@ -6,7 +6,7 @@
 
 use nuocad_kernel_api::{Vec2, Vec3};
 use nuocad_kernel_geom::js::hypot;
-use nuocad_kernel_geom::vec3::{along, cross, dot, length, sub, unit};
+use nuocad_kernel_geom::vec3::{along, cross, dot, length, sub, unit_or_nan as unit};
 use std::f64::consts::PI;
 
 /// A point of the loop, in order round it.
@@ -591,6 +591,14 @@ mod tests {
         let crowned = height_fill(&rim, &[], 0.1).unwrap();
         close(middle(&crowned), [10.0, 10.0, 5.0 + 0.1 * 800.0_f64.sqrt()], 0.02);
         assert!(crowned.gap < 1e-3);
+    }
+
+    #[test]
+    fn a_place_given_twice_is_no_corner() {
+        // From a place to itself there is no way to turn from, which counts no corner, as NaN does today.
+        let at = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
+        let rim: Vec<RimPoint> = at.iter().enumerate().map(|(side, at)| RimPoint { at: *at, normal: None, side }).collect();
+        assert_eq!(rim_corners(&rim), 2);
     }
 
     #[test]

@@ -84,7 +84,7 @@ int nk_filling_shape(nk_filling* made, int* done, nk_shape** out) {
   });
 }
 
-void nk_filling_free(nk_filling* made) { delete made; }
+NK_FREE(nk_filling)
 
 int nk_planar_loop_face(const nk_shape* const* edges, uint32_t count, int* done, nk_shape** out) {
   NK_RECIPE({

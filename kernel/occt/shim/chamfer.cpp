@@ -73,6 +73,6 @@ int nk_chamfer_made(nk_chamfer* made, const nk_shape* part, nk_shapes** out) {
   });
 }
 
-void nk_chamfer_free(nk_chamfer* made) { delete made; }
+NK_FREE(nk_chamfer)
 
 } // extern "C"
