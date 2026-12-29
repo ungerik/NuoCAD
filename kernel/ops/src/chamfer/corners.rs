@@ -12,7 +12,9 @@ use nuocad_kernel_geom::chain::edge_chain;
 use nuocad_kernel_geom::js::hypot;
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, sub};
-use nuocad_kernel_occt::{Boolean, BooleanKind, Kind, Shape, Shapes, Solid, Surface, closed_solid, face_in_plane, line, primitive, split, unified, wire};
+use nuocad_kernel_occt::{
+    Boolean, BooleanKind, Kind, Range, Shape, Shapes, Solid, Surface, closed_solid, face_in_plane, face_over, line, primitive, split, unified, wire,
+};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
@@ -183,7 +185,7 @@ fn curved_plug(faces: &[Shape], corner: Known) -> Result<Option<Plug>> {
         }
         let range = f.range()?;
         let u = if kind == Surface::Plane { [range.u[0] - 2.0 * reach, range.u[1] + 2.0 * reach] } else { [0.0, 2.0 * PI] };
-        let Some(grown) = if_built(f.face_between(u, [range.v[0] - 2.0 * reach, range.v[1] + 2.0 * reach]))? else { return Ok(None) };
+        let Some(grown) = if_built(face_over(f, Range { u, v: [range.v[0] - 2.0 * reach, range.v[1] + 2.0 * reach] }))? else { return Ok(None) };
         tools.push(grown);
     }
     let Some(pieces) = if_built(split(&block, &tools.iter().collect::<Vec<_>>()))? else { return Ok(None) };

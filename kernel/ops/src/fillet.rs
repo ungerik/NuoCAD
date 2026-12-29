@@ -3,7 +3,7 @@
 //! through one: the checks are in `flaw`, and the way around, a round without the hole and the hole cut again, in `around`.
 
 mod around;
-mod features;
+pub mod features;
 pub mod flaw;
 pub mod named;
 pub mod places;
@@ -13,7 +13,6 @@ mod wedges;
 use crate::MIN_LENGTH_MM;
 use crate::body::Body;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::measure::refuse_screws;
 use crate::names::{face, named_topology, plain_topology};
 use crate::parts::{Places, edges_of, faces_of, point_text, solid_count};
 use crate::trace;
@@ -57,7 +56,6 @@ pub fn fillet(body: &Body, edges: &EdgePick, radius: f64, names: Option<FilletNa
         if solid_count(&body.shape)? == 0 {
             return Err(refused("fillet", OPEN_BODY, &summary));
         }
-        refuse_screws("fillet", &faces_of(&body.shape)?)?;
         // Every referenced edge must still be on the body: an earlier fillet may have rounded it away, and a silent drop
         // would build a different part than the one asked for.
         let (picked, all) = match edges {

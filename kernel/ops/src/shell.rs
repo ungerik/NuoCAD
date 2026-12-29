@@ -14,6 +14,7 @@ use crate::fillet::OPEN_BODY;
 use crate::inferred;
 use crate::names::{face, face_roles, number_duplicates_by, plain_topology, with_names};
 use crate::parts::{Places, faces_of, open_edge_count, size_of, solid_count, together};
+use crate::screws::has_screws;
 use crate::skins::{picked_faces, smooth_chain};
 use crate::trace;
 use check::{Explained, Part};
@@ -79,14 +80,12 @@ pub fn shell(body: &Body, open: &[u32], options: ShellOptions, names: Option<She
             return Err(refused("shell", OPEN_BODY, &summary));
         }
         let faces = faces_of(&body.shape)?;
-        for f in &faces {
-            if crate::measure::is_screw(f)? {
-                return Err(refused(
-                    "shell",
-                    "the body has a modeled thread or coil, whose faces the kernel cannot offset; shell it before the thread is cut",
-                    &summary,
-                ));
-            }
+        if has_screws(&body.shape)? {
+            return Err(refused(
+                "shell",
+                "the body has a modeled thread or coil, whose faces the kernel cannot offset; shell it before the thread is cut",
+                &summary,
+            ));
         }
         let rule = |before: &str| NameRule { before: before.into(), after: ")".into() };
         let names = match names {

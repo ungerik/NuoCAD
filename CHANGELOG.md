@@ -8,11 +8,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
 
-The first part of step KM2 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM2 moves the operations to
-the module, family by family). `docs/kernel-km2-rounds.md` is its report. No module is published.
+The second of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-rounds.md` is its report. No module is published.
 
 - **Six more operations in the module:** chamfer, full round, shell, draft, offset of faces and thicken. With the fillet
-  the family of rounds and walls is complete, and the module has 19 of the 75 methods.
+  the family of rounds and walls is complete, and the module has 41 of the 75 methods.
 - **They answer as today's kernel does,** on every test and recorded session that uses them: the same faces, edges and
   names in the same order, the same sizes, and the same sentence for what is refused.
 - **No operation changes the body it is given:** drafts and thickening work on copies so input bodies stay unchanged, and
@@ -21,6 +21,30 @@ the module, family by family). `docs/kernel-km2-rounds.md` is its report. No mod
 - **Four pieces of geometry are now in Rust with tests of their own:** the points that tell whether a shell was really
   hollowed out, how tightly a surface bends, the order of a chain of edges, and which face a chamfer's first distance runs
   along.
+
+## v0.17.1 (2026-12-29): Solids and every reading of a body in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The first of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-solids.md` reports it. No module is published.
+
+- **All 33 operations that make plain solids and read a body are in the module,** 22 of them new: what an edge or a face is,
+  what lies where, distances, triangles, the separate solids of a body, and the solid that picked faces stand for.
+- **Bodies with the walls of a helical or twisted sweep are taken** by the module's measures, booleans and fillets, with the
+  check for material that a boolean lost.
+- **The readings are compared on the bodies of all recorded sessions,** and not only where a command calls them. The work
+  showed that today's kernel answers `NaN` at the tip of some cones and crashes at the pole of a ball. No command was found
+  that gets to the crash.
+- **A second build of the module, for tests alone,** measures a volume apart from the kernel's operations and counts what is not
+  freed.
+- **The module's size** is projected at 5.21 to 5.78 MB compressed for all families, by what this family added about
+  5.2. Today's has 4.85.
+- **Whether an operation changes a body it is given is checked for every method of the module.** That found one: a join that
+  merges walls going all the way round, as today's kernel does it, changes the given body in place. The module merges on
+  copies of the surfaces.
+- **Requests to the solids module keep the sign of zero (`-0`)** in lengths and directions, which can decide where a round
+  wall's angles start; whole-number fields still cross as `0`, and reproduction files written with `JSON.stringify` lose it.
 
 ## v0.17.0 (2026-12-29): Sketches solved by solidcraft's own solver
 

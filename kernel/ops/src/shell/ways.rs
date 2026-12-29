@@ -8,7 +8,7 @@ use crate::body::Body;
 use crate::boolean::{Operand, run};
 use crate::fault::{Result, if_built};
 use crate::parts::{edges_of, size_of, solid_count};
-use crate::skins::{closed_shells_solid, copied};
+use crate::skins::closed_shells_solid;
 use crate::trace;
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::js::number;
@@ -109,7 +109,7 @@ type Right = (Shape, Vec<Explained>);
 
 /// The solid and its opened faces, copied: an offset that fails can leave the shape it was given changed.
 fn own(src: &Source) -> Result<(Shape, Shapes)> {
-    let solid = copied(&src.solid)?;
+    let solid = src.solid.copied()?;
     let faces = solid.explore(Kind::Face)?;
     let open = src.open.iter().map(|k| faces[*k].clone()).collect();
     Ok((solid, open))

@@ -83,9 +83,10 @@ fn meet(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> Option<f64> {
 }
 
 impl<E, At: Fn(f64, f64) -> Result<(Vec3, Vec3), E>, On: Fn(f64, f64) -> bool> Face<At, On> {
-    fn unit_at(&self, u: f64, v: f64) -> Result<(Vec3, Vec3), E> {
+    /// A point and its normal of length 1; none where the normal is no longer than `least`, as at a cone's tip.
+    fn unit_at(&self, u: f64, v: f64, least: f64) -> Result<Option<(Vec3, Vec3)>, E> {
         let (p, n) = (self.at)(u, v)?;
-        Ok((p, unit(n)))
+        Ok((length(n) > least).then(|| (p, unit(n))))
     }
 
     /// The smallest radius on each side, in front and behind, sampled on a grid of the parameters.
@@ -94,10 +95,7 @@ impl<E, At: Fn(f64, f64) -> Result<(Vec3, Vec3), E>, On: Fn(f64, f64) -> bool> F
         let mut least = [none; 2];
         let Range { u: [u0, u1], v: [v0, v1] } = self.range;
         let (du, dv) = ((u1 - u0) * STEP, (v1 - v0) * STEP);
-        let read = |u: f64, v: f64| -> Result<Option<(Vec3, Vec3)>, E> {
-            let (p, n) = (self.at)(u, v)?;
-            Ok((length(n) > 1e-12).then(|| (p, unit(n))))
-        };
+        let read = |u: f64, v: f64| self.unit_at(u, v, 1e-12);
         for i in 0..=SAMPLES {
             for j in 0..=SAMPLES {
                 let (u, v) = (u0 + ((u1 - u0) * i as f64) / SAMPLES as f64, v0 + ((v1 - v0) * j as f64) / SAMPLES as f64);
@@ -134,8 +132,9 @@ impl<E, At: Fn(f64, f64) -> Result<(Vec3, Vec3), E>, On: Fn(f64, f64) -> bool> F
         let radius = |u: f64, v: f64| -> Result<f64, E> {
             let mut r = f64::INFINITY;
             for (su, sv) in [((du * STEP) / 2.0, 0.0), (0.0, (dv * STEP) / 2.0)] {
-                let (a, b) = (self.unit_at(u0.max(u - su), v0.max(v - sv))?, self.unit_at(u1.min(u + su), v1.min(v + sv))?);
-                if let Some(t) = meet(a, b)
+                let (a, b) = (self.unit_at(u0.max(u - su), v0.max(v - sv), 0.0)?, self.unit_at(u1.min(u + su), v1.min(v + sv), 0.0)?);
+                if let (Some(a), Some(b)) = (a, b)
+                    && let Some(t) = meet(a, b)
                     && if side == Facing::Front { t > 0.0 } else { t < 0.0 }
                 {
                     r = r.min(t.abs());
@@ -194,6 +193,17 @@ mod tests {
         let (r, p) = tightest.expect("it curves");
         // b² / a
         assert!((r - 1.6).abs() < 1e-3 && (p[0].abs() - 10.0).abs() < 1e-3, "{r} at {p:?}");
+    }
+
+    /// The walk ends beside the tip, where the radius goes to nothing, and not on it: a tip has no normal to tell it from.
+    #[test]
+    fn a_cone_is_not_read_at_its_tip() {
+        let at = |u: f64, v: f64| Ok::<_, Infallible>(([v * u.cos(), v * u.sin(), -v], [v * u.cos(), v * u.sin(), v]));
+        let face = Face { range: HALF, at, is_on: |_, _| true };
+        let Ok([_, back]) = face.radii();
+        let Ok(tightest) = face.tightest(back, Facing::Back);
+        let (r, _) = tightest.expect("it curves");
+        assert!(r > 1e-9 && r < 1e-2, "{r}");
     }
 
     #[test]

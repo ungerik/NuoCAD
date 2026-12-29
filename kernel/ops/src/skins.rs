@@ -113,11 +113,6 @@ pub fn smooth_chain(shape: &Shape, picked: &[usize]) -> Result<Vec<usize>> {
     Ok(out)
 }
 
-/// A copy with parts of its own: an offset that fails can leave the shape it was given changed.
-pub fn copied(shape: &Shape) -> Result<Shape> {
-    Ok(shape.transformed(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])?)
-}
-
 /// A face's centre and the point in the middle of its parameters' range: together they tell apart faces whose centres
 /// coincide (a cylinder and its offset share their axis's middle). Sewing keeps both.
 #[derive(Clone, Copy, Debug)]

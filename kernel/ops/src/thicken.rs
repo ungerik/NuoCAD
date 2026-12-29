@@ -142,7 +142,7 @@ fn thick_shell(shell: &Shape, thickness: f64, symmetric: bool, source: &Source, 
         }
         pieces.push(wall);
     }
-    let closed = trace::stage("sew", || sewn(&pieces, SEW_TOL))?;
+    let closed = trace::stage("sew", || sewn(&pieces.iter().collect::<Vec<_>>(), SEW_TOL))?;
     if !closed.is_shell() {
         return Err(not_built("thicken", "the skins and walls did not sew into one closed shell (the offset faces meet or cross?)", given));
     }

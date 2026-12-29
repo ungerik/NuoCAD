@@ -5,9 +5,11 @@ plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-o
 solves its sketches with it; its solids are still today's adapter's. What is here:
 
 - **Solids:** OpenCascade (OCCT) as one WebAssembly module. The API is complete as types
-  ([docs/kernel-api.md](../docs/kernel-api.md)); 19 of the operations are built and compared with today's
-  adapter, `src/kernel/replicad.ts`: 13 for the gate ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)) and the rest of
-  the family of rounds and walls ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)).
+  ([docs/kernel-api.md](../docs/kernel-api.md)). `MODULE_METHODS` in `src/kernel/module.ts` lists the operations that are
+  built, each compared with today's adapter, `src/kernel/replicad.ts`: the gate's
+  ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), and since step KM2 (moving the operations) those for solids and
+  for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), and the rounds and walls
+  ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)).
 - **Sketches,** the plan's steps KS1 (sketches in the API) and KS3 (the switch from PlaneGCS): a sketch is solved by a
   request, which upstream solidcraft's Rust sketch solver answers. The app, the package `nuocad` and the desktop app run it.
 
@@ -37,7 +39,7 @@ first build needs the network once to fetch the container base and OpenCascade:
 
 ```
 scripts/kernel/container.sh cargo run -p xtask -- occt                 # once, 4.5 to 6.5 min on a fast machine (20 to 26 in CI)
-scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module
+scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module, and the build for tests
 bunx vitest run --config scripts/kernel/vitest.config.ts               # its own checks
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against today's adapter, on the gate's frozen set
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test   # on every test, bodies handed over
@@ -49,8 +51,8 @@ scripts/kernel/source-archive.sh                                       # what ot
 scripts/kernel/newest.sh                                               # the same module at OCCT's newest release, and a report
 ```
 
-`scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build is built and
-checked. The release lane runs the frozen comparison set three times: as it is, with unrelated memory allocated before each
+`scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build, with
+the build for tests beside it, is built and checked. The release lane runs the frozen comparison set three times: as it is, with unrelated memory allocated before each
 call (`--disturb`), and with `NUOCAD_KERNEL_INPUTS=1` through `tests/kernel-gate/module-through-bytes.ts` to check that no
 operation changes the bodies it is given (`module-through-bytes.ts` wraps every method in `MODULE_METHODS` and bodies
 carried over from today's adapter, so adding `--every-test` checks all built operations across the suite; direct cases sit

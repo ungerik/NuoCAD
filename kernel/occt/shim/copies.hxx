@@ -9,6 +9,9 @@
 // left as they were are the originals again in the result.
 #pragma once
 
+#include <BRepAlgoAPI_BuilderAlgo.hxx>
+#include <Geom_BSplineSurface.hxx>
+#include <Geom_Surface.hxx>
 #include <NCollection_DataMap.hxx>
 #include <Standard_Handle.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -57,5 +60,26 @@ private:
   };
   std::vector<Input> inputs;
 };
+
+/// Spline surfaces of a shape's own, while OCCT merges its faces: where the merged faces go round, OCCT makes the very surface
+/// they lie on periodic, which the bodies the shape was made from lie on too. The shape's faces and edges are changed in
+/// place, so none of them may be a body's.
+class OwnSplines {
+public:
+  explicit OwnSplines(const TopoDS_Shape& shape);
+
+  /// `shape`, what the merging made of it, gets the bodies' surfaces back, but for those that became periodic.
+  void settle(const TopoDS_Shape& shape);
+
+private:
+  using Surfaces = NCollection_DataMap<Handle(Geom_Surface), Handle(Geom_Surface)>;
+  /// The spline that a surface is or is trimmed from; none for one that is periodic both ways already.
+  static Handle(Geom_BSplineSurface) spline(const Handle(Geom_Surface)& surface);
+  static void exchange(const TopoDS_Shape& shape, const Surfaces& by);
+  Surfaces own_of, given_of;
+};
+
+/// Keeps what an algorithm that worked on copies says of itself, its errors first.
+void reported(const BRepAlgoAPI_BuilderAlgo& builder, const Copies& copies);
 
 } // namespace nk

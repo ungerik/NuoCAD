@@ -86,6 +86,13 @@ describe("a failure", () => {
     expect(kernel.instance.crash).toBeNull();
   });
 
+  it("at the deadline says which operation it was and what that was given", async () => {
+    const session = (await openModule()).instance.open(), box = session.run(cube);
+    if (!box.ok) throw new Error("no cube");
+    const late = session.run({ op: "fillet", body: box.value.body, edges: "all", radius: 1 }, { deadlineMs: 0 });
+    expect(late.ok ? null : late.failure).toMatchObject({ operation: "fillet", kind: { type: "stopped" }, input: "radius 1 on all edges" });
+  });
+
   it("by a panic that leaves a session half changed ends the instance", async () => {
     const kernel = await openModule();
     const half = failureOf(kernel, { op: "fail", how: "panicHalfway" });
@@ -109,9 +116,9 @@ describe("a failure", () => {
     const crash = kernel.instance.crash!;
     // The checked builds carry the names themselves.
     const stack = namedStackOf(crash.stack, MODULE_FOLDER);
-    // The optimizer may have put the shim's function into its caller; the notes above name it in any case.
-    expect(stack).toMatch(/perform[\s\S]*Session[^\n]*run[\s\S]*nuocad_run/);
-    if (stack !== crash.stack) expect(stack).toMatch(/ at kernel\/occt\/shim\/debug\.cpp:\d+ \([\s\S]* at kernel\/ops\/src\/lib\.rs:\d+ \([\s\S]* at kernel\/wasm\/src\/lib\.rs:\d+ \(/);
+    // The optimizer may have put the shim's function and `perform` into their caller; the notes above name the first in any case.
+    expect(stack).toMatch(/Session[^\n]*run[\s\S]*nuocad_run/);
+    if (stack !== crash.stack) expect(stack).toMatch(/ at kernel\/occt\/shim\/debug\.cpp:\d+ \([\s\S]* at kernel\/wasm\/src\/lib\.rs:\d+ \(/);
 
     const later = failureOf(kernel, { op: "topology", body: id });
     expect(later.kind).toEqual({ type: "crashed", retried: false });

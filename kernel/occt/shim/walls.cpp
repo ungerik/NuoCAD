@@ -10,7 +10,6 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
-#include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
@@ -18,7 +17,6 @@
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRep_Tool.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
-#include <Precision.hxx>
 #include <ShapeFix_Face.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TopoDS.hxx>
@@ -32,15 +30,18 @@ struct nk_offset {
   // OCCT makes the thick solid with a class of its own.
   std::unique_ptr<BRepOffsetAPI_MakeOffsetShape> builder;
   nk::Copies copies;
+  nk::Counted counted{};
 };
 
 struct nk_working {
   nk::Copies copies;
   TopoDS_Shape shape;
+  nk::Counted counted{};
 };
 
 struct nk_normals {
   BRepGProp_Face face;
+  nk::Counted counted{};
 };
 
 extern "C" {
@@ -58,7 +59,7 @@ int nk_normals_at(const nk_normals* of, double u, double v, double* point, doubl
   });
 }
 
-void nk_normals_free(nk_normals* of) { delete of; }
+NK_FREE(nk_normals)
 
 int nk_working_new(const nk_shape* shape, nk_working** out) {
   NK_RECIPE({
@@ -80,7 +81,7 @@ int nk_working_restored(nk_working* of, const nk_shape* made, nk_shape** out) {
   });
 }
 
-void nk_working_free(nk_working* of) { delete of; }
+NK_FREE(nk_working)
 
 int nk_draft_faces(const nk_shape* shape, const nk_shape* const* faces, const double* pulls, uint32_t count, const double* origin, const double* normal, double angle, const nk_shape* const* parts, uint32_t part_count, nk_shape** out, nk_shapes** now) {
   NK_RECIPE({
@@ -147,7 +148,7 @@ int nk_offset_images(nk_offset* made, const nk_shape* part, int kind, nk_shapes*
   });
 }
 
-void nk_offset_free(nk_offset* made) { delete made; }
+NK_FREE(nk_offset)
 
 int nk_face_in_plane(const nk_shape* outer, const nk_shape* hole, nk_shape** out) {
   NK_RECIPE({
@@ -164,14 +165,6 @@ int nk_face_in_plane(const nk_shape* outer, const nk_shape* hole, nk_shape** out
   });
 }
 
-int nk_face_between(const nk_shape* face, const double* range, nk_shape** out) {
-  NK_RECIPE({
-    BRepBuilderAPI_MakeFace made(BRep_Tool::Surface(TopoDS::Face(face->shape)), range[0], range[1], range[2], range[3], Precision::Confusion());
-    if (!made.IsDone()) throw nk::NotBuilt{"the kernel made no face on the surface"};
-    *out = new nk_shape{made.Face()};
-  });
-}
-
 int nk_ruled(const nk_shape* a, const nk_shape* b, nk_shape** out) {
   NK_RECIPE({
     BRepOffsetAPI_ThruSections loft(false, true, 1e-6);
@@ -180,17 +173,6 @@ int nk_ruled(const nk_shape* a, const nk_shape* b, nk_shape** out) {
     loft.Build(nk::indicator()->Start());
     nk::check_stopped();
     *out = new nk_shape{loft.Shape()};
-  });
-}
-
-int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out) {
-  NK_RECIPE({
-    BRepBuilderAPI_Sewing sewing(tolerance, true, true, true, false);
-    for (uint32_t i = 0; i < count; i++) sewing.Add(shapes[i]->shape);
-    sewing.Perform(nk::indicator()->Start());
-    nk::check_stopped();
-    if (sewing.SewedShape().IsNull()) throw nk::NotBuilt{"the sewing made nothing"};
-    *out = new nk_shape{sewing.SewedShape()};
   });
 }
 

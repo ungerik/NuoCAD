@@ -15,7 +15,7 @@ pub const LIE_TOLERANCE_MM: f64 = EPS;
 /// How exactly a boolean's cut follows a solid's skin, with room to spare: it leaves nothing at all of a rightly taken notch.
 pub const SKIN_TOLERANCE_MM: f64 = 1e-5;
 /// The most that the kernel's own word for how far an edge lies off its faces is believed.
-const EDGE_SLACK_MOST_MM: f64 = 1e-2;
+pub const EDGE_SLACK_MOST_MM: f64 = 1e-2;
 
 /// An edge of a body and the faces it joins.
 pub struct Owned {
@@ -425,7 +425,11 @@ impl<'a> SolidSides<'a> {
 
     /// How deep a point lies in the solid, negative outside; told right next to the skin as well.
     pub fn depth(&self, p: Vec3) -> Result<f64> {
-        let off = self.off_skin(p)?;
+        self.depth_at(p, self.off_skin(p)?)
+    }
+
+    /// The same for a caller that has measured how far the point is off the skin.
+    pub fn depth_at(&self, p: Vec3, off: f64) -> Result<f64> {
         if off > 2.0 * INSIDE_TOLERANCE_MM {
             return Ok(if self.inside(p)? { off } else { -off });
         }

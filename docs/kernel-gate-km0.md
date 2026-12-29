@@ -14,7 +14,8 @@ the set of bodies one caller holds in it. A **trap** is WebAssembly's word for a
 middle of a call.
 
 This report was written for the owner, who decides on go or no-go. **The owner said go on 2026-12-28,** with the sixth result below
-(the size) open. Nothing of the next steps has begun.
+(the size) open. Nothing of the next steps has begun. *(That was so on the day of the report; step KM1, the API, and the
+first family of step KM2, moving the operations, are built since.)*
 
 ## The result
 
@@ -383,7 +384,8 @@ shells rest on parts of OCCT whose record of what became of each face has gaps, 
 - **Inside it, four inputs are refused as "not supported yet":** a rule for a fillet's names that does more than put a text before and after a
   name, a body with the walls of a helical or twisted sweep, a taper on two
   sides whose ends lie on one side of the start, and a STEP body made of triangles without surfaces. No test of the set needs them. Their lines
-  count as still to translate.
+  count as still to translate. *(Since step KM2's solids and reads the second is taken. The third is today's adapter's own
+  refusal, in the same words, and was counted here by mistake: [kernel-km2-solids.md](kernel-km2-solids.md).)*
 - **A result that is not a finite number** arrives in JavaScript as `null`, because JSON has no word for it. Today's adapter hands on `NaN`. No
   call of the set does either. Step KM1 (the API) should make it a failure.
 - **A frame whose directions are not finite numbers** is refused in other words than today's, and `primitive` refuses one whose y direction is broken,

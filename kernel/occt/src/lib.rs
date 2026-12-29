@@ -7,18 +7,22 @@ mod build;
 mod ffi;
 mod files;
 mod measure;
+mod pieces;
 mod read;
+mod sections;
 mod shape;
+mod sheets;
 mod walls;
 
 pub use build::{Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, closed_solid, draft, face_on, flat_face, line, primitive, prism, spline, wire};
 pub use files::{Step, read_shapes, write_shapes};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
+pub use pieces::{Bezier, Nearest};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
+pub use sections::EdgeSpline;
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
-pub use walls::{
-    Chamfer, Join, Normals, Offset, OffsetWay, Second, Working, draft_faces, face_in_plane, general_fuse, hollow_solid, ruled, sewn, split, unified,
-};
+pub use sheets::{Outline, Splitter, face_over, plane_face, repaired_face, sewn};
+pub use walls::{Chamfer, Join, Normals, Offset, OffsetWay, Second, Working, draft_faces, face_in_plane, general_fuse, hollow_solid, ruled, split, unified};
 
 use std::ffi::{CStr, c_char, c_int};
 

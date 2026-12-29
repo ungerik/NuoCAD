@@ -15,23 +15,21 @@ result differs. No request or answer changed; two answers that were already writ
 now given.
 
 `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` ran the whole test suite on both
-adapters side by side: in none of its 9,732 tests did a result differ. One test, which bounds the milliseconds that a check
-of about 30 steps takes, was over its bound while other work kept the computer busy, and passed when run again.
+adapters side by side, with the family of solids and reads in the module too: all 9,736 tests passed, and no result differed.
 A second run of the suite with `NUOCAD_KERNEL_INPUTS=1` and `tests/kernel-gate/module-through-bytes.ts` compared the
-bytes of every body before and after each operation: all 9,732 tests passed, and no operation changed a body it was given.
+bytes of every body before and after each operation: all 9,736 tests passed, and no operation changed a body it was given.
 
 | Method | Calls | Refused by both | Numbers the same bit for bit | Largest difference, as a share of the tolerance |
 |---|---|---|---|---|
-| `fillet` | 1,341 | 132 | 99.952% | 1.8 billionths |
+| `fillet` | 1,346 | 133 | 99.953% | 1.8 billionths |
 | `fullRound` | 57 | 7 | 100% | none |
 | `chamfer` | 525 | 15 | 99.996% | 4.4 billionths |
-| `shell` | 348 | 42 | 99.041% | 0.6 billionths |
+| `shell` | 348 | 42 | 99.930% | 0.6 billionths |
 | `draftFaces` | 169 | 2 | 100% | none |
-| `offsetFaces` | 121 | 0 | 99.728% | 0.1 billionths |
+| `offsetFaces` | 121 | 0 | 99.738% | 0.1 billionths |
 | `thicken` | 253 | 8 | 100% | none |
 
-Five more calls, fillets of bodies with the walls of a thread or a twisted sweep, were left to today's adapter ("What the
-operations still refuse" below). 778 bodies that the module cannot make yet were handed to it.
+No call of these seven operations was left to today's adapter. 778 bodies that the module cannot make yet were handed to it.
 
 - **Refusals** are the same sentences. `tests/kernel-module/beside.check.ts` asks both adapters for 27 more, most of which
   no test of the app reaches (a length that is no number, a face the body lacks, a shell with every face open).
@@ -117,7 +115,7 @@ Step KM2 matches today's behaviour first. These wait until after step KM3 (the s
   attributed after the first (`side#2`), as today; its origin follows the name (`TODOS.md`).
 - **A mitred chamfer fails as a whole when OCCT throws while a corner is run to a point.** A corner that merely cannot be
   built stays flat, with a notice. Nobody has seen OCCT throw there; the review of this branch found it in the code.
-- **A twisted sweep is refused as a thread is,** with the thread's sentence.
+- **A shell refuses a twisted sweep as it does a thread,** with the thread's sentence.
 
 Two things are better already without a change of behaviour: OCCT's offsets are handed a deadline, so a shell that takes
 minutes can be stopped in the module once a caller sets a limit (checked in `tests/kernel-module/deadline.check.ts`; none
@@ -125,15 +123,19 @@ sets one today); and the debug record tells a shell's ways apart (side, thicknes
 and says which check a chamfer failed ("unsound", "another number of solids", "a face is lost", "a bevel runs into another
 face"; checked in `tests/kernel-module/inputs.check.ts`).
 
-## What the operations still refuse
+## Bodies with helical walls
 
-The gate's report lists a fillet's names that do more than put a text before and after a name as not supported. Step KM1 (the
-API) made the names a rule of exactly these two texts for both adapters, so there is nothing left to refuse there.
-What the module still refuses with "not supported yet" is a body with the walls of a thread or a twisted sweep
-(`refuse_screws` in `kernel/ops/src/measure.rs`): `fillet`, `boolean` and `measure` do, `fullRound` always does (it cuts
-with the module's boolean), `chamfer` does where it runs corners to a point (it measures the body), and `thicken` does if
-its result has such walls. Only `shell` refuses such a body in today's words. No compared call of the six new operations
-reached this. That comes with the family of solids and reads, which measures such walls.
+The walls of a thread or a twisted sweep need care of their own: OCCT measures them badly, and a boolean can lose material
+there. The family of solids and reads ([kernel-km2-solids.md](kernel-km2-solids.md)) brought that care to the module, so a
+fillet, a full round, a chamfer and a draft take such a body as today's adapter does. A shell refuses it, in today's words.
+
+A helical wall itself cannot be thickened in either kernel: both read a radius of curvature of next to nothing off it, since
+they look between the knots of its spline, and refuse with the same sentence (`TODOS.md`).
+`tests/kernel-module/beside.check.ts` asks both kernels for all of these.
+
+Nothing of this family is refused with "not supported yet". The gate's report lists a fillet's names that do more than put a
+text before and after a name; step KM1 (the API) made the names a rule of exactly these two texts for both adapters, so
+there is nothing left to refuse there.
 
 ## Tests that cannot run on the module
 
@@ -169,9 +171,10 @@ In MB, compressed as a release is:
 |---|---|---|---|
 | Today's module | 22.94 | 7.21 | 4.85 |
 | NuoCAD's module before this family (step KM1, the API) | 17.60 | 5.90 | 4.08 |
-| with the family | 19.98 | 6.56 | 4.50 |
+| with this family alone | 19.98 | 6.56 | 4.50 |
+| with this family and solids and reads | 20.23 | 6.61 | 4.58 |
 
-The family adds 0.42 MB with brotli. Part of it is OCCT's own code for offsets, chamfers and drafts, which nothing linked
+This family adds 0.42 MB with brotli. Part of it is OCCT's own code for offsets, chamfers and drafts, which nothing linked
 before and which the gate's projection counts apart. So this is no measure of a line of translated code, and the
 projection for all families (5.15 to 5.72 MB, `docs/kernel-gate-km0.md`, "Size") was not made again.
 

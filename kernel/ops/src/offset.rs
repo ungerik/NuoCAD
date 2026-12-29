@@ -5,7 +5,7 @@ use crate::collapse::{Verb, collapses};
 use crate::fault::{Explain, Result, not_built, refused};
 use crate::names::{by_role, corners_by_face, face, face_edge_points, face_roles, number_duplicates};
 use crate::parts::{edges_of, faces_of, free_edges, together};
-use crate::skins::{FacePoints, Placed, closed_shells_solid, copied, face_points, made_at, nearest, picked_faces, shell_of, smooth_chain};
+use crate::skins::{FacePoints, Placed, closed_shells_solid, face_points, made_at, nearest, picked_faces, shell_of, smooth_chain};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, inferred, trace};
 use nuocad_kernel_api::{EdgeInfo, FaceInfo, FaceOrigin, History, OffsetFaces, Topology, Vec3};
 use nuocad_kernel_geom::js::{compare, number};
@@ -61,7 +61,8 @@ fn offset(shape: &Shape, names: &Topology, all: &[Shape], chosen: &[usize], requ
     let out = if distance.abs() < MIN_LENGTH_MM {
         // An offset of 0 copies the faces.
         made.extend(chosen.iter().map(|k| trace[*k].clone()));
-        let copy = copied(&base)?;
+        // An offset that fails can leave the shape it was given changed.
+        let copy = base.copied()?;
         if solid { closed_shells_solid(&copy)? } else { copy }
     } else {
         let roles: Vec<FaceInfo> = chosen.iter().enumerate().map(|(i, k)| face(i, &*trace[*k].role, trace[*k].at.center, [0.0, 0.0, 1.0])).collect();

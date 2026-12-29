@@ -106,7 +106,7 @@ fn face_boolean(kind: BooleanKind, f: &Shape, g: &Shape) -> Result<Shapes> {
 }
 
 /// How near a curved face a point counts as on it, and how far inside another a point must be to tell the two apart (mm).
-const ON_FACE_MM: f64 = 2e-7;
+pub const ON_FACE_MM: f64 = 2e-7;
 const INSIDE_FACE_MM: f64 = 1e-6;
 
 type Read<'a, R> = &'a mut dyn FnMut(&[Shape]) -> Result<Option<R>>;

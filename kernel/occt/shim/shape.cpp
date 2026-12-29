@@ -15,11 +15,22 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
 #include <new>
+
+namespace {
+
+nk_shape* moved(const nk_shape* shape, const gp_Trsf& move) {
+  BRepBuilderAPI_Transform made(shape->shape, move, true, false);
+  if (!made.IsDone()) throw nk::NotBuilt{"the kernel could not move the body"};
+  return new nk_shape{made.Shape()};
+}
+
+} // namespace
 
 extern "C" {
 
-void nk_shape_free(nk_shape* shape) { delete shape; }
+NK_FREE(nk_shape)
 nk_shape* nk_shape_clone(const nk_shape* shape) { return new (std::nothrow) nk_shape{shape->shape}; }
 int nk_shape_kind(const nk_shape* shape) { return shape->shape.IsNull() ? -1 : shape->shape.ShapeType(); }
 int nk_shape_same(const nk_shape* a, const nk_shape* b) { return a->shape.IsSame(b->shape); }
@@ -27,7 +38,7 @@ uint32_t nk_shape_hash(const nk_shape* shape) { return static_cast<uint32_t>(std
 
 uint32_t nk_shapes_count(const nk_shapes* list) { return static_cast<uint32_t>(list->items.size()); }
 nk_shape* nk_shapes_take(nk_shapes* list, uint32_t at) { return std::exchange(list->items[at], nullptr); }
-void nk_shapes_free(nk_shapes* list) { delete list; }
+NK_FREE(nk_shapes)
 
 int nk_explore(const nk_shape* shape, int kind, int distinct, nk_shapes** out) {
   NK_RECIPE({
@@ -51,9 +62,15 @@ int nk_transform(const nk_shape* shape, const double* m, nk_shape** out) {
   NK_RECIPE({
     gp_Trsf move;
     move.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
-    BRepBuilderAPI_Transform made(shape->shape, move, true, false);
-    if (!made.IsDone()) throw nk::NotBuilt{"the kernel could not move the body"};
-    *out = new nk_shape{made.Shape()};
+    *out = moved(shape, move);
+  });
+}
+
+int nk_translate(const nk_shape* shape, const double* by, nk_shape** out) {
+  NK_RECIPE({
+    gp_Trsf move;
+    move.SetTranslation(gp_Vec(by[0], by[1], by[2]));
+    *out = moved(shape, move);
   });
 }
 

@@ -3,9 +3,12 @@
 
 pub mod chain;
 pub mod curvature;
+pub mod curve;
+pub mod doubts;
 pub mod js;
 pub mod mesh;
 pub mod points;
 pub mod profile;
 pub mod shell_samples;
 pub mod vec3;
+pub mod windings;

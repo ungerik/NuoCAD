@@ -61,6 +61,33 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   const top = (t: Topology) => t.faces.find((f) => f.normal[2] > 0.99)!.index;
   ask({ op: "facesShare", a: body, face: top(cut.topology), b: block.body, other: top(block.topology) });
   ask({ op: "faceStays", a: body, face: top(cut.topology), b: block.body, other: top(block.topology), between: [] });
+  ask({ op: "lumps", body });
+  // The hole's wall alone: with its two mouths closed, the space of the hole.
+  const wall = cut.topology.faces.find((f) => f.role === "side")!.index;
+  ask({ op: "faceSetTool", body, faces: [wall], roles: cut.topology.faces.map((f) => f.role) });
+  ask({ op: "faceSlab", body, at: [3, 3, 10], from: 0, to: 2 });
+  ask({ op: "triangles", body, tolerance: 0.1 });
+  const rim: Vec3 = [19, 10, 10];
+  ask({ op: "edgeCurve", body, at: upright.midpoint });
+  ask({ op: "edgePieces", body, at: rim });
+  ask({ op: "edgesAt", body, at: rim });
+  ask({ op: "edgeEnds", body });
+  ask({ op: "edgeTopology", body });
+  ask({ op: "faceGeometry", body, at: [3, 3, 10] });
+  ask({ op: "faceDescriptors", body });
+  ask({ op: "facesAt", body, at: upright.midpoint });
+  ask({ op: "facesAt", body, at: [30.01, 5, 5], within: 0.05 });
+  ask({ op: "facesAmong", body, faces: [0, 1, 2] });
+  ask({ op: "faceInside", body, face: 0 });
+  ask({ op: "faceNormal", body, face: 0, at: [5, 5, 12] });
+  ask({ op: "faceNearest", body, face: 0, at: [5, 5, 12] });
+  ask({ op: "smoothFaces", body, face: 0 });
+  ask({ op: "holds", body, at: [1, 1, 1] });
+  ask({ op: "where", body, points: [[1, 1, 1], [0, 5, 5], [-5, 0, 0]] });
+  ask({ op: "distance", a: body, b: pin.body });
+  ask({ op: "distance", a: body, b: pin.body, aFaces: [0], bFaces: [0], shift: [0, 0, 3] });
+  ask({ op: "signedDistances", body, points: [[1, 5, 5], [-5, 5, 5]] });
+  ask({ op: "openEdges", body });
   ask({ op: "readStep", file: stepFile, up: "z", frame: "part" });
   const bytes = ask({ op: "writeBodies", bodies: [body, block.body] });
   ask({ op: "readBodies", file: bytes });
@@ -81,6 +108,6 @@ export async function exercise(start: StartModule, stepFile: Uint8Array, wasm?: 
   } catch (e) {
     said = (e as Error).message;
   }
-  const words = (_: string, v: unknown) => (v instanceof Float32Array || v instanceof Uint32Array || v instanceof Uint8Array ? [...v] : v);
+  const words = (_: string, v: unknown) => (v instanceof Float32Array || v instanceof Float64Array || v instanceof Uint32Array || v instanceof Uint8Array ? [...v] : v);
   return JSON.stringify({ build: kernel.instance.build.id, steps, said }, words);
 }

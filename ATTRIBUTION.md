@@ -226,9 +226,14 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 
 The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices are in `kernel/NOTICE`. Most of it is
 translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
-(`kernel/ops/src/boolean.rs`, `extrude.rs`, `primitive.rs`, `step.rs`: behaviour, not upstream's Rust). The same holds
-for `chamfer.rs` and `chamfer/`, `full_round.rs`, `shell.rs` and `shell/`, `draft.rs`, `offset.rs`, `thicken.rs`,
-`collapse.rs` and `skins.rs` in that folder, and for `kernel/geom/src/chain.rs` (`edgeChain`).
+(`kernel/ops/src/boolean.rs`, `edges.rs`, `extended.rs`, `extrude.rs`, `face_set.rs`, `faces.rs`, `lost.rs`, `primitive.rs`,
+`screws.rs`, `sides.rs`, `step.rs`: behaviour, not upstream's Rust). The same holds for `chamfer.rs` and `chamfer/`,
+`full_round.rs`, `shell.rs` and `shell/`, `draft.rs`, `offset.rs`, `thicken.rs`, `collapse.rs` and `skins.rs` in that
+folder, and for `kernel/geom/src/chain.rs` (`edgeChain`).
+`kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
+`kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`.
+`kernel/ops/src/curves.rs` and `kernel/geom/src/curve.rs` are translated from `circumcenter`, `namedCurve`, `liftCurve`,
+`curveOf` and `splinePoints` of `src/kernel/replicad.ts`, which are NuoCAD's own.
 `kernel/geom/src/shell_samples.rs` and `curvature.rs` are translated from `src/kernel/shellSamples.ts` and
 `src/kernel/replicad.ts`, which are NuoCAD's own there.
 

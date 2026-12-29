@@ -196,12 +196,6 @@ pub fn ruled(a: &Shape, b: &Shape) -> Result<Shape> {
     Shape::made(|out| unsafe { ffi::nk_ruled(a.raw(), b.raw(), out) })
 }
 
-/// Shapes sewn where their edges lie together.
-pub fn sewn<'a>(shapes: impl IntoIterator<Item = &'a Shape>, tolerance: f64) -> Result<Shape> {
-    let raw = raws(shapes);
-    Shape::made(|out| unsafe { ffi::nk_sewn(raw.as_ptr(), raw.len() as u32, tolerance, out) })
-}
-
 /// The solid between two closed shells that both face outward.
 pub fn hollow_solid(outer: &Shape, inner: &Shape) -> Result<Shape> {
     Shape::made(|out| unsafe { ffi::nk_hollow_solid(outer.raw(), inner.raw(), out) })
@@ -226,11 +220,6 @@ pub fn unified(shape: &Shape, keep: &[&Shape], linear: f64, angular: f64) -> Res
 }
 
 impl Shape {
-    /// A face on this one's surface between parameters.
-    pub fn face_between(&self, u: [f64; 2], v: [f64; 2]) -> Result<Self> {
-        let range = [u[0], u[1], v[0], v[1]];
-        Self::made(|out| unsafe { ffi::nk_face_between(self.raw(), range.as_ptr(), out) })
-    }
     /// How far a point is from the whole surface a face lies on; infinite where OCCT finds no nearest point.
     pub fn surface_distance(&self, p: Vec3) -> Result<f64> {
         let (mut is_done, mut out) = (0, 0.0);

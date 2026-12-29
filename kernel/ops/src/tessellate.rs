@@ -3,13 +3,13 @@
 use crate::body::Body;
 use crate::fault::{Explain, Result, not_built, refused};
 use crate::parts::{edges_of, faces_of, open_edge_count};
-use nuocad_kernel_api::{EdgeRange, FaceRange, Floats, Indices, Purpose, Tessellation};
+use nuocad_kernel_api::{Doubles, EdgeRange, ExactTriangles, FaceRange, Floats, Indices, Purpose, Tessellation};
 use nuocad_kernel_geom::js::{number, to_precision};
 use nuocad_kernel_geom::mesh::{edge_defects, weld_gap, weld_within};
-use nuocad_kernel_occt::Mesh;
+use nuocad_kernel_occt::{Mesh, Shape};
 
 /// How far the triangles of a round face may turn from one to the next (radians).
-const ANGLE: f64 = 0.3;
+pub const ANGLE: f64 = 0.3;
 
 pub fn tessellate(body: &Body, purpose: Purpose, tolerance: f64) -> Result<Tessellation> {
     let word = if purpose == Purpose::Display { "display" } else { "print" };
@@ -24,6 +24,14 @@ pub fn tessellate(body: &Body, purpose: Purpose, tolerance: f64) -> Result<Tesse
     .explain("tessellate", input)
 }
 
+/// The triangles of a body, each face as often as the body holds it. Their corners are answered as doubles and are rounded
+/// to single precision before, as today's adapter does too: OCCT's mesh passes through floats in both.
+pub fn triangles(shape: &Shape, tolerance: f64) -> Result<ExactTriangles> {
+    let made = Mesh::closed(shape, tolerance, ANGLE).explain("tessellate", || format!("triangles, tolerance {}", number(tolerance)))?;
+    let m = made.read();
+    Ok(ExactTriangles { positions: Doubles(m.points.iter().map(|x| f64::from(*x)).collect()), indices: Indices(m.indices.to_vec()) })
+}
+
 fn ranges(body: &Body, mesh: &[u32]) -> Result<Vec<FaceRange>> {
     faces_of(&body.shape)?.iter().zip(mesh.as_chunks::<2>().0).map(|(f, r)| Ok(FaceRange { start: r[0], count: r[1], center: f.center()? })).collect()
 }
@@ -31,7 +39,7 @@ fn ranges(body: &Body, mesh: &[u32]) -> Result<Vec<FaceRange>> {
 fn display(body: &Body, tolerance: f64) -> Result<Tessellation> {
     let made = Mesh::of(&body.shape, tolerance, ANGLE, true)?;
     let m = made.read();
-    let edge = |(e, r): (&nuocad_kernel_occt::Shape, &[u32; 2])| Ok(EdgeRange { start: r[0], count: r[1], midpoint: e.middle()? });
+    let edge = |(e, r): (&Shape, &[u32; 2])| Ok(EdgeRange { start: r[0], count: r[1], midpoint: e.middle()? });
     Ok(Tessellation::Display {
         positions: Floats(m.points.to_vec()),
         normals: Floats(m.normals.to_vec()),
