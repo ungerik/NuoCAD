@@ -141,7 +141,7 @@ for (const file of ["app/index.html", "app/LICENSES.chromium.html", "electron/ma
   if (!fs.existsSync(path.join(STAGE, file))) fail(`${file} is missing from the staged app`);
 }
 const wasm = fs.readdirSync(path.join(STAGE, "app/assets")).filter((f) => f.endsWith(".wasm"));
-if (wasm.length < 2) fail(`the staged app holds ${wasm.length} .wasm files, not OCCT's and planegcs'`);
+if (wasm.length < 2) fail(`the staged app holds ${wasm.length} .wasm files, not OCCT's and the sketch solver's`);
 // The release words what is not there yet for users (src/ui/unportedVisitor.ts); a local package keeps the developer
 // wording, with its ledger states.
 const visitor = fs

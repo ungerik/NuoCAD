@@ -11,6 +11,7 @@ import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers } from "../src/mcp/files.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { loadCadRuntime } from "../src/runtime/load.js";
+import { SOLVER_MAX_GROUP_UNKNOWNS } from "../src/sketch/drawing.js";
 import { convertSolidcraft } from "../src/solidcraft/convert.js";
 import { readSolidcraftFile } from "../src/solidcraft/file.js";
 import { summaryOf, toldOf } from "../src/solidcraft/report.js";
@@ -113,10 +114,25 @@ describe("bodies are solidcraft's", () => {
   });
 });
 
+describe("a feature that cannot be read", () => {
+  it("costs itself only, whatever stands for its number", async () => {
+    const { report, volumes } = await converted(documentOf([{ id: { toString: null }, type: "sketch", name: "Odd", plane: { type: "origin", name: "XY" }, sketch: {} }, box(2, "B", [0, 0, 0], [1, 1, 1])]));
+    expect(volumes).toEqual({ B: expect.closeTo(1, 9) });
+    expect(report.left_out.map((l) => l.feature)).toEqual(["Odd"]);
+  });
+
+  it("leaves the bodies it would have changed as they are, with a name or without", async () => {
+    const cut = { ...box(0, "C", [0, 0, 0], [1, 1, 1]), id: { toString: null }, operation: "cut", participants: ["A"] };
+    const { report, volumes } = await converted(documentOf([box(1, "A", [0, 0, 0], [2, 2, 2]), { ...cut, name: "Cut" }, { ...cut, name: undefined }, box(3, "B", [9, 0, 0], [1, 1, 1])]));
+    expect(volumes).toEqual({ A: expect.closeTo(8, 9), B: expect.closeTo(1, 9) });
+    expect(report.left_out).toEqual(["Cut", "box"].map((feature) => ({ feature, type: "box", why: "the file is damaged there" })));
+  });
+});
+
 describe("a sketch too large for the solver", () => {
   it("is drawn without its constraints, and what follows it is built", async () => {
-    // A closed chain of many short lines: planegcs runs out of memory on one group of this size.
-    const n = 400, at = (i: number) => [50 * Math.cos((2 * Math.PI * i) / n), 50 * Math.sin((2 * Math.PI * i) / n)];
+    // A closed chain of short lines, more unknowns (two for each point) in one group than the solver takes.
+    const n = SOLVER_MAX_GROUP_UNKNOWNS / 2 + 1, at = (i: number) => [50 * Math.cos((2 * Math.PI * i) / n), 50 * Math.sin((2 * Math.PI * i) / n)];
     const sketch = {
       points: [{ id: "origin", pos: [0, 0], fixed: true }, ...Array.from({ length: n }, (_, i) => ({ id: `p${i}`, pos: at(i), fixed: false }))],
       curves: Array.from({ length: n }, (_, i) => ({ id: `l${i}`, type: "line", a: i + 1, b: ((i + 1) % n) + 1, construction: false })),
@@ -132,7 +148,7 @@ describe("a sketch too large for the solver", () => {
     expect(report.left_out).toEqual([]);
     expect(Object.keys(volumes)).toEqual(["Disc", "B"]);
     expect(volumes["Disc"]).toBeCloseTo((n / 2) * 2500 * Math.sin((2 * Math.PI) / n) * 2, 3);
-    expect(report.changed).toEqual([{ feature: "Chain", what: expect.stringContaining("399 constraints") }]);
+    expect(report.changed).toEqual([{ feature: "Chain", what: expect.stringMatching(/^it is too large for NuoCAD's sketch solver: its 2000 constraints/) }]);
   });
 });
 

@@ -62,8 +62,8 @@ offer `.json` files.
 - **Canvases.** Reference images keep their angle (radians to degrees), component, and solidcraft's plane axes, including on
   the front (`XZ`) plane and on a face that has moved along its normal. A canvas on a construction plane is placed where the
   plane is now and stands still, which the report says.
-- **A sketch too large for the solver** (600 joined unknowns, `src/sketch/planegcs.ts`) is drawn on fixed points without its
-  constraints and dimensions, and the report says so.
+- **A sketch the solver does not take** (more than 4,000 joined unknowns, 600 until 2026-12-28; or one it crashes on) is
+  drawn on fixed points without its constraints and dimensions, and the report says so.
 - **The code is NuoCAD's own,** written from solidcraft's description of its container (`docs/design-container.md`) and the
   shape of its data. No code or fixture of it is copied. `bracket.sc` and `workshop.sc` in `tests/fixtures/solidcraft/` were
   made with solidcraft's command-line program from scripts written here.

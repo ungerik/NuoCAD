@@ -42,7 +42,7 @@ import { MAX_PATH_POINTS } from "../src/sketch/modify.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease, dragSnapAt, useDragSnap } from "../src/ui/sketch/drag.js";
 import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/dragSnap.js";
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
+import { dialogKeyAction, okState, sketchStatus } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
 import { designNow, mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
@@ -267,15 +267,15 @@ describe("sketch drag snapping", () => {
 
 describe("vite.config.ts", () => {
   // Value: protects=vite.config.ts settings the app depends on: the root at src/ui, the CAD runtime as a module worker
-  // (OCCT and planegcs are ES modules), and the two WASM packages kept out of dependency pre-bundling, which would
-  // move them away from the .wasm URLs the worker passes; fails_when=one of them is dropped (the worker fails to load,
+  // (OCCT is an ES module), and OCCT's WASM package kept out of dependency pre-bundling, which would
+  // move it away from the .wasm URL the worker passes; fails_when=one of them is dropped (the worker fails to load,
   // or the WASM 404s at startup); why_new=the app build is new; seam=none; no_claim=that the bundle runs (the app-build
   // stage of scripts/test.sh builds it).
   it("keeps the worker and WASM settings the runtime needs", () => {
     const c = viteConfig as { root?: string; worker?: { format?: string }; optimizeDeps?: { exclude?: string[] }; build?: { outDir?: string } };
     expect(c.root).toBe("src/ui");
     expect(c.worker?.format).toBe("es");
-    expect(c.optimizeDeps?.exclude).toEqual(expect.arrayContaining(["replicad-opencascadejs", "@salusoft89/planegcs"]));
+    expect(c.optimizeDeps?.exclude).toEqual(expect.arrayContaining(["replicad-opencascadejs"]));
     // dist/app, beside the package build's dist/lib and dist/types (docs/library.md), which the app build's
     // emptyOutDir would otherwise delete.
     expect(c.build?.outDir).toBe("../../dist/app");
@@ -285,19 +285,19 @@ describe("vite.config.ts", () => {
   // lgpl-sources-<12 hex of its sha256>, the names CI uploads; fails_when=a name is parsed from the wrong field, a blank
   // line yields a link, or the tag hash changes; why_new=test.sh checks the tag line only; seam=none; no_claim=the release exists.
   it("links one source archive per line of sources.txt at the release its hash names", () => {
-    const text = "planegcs 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
+    const text = "replicad 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
     const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
     const base = "https://github.com/ungerik/NuoCAD/releases";
     const lines = lgplSources(text).split("\n");
     expect(lines.filter((l) => l.includes(base))).toEqual([
       `${base}/tag/${tag}`,
-      `  ${base}/download/${tag}/planegcs.tar.gz`,
+      `  ${base}/download/${tag}/replicad.tar.gz`,
       `  ${base}/download/${tag}/occt.tar.gz`,
     ]);
     // The real list: every archive it pins gets its link.
     const real = fs.readFileSync(new URL("../licenses/sources.txt", import.meta.url), "utf8");
     const names = [...lgplSources(real).matchAll(/\/download\/lgpl-sources-[0-9a-f]{12}\/(\S+)\.tar\.gz$/gm)].map((m) => m[1]);
-    expect(names).toEqual(["planegcs", "replicad", "opencascade-js", "occt"]);
+    expect(names).toEqual(["replicad", "opencascade-js", "occt"]);
   });
 
   // Value: protects=nuocad.com's licences.txt adds the LGPL 2.1 section 6(c) written offer after the links, with its
@@ -306,7 +306,7 @@ describe("vite.config.ts", () => {
   // for; why_new=the offer is new (Erik, 2026-12-20); seam=none; no_claim=that the plugin passes the flag (the
   // release fixture in scripts/tests/run.sh and test.sh's app build check that).
   it("adds the written offer of source after the links only when asked", () => {
-    const text = "planegcs 66aa https://example.invalid/p\n";
+    const text = "replicad 66aa https://example.invalid/p\n";
     const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
     expect(lgplSources(text)).not.toContain("Written offer");
     const withOffer = lgplSources(text, { offer: true });
@@ -403,7 +403,7 @@ describe("sketch tool logic", () => {
     ],
     closed: false,
     finished: false,
-    report: { status: "ok", dof: 2, redundant: [], conflicting: [], solver: "planegcs" },
+    report: { status: "ok", dof: 2, redundant: [], conflicting: [], solver: "solidcraft" },
     profiles: [{ outer: [[-5, -5], [5, -5], [5, 5], [-5, 5]], holes: [[[-1, -1], [1, -1], [1, 1], [-1, 1]]], curves: ["a"], pick: { curves: ["a"] }, material: true, area: 96 }],
   };
   const project = (p: readonly [number, number]) => ({ x: p[0] * 10, y: -p[1] * 10 });
@@ -413,12 +413,16 @@ describe("sketch tool logic", () => {
   // sketch of placed points reads "no geometry yet" while it has degrees of freedom; why_new=2026-10-25 design review;
   // seam=none; no_claim=the line's colour.
   it("counts standalone points in the sketch status line", () => {
-    const report = { status: "ok" as const, dof: 0, redundant: [], conflicting: [], solver: "planegcs" };
+    const report = { status: "ok" as const, dof: 0, redundant: [], conflicting: [], solver: "solidcraft" };
     const origin = { id: "origin", pos: [0, 0] as const, fixed: true };
     expect(dofLine("Sketch1", { curves: [], points: [origin], report })).toBe("Sketch1 — no geometry yet");
     expect(dofLine("Sketch1", { curves: [], points: [origin, { id: "p1", pos: [5, 5], fixed: false }], report: { ...report, dof: 2 } })).toBe("Sketch1 — 2 degrees of freedom");
     expect(dofLine("Sketch2", sketch)).toBe("Sketch2 — 2 degrees of freedom");
     expect(dofLine("Sketch2", { ...sketch, report: { ...sketch.report, status: "failed" } })).toBe("Sketch2 — constraints conflict");
+    // A solve that failed for another reason than a conflict: the palette's line has it as its tooltip.
+    const missed = { ...sketch, report: { ...sketch.report, status: "failed" as const, reason: "the solution misses k1 by 0.25 mm" } };
+    expect(dofLine("Sketch2", missed)).toBe("Sketch2 — does not solve");
+    expect(sketchStatus(missed as SketchView)).toEqual({ text: "Does not solve", done: false, error: true, reason: "the solution misses k1 by 0.25 mm" });
   });
 
   // Value: protects=viewport.rs pick for sketch entities (points before curves, 8 + 2 px and 6 + 2 px), the profile
@@ -1991,7 +1995,7 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringMatching(/^Cancel Sketch: .*finished before/) });
   });
 
-  // Value: protects=a worker that fails to start (OCCT or planegcs WASM did not load) says why: startError names the
+  // Value: protects=a worker that fails to start (OCCT's or the sketch solver's WASM did not load) says why: startError names the
   // reason, the app is not ready, and nothing is requested; fails_when=the client ignores a failed hello (the app waits
   // forever on "Starting the CAD runtime…"); why_new=2026-10-25 testing review; seam=a stand-in transport;
   // no_claim=the worker's own load error event.

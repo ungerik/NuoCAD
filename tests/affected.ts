@@ -27,6 +27,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/basic-solids-benchcad.test.ts": [...RECORDINGS, "tests/fixtures/benchcad/"],
   "tests/benchcad.test.ts": [...RECORDINGS, "tests/fixtures/benchcad/", "tests/bench/"],
   "tests/command-docs-recorded.test.ts": RECORDINGS,
+  "tests/sketch-schema.test.ts": ["src/kernel/generated/sketch.schema.json", "tests/sessions/"],
   "tests/kernel-api.test.ts": ["src/kernel/types.ts", "src/kernel/generated/", "tests/fixtures/step/cylinder_twice.step"],
   "tests/kernel-gate-families.test.ts": ["tests/fixtures/step/cylinder_twice.step"],
   "tests/kernel-gate.test.ts": ["tests/sessions/", "tests/kernel-gate/frozen-set.json"],
@@ -81,6 +82,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/parameters.test.ts": CATALOGUE,
   "tests/primitives.test.ts": CATALOGUE,
   "tests/registry.test.ts": [...CATALOGUE, "scripts/port-docs-allowlist.txt"],
+  "tests/solver-crash.test.ts": [],
   "tests/sketch-sweep.test.ts": [...CATALOGUE, "scripts/port-docs-allowlist.txt"],
   "tests/ui-assets.test.ts": [...CATALOGUE, "src/ui/", "scripts/gen-ui-assets.ts", "ATTRIBUTION.md", "NOTICE"],
   "tests/ui-mcp-tutorial.test.ts": ["docs/mcp-tutorial.md", "src/ui/"],
@@ -111,7 +113,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/web.test.ts": ["tests/fixtures/web-grids.json"],
 
   // Single files.
-  "tests/kernel-sketch-gate.test.ts": ["kernel/sketch/Cargo.toml", "kernel/wasm-sketch/Cargo.lock", "kernel/wasm-sketch/Cargo.toml", "docs/solidcraft-port-ledger.json"],
+  "tests/sketch-kernel.test.ts": ["kernel/sketch/Cargo.toml", "kernel/wasm-sketch/Cargo.lock", "kernel/wasm-sketch/Cargo.toml", "docs/solidcraft-port-ledger.json"],
   "tests/secrets.test.ts": [".gitignore", "vite.config.ts", "vite.electron.config.ts"],
   "tests/version.test.ts": ["VERSION"],
 
@@ -149,7 +151,9 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** What every test rests on: the dependencies, how vitest and the compiler are set up, and what the setup imports. */
-export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts"];
+export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteSolverFile.ts",
+  // What the sketch solver's file is built from (scripts/kernel/sketch-file.sh --files).
+  "kernel/Cargo.toml", "kernel/api/", "kernel/rust-toolchain.toml", "kernel/sketch/", "kernel/sketch-curves/", "kernel/wasm-sketch/", "scripts/kernel/sketch-build.sh", "scripts/kernel/solver-source.sh", "scripts/kernel/sketch/licences.mjs"];
 
 /** What no test reads (what one does read of a folder here is in READS, which goes first, and the module graph is asked
  *  too). The other lanes of scripts/test.sh check much of it. */

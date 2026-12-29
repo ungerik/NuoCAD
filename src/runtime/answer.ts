@@ -2,7 +2,7 @@
 // serveRuntime (serve.ts) is what an embedding app's worker calls; the app's own worker (worker.ts) calls serveLoading
 // with loaders of its own. RuntimeClient (src/runtime/client.ts) is the other end.
 //
-// The hello comes as soon as the sketch solver is there. OCCT, forty times its size, may still load then: the hello says
+// The hello comes as soon as the sketch solver is there. OCCT, fourteen times its size, may still load then: the hello says
 // so (`kernel: "loading"`), a request that may need it waits (lateKernel.ts needsKernel), with every later one behind it,
 // and a `kernel` message tells each client when it came or why it did not.
 //
@@ -33,7 +33,7 @@ export interface WorkerScope {
 /** A further client's end: a MessagePort, which delivers only once started, and says when its other end closed. */
 type PortEnd = WorkerScope & { start?(): void; addEventListener(type: "close", listener: () => void): void };
 
-/** What a runtime is made of, each loading: OCCT behind the kernel, planegcs behind the solver. */
+/** What a runtime is made of, each loading: OCCT behind the kernel, the sketch solver's file behind the solver. */
 export interface RuntimeParts {
   readonly kernel: Promise<GeometryKernel>;
   readonly solver: Promise<SketchSolver>;

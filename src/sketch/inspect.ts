@@ -67,8 +67,10 @@ export interface SketchSolved {
   readonly status: "solved" | "failed";
   /** The degrees of freedom left (0: fully constrained); null when the solve failed. */
   readonly dof: number | null;
-  /** Constraint ids the solver names as conflicting (upstream `failing`). */
+  /** Constraint ids the solver names as conflicting (upstream `failing`), or that its solution misses (`reason`). */
   readonly failing: readonly string[];
+  /** Why the last solve failed, where that is no conflict (SolveReport.reason; NuoCAD's own). */
+  readonly reason?: string;
   /** Constraint ids that hold but add nothing: the sketch is determined without them (upstream redundancy). */
   readonly redundant: readonly string[];
   /** The solver that produced the positions (oracle values that depend on it are tagged with this name). */
@@ -87,6 +89,7 @@ export interface SketchInspected {
   readonly dof: number | null;
   readonly fully_constrained: boolean;
   readonly failing: readonly string[];
+  readonly reason?: string;
   readonly redundant: readonly string[];
   readonly solver: string;
   /** Whether `fully_constrained` of each curve and point was measured. Measuring holds each point in turn and solves
@@ -128,6 +131,7 @@ export function solvedReport(report: SolveReport, profiles: number): SketchSolve
     status: status(report),
     dof: report.status === "ok" && report.dof >= 0 ? report.dof : null,
     failing: [...report.conflicting],
+    ...(report.reason === undefined ? {} : { reason: report.reason }),
     redundant: [...report.redundant],
     solver: report.solver,
     profiles,
@@ -193,6 +197,7 @@ export function inspectSketch(s: InspectInput): SketchInspected {
     dof: solved.dof,
     fully_constrained: whole,
     failing: solved.failing,
+    ...(solved.reason === undefined ? {} : { reason: solved.reason }),
     redundant: solved.redundant,
     solver: solved.solver,
     determination: s.determined || whole ? "measured" : "skipped",

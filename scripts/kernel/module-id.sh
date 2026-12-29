@@ -17,7 +17,7 @@ cd "$(dirname "$0")/../.."
 hashed() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
 
 files() {
-  find kernel \( -path kernel/target -o -path kernel/build -o -path kernel/sketch -o -path kernel/wasm-sketch \) -prune -o \
+  find kernel \( -path kernel/target -o -path kernel/build -o -path kernel/sketch -o -path kernel/sketch-curves -o -path kernel/wasm-sketch \) -prune -o \
     -type f \( -name '*.rs' -o -name '*.toml' -o -name '*.lock' -o -name '*.h' -o -name '*.hxx' -o -name '*.cpp' -o -name '*.patch' -o -name Dockerfile -o -name emscripten-version \) -print | sort
 }
 

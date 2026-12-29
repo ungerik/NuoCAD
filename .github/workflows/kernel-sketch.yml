@@ -1,10 +1,9 @@
 name: kernel-sketch
 
-# Sketches in the kernel's API (docs/plans/2026-12-27-occt-kernel-module.md, step KS1): checks the generated TypeScript,
-# builds upstream's Rust sketch solver as WebAssembly, asks it what the app would and runs it beside PlaneGCS. It needs cargo and the network, which checks.yml does without. Nothing it builds
-# leaves the run. It does not run for a changed recording alone, or most pull requests would wait half an hour for a solver
-# NuoCAD does not use yet: recordings that are new or recorded again are named and do not fail it (summary.ts). That the
-# crate is at the ledger's pin is checked by tests/kernel-sketch-gate.test.ts in every run of checks.yml.
+# Sketches in the kernel's API (docs/plans/2026-12-27-occt-kernel-module.md, steps KS1 and KS3): checks the generated
+# TypeScript and NuoCAD's own Rust, builds upstream's Rust sketch solver as WebAssembly from nothing, asks it what the app
+# would and runs the sketch tests on it (scripts/kernel/lane-sketch.sh). checks.yml runs every test on the same sources' file,
+# but does not look at the Rust. Nothing it builds leaves the run.
 on:
   pull_request:
     paths:
@@ -16,13 +15,17 @@ on:
       - "kernel/api/src/geometry.rs"
       - "kernel/api/src/sketch.rs"
       - "kernel/sketch/**"
+      - "kernel/sketch-curves/**"
       - "kernel/wasm-sketch/**"
       - "kernel/xtask/src/types.rs"
       - "kernel/Cargo.*"
       - "kernel/rust-toolchain.toml"
       - "src/kernel/client/sketch.ts"
       - "src/kernel/generated/sketch.ts"
+      - "src/kernel/generated/sketch.schema.json"
       - "scripts/kernel/lane-sketch.sh"
+      - "scripts/kernel/sketch-build.sh"
+      - "scripts/kernel/sketch-file.sh"
       - "scripts/kernel/solver-source.sh"
       - "scripts/kernel/sketch/**"
       - "src/sketch/**"
@@ -38,10 +41,10 @@ concurrency:
 
 jobs:
   sketch:
-    name: sketch solver beside PlaneGCS
+    name: sketch solver, built and asked
     runs-on: ubuntu-latest
-    # Upstream's kernel is compiled from nothing: there is no cache.
-    timeout-minutes: 60
+    # Everything is compiled from nothing: there is no cache.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,5 +60,5 @@ jobs:
       - name: The Rust of kernel/rust-toolchain.toml
         working-directory: kernel
         run: rustup toolchain install
-      - name: Build the file both ways, ask it, and run it beside PlaneGCS
+      - name: Build the file, ask it, and run the sketch tests on it
         run: scripts/kernel/lane-sketch.sh

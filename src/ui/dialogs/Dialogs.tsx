@@ -1044,7 +1044,7 @@ export function SketchPalette() {
         </div>
       </div>
       <div className="section">Sketch Status</div>
-      <div className="status" style={{ color: status.done ? "var(--sketch_accent)" : status.error ? "var(--error)" : "var(--text_dim)" }}>
+      <div className="status" title={status.reason} style={{ color: status.done ? "var(--sketch_accent)" : status.error ? "var(--error)" : "var(--text_dim)" }}>
         {status.text}
       </div>
       <div className="foot">
@@ -1109,9 +1109,11 @@ function LineTypeRow({ sketch }: { sketch: SketchView | null }) {
 }
 
 /** The palette's Sketch Status line (sketch_palette.rs): no geometry yet, fully constrained, N degrees of freedom, or
- *  constraints conflict; sketch_accent once fully constrained with geometry. */
-export function sketchStatus(sk: SketchView | null): { text: string; done: boolean; error: boolean } {
+ *  constraints conflict (or, NuoCAD's own, does not solve for a `reason` that is no conflict); sketch_accent once fully
+ *  constrained with geometry. */
+export function sketchStatus(sk: SketchView | null): { text: string; done: boolean; error: boolean; reason?: string } {
   if (!sk || sk.curves.length === 0) return { text: "No geometry yet", done: false, error: false };
+  if (sk.report.status !== "ok" && sk.report.reason) return { text: "Does not solve", done: false, error: true, reason: sk.report.reason };
   if (sk.report.status !== "ok") return { text: "Constraints conflict", done: false, error: true };
   if (sk.report.dof === 0) return { text: "Fully constrained", done: true, error: false };
   return { text: sk.report.dof === 1 ? "1 degree of freedom" : `${sk.report.dof} degrees of freedom`, done: false, error: false };

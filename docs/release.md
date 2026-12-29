@@ -79,7 +79,7 @@ Node 20 first on `PATH`, and update the released version named in `README.md`, `
 `plugins/nuocad/PRIVACY.md`. Node 20 is the oldest the plugin supports: under a newer one npm may lock a package that
 no longer runs on it.
 
-When the MCP SDK, `replicad`, `replicad-opencascadejs` or `planegcs` changes between versions, rerun the script with
+When the MCP SDK, `replicad` or `replicad-opencascadejs` changes between versions, rerun the script with
 the version in `plugins/nuocad/package.json` and Node 20 first on `PATH` (see `tests/agent-plugin.test.ts`), and
 update the SDK version in `plugins/nuocad/README.md`. `@modelcontextprotocol/server` is bundled into `nuocad-mcp`
 inside the release tarball rather than listed in `plugins/nuocad/package.json`, so bumping it needs a `NOTICE` update

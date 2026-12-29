@@ -3,7 +3,7 @@
 
 import { beforeAll, expect } from "vitest";
 import { initReplicadKernel } from "../src/kernel/replicad.js";
-import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
+import { initSketchSolver } from "../src/sketch/load-solver.js";
 import { getOC } from "replicad";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type Meta, type OpResult } from "../src/ops/cadops.js";
@@ -14,12 +14,12 @@ import type { OpCall } from "../src/runtime/protocol.js";
 import { gateFromEnvironment } from "./kernel-gate/switch.js";
 
 export let kernel: Awaited<ReturnType<typeof initReplicadKernel>>;
-export let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
+export let solver: Awaited<ReturnType<typeof initSketchSolver>>;
 
 beforeAll(async () => {
   kernel = await initReplicadKernel();
   if (gate) kernel = await gate.kernel(kernel);
-  solver = await initPlanegcsSolver();
+  solver = await initSketchSolver();
 });
 
 /** The kernel gate's switches (tests/kernel-gate/switch.ts, docs/kernel-gate-km0-measuring.md): KERNEL=second or both runs a

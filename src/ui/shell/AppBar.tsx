@@ -36,6 +36,7 @@ import { desktop, desktopDownload, quitMenuItems } from "../desktop";
 import { updateMenuItems, useUpdates } from "../updates";
 import { openCopyLink, openOpenLink } from "../linkWindow";
 import { openMcpTutorial } from "../mcpTutorial";
+import { saveSolverReport } from "../solverReport";
 
 /** NuoCAD's logo (src/ui/assets/brand/logo.svg, the favicon too): an extruded N on the accent tile. */
 function Brand() {
@@ -165,6 +166,7 @@ export function AppBar() {
     ...(import.meta.env.PROD && document.querySelector('link[rel="license"][href="./licences.txt"]')
       ? [{ label: "Licences and source", run: () => { window.open("./licences.txt", "_blank", "noopener"); } }]
       : []),
+    { label: "Save Sketch Solver Report…", tip: "After a crash of the sketch solver: save a file with the sketch it crashed on and what it was doing, to report the fault. NuoCAD sends it nowhere", run: () => void saveSolverReport() },
     { label: "Source on GitHub", tip: REPOSITORY, run: () => openTab(REPOSITORY) },
     // NuoCAD's desktop app, in the web edition only (src/ui/desktop.ts): the file for this system, from GitHub Releases.
     ...(downloads ? [{ label: "Download the Desktop App", tip: desktopDownload(navigator).tip, run: () => openTab(desktopDownload(navigator).url) }] : []),

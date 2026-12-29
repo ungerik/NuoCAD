@@ -53,7 +53,7 @@ report, §13.3 the checklist, §13.4 the pin move; `scripts/solidcraft-sync.sh -
    `kernel/rust-toolchain.toml`: when it asks for a later one, raise it together with `kernel/emscripten-version` and
    the base image in `kernel/Dockerfile`, as `docs/kernel-gate-km0.md` ("The toolchain") describes. The test in
    `tests/kernel-sketch-gate.test.ts` fails if the manifest names a different commit from the ledger. Run
-   `scripts/kernel/lane-sketch.sh` (needs cargo) from the repository root, or `scripts/test.sh --kernel` (which also
+   `scripts/kernel/lane-sketch.sh --solidcore` (needs cargo) from the repository root, or `scripts/test.sh --kernel` (which also
    needs Docker) when the toolchain moved; if its counts moved, look at each difference and write
    `scripts/kernel/sketch/expected.json` again (AGENTS.md, Testing). Commit the manifest, `Cargo.lock`, any deleted
    patch and its removed rows in `kernel/README.md` and `ATTRIBUTION.md`, any toolchain change and `expected.json` with
