@@ -161,6 +161,14 @@ export function dialogFields(d: Dialog): [string, string][] {
     }
     case "measure":
       return [["Items", String(d.items.length)]];
+    case "emboss":
+      return [
+        ["Type", d.mode === "deboss" ? "Deboss" : "Emboss"],
+        ["Depth", d.depth],
+        ["Profiles", d.all ? "All profiles" : String(d.profiles.length)],
+        ...(d.face ? ([["Target Face", d.face.label]] as [string, string][]) : []),
+        ...([["Offset X", d.offsetX], ["Offset Y", d.offsetY], ["Angle", d.angle]] as [string, string][]).filter(([, v]) => v.trim() !== ""),
+      ];
     case "engrave":
       return [
         ["Tool", d.shape === "v" ? "V bit" : d.shape === "ball" ? "Ball end" : "Flat end"],
@@ -267,7 +275,10 @@ export function dialogFields(d: Dialog): [string, string][] {
     case "section":
       return [["Plane", d.base?.label ?? "none"], ["Distance", d.distance], ["X Angle", d.xAngle], ["Y Angle", d.yAngle], ["Keep", d.keep === "slice" ? `Slice ${d.thickness}` : d.keep === "other" ? "Other side" : "This side"], ...(d.hatch ? [] : ([["Hatch lines", "no"]] as [string, string][]))];
     case "interference":
-      return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
+      return [
+        ["Bodies", d.bodies.join(", ") || "All bodies"],
+        ...([["Clearance", d.clearance], ["Pair", d.pair ?? ""], ["Reason", d.reason], ["Minimum gap", d.minimum], ["Requirement", d.prose]] as [string, string][]).filter(([, v]) => v !== ""),
+      ];
     case "centerOfMass":
       return [["Bodies", d.bodies.join(", ") || "All bodies"]];
     case "material":
@@ -441,6 +452,8 @@ const featuresOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((f
 const facesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((f) => obj(f) && str(f["label"]) && (f["label"] as string).length <= 200);
 /** The bodies picked into Move/Copy, Mirror or a pattern, by name. */
 const bodyNamesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((t) => str(t) && t.length <= 200);
+/** An emboss's or an engrave's Target Face, none picked allowed. */
+const targetFaceOk = (v: unknown): boolean => v === null || (obj(v) && str(v["label"]) && v["label"].length <= 200 && obj(v["ref"]) && str(v["ref"]["step"]) && str(v["ref"]["role"]));
 /** The whole steps in a body field: each with its id and its name. */
 const stepsOk = (v: unknown): boolean => v === undefined || (list(v) && (v as unknown[]).every((f) => obj(f) && str(f["step"]) && f["step"].length <= 200 && str(f["label"]) && f["label"].length <= 200));
 /** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
@@ -528,6 +541,14 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["pickTo"] === undefined || typeof d["pickTo"] === "boolean")
         && (d["held"] === undefined || (list(d["held"]) && (d["held"] as unknown[]).every((k) => str(k) && (k as string).length <= 40)))
         && (d["to"] === undefined || d["to"] === null || (obj(d["to"]) && str(d["to"]["label"]) && obj(d["to"]["ref"])));
+    case "emboss":
+      return (d["sketch"] === null || str(d["sketch"])) && list(d["profiles"]) && (d["defaults"] === undefined || list(d["defaults"])) && (d["all"] === undefined || d["all"] === true)
+        && targetFaceOk(d["face"]) && (d["pickFace"] === undefined || typeof d["pickFace"] === "boolean") && (d["mode"] === "emboss" || d["mode"] === "deboss")
+        && ["depth", "offsetX", "offsetY", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200) && (d["editing"] === undefined || str(d["editing"]));
+    case "engrave":
+      return (d["sketch"] === null || str(d["sketch"])) && list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200)
+        && targetFaceOk(d["face"]) && (d["pickFace"] === undefined || typeof d["pickFace"] === "boolean") && (d["shape"] === "v" || d["shape"] === "ball" || d["shape"] === "flat")
+        && ["angle", "tip", "diameter", "depth"].every((k) => str(d[k]) && (d[k] as string).length <= 200) && (d["editing"] === undefined || str(d["editing"]));
     case "combine":
       return (d["target"] === null || (str(d["target"]) && (d["target"] as string).length <= 200))
         && stepsOk(d["features"]) && list(d["tools"]) && (d["tools"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)

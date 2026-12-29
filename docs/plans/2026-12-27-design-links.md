@@ -251,7 +251,7 @@ For Drive, OneDrive and Dropbox the author can use a link with the file inside, 
 
 ### Demos (point 7)
 
-`#demo=<file name in demos/ without extension>`. These 27 names are public. Keep every name listed in
+`#demo=<file name in demos/ without extension>`. These names are public. Keep every name listed in
 `tests/links/demos.json` working. Each gallery card has Copy Link.
 Take over, Watch again and leaving work as today, and other sources get the same banner in their own words ("Playing
 Bracket" rather than "Demo playing").

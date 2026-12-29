@@ -1,0 +1,24 @@
+{
+  "title": "Holes for screws and pins",
+  "group": "Solid modeling",
+  "order": 5.2,
+  "description": "A mounting plate drilled for its fasteners: one sketch of four points places four counterbored holes for socket head screws, two countersunk holes take flat head screws, a tapped hole takes a bolt from above and two blind holes take locating pins. Edit Feature then gives the four corners a larger screw, and moving their sketch's first point moves its hole.",
+  "calls": [
+    { "intent": "the plate", "say": "A mounting plate, 110 by 70 mm and 16 mm thick: Box makes it in one step.", "call": {"op": "execute", "id": "solid.box", "params": {"length": 110, "width": 70, "height": 16, "corner": [-55, -35, 0], "name": "Plate"}} },
+    { "intent": "round its corners", "say": "Fillet on the four upright edges.", "call": {"op": "solid.fillet", "params": {"edges": [{"step": "$0", "role": "+x|+y"}, {"step": "$0", "role": "+x|-y"}, {"step": "$0", "role": "+y|-x"}, {"step": "$0", "role": "-x|-y"}], "radius": 8}} },
+    { "intent": "a sketch for the screw holes", "say": "Holes that belong together go on the points of one sketch, here on the plate's top face.", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$0", "role": "+z"}}, "name": "Screw points"}} },
+    { "intent": "one corner", "say": "Point marks where a screw goes.", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [-43, -23]}} },
+    { "intent": "the next corner", "say": "A second one at the other end of the plate.", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [43, -23]}} },
+    { "intent": "the third corner", "say": "The third.", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [43, 23]}} },
+    { "intent": "the last corner", "say": "And the fourth.", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [-43, 23]}} },
+    { "intent": "done with the points", "say": "Finish Sketch. It has four points and no curve.", "call": {"op": "sketch.finish", "params": {}} },
+    { "intent": "four counterbored holes for M5 screws", "say": "Hole with the sketch picked drills at every point of it. Clearance M5 gives the hole its width from ISO 273, and the screw head ISO 4762, a socket head, gives the counterbore its width and depth, so the head sits below the top.", "call": {"op": "execute", "id": "solid.hole", "params": {"sketch": "$2", "clearance": "M5", "head": "ISO 4762"}} },
+    { "intent": "a countersunk hole for a flat head screw", "say": "A hole can also go where you click a face. ISO 10642 is a flat head screw: the hole gets a cone that takes the head, here for M4 with a close fit.", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [-20, 0, 16], "clearance": "M4", "fit": "close", "head": "ISO 10642"}} },
+    { "intent": "the same on the other side", "say": "The same hole on the other side of the middle.", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [20, 0, 16], "clearance": "M4", "fit": "close", "head": "ISO 10642"}} },
+    { "intent": "a tapped hole in the middle", "say": "Tapped makes a hole for a thread: the drill's width comes from the thread's size, M10. It stops 12 mm down, with the 118° point a drill leaves.", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [0, 0, 16], "thread": "M10", "thread_class": "6H", "depth": 12, "tip_angle": 118}} },
+    { "intent": "a blind hole for a pin", "say": "A simple hole takes the diameter you type: 6 mm for a locating pin, 9 mm deep with a flat bottom.", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [0, -24, 16], "diameter": 6, "depth": 9}} },
+    { "intent": "the second pin", "say": "Two pins keep the part that goes on top from turning.", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [0, 24, 16], "diameter": 6, "depth": 9}} },
+    { "intent": "M6 screws in the corners", "say": "Edit Feature on the first Hole: M6 instead of M5. All four holes and their counterbores grow to the sizes that screw needs.", "call": {"op": "amend", "stepId": "$8", "params": {"clearance": "M6"}} },
+    { "intent": "move one screw", "say": "The front left corner needs room for a cable clip. Edit Feature on the sketch's first point moves it inwards, and its hole goes with it.", "call": {"op": "amend", "stepId": "$3", "params": {"point": [-36, -23]}} }
+  ]
+}
