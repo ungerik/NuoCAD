@@ -3,7 +3,8 @@
 // What JSON cannot carry, on the way into the kernel module and out of it (docs/kernel-api.md, "What JSON cannot carry").
 // Arrays of numbers and bytes lie beside the text, which says `{"buffer": n}` where the n-th belongs. A number that is not
 // finite would be written as null; only the points an edge is picked by may hold one, since the operation itself answers
-// that no edge is there. Text that is no Unicode (half of a surrogate pair) gets U+FFFD in that place.
+// that no edge is there. `-0`, which JSON.stringify writes as 0, is written as -0: a wall's angles are told from the signs of
+// a frame's zeros. Text that is no Unicode (half of a surrogate pair) gets U+FFFD in that place.
 
 import type { BodyId, Request } from "../generated/api.js";
 
@@ -21,10 +22,11 @@ const PICKED = /^(?:from\.|to\.)?(?:edges|holes)\.\d+\.\d+$/;
 /** `request` as text and buffers, or the place of a number in it that is not finite. */
 export function written(request: Request): Written | { readonly broken: string } {
   const buffers: Uint8Array[] = [];
-  let broken = false;
+  let broken = false, negativeZero = false;
   const plain = (x: unknown): unknown => {
     if (typeof x === "number") {
       if (!Number.isFinite(x)) broken = true;
+      if (Object.is(x, -0)) negativeZero = true;
       return x;
     }
     if (typeof x !== "object" || x === null) return x;
@@ -42,8 +44,16 @@ export function written(request: Request): Written | { readonly broken: string }
   if (at !== null) return { broken: at };
   const text = JSON.stringify(value);
   // JSON.stringify escapes half a pair and nothing else of that range.
-  if (!/\\ud[89a-f]/.test(text)) return { text, buffers };
-  return { text: JSON.stringify(value, (_, v: unknown) => (typeof v === "string" ? v.replace(/\p{Surrogate}/gu, "\u{fffd}") : v)), buffers };
+  const halves = /\\ud[89a-f]/.test(text);
+  if (!halves && !negativeZero) return { text, buffers };
+  // A text no string of the request holds, in the place of each -0 until the rest is written.
+  let mark = "-0";
+  while (text.includes(mark)) mark += "~";
+  const exact = JSON.stringify(value, (_, v: unknown) => {
+    if (Object.is(v, -0)) return mark;
+    return halves && typeof v === "string" ? v.replace(/\p{Surrogate}/gu, "\u{fffd}") : v;
+  });
+  return { text: negativeZero ? exact.replaceAll(`"${mark}"`, "-0") : exact, buffers };
 }
 
 function firstBroken(x: unknown, at: string): string | null {

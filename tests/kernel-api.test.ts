@@ -182,6 +182,15 @@ describe("what JSON cannot carry", () => {
     expect(unfit(json(fillet({ namedOn: [null] })), "Request")).toBeNull();
   });
 
+  it("keeps the sign of zero, and a text that looks like one", () => {
+    const step = (product: string, zero: number): wire.Request => ({ op: "writeStep", product, bodies: [], at: [zero, 1, -0.5] }) as never;
+    expect(text(step("a", -0))).toContain('"at":[-0,1,-0.5]');
+    expect(text(step("a", 0))).toContain('"at":[0,1,-0.5]');
+    const both = JSON.parse(text(step("-0", -0))) as { product: string; at: number[] };
+    expect(both).toMatchObject({ product: "-0", at: [-0, 1, -0.5] });
+    expect((JSON.parse(text(step("-0~\ud800", -0))) as { product: string }).product).toBe("-0~\ufffd");
+  });
+
   it("half a surrogate pair gets the replacement character, a whole one stays", () => {
     const step = (name: string): wire.Request => ({ op: "writeStep", product: name, bodies: [] });
     expect((JSON.parse(text(step("a\ud800b \u{1f600}"))) as { product: string }).product).toBe("a\ufffdb \u{1f600}");
