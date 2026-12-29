@@ -88,11 +88,15 @@ describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", () => {
     expect(module.liveObjects()).toBe(before);
   });
 
-  // Every operation, those that fail with half of their work done too.
+  // Every operation, and requests that fail: some at the first look, some with half of their work done (the chamfer, the
+  // draft and the thickening of the sheet, whose offset is built by then).
   it("is nothing once every body of a design is released", () => {
     const before = module.liveObjects();
     const steps = everyOperation(module.kernel, stepFile()), bodies = bodiesIn(steps.map(({ result }) => (result.ok ? result.value : null))), [body] = bodies;
     const block = steps[0]!.result, source = block.ok ? (block.value as Answers["primitive"]) : null!;
+    const corner = module.kernel.request({ op: "offsetFaces", source, faces: [0, 2, 1], distance: 0, tolerance: 1e-4, chain: false, solid: false });
+    const sheet = corner.ok ? corner.value : null!;
+    bodies.push(sheet.body);
     const failures = [
       module.kernel.request({ op: "fillet", body: body!, edges: "all", radius: 50 }),
       module.kernel.request({ op: "tessellate", body: body!, purpose: "print", tolerance: -1 }),
@@ -103,12 +107,14 @@ describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", () => {
       module.kernel.request({ op: "draftFaces", source, faces: [{ index: 0, pull: [0, 0, 1] }], neutral: { origin: [0, 0, 0], normal: [0, 0, 1] }, angle: 89.9 }),
       module.kernel.request({ op: "offsetFaces", source, faces: [0], distance: 1e8, tolerance: 1e-4, chain: false, solid: false }),
       module.kernel.request({ op: "thicken", source, thickness: 1, symmetric: false }),
+      module.kernel.request({ op: "thicken", source: sheet, thickness: -25, symmetric: false }),
       module.kernel.request({ op: "boolean", operation: "cut", target: { body: body!, faceRoles: [] }, tools: [{ body: body!, faceRoles: [] }] }),
     ];
     for (const f of failures.slice(0, -1)) {
       expect(f.ok).toBe(false);
       if (!f.ok) expect(f.failure.detail).not.toMatch(/cannot be read/);
     }
+    expect(failures.map((f) => (f.ok ? "" : f.failure.detail)).join()).toMatch(/the offset lost open edge/);
     expect(module.liveObjects()).toBeGreaterThan(before + bodies.length - 1);
     for (const b of bodies) module.kernel.instance.release(b.session, b.serial);
     expect(module.liveObjects()).toBe(before);
