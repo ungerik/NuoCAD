@@ -32,7 +32,7 @@ fn joined(pieces: &[Vec<Vec2>], weights: Option<&[Vec<f64>]>, at: impl Fn(Vec2) 
     let degree = pieces.iter().map(|p| p.len().saturating_sub(1)).max().unwrap_or(0);
     let (mut poles, mut all) = (Vec::new(), Vec::new());
     for (k, piece) in pieces.iter().enumerate() {
-        let (p, w) = elevate(piece, weights.and_then(|w| w.get(k)), degree);
+        let (p, w) = elevate(piece, weights.and_then(|w| w.get(k)).map(Vec::as_slice), degree);
         let skip = usize::from(k > 0);
         poles.extend(p.into_iter().skip(skip));
         all.extend(w.into_iter().skip(skip));

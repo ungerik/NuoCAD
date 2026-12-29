@@ -8,7 +8,7 @@ use std::f64::consts::PI;
 /// A control point as (x·w, y·w, w).
 type Homogeneous = [f64; 3];
 
-fn homogeneous(points: &[Vec2], weights: Option<&Vec<f64>>) -> Vec<Homogeneous> {
+fn homogeneous(points: &[Vec2], weights: Option<&[f64]>) -> Vec<Homogeneous> {
     let weight = |i: usize| weights.and_then(|w| w.get(i)).copied().unwrap_or(1.0);
     points.iter().enumerate().map(|(i, q)| [q[0] * weight(i), q[1] * weight(i), weight(i)]).collect()
 }
@@ -16,17 +16,25 @@ fn homogeneous(points: &[Vec2], weights: Option<&Vec<f64>>) -> Vec<Homogeneous> 
 /// de Casteljau.
 fn homogeneous_at(points: &[Homogeneous], t: f64) -> Homogeneous {
     let mut v = points.to_vec();
-    while v.len() > 1 {
-        v = v.windows(2).map(|w| std::array::from_fn(|k| w[0][k] * (1.0 - t) + w[1][k] * t)).collect();
+    for left in (1..v.len()).rev() {
+        for j in 0..left {
+            v[j] = std::array::from_fn(|k| v[j][k] * (1.0 - t) + v[j + 1][k] * t);
+        }
     }
     v.first().copied().unwrap_or([0.0, 0.0, 1.0])
+}
+
+/// The point at `t` of a Bézier piece, rational with `weights`.
+pub fn bezier_at(points: &[Vec2], weights: Option<&[f64]>, t: f64) -> Vec2 {
+    let [x, y, w] = homogeneous_at(&homogeneous(points, weights), t);
+    [x / w, y / w]
 }
 
 /// A free-form segment as 16 steps per piece.
 fn polyline(pieces: &[Vec<Vec2>], weights: Option<&Vec<Vec<f64>>>) -> Vec<Vec2> {
     let mut out = Vec::new();
     for (k, points) in pieces.iter().enumerate() {
-        let h = homogeneous(points, weights.and_then(|w| w.get(k)));
+        let h = homogeneous(points, weights.and_then(|w| w.get(k)).map(Vec::as_slice));
         for i in usize::from(k > 0)..=16 {
             let [x, y, w] = homogeneous_at(&h, i as f64 / 16.0);
             out.push([x / w, y / w]);
@@ -132,7 +140,7 @@ pub fn nearest<'a>(segments: &[&'a ProfileSegment], q: Vec2) -> &'a ProfileSegme
 }
 
 /// The same Bézier piece at a higher degree: its points and their weights.
-pub fn elevate(points: &[Vec2], weights: Option<&Vec<f64>>, to: usize) -> (Vec<Vec2>, Vec<f64>) {
+pub fn elevate(points: &[Vec2], weights: Option<&[f64]>, to: usize) -> (Vec<Vec2>, Vec<f64>) {
     let mut h = homogeneous(points, weights);
     while h.len() < to + 1 {
         let n = h.len();

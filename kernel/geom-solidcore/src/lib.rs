@@ -1,3 +1,5 @@
 //! Geometry that follows solidcraft's solidcore crates. SPDX-License-Identifier: Apache-2.0
 
+pub mod bend;
+pub mod space_path;
 pub mod taper;
