@@ -32,6 +32,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/kernel-sweep-vectors.test.ts": ["kernel/geom-solidcore/tests/sweep_vectors.json"],
   "tests/kernel-gate-families.test.ts": ["tests/fixtures/step/cylinder_twice.step"],
   "tests/kernel-gate.test.ts": ["tests/sessions/", "tests/kernel-gate/frozen-set.json"],
+  "tests/fair.test.ts": ["kernel/geom/vectors/fair.json"],
   "tests/late-kernel.test.ts": RECORDINGS,
   "tests/licences.test.ts": ["LICENSE", "NOTICE", "package.json"],
   "tests/params-schema.test.ts": [...RECORDINGS, ...CATALOGUE, "tests/oracle/"],

@@ -1,12 +1,12 @@
 // Cases the frozen set does not hold, on today's adapter and on the module: the names and the refusals have to be the same.
 
 import { describe, expect, it } from "vitest";
-import { drawRectangle, makeCompound, makeLine, type Shape3D, type Sketch } from "replicad";
+import { makeCompound, makeLine, type Shape3D } from "replicad";
 import { initReplicadKernel } from "../../src/kernel/replicad.js";
 import { KernelFailure, type Body, type FaceSetTool, type GeometryKernel, type ProfileLoop, type RoledBody, type Topology, type Vec2, type Vec3 } from "../../src/kernel/types.js";
 import { meshBody } from "../../src/kernel/meshbody.js";
 import type { ModuleMethod } from "../../src/kernel/module.js";
-import { at, FLAT } from "./exercise.js";
+import { at, FLAT, plate } from "./exercise.js";
 import { PilotCadOps } from "../../src/ops/cadops.js";
 import type { ReplayState } from "../../src/ops/replay.js";
 import { bytesOf } from "../kernel-gate/carried.js";
@@ -263,11 +263,12 @@ describe("a mesh for printing", () => {
     expect(module).toBe(today);
   });
 
-  // TODO once the module has `patchRegions`: a sheet of it in place of the body handed over.
   it("is refused for a sheet, which has a mesh for display", () => {
-    const [sheet] = own.readBodies(bytesOf([{ __brand: "Body", shape: (drawRectangle(10, 10).sketchOnPlane("XY") as Sketch).face() } as unknown as RoledBody["body"]]), { apart: true });
-    expect(own.tessellate(sheet!, "display").indices.length).toBe(6);
-    expect(() => own.tessellate(sheet!, "print")).toThrow(/^tessellate: the body is a surface body \(4 open edges\).*Thicken/);
+    const sheet = (k: Slice) => k.patchRegions([plate(10, 10, [])], FLAT).body;
+    expect(both((k) => k.tessellate(sheet(k), "display").indices.length)).toEqual([6, 6]);
+    const [today, module] = both((k) => k.tessellate(sheet(k), "print"));
+    expect(module).toMatch(/^tessellate: the body is a surface body \(4 open edges\).*Thicken/);
+    expect(module).toBe(today);
   });
 
   it("is refused for a speck that welding leaves empty", () => {

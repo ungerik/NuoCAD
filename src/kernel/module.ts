@@ -11,24 +11,30 @@ import { applyPoint, determinant } from "../geom/placement.js";
 import { mapMesh, measureMesh, type TriMesh } from "../mesh/trimesh.js";
 import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, type StartModule } from "./client/instance.js";
 import type { BodyId, Budget, Notice, Request } from "./generated/api.js";
+import { fairOptionsError, type FairOptions, type FairReport } from "./fair.js";
 import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import { pieceNumbers } from "./spacePath.js";
 import { MAX_TWIST_DEG } from "./twist.js";
 import {
   KernelFailure, MIN_LENGTH_MM, MIN_SHELL_MM,
-  type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type ChamferSize, type CylinderAxis, type EdgeAt, type EdgeCurve, type EdgeEnds,
-  type EdgeTopology, type Extent, type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface,
-  type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type PlanarAxis, type PlanarPath, type PointToSkin,
-  type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment, type RevolveSpan, type RoledBody, type SectionRegion, type ShellNames,
-  type ShellOptions, type SpacePath, type SpacePiece, type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp, type SweepOrientation,
-  type SweepSection, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
+  type BlendSide, type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type ChamferSize, type CornerShape, type CornerSide,
+  type CornerTrim, type CylinderAxis, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type ExtendLimit, type ExtendMode,
+  type ExtendOptions, type Extent, type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface,
+  type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve, type PatchContinuity,
+  type PatchEdge, type PlanarAxis, type PlanarPath, type PointToSkin, type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment,
+  type RevolveSpan, type RoledBody, type RuledOptions, type SectionRegion, type SegmentChain, type ShellNames, type ShellOptions, type SpacePath,
+  type SpacePiece, type SplitCut, type SplitEdges, type SplitLumps, type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp,
+  type StitchOptions, type SweepOptions, type SweepOrientation, type SweepSection, type TessellationFor, type TessellationPurpose, type Topology,
+  type TrimKeep, type TrimTool, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
 export const MODULE_METHODS = [
   "primitive", "extrude", "boolean", "fillet", "chamfer", "fullRound", "shell", "draftFaces", "offsetFaces", "thicken",
   "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
+  "extrudeSheet", "revolveSheet", "sweepSheet", "loftSheet", "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend",
+  "ruled", "blend", "matchSurface", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "fairFaces",
   "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
   "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges",
   "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
@@ -40,8 +46,17 @@ const MODELLING_RANGE_MM = 1e7;
 /** Most pieces of a path (MAX_PIECES in kernel/ops/src/sweeps/path.rs). */
 const MAX_PATH_PIECES = 1000;
 
+/** Whether a number can count a face: the module's own numbers go from 0 to 2³² − 1. */
+const isPlace = (k: number): boolean => Number.isInteger(k) && k >= 0 && k < 2 ** 32;
+/** Whether there is nothing to draw, or a chain of nothing. */
+const isEmpty = (chains: readonly SegmentChain[]): boolean => !chains.length || chains.some((c) => !c.length);
+/** What a patch may bulge by, and the sentence for anything else. */
+const isCrown = (crown: number): boolean => crown >= -0.9 && crown <= 3;
+const CROWN_RANGE = "the crown must be between -0.9 and 3";
+const facesWord = (faces: readonly number[] | "all"): string => (faces === "all" ? "every face" : `faces ${faces.join(", ")}`);
 const frameNumbers = (f: Frame): readonly number[] => [...f.origin, ...f.xDir, ...f.yDir, ...f.normal];
 const segmentNumbers = (s: ProfileSegment): readonly unknown[] => Object.values(s).flat(3) as unknown[];
+const spanNumbers = (span: RevolveSpan): readonly number[] => ("toPoint" in span ? span.toPoint : "toPlane" in span ? [...span.toPlane.origin, ...span.toPlane.normal] : [span.start, span.sweep]);
 /** How far a revolve turns, as its refusals say it (span_text in kernel/ops/src/sweeps/turn.rs). */
 const spanText = (span: RevolveSpan): string =>
   "sweep" in span ? `from ${span.start}° through ${span.sweep}°` : "toPoint" in span ? `to [${span.toPoint.map((x) => Number(x.toFixed(6))).join(", ")}]` : "to a plane";
@@ -319,6 +334,192 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(this.ask("readStep", bytes, up, frame), summary);
   }
 
+  stitch(parts: readonly NamedBody[], tolerance: number, options: StitchOptions = {}): { body: Body; topology: Topology; open: number; seams: number | null } {
+    const asked = this.ask("stitch", parts, tolerance, options), summary = `${parts.length} bodies, tolerance ${tolerance}`;
+    if (!parts.length) this.refuse("stitch", "nothing to stitch", summary);
+    this.finite([tolerance], "stitch", "the tolerance must be a finite length of 0 or more", () => summary);
+    return this.run(asked, summary);
+  }
+
+  unstitch(source: NamedBody, faces: readonly number[] | "all"): { taken: { body: Body; topology: Topology }; rest: { body: Body; topology: Topology } | null } {
+    const asked = this.ask("unstitch", source, faces), summary = facesWord(faces);
+    this.picked(source.body, faces, "unstitch", summary);
+    return this.run(asked, summary);
+  }
+
+  reverseFaces(source: NamedBody, faces: readonly number[] | "all"): { body: Body; topology: Topology } {
+    const asked = this.ask("reverseFaces", source, faces), summary = facesWord(faces);
+    this.picked(source.body, faces, "reverseFaces", summary);
+    return this.run(asked, summary);
+  }
+
+  extrudeSheet(chains: readonly SegmentChain[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
+    const input = () => JSON.stringify(extent), segments = chains.flat();
+    const summary = `${chains.length} chain(s), ${segments.length} curves`;
+    this.alive("extrudeSheet");
+    if (isEmpty(chains)) this.refuse("extrudeSheet", "no curves to extrude", summary);
+    // A sheet has no taper, and today's adapter takes no notice of one.
+    const untapered: Extent = extent.type === "span" ? { type: "span", low: extent.low, high: extent.high } : extent;
+    const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
+    this.finite([...lengths, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "extrudeSheet", "extent, origin and curves must be finite", input, {
+      [`extent must be at least ${MIN_LENGTH_MM} mm`]: !((extent.type === "span" ? extent.high - extent.low : extent.distance) >= MIN_LENGTH_MM),
+    });
+    return this.run(this.ask("extrudeSheet", chains, frame, untapered), summary);
+  }
+
+  revolveSheet(chains: readonly SegmentChain[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    this.alive("revolveSheet");
+    const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves, ${spanText(span)}`;
+    this.finite([...spanNumbers(span), ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, { "no curves to revolve": isEmpty(chains) });
+    return this.run(this.ask("revolveSheet", chains, frame, axis, span, options), summary, "revolve");
+  }
+
+  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    this.alive("sweepSheet");
+    const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves, along a ${path.segments.length}-piece path`;
+    const toward = typeof options.orientation === "string" ? [] : options.orientation;
+    this.finite([...frameNumbers(path.frame), ...frameNumbers(frame), ...[...path.segments, ...segments].flatMap(segmentNumbers), ...toward], "sweep", `the path and the profile must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, {
+      "no curves to sweep": isEmpty(chains),
+      "the path needs at least one curve": !path.segments.length,
+    });
+    if (options.scale !== undefined) this.finite([options.scale], "sweep", "the end scale must be within 0.01…100", () => summary);
+    return this.run(this.ask("sweepSheet", chains, frame, path, options), summary, "sweep");
+  }
+
+  loftSheet(sections: readonly { readonly frame: Frame; readonly chain: SegmentChain }[], options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    this.alive("loftSheet");
+    const summary = `${sections.length} sections`;
+    this.finite(sections.flatMap((s) => [...frameNumbers(s.frame), ...s.chain.flatMap(segmentNumbers)]), "loft", "the sections must be finite", () => summary, { "a loft needs two or more sections": sections.length < 2 });
+    return this.run(this.ask("loftSheet", sections, options), summary, "loft");
+  }
+
+  patchRegions(profiles: readonly Profile[], frame: Frame): { body: Body; topology: Topology } {
+    const segments = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments), summary = `${profiles.length} regions, ${segments.length} curves`;
+    this.finite([...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "patchRegions", "the regions and their plane must be finite", () => summary, { "no region to patch": !profiles.length });
+    return this.run(this.ask("patchRegions", profiles, frame), summary);
+  }
+
+  trim(source: NamedBody, tool: TrimTool, keep: TrimKeep): { body: Body; topology: Topology } {
+    const picks = "side" in keep ? [keep.side] : keep.regions, summary = `${tool.kind} tool, keep ${JSON.stringify(picks)}`;
+    const asked = this.ask("trim", source, tool, keep);
+    if (picks.length) this.tool(tool, "trim", summary);
+    this.finite(picks.flat(), "trim", "the points to keep must be finite", () => summary);
+    return this.run(asked, summary);
+  }
+
+  split(source: NamedBody, cuts: readonly SplitCut[], sides?: readonly string[]): SplitLumps {
+    const asked = this.ask("split", source, cuts, sides), summary = `${cuts.length} cut(s): ${cuts.map((c) => c.tool.kind).join(", ")}`;
+    for (const { tool } of cuts) {
+      if (tool.kind === "faces") {
+        if (tool.faces !== "all" && tool.faces.some((k) => !isPlace(k))) this.refuse("split", "the tool body has no such face", summary);
+      } else this.tool(tool.kind === "curves" ? { kind: "curves", chains: [tool.chain], frame: tool.frame, along: tool.frame.normal } : tool, "split", summary);
+    }
+    return this.run(asked, summary);
+  }
+
+  joinLumps(lumps: readonly RoledBody[], edges: SplitEdges): { body: Body; topology: Topology } {
+    // Its failures are the split's: a user knows of no second operation.
+    this.alive("split");
+    return this.run(this.ask("joinLumps", lumps, edges), `${lumps.length} piece(s)`, "split");
+  }
+
+  untrim(source: NamedBody, face: number, holes: readonly Vec3[] | "all", outer: boolean, inPlace: boolean): { body: Body; topology: Topology } {
+    const asked = this.ask("untrim", source, face, holes, outer, inPlace);
+    const summary = `face ${face}, holes ${holes === "all" ? "all" : JSON.stringify(holes)}${outer ? ", outer" : ""}${inPlace ? ", in place" : ""}`;
+    this.picked(source.body, [face], "untrim", summary);
+    return this.run(asked, summary);
+  }
+
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology } {
+    const asked = this.ask("patchEdges", sources, edges, points, crown, asSaved), summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
+    if (!edges.length) this.refuse("patchEdges", "no edge to patch", summary);
+    if (!isCrown(crown)) this.refuse("patchEdges", CROWN_RANGE, summary);
+    for (const { at } of edges) this.finite(at, "patchEdges", `no edge of the bodies at (${at.map((x) => +x.toPrecision(6)).join(", ")})`, () => summary);
+    this.finite(points.flat(), "patchEdges", "the points must be finite", () => summary);
+    return this.run(asked, summary);
+  }
+
+  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology; meets?: "own" | "unread" | "other" } {
+    const how = "distance" in limit ? `${limit.distance} mm` : "upTo" in limit ? `up to a ${limit.upTo.kind}` : "to the surface's bounds";
+    // Only a law strip has an angle: the other modes take no notice of what is there. A broken one of a strip is refused below.
+    const angle = mode === "law" && Number.isFinite(options.angle) ? options.angle : 0;
+    const asked = this.ask("extend", source, edges, mode, limit, { ...options, angle }), summary = `${edges.length} edge(s), ${mode}, ${how}`;
+    if (!edges.length) this.refuse("extend", "no edge to extend", summary);
+    if ("distance" in limit && !(limit.distance > 0 && limit.distance <= 1_000_000)) this.refuse("extend", limit.distance > 0 ? "the extension distance must be at most 1000000 mm" : "the extension distance must be positive", summary);
+    if (mode === "law" && !("bounds" in limit)) this.finite([options.angle], "extend", "a law strip's angle must lie between -90 and 90 deg", () => summary);
+    if ("upTo" in limit) this.tool(limit.upTo, "extend", summary);
+    return this.run(asked, summary);
+  }
+
+  ruled(source: NamedBody, edges: readonly Vec3[], options: RuledOptions): { body: Body; topology: Topology } {
+    // A face that is none of the body's borders no edge: as if none was picked.
+    const asked = this.ask("ruled", source, edges, { ...options, face: options.face !== null && isPlace(options.face) ? options.face : null });
+    const { distance, mode } = options, summary = `${edges.length} edges, distance ${distance}, ${mode.kind}${options.flip ? ", flipped" : ""}`;
+    const before = {
+      "the distance must be positive and finite": !(distance > 0 && distance < 1e6),
+      "pick the edges of a chain": !edges.length,
+      "the angle must be finite, a full turn at most": mode.kind === "angle" && !(Math.abs(mode.angle) <= 2 * Math.PI),
+    };
+    this.finite([distance], "ruled", "the distance must be positive and finite", () => summary);
+    if (mode.kind === "angle") this.finite([mode.angle, ...(mode.reference ?? [])], "ruled", "the reference direction must be finite", () => summary, before);
+    else if (mode.kind === "direction") this.finite(mode.direction, "ruled", "the direction must be finite", () => summary, before);
+    return this.run(asked, summary);
+  }
+
+  blend(from: BlendSide, to: BlendSide): { body: Body; topology: Topology } {
+    const asked = this.ask("blend", from, to), summary = `${from.edges.length} + ${to.edges.length} edges, ${from.continuity}/${to.continuity}`;
+    this.finite([...(from.seam ?? []), ...(to.seam ?? [])], "blend", "the seams must be finite", () => summary);
+    return this.run(asked, summary);
+  }
+
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology } {
+    this.alive("match");
+    const summary = `face ${face}, ${edges.length} target edge(s), ${order}`;
+    const asked = this.ask("matchSurface", source, face, target, edges, order, asSaved);
+    if (!isPlace(face)) this.refuse("match", `the body has no face ${face}`, summary);
+    return this.run(asked, summary, "match");
+  }
+
+  boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology } {
+    this.alive("boundaryLoop");
+    const summary = `${sides.length} curves, crown ${crown}`;
+    if (sides.length < 2 || sides.length > 4) this.refuse("boundary", "a boundary patch runs through 2 to 4 curves", summary);
+    if (!isCrown(crown)) this.refuse("boundary", CROWN_RANGE, summary);
+    this.finite([...frameNumbers(frame), ...sides.flatMap((s) => s.chain).flatMap(segmentNumbers)], "boundary", "the curves and their plane must be finite", () => summary, {
+      "not supported yet: a crown on a patch through three or four curves (it is the flat patch of its sides)": crown !== 0 && sides.length > 2,
+    });
+    return this.run(this.ask("boundaryLoop", frame, sides, crown), summary, "boundary");
+  }
+
+  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null } {
+    this.alive("boundaryNetwork");
+    const summary = `${u.length} u-curves, ${v.length} v-curves`;
+    this.finite([...u, ...v].flatMap((c) => ("point" in c ? c.point : [...frameNumbers(c.frame), ...c.chain.flatMap(segmentNumbers)])), "boundary", "the curves and their planes must be finite", () => summary, {
+      "a network needs two or more u-curves": u.length < 2,
+      "a network needs two or more v-curves, or none": v.length === 1,
+    });
+    return this.run(this.ask("boundaryNetwork", u, v), summary, "boundary");
+  }
+
+  surfaceCorner(a: CornerSide, b: CornerSide, shape: CornerShape, trim: CornerTrim): { body: Body; topology: Topology } {
+    const round = shape.kind === "fillet", size = round ? shape.radius : shape.distance, operation = round ? "surfaceFillet" : "surfaceChamfer";
+    this.alive(operation);
+    const asked = this.ask("surfaceCorner", a, b, shape, trim), summary = `${shape.kind} ${size} mm between ${a.name} and ${b.name}, trim ${trim}`;
+    this.finite([size], operation, `the ${round ? "radius" : "distance"} must be finite and at least ${MIN_LENGTH_MM} mm`, () => summary);
+    if (!round) this.finite([shape.distance2, shape.angle], operation, "the second distance and the angle must be finite", () => summary);
+    this.finite([...a.keep, ...b.keep], operation, "the points on what is kept must be finite", () => summary);
+    return this.run(asked, summary, operation);
+  }
+
+  fairFaces(source: NamedBody, faces: readonly number[] | "all", options: FairOptions): { body: Body; topology: Topology; report: FairReport } {
+    this.alive("fair");
+    const summary = `${facesWord(faces)}, strength ${options.strength}, ${options.iterations} step(s), tolerance ${options.tolerance}${options.keepEdges ? ", edges kept" : ""}`;
+    const asked = this.ask("fairFaces", source, faces, options), bad = fairOptionsError(options);
+    if (bad) this.refuse("fair", bad, summary);
+    this.picked(source.body, faces, "fair", summary);
+    return this.run(asked, summary, "fair");
+  }
+
   sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology } {
     const summary = `a ${section.segments.length}-piece section along a ${path.segments.length}-piece path`;
     const drawn = [...path.segments, ...section.segments].flatMap(segmentNumbers);
@@ -359,8 +560,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   revolveProfiles(profiles: readonly Profile[], frame: Frame, axis: PlanarAxis, span: RevolveSpan): { body: Body; topology: Topology } {
     const segments = profileSegments(profiles), summary = `${profiles.length} profile(s), ${segments.length} curves, ${spanText(span)}`;
-    const turn = "toPoint" in span ? span.toPoint : "toPlane" in span ? [...span.toPlane.origin, ...span.toPlane.normal] : [span.start, span.sweep];
-    this.finite([...turn, ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, { "no profile to revolve": !profiles.length });
+    this.finite([...spanNumbers(span), ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, { "no profile to revolve": !profiles.length });
     return this.run(this.ask("revolveProfiles", profiles, frame, axis, span), summary, "revolve");
   }
 
@@ -504,7 +704,27 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   /** Refuses what counts no face: a negative number or a broken one, which the module's own numbers cannot be. */
   private places(faces: readonly number[], operation: string, input: string): void {
-    if (faces.some((k) => !Number.isInteger(k) || k < 0 || k >= 2 ** 32)) this.refuse(operation, "no such face", input);
+    if (faces.some((k) => !isPlace(k))) this.refuse(operation, "no such face", input);
+  }
+
+  /** The same for faces of a body, in the sentence the module has for a face that is not there. */
+  private picked(body: Body, faces: readonly number[] | "all", operation: string, input: string): void {
+    const wrong = faces === "all" ? undefined : faces.find((k) => !isPlace(k));
+    if (wrong !== undefined) this.refuse(operation, `the body has no face ${wrong} (it has ${this.topology(body).faces.length})`, input);
+  }
+
+  /** Refuses what a cutting tool can't carry to the module. */
+  private tool(tool: TrimTool, operation: string, input: string): void {
+    const summary = () => input;
+    if (tool.kind === "plane") {
+      this.finite(tool.normal, operation, "the plane's normal must not be zero", summary);
+      this.finite(tool.origin, operation, "the plane's point must be finite", summary);
+    } else if (tool.kind === "surface") {
+      if (!isPlace(tool.face)) this.refuse(operation, `the tool body has no face ${tool.face}`, input);
+    } else if (tool.kind === "curves") {
+      this.finite(tool.along, operation, "the direction the curves are swept along must not be zero", summary);
+      this.finite([...frameNumbers(tool.frame), ...tool.chains.flat().flatMap(segmentNumbers)], operation, "the curves and their plane must be finite", summary);
+    }
   }
 
   /** The same, naming the number: `whose` body has no such face. */

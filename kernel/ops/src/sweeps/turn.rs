@@ -169,7 +169,6 @@ pub fn outline_middle(outline: &ProfileLoop) -> Vec2 {
 }
 
 /// The sample of a chain farthest from the axis: the point whose side fixes a sheet's sense.
-#[allow(dead_code, reason = "for the sheets")]
 pub fn farthest_from(chain: &[ProfileSegment], axis: &PlanarAxis) -> Vec2 {
     let len = Some(hypot(&axis.direction)).filter(|l| *l > 0.0).unwrap_or(1.0);
     let d = [axis.direction[0] / len, axis.direction[1] / len];

@@ -13,6 +13,9 @@ import { MODULE_METHODS } from "../../src/kernel/module.js";
 
 const kernel = await openModule();
 
+/** Three sides of a square: a patch through them can't bulge yet. */
+const SIDES = ([[[0, 0], [10, 0]], [[10, 0], [10, 10]], [[10, 10], [0, 10]]] as const).map(([from, to], k) => ({ chain: [{ kind: "line", from, to, curveId: `s${k}` }], label: `s${k}`, continuity: "g0" }) as const);
+
 describe("the module's interface", () => {
   const steps = everyOperation(kernel, stepFile());
 
@@ -25,15 +28,13 @@ describe("the module's interface", () => {
     expect(new Set([...steps.map((s) => s.op), "fail"])).toEqual(new Set([...MODULE_METHODS, ...FAMILIES.session]));
   });
 
-  // One it can't read is refused as such: its types would not be the ones the client's were generated from.
-  it("reads the request of every method, also of those it does not have yet", () => {
-    const others = everyCall(today, stepFile()).filter((c) => !(MODULE_METHODS as readonly string[]).includes(c.method));
-    expect(new Set(others.map((c) => c.method)).size).toBe(Object.values(FAMILIES).flat().length - FAMILIES.session.length - MODULE_METHODS.length);
+  it("has every method, and its request can be read", () => {
+    expect(new Set<string>(MODULE_METHODS)).toEqual(new Set(Object.entries(FAMILIES).flatMap(([family, methods]) => (family === "session" ? [] : methods))));
     const b = numbered();
-    for (const c of others) {
-      const refused = failureOf(kernel, requestOf(b, c));
-      expect(refused.kind, c.method).toEqual({ type: "refused", refusal: "unsupported" });
-      expect(misfitOf(refused, "Failure"), c.method).toBeNull();
+    // On numbers of bodies it has not: one it can't read is refused as such, for its types would not be the client's.
+    for (const c of everyCall(today, stepFile())) {
+      const answer = kernel.request(requestOf(b, c));
+      if (!answer.ok) expect(answer.failure.kind.type, c.method).not.toBe("request");
     }
   });
 
@@ -54,7 +55,6 @@ describe("the module's interface", () => {
     expect(misfitOf(done, "Done<Topology>")).not.toBeNull();
   });
 
-  // What is not supported yet is above.
   it("says each kind of failure in the form of its type", () => {
     const cube = kernel.request({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT });
     if (!cube.ok) throw new Error("no cube");
@@ -64,11 +64,12 @@ describe("the module's interface", () => {
       failureOf(kernel, { op: "measure", body: { ...body, serial: 1e9 } }),
       failureOf(kernel, { op: "measure" } as never),
       failureOf(kernel, { op: "fillet", body, edges: "all", radius: 50 }),
+      failureOf(kernel, { op: "boundaryLoop", frame: FLAT, sides: SIDES, crown: 1 }),
       failureOf(kernel, large.join, { deadlineMs: 20 }),
       failureOf(kernel, { op: "fail", how: "panic" }),
     ];
     for (const f of failures) expect(misfitOf(f, "Failure"), f.detail).toBeNull();
-    expect(failures.map((f) => (f.kind.type === "refused" ? f.kind.refusal : f.kind.type))).toEqual(["input", "missing", "request", "notBuilt", "stopped", "internal"]);
+    expect(failures.map((f) => (f.kind.type === "refused" ? f.kind.refusal : f.kind.type))).toEqual(["input", "missing", "request", "notBuilt", "unsupported", "stopped", "internal"]);
   });
 
   it("says in the form of its type what the instance itself cannot say: that it crashed, or has no memory left", async () => {

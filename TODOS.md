@@ -956,12 +956,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
   families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay. **2026-12-29:** five of the six families of KM2 are moved: solids and reads, with the size measured
+  brings into replay. **2026-12-29:** all six families of KM2 are moved: solids and reads, with the size measured
   again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
   (`docs/kernel-km2-rounds.md`), STEP files with solids from meshes and sections with outlines
-  (`docs/kernel-km2-exchange-sections.md`), and sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the
-  owner). The module still refuses a STEP body that mixes faces with surfaces and faces of
-  triangles alone, which no test has.
+  (`docs/kernel-km2-exchange-sections.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the
+  owner), and surfaces (`docs/kernel-km2-surfaces.md`). The module still refuses a STEP body that mixes faces with
+  surfaces and faces of triangles alone, which no test has.
   - **The colours of an assembly's STEP file come in an order that changes from run to run,** in today's adapter too, so the
     comparison now and then reports one test. Open for the owner before step KM3 (the switch); recommended: the comparison
     takes the blocks of colours in any order now, and the module writes a fixed order after the switch
@@ -984,6 +984,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A helical wall cannot be thickened:** both kernels read a radius of curvature of next to nothing (1e-14 mm) off it and
     refuse, since the check looks between the knots of its spline (`curvatureRadii` in `src/kernel/replicad.ts`,
     `kernel/geom/src/curvature.rs`). Kept as today until after step KM3 (the switch).
+- **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with today's
+  adapter (`docs/kernel-km2-surfaces.md`, 2026-12-29). Left for after step KM3 (the switch): a history of which face came
+  from which for the 14 operations on given bodies, what they refuse as not supported yet, and a smooth patch over the rim
+  of a round tube drawn as four or more arcs, which both kernels refuse for a cut that is not needed (`in_pieces` in
+  `kernel/ops/src/sheets/fill.rs`).
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's

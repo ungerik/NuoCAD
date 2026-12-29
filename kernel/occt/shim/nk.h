@@ -453,6 +453,50 @@ int nk_splitter_shape(nk_splitter* made, nk_shape** out);
 int nk_splitter_image(nk_splitter* made, const nk_shape* part, nk_shapes** out);
 void nk_splitter_free(nk_splitter* made);
 
+/* A surface through edges and points (fill.cpp), which come in the order they are added. */
+typedef struct nk_filling nk_filling;
+int nk_filling_new(nk_filling** out);
+/* An edge the surface runs along: with `support` tangent to that face there, else only through it. `bound`: it is one of
+ * the loop's. */
+int nk_filling_edge(nk_filling* made, const nk_shape* edge, const nk_shape* support, int bound);
+int nk_filling_point(nk_filling* made, const double* at3);
+/* `done` is 0 where OCCT cannot span the edges, and then nothing else is written. */
+int nk_filling_shape(nk_filling* made, int* done, nk_shape** out);
+void nk_filling_free(nk_filling* made);
+/* The face in the plane of a loop of edges, each added to the one before; `done` is 0 where they make no flat loop. */
+int nk_planar_loop_face(const nk_shape* const* edges, uint32_t count, int* done, nk_shape** out);
+/* A face on a polynomial B-spline surface, bounded by the curves of a loop of edges. `poles`: rows along u, each of `v`
+ * points; the inner knots count once. `done` is 0 where the loop bounds none that OCCT's checker accepts. */
+int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const double* u_knots, uint32_t u_knot_count, const double* v_knots, uint32_t v_knot_count, int degree, const nk_shape* const* edges, uint32_t count, int* done, nk_shape** out);
+/* The whole cubic surface through a grid of points, `rows` of `columns`. */
+int nk_grid_face(const double* points, uint32_t rows, uint32_t columns, nk_shape** out);
+/* An edge near points within `tolerance`, of degree 3 to 5. */
+int nk_near_edge(const double* points, uint32_t count, double tolerance, nk_shape** out);
+/* Faces through sections, each an edge, a wire or a vertex: with `straight` lines from one to the next. `done` as above. */
+int nk_lofted(const nk_shape* const* sections, uint32_t count, int straight, int* done, nk_shape** out);
+/* Faces of one surface joined into one. The faces and edges given are changed: none of them may be a body's. */
+int nk_merged(const nk_shape* shape, nk_shape** out);
+/* The curves in which two faces meet, one compound; `done` is 0 where OCCT cannot tell. */
+int nk_crossing(const nk_shape* a, const nk_shape* b, int* done, nk_shape** out);
+
+/* The points of a face's whole surface, or of the part of it over `box4`, nearest to given ones. Per point `found`, and u,
+ * v, x, y, z and how far it is. */
+int nk_feet(const nk_shape* face, const double* points, uint32_t count, const double* box4, int* found, double* out);
+/* A face's surface at u, v: the point, the first derivatives along u and v, the second along u and along v. */
+int nk_derivatives(const nk_shape* face, double u, double v, double* out15);
+/* An edge on a face's surface near points of its parameters; `done` is 0 where OCCT makes none. */
+int nk_drawn_edge(const nk_shape* face, const double* uv, uint32_t count, int* done, nk_shape** out);
+/* The parameters an edge starts and ends at, and the part between two. */
+int nk_edge_range(const nk_shape* edge, double* out2);
+int nk_edge_between(const nk_shape* edge, double from, double to, nk_shape** out);
+
+/* The poles of a B-spline face, those along u first: how many each way, and in the surface's own place their points. */
+int nk_pole_counts(const nk_shape* face, uint32_t* out2);
+int nk_poles(const nk_shape* face, double* out);
+/* A copy whose B-spline faces of these numbers have other poles, one list after another, each as long as `pole_counts` says;
+ * its edges are fitted to them. */
+int nk_with_poles(const nk_shape* shape, const uint32_t* faces, const uint32_t* pole_counts, uint32_t count, const double* poles, nk_shape** out);
+
 /* ---- What single questions about a body need ---- */
 
 /* An edge's curve between its ends as Bezier pieces of one degree: how many, whether they have weights, and where `poles` is

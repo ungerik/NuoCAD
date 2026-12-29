@@ -1,7 +1,8 @@
-//! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength`,
-//! `elevate`, `segmentCoords`, `chainCoords`, `segmentSamples` and `nearestSegment` of src/kernel/replicad.ts).
+//! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength`, `arcSweep`, `sheetCurveLength`,
+//! `elevate`, `segmentCoords`, `chainCoords`, `segmentSamples`, `nearestSegment`, `segmentTangent` and `wallSegment` of src/kernel/replicad.ts).
 
 use crate::js::hypot;
+use crate::points::EPS;
 use nuocad_kernel_api::{ProfileSegment, Vec2};
 use std::f64::consts::PI;
 
@@ -84,6 +85,27 @@ pub fn chord_length(s: &ProfileSegment) -> f64 {
     }
 }
 
+/// How far an arc turns, in radians: once round where its ends meet, and not at all where its middle lies there too.
+fn arc_sweep(from: Vec2, to: Vec2, center: Vec2, mid: Vec2, ccw: bool) -> f64 {
+    let apart = |a: Vec2, b: Vec2| hypot(&[a[0] - b[0], a[1] - b[1]]);
+    if apart(to, from) < EPS {
+        return if apart(mid, from) < EPS { 0.0 } else { 2.0 * PI };
+    }
+    let angle = |p: Vec2| (p[1] - center[1]).atan2(p[0] - center[0]);
+    let turn = if ccw { angle(to) - angle(from) } else { angle(from) - angle(to) };
+    (turn % (2.0 * PI) + 2.0 * PI) % (2.0 * PI)
+}
+
+/// The length of a segment's curve.
+pub fn curve_length(s: &ProfileSegment) -> f64 {
+    match s {
+        ProfileSegment::Arc { from, to, center, mid, ccw, .. } => {
+            hypot(&[from[0] - center[0], from[1] - center[1]]) * arc_sweep(*from, *to, *center, *mid, *ccw)
+        }
+        _ => chord_length(s),
+    }
+}
+
 /// The numbers a segment is drawn by. An arc's centre is left out: a nearly straight arc's lies far off, and its edge is made
 /// from its three points.
 pub fn drawn_numbers(s: &ProfileSegment) -> Vec<f64> {
@@ -139,6 +161,48 @@ pub fn nearest<'a>(segments: &[&'a ProfileSegment], q: Vec2) -> &'a ProfileSegme
     best
 }
 
+/// The direction a segment runs at the point `q` on it or near it.
+pub fn tangent(s: &ProfileSegment, q: Vec2) -> Vec2 {
+    let round = |center: &Vec2, back: bool| {
+        let (r, sign) = ([q[0] - center[0], q[1] - center[1]], if back { -1.0 } else { 1.0 });
+        [-r[1] * sign, r[0] * sign]
+    };
+    match s {
+        ProfileSegment::Line { from, to, .. } => [to[0] - from[0], to[1] - from[1]],
+        ProfileSegment::Arc { center, ccw, .. } => round(center, !ccw),
+        ProfileSegment::Circle { center, cw, .. } => round(center, *cw == Some(true)),
+        ProfileSegment::Bezier { pieces, weights, .. } => {
+            let points = polyline(pieces, weights.as_ref());
+            let (mut best, mut least) = (0, f64::INFINITY);
+            for (i, p) in points.iter().enumerate() {
+                let d = hypot(&[p[0] - q[0], p[1] - q[1]]);
+                if d < least {
+                    (best, least) = (i, d);
+                }
+            }
+            let (a, b) = (points[best.saturating_sub(1)], points[(best + 1).min(points.len() - 1)]);
+            [b[0] - a[0], b[1] - a[1]]
+        }
+    }
+}
+
+/// The place of the segment that a wall through `q` with the normal `n`, both on the segments' plane, grew from: the
+/// nearest, and where curves cross at `q` the one that runs square to `n`.
+pub fn wall(segments: &[ProfileSegment], q: Vec2, n: Vec2) -> usize {
+    let off: Vec<f64> = segments.iter().map(|s| distance(s, q)).collect();
+    let near = off.iter().copied().fold(f64::INFINITY, f64::min);
+    let (mut best, mut least) = (0, f64::INFINITY);
+    for (i, s) in segments.iter().enumerate().filter(|(i, _)| !(off[*i] > near + EPS)) {
+        let t = tangent(s, q);
+        let l = hypot(&t);
+        let skew = (t[0] * n[0] + t[1] * n[1]).abs() / if l > 0.0 { l } else { 1.0 };
+        if skew < least {
+            (best, least) = (i, skew);
+        }
+    }
+    best
+}
+
 /// The same Bézier piece at a higher degree: its points and their weights.
 pub fn elevate(points: &[Vec2], weights: Option<&[f64]>, to: usize) -> (Vec<Vec2>, Vec<f64>) {
     let mut h = homogeneous(points, weights);
@@ -154,4 +218,48 @@ pub fn elevate(points: &[Vec2], weights: Option<&[f64]>, to: usize) -> (Vec<Vec2
             .collect();
     }
     (h.iter().map(|x| [x[0] / x[2], x[1] / x[2]]).collect(), h.iter().map(|x| x[2]).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_arc_is_as_long_as_the_way_it_runs() {
+        let quarter = |ccw| ProfileSegment::Arc { from: [2.0, 0.0], to: [0.0, 2.0], center: [0.0, 0.0], mid: [0.0; 2], ccw, curve_id: "a".into() };
+        assert!((curve_length(&quarter(true)) - PI).abs() < 1e-12);
+        assert!((curve_length(&quarter(false)) - 3.0 * PI).abs() < 1e-12);
+        let line = ProfileSegment::Line { from: [1.0, 1.0], to: [4.0, 5.0], curve_id: "l".into() };
+        assert_eq!(curve_length(&line), 5.0);
+        let circle = ProfileSegment::Circle { center: [3.0, 0.0], r: 2.0, curve_id: "c".into(), cw: None };
+        assert!((curve_length(&circle) - 4.0 * PI).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_tangent_runs_the_way_its_curve_does() {
+        let arc = |ccw| ProfileSegment::Arc { from: [2.0, 0.0], to: [0.0, 2.0], center: [0.0, 0.0], mid: [0.0; 2], ccw, curve_id: "a".into() };
+        assert_eq!(tangent(&arc(true), [2.0, 0.0]), [0.0, 2.0]);
+        assert_eq!(tangent(&arc(false), [2.0, 0.0]), [0.0, -2.0]);
+        // Straight, so that its tangent has one direction all along.
+        let bezier = ProfileSegment::Bezier {
+            from: [0.0; 2],
+            to: [9.0, 3.0],
+            pieces: vec![vec![[0.0, 0.0], [3.0, 1.0], [6.0, 2.0], [9.0, 3.0]]],
+            weights: None,
+            curve_id: "b".into(),
+        };
+        for q in [[0.0, 0.0], [4.5, 1.5], [9.0, 3.0]] {
+            let [x, y] = tangent(&bezier, q);
+            assert!(x > 0.0 && (y - x / 3.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn a_wall_at_a_corner_grew_from_the_curve_square_to_it() {
+        let line = |from, to, id: &str| ProfileSegment::Line { from, to, curve_id: id.into() };
+        let sides = [line([0.0, 0.0], [5.0, 0.0], "a"), line([5.0, 0.0], [5.0, 5.0], "b")];
+        assert_eq!(wall(&sides, [2.0, 0.1], [1.0, 0.0]), 0);
+        assert_eq!(wall(&sides, [5.0, 0.0], [0.0, -1.0]), 0);
+        assert_eq!(wall(&sides, [5.0, 0.0], [1.0, 0.0]), 1);
+    }
 }

@@ -166,7 +166,6 @@ fn chain_ends(s: &ProfileSegment) -> (Vec2, Vec2) {
 /// A chain of curves as one wire, a circle alone one full circle about `axis`, or against it when it runs clockwise. Pieces
 /// meet at one point, and a chain whose end comes back to its start closes there exactly. `operation` and `summary` are for
 /// the refusal of an empty one.
-#[allow(dead_code, reason = "for the sheets")]
 pub fn chain_wire(operation: &str, chain: &[ProfileSegment], at: impl Fn(Vec2) -> Vec3, axis: Vec3, summary: &str) -> Result<Shape> {
     let (Some(only), Some(last)) = (chain.first(), chain.last()) else { return Err(refused(operation, "an empty chain", summary)) };
     if let [ProfileSegment::Circle { center, r, cw, .. }] = chain {

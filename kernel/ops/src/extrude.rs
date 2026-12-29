@@ -92,7 +92,7 @@ fn taper_closes(profiles: &[Profile], extent: &Extent, extruded: impl Fn(&Extent
 }
 
 /// An extent as JSON, for what a failure was given.
-fn extent_text(extent: &Extent) -> String {
+pub(crate) fn extent_text(extent: &Extent) -> String {
     match extent {
         Extent::Distance { distance, direction } => {
             let direction = if *direction == Direction::Positive { "positive" } else { "negative" };

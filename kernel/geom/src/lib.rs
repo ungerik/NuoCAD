@@ -8,6 +8,7 @@ pub mod curvature;
 pub mod curve;
 pub mod doubts;
 pub mod facets;
+pub mod fair;
 pub mod frame;
 pub mod helix;
 pub mod js;

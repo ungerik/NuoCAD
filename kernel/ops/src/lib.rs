@@ -27,6 +27,7 @@ mod parts;
 mod primitive;
 mod screws;
 mod sections;
+mod sheets;
 mod shell;
 mod sides;
 mod skins;

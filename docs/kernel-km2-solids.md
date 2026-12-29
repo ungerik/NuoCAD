@@ -96,7 +96,7 @@ yet":
 |---|---|---|
 | `sweep-loft`, `surface-fair` | a volume beside OCCT's own integration to 1e-12 | `tests/kernel-module/apart.check.ts` has the same parts, on the build for tests |
 | `replicad` | how the kernel refuses every call after a trap | `tests/kernel-module/failures.check.ts` had it already |
-| `tessellation` | an open face, two boxes joined at an edge, a speck and a boss far out, made by hand | `tests/kernel-module/beside.check.ts` asks for them through the interface. **The open face is still one that is handed over:** `patchRegions`, which makes a sheet, comes with the surfaces |
+| `tessellation` | an open face, two boxes joined at an edge, a speck and a boss far out, made by hand | `tests/kernel-module/beside.check.ts` asks for them through the interface, the open face as a sheet of `patchRegions` |
 | `stl-export` | the same open face | a new test beside it, whose sheet a command makes |
 | `primitives` | a handle of OCCT is freed | `apart.check.ts` counts them, for every operation |
 | `sweep-twist` | where a boolean's result is in doubt | the same inputs in Rust, in `kernel/geom/src/doubts.rs` |
@@ -143,12 +143,7 @@ how a shape is meshed, and telling a difference of the module from one of the ha
 
 - **The arc of no size at some cones' tips** and **the corners of `triangles`,** which both kernels round to single precision though
   they answer doubles. Both are as today, and improvements wait until after step KM3 (the switch).
-- **`extended_face`** (`kernel/ops/src/extended.rs`, a face continued past its edges) exists on the branch of the surfaces too.
-  Whichever of the two is merged second drops one copy. The same holds for the shim's files for sheets and for splines.
-- **Unused helpers kept for the next families:** functions of the shim for sheets, and `lift_curve` and `run_apart` in Rust,
-  have no caller on this branch yet because the families that follow use them.
 - **A corner's own notes of its place on a surface** (`BRep_TVertex`) keep the old surface where a merge made a face's surface
   periodic; nothing in the module reads them.
-- **The open face** of `beside.check.ts` becomes a sheet of `patchRegions` once that is in the module.
 - **A cone's seam has the same name as its tip** in today's adapter (`seam:side:<curve>`), and a reference finds the tip first, so
   a construction axis on the seam says "a later step changed it". The names stay as they are until after step KM3 (the switch).

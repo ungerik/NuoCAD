@@ -6,13 +6,12 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 [`src/kernel/generated/`](../src/kernel/generated/api.ts) from them. This document says what types cannot.
 
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
-types cover every operation; which of the 75 methods the module has so far says `MODULE_METHODS` in
-[`src/kernel/module.ts`](../src/kernel/module.ts) (and it has the session's three), and step KM2 (moving the operations) adds
-the rest family by family, each with a report: [solids and reads](kernel-km2-solids.md),
-[rounds and walls](kernel-km2-rounds.md), [exchange and sections](kernel-km2-exchange-sections.md),
-[sweeps](kernel-km2-sweeps.md). "Built" and "planned"
-below mean that difference. Sessions, deadlines, reproduction files and the debug area described here are the solids
-module's; the sketch solver's are in [kernel/README.md](../kernel/README.md).
+types cover every operation, and since step KM2 (moving the operations) the module has all 75 methods (`MODULE_METHODS` in
+[`src/kernel/module.ts`](../src/kernel/module.ts)) and the session's three. They were moved family by family, each with a
+report: [solids and reads](kernel-km2-solids.md), [rounds and walls](kernel-km2-rounds.md),
+[exchange and sections](kernel-km2-exchange-sections.md), [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md).
+Where "built" and "planned" differ below, "planned" is not in the module yet. Sessions, deadlines, reproduction files and
+the debug area described here are the solids module's; the sketch solver's are in [kernel/README.md](../kernel/README.md).
 
 Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-goes) ·
 [Mesh bodies](#exact-bodies-and-mesh-bodies) · [JSON](#what-json-cannot-carry) · [Failures](#failures) ·
@@ -56,8 +55,8 @@ the six operation families is one file in `kernel/api/src`, one in `kernel/ops/s
 | `session` | 3 | `writeBodies` and `readBodies` (bodies as bytes), `fail` (a failure on request, for tests) |
 
 `src/kernel/requests.ts` has one entry per method: the request it is, and what it returns of the answer. Nothing else in
-TypeScript knows both sides. An operation the module does not have yet is refused with the kind `refused` and the refusal
-`unsupported`.
+TypeScript knows both sides. An operation or input the module does not support yet is refused
+with the kind `refused` and the refusal `unsupported`.
 
 **Rules that hold for all of them.** Lengths are millimetres. An angle's type is `Degrees` or `Radians`: they stay as today's
 methods have them, because the methods keep their signatures until step KM7, and the type says which one it is. Faces, edges
@@ -251,12 +250,13 @@ to NuoCAD and are under its Business Source License.
 Five points of [the kernel plan](plans/2026-12-27-occt-kernel-module.md) were built differently in step KM1 (the API):
 
 - **History marks are per operation, not per name.** `History` marks `generated`, `modified` and `deleted` as `exact`,
-  `inferred` or `unknown` for the operation as a whole, not on each individual face or edge name. Step KM2 can add per-name
-  marks.
-- **Accuracy reached is not in `Spent`.** Step KM2 can add it.
+  `inferred` or `unknown` for the operation as a whole, not on each individual face or edge name. Not added in step KM2
+  (moving the operations); a later step can add per-name marks.
+- **Accuracy reached is not in `Spent`.** Not added in step KM2 (moving the operations); a later step can add it.
 - **Requests are checked against the JSON Schemas in tests only,** not in development builds: the Rust side deserialises
   every request into its typed structs and refuses a malformed request anyway (`refused`, `request`).
-- **`SavedCall` holds no C++ shim calls and no times for a failed call.** Step KM2 can add them.
+- **`SavedCall` holds no C++ shim calls and no times for a failed call.** Not added in step KM2 (moving the operations);
+  a later step can add them.
 - **Interface changes came with the API in one pull request.** The plan wanted each change to `GeometryKernel` in a pull
   request of its own first; KM1's five changes were made in pull request #150 over today's adapter with their tests.
 

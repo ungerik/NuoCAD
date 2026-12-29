@@ -8,6 +8,7 @@ mod facets;
 #[rustfmt::skip]
 mod ffi;
 mod files;
+mod fill;
 mod measure;
 mod pieces;
 mod read;
@@ -24,6 +25,7 @@ pub use build::{
 pub use document::{Document, Product};
 pub use facets::{facet, tessellated};
 pub use files::{Step, read_shapes, write_shapes};
+pub use fill::{Derivatives, Filling, Foot, crossing, grid_face, lofted, near_edge, planar_loop_face, spline_loop_face};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
 pub use pieces::{Bezier, Nearest};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};

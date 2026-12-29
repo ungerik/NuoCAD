@@ -105,6 +105,10 @@ pub struct nk_splitter {
     _opaque: [u8; 0],
 }
 #[repr(C)]
+pub struct nk_filling {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
 pub struct nk_mesh {
     _opaque: [u8; 0],
 }
@@ -287,6 +291,26 @@ unsafe extern "C" {
     pub fn nk_splitter_shape(made: *mut nk_splitter, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_splitter_image(made: *mut nk_splitter, part: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_splitter_free(made: *mut nk_splitter);
+    pub fn nk_filling_new(out: *mut *mut nk_filling) -> c_int;
+    pub fn nk_filling_edge(made: *mut nk_filling, edge: *const nk_shape, support: *const nk_shape, bound: c_int) -> c_int;
+    pub fn nk_filling_point(made: *mut nk_filling, at3: *const f64) -> c_int;
+    pub fn nk_filling_shape(made: *mut nk_filling, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_filling_free(made: *mut nk_filling);
+    pub fn nk_planar_loop_face(edges: *const *const nk_shape, count: u32, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_spline_loop_face(poles: *const f64, u: u32, v: u32, u_knots: *const f64, u_knot_count: u32, v_knots: *const f64, v_knot_count: u32, degree: c_int, edges: *const *const nk_shape, count: u32, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_grid_face(points: *const f64, rows: u32, columns: u32, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_near_edge(points: *const f64, count: u32, tolerance: f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_lofted(sections: *const *const nk_shape, count: u32, straight: c_int, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_merged(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_crossing(a: *const nk_shape, b: *const nk_shape, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_feet(face: *const nk_shape, points: *const f64, count: u32, box4: *const f64, found: *mut c_int, out: *mut f64) -> c_int;
+    pub fn nk_derivatives(face: *const nk_shape, u: f64, v: f64, out15: *mut f64) -> c_int;
+    pub fn nk_drawn_edge(face: *const nk_shape, uv: *const f64, count: u32, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_edge_range(edge: *const nk_shape, out2: *mut f64) -> c_int;
+    pub fn nk_edge_between(edge: *const nk_shape, from: f64, to: f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_pole_counts(face: *const nk_shape, out2: *mut u32) -> c_int;
+    pub fn nk_poles(face: *const nk_shape, out: *mut f64) -> c_int;
+    pub fn nk_with_poles(shape: *const nk_shape, faces: *const u32, pole_counts: *const u32, count: u32, poles: *const f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_edge_beziers(edge: *const nk_shape, pieces: *mut u32, degree: *mut u32, rational: *mut c_int, poles: *mut f64, weights: *mut f64) -> c_int;
     pub fn nk_is_forward(shape: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_sphere_radius(face: *const nk_shape, out: *mut f64) -> c_int;

@@ -10,8 +10,9 @@ sketch/patches are NuoCAD's changes to it, and hold the lines of SolidCraft they
 of the projects that are followed or changed:
 
 SolidCraft (https://github.com/tangency-labs/solidcraft), whose rules for names and extents the operations follow, whose
-ways to join, measure and flatten meshes geom/src/trimesh.rs and geom/src/facets.rs follow, whose splines sketch-curves
-computes, and whose sketch solver the files in sketch/patches change:
+ways to join, measure and flatten meshes geom/src/trimesh.rs and geom/src/facets.rs follow, whose fairing of control
+points geom/src/fair.rs adapts, whose splines sketch-curves computes, and whose sketch solver the files in sketch/patches
+change:
 
   MIT License
 

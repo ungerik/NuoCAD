@@ -17,7 +17,6 @@ use nuocad_kernel_geom::vec3::length;
 use nuocad_kernel_occt::{Carried, Code, Kind, Pipe, Shape};
 
 /// Whether a chain of segments ends where it starts.
-#[allow(dead_code, reason = "for the sheets")]
 pub fn chain_closed(chain: &[ProfileSegment]) -> bool {
     let (Some(first), Some(last)) = (chain.first(), chain.last()) else { return false };
     let Some((from, _)) = first.ends() else { return chain.len() == 1 };
@@ -29,7 +28,6 @@ pub fn chain_closed(chain: &[ProfileSegment]) -> bool {
 }
 
 /// The inputs of a sheet's sweep, checked: finite and within the modelling range, a scale within 0.01…100, a direction.
-#[allow(dead_code, reason = "for the sheets")]
 pub fn check_sweep(segments: &[&ProfileSegment], path: &PlanarPath, orientation: &SheetOrientation, scale: Option<f64>, summary: &str) -> Result<()> {
     let no = |why: &str| -> Fault { refused("sweep", why, summary) };
     if path.segments.is_empty() {
@@ -53,20 +51,17 @@ pub fn check_sweep(segments: &[&ProfileSegment], path: &PlanarPath, orientation:
 }
 
 /// A sheet's path as one wire.
-#[allow(dead_code, reason = "for the sheets")]
 pub fn spine_of(path: &PlanarPath) -> Result<Shape> {
     Ok(path_wire(&path.segments, |p| in_space(&path.frame, p), path.frame.normal)?.wire)
 }
 
 /// A wire drawn on a frame, with the curves it is made of.
-#[allow(dead_code, reason = "for the sheets")]
 pub struct DrawnWire<'a> {
     pub wire: &'a Shape,
     pub segments: &'a [&'a ProfileSegment],
     pub frame: &'a Frame,
 }
 /// What a wire of open or closed curves sweeps along a path.
-#[allow(dead_code, reason = "for the sheets")]
 pub struct Drawn {
     pub shape: Shape,
     /// The faces by the curve each grew from.
@@ -77,7 +72,6 @@ pub struct Drawn {
 
 /// One wire of a frame's curves swept along `spine` into a sheet: square to the path and turning with it, parallel as drawn,
 /// or square to it with a direction kept. `mitred`: how it is carried round a corner. `scale`: its size at the path's end.
-#[allow(dead_code, reason = "for the sheets")]
 pub fn swept_sheet(
     spine: &Shape,
     DrawnWire { wire, segments, frame }: &DrawnWire,

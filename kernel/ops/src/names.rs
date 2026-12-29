@@ -97,6 +97,7 @@ pub struct EdgePoints {
     pub ends: [Vec3; 2],
 }
 
+/// Per face of a shape those of its edges.
 pub fn face_edge_points(shape: &Shape) -> Result<Vec<Vec<EdgePoints>>> {
     faces_of(shape)?.iter().map(|f| edges_of(f)?.iter().map(|e| Ok(EdgePoints { mid: e.middle()?, ends: e.ends()? })).collect()).collect()
 }
