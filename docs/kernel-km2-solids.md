@@ -53,6 +53,10 @@ lost material said nothing. And it moved a face by a matrix, which rounds, where
 **A review found a third:** `faceNearest` and `faceNormal` failed at the tip of a cone, where today's adapter answers a normal of
 zero. It is fixed and has a test. No recorded session asks for a normal there.
 
+**The sweeps' branch found a fourth,** which is fixed here too: a request lost the sign of zero, which today's adapter keeps and
+which can decide where the angles of a whole round wall start. It does not explain the last row above: there the walls still
+differ on bodies handed over as bytes.
+
 ## What was refused before
 
 [The gate's report](kernel-gate-km0.md#what-the-slice-does-not-do) lists four inputs that the module refused as "not supported
