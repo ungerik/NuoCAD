@@ -28,6 +28,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/benchcad.test.ts": [...RECORDINGS, "tests/fixtures/benchcad/", "tests/bench/"],
   "tests/command-docs-recorded.test.ts": RECORDINGS,
   "tests/kernel-api.test.ts": ["src/kernel/types.ts", "src/kernel/generated/", "tests/fixtures/step/cylinder_twice.step"],
+  "tests/kernel-vectors.test.ts": ["kernel/geom-solidcore/tests/vectors.json"],
   "tests/kernel-gate-families.test.ts": ["tests/fixtures/step/cylinder_twice.step"],
   "tests/kernel-gate.test.ts": ["tests/sessions/", "tests/kernel-gate/frozen-set.json"],
   "tests/fair.test.ts": ["kernel/geom/vectors/fair.json"],

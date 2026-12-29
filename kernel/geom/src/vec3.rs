@@ -37,6 +37,18 @@ pub fn unit(a: Vec3) -> Vec3 {
 pub fn unit_or_zero(a: Vec3) -> Vec3 {
     if length(a) > 0.0 { unit(a) } else { [0.0; 3] }
 }
+/// Length and distance by the square root alone, which may differ from `length` in the last bit.
+pub fn len3(a: Vec3) -> f64 {
+    dot(a, a).sqrt()
+}
+pub fn dist3(a: Vec3, b: Vec3) -> f64 {
+    len3(sub(a, b))
+}
+/// `a` divided by that length, or zero for a zero vector.
+pub fn unit3(a: Vec3) -> Vec3 {
+    let l = len3(a);
+    if l > 0.0 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0; 3] }
+}
 /// By x, then y, then z.
 pub fn by_place(a: &Vec3, b: &Vec3) -> std::cmp::Ordering {
     let of = |k: usize| a[k].partial_cmp(&b[k]).unwrap_or(std::cmp::Ordering::Equal);

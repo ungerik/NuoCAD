@@ -5,7 +5,7 @@
 //! Upstream reads the closing off the walls it builds; OCCT's draft fails without saying where, so NuoCAD reads it off
 //! the profile, and the kernel tries what it then says builds.
 
-use nuocad_kernel_api::{Profile, ProfileLoop, ProfileSegment, Vec2};
+use nuocad_kernel_api::{Extent, Profile, ProfileLoop, ProfileSegment, Vec2};
 use nuocad_kernel_geom::js::{hypot, rounded};
 use std::f64::consts::PI;
 
@@ -78,6 +78,16 @@ pub fn closing_words(c: &Closing, deg: f64, distance: Option<f64>, taper: Option
         (None, None) => String::new(),
     };
     place + &builds
+}
+
+/// What is wrong with a tapered extrude that built past where its profile closes, or none: OCCT runs the cone of a circle on
+/// through its tip and lets it widen again.
+pub fn built_past_closing(profiles: &[Profile], extent: &Extent) -> Option<String> {
+    let Extent::Span { low, high, taper: Some([below, above]), .. } = extent else { return None };
+    [(*high, above.0), (*low, below.0)].into_iter().find_map(|(reach, deg)| {
+        let c = if deg == 0.0 { None } else { first_closing(profiles, deg < 0.0) }?;
+        (closing_depth(c.offset, deg) < reach.abs() * (1.0 - 1e-9)).then(|| format!("{TAPER_CLOSES}: {}{TAPER_HINT}", closing_words(&c, deg, None, None)))
+    })
 }
 
 /// The closing a taper reaches first in profiles of lines, arcs and circles, or none where it can't be read off them:
