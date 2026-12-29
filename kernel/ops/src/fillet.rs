@@ -4,8 +4,8 @@
 
 mod around;
 pub mod features;
-mod flaw;
-mod named;
+pub mod flaw;
+pub mod named;
 pub mod places;
 mod touch;
 mod wedges;
@@ -27,7 +27,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// What a fillet and a chamfer say to an open surface: it would come back open, and with a face too many.
-const OPEN_BODY: &str = "the body is a surface body (open edges), not a solid: thicken it first";
+pub const OPEN_BODY: &str = "the body is a surface body (open edges), not a solid: thicken it first";
+
+/// The names a request gives, or the body's own numbered ones.
+pub fn blend_names(names: Option<FilletNames>, shape: &Shape) -> Result<FilletNames> {
+    if let Some(names) = names {
+        return Ok(names);
+    }
+    Ok(FilletNames { topology: plain_topology(shape)?, blend: NameRule { before: "blend(".into(), after: ")".into() } })
+}
 
 pub struct Made {
     pub shape: Shape,
@@ -54,10 +62,7 @@ pub fn fillet(body: &Body, edges: &EdgePick, radius: f64, names: Option<FilletNa
             EdgePick::All(All::All) => (edges_of(&body.shape)?, true),
             EdgePick::At(at) => (named::named_edges("fillet", &body.shape, at, named_on.unwrap_or_default())?, false),
         };
-        let names = match names {
-            Some(names) => names,
-            None => FilletNames { topology: plain_topology(&body.shape)?, blend: NameRule { before: "blend(".into(), after: ")".into() } },
-        };
+        let names = blend_names(names, &body.shape)?;
         if picked.is_empty() {
             return Err(refused("fillet", "no edge to round", &summary));
         }

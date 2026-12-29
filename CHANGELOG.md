@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.17.2 (2026-12-29): Rounds and walls in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The second of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-rounds.md` is its report. No module is published.
+
+- **Six more operations in the module:** chamfer, full round, shell, draft, offset of faces and thicken. With the fillet
+  the family of rounds and walls is complete, and the module has 41 of the 75 methods.
+- **They answer as today's kernel does,** on every test and recorded session that uses them: the same faces, edges and
+  names in the same order, the same sizes, and the same sentence for what is refused.
+- **No operation changes the body it is given:** drafts and thickening work on copies so input bodies stay unchanged, and
+  the module lane's unchanged-inputs check now covers every method of the module and bodies carried over from today's
+  adapter.
+- **Four pieces of geometry are now in Rust with tests of their own:** the points that tell whether a shell was really
+  hollowed out, how tightly a surface bends, the order of a chain of edges, and which face a chamfer's first distance runs
+  along.
+
 ## v0.17.1 (2026-12-29): Solids and every reading of a body in NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.

@@ -199,7 +199,7 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 | `src/mesh/read/polygon.ts` | `cad-geom` `ring.rs` (outline_a_fan_leaves) |
 | `src/kernel/spacePath.ts` | `cad-geom` `path.rs` (PathSpan) |
 | `src/kernel/twist.ts` (foldingBend) | `cad-geom` `path.rs` (folding_bend) |
-| `src/kernel/chamferSides.ts` | `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) |
+| `src/kernel/chamferSides.ts`, `kernel/geom-solidcore/src/chamfer_sides.rs` | `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) |
 | `src/kernel/heightFill.ts` | `solidcore-nurbs` `fill.rs`, `loop_dome.rs` |
 | `src/kernel/matchSide.ts` | `solidcore-kernel` `eval/surface.rs` (SurfaceEval::match_side) |
 | `src/kernel/taperclose.ts`, `kernel/geom-solidcore/src/taper.rs` | `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` |
@@ -227,14 +227,19 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices are in `kernel/NOTICE`. Most of it is
 translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
 (`kernel/ops/src/boolean.rs`, `edges.rs`, `extended.rs`, `extrude.rs`, `face_set.rs`, `faces.rs`, `lost.rs`, `primitive.rs`,
-`screws.rs`, `sides.rs`, `step.rs`: behaviour, not upstream's Rust).
+`screws.rs`, `sides.rs`, `step.rs`: behaviour, not upstream's Rust). The same holds for `chamfer.rs` and `chamfer/`,
+`full_round.rs`, `shell.rs` and `shell/`, `draft.rs`, `offset.rs`, `thicken.rs`, `collapse.rs` and `skins.rs` in that
+folder, and for `kernel/geom/src/chain.rs` (`edgeChain`).
 `kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
 `kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`.
 `kernel/ops/src/curves.rs` and `kernel/geom/src/curve.rs` are translated from `circumcenter`, `namedCurve`, `liftCurve`,
 `curveOf` and `splinePoints` of `src/kernel/replicad.ts`, which are NuoCAD's own.
+`kernel/geom/src/shell_samples.rs` and `curvature.rs` are translated from `src/kernel/shellSamples.ts` and
+`src/kernel/replicad.ts`, which are NuoCAD's own there.
 
 | NuoCAD file | Source | Licence | What was taken |
 |---|---|---|---|
+| `kernel/geom-solidcore/src/chamfer_sides.rs` | `src/kernel/chamferSides.ts`, which follows `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | Apache-2.0 alone | which face a chamfer's first distance runs along, and how a chain and a tie keep it |
 | `kernel/geom-solidcore/src/taper.rs` | `src/kernel/taperclose.ts`, which follows `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` and the wording of `crates/kernel-solidcore/src/smlib_sweeps.rs` (WallClosing) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | where a taper closes a profile |
 | `kernel/occt/shim/build.cpp`, `kernel/occt/shim/read.cpp` | replicad 1.2.2 (https://github.com/sgenoud/replicad), `shapeHelpers.ts`, `addThickness.ts` and the readers of its shape classes | MIT (Copyright 2023 QuaroTech Sàrl) | which OCCT calls make a line, an arc, a circle, a wire, a flat face and a prism, and which read a middle, a centre and a box; the sentences for a wire or face that fails. Translated to C++ |
 | `kernel/geom/src/js.rs` (hypot) | V8, `src/builtins/math.tq` (MathHypot) | BSD 3-Clause (Copyright 2014, the V8 project authors) | in which order `Math.hypot` scales and sums, so that a length is the same to the last bit. Rewritten in Rust |

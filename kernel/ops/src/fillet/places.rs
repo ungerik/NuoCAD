@@ -3,7 +3,7 @@
 use crate::fault::{Fault, Result};
 use crate::parts::{FACE_SAMPLES, Places, normal_near};
 use nuocad_kernel_api::Vec3;
-use nuocad_kernel_geom::points::EPS;
+use nuocad_kernel_geom::points::{self, EPS};
 use nuocad_kernel_geom::vec3::{cross, dist, dot, sub, unit};
 use nuocad_kernel_occt::{Kind, Shape, Shapes, Surface};
 use std::cell::{OnceCell, RefCell};
@@ -43,7 +43,16 @@ pub fn edge_owners(faces: &[Shape]) -> Result<Vec<Owned>> {
 }
 
 /// A flat face's plane: a point of it, and its normal out of the material.
-type Plane = Option<(Vec3, Vec3)>;
+pub type Plane = Option<(Vec3, Vec3)>;
+
+/// The plane of a flat face; none for another one.
+pub fn plane_of(face: &Shape) -> Result<Plane> {
+    if !face.is_plane()? {
+        return Ok(None);
+    }
+    let at = face.face_point(0.5, 0.5)?;
+    Ok(Some((at, normal_near(face, at)?)))
+}
 
 /// The faces of a body and which of them each of its edges joins.
 pub struct Skin {
@@ -63,13 +72,7 @@ impl Skin {
         if let Some(known) = self.planes[k].get() {
             return Ok(*known);
         }
-        let face = &self.faces[k];
-        let found = if face.is_plane()? {
-            let at = face.face_point(0.5, 0.5)?;
-            Some((at, normal_near(face, at)?))
-        } else {
-            None
-        };
+        let found = plane_of(&self.faces[k])?;
         Ok(*self.planes[k].get_or_init(|| found))
     }
 
@@ -78,23 +81,27 @@ impl Skin {
     /// flat side a rounded corner runs into), or there is no single nearest one (on a cylinder's axis). With `beyond` the
     /// surface counts past that stretch as well.
     pub fn height_over(&self, k: usize, p: Vec3, beyond: bool) -> Result<Option<f64>> {
-        if let Some((at, normal)) = self.plane(k)? {
-            return Ok(Some(dot(sub(p, at), normal)));
-        }
-        let face = &self.faces[k];
-        let range = face.range()?;
-        let uv = match face.parameters(p).map_err(Fault::from) {
-            Err(e) if e.is_final() => return Err(e),
-            Err(_) => return Ok(None),
-            Ok(uv) => uv,
-        };
-        let within = |t: f64, [min, max]: [f64; 2]| [t - 2.0 * PI, t, t + 2.0 * PI].iter().any(|x| *x > min - 1e-6 && *x < max + 1e-6);
-        if !beyond && !(within(uv[0], range.u) && within(uv[1], range.v)) {
-            return Ok(None);
-        }
-        let (foot, normal) = face.surface_normal(uv)?;
-        Ok(Some(dot(sub(p, foot), unit(normal))))
+        height_over(&self.faces[k], self.plane(k)?, p, beyond)
     }
+}
+
+/// `Skin::height_over` for a face with its plane, if it is flat.
+pub fn height_over(face: &Shape, plane: Plane, p: Vec3, beyond: bool) -> Result<Option<f64>> {
+    if let Some((at, normal)) = plane {
+        return Ok(Some(dot(sub(p, at), normal)));
+    }
+    let range = face.range()?;
+    let uv = match face.parameters(p).map_err(Fault::from) {
+        Err(e) if e.is_final() => return Err(e),
+        Err(_) => return Ok(None),
+        Ok(uv) => uv,
+    };
+    let within = |t: f64, [min, max]: [f64; 2]| [t - 2.0 * PI, t, t + 2.0 * PI].iter().any(|x| *x > min - 1e-6 && *x < max + 1e-6);
+    if !beyond && !(within(uv[0], range.u) && within(uv[1], range.v)) {
+        return Ok(None);
+    }
+    let (foot, normal) = face.surface_normal(uv)?;
+    Ok(Some(dot(sub(p, foot), unit(normal))))
 }
 
 /// Whether the material's corner along the edge between two faces is an outer one.
@@ -120,7 +127,7 @@ pub fn edge_slack<'a>(faces: impl IntoIterator<Item = &'a Shape>) -> Result<f64>
 
 /// A distance that a check goes by: none found would read as clear of everything.
 pub fn told(distance: f64) -> Result<f64> {
-    if distance.is_finite() { Ok(distance) } else { Err(Fault::Plain("the kernel could not tell how far two parts of the rounded body are apart".into())) }
+    points::told(distance).ok_or_else(|| Fault::Plain("the kernel could not tell how far two parts of the rounded body are apart".into()))
 }
 
 /// Whether a face is made of straight lines.

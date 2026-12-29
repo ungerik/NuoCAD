@@ -14,14 +14,15 @@ import type { BodyId, Budget, Notice, Request } from "./generated/api.js";
 import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import {
-  KernelFailure, MIN_LENGTH_MM,
-  type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type Extent, type FaceAmong,
-  type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type Measures, type PointToSkin, type PrimitiveSolid, type Profile,
-  type RoledBody, type SpacePiece, type StepFrame, type StepRead, type StepUp, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
+  KernelFailure, MIN_LENGTH_MM, MIN_SHELL_MM,
+  type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type ChamferSize, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type Extent,
+  type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface, type FilletNames, type Frame, type GeometryKernel,
+  type Measures, type NamedBody, type PointToSkin, type PrimitiveSolid, type Profile, type RoledBody, type ShellNames, type ShellOptions, type SpacePiece,
+  type StepFrame, type StepRead, type StepUp, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
-export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
+export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "chamfer", "fullRound", "shell", "draftFaces", "offsetFaces", "thicken", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
   "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
   "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges"] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
@@ -81,6 +82,51 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const asked = this.ask("fillet", body, edges, radius, names, namedOn);
     this.finite([radius], "fillet", `radius must be finite and at least ${MIN_LENGTH_MM} mm`, () => `radius ${radius}`);
     return this.run(asked, `radius ${radius} on ${edges === "all" ? "all" : edges.length} edges`);
+  }
+
+  chamfer(body: Body, edges: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; notices?: readonly Notice[] } {
+    const asked = this.ask("chamfer", body, edges, size, names, namedOn);
+    const { distance, distance2, angle } = size;
+    const summary = `distance ${distance}${distance2 !== null ? ` and ${distance2}` : ""}${angle !== null ? ` at ${(angle * 180) / Math.PI}°` : ""} on ${edges === "all" ? "all" : edges.length} edges`;
+    this.finite([distance, distance2], "chamfer", `a distance must be finite and at least ${MIN_LENGTH_MM} mm`, () => summary);
+    this.finite([angle], "chamfer", "the angle must be more than 0° and less than 180°", () => summary);
+    return this.run(asked, summary);
+  }
+
+  fullRound(body: Body, faces: readonly [number, number, number], names?: FilletNames): { body: Body; topology: Topology; radius: number } {
+    const asked = this.ask("fullRound", body, faces, names), summary = `faces ${faces.join(", ")}`;
+    this.places(faces, "fullRound", summary);
+    return this.run(asked, summary);
+  }
+
+  shell(body: Body, open: readonly number[], options: ShellOptions, names?: ShellNames): { body: Body; topology: Topology; pieces: number } {
+    const asked = this.ask("shell", body, open, options, names), { thickness, direction } = options;
+    const summary = `walls of ${thickness} mm ${direction}, ${open.length === 1 ? "1 opened face" : `${open.length} opened faces`}`;
+    this.finite([thickness], "shell", `the thickness must be finite and at least ${MIN_SHELL_MM} mm`, () => summary);
+    this.places(open, "shell", summary);
+    return this.run(asked, summary);
+  }
+
+  draftFaces(body: Body, topology: Topology, faces: readonly { readonly index: number; readonly pull: Vec3 }[], neutral: { readonly origin: Vec3; readonly normal: Vec3 }, degrees: number): { body: Body; topology: Topology } {
+    const asked = this.ask("draftFaces", body, topology, faces, neutral, degrees), summary = `${faces.length} faces by ${degrees}°`;
+    this.places(faces.map((x) => x.index), "draft", summary);
+    this.finite([degrees, ...faces.flatMap((x) => x.pull), ...neutral.origin, ...neutral.normal], "draft", "the angle, the pulls and the neutral plane must be finite", () => summary);
+    return this.run(asked, summary, "draft");
+  }
+
+  offsetFaces(source: NamedBody, faces: readonly number[], distance: number, tolerance: number, chain: boolean, solid: boolean): { body: Body; topology: Topology } {
+    const asked = this.ask("offsetFaces", source, faces, distance, tolerance, chain, solid);
+    const summary = `faces ${faces.join(", ")}, distance ${distance}${chain ? ", chain" : ""}`;
+    this.finite([distance], "offsetFaces", `the distance must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
+    this.finite([tolerance], "offsetFaces", "the tolerance must be a length above 0", () => summary);
+    this.places(faces, "offsetFaces", summary);
+    return this.run(asked, summary);
+  }
+
+  thicken(body: Body, thickness: number, symmetric: boolean, roles: Topology): { body: Body; topology: Topology } {
+    const asked = this.ask("thicken", body, thickness, symmetric, roles), summary = `thickness ${thickness}${symmetric ? ", symmetric" : ""}`;
+    this.finite([thickness], "thicken", `the thickness must be finite, at least ${MIN_LENGTH_MM} mm either way and within ±${MODELLING_RANGE_MM} mm`, () => summary);
+    return this.run(asked, summary);
   }
 
   tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance = 0.01): TessellationFor<P> {

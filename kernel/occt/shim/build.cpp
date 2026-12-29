@@ -5,6 +5,7 @@
 // ATTRIBUTION.md), its sentences for a wire or face that fails included.
 #include "copies.hxx"
 #include "guard.hxx"
+#include "recipes.hxx"
 
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -56,19 +57,9 @@ struct nk_fillet {
 
 namespace {
 
-gp_Pnt point(const double* p) { return gp_Pnt(p[0], p[1], p[2]); }
-gp_Dir direction(const double* d) { return gp_Dir(d[0], d[1], d[2]); }
-
-/// What an algorithm made of `given`, the copy of a face: it is gone, else the faces it became, or itself.
-void image(BRepBuilderAPI_MakeShape& builder, nk::Copies& copies, const TopoDS_Shape& given, int* gone, nk_shapes** out) {
-  auto list = std::make_unique<nk_shapes>();
-  *gone = builder.IsDeleted(given);
-  if (!*gone) {
-    for (const TopoDS_Shape& s : builder.Modified(given)) list->add(copies.restored(s));
-    if (list->items.empty()) list->add(copies.restored(given));
-  }
-  *out = list.release();
-}
+using nk::direction;
+using nk::image;
+using nk::point;
 
 /// What an alert names, as parts of the inputs. A pair, as of two faces that cross, comes as a compound made for the alert.
 void blamed(const TopoDS_Shape& named, const nk::Copies& copies, std::vector<TopoDS_Shape>& parts) {

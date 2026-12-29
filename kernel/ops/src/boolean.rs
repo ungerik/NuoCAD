@@ -167,9 +167,14 @@ fn built(
 
 /// The join of two shapes a feature is made of, refused as `invalid` says where OCCT could not resolve it.
 pub fn merged_fuse(a: &Shape, b: &Shape, invalid: impl Fn() -> Fault) -> Result<Shape> {
-    let joined = built(BooleanKind::Fuse, &[a], &[b], 0.0, true, &invalid, &invalid)?.shape()?;
+    merged(BooleanKind::Fuse, a, b, invalid)
+}
+
+/// The same for any boolean of two shapes, its faces merged.
+pub fn merged(kind: BooleanKind, a: &Shape, b: &Shape, invalid: impl Fn() -> Fault) -> Result<Shape> {
+    let made = built(kind, &[a], &[b], 0.0, true, &invalid, &invalid)?.shape()?;
     clear_alerts();
-    Ok(joined)
+    Ok(made)
 }
 
 /// One boolean of `args` with `tools`. `merge`: whether faces side by side on one surface become one.

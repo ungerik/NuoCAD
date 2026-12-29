@@ -6,6 +6,12 @@ use std::collections::HashMap;
 
 /// How near two points count as one (mm).
 pub const EPS: f64 = 1e-6;
+/// A distance that a check may go by. OCCT finds no nearest points now and then, which its binding tells as an infinite
+/// distance; taken for one, it would read as clear of everything.
+pub fn told(distance: f64) -> Option<f64> {
+    distance.is_finite().then_some(distance)
+}
+
 /// Much wider than EPS, so a point is nearly always looked up in one cell.
 const SIZE: f64 = 1e-2;
 
@@ -69,5 +75,17 @@ impl FacesByPoint {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_distance_the_kernel_did_not_find_is_none_to_go_by() {
+        assert_eq!(told(f64::INFINITY), None);
+        assert_eq!(told(f64::NAN), None);
+        assert_eq!(told(0.0), Some(0.0));
     }
 }
