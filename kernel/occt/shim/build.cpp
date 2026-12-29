@@ -60,15 +60,15 @@ gp_Pnt point(const double* p) { return gp_Pnt(p[0], p[1], p[2]); }
 gp_Dir direction(const double* d) { return gp_Dir(d[0], d[1], d[2]); }
 
 /// A B-spline curve; `weights` null for a polynomial one.
-Handle(Geom_BSplineCurve) spline(const double* poles, const double* weights, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree) {
+Handle(Geom_BSplineCurve) spline(const double* poles, const double* weights, uint32_t weight_count, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree) {
   NCollection_Array1<gp_Pnt> p(1, count);
   NCollection_Array1<double> k(1, knot_count);
   NCollection_Array1<int> m(1, knot_count);
   for (uint32_t i = 0; i < count; i++) p.SetValue(i + 1, point(poles + 3 * i));
   for (uint32_t i = 0; i < knot_count; i++) k.SetValue(i + 1, knots[i]), m.SetValue(i + 1, repeats[i]);
   if (!weights) return new Geom_BSplineCurve(p, k, m, degree, false);
-  NCollection_Array1<double> w(1, count);
-  for (uint32_t i = 0; i < count; i++) w.SetValue(i + 1, weights[i]);
+  NCollection_Array1<double> w(1, weight_count);
+  for (uint32_t i = 0; i < weight_count; i++) w.SetValue(i + 1, weights[i]);
   return new Geom_BSplineCurve(p, w, k, m, degree, false, false);
 }
 
@@ -151,13 +151,13 @@ int nk_circle_arc(const double* center, const double* normal, const double* x, d
   NK_RECIPE({ *out = new nk_shape{BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(point(center), direction(normal), direction(x)), radius), from, to).Edge()}; });
 }
 
-int nk_spline_edge(const double* poles, const double* weights, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, nk_shape** out) {
-  NK_RECIPE({ *out = new nk_shape{BRepBuilderAPI_MakeEdge(spline(poles, weights, count, knots, repeats, knot_count, degree)).Edge()}; });
+int nk_spline_edge(const double* poles, const double* weights, uint32_t weight_count, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, nk_shape** out) {
+  NK_RECIPE({ *out = new nk_shape{BRepBuilderAPI_MakeEdge(spline(poles, weights, weight_count, count, knots, repeats, knot_count, degree)).Edge()}; });
 }
 
-int nk_smooth_spline_edge(const double* poles, const double* weights, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, double within, nk_shape** out) {
+int nk_smooth_spline_edge(const double* poles, const double* weights, uint32_t weight_count, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, double within, nk_shape** out) {
   NK_RECIPE({
-    const Handle(Geom_BSplineCurve) curve = spline(poles, weights, count, knots, repeats, knot_count, degree);
+    const Handle(Geom_BSplineCurve) curve = spline(poles, weights, weight_count, count, knots, repeats, knot_count, degree);
     // Taking away one repeat of a knot keeps the curve, or is refused.
     bool smooth = degree > 1;
     for (uint32_t i = 2; smooth && i < knot_count; i++) smooth = curve->RemoveKnot(i, degree - 1, within);

@@ -2,6 +2,7 @@
 //! `bsplineEdge`, `segmentEdge`, `spaceEdge`, `loopWire`, `pathWire` and `chainWire`.
 
 use crate::fault::{Fault, Result, refused};
+use crate::limits::short_of_weights;
 use nuocad_kernel_api::{ProfileLoop, ProfileSegment, SpacePiece, Vec2, Vec3};
 pub use nuocad_kernel_geom::frame::in_space;
 use nuocad_kernel_geom::js::hypot;
@@ -115,6 +116,9 @@ pub fn closed_wire(l: &ProfileLoop, at: impl Fn(Vec2) -> Vec3, normal: Vec3, alo
 
 /// The edges of segments that run on from `first`, each from where the one before it ends; `closed`: back to `first`.
 fn edges_of(segments: &[ProfileSegment], at: impl Fn(Vec2) -> Vec3, first: Vec2, closed: bool, alone: impl Fn() -> Fault) -> Result<Vec<Shape>> {
+    if let Some(why) = short_of_weights(segments) {
+        return Err(Fault::Plain(why));
+    }
     let mut from = first;
     let mut edges = Vec::new();
     for (i, s) in segments.iter().enumerate() {

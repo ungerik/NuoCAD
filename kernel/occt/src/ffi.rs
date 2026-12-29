@@ -179,8 +179,8 @@ unsafe extern "C" {
     pub fn nk_arc(a3: *const f64, mid3: *const f64, b3: *const f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_circle(center3: *const f64, normal3: *const f64, radius: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_circle_arc(center3: *const f64, normal3: *const f64, x3: *const f64, radius: f64, from: f64, to: f64, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_spline_edge(poles: *const f64, weights: *const f64, count: u32, knots: *const f64, repeats: *const c_int, knot_count: u32, degree: c_int, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_smooth_spline_edge(poles: *const f64, weights: *const f64, count: u32, knots: *const f64, repeats: *const c_int, knot_count: u32, degree: c_int, within: f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_spline_edge(poles: *const f64, weights: *const f64, weight_count: u32, count: u32, knots: *const f64, repeats: *const c_int, knot_count: u32, degree: c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_smooth_spline_edge(poles: *const f64, weights: *const f64, weight_count: u32, count: u32, knots: *const f64, repeats: *const c_int, knot_count: u32, degree: c_int, within: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_wire(edges: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_flat_face(outer: *const nk_shape, holes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_face_on(face: *const nk_shape, wire: *const nk_shape, out: *mut *mut nk_shape) -> c_int;

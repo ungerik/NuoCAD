@@ -8,7 +8,7 @@ use super::walls::{Expected, motion_face, moved_cap, sewn_solid};
 use crate::body::Body;
 use crate::boolean::{Made, Operand, all_named, boolean, run, run_apart};
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::limits::{in_range, too_short};
+use crate::limits::{in_range, short_of_weights, too_short};
 use crate::names::{topology_by_roles, unnumbered};
 use crate::parts::solid_count;
 use crate::primitive::primitive;
@@ -103,7 +103,8 @@ fn swept(section: &SweepSection, pieces: &[SpacePiece], orientation: &SweepOrien
     {
         return Err(refused("sweep", "the sweep orientation direction must be a finite, non-zero vector", json_numbers(&d)));
     }
-    if pieces.iter().any(|p| !(piece_length(p) >= MIN_LENGTH_MM)) {
+    let empty = |p: &SpacePiece| matches!(p, SpacePiece::Bezier { points, .. } if points.is_empty());
+    if pieces.iter().any(|p| empty(p) || !(piece_length(p) >= MIN_LENGTH_MM)) {
         return Err(no("a path segment has no direction".into()));
     }
     if let Some(tiny) = too_short(segments()) {
@@ -211,6 +212,9 @@ impl Job<'_> {
             ));
         }
         let no = |why: String| -> Fault { refused("sweep", why, format!("{}, twisted {} deg", self.summary, number(twist))) };
+        if let Some(why) = short_of_weights(self.loops.iter().flat_map(|l| &l.segments)) {
+            return Err(no(why));
+        }
         let own = &self.section.frame;
         let frame = at_path_start(&READS, self.pieces, self.orientation, own, in_space(own, outline_middle(&self.section.outer))).map_err(no)?;
         let reach = section_reach(self.loops.iter().copied(), &frame, piece_start(&self.pieces[0]));

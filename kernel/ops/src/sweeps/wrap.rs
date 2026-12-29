@@ -4,7 +4,7 @@
 use super::walls::or_not_built;
 use crate::boolean::merged_fuse;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::limits::{in_range, too_short};
+use crate::limits::{in_range, short_of_weights, too_short};
 use crate::names::{faces_named, named_topology};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
 use nuocad_kernel_api::{CylinderAxis, Frame, ProfileLoop, ProfileSegment, Topology, Vec2, Vec3, Wrap};
@@ -170,6 +170,9 @@ pub fn wrap(Wrap { profiles, frame, wall, from, to }: &Wrap) -> Result<(Shape, T
     }
     if let Some(tiny) = too_short(segments.iter().copied()) {
         return Err(no(format!("profile side {} is shorter than {least} mm", tiny.curve_id())));
+    }
+    if let Some(why) = short_of_weights(segments.iter().copied()) {
+        return Err(no(why));
     }
     if loops().any(|l| l.segments.is_empty()) {
         return Err(no("every loop needs at least one curve".into()));

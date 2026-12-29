@@ -58,6 +58,10 @@ pub enum Code {
 }
 
 impl Error {
+    /// What the shim's function would build nothing of, said before it is called.
+    pub(crate) fn not_built(function: &str, message: &str) -> Self {
+        Self { code: Code::NotBuilt, class: String::new(), message: message.into(), function: function.into(), step: String::new() }
+    }
     /// The exception's class and message, or the sentence alone.
     pub fn text(&self) -> String {
         if self.class.is_empty() { self.message.clone() } else { format!("{}: {}", self.class, self.message) }
