@@ -19,7 +19,7 @@ Eleven of the 33 came with step KM0 (the kernel gate). This work moved the other
 | The gate's frozen set still agrees | It does: 2,406 tests, no difference, and none either with unrelated memory allocated before each call |
 | What the built operations refused as "not supported yet" | Nothing of this family is left ("What was refused before", below) |
 | Every `solids` entry of `tests/kernel-gate/test-kinds.ts` has its replacement or its reason to go | Done ("The tests that cannot run on another kernel", below) |
-| The size, measured again | Projected for the whole module: 5.21 to 5.78 MB compressed, against a bound of 5.33. By what the lines of this family really added, about 5.2 ("Size", below) |
+| The size, measured again | Projected for the whole module: 5.21 to 5.78 MB compressed; by what the lines of this family really added, about 5.2. The owner wants to hear of it at 10 ("Size", below) |
 
 ## What was compared
 
@@ -116,12 +116,13 @@ In MB, compressed as a release is, measured by `scripts/kernel/size.ts` as
 | of it NuoCAD's own | 0.35 | 0.45 | 0.52 |
 | **Projected for all families** | 5.15 to 5.72 | about 5.21 to 6.02 | **5.21 to 5.78** |
 
-Today's module has 4.85, and the bound of +10% is 5.33. By the method the plan fixed, the projection is still "not
-decided". It spreads the whole of NuoCAD's part over the lines translated so far, though the types of all requests are
-in it since step KM1 (the API) and hardly grow any more. **What this family really added is 236,000 bytes, about 61,000
-of them compressed, for 1,545 lines: 40 bytes a line. At that rate the whole module comes to about 5.2 MB, inside the
-bound,** which holds while a line takes no more than 48. (Compressed, it is taken to shrink as well as all of NuoCAD's
-part does.) The families still to come may be denser: lofts, sweeps and shells were not in this measurement.
+Today's module has 4.85. **The size is no open question any more:** the gate's bound was 10% above today's, 5.33, which
+lies inside the projection, and on 2026-12-29 the owner replaced it: 5 or 6 MB make no difference, and he wants to be
+told when a projection comes to 10 MB. The projection spreads the whole of NuoCAD's part over the lines translated so
+far, though the types of all requests are in it since step KM1 (the API) and hardly grow any more. What this family
+really added is 236,000 bytes, about 61,000 of them compressed, for 1,545 lines: 40 bytes a line. (Compressed, it is
+taken to shrink as well as all of NuoCAD's part does.) At that rate the whole module comes to about 5.2 MB. The families
+still to come may be denser: lofts, sweeps and shells were not in this measurement.
 
 `size.ts` now takes the list of methods from `MODULE_METHODS`, so that the branch of each family measures its own state. Its count
 of translated lines is corrected too: it missed the adapter's private methods, such as most of the extrusion, and counted
