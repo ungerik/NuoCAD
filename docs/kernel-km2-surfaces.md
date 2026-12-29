@@ -60,6 +60,9 @@ both adapters side by side, with the families of solids and sweeps in the module
   21 operations. OCCT notes curves, tolerances and marks in what it works on, so the operations that would do so get copies.
   `NUOCAD_KERNEL_INPUTS=1` with `tests/kernel-gate/module-through-bytes.ts` asks the same on the app's own tests. It found
   that `stitch` and `trim` left a mark ("this face was looked at") in a given surface that closes, which is mended and has a test.
+  `matchSurface` had such a case that no test of the app reaches: where the rebuilt face holds one edge of a hole or a notch
+  as it is and the others are drawn anew, joining them moved a corner of the given sheet. It joins copies now, and that has
+  a test too.
 
 ## What moved where
 

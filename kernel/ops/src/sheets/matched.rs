@@ -427,7 +427,11 @@ impl Again<'_> {
                     (What::Side, [only]) => vec![only.start, only.end],
                     _ => Vec::new(),
                 };
-                let edges = l.iter().map(|e| self.dropped(face, e, what, &past, &roles, named)).collect::<Result<Vec<_>>>()?;
+                // Edges of the cut's own, still joined to each other: a wire moves the corners of the edges it is given onto those
+                // of one drawn anew, and one that is cut as it is would take a corner of the source along.
+                let own = compound(&l.iter().map(|e| e.edge.clone()).collect::<Vec<_>>())?.copied()?.explore(Kind::Edge)?;
+                let edges = l.iter().zip(own).map(|(e, edge)| LoopEdge { edge, ..e.clone() });
+                let edges = edges.map(|e| self.dropped(face, &e, what, &past, &roles, named)).collect::<Result<Vec<_>>>()?;
                 let round = wire(&edges).map_err(|e| {
                     if e.code == nuocad_kernel_occt::Code::NotBuilt { self.refuse(what, "dropped onto it, its edges do not meet") } else { e.into() }
                 });

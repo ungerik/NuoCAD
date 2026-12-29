@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { NamedBody, Request } from "../../src/kernel/generated/api.js";
 import type { ModuleMethod } from "../../src/kernel/module.js";
 import { initReplicadKernel } from "../../src/kernel/replicad.js";
-import { KernelFailure, type Body, type GeometryKernel, type SegmentChain, type Topology, type Vec2, type Vec3 } from "../../src/kernel/types.js";
-import { at, everyOperation, FLAT } from "./exercise.js";
+import { KernelFailure, type Body, type Frame, type GeometryKernel, type Profile, type SegmentChain, type Topology, type Vec2, type Vec3 } from "../../src/kernel/types.js";
+import { at, everyOperation, FLAT, plate } from "./exercise.js";
 import { failureOf, openModule, stepFile } from "./module.js";
 
 type Slice = Pick<GeometryKernel, ModuleMethod>;
@@ -156,6 +156,26 @@ describe("the module's surfaces", () => {
     expect(f.debug.attempts).toEqual([{ what: "mitred corners", outcome: "the sweep crosses itself" }]);
     expect(f.debug.checks.at(-1)).toEqual({ what: "the swept sheet is valid", outcome: "failed" });
     expect(f.debug.stages.map((x) => x.stage)).toContain("sweep");
+  });
+
+  it("match a face whose hole keeps one edge and has the others drawn anew, and leave the body as it was", async () => {
+    const hole = [[5, 14], [10, 14], [10, 10], [5, 10]] as const;
+    const profile: Profile = { ...plate(20, 20, []), holes: [{ segments: hole.map((from, i) => ({ kind: "line", from, to: hole[(i + 1) % 4]!, curveId: `h${i}` })) }] };
+    // The target's near edge crosses z = 0 at y = 10, so the matched face is twisted and holds only the
+    // hole's edge on that line. A wire joins the other three, which are drawn anew, to its corners.
+    const [c, d] = [Math.cos(0.3), Math.sin(0.3)];
+    const tilted: Frame = { origin: [25, 0, (-10 * d) / c], xDir: [0, c, d], yDir: [0, -d, c], normal: [1, 0, 0] };
+    const found = [];
+    for (const k of [await initReplicadKernel(), await openModule()]) {
+      const sheet = k.patchRegions([profile], FLAT), target = k.extrudeSheet([line([0, 0], [20 / c, 0])], tilted, up(10));
+      const seam: Vec3 = [25, 10, 0];
+      const bytes = () => ("instance" in k ? Buffer.from(k.writeBodies([sheet.body])).toString("base64") : "");
+      const before = bytes(), { body, topology } = k.matchSurface(sheet, 0, target, [seam], "g1");
+      expect(bytes()).toBe(before);
+      found.push({ topology, area: k.measure(body).area_mm2 });
+    }
+    expect(found[1]!.topology.edges.map((e) => e.role)).toEqual(found[0]!.topology.edges.map((e) => e.role));
+    expect(found[1]!.area).toBeCloseTo(found[0]!.area!, 9);
   });
 
   it("leave every body they are given as it was", async () => {
