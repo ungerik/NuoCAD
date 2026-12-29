@@ -230,6 +230,8 @@ translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts`
 `screws.rs`, `sides.rs`, `step.rs`: behaviour, not upstream's Rust).
 `kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
 `kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`.
+`kernel/ops/src/curves.rs` and `kernel/geom/src/curve.rs` are translated from `circumcenter`, `namedCurve`, `liftCurve`,
+`curveOf` and `splinePoints` of `src/kernel/replicad.ts`, which are NuoCAD's own.
 
 | NuoCAD file | Source | Licence | What was taken |
 |---|---|---|---|
