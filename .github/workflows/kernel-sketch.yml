@@ -22,6 +22,7 @@ on:
       - "kernel/rust-toolchain.toml"
       - "src/kernel/client/sketch.ts"
       - "src/kernel/generated/sketch.ts"
+      - "src/kernel/generated/sketch.schema.json"
       - "scripts/kernel/lane-sketch.sh"
       - "scripts/kernel/sketch-build.sh"
       - "scripts/kernel/sketch-file.sh"

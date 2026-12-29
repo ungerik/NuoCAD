@@ -1,12 +1,12 @@
 //! What is generated from the crate kernel/api into src/kernel/generated/: the TypeScript types of the geometry kernel's
 //! requests and of the envelope that every request shares (`api.ts`), a JSON Schema of each of these requests and answers
-//! (`api.schema.json`), and the types of what is only asked of the sketch solver (`sketch.ts`).
+//! (`api.schema.json`), and both for what is only asked of the sketch solver (`sketch.ts`, `sketch.schema.json`).
 
 use crate::{Outcome, build::read};
 use nuocad_kernel_api::{
     Answers, Budget, BuildInfo, Done, Failure, Family, Reproduction, Request, SketchAnswers, SketchBuildInfo, SketchReproduction, SketchRequest,
 };
-use schemars::generate::SchemaSettings;
+use schemars::{JsonSchema, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -107,12 +107,13 @@ fn families() -> String {
     format!("\n/** The operations by family, each by its `op`. */\nexport const FAMILIES = {{\n{lines}}} as const;\n")
 }
 
-/// One document: `#/$defs/<type>` for every type, and by `op` the schema of the request and of the answer's value.
-fn schemas() -> Outcome<String> {
+/// One document: `#/$defs/<type>` for every type, and by `op` the schema of the request `R` and of the answer's value, which
+/// the fields of `A` have.
+fn schemas<R: JsonSchema, A: JsonSchema>(of: &str) -> Outcome<String> {
     let mut requests = SchemaSettings::draft2020_12().for_deserialize().into_generator();
-    let request = requests.subschema_for::<Request>();
+    let request = requests.subschema_for::<R>();
     let mut answers = SchemaSettings::draft2020_12().for_serialize().into_generator();
-    let answer = answers.subschema_for::<Answers>();
+    let answer = answers.subschema_for::<A>();
     let failure = answers.subschema_for::<Failure>();
     let done = answers.subschema_for::<Done<bool>>();
     // A type that is asked and answered is described twice, and alike but for what may be left out.
@@ -130,12 +131,12 @@ fn schemas() -> Outcome<String> {
     for (name, schema) in [("answers", answer), ("failure", failure), ("done", done)] {
         defs.insert(name.into(), moved(schema)?);
     }
-    // What the envelope holds hangs on the operation: `answered.Answers` has it by `op`.
+    // What the envelope holds hangs on the operation: the answers have it by `op`.
     defs.get_mut("answered.Done").and_then(|d| d.pointer_mut("/properties/value")).map(|v| *v = json!(true)).ok_or("the envelope has no value")?;
     let document = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$comment": "Written by `cargo run -p xtask -- types` from the crate kernel/api. Do not edit. SPDX-License-Identifier: MIT OR Apache-2.0",
-        "title": "NuoCAD's kernel: a request; in $defs its answers (answered.Answers, by op), the envelope and the failure",
+        "title": format!("{of}: a request; in $defs its answers (answered.{}, by op), the envelope and the failure", A::schema_name()),
         "$ref": request.get("$ref").ok_or("a request has no schema of its own")?,
         "$defs": defs,
     });
@@ -146,7 +147,8 @@ pub fn write(check: bool) -> Outcome {
     let (api, sketch) = typescript();
     file("api.ts", &api, check)?;
     file("sketch.ts", &sketch, check)?;
-    file("api.schema.json", &schemas()?, check)
+    file("api.schema.json", &schemas::<Request, Answers>("NuoCAD's kernel")?, check)?;
+    file("sketch.schema.json", &schemas::<SketchRequest, SketchAnswers>("NuoCAD's sketch solver")?, check)
 }
 
 fn file(name: &str, text: &str, check: bool) -> Outcome {

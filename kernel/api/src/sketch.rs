@@ -8,12 +8,12 @@ use crate::{Failure, Vec2};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 #[cfg(feature = "ts")]
-use ts_rs::TS;
+use {schemars::JsonSchema, ts_rs::TS};
 
 /// One request about a sketch, told by its `op`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub enum SketchRequest {
     /// Moves the sketch's points and radii so that its constraints hold.
     SolveSketch(SolveSketch),
@@ -43,10 +43,11 @@ impl SketchRequest {
     }
 }
 
-/// By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request.
+/// By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request, and for the schema.
 #[cfg(feature = "ts")]
-#[derive(TS)]
+#[derive(TS, JsonSchema)]
 #[ts(rename_all = "camelCase")]
+#[schemars(rename_all = "camelCase")]
 #[allow(dead_code)]
 pub struct SketchAnswers {
     solve_sketch: SolvedSketch,
@@ -57,7 +58,7 @@ pub struct SketchAnswers {
 
 /// A sketch as a solve reads it. Every id is the caller's, and points, curves and constraints each have ids of their own.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Sketch {
     pub points: Vec<SketchPoint>,
     pub curves: Vec<SketchCurve>,
@@ -70,7 +71,7 @@ pub struct Sketch {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchPoint {
     pub id: String,
     pub pos: Vec2,
@@ -80,7 +81,7 @@ pub struct SketchPoint {
 
 /// A curve on points of the sketch.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchCurve {
     pub id: String,
     /// Projected from elsewhere: a circle or an ellipse keeps its radius.
@@ -94,7 +95,7 @@ pub struct SketchCurve {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub enum SketchShape {
     Line {
         start: String,
@@ -127,7 +128,7 @@ pub enum SketchShape {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchConstraint {
     pub id: String,
     pub kind: SketchConstraintKind,
@@ -136,7 +137,7 @@ pub struct SketchConstraint {
 /// What a constraint holds. `curve`, and `a` and `b` where they are no points, name curves. Angles are radians.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub enum SketchConstraintKind {
     Horizontal {
         curve: String,
@@ -318,7 +319,7 @@ pub enum SketchConstraintKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub enum SketchAxis {
     Horizontal,
     Vertical,
@@ -328,7 +329,7 @@ pub enum SketchAxis {
 /// goes to the far edge of both, of `a` or of `b`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub enum TwoCircles {
     Crossing,
     Nested,
@@ -340,7 +341,7 @@ pub enum TwoCircles {
 /// A chain of curves with its copy at a distance. A solve keeps the copies where they are, unless a constraint ties one to
 /// its source; whoever asks moves them after their sources.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchOffset {
     pub sources: Vec<SketchOffsetSource>,
     /// The copy of each source, in their order; null for one that is not in the sketch now.
@@ -355,7 +356,7 @@ pub struct SketchOffset {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchOffsetSource {
     pub curve: String,
     /// The chain walks it from its start to its end.
@@ -365,7 +366,7 @@ pub struct SketchOffsetSource {
 /// The sketch to solve, and what holds for this solve only.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SolveSketch {
     pub sketch: Sketch,
     /// Points that stay where they are.
@@ -390,7 +391,7 @@ pub struct SolveSketch {
 /// Points and radii that go toward a place, as near as the constraints let them. A place that cannot be reached is no
 /// conflict.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchDrag {
     pub points: Vec<(String, Vec2)>,
     pub radii: Vec<(String, f64)>,
@@ -402,7 +403,7 @@ pub struct SketchDrag {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct GrabbedLine {
     pub line: String,
     /// The spot in the line's own frame: along it from its start, then across it to its left, each as a share of the line's
@@ -412,7 +413,7 @@ pub struct GrabbedLine {
 
 /// Where a sketch stood when it was last solved, and for which values. What it leaves out is taken as the sketch has it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SolvedState {
     pub points: BTreeMap<String, Vec2>,
     /// Of circles and ellipses.
@@ -425,7 +426,7 @@ pub struct SolvedState {
 /// name the constraints at fault: `conflict` those that cannot hold together, `turnedOver` those that hold only with a part
 /// of the sketch turned over.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SolvedSketch {
     /// Where each point is, in the sketch's order.
     pub points: Vec<Vec2>,
@@ -439,14 +440,14 @@ pub struct SolvedSketch {
 
 /// Ids of points and curves with no freedom left.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Determined {
     pub points: Vec<String>,
     pub curves: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchFreedoms {
     /// The points that can move, and along which axes. One that can only move aslant is free along both.
     pub points: Vec<FreePoint>,
@@ -455,7 +456,7 @@ pub struct SketchFreedoms {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct FreePoint {
     pub point: String,
     pub x: bool,
@@ -464,7 +465,7 @@ pub struct FreePoint {
 
 /// What the sketch solver's file was built from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchBuildInfo {
     /// The file's name, a hash of everything it is built from (`scripts/kernel/sketch-file.sh --id`), and which build it is.
     pub id: String,
@@ -478,7 +479,7 @@ pub struct SketchBuildInfo {
 /// A failed request as a file. A request about a sketch holds everything its answer depends on, so the file is always
 /// complete: the same build fails the same way on it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SketchReproduction {
     /// What the file is: `nuocad-sketch-reproduction`.
     pub format: String,

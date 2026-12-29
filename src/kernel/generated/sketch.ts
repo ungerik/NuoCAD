@@ -32,7 +32,7 @@ constraints: ReadonlyArray<SketchConstraint>,
 offsets?: ReadonlyArray<SketchOffset>, };
 
 /**
- * By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request.
+ * By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request, and for the schema.
  */
 export type SketchAnswers = { solveSketch: SolvedSketch, sketchDetermined: Determined, sketchFreedoms: SketchFreedoms, crashSketch: boolean, };
 
