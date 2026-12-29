@@ -10,17 +10,18 @@ adapter, `src/kernel/replicad.ts`, until step KM3 (the switch).
 
 On the whole test suite and every recorded session, with `main` at 0.17.0 merged in, the seven methods agree with today's
 adapter on every number, to the last bit, and on every name and every refusal. What differs is text in STEP files, for two
-explained reasons below: in five tests by the sign of a zero, and in some runs in a sixth test about the colours of an
-assembly. The comparison was `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test`: 9,736 tests
-passed and 6 failed (in that run the assembly-colour test agreed). Five are the explained zero-sign ones. The sixth, "keeps
-the check's cost reasonable on a component of about 30 steps" in `tests/paste-new-moved.test.ts`, allows 10 seconds and took
-14.9 with every call done twice on a busy machine; run by itself, it passes in the comparison too.
+explained reasons below: in five tests by the sign of a zero, and in some runs in a sixth test by the order of an assembly's
+colours. The comparison was `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test`: 9,736 tests
+passed and 9 failed. Six are the explained ones. The other three ran into a time limit, as every call was done twice on a
+machine that ran the same comparison for three other branches: "keeps the check's cost reasonable on a component of about 30
+steps" in `tests/paste-new-moved.test.ts` and two tests of `tests/sweep-twist.test.ts`. Run by themselves afterwards, all
+three pass in the comparison.
 
 | Method | Calls compared | Refused by both | Differ |
 |---|---|---|---|
 | `readStep` | 643 | 3 | 0 |
 | `writeStep` | 294 | 0 | 5, all by the sign of a zero |
-| `writeStepAssembly` | 43 | 0 | 1, by the sign of a zero |
+| `writeStepAssembly` | 43 | 0 | 2, one by the sign of a zero and one by the order of the colours |
 | `meshToSolid` | 79 | 2 | 0 |
 | `section` | 86 | 0 | 0 |
 | `sectionRegions` | 32 | 0 | 0 |
@@ -133,9 +134,9 @@ step KM4 (removing replicad); it is now `kernel/geom/src/curve.rs`, with Rust te
 
 ## What it took
 
-About two and a half hours by the clock for one agent, on 2026-12-29, of which the first 25 minutes brought both families
-into the module. The rest went into tests, looking for the causes of the two differences, a review, a cleanup and waiting
-for the comparison, which takes 10 to 18 minutes on a machine shared with other work. It added about 2,000 lines to the
+About four and a quarter hours by the clock for one agent, on 2026-12-29, of which the first 25 minutes brought both families
+into the module. The rest went into tests, looking for the causes of the two differences, reviews, a cleanup and waiting
+for the comparison, which takes 10 to 30 minutes on a machine shared with other work. It added about 2,000 lines to the
 kernel: 460 of C++, 220 of safe Rust over it, 560 of operations and 740 of geometry, its tests included.
 
 ## A question for the owner
