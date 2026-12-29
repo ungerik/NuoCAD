@@ -90,7 +90,7 @@ const until = (method: Method, names: readonly string[]) => (METHODS.includes(me
  *  geometry, which `readStep` refuses until the module makes solids of meshes. */
 const LEFT = new Set([
   ...until("screwSweep", ["screwCheck", "screwFrame", "screwPoint", "screwWalls", "toScrew", "sectionCurves", "sectionPolygon"]),
-  ...until("meshToSolid", ["meshStepText", "planarFacets"]),
+  ...until("meshToSolid", ["triangulatedMesh"]),
 ]);
 
 interface Node { readonly type: string; readonly start: number; readonly end: number; readonly [k: string]: unknown }
