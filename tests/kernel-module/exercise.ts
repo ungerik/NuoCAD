@@ -77,6 +77,19 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   ask({ op: "distance", a: body, b: pin.body, aFaces: [0], bFaces: [0], shift: [0, 0, 3] });
   ask({ op: "signedDistances", body, points: [[1, 5, 5], [-5, 5, 5]] });
   ask({ op: "openEdges", body });
+  const across: Frame = { origin: [0, 0, 0], xDir: [0, 1, 0], yDir: [0, 0, 1], normal: [1, 0, 0] }, axis = { origin: [0, 0], direction: [0, 1] } as const;
+  const disc = (x: number, r: number) => ({ segments: [{ kind: "circle", center: [x, 0], r, curveId: "c" }] }) as const;
+  const square = plate(4, 4, []), line = (from: Vec3, to: Vec3) => ({ kind: "line", from, to, curveId: "p" }) as const;
+  ask({ op: "sweep", section: square.outer, path: { frame: FLAT, segments: [{ kind: "line", from: [0, 0], to: [30, 0], curveId: "p" }] }, binormal: [0, 0, 1] });
+  // Round a corner, and twisted.
+  ask({ op: "sweepPath", section: { frame: FLAT, outer: square.outer, holes: [] }, path: { pieces: [line([0, 0, 0], [0, 0, 20]), line([0, 0, 20], [20, 0, 20])] }, orientation: "perpendicular" });
+  ask({ op: "sweepPath", section: { frame: FLAT, outer: square.outer, holes: [] }, path: { pieces: [line([2, 2, 0], [2, 2, 20])] }, orientation: "perpendicular", twist: 90 });
+  ask({ op: "screwSweep", section: disc(20, 2), frame: across, axis: { origin: [0, 0, 0], direction: [0, 0, 1] }, pitch: 8, turns: 1.5 });
+  ask({ op: "revolve", section: disc(20, 2), frame: across, axis, angle: 90 });
+  ask({ op: "revolveProfiles", profiles: [{ outer: disc(20, 2), holes: [disc(20, 1)], area: 3 * Math.PI }], frame: across, axis, span: { start: 10, sweep: 120 } });
+  ask({ op: "loftProfiles", sections: [{ frame: FLAT, profile: square }, { frame: at([1, 1, 15]), profile: plate(2, 2, []) }] });
+  ask({ op: "loftProfiles", sections: [{ frame: FLAT, profile: square }, { point: [2, 2, 12] }] });
+  ask({ op: "wrap", profiles: [square], frame: { ...across, origin: [10, 0, 10] }, wall: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 10 }, from: 9, to: 11 });
   ask({ op: "readStep", file: stepFile, up: "z", frame: "part" });
   const bytes = ask({ op: "writeBodies", bodies: [body, block.body] });
   ask({ op: "readBodies", file: bytes });
