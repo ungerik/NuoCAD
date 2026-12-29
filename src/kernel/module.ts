@@ -13,6 +13,7 @@ import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, t
 import type { BodyId, Budget, Notice, Request } from "./generated/api.js";
 import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
+import { pieceNumbers } from "./spacePath.js";
 import { MAX_TWIST_DEG } from "./twist.js";
 import {
   KernelFailure, MIN_LENGTH_MM,
@@ -78,7 +79,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (extent.type === "span" && extent.taper) this.finite(extent.taper, "extrude", "taper must be between −90° and 90°", input);
     const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
     const drawn = profileSegments(profiles).flatMap(segmentNumbers);
-    this.finite([...lengths, ...frame.origin, ...frame.xDir, ...frame.yDir, ...frame.normal, ...drawn], "extrude", "extent, origin and profile must be finite", input);
+    this.finite([...lengths, ...frameNumbers(frame), ...drawn], "extrude", "extent, origin and profile must be finite", input);
     const curves = profiles.reduce((n, p) => [p.outer, ...p.holes].reduce((m, l) => m + l.segments.length, n), 0);
     return this.run(this.ask("extrude", profiles, frame, extent), `${profiles.length} profile(s), ${curves} curves`);
   }
@@ -271,7 +272,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number, asSaved?: boolean): { body: Body; topology: Topology } {
     const holes = section.holes.length ? ` with ${section.holes.length} hole(s)` : "";
     const summary = `a ${section.outer.segments.length}-piece section${holes} along a ${path.pieces.length}-piece path`;
-    const drawn = [section.outer, ...section.holes].flatMap((l) => l.segments).flatMap(segmentNumbers), along = path.pieces.flatMap((p) => Object.values(p).flat(2) as unknown[]);
+    const drawn = [section.outer, ...section.holes].flatMap((l) => l.segments).flatMap(segmentNumbers), along = path.pieces.flatMap(pieceNumbers);
     this.finite([...frameNumbers(section.frame), ...(typeof orientation === "string" ? [] : orientation.direction), ...along, ...drawn], "sweep", `the path and the section must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
     if (twist !== undefined) this.finite([twist], "sweep", `the sweep twist must be within four turns (${MAX_TWIST_DEG} deg)`, () => `${twist} deg`);
     return this.run(this.ask("sweepPath", section, path, orientation, twist, asSaved), summary, "sweep");

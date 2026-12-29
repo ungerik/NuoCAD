@@ -13,7 +13,7 @@
 
 use crate::js::{Extreme, hypot};
 use crate::profile::bezier_at;
-use crate::vec3::{add, along, cross, dot, length, scale, sub};
+use crate::vec3::{add, along, cross, dot, length, scale, seed, sub};
 use nuocad_kernel_api::{ProfileLoop, ProfileSegment, Vec2, Vec3};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -96,7 +96,7 @@ pub fn screw_frame(origin: Vec3, direction: Vec3) -> Option<ScrewFrame> {
         return None;
     }
     let k = direction.map(|d| d / len);
-    let seed = if k[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let seed = seed(k);
     let x0 = along(seed, k, -dot(seed, k));
     let l = length(x0);
     let x = x0.map(|d| d / l);

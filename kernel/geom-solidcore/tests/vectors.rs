@@ -3,13 +3,13 @@
 //! TypeScript answers, written and checked by tests/kernel-vectors.test.ts, which says how to write it again.
 
 use nuocad_kernel_api::{Axis, Degrees, Extent, Frame, Profile, ProfileLoop, SpacePiece, SweepOrientation, Vec2, Vec3};
+use nuocad_kernel_geom::frame::in_space;
 use nuocad_kernel_geom::helix::{screw_check, screw_frame, screw_walls, section_curves, section_polygon};
 use nuocad_kernel_geom::mitre::{RunEnd, has_corner, mitre_cut, mitred_path, mitres_hold};
 use nuocad_kernel_geom::twist::{
     End, at_path_start, centre_of, outline_points, runs_into_itself, section_reach, turns_onto_itself, twist_crosses, twist_motion, twist_walls_error,
     twisted_loop,
 };
-use nuocad_kernel_geom::vec3::along;
 use nuocad_kernel_geom_solidcore::bend::folding_bend;
 use nuocad_kernel_geom_solidcore::space_path::{READS, piece_end, piece_length, piece_numbers, piece_point, piece_start, piece_tangent, split_piece};
 use nuocad_kernel_geom_solidcore::taper::{Part, built_past_closing, closing_words, first_closing};
@@ -126,7 +126,7 @@ fn screw(a: &Value) -> Value {
     let axis: Axis = from_value(a["axis"].clone()).unwrap();
     let (pitch, turns) = (a["pitch"].as_f64().unwrap(), a["turns"].as_f64().unwrap());
     let Some(f) = screw_frame(axis.origin, axis.direction) else { return Value::Null };
-    let place = |p: Vec2| along(along(frame.origin, frame.x_dir, p[0]), frame.y_dir, p[1]);
+    let place = |p: Vec2| in_space(&frame, p);
     let curves = section_curves(&section);
     let (polygon, q) = (section_polygon(&curves), f.coordinates(place([1.0, 2.0])));
     let checked = match screw_check(&f, &polygon, place, frame.normal, pitch, turns) {

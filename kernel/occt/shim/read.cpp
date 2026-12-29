@@ -148,8 +148,11 @@ int nk_face_center(const nk_shape* face, double* out) {
   });
 }
 
-int nk_face_point(const nk_shape* face, double u, double v, double* out) {
-  NK_RECIPE({ put(BRepAdaptor_Surface(TopoDS::Face(face->shape), false).Value(u, v).XYZ(), out); });
+int nk_face_points(const nk_shape* face, const double* at, uint32_t count, double* out) {
+  NK_RECIPE({
+    const BRepAdaptor_Surface surface(TopoDS::Face(face->shape), false);
+    for (uint32_t i = 0; i < count; i++) put(surface.Value(at[2 * i], at[2 * i + 1]).XYZ(), out + 3 * i);
+  });
 }
 
 int nk_face_normal(const nk_shape* face, double u, double v, double* at, double* normal) {

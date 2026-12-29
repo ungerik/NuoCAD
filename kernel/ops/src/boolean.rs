@@ -46,6 +46,11 @@ pub struct Made {
     pub origins: Vec<FaceOrigin>,
 }
 
+/// The names of faces, one without any by its number.
+pub fn all_named(roles: Vec<Option<String>>) -> Vec<String> {
+    roles.into_iter().enumerate().map(|(k, r)| r.unwrap_or_else(|| format!("face:{k}"))).collect()
+}
+
 pub struct Answer {
     /// None where nothing is left.
     pub body: Option<Body>,
@@ -83,7 +88,7 @@ fn combined(operation: BooleanOperation, target: Operand, tools: &[Operand], sum
     {
         // The tools act as one body.
         let union = run(BooleanKind::Fuse, &[*first], others, true)?;
-        let roles: Vec<String> = union.roles.iter().enumerate().map(|(k, r)| r.clone().unwrap_or_else(|| format!("face:{k}"))).collect();
+        let roles = all_named(union.roles.clone());
         let mut made = run(BooleanKind::Common, &[target], &[Operand { body: &union.body, roles: &roles }], true)?;
         // Of a face the union made of several tools', the result may hold a part of any: none is noted as merged there, and a
         // face that has its name is marked.

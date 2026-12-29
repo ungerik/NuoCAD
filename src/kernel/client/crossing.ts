@@ -19,6 +19,9 @@ export interface Written {
 /** The fields whose points pick edges by their midpoints (kernel/api/src/request.rs, `places`). */
 const PICKED = /^(?:from\.|to\.)?(?:edges|holes)\.\d+\.\d+$/;
 
+/** Half of a surrogate pair, which stands for -0 until the rest is written: no text of the request holds one by then. */
+const HALF = "\ud800";
+
 /** `request` as text and buffers, or the place of a number in it that is not finite. */
 export function written(request: Request): Written | { readonly broken: string } {
   const buffers: Uint8Array[] = [];
@@ -26,9 +29,11 @@ export function written(request: Request): Written | { readonly broken: string }
   const plain = (x: unknown): unknown => {
     if (typeof x === "number") {
       if (!Number.isFinite(x)) broken = true;
-      if (Object.is(x, -0)) negativeZero = true;
-      return x;
+      if (!Object.is(x, -0)) return x;
+      negativeZero = true;
+      return HALF;
     }
+    if (typeof x === "string") return x.replace(/\p{Surrogate}/gu, "\u{fffd}");
     if (typeof x !== "object" || x === null) return x;
     if (Array.isArray(x)) return x.map(plain);
     if (ArrayBuffer.isView(x)) {
@@ -43,17 +48,7 @@ export function written(request: Request): Written | { readonly broken: string }
   const at = broken ? firstBroken(request, "") : null;
   if (at !== null) return { broken: at };
   const text = JSON.stringify(value);
-  // JSON.stringify escapes half a pair and nothing else of that range.
-  const halves = /\\ud[89a-f]/.test(text);
-  if (!halves && !negativeZero) return { text, buffers };
-  // A text no string of the request holds, in the place of each -0 until the rest is written.
-  let mark = "-0";
-  while (text.includes(mark)) mark += "~";
-  const exact = JSON.stringify(value, (_, v: unknown) => {
-    if (Object.is(v, -0)) return mark;
-    return halves && typeof v === "string" ? v.replace(/\p{Surrogate}/gu, "\u{fffd}") : v;
-  });
-  return { text: negativeZero ? exact.replaceAll(`"${mark}"`, "-0") : exact, buffers };
+  return { text: negativeZero ? text.replaceAll(JSON.stringify(HALF), "-0") : text, buffers };
 }
 
 function firstBroken(x: unknown, at: string): string | null {

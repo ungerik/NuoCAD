@@ -2,21 +2,17 @@
 //! `bsplineEdge`, `segmentEdge`, `spaceEdge`, `loopWire`, `pathWire` and `chainWire`.
 
 use crate::fault::{Fault, Result, refused};
-use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, Vec2, Vec3};
+use nuocad_kernel_api::{ProfileLoop, ProfileSegment, SpacePiece, Vec2, Vec3};
+pub use nuocad_kernel_geom::frame::in_space;
 use nuocad_kernel_geom::js::hypot;
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::profile::elevate;
-use nuocad_kernel_geom::vec3::{along, cross, unit_or_zero};
+use nuocad_kernel_geom::vec3::{cross, unit_or_zero};
 use nuocad_kernel_occt::{Shape, arc, circle, circle_arc, line, smooth_spline, spline, wire};
 use std::f64::consts::PI;
 
 /// How far a sheet's free-form curve may move when its joins are made smooth: rounding only.
 const SMOOTH_JOIN_MM: f64 = 1e-9;
-
-/// A point of a frame's plane in space.
-pub fn in_space(frame: &Frame, p: Vec2) -> Vec3 {
-    along(along(frame.origin, frame.x_dir, p[0]), frame.y_dir, p[1])
-}
 
 /// A free-form segment's Bézier pieces as one B-spline whose inner knots have the degree's multiplicity. Pieces of a lower
 /// degree are raised to the highest one. Its first and last poles are where the wire's neighbours meet it.
@@ -98,13 +94,22 @@ pub fn space_edge(p: &SpacePiece) -> Result<Shape> {
     })
 }
 
+/// A full circle in the plane of `x` and `y` as one wire, whose seam lies along `x`.
+pub fn circle_wire(center: Vec3, x: Vec3, y: Vec3, radius: f64) -> Result<Shape> {
+    Ok(wire(&[circle_arc(center, cross(x, y), x, radius, [0.0, 360.0 * PI / 180.0])?])?)
+}
+
 /// A closed loop as one wire, each piece one edge, a circle alone about `normal`. It closes exactly at its start.
 pub fn loop_wire(l: &ProfileLoop, at: impl Fn(Vec2) -> Vec3, normal: Vec3) -> Result<Shape> {
+    closed_wire(l, at, normal, || refused("loop", "a circle is a loop on its own", format!("{} pieces", l.segments.len())))
+}
+
+/// The same with the refusal of a circle among other pieces as the operation says it.
+pub fn closed_wire(l: &ProfileLoop, at: impl Fn(Vec2) -> Vec3, normal: Vec3, alone: impl Fn() -> Fault) -> Result<Shape> {
     if let [ProfileSegment::Circle { center, r, .. }] = l.segments[..] {
         return Ok(wire(&[circle(at(center), normal, r)?])?);
     }
-    let alone = || refused("loop", "a circle is a loop on its own", format!("{} pieces", l.segments.len()));
-    let (first, _) = l.segments.first().and_then(ProfileSegment::ends).ok_or_else(alone)?;
+    let (first, _) = l.segments.first().and_then(ProfileSegment::ends).ok_or_else(&alone)?;
     Ok(wire(&edges_of(&l.segments, at, first, true, alone)?)?)
 }
 

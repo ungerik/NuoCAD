@@ -4,11 +4,11 @@
 use crate::fault::{Fault, Result, not_built};
 use crate::parts::faces_of;
 use crate::trace;
-use crate::wires::{loop_wire, space_edge};
-use nuocad_kernel_api::{Degrees, ProfileLoop, ProfileSegment, SpacePiece, Vec2, Vec3};
+use crate::wires::{circle_wire, loop_wire};
+use nuocad_kernel_api::{ProfileLoop, ProfileSegment, Vec2, Vec3};
 use nuocad_kernel_geom::helix::{Along, SectionCurve};
 use nuocad_kernel_geom::vec3::{sub, unit_or_zero};
-use nuocad_kernel_occt::{Code, Error, Knots, Shape, closed_solid, planar_face, spline_face, wire};
+use nuocad_kernel_occt::{Code, Error, Knots, Shape, closed_solid, planar_face, spline_face};
 
 /// How far apart the edges of a helical sweep's walls and caps may lie to be sewn: ten times the motion's own error on a
 /// section 50 mm off the axis.
@@ -31,18 +31,10 @@ pub fn motion_face(operation: &str, role: &str, poles: &[Vec<Vec3>], curve: &Sec
 
 /// The flat face over a section carried to `at`.
 pub fn moved_cap(operation: &str, section: &ProfileLoop, at: impl Fn(Vec2) -> Vec3, normal: Vec3, role: &str, summary: &str) -> Result<Shape> {
-    let outline = if let [ProfileSegment::Circle { center: [x, y], r, curve_id, .. }, ..] = &section.segments[..] {
+    let outline = if let [ProfileSegment::Circle { center: [x, y], r, .. }, ..] = &section.segments[..] {
         // Its seam where the wall's is: at the section's x direction.
         let (center, px, py) = (at([*x, *y]), at([x + r, *y]), at([*x, y + r]));
-        wire(&[space_edge(&SpacePiece::Arc {
-            center,
-            x: unit_or_zero(sub(px, center)),
-            y: unit_or_zero(sub(py, center)),
-            radius: *r,
-            start: Degrees(0.0),
-            end: Degrees(360.0),
-            curve_id: curve_id.clone(),
-        })?])?
+        circle_wire(center, unit_or_zero(sub(px, center)), unit_or_zero(sub(py, center)), *r)?
     } else {
         loop_wire(section, at, normal)?
     };
@@ -66,8 +58,8 @@ pub fn sewn_solid(
 ) -> Result<(Shape, Vec<String>)> {
     let faces: Vec<&Shape> = walls.iter().map(|w| &w.0).collect();
     let sewn = trace::stage("sew", || closed_solid(&faces, SEW_MM))?;
-    let Some((solid, now)) = sewn.filter(|_| trace::check("the walls close into one solid", true)) else {
-        trace::check("the walls close into one solid", false);
+    trace::check("the walls close into one solid", sewn.is_some());
+    let Some((solid, now)) = sewn else {
         return Err(not_built(operation, "the walls of the sweep do not close into one solid", summary));
     };
     trace::built(&solid);

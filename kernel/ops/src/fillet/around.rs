@@ -3,7 +3,7 @@
 use super::features::{CAP, Feature, dropped_features};
 use super::flaw::{Flaw, round_flaw, sound_round};
 use super::places::{SKIN_TOLERANCE_MM, SolidSides, bulges, extreme_point, outline_points, same};
-use super::{Ask, Attempt, Rounded, is_told};
+use super::{Ask, Attempt, Rounded};
 use crate::boolean::{Operand, run};
 use crate::fault::Result;
 use crate::names::{face, face_mids, number_duplicates_by, with_names};
@@ -45,7 +45,7 @@ impl Ask<'_> {
             let made = match run(kind, &[target], &tools, true) {
                 Ok(made) => made,
                 // Refused as wrong: these features do not come off (as such a boss does not).
-                Err(e) if is_told(&e) => return Ok(stuck(bosses)),
+                Err(e) if e.is_told() => return Ok(stuck(bosses)),
                 Err(e) => return Err(e),
             };
             let Some(named) = made.roles.into_iter().collect::<Option<Vec<String>>>() else { return Ok(stuck(bosses)) };

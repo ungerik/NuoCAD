@@ -111,6 +111,11 @@ pub fn named_topology(shape: &Shape, mut faces: Vec<FaceInfo>) -> Result<Topolog
     with_names(shape, faces)
 }
 
+/// The same from the names alone, one for each face.
+pub fn topology_by_roles(shape: &Shape, roles: &[String]) -> Result<Topology> {
+    named_topology(shape, faces_named(shape, |k, _| Ok(roles[k].clone()))?)
+}
+
 /// The same for faces whose names are numbered already.
 pub fn with_names(shape: &Shape, faces: Vec<FaceInfo>) -> Result<Topology> {
     let face_edges = face_edge_points(shape)?;

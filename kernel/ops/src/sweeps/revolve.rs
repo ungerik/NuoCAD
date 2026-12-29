@@ -1,13 +1,14 @@
 //! `revolve` and `revolveProfiles`: sections turned about an axis in their plane.
 
-use super::pipe::in_range;
-use super::turn::{outline_middle, revolve_turn, span_text, turned_face_point, turned_faces};
+use super::is_solid;
+use super::turn::{outline_middle, revolve_turn, side_of, span_text, turned_face_point, turned_faces};
 use crate::boolean::merged_fuse;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::names::{faces_named, named_topology, seams_named};
-use crate::parts::{solid_count, strict_inside_point};
+use crate::limits::in_range;
+use crate::names::{named_topology, seams_named, topology_by_roles};
+use crate::parts::strict_inside_point;
 use crate::wires::{in_space, loop_wire};
-use crate::{IDENTITY, MODELLING_RANGE_MM, trace};
+use crate::{MODELLING_RANGE_MM, trace};
 use nuocad_kernel_api::{ProfileSegment, Revolve, RevolveProfiles, Topology, Vec2, Vec3};
 use nuocad_kernel_geom::js::{hypot, number};
 use nuocad_kernel_geom::profile;
@@ -37,7 +38,7 @@ pub fn revolve(Revolve { section, frame, axis, angle }: &Revolve) -> Result<(Sha
     }
     let ahead = [axis.direction[0] / len, axis.direction[1] / len];
     // Every point of the section on one side of the axis (a piece may lie on it).
-    let side_of = |q: Vec2| (q[0] - axis.origin[0]) * -ahead[1] + (q[1] - axis.origin[1]) * ahead[0];
+    let side_of = |q: Vec2| side_of(axis.origin, ahead, q);
     let sides: Vec<f64> = segments.iter().flat_map(profile::samples).map(side_of).collect();
     let tol = 1e-9 * drawn.iter().fold(1.0, |most: f64, x| most.max(x.abs()));
     let side = if sides.iter().any(|x| *x > tol) { 1.0 } else { -1.0 };
@@ -49,8 +50,7 @@ pub fn revolve(Revolve { section, frame, axis, angle }: &Revolve) -> Result<(Sha
     let build = || -> Result<(Shape, Vec<String>)> {
         let face = flat_face(&loop_wire(section, |p| in_space(frame, p), frame.normal)?, &[])?;
         let Revolved { shape, ends } = trace::stage("turn", || revolved(&face, axis_at, axis_dir, (angle * PI) / 180.0))?;
-        trace::built(&shape);
-        if !trace::check("the turned section is a valid solid", solid_count(&shape)? != 0 && trace::stage("check", || shape.is_valid())?) {
+        if !is_solid(&shape, "the turned section is a valid solid")? {
             return Err(not_built("revolve", "the turned section is not a valid solid", summary.clone()));
         }
         // A face turned from a section piece: one of its points turned back into the section's plane lies on that piece.
@@ -81,8 +81,7 @@ pub fn revolve(Revolve { section, frame, axis, angle }: &Revolve) -> Result<(Sha
         Ok((shape, roles))
     };
     let (shape, roles) = build().explain("revolve", || summary.clone())?;
-    let topology = faces_named(&shape, |k, _| Ok(roles[k].clone())).and_then(|faces| named_topology(&shape, faces));
-    let topology = topology.explain("revolve", || format!("topology of {summary}"))?;
+    let topology = topology_by_roles(&shape, &roles).explain("revolve", || format!("topology of {summary}"))?;
     Ok((shape, topology))
 }
 
@@ -105,9 +104,8 @@ pub fn revolve_profiles(RevolveProfiles { profiles, frame, axis, span }: &Revolv
             });
         }
         // A copy with topology of its own.
-        let shape = whole.ok_or_else(invalid)?.transformed(&IDENTITY)?;
-        trace::built(&shape);
-        if !trace::check("the turned profile is a valid solid", solid_count(&shape)? != 0 && trace::stage("check", || shape.is_valid())?) {
+        let shape = whole.ok_or_else(invalid)?.copied()?;
+        if !is_solid(&shape, "the turned profile is a valid solid")? {
             return Err(invalid());
         }
         let topology = seams_named(&shape, named_topology(&shape, turned_faces(&shape, &turn, &segments, frame)?)?)?;

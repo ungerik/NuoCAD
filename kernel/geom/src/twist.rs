@@ -9,11 +9,12 @@
 //! wall is the tensor product of its section curve and one quintic B-spline of P and E, which has the value and two
 //! derivatives exact at every knot (as helix.rs does for a coil).
 
+use crate::frame::{in_space, on_plane};
 use crate::helix::{Along, Jet, SectionCurve, TAU, quintic_poles, section_curves, section_polygon};
 use crate::js::{Extreme, hypot, number, rounded, to_precision};
 use crate::path::Reads;
 use crate::polygon::inside_polygon;
-use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit_or_nan as unit};
+use crate::vec3::{add, along, cross, dot, len3, scale, seed, sub, unit_or_nan as unit};
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -289,11 +290,6 @@ pub fn turned_frame(f: &Frame, at: Vec3, a: Vec3, b: Vec3) -> Frame {
     if s < 1e-12 { *f } else { moved_frame(f, at, at, |v| turned(v, scale(k, 1.0 / s), s.atan2(dot(a, b)))) }
 }
 
-/// The coordinate axis a direction is not along.
-fn seed(t: Vec3) -> Vec3 {
-    if t[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }
-}
-
 /// The coordinates of `v` along three vectors.
 fn parts(v: Vec3, e: &[Vec3; 3]) -> Vec3 {
     e.map(|x| dot(v, x))
@@ -498,7 +494,7 @@ impl Place {
     }
     /// A point of the plane in the start's frame (toStart).
     fn of(&self, p: Vec2) -> Vec3 {
-        parts(sub(in_plane(&self.frame, p), self.start.0), &self.start.1)
+        parts(sub(in_space(&self.frame, p), self.start.0), &self.start.1)
     }
     /// The plane's normal in the start's frame, on the side the path leaves to (sectionNormal).
     fn normal(&self) -> Vec3 {
@@ -507,11 +503,6 @@ impl Place {
         let k = if dot(n, e[0]) < 0.0 { -1.0 } else { 1.0 };
         e.map(|e| k * dot(n, e))
     }
-}
-
-/// A point of a frame's plane in space.
-pub(crate) fn in_plane(f: &Frame, p: Vec2) -> Vec3 {
-    along(along(f.origin, f.x_dir, p[0]), f.y_dir, p[1])
 }
 
 fn carry(s: &State, c: Vec3) -> Vec3 {
@@ -551,7 +542,7 @@ fn area_of(curves: &[SectionCurve]) -> (f64, Vec2) {
 /// How far a section reaches from a point, by its curves' poles.
 pub fn section_reach<'a>(loops: impl IntoIterator<Item = &'a ProfileLoop>, frame: &Frame, from: Vec3) -> f64 {
     let poles = loops.into_iter().flat_map(section_curves).flat_map(|c| c.poles);
-    poles.fold(0.0, |most, p| most.most(len3(sub(in_plane(frame, p), from))))
+    poles.fold(0.0, |most, p| most.most(len3(sub(in_space(frame, p), from))))
 }
 
 /// One loop of the section on `frame`, carried along the path, or why it sweeps no solid.
@@ -699,10 +690,24 @@ fn outer_hull(section: &ProfileLoop) -> Vec<Vec2> {
 }
 
 /// What the i-th pole of a quintic and the j-th of a quartic add to the (i + j)-th of their product.
-fn product(i: usize, j: usize) -> f64 {
-    let choose = |n: usize, k: usize| (0..k).fold(1.0, |c, i| (c * (n - i) as f64) / (i + 1) as f64);
-    (choose(5, i) * choose(4, j)) / choose(9, i + j)
-}
+const PRODUCT: [[f64; 5]; 6] = {
+    const fn choose(n: usize, k: usize) -> f64 {
+        let (mut c, mut i) = (1.0, 0);
+        while i < k {
+            c = (c * (n - i) as f64) / (i + 1) as f64;
+            i += 1;
+        }
+        c
+    }
+    let mut out = [[0.0; 5]; 6];
+    let mut at = 0;
+    while at < 30 {
+        let (i, j) = (at / 5, at % 5);
+        out[i][j] = (choose(5, i) * choose(4, j)) / choose(9, i + j);
+        at += 1;
+    }
+    out
+};
 
 /// Whether every one of `corners` leaves the section's plane all along a span: its speed along the section's normal is a
 /// polynomial, which is positive where all its Bézier coefficients are, halved until they tell.
@@ -715,7 +720,7 @@ fn leaves_its_plane(a: &State, b: &State, h: f64, normal: Vec3, corners: &[Vec3]
         for j in 0..5 {
             let d = scale(sub(net[j + 1], net[j]), 5.0 / h);
             for i in 0..6 {
-                out[i + j] += product(i, j) * dot(n[i], d);
+                out[i + j] += PRODUCT[i][j] * dot(n[i], d);
             }
         }
         out
@@ -1003,7 +1008,7 @@ pub fn turns_onto_itself(pieces: &[SpacePiece], frame: &Frame, section: &Profile
     let [ProfileSegment::Circle { center, r, .. }] = &section.segments[..] else { return false };
     let at = curve_jets(&pieces[0], 0.0);
     let t = unit(at.d1);
-    let c = sub(in_plane(frame, *center), at.p);
+    let c = sub(in_space(frame, *center), at.p);
     len3(cross(c, t)) <= 1e-9 * (1.0 + r) && len3(cross(unit(frame.normal), t)) < 1e-6
 }
 
@@ -1103,7 +1108,7 @@ pub fn at_path_start(read: &Reads, pieces: &[SpacePiece], orientation: &SweepOri
 /// The middle of a loop's area, in space.
 pub fn centre_of(section: &ProfileLoop, frame: &Frame) -> Vec3 {
     let (area, moment) = area_of(&section_curves(section));
-    in_plane(frame, [moment[0] / area, moment[1] / area])
+    in_space(frame, [moment[0] / area, moment[1] / area])
 }
 
 /// A loop's outline as points: enough on a curve to miss less than a thousandth of its size.
@@ -1173,8 +1178,7 @@ pub fn runs_into_itself(read: &Reads, pieces: &[SpacePiece], orientation: &Sweep
     // Where a point of the world lies in the section at a station, in the section's own sketch.
     let in_section = |s: &State, w: Vec3| -> Vec2 {
         let d = sub(w, s.p[0]);
-        let at = sub(add(m.start.0, combine(m.start.1, s.e.map(|e| dot(d, e[0])))), start.origin);
-        [dot(at, start.x_dir), dot(at, start.y_dir)]
+        on_plane(&start, add(m.start.0, combine(m.start.1, s.e.map(|e| dot(d, e[0])))))
     };
     let off = |q: Vec2, a: Vec2, b: Vec2| {
         let (x, y) = (b[0] - a[0], b[1] - a[1]);

@@ -42,6 +42,10 @@ pub fn unit_or_nan(a: Vec3) -> Vec3 {
     let l = length(a);
     [a[0] / l, a[1] / l, a[2] / l]
 }
+/// The coordinate axis a unit direction is not along.
+pub fn seed(t: Vec3) -> Vec3 {
+    if t[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }
+}
 /// Length and distance by the square root alone, which may differ from `length` in the last bit.
 pub fn len3(a: Vec3) -> f64 {
     dot(a, a).sqrt()

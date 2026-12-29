@@ -3,11 +3,13 @@
 //! `turnedBack`, `atAngle` and `revolvedFaces`.
 
 use crate::fault::{Fault, Result, refused, unsupported};
+use crate::limits::in_range;
 use crate::names::faces_named;
 use crate::parts::{edges_of, point_text, strict_inside_point};
 use crate::wires::in_space;
 use crate::{MODELLING_RANGE_MM, trace};
 use nuocad_kernel_api::{FaceInfo, Frame, PlanarAxis, ProfileLoop, ProfileSegment, RevolveSpan, Vec2, Vec3};
+use nuocad_kernel_geom::frame::on_plane;
 use nuocad_kernel_geom::js::{hypot, number, rounded};
 use nuocad_kernel_geom::profile;
 use nuocad_kernel_geom::vec3::{along, cross, dot, length, scale, sub, unit_or_zero};
@@ -31,7 +33,7 @@ pub struct Turn {
 }
 
 /// Which side of an axis a sketch point lies on, and how far; 0 on it. `d`: the axis's unit direction.
-fn side_of(origin: Vec2, d: Vec2, q: Vec2) -> f64 {
+pub fn side_of(origin: Vec2, d: Vec2, q: Vec2) -> f64 {
     d[0] * (q[1] - origin[1]) - d[1] * (q[0] - origin[0])
 }
 
@@ -63,9 +65,7 @@ impl Turn {
         let d = sub(p, self.at);
         let up = dot(d, self.axis);
         let r = length(along(d, self.axis, -up));
-        let q = along(along(self.at, self.axis, up), self.radial, r);
-        let e = sub(q, frame.origin);
-        [dot(e, frame.x_dir), dot(e, frame.y_dir)]
+        on_plane(frame, along(along(self.at, self.axis, up), self.radial, r))
     }
 }
 
@@ -159,7 +159,7 @@ pub fn revolve_turn(
     all.extend(axis.origin);
     all.extend(axis.direction);
     let drawn: Vec<f64> = segments.iter().flat_map(|s| profile::numbers(s)).collect();
-    if !all.iter().chain(&drawn).all(|x| x.is_finite() && x.abs() <= MODELLING_RANGE_MM) {
+    if !in_range(all.iter().chain(&drawn).copied()) {
         return Err(no(&format!("the profile, the axis and the angles must be finite and within ±{} mm", number(MODELLING_RANGE_MM))));
     }
     if let RevolveSpan::Turn { start, sweep } = span {
@@ -190,18 +190,16 @@ pub fn revolve_turn(
     let radial = unit_or_zero(in_world([-d[1] * sign, d[0] * sign]));
     let k = if dot(cross(ahead, radial), frame.normal) < 0.0 { scale(ahead, -1.0) } else { ahead };
     let at = in_space(frame, axis.origin);
-    let (start, sweep) = match span {
-        RevolveSpan::Turn { start, sweep } => ((start.0 * PI) / 180.0, (sweep.0 * PI) / 180.0),
-        _ => (0.0, sweep_to(span, at, k, radial, summary)?),
-    };
+    let start = if let RevolveSpan::Turn { start, .. } = span { (start.0 * PI) / 180.0 } else { 0.0 };
+    let sweep = sweep_of(span, at, k, radial, summary)?;
     // A negative sweep turns the other way: the same span run from its far end.
     let (start, sweep) = if sweep < 0.0 { (start + sweep, -sweep) } else { (start, sweep) };
     Ok(Turn { at, axis: k, radial, start, sweep, origin: axis.origin, along: d })
 }
 
-/// How far a revolve turns to reach its target: a point's angle round the axis from the profile (a full turn where that is
+/// How far a revolve turns: by its angle, or to reach its target: a point's angle round the axis from the profile (a full turn where that is
 /// none), or the first half of a plane through the axis that the profile meets.
-fn sweep_to(span: &RevolveSpan, at: Vec3, k: Vec3, radial: Vec3, summary: &str) -> Result<f64> {
+fn sweep_of(span: &RevolveSpan, at: Vec3, k: Vec3, radial: Vec3, summary: &str) -> Result<f64> {
     let angle_of = |v: Vec3| {
         let a = dot(cross(radial, v), k).atan2(dot(radial, v));
         if a <= 1e-9 { a + FULL } else { a }
