@@ -223,8 +223,8 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 
 The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices are in `kernel/NOTICE`. Most of it is
 translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
-(`kernel/ops/src/boolean.rs`, `extrude.rs`, `lost.rs`, `primitive.rs`, `screws.rs`, `step.rs`, `sheets.rs`, `sheets/`:
-behaviour, not upstream's Rust).
+(`kernel/ops/src/boolean.rs`, `extrude.rs`, `lost.rs`, `primitive.rs`, `screws.rs`, `step.rs`, `sweeps.rs`, `sweeps/`, `wires.rs`,
+`sheets.rs`, `sheets/`: behaviour, not upstream's Rust). `kernel/occt/shim/sweep.cpp` has the recipes of the same adapter.
 `kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
 
 | NuoCAD file | Source | Licence | What was taken |
@@ -234,6 +234,11 @@ behaviour, not upstream's Rust).
 | `kernel/geom-solidcore/src/side.rs` | `src/kernel/matchSide.ts`, which follows `solidcore-kernel` `eval/surface.rs` (SurfaceEval::match_side; #35139) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | which side of a face a surface match moves |
 | `kernel/geom/src/fair.rs` | `src/kernel/fair.ts`, which is adapted from solidcraft's `crates/kernel-solidcore/src/fair.rs` at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | MIT (SolidCraft's notice in `kernel/NOTICE`) | the thin-plate energy, its solver and the step inside the tolerance |
 | `kernel/occt/shim/fill.cpp` (nk_near_edge) | replicad 1.2.2, `shapeHelpers.ts` (makeBSplineApproximation) | MIT (Copyright 2023 QuaroTech Sàrl) | which OCCT calls fit an edge to points, and the sentence when they fail. Translated to C++ |
+| `kernel/geom-solidcore/src/space_path.rs` | `src/kernel/spacePath.ts`, which follows `cad-geom` `path.rs` (PathSpan) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | Apache-2.0 alone | the pieces of a path in space: ends, points, tangents, lengths and parts |
+| `kernel/geom-solidcore/src/bend.rs` | `foldingBend` in `src/kernel/twist.ts`, which follows `cad-geom` `path.rs` (folding_bend, #39597) | Apache-2.0 alone | where a path bends more tightly than its section allows |
+| `kernel/geom/src/mitre.rs` | `src/kernel/mitre.ts`, which follows `crates/kernel-solidcore/src/smlib_sweeps.rs` (smooth_runs, cornered, mitre_of, corner_mitre_lead, mitre_cutter) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | MIT OR Apache-2.0 | how a path is parted at its corners and what each mitre cuts away. The TypeScript was ported from upstream's Rust; this is translated back from the TypeScript |
+| `kernel/geom/src/twist.rs` | `src/kernel/twist.ts` (all but `foldingBend`), whose laws are those of `crates/kernel-solidcore/src/sweep_path.rs` and `smlib_sweeps.rs` at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | MIT OR Apache-2.0 | the motion of a twisted section and its walls: behaviour, not upstream's Rust |
+| `kernel/geom/src/helix.rs` | `src/kernel/helix.ts`, whose refusals follow `crates/kernel/src/modelling.rs` (sweep_helix) and `crates/kernel/src/stub/ops.rs` (require_unfolded_screw_section) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | MIT OR Apache-2.0 | the walls of a coil and what it refuses: the rules, not the Rust |
 | `kernel/occt/shim/build.cpp`, `kernel/occt/shim/read.cpp` | replicad 1.2.2 (https://github.com/sgenoud/replicad), `shapeHelpers.ts`, `addThickness.ts` and the readers of its shape classes | MIT (Copyright 2023 QuaroTech Sàrl) | which OCCT calls make a line, an arc, a circle, a wire, a flat face and a prism, and which read a middle, a centre and a box; the sentences for a wire or face that fails. Translated to C++ |
 | `kernel/geom/src/js.rs` (hypot) | V8, `src/builtins/math.tq` (MathHypot) | BSD 3-Clause (Copyright 2014, the V8 project authors) | in which order `Math.hypot` scales and sums, so that a length is the same to the last bit. Rewritten in Rust |
 | `kernel/occt/patches/0001` to `0005` | opencascade.js, `src/patches/patch_*.py` at `341fa789`, the build of `replicad-opencascadejs` 1.2.1 | LGPL 2.1 with Open CASCADE's exception, as the files of OCCT they change | five changes to OCCT, as patches (`kernel/occt/patches/README.md`) |

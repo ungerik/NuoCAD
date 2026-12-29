@@ -5,11 +5,11 @@ is asked and what it answers. The types say most of it: they are written in Rust
 and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types and the JSON Schemas in
 [`src/kernel/generated/`](../src/kernel/generated/api.ts) from them. This document says what types cannot.
 
-It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad.
-The types cover every operation; which of the 75 methods the module has so far is the list `MODULE_METHODS` in
-`src/kernel/module.ts` (and the session's three); step KM2 (moving the operations) adds them family by family. "Built"
-and "planned" below mean that difference. Sessions, deadlines, reproduction files and the debug area described here are
-the solids module's; the sketch solver's are in [kernel/README.md](../kernel/README.md).
+It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
+types cover every operation; the module has the methods that `MODULE_METHODS` in `src/kernel/module.ts` lists (and the
+session's three), and step KM2 (moving the operations) adds the rest of the 75 family by family. "Built" and "planned" below mean that difference. Sessions, deadlines,
+reproduction files and the debug area described here are the solids module's; the sketch solver's are in
+[kernel/README.md](../kernel/README.md).
 
 Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-goes) ·
 [Mesh bodies](#exact-bodies-and-mesh-bodies) · [JSON](#what-json-cannot-carry) · [Failures](#failures) ·
@@ -150,7 +150,7 @@ A request crosses as JSON with buffers beside it, and so does the answer (`src/k
 | A number that is not finite, which JSON writes as `null` | The client refuses the request and names the place: "every number must be finite, and `profiles.0.outer.segments.2.to.1` is not". One exception: the lists of midpoints by which edges are picked (`edges` and `holes`, `PICKED` in `src/kernel/client/crossing.ts`), where the operation itself answers that no edge is there; they cross as `null`. A single point (`at` of `edgeCurve`, `edgePieces`, `edgesAt` and a patch's edge) is refused like any other number | The answer becomes a failure of kind `notBuilt`, "the kernel measured something that is not a finite number", with the place in its debug record, and the bodies it had made are freed. A `null` in an answer therefore always means what its type says |
 | Bulk numbers and files: `Float32Array`, `Float64Array`, `Uint32Array`, `Uint8Array` | Beside the text, which says `{"buffer": n}` where the n-th belongs. At any depth | The same. Every one is a copy that JavaScript owns: a view would end when the module's memory grows |
 | Integers of 64 bits | None is asked for | Ids, counts and sizes stay below 2⁵³ and are numbers |
-| The sign of zero | Lost: `-0` arrives as `0`. No operation tells them apart | Kept |
+| The sign of zero | Kept: the client writes `-0`, which `JSON.stringify` alone would write as `0`. A revolve tells them apart: in a frame, it decides whether a whole round wall's angles run from −360° to 0° or from 0° to 360° | Kept |
 | Half of a surrogate pair in a text, which is no Unicode | Replaced by U+FFFD. Only names of a STEP file can hold one | Cannot occur |
 | A value left out against one that is `null` | Left out means the caller did not say; `null` is a value where the type has it | Every field is there; "none" is `null`. Fields that `GeometryKernel` leaves out are left out here too, so that both have one type |
 | A set | As an array | As an array, in a defined order |

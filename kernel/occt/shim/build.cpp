@@ -46,10 +46,12 @@ struct nk_boolean {
   std::unique_ptr<BRepAlgoAPI_BooleanOperation> builder;
   // Of the inputs, which OCCT works on.
   nk::Copies copies;
+  nk::Counted counted{};
 };
 struct nk_fillet {
   std::unique_ptr<BRepFilletAPI_MakeFillet> builder;
   nk::Copies copies;
+  nk::Counted counted{};
 };
 
 namespace {

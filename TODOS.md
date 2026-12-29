@@ -692,7 +692,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     thick. A body thinner than about 0.006 mm is refused for that reason.
     The same profile twisted in opposite hands by more than 270 deg together is refused before the boolean, which hung
     for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls,
-    added up over the pieces of a path).
+    added up over the pieces of a path). In the new kernel module none of 33 such pairs hung without the refusal: 6 were
+    built and 27 refused for lost parts, after up to a minute, and a deadline stops them (`docs/kernel-km2-sweeps.md`,
+    2026-12-29). The refusal stays unless the owner says otherwise there.
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
   - A sweep whose section does not turn with a path that has corners gets a wrong volume and no warning where the path

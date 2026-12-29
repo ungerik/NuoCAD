@@ -19,6 +19,21 @@ module, family by family). `docs/kernel-km2-surfaces.md` is its report. No modul
 - **Three pieces of geometry are now in Rust with tests of their own:** the smooth fill of a closed loop, which side of a
   face a surface match moves, and the fairing of control points, which the commands go on using in TypeScript too.
 
+## Unreleased: Sweeps, coils, revolves, lofts and wraps in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+One of the six families of step KM2 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM2 moves the
+kernel's operations into the module). No module is published. The report is `docs/kernel-km2-sweeps.md`.
+
+- **Seven operations moved:** `sweep`, `sweepPath`, `screwSweep`, `revolve`, `revolveProfiles`, `loftProfiles` and `wrap`, with
+  their names, refusals and checks, and the geometry behind them (twisted sections, mitred corners, coils, paths in space)
+  in Rust. 140 shared test vectors hold that geometry to the TypeScript the app uses.
+- **A request to the module keeps the sign of zero,** which decides how the angles of a whole round wall are given.
+- **Found on the way:** the numbers in the names of the rings that a modelled thread leaves of one wall (`bore#2`, `bore#3`)
+  hang on rounding, today as well: another processor or browser can number them otherwise. Nothing is changed yet; the
+  report asks how it should be.
+
 ## v0.16.0 (2026-12-29): The API of NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad. One fault of it is

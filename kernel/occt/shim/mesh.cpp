@@ -24,6 +24,7 @@
 struct nk_mesh {
   std::vector<float> points, normals, lines;
   std::vector<uint32_t> triangles, faces, edges;
+  nk::Counted counted{};
 };
 
 namespace {

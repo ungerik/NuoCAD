@@ -64,6 +64,8 @@ uint32_t nk_stop_questions(void);
 /* Bytes the instance's memory has, and bytes of it taken by the program so far. */
 double nk_memory_size(void);
 double nk_memory_used(void);
+/* How many of the objects this interface hands out are not freed yet. The build for tests exports it. */
+uint32_t nk_live_objects(void);
 
 /* ---- Shapes ---- */
 
@@ -106,6 +108,8 @@ int nk_explore(const nk_shape* shape, int kind, int distinct, nk_shapes** out);
 int nk_children(const nk_shape* shape, nk_shapes** out);
 /* A copy that shares nothing with it, parts in the same order, moved by a matrix of three rows of four. */
 int nk_transform(const nk_shape* shape, const double* matrix, nk_shape** out);
+/* The same, moved without turning: of a matrix the numbers would be rounded. */
+int nk_translate(const nk_shape* shape, const double* by, nk_shape** out);
 int nk_compound(const nk_shape* const* shapes, uint32_t count, nk_shape** out);
 int nk_shell(const nk_shape* const* faces, uint32_t count, nk_shape** out);
 /* A solid of a closed shell, turned outward. */
