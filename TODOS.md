@@ -736,6 +736,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Insert Mesh and the Parameters window have no dialog card in a demo, so those steps show their caption only (Insert STEP and Convert Mesh open no dialog). In a recording made by hand, `dialogShapeOk` in `src/ui/track.ts` also drops the Insert Mesh, Save Mesh and moved-occurrence dialogs, as it has no case for them (Emboss and Engrave were dropped too until 2026-12-29).
   - Settings no demo uses yet: Sweep's Twist and Orientation, Revolve To, Loft with Join or Cut, Engrave's flat end. The coverage gate counts commands, not settings.
   - The Interference dialog makes a clearance requirement with a smallest gap only; one with a largest gap (`max_mm`) takes an agent.
+  - A placed decal is covered while the face it lies on is lit (the pointer on it, or the face selected), as the lit face is drawn over everything on it (`FaceHighlight` in `src/ui/viewport/scene.tsx`). To see it: `placing-parts`, taken over, with the pointer on the tray's front.
 - **Effort:** CC L in all (D1 to D4 CC S to M each, D5 CC L). **Priority:** P1. **Depends on:** nothing.
 
 ## P2 — Faults found while scripting the demos (2026-12-14)

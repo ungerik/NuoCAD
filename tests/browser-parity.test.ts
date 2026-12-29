@@ -282,6 +282,45 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
     expect(Math.min(...green), "it is seen").toBeGreaterThan(400);
   });
 
+  // Value: protects=the picture under the pointer shows while a decal is placed, over the face lit because the pointer is on
+  // it; fails_when=the lit face covers it, so only its outline is seen; why_new=the agent's pictures above leave the
+  // lit face out; seam=placementGhost → CanvasImages, FaceHighlight; no_claim=how the pointer finds the face.
+  it("shows a decal being placed on the face under the pointer", async () => {
+    const show = (ghost: boolean) => page.evaluate(`(async () => {
+      const { useStore } = await import("/store.ts");
+      const { useCanvasGhost } = await import("/canvases.ts");
+      const { placeOnFace, placementGhost } = await import("/dialogs/canvas.ts");
+      const { camera } = await import("/viewport/camera.ts");
+      camera.set({ ...camera.get(), target: [20, 0, 6], yaw: Math.PI / 6, pitch: 0.4, distance: 200 });
+      if (!${ghost}) return useCanvasGhost.setState({ ghost: null }), useStore.getState().setHover(null), true;
+      const cv = new OffscreenCanvas(8, 8), g = cv.getContext("2d");
+      g.fillStyle = "#00c000";
+      g.fillRect(0, 0, 8, 8);
+      const added = await useStore.getState().addAsset(new Uint8Array(await (await cv.convertToBlob({ type: "image/png" })).arrayBuffer()));
+      if (!added.ok) throw new Error(added.error.what);
+      const plate = useStore.getState().snapshot.bodies.find((b) => b.name === "Plate");
+      const mesh = useStore.getState().meshes.get(plate.meshId);
+      const index = mesh.faces.findIndex((f) => Math.abs(f.center[1]) < 1e-6);
+      useStore.getState().setHover({ kind: "face", body: "Plate", index });
+      const target = placeOnFace(plate.faces[index].ref, "Plate", [0, -1, 0], [20, 0, 6]);
+      useCanvasGhost.setState({ ghost: placementGhost(target, { state: "ready", bytes: new Uint8Array(), format: "png", pixels: [8, 8], key: added.value.asset, side: null }, true) });
+      await new Promise((r) => setTimeout(r, 700));
+      return true;
+    })()`, 30_000);
+    await show(true);
+    const shot = await page.screenshot();
+    await show(false);
+    const middle = await page.evaluate<number[]>(`(async () => {
+      const image = await createImageBitmap(await (await fetch("data:image/png;base64,${shot}")).blob());
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      // The camera looks at the middle of the plate's side, where the picture is placed. Beside it, off the axes drawn there.
+      const v = document.querySelector("canvas").getBoundingClientRect(), k = image.width / innerWidth;
+      return [...ctx.getImageData(Math.round((v.x + v.width / 2 + 12) * k), Math.round((v.y + v.height / 2) * k), 1, 1).data];
+    })()`);
+    expect(middle).toEqual([0, 192, 0, 255]);
+  });
+
   it("does not cut an isolated body off at the planes that hold what the user sees", async () => {
     // Close up along the plate's length, from a target 45 mm behind it: with the plate hidden the user sees a speck there,
     // and planes round that alone end short of the plate.
