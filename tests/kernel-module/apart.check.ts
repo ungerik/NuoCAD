@@ -1,14 +1,15 @@
 // The module held to what does not come from the operation under test, on the build for tests (for-tests.ts): volumes
 // against OCCT's own integration to 1e-12, and what is freed. These take the place of what tests/sweep-loft.test.ts,
 // tests/surface-fair.test.ts and tests/primitives.test.ts ask of today's adapter from the inside, which goes at step KM4
-// (tests/kernel-gate/test-kinds.ts). The bodies are today's, handed over: the commands do not run on the module yet.
+// (tests/kernel-gate/test-kinds.ts). The bodies are today's, handed over.
 
 import { describe, expect, it } from "vitest";
 import { bytesOf } from "../kernel-gate/carried.js";
-import { expectClose, kernel as today, meta, must, solver } from "../support.js";
+import { expectClose, meta, must, solver } from "../support.js";
 import { FLAT, everyOperation } from "./exercise.js";
 import { CHECKED_BUILD, openForTests } from "./for-tests.js";
 import { stepFile } from "./module.js";
+import { today } from "./today.js";
 import { bodiesIn } from "../../src/kernel/client/crossing.js";
 import type { Answers } from "../../src/kernel/generated/api.js";
 import type { ReplayState } from "../../src/ops/replay.js";
