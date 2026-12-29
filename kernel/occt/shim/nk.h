@@ -166,8 +166,8 @@ int nk_surface_range(const nk_shape* face, double* out4);
 /* A cylinder's place, axis, the direction its angles start at, its radius, and from where to where along the axis. */
 int nk_face_cylinder(const nk_shape* face, double* origin3, double* axis3, double* x3, double* radius, double* along2);
 int nk_face_center(const nk_shape* face, double* out3);
-/* The surface's point at parameters. */
-int nk_face_point(const nk_shape* face, double u, double v, double* out3);
+/* The surface's points at `count` pairs of parameters. */
+int nk_face_points(const nk_shape* face, const double* at, uint32_t count, double* out);
 /* The surface's point at parameters and the normal there, turned as the face is; its length is OCCT's. */
 int nk_face_normal(const nk_shape* face, double u, double v, double* point3, double* normal3);
 /* The parameters of the point of the whole surface nearest `point3`. */
@@ -231,8 +231,13 @@ int nk_nearest_places(const nk_shape* a, const nk_shape* b, uint32_t most, int* 
 int nk_line(const double* a3, const double* b3, nk_shape** out);
 int nk_arc(const double* a3, const double* mid3, const double* b3, nk_shape** out);
 int nk_circle(const double* center3, const double* normal3, double radius, nk_shape** out);
-/* `weights` null for a polynomial curve. */
-int nk_spline_edge(const double* poles, const double* weights, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, nk_shape** out);
+/* The part of a circle from one angle to another, in radians from `x3` about `normal3`. */
+int nk_circle_arc(const double* center3, const double* normal3, const double* x3, double radius, double from, double to, nk_shape** out);
+/* `weights` null for a polynomial curve; OCCT refuses more or fewer of them than poles. */
+int nk_spline_edge(const double* poles, const double* weights, uint32_t weight_count, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, nk_shape** out);
+/* The same with one repeat less at each inner knot, given with as many as the degree; null where that would move the curve by
+ * more than `within`. */
+int nk_smooth_spline_edge(const double* poles, const double* weights, uint32_t weight_count, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, double within, nk_shape** out);
 /* May change the edges it is given (above). */
 int nk_wire(const nk_shape* const* edges, uint32_t count, nk_shape** out);
 /* A flat face inside a wire, less the holes. */
@@ -282,6 +287,54 @@ int nk_fillet_image(nk_fillet* made, const nk_shape* face, int* gone, nk_shapes*
 /* The faces the round of an edge or a corner made. */
 int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out);
 void nk_fillet_free(nk_fillet* made);
+
+/* ---- Sections that are moved ---- */
+
+typedef struct nk_pipe nk_pipe;
+/* The section turns with the path without twisting about it; it only moves, held to `direction3` and `x3`; or the projection
+ * of `direction3` stays. */
+#define NK_PIPE_TURNING 0
+#define NK_PIPE_FIXED 1
+#define NK_PIPE_TOWARD 2
+/* A wire swept along another. `mitred`: its walls run on to the plane that halves a corner, else it is carried round as it
+ * is. `scale`: its size at the far end. Null where OCCT gave up. */
+int nk_pipe_new(const nk_shape* spine, const nk_shape* wire, int how, const double* direction3, const double* x3, int mitred, double scale, nk_pipe** out);
+/* Closes its two ends into a solid; `closed` is 0 where that fails. */
+int nk_pipe_close(nk_pipe* made, int* closed);
+int nk_pipe_shape(nk_pipe* made, nk_shape** out);
+/* What an edge or a corner of the wire drew along the path. */
+int nk_pipe_made(nk_pipe* made, const nk_shape* part, nk_shapes** out);
+/* What closes it where the path starts and ends; null for none. */
+int nk_pipe_ends(nk_pipe* made, nk_shape** first, nk_shape** last);
+void nk_pipe_free(nk_pipe* made);
+
+/* A copy turned by `angle` radians about an axis. */
+int nk_turned(const nk_shape* shape, const double* origin3, const double* axis3, double angle, nk_shape** out);
+/* What a shape sweeps as it turns by `angle` radians, and it where the turn starts and ends; null for none. */
+int nk_revolved(const nk_shape* shape, const double* origin3, const double* axis3, double angle, nk_shape** out, nk_shape** first, nk_shape** last);
+
+typedef struct nk_loft nk_loft;
+/* Walls from each section to the next, straight (`ruled`) or smooth through all: wires, and a vertex at either end. Null
+ * where OCCT gave up. */
+int nk_loft_new(const nk_shape* const* sections, uint32_t count, int solid, int ruled, nk_loft** out);
+int nk_loft_shape(nk_loft* made, nk_shape** out);
+/* The wall that rises from an edge of the first wire; null for none. */
+int nk_loft_wall(const nk_loft* made, const nk_shape* edge, nk_shape** out);
+void nk_loft_free(nk_loft* made);
+
+/* A face over a whole B-spline surface: `rows` times `columns` poles, row by row, and a weight a row; `weights` null for a
+ * polynomial one. */
+int nk_spline_face(const double* poles, const double* weights, uint32_t rows, uint32_t columns, const double* u_knots, const int* u_repeats, uint32_t u_count, int u_degree, const double* v_knots, const int* v_repeats, uint32_t v_count, int v_degree, nk_shape** out);
+/* The flat face inside a wire, which has to lie in one plane. */
+int nk_planar_face(const nk_shape* wire, nk_shape** out);
+
+/* An endless cylinder: a face without bounds, for wires and faces on it. */
+int nk_cylinder(const double* origin3, const double* axis3, const double* x3, double radius, nk_shape** out);
+/* Curves in the parameters of a face's surface as one wire on it. Each is `pieces` Bezier pieces end to end of its degree,
+ * with their joins once in `poles` (two numbers each) and `weights`. */
+int nk_wire_on(const nk_shape* face, const double* poles, const double* weights, const uint32_t* pieces, const int* degrees, uint32_t count, nk_shape** out);
+/* The shells that faces make when sewn; `closed`: whether no edge is left free. */
+int nk_sewn_shells(const nk_shape* const* shapes, uint32_t count, double tolerance, int* closed, nk_shapes** out);
 
 /* A bevel on edges, on a copy of the shape as a round's. Each edge that is added brings those that run smoothly on from it:
  * a chain. */

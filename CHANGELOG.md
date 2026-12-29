@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.18.2 (2026-12-29): Sweeps, coils, revolves, lofts and wraps in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The fifth of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-sweeps.md` is its report. The module now has 54 of the 75
+methods. No module is published.
+
+- **Seven operations moved:** `sweep`, `sweepPath`, `screwSweep`, `revolve`, `revolveProfiles`, `loftProfiles` and `wrap`, with
+  their names, refusals and checks, and the geometry behind them (twisted sections, mitred corners, coils, paths in space)
+  in Rust. 140 shared test vectors hold that geometry to the TypeScript the app uses.
+- **A free-form curve with fewer weights than points** is refused by the module, also in an extrusion. No drawing makes one.
+- **A request to the module keeps the sign of zero,** which decides how the angles of a whole round wall are given.
+- **Found on the way:** the numbers in the names of the rings that a modelled thread leaves of one wall (`bore#2`, `bore#3`)
+  hang on rounding, today as well: another processor or browser can number them otherwise. Nothing is changed yet; the
+  report asks how it should be.
+
 ## v0.18.1 (2026-12-29): STEP files, meshes and sections in NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.

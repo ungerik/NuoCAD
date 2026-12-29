@@ -12,7 +12,7 @@ mod wedges;
 
 use crate::MIN_LENGTH_MM;
 use crate::body::Body;
-use crate::fault::{Explain, Fault, Result, not_built, refused};
+use crate::fault::{Explain, Result, not_built, refused};
 use crate::names::{face, named_topology, plain_topology};
 use crate::parts::{Places, edges_of, faces_of, point_text, solid_count};
 use crate::trace;
@@ -309,9 +309,4 @@ fn nearest(corners: &[VertexInfo], p: Vec3) -> Option<&VertexInfo> {
         }
     }
     best
-}
-
-/// A failure with a sentence of its own, which says that a way to build something is closed, not that it broke.
-fn is_told(e: &Fault) -> bool {
-    matches!(e, Fault::Told(_)) && !e.is_final()
 }

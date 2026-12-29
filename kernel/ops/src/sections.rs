@@ -2,10 +2,10 @@
 //! `sectionRegions`, `silhouette` and what they call.
 
 use crate::curves::curve_of;
-use crate::extrude::world;
 use crate::fault::{Explain, Fault, Result, refused};
 use crate::parts::{edges_of, faces_of};
 use crate::surfaces::face_surfaces;
+use crate::wires::in_space;
 use crate::{MIN_LENGTH_MM, trace};
 use nuocad_kernel_api::{EdgeCurve, FaceSurface, Frame, Plane, SectionRegion, Vec3};
 use nuocad_kernel_geom::curve::lift_curve;
@@ -99,7 +99,7 @@ pub fn silhouette(shape: &Shape, frame: &Frame) -> Result<Vec<EdgeCurve>> {
         // The drawing is in its own coordinates: x along the frame's, y along the camera's, which can run against the frame's.
         let mirrored = dot(y, frame.y_dir) < 0.0;
         let flip = if mirrored { -1.0 } else { 1.0 };
-        let lift = |p: Vec3| world(frame, frame.origin, [p[0], flip * p[1]]);
+        let lift = |p: Vec3| in_space(frame, [p[0], flip * p[1]]);
         trace::stage("read the curves", || edges.iter().map(|e| Ok(lift_curve(curve_of(e)?, lift, mirrored, frame.normal))).collect())
     };
     look().explain("silhouette", || format!("along {}", json_numbers(&frame.normal)))

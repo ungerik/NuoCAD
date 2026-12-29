@@ -22,6 +22,7 @@ pub struct Done<T> {
 pub enum Response {
     Built(Built),
     Boolean(BooleanResult),
+    Lofted(Lofted),
     FullRounded(FullRounded),
     Shelled(Shelled),
     Tessellation(Tessellation),

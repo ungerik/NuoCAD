@@ -3,7 +3,7 @@
 //! is written there.
 
 use crate::body::Body;
-use crate::boolean::{Operand, run};
+use crate::boolean::{Operand, all_named, run};
 use crate::extended::{centre_of, extended_face, reach_past};
 use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::fillet::features::{Feature, Opening, feature_solid, push_new};
@@ -388,7 +388,7 @@ fn cell_feature(net: &Net, own: &[usize], flush: bool, roles: &[String], cap: im
         } else {
             let operands: Vec<Operand> = cells.iter().map(|(body, roles)| Operand { body, roles }).collect();
             let made = run(BooleanKind::Fuse, &operands[..1], &operands[1..], true)?;
-            (made.body, made.roles.into_iter().enumerate().map(|(k, r)| r.unwrap_or_else(|| format!("face:{k}"))).collect())
+            (made.body, all_named(made.roles))
         };
         if solid_count(&body.shape)? == 1 && body.is_valid()? {
             return Ok(Closed::Feature(Feature { body, roles, faces: own.to_vec(), cavity: recess }));

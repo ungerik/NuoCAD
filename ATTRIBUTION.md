@@ -197,8 +197,8 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 | `src/sketch/pastOutlines.ts` | `cad-geom` `profile.rs` (uncovered_by) |
 | `src/mesh/trimesh.ts`, `kernel/geom-solidcore/src/winding.rs` | `solidcore-faceted` `faceted_exchange/winding.rs` (orient_like_source) |
 | `src/mesh/read/polygon.ts` | `cad-geom` `ring.rs` (outline_a_fan_leaves) |
-| `src/kernel/spacePath.ts` | `cad-geom` `path.rs` (PathSpan) |
-| `src/kernel/twist.ts` (foldingBend) | `cad-geom` `path.rs` (folding_bend) |
+| `src/kernel/spacePath.ts`, `kernel/geom-solidcore/src/space_path.rs` | `cad-geom` `path.rs` (PathSpan) |
+| `src/kernel/twist.ts` (foldingBend), `kernel/geom-solidcore/src/bend.rs` | `cad-geom` `path.rs` (folding_bend) |
 | `src/kernel/chamferSides.ts`, `kernel/geom-solidcore/src/chamfer_sides.rs` | `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) |
 | `src/kernel/heightFill.ts` | `solidcore-nurbs` `fill.rs`, `loop_dome.rs` |
 | `src/kernel/matchSide.ts` | `solidcore-kernel` `eval/surface.rs` (SurfaceEval::match_side) |
@@ -228,13 +228,18 @@ rewritten in TypeScript, and from there in Rust for the kernel module:
 The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices are in `kernel/NOTICE`. Most of it is
 translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
 (`kernel/ops/src/boolean.rs`, `edges.rs`, `extended.rs`, `extrude.rs`, `face_set.rs`, `faces.rs`, `lost.rs`,
-`mesh_solid.rs`, `primitive.rs`, `screws.rs`, `sections.rs`, `sides.rs`, `step.rs`, `write_step.rs`: behaviour, not
-upstream's Rust). The same holds for `chamfer.rs` and `chamfer/`, `full_round.rs`, `shell.rs` and `shell/`, `draft.rs`,
+`mesh_solid.rs`, `primitive.rs`, `screws.rs`, `sections.rs`, `sides.rs`, `step.rs`, `sweeps.rs`, `sweeps/`, `wires.rs`,
+`write_step.rs`: behaviour, not upstream's Rust). `kernel/occt/shim/sweep.cpp` has the recipes of the same adapter.
+The same holds for `chamfer.rs` and `chamfer/`, `full_round.rs`, `shell.rs` and `shell/`, `draft.rs`,
 `offset.rs`, `thicken.rs`, `collapse.rs` and `skins.rs` in that folder, and for `kernel/geom/src/chain.rs` (`edgeChain`).
 `kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
-`kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`.
+`kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`, and
+`kernel/geom/src/crossing.rs` that of `sweeps/loft.rs` (`loftWallsCross`, which follows upstream's refuse_crossing_walls: the rule, not the Rust).
 `kernel/ops/src/curves.rs` and `kernel/geom/src/curve.rs` are translated from `circumcenter`, `namedCurve`, `liftCurve`,
 `curveOf` and `splinePoints` of `src/kernel/replicad.ts`, which are NuoCAD's own.
+`kernel/geom/src/bezier.rs` and `polygon.rs` are translated from `src/geom/bezier.ts` and `src/geom/polygon.ts`;
+`kernel/geom/src/wrap.rs`, `turn.rs` and `frame.rs` and `kernel/ops/src/limits.rs` from functions of
+`src/kernel/replicad.ts`. All of these are NuoCAD's own, and so is `kernel/geom/src/path.rs`, which only names functions.
 `kernel/geom/src/shell_samples.rs` and `curvature.rs` are translated from `src/kernel/shellSamples.ts` and
 `src/kernel/replicad.ts`, which are NuoCAD's own there.
 
@@ -242,6 +247,11 @@ upstream's Rust). The same holds for `chamfer.rs` and `chamfer/`, `full_round.rs
 |---|---|---|---|
 | `kernel/geom-solidcore/src/chamfer_sides.rs` | `src/kernel/chamferSides.ts`, which follows `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | Apache-2.0 alone | which face a chamfer's first distance runs along, and how a chain and a tie keep it |
 | `kernel/geom-solidcore/src/taper.rs` | `src/kernel/taperclose.ts`, which follows `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` and the wording of `crates/kernel-solidcore/src/smlib_sweeps.rs` (WallClosing) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | where a taper closes a profile |
+| `kernel/geom-solidcore/src/space_path.rs` | `src/kernel/spacePath.ts`, which follows `cad-geom` `path.rs` (PathSpan) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | Apache-2.0 alone | the pieces of a path in space: ends, points, tangents, lengths and parts |
+| `kernel/geom-solidcore/src/bend.rs` | `foldingBend` in `src/kernel/twist.ts`, which follows `cad-geom` `path.rs` (folding_bend, #39597) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | where a path bends more tightly than its section allows |
+| `kernel/geom/src/mitre.rs` | `src/kernel/mitre.ts`, which follows `crates/kernel-solidcore/src/smlib_sweeps.rs` (smooth_runs, cornered, mitre_of, corner_mitre_lead, mitre_cutter) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | MIT OR Apache-2.0 | how a path is parted at its corners and what each mitre cuts away. The TypeScript was ported from upstream's Rust; this is translated back from the TypeScript |
+| `kernel/geom/src/twist.rs` | `src/kernel/twist.ts` (all but `foldingBend`), whose laws are those of `crates/kernel-solidcore/src/sweep_path.rs` and `smlib_sweeps.rs` at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | MIT OR Apache-2.0 | the motion of a twisted section and its walls: behaviour, not upstream's Rust |
+| `kernel/geom/src/helix.rs` | `src/kernel/helix.ts`, whose refusals follow `crates/kernel/src/modelling.rs` (sweep_helix) and `crates/kernel/src/stub/ops.rs` (require_unfolded_screw_section) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | MIT OR Apache-2.0 | the walls of a coil and what it refuses: the rules, not the Rust |
 | `kernel/geom-solidcore/src/winding.rs` | `orientMesh` of `src/mesh/trimesh.ts`, which follows `solidcore-faceted` `faceted_exchange/winding.rs` (orient_like_source) at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | Apache-2.0 alone | how the triangles of a mesh are turned to agree |
 | `kernel/geom/src/trimesh.rs`, `kernel/geom/src/facets.rs` | `src/mesh/trimesh.ts` and `src/mesh/facets.ts`, which follow solidcraft's `crates/kernel-solidcore/src/meshbody.rs` (weld_mesh), `crates/kernel-solidcore/src/measure.rs` and `crates/kernel-api/src/mesh_fit.rs` at `b01cd9515700fedc2f2bc2051b472dc93859d65e` | MIT OR Apache-2.0 | how points are joined, how a mesh is measured, and which triangles make one flat face |
 | `kernel/occt/shim/sections.cpp` (`nk_outline`) | replicad 1.2.2, `makeProjectedEdges.ts`, `ProjectionCamera.ts` | MIT (Copyright 2023 QuaroTech Sàrl) | which edges of OCCT's hidden line removal make an outline, in which order, and the camera they are seen with. Translated to C++ |

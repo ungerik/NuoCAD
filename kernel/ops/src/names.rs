@@ -122,6 +122,11 @@ pub fn named_topology(shape: &Shape, mut faces: Vec<FaceInfo>) -> Result<Topolog
     with_names(shape, faces)
 }
 
+/// The same from the names alone, one for each face.
+pub fn topology_by_roles(shape: &Shape, roles: &[String]) -> Result<Topology> {
+    named_topology(shape, faces_named(shape, |k, _| Ok(roles[k].clone()))?)
+}
+
 /// The same for faces whose names are numbered already.
 pub fn with_names(shape: &Shape, faces: Vec<FaceInfo>) -> Result<Topology> {
     let face_edges = face_edge_points(shape)?;
@@ -176,7 +181,7 @@ pub fn corners_by_face(shape: &Shape, face_edges: &[Vec<EdgePoints>], faces: &[F
 }
 
 /// A topology whose edges on one face only (a closed face's seam) are named `seam:<face>`.
-fn seams_named(shape: &Shape, mut t: Topology) -> Result<Topology> {
+pub fn seams_named(shape: &Shape, mut t: Topology) -> Result<Topology> {
     let face_edges = face_edge_points(shape)?;
     for e in &mut t.edges {
         if !e.role.strip_prefix("edge:").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {

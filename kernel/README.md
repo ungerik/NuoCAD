@@ -9,7 +9,8 @@ solves its sketches with it; its solids are still today's adapter's. What is her
   built, each compared with today's adapter, `src/kernel/replicad.ts`: the gate's
   ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), and since step KM2 (moving the operations) those for solids and
   for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), the rounds and walls
-  ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)), and those for STEP files, meshes and sections
+  ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)), sweeps, revolves and lofts
+  ([docs/kernel-km2-sweeps.md](../docs/kernel-km2-sweeps.md)), and those for STEP files, meshes and sections
   ([docs/kernel-km2-exchange-sections.md](../docs/kernel-km2-exchange-sections.md)).
 - **Sketches,** the plan's steps KS1 (sketches in the API) and KS3 (the switch from PlaneGCS): a sketch is solved by a
   request, which upstream solidcraft's Rust sketch solver answers. The app, the package `nuocad` and the desktop app run it.
@@ -20,8 +21,8 @@ cannot take the solids with it.
 | Folder | What it holds |
 |---|---|
 | `api` | The requests, answers and failures. The TypeScript types in `src/kernel/generated/` are written from it |
-| `geom` | Plain arithmetic: points, profiles, curves, meshes and their flat faces, how surfaces bend, samples of walls, chains of edges, and the text of a STEP file |
-| `geom-solidcore` | Geometry that follows upstream's solidcore, under the Apache License alone |
+| `geom` | Plain arithmetic: points, profiles, curves, meshes and their flat faces, how surfaces bend, samples of walls, chains of edges, coils, twisted sections, mitred corners, sketches laid round a wall, whether a loft crosses itself, and the text of a STEP file |
+| `geom-solidcore` | Geometry that follows upstream's solidcore, under the Apache License alone: where a taper closes, the pieces of a path in space, bends too tight for a section, how a mesh's triangles are turned, which side a chamfer's first distance runs along |
 | `occt` | The C interface to OCCT (`shim/`, C++), the Rust calls to it, and the patches OCCT is built with |
 | `ops` | The operations: names, refusals and checks |
 | `wasm` | What JavaScript calls; the other side is `src/kernel/client/` |

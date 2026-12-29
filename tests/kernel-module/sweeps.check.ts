@@ -1,0 +1,176 @@
+// What only the module says of its sweeps: how it found an answer, and how well it knows where the faces came from.
+
+import { beforeAll, describe, expect, it } from "vitest";
+import { initReplicadKernel } from "../../src/kernel/replicad.js";
+import { KernelFailure, type Body, type Frame, type GeometryKernel, type Profile, type ProfileLoop, type Vec3 } from "../../src/kernel/types.js";
+import { FLAT, plate } from "./exercise.js";
+import { failureOf, openModule } from "./module.js";
+
+const AXIAL: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
+const disc = (x: number, r: number): ProfileLoop => ({ segments: [{ kind: "circle", center: [x, 0], r, curveId: "wire" }] });
+
+let kernel: Awaited<ReturnType<typeof openModule>>;
+beforeAll(async () => {
+  kernel = await openModule();
+});
+
+describe("helical bodies", () => {
+  // tests/helix.test.ts asks the same of today's adapter, by a search that throws.
+  it("are told apart by their boxes, without a search of their distance", async () => {
+    const coil = (x: number, turns: number) => kernel.screwSweep(disc(10, 1), { ...AXIAL, origin: [x, 0, 0] }, { origin: [x, 0, 0], direction: [0, 0, 1] }, 3, turns).body;
+    const a = coil(0, 6), b = coil(100, 3);
+    /** How often the last operation searched a distance. Each starts the record anew, and one that fills it would hide some. */
+    const searches = () => {
+      const calls = kernel.instance.debugArea()!.calls;
+      expect(calls[0]!.order).toBe(1);
+      return calls.filter((c) => c.text === "nk_distance").reduce((n, c) => n + c.repeats, 0);
+    };
+    expect(kernel.meets(a, a)).toBe(true);
+    expect(searches()).toBe(1);
+    expect(kernel.meets(a, b)).toBe(false);
+    expect(searches()).toBe(0);
+  });
+});
+
+describe("a full turn", () => {
+  it("runs from -360 to 0 degrees or from 0 to 360 by the signs of its frame's zeros, as on today's adapter", async () => {
+    const today = await initReplicadKernel();
+    const ring: ProfileLoop = { segments: ([[5, 0, 6, 0], [6, 0, 6, 2], [6, 2, 5, 2], [5, 2, 5, 0]] as const).map(([a, b, c, d], i) => ({ kind: "line", from: [a, b], to: [c, d], curveId: `c${i}` })) };
+    // A frame as a cross product leaves it (wallFrame in src/ops/threadcut.ts), and the same with every zero positive.
+    const frame: Frame = { origin: [40, 0, 0], xDir: [-0, -1, 0], yDir: [-0, 0, -1], normal: [1, 0, 0] };
+    const plain: Frame = { origin: [40, 0, 0], xDir: [0, -1, 0], yDir: [0, 0, -1], normal: [1, 0, 0] };
+    const angles = (k: Pick<GeometryKernel, "revolve" | "faceSurfaces">, f: Frame) => {
+      const { body } = k.revolve(ring, f, { origin: [0, 0], direction: [0, 1] }, 360);
+      return k.faceSurfaces(body).flatMap((s) => (s.kind === "cylinder" ? [s.angles.map((a) => Math.round(a * 180 / Math.PI))] : []));
+    };
+    for (const k of [kernel, today]) expect([angles(k, frame), angles(k, plain)]).toEqual([[[-360, 0], [0, 360]], [[0, 360], [0, 360]]]);
+  });
+});
+
+describe("a twisted sweep whose path crosses the profile's plane twice", () => {
+  it("starts where the path is nearest to the middle of the outline's points, as on today's adapter", async () => {
+    const today = await initReplicadKernel();
+    // The round end holds most of the points, so their middle lies nearer the second crossing (x = 12), the area's the first.
+    const outer: ProfileLoop = { segments: [
+      { kind: "line", from: [0.5, 0], to: [9.5, 0], curveId: "a" }, { kind: "arc", from: [9.5, 0], to: [9.5, 2], center: [9.5, 1], mid: [10.5, 1], ccw: true, curveId: "b" },
+      { kind: "line", from: [9.5, 2], to: [0.5, 2], curveId: "c" }, { kind: "line", from: [0.5, 2], to: [0.5, 0], curveId: "d" },
+    ] };
+    const line = (x: number, from: number, to: number) => ({ kind: "line", from: [x, 0, from], to: [x, 0, to], curveId: "p" }) as const;
+    const half = (x: number, z: number, radius: number, start: number) => ({ kind: "arc", center: [x, 0, z], x: [1, 0, 0], y: [0, 0, 1], radius, start, end: start + 180, curveId: "p" }) as const;
+    const pieces = [line(0, -2, 2), half(-15, 2, 15, 0), line(-30, 2, -2), half(-9, -2, 21, 180), line(12, -2, 2)];
+    const [there, here] = [today, kernel].map((k) => k.measure(k.sweepPath({ frame: FLAT, outer, holes: [] }, { pieces }, "perpendicular", 5).body).volume_mm3);
+    expect(there).toBeCloseTo(1632.0255, 3);
+    expect(here).toBeCloseTo(there!, 3);
+  });
+});
+
+describe("the history of a sweep", () => {
+  it("says whether the kernel's own record or a point of the face names a wall, and that no body went in", async () => {
+    const square = plate(4, 4, []), up = { kind: "line", from: [2, 2, 0], to: [2, 2, 20], curveId: "p" } as const;
+    const historyOf = (request: Parameters<typeof kernel.request>[0]) => {
+      const r = kernel.request(request);
+      if (!r.ok) throw new Error(r.failure.detail);
+      return r.history;
+    };
+    const none = { modified: "exact", deleted: "exact", faces: [] };
+    expect(historyOf({ op: "sweepPath", section: { frame: FLAT, outer: square.outer, holes: [] }, path: { pieces: [up] }, orientation: "perpendicular" })).toEqual({ generated: "exact", ...none });
+    expect(historyOf({ op: "revolve", section: disc(20, 2), frame: AXIAL, axis: { origin: [0, 0], direction: [0, 1] }, angle: 90 })).toEqual({ generated: "inferred", ...none });
+  });
+});
+
+describe("a failed sweep", () => {
+  it("leaves its checks and the ways it tried in the record", async () => {
+    const square = plate(4, 4, []), line = (from: Vec3, to: Vec3) => ({ kind: "line", from, to, curveId: "p" }) as const;
+    // A bend of 1 mm for a section 4 mm wide.
+    const bend = { kind: "arc", center: [3, 2, 20], x: [-1, 0, 0], y: [0, 0, 1], radius: 1, start: 0, end: 90, curveId: "b" } as const;
+    const f = failureOf(kernel, { op: "sweepPath", section: { frame: FLAT, outer: square.outer, holes: [] }, path: { pieces: [line([2, 2, 0], [2, 2, 20]), bend] }, orientation: "perpendicular" });
+    expect(f).toMatchObject({ operation: "sweep", kind: { type: "notBuilt" }, detail: expect.stringContaining("the sweep crosses itself") });
+    // Built twice: with the corners mitred, then without.
+    expect(f.debug.attempts).toEqual([{ what: "mitred corners", outcome: "the sweep crosses itself" }]);
+    expect(f.debug.checks.map((c) => c.what)).toContain("the sweep is one valid solid");
+    expect(f.debug.stages.map((x) => x.stage)).toContain("sweep");
+  });
+});
+
+describe("a sweep given what it cannot take", () => {
+  const up = { pieces: [{ kind: "line", from: [10, 0, 0], to: [10, 0, 20], curveId: "p" }] } as const;
+  const Z = { origin: [0, 0, 0], direction: [0, 0, 1] } as const, Y = { origin: [0, 0], direction: [0, 1] } as const;
+  const wall = { origin: [0, 0, 0], axis: [0, 1, 0], radius: 20 } as const;
+  const profile: Profile = { outer: disc(10, 1), holes: [], area: Math.PI };
+  const on = (x: number, holes = 0) => ({ frame: { ...FLAT, origin: [0, 0, x] as Vec3 }, profile: plate(10, 10, Array.from({ length: holes }, () => [5, 5, 1])) });
+  type Call = (k: Pick<GeometryKernel, "sweep" | "sweepPath" | "screwSweep" | "revolve" | "revolveProfiles" | "loftProfiles" | "wrap" | "extrude" | "measure">) => { readonly body: Body };
+  const refusal = (k: Parameters<Call>[0], call: Call) => {
+    try {
+      k.measure(call(k).body);
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      return { operation: e.operation, detail: e.detail, input: e.inputSummary };
+    }
+    throw new Error("it was built");
+  };
+
+  // A number that is not finite is refused before the request is sent, and the other fault by the module.
+  it.each<[string, Call]>([
+    ["sweep, no path", (k) => k.sweep(disc(10, 1), { frame: FLAT, segments: [] }, [0, 0, NaN])],
+    ["sweepPath, no path", (k) => k.sweepPath({ frame: FLAT, outer: disc(NaN, 1), holes: [] }, { pieces: [] }, "perpendicular")],
+    ["sweepPath, no path and no twist", (k) => k.sweepPath({ frame: FLAT, outer: disc(10, 1), holes: [] }, { pieces: [] }, "perpendicular", NaN)],
+    ["sweepPath, no section", (k) => k.sweepPath({ frame: FLAT, outer: { segments: [] }, holes: [] }, up, { direction: [0, NaN, 1] })],
+    ["screwSweep, no section", (k) => k.screwSweep({ segments: [] }, AXIAL, Z, NaN, 2)],
+    ["revolve, no section", (k) => k.revolve({ segments: [] }, AXIAL, Y, NaN)],
+    ["revolveProfiles, no profile", (k) => k.revolveProfiles([], AXIAL, Y, { start: NaN, sweep: 90 })],
+    ["loftProfiles, one section", (k) => k.loftProfiles([{ ...on(NaN) }])],
+    ["loftProfiles, holes that differ", (k) => k.loftProfiles([on(0), on(NaN, 1)])],
+    ["loftProfiles, holes and a point", (k) => k.loftProfiles([on(0, 1), { point: [0, 0, NaN] }])],
+    ["wrap, no profile", (k) => k.wrap([], { ...FLAT, origin: [0, 0, 20] }, wall, NaN, 5)],
+  ])("says the first of two faults, as today's adapter does: %s", async (_, call) => {
+    expect(refusal(kernel, call)).toEqual(refusal(await initReplicadKernel(), call));
+  });
+
+  const curved = (weights: number[]): ProfileLoop => ({ segments: [
+    { kind: "bezier", from: [9, 0], to: [11, 0], pieces: [[[9, 0], [10, 2], [11, 0]]], weights: [weights], curveId: "b" }, { kind: "line", from: [11, 0], to: [9, 0], curveId: "l" },
+  ] });
+  const along = (points: Vec3[], weights: number[]): Call => (k) =>
+    k.sweepPath({ frame: FLAT, outer: disc(0, 1), holes: [] }, { pieces: [{ kind: "bezier", points, weights, curveId: "p" }] }, "perpendicular");
+
+  it.each<[string, Call]>([
+    ["more", along([[0, 0, 0], [0, 0, 10]], [1, 1, 1])],
+    ["fewer", along([[0, 0, 0], [0, 0, 5], [0, 0, 10]], [1, 1])],
+  ])("refuses a path with %s weights than points in today's words", async (_, call) => {
+    const said = refusal(kernel, call);
+    expect(said).toEqual(refusal(await initReplicadKernel(), call));
+    expect(said.detail).toContain("Weights and Poles array size mismatch");
+  });
+
+  it("refuses a path without points as one without a direction", () => {
+    expect(refusal(kernel, along([], [])).detail).toBe("a path segment has no direction");
+  });
+
+  // Today's adapter fails too, by the words of the layer that broke.
+  const few: [string, (section: ProfileLoop) => Call][] = [
+    ["sweepPath", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, up, "perpendicular")],
+    ["sweepPath round a corner", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, { pieces: [...up.pieces, { kind: "line", from: [10, 0, 20], to: [40, 0, 20], curveId: "q" }] }, "perpendicular")],
+    ["a twisted sweepPath", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, up, "perpendicular", 30)],
+    ["screwSweep", (s) => (k) => k.screwSweep(s, AXIAL, Z, 5, 2)],
+    ["revolve", (s) => (k) => k.revolve(s, AXIAL, Y, 90)],
+    ["extrude", (s) => (k) => k.extrude([{ outer: s, holes: [], area: 1 }], FLAT, { type: "distance", distance: 5, direction: "positive" })],
+    ["wrap", (s) => (k) => k.wrap([{ outer: s, holes: [], area: 1 }], { ...FLAT, origin: [0, 0, 20] }, wall, 19, 21)],
+  ];
+  it.each(few)("refuses a drawn curve with fewer weights than points: %s", async (_, of) => {
+    expect(refusal(kernel, of(curved([1, 1]))).detail).toBe("piece b has fewer weights than points");
+    refusal(await initReplicadKernel(), of(curved([1, 1])));
+    expect(kernel.measure(of(curved([1, 1, 1]))(kernel).body).volume_mm3).toBeGreaterThan(0);
+  });
+
+  it.each(few)("refuses a drawn curve with a part that has no points: %s", async (_, of) => {
+    const section: ProfileLoop = { segments: [
+      { kind: "bezier", from: [9, 0], to: [11, 0], pieces: [[[9, 0], [10, 2], [11, 0]], []], curveId: "b" }, { kind: "line", from: [11, 0], to: [9, 0], curveId: "l" },
+    ] };
+    expect(refusal(kernel, of(section)).detail).toBe("piece b has a part without points");
+  });
+
+  it("refuses a coil of a curve with more weights than points", async () => {
+    const call: Call = (k) => k.screwSweep(curved([1, 1, 1, 1]), AXIAL, Z, 5, 2);
+    expect(refusal(kernel, call).detail).toBe("the kernel could not make the wall side:b");
+    refusal(await initReplicadKernel(), call);
+  });
+});

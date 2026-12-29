@@ -239,9 +239,14 @@ impl Shape {
         point!(|out| unsafe { ffi::nk_face_center(self.raw(), out) })
     }
 
-    /// The surface's point at parameters.
+    /// The surface's points at parameters.
+    pub fn surface_points(&self, at: &[[f64; 2]]) -> Result<Vec<Vec3>> {
+        let mut out = vec![[0.0; 3]; at.len()];
+        done(unsafe { ffi::nk_face_points(self.raw(), at.as_ptr().cast(), at.len() as u32, out.as_mut_ptr().cast()) })?;
+        Ok(out)
+    }
     pub fn surface_point(&self, uv: [f64; 2]) -> Result<Vec3> {
-        point!(|out| unsafe { ffi::nk_face_point(self.raw(), uv[0], uv[1], out) })
+        Ok(self.surface_points(&[uv])?[0])
     }
 
     /// The surface's point at shares from 0 to 1 of the range the face takes up.

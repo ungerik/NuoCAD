@@ -65,6 +65,10 @@ fn face_within(face: &Shape, outline: Outline, holes: &[&Shape], fix: bool) -> R
 pub fn face_over(face: &Shape, range: Range) -> Result<Shape> {
     face_within(face, Outline::Box(range), &[], false)
 }
+/// A face on another's surface inside a wire, less the holes.
+pub fn holed_face_on(face: &Shape, outer: &Shape, holes: &[&Shape]) -> Result<Shape> {
+    face_within(face, Outline::Wire(outer), holes, false)
+}
 /// A face on another's surface inside an outline, less the holes, looked over by OCCT's repair of faces.
 pub fn repaired_face(face: &Shape, outline: Outline, holes: &[&Shape]) -> Result<Shape> {
     face_within(face, outline, holes, true)

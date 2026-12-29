@@ -88,6 +88,14 @@ describe("a reproduction file", () => {
     expect(() => reproductionOf(s, later, refused)).toThrow("not the last one the session ran");
   });
 
+  it("of a traced session is not for a request that differs in the sign of a zero", async () => {
+    const s = (await instance()).open({ trace: true });
+    const cube = (x: number): Request => ({ op: "primitive", solid: { kind: "box", size: [0, 1, 1] }, frame: { ...FLAT, origin: [x, 0, 0] } });
+    const failure = failed(s, cube(-0));
+    expect(reproductionOf(s, cube(-0), failure).complete).toBe(true);
+    expect(() => reproductionOf(s, cube(0), failure)).toThrow("not the last one the session ran");
+  });
+
   it("of a traced session keeps which body was freed when the caller goes on using its object", async () => {
     const s = (await instance()).open({ trace: true }), first = made(s, box(10)), second = made(s, box(20)), id = { ...first };
     s.release(id);

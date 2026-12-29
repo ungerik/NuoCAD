@@ -1,17 +1,19 @@
-//! Profiles made solid. Translated from `extrude`, `taperCloses`, `extruded`, `extrudeTopology`, `drafted` and `bezierEdge`
-//! of src/kernel/replicad.ts.
+//! Profiles made solid. Translated from `extrude`, `taperCloses`, `extruded`, `extrudeTopology` and `drafted` of
+//! src/kernel/replicad.ts.
 
 use crate::boolean::merged_fuse;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
+use crate::limits::too_short;
 use crate::names::{faces_named, named_topology, unnumbered};
 use crate::parts::{faces_of, solid_count};
+use crate::wires::{closed_wire, in_space};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
-use nuocad_kernel_api::{Degrees, Direction, Extent, Frame, Profile, ProfileLoop, ProfileSegment, Topology, Vec2, Vec3};
+use nuocad_kernel_api::{Degrees, Direction, Extent, Frame, Profile, ProfileLoop, ProfileSegment, Topology, Vec3};
 use nuocad_kernel_geom::js::{hypot, json_numbers, number};
 use nuocad_kernel_geom::profile;
 use nuocad_kernel_geom::vec3::{along, dot, scale, sub};
 use nuocad_kernel_geom_solidcore::taper::{BELOW, TAPER_CLOSES, TAPER_HINT, closing_depth, closing_words, distance_below, first_closing, taper_below};
-use nuocad_kernel_occt::{Shape, arc, circle, draft, flat_face, line, prism, spline, wire};
+use nuocad_kernel_occt::{Shape, draft, flat_face, prism};
 use std::collections::HashSet;
 use std::f64::consts::PI;
 
@@ -105,19 +107,6 @@ fn extent_text(extent: &Extent) -> String {
     }
 }
 
-/// The numbers a segment is given by.
-fn coords(s: &ProfileSegment, to: &mut Vec<f64>) {
-    match s {
-        ProfileSegment::Circle { center, r, .. } => to.extend([center[0], center[1], *r]),
-        ProfileSegment::Arc { from, to: end, mid, .. } => to.extend([from, end, mid].into_iter().flatten()),
-        ProfileSegment::Line { from, to: end, .. } => to.extend([from, end].into_iter().flatten()),
-        ProfileSegment::Bezier { from, to: end, pieces, weights, .. } => {
-            to.extend([from, end].into_iter().chain(pieces.iter().flatten()).flatten());
-            to.extend(weights.iter().flatten().flatten());
-        }
-    }
-}
-
 /// A side of an extrude with a taper: how far it reaches from the plane, and by how many degrees its walls lean out.
 type Side = (f64, f64);
 
@@ -135,8 +124,7 @@ fn extruded(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(Sha
         }
     }
     // A side below OCCT's tolerance collapses its wall: the solid would come out without it, or with two faces on one curve.
-    let size = |s: &ProfileSegment| if let ProfileSegment::Circle { r, .. } = s { *r } else { profile::chord_length(s) };
-    if let Some(tiny) = segments.iter().find(|s| size(s) < MIN_LENGTH_MM) {
+    if let Some(tiny) = too_short(segments.iter().copied()) {
         let why = format!(
             "profile side {} is shorter than {} mm, so the extrusion would not have {} walls and two caps",
             tiny.curve_id(),
@@ -182,7 +170,7 @@ fn extruded(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(Sha
     // OCCT does not return on an infinite extrusion, nor on a prism of 1e308 mm, nor on a zero direction.
     let mut all = vec![length];
     all.extend(origin);
-    segments.iter().for_each(|s| coords(s, &mut all));
+    all.extend(segments.iter().flat_map(|s| profile::drawn_numbers(s)));
     if !all.iter().all(|x| x.is_finite()) {
         return Err(refused("extrude", "extent, origin and profile must be finite", given()));
     }
@@ -229,11 +217,16 @@ fn extruded(profiles: &[Profile], frame: &Frame, extent: &Extent) -> Result<(Sha
 /// The solid of all profiles, joined where they touch.
 fn solid(profiles: &[Profile], frame: &Frame, origin: Vec3, length: f64, sides: Option<&[Side]>, summary: &str, given: &str) -> Result<Shape> {
     let closes = || format!("{TAPER_CLOSES}{TAPER_HINT}");
+    let base = Frame { origin, ..*frame };
+    let alone = || refused("extrude", "a circle is a loop on its own", summary);
+    let loop_wire = |l: &ProfileLoop, normal: Vec3| closed_wire(l, |p| in_space(&base, p), normal, alone);
     let mut solid: Option<Shape> = None;
     for p in profiles {
         let face = || -> Result<Shape> {
-            let holes = p.holes.iter().map(|h| loop_wire(h, frame, origin, true, summary)).collect::<Result<Vec<_>>>()?;
-            Ok(flat_face(&loop_wire(&p.outer, frame, origin, false, summary)?, &holes)?)
+            // A hole runs the other way round from its outer loop: an outline traced from outside already does, a circle is
+            // turned by its axis.
+            let holes = p.holes.iter().map(|h| loop_wire(h, scale(frame.normal, -1.0))).collect::<Result<Vec<_>>>()?;
+            Ok(flat_face(&loop_wire(&p.outer, frame.normal)?, &holes)?)
         };
         // Straight: one prism over the whole span. Tapered: each side drafted from the plane on its own, then joined there.
         let pieces = match sides {
@@ -263,57 +256,6 @@ fn solid(profiles: &[Profile], frame: &Frame, origin: Vec3, length: f64, sides: 
         return Err(not_built("extrude", closes(), given));
     }
     Ok(shape)
-}
-
-/// A point of the sketch plane in space.
-pub fn world(frame: &Frame, origin: Vec3, p: Vec2) -> Vec3 {
-    along(along(origin, frame.x_dir, p[0]), frame.y_dir, p[1])
-}
-
-/// A closed loop as one wire: a line, a three-point arc, a whole circle or a B-spline per sketch curve, so that each curve
-/// grows exactly one wall. A hole runs the other way round from its outer loop: an outline traced from outside already
-/// does, a circle is turned by its axis.
-fn loop_wire(l: &ProfileLoop, frame: &Frame, origin: Vec3, hole: bool, summary: &str) -> Result<Shape> {
-    let at = |p: Vec2| world(frame, origin, p);
-    if let [ProfileSegment::Circle { center, r, .. }] = l.segments[..] {
-        return Ok(wire(&[circle(at(center), frame.normal.map(|x| if hole { -x } else { x }), r)?])?);
-    }
-    let alone = || refused("extrude", "a circle is a loop on its own", summary);
-    let (first, _) = l.segments.first().and_then(ProfileSegment::ends).ok_or_else(alone)?;
-    let mut from = first;
-    let mut edges = Vec::new();
-    for (i, s) in l.segments.iter().enumerate() {
-        // Consecutive pieces meet at one point, and the loop closes exactly at its start.
-        let (_, end) = s.ends().ok_or_else(alone)?;
-        let to = if i + 1 == l.segments.len() { first } else { end };
-        edges.push(match s {
-            ProfileSegment::Arc { mid, .. } => arc(at(from), at(*mid), at(to))?,
-            ProfileSegment::Bezier { pieces, weights, .. } => bezier_edge(pieces, weights.as_deref(), at, from, to)?,
-            _ => line(at(from), at(to))?,
-        });
-        from = to;
-    }
-    Ok(wire(&edges)?)
-}
-
-/// A free-form segment as one edge: its Bézier pieces as one B-spline whose inner knots have the degree's multiplicity, so
-/// that the curve grows one wall. Its first and last poles are where the wire's neighbours meet it.
-fn bezier_edge(pieces: &[Vec<Vec2>], weights: Option<&[Vec<f64>]>, at: impl Fn(Vec2) -> Vec3, from: Vec2, to: Vec2) -> Result<Shape> {
-    let degree = pieces.iter().map(|p| p.len().saturating_sub(1)).max().unwrap_or(0);
-    let (mut poles, mut all) = (Vec::new(), Vec::new());
-    for (k, piece) in pieces.iter().enumerate() {
-        let (p, w) = profile::elevate(piece, weights.and_then(|w| w.get(k)), degree);
-        let skip = usize::from(k > 0);
-        poles.extend(p.into_iter().skip(skip));
-        all.extend(w.into_iter().skip(skip));
-    }
-    if let [first, .., last] = &mut poles[..] {
-        (*first, *last) = (from, to);
-    }
-    let n = pieces.len();
-    let knots: Vec<(f64, i32)> = (0..=n).map(|i| (i as f64, if i == 0 || i == n { degree as i32 + 1 } else { degree as i32 })).collect();
-    let poles: Vec<Vec3> = poles.into_iter().map(at).collect();
-    Ok(spline(&poles, if weights.is_some() { &all } else { &[] }, &knots, degree)?)
 }
 
 /// A straight prism with its walls leaned: positive leans each wall outward, so the far end is larger and a hole's far end

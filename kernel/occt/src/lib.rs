@@ -14,9 +14,13 @@ mod read;
 mod sections;
 mod shape;
 mod sheets;
+mod sweep;
 mod walls;
 
-pub use build::{Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, closed_solid, draft, face_on, flat_face, line, primitive, prism, spline, wire};
+pub use build::{
+    Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, circle_arc, closed_solid, draft, face_on, flat_face, line, primitive, prism, smooth_spline,
+    spline, wire,
+};
 pub use document::{Document, Product};
 pub use facets::{facet, tessellated};
 pub use files::{Step, read_shapes, write_shapes};
@@ -25,7 +29,8 @@ pub use pieces::{Bezier, Nearest};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
 pub use sections::EdgeSpline;
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
-pub use sheets::{Outline, Splitter, face_over, plane_face, repaired_face, sewn};
+pub use sheets::{Outline, Splitter, face_over, holed_face_on, plane_face, repaired_face, sewn};
+pub use sweep::{Carried, CurveOn, Knots, Loft, Pipe, Revolved, cylinder, planar_face, revolved, sewn_shells, spline_face, turned, wire_on};
 pub use walls::{Chamfer, Join, Normals, Offset, OffsetWay, Second, Working, draft_faces, face_in_plane, general_fuse, hollow_solid, ruled, split, unified};
 
 use std::ffi::{CStr, c_char, c_int};
@@ -59,6 +64,10 @@ pub enum Code {
 }
 
 impl Error {
+    /// What the shim's function would build nothing of, said before it is called.
+    pub(crate) fn not_built(function: &str, message: &str) -> Self {
+        Self { code: Code::NotBuilt, class: String::new(), message: message.into(), function: function.into(), step: String::new() }
+    }
     /// The exception's class and message, or the sentence alone.
     pub fn text(&self) -> String {
         if self.class.is_empty() { self.message.clone() } else { format!("{}: {}", self.class, self.message) }

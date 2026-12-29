@@ -13,26 +13,44 @@ import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, t
 import type { BodyId, Budget, Notice, Request } from "./generated/api.js";
 import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
+import { pieceNumbers } from "./spacePath.js";
+import { MAX_TWIST_DEG } from "./twist.js";
 import {
   KernelFailure, MIN_LENGTH_MM, MIN_SHELL_MM,
-  type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type ChamferSize, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type Extent,
-  type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface, type FilletNames, type Frame, type GeometryKernel,
-  type Measures, type NamedBody, type PointToSkin, type PrimitiveSolid, type Profile, type RoledBody, type SectionRegion, type ShellNames, type ShellOptions, type SpacePiece,
-  type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
+  type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type ChamferSize, type CylinderAxis, type EdgeAt, type EdgeCurve, type EdgeEnds,
+  type EdgeTopology, type Extent, type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface,
+  type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type PlanarAxis, type PlanarPath, type PointToSkin,
+  type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment, type RevolveSpan, type RoledBody, type SectionRegion, type ShellNames,
+  type ShellOptions, type SpacePath, type SpacePiece, type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp, type SweepOrientation,
+  type SweepSection, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
-export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "chamfer", "fullRound", "shell", "draftFaces", "offsetFaces", "thicken", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
+export const MODULE_METHODS = [
+  "primitive", "extrude", "boolean", "fillet", "chamfer", "fullRound", "shell", "draftFaces", "offsetFaces", "thicken",
+  "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
   "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
   "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges",
-  "writeStep", "writeStepAssembly", "meshToSolid", "section", "sectionRegions", "silhouette"] as const satisfies readonly Method[];
+  "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
+  "writeStep", "writeStepAssembly", "meshToSolid", "section", "sectionRegions", "silhouette",
+] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
 const MODELLING_RANGE_MM = 1e7;
+/** Most pieces of a path (MAX_PIECES in kernel/ops/src/sweeps/path.rs). */
+const MAX_PATH_PIECES = 1000;
 
+const frameNumbers = (f: Frame): readonly number[] => [...f.origin, ...f.xDir, ...f.yDir, ...f.normal];
+const segmentNumbers = (s: ProfileSegment): readonly unknown[] => Object.values(s).flat(3) as unknown[];
+/** How far a revolve turns, as its refusals say it (span_text in kernel/ops/src/sweeps/turn.rs). */
+const spanText = (span: RevolveSpan): string =>
+  "sweep" in span ? `from ${span.start}° through ${span.sweep}°` : "toPoint" in span ? `to [${span.toPoint.map((x) => Number(x.toFixed(6))).join(", ")}]` : "to a plane";
+
+const profileSegments = (profiles: readonly Profile[]): readonly ProfileSegment[] => profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
 /** The last number that the module's own can be, for one that counts no face: no body has that many. */
 const NO_FACE = 2 ** 32 - 1;
-const place = (face: number): number => (Number.isInteger(face) && face >= 0 && face < NO_FACE ? face : NO_FACE);
+// Adding 0 makes -0 a 0, which is the only one of the two that is a whole number to the module.
+const place = (face: number): number => (Number.isInteger(face) && face >= 0 && face < NO_FACE ? face + 0 : NO_FACE);
 
 /** A method and its request, which names the bodies already: whatever is wrong with one of them has been said. */
 interface Asked<M extends Method> { readonly method: M; readonly request: Request }
@@ -65,8 +83,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (extent.type === "span" ? !(extent.high - extent.low >= MIN_LENGTH_MM) : Number.isNaN(extent.distance)) this.refuse("extrude", `extent must be at least ${MIN_LENGTH_MM} mm`, input());
     if (extent.type === "span" && extent.taper) this.finite(extent.taper, "extrude", "taper must be between −90° and 90°", input);
     const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
-    const drawn = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments).flatMap((s) => Object.values(s).flat(3) as unknown[]);
-    this.finite([...lengths, ...frame.origin, ...frame.xDir, ...frame.yDir, ...frame.normal, ...drawn], "extrude", "extent, origin and profile must be finite", input);
+    const drawn = profileSegments(profiles).flatMap(segmentNumbers);
+    this.finite([...lengths, ...frameNumbers(frame), ...drawn], "extrude", "extent, origin and profile must be finite", input);
     const curves = profiles.reduce((n, p) => [p.outer, ...p.holes].reduce((m, l) => m + l.segments.length, n), 0);
     return this.run(this.ask("extrude", profiles, frame, extent), `${profiles.length} profile(s), ${curves} curves`);
   }
@@ -301,6 +319,70 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(this.ask("readStep", bytes, up, frame), summary);
   }
 
+  sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology } {
+    const summary = `a ${section.segments.length}-piece section along a ${path.segments.length}-piece path`;
+    const drawn = [...path.segments, ...section.segments].flatMap(segmentNumbers);
+    this.finite([...binormal, ...frameNumbers(path.frame), ...drawn], "sweep", `the path, the section and the binormal must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, {
+      "the path and the section need at least one piece each": !path.segments.length || !section.segments.length,
+    });
+    return this.run(this.ask("sweep", section, path, binormal), summary);
+  }
+
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number, asSaved?: boolean): { body: Body; topology: Topology } {
+    const holes = section.holes.length ? ` with ${section.holes.length} hole(s)` : "";
+    const summary = `a ${section.outer.segments.length}-piece section${holes} along a ${path.pieces.length}-piece path`;
+    const loops = [section.outer, ...section.holes], drawn = loops.flatMap((l) => l.segments).flatMap(segmentNumbers), along = path.pieces.flatMap(pieceNumbers);
+    const before = {
+      [`the path needs 1…${MAX_PATH_PIECES} segments`]: !path.pieces.length || path.pieces.length > MAX_PATH_PIECES,
+      "every loop of the section needs at least one piece": loops.some((l) => !l.segments.length),
+    };
+    this.finite([...frameNumbers(section.frame), ...(typeof orientation === "string" ? [] : orientation.direction), ...along, ...drawn], "sweep", `the path and the section must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, before);
+    if (twist !== undefined) this.finite([twist], "sweep", `the sweep twist must be within four turns (${MAX_TWIST_DEG} deg)`, () => (Object.values(before).some(Boolean) ? summary : `${twist} deg`), before);
+    return this.run(this.ask("sweepPath", section, path, orientation, twist, asSaved), summary, "sweep");
+  }
+
+  screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology } {
+    const summary = `a ${section.segments.length}-piece section, pitch ${pitch} mm, ${turns} turns`;
+    this.finite([...frameNumbers(frame), ...axis.origin, ...axis.direction, pitch, turns, ...section.segments.flatMap(segmentNumbers)], "coil", `the section, the axis and the height must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, {
+      "the section needs at least one piece": !section.segments.length,
+    });
+    return this.run(this.ask("screwSweep", section, frame, axis, pitch, turns), summary, "coil");
+  }
+
+  revolve(section: ProfileLoop, frame: Frame, axis: PlanarAxis, angle: number): { body: Body; topology: Topology } {
+    const summary = `a ${section.segments.length}-piece section turned ${angle}°`;
+    this.finite([angle, ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...section.segments.flatMap(segmentNumbers)], "revolve", `the section, the axis and the angle must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, {
+      "the section needs at least one piece": !section.segments.length,
+    });
+    return this.run(this.ask("revolve", section, frame, axis, angle), summary);
+  }
+
+  revolveProfiles(profiles: readonly Profile[], frame: Frame, axis: PlanarAxis, span: RevolveSpan): { body: Body; topology: Topology } {
+    const segments = profileSegments(profiles), summary = `${profiles.length} profile(s), ${segments.length} curves, ${spanText(span)}`;
+    const turn = "toPoint" in span ? span.toPoint : "toPlane" in span ? [...span.toPlane.origin, ...span.toPlane.normal] : [span.start, span.sweep];
+    this.finite([...turn, ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, { "no profile to revolve": !profiles.length });
+    return this.run(this.ask("revolveProfiles", profiles, frame, axis, span), summary, "revolve");
+  }
+
+  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology; crosses: boolean } {
+    const summary = `${sections.length} sections`;
+    const drawn = sections.flatMap((s) => ("point" in s ? s.point : [...frameNumbers(s.frame), ...profileSegments([s.profile]).flatMap(segmentNumbers)]));
+    const drawnOn = sections.filter((s) => "profile" in s), holes = drawnOn[0]?.profile.holes.length ?? 0;
+    this.finite(drawn, "loft", "the sections must be finite", () => summary, {
+      "a loft needs two or more sections, one of them a profile": sections.length < 2 || !drawnOn.length,
+      "every section needs the same number of holes": drawnOn.some((s) => s.profile.holes.length !== holes),
+      "a loft to a point takes sections without holes": holes > 0 && drawnOn.length !== sections.length,
+    });
+    return this.run(this.ask("loftProfiles", sections), summary, "loft");
+  }
+
+  wrap(profiles: readonly Profile[], frame: Frame, wall: CylinderAxis, from: number, to: number): { body: Body; topology: Topology } {
+    const segments = profileSegments(profiles);
+    const summary = `${profiles.length} profile(s), ${segments.length} curves, radius ${from} to ${to} mm round a wall of radius ${wall.radius} mm`;
+    this.finite([from, to, wall.radius, ...wall.origin, ...wall.axis, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "wrap", `the profiles, the frame and the wall must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, { "no profile to wrap": !profiles.length });
+    return this.run(this.ask("wrap", profiles, frame, wall, from, to), summary);
+  }
+
   writeStep(product: string, bodies: readonly StepBody[]): string {
     this.alive("writeStep");
     const summary = `${bodies.length} bodies as ${JSON.stringify(product)}`;
@@ -431,9 +513,12 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (bad !== undefined) this.refuse(operation, `${whose} has no face ${bad}`, input);
   }
 
-  private finite(numbers: readonly unknown[], operation: string, detail: string, input: () => string): void {
+  /** Refuses a number that is not finite, which no request can hold. `before`: what today's adapter refuses ahead of that,
+   *  and whether it holds; where every number is finite, the module says it itself. */
+  private finite(numbers: readonly unknown[], operation: string, detail: string, input: () => string, before: Readonly<Record<string, boolean>> = {}): void {
     this.alive(operation);
-    if (numbers.some((x) => typeof x === "number" && !Number.isFinite(x))) this.refuse(operation, detail, input());
+    if (!numbers.some((x) => typeof x === "number" && !Number.isFinite(x))) return;
+    this.refuse(operation, Object.keys(before).find((why) => before[why]) ?? detail, input());
   }
 }
 
