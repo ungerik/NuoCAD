@@ -2,6 +2,8 @@
 //! operations keep the order of the TypeScript, so that a result has the same bits: names and sentences hang on them.
 
 pub mod bezier;
+pub mod curve;
+pub mod doubts;
 pub mod helix;
 pub mod js;
 pub mod mesh;

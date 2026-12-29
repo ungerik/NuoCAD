@@ -5,7 +5,7 @@ use super::pipe::{in_range, mitred_or_carried, on_plane, too_short};
 use super::planar::pipe_roles;
 use super::walls::{Expected, motion_face, moved_cap, sewn_solid};
 use crate::body::Body;
-use crate::boolean::{Operand, boolean, run};
+use crate::boolean::{Made, Operand, boolean, run, run_apart};
 use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::names::{faces_named, named_topology};
 use crate::parts::solid_count;
@@ -387,12 +387,18 @@ impl Job<'_> {
     /// the runs meet nowhere but at their corners.
     fn mitred_solid(&self, path: &MitredPath, apart: bool, seam_at: SeamAt) -> Result<Roled> {
         let unjoined = "the kernel could not join the sweep's parts at the corners of its path; make the profile narrower or the path's lines longer, or change either a little";
+        let joined = |first: &Roled, rest: &[Roled]| -> Result<Roled> {
+            if !apart {
+                return combined(BooleanKind::Fuse, first, rest);
+            }
+            Ok(roled(run_apart(BooleanKind::Fuse, &[first.operand()], &rest.iter().map(Roled::operand).collect::<Vec<_>>(), true)?))
+        };
         let join = || -> Result<Option<Roled>> {
             let runs = (0..path.runs.len()).map(|i| self.mitred_run(path, i, seam_at)).collect::<Result<Vec<_>>>()?;
             let mut runs = runs.into_iter();
             let Some(first) = runs.next() else { return Ok(None) };
             let rest: Vec<Roled> = runs.collect();
-            let whole = if rest.is_empty() { first } else { combined(BooleanKind::Fuse, &first, &rest, apart)? };
+            let whole = if rest.is_empty() { first } else { joined(&first, &rest)? };
             let shape = &whole.body.shape;
             Ok(if trace::check("the parts join into one valid solid", solid_count(shape)? == 1 && whole.body.is_valid()?) { Some(whole) } else { None })
         };
@@ -467,11 +473,11 @@ impl Job<'_> {
         }
         let holes = solids.split_off(1);
         let outer = solids.remove(0);
-        let mut part = if holes.is_empty() { outer } else { combined(BooleanKind::Cut, &outer, &holes, false)? };
+        let mut part = if holes.is_empty() { outer } else { combined(BooleanKind::Cut, &outer, &holes)? };
         for cut in cuts.into_iter().flatten() {
             let (cutter, topology) = primitive(&PrimitiveSolid::Box { size: cut.size }, &cut.frame)?;
             let cutter = Roled { body: Body::of(cutter), roles: vec!["mitre".into(); topology.faces.len()] };
-            part = combined(BooleanKind::Cut, &part, &[cutter], false)?;
+            part = combined(BooleanKind::Cut, &part, &[cutter])?;
             if solid_count(&part.body.shape)? == 0 {
                 let place = from.map(|x| rounded(x, 3)).join(", ");
                 return Err(self.not_built(format!(
@@ -484,10 +490,12 @@ impl Job<'_> {
 }
 
 /// A boolean of a sweep's parts, its faces by the names they had: numbered only once the sweep is whole.
-fn combined(kind: BooleanKind, target: &Roled, tools: &[Roled], _apart: bool) -> Result<Roled> {
-    let made = run(kind, &[target.operand()], &tools.iter().map(Roled::operand).collect::<Vec<_>>(), true)?;
+fn combined(kind: BooleanKind, target: &Roled, tools: &[Roled]) -> Result<Roled> {
+    Ok(roled(run(kind, &[target.operand()], &tools.iter().map(Roled::operand).collect::<Vec<_>>(), true)?))
+}
+fn roled(made: Made) -> Roled {
     let roles = made.roles.into_iter().enumerate().map(|(k, r)| r.unwrap_or_else(|| format!("face:{k}"))).collect();
-    Ok(Roled { body: made.body, roles })
+    Roled { body: made.body, roles }
 }
 
 /// Whether a sweep with its holes cut out has the volume that leaves, the outline's solid first of `parts` and the holes'

@@ -135,6 +135,10 @@ int nk_edge_tangent(const nk_shape* edge, double at, double* out3);
 int nk_edge_length(const nk_shape* edge, double* out);
 int nk_edge_tolerance(const nk_shape* edge, double* out);
 int nk_edge_degenerated(const nk_shape* edge, int* out);
+/* A spline edge's degree, the range of its parameter, and the knots nk_edge_curve counts. */
+int nk_edge_spline(const nk_shape* edge, int* degree, double* range2, double* knots);
+/* The points at `count` parameters of the edge's curve. */
+int nk_edge_values(const nk_shape* edge, const double* parameters, uint32_t count, double* out);
 /* Points of the edge in the parameters of a face, at `count` places from 0 to 1. */
 int nk_edge_on_face(const nk_shape* edge, const nk_shape* face, const double* at, uint32_t count, double* out);
 
@@ -186,9 +190,13 @@ int nk_outer_wire(const nk_shape* face, nk_shape** out);
 #define NK_BY_GAUSS_KRONROD 1
 /* As above without the centre, which can take seconds. */
 #define NK_BY_GAUSS_KRONROD_VOLUME 2
-/* A volume and its centre, integrated one of three ways; `accuracy` is relative and unused at fixed order. */
+/* OCCT's adaptive integration, for the walls of a helical sweep. */
+#define NK_BY_ADAPTIVE 3
+/* A volume and its centre, integrated one of these ways; `accuracy` is relative and unused at fixed order. */
 int nk_volume(const nk_shape* shape, int method, double accuracy, double* volume, double* center3);
 int nk_area(const nk_shape* shape, double* out);
+/* The same by the adaptive integration, to a relative error. */
+int nk_area_within(const nk_shape* shape, double accuracy, double* out);
 /* The tight box round a shape. */
 int nk_bounds(const nk_shape* shape, double* min3, double* max3);
 
@@ -250,6 +258,8 @@ typedef struct nk_boolean nk_boolean;
 int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, const nk_shape* const* tools, uint32_t tool_count, double fuzzy, int history, nk_boolean** out);
 /* Joins the edges, and with `faces` the faces, that lie side by side on one curve or surface. */
 int nk_boolean_simplify(nk_boolean* made, int faces, double angle);
+/* Takes out the edges that lie inside a face of the result and bound nothing. */
+int nk_boolean_drop_internals(nk_boolean* made);
 int nk_boolean_shape(nk_boolean* made, nk_shape** out);
 /* What became of a face of input `input`, the arguments counted before the tools: `gone`, else the parts of the result it
  * became, which can be itself. */
@@ -320,12 +330,26 @@ int nk_holed_face_on(const nk_shape* face, const nk_shape* outer, const nk_shape
 /* The shells that faces make when sewn; `closed`: whether no edge is left free. */
 int nk_sewn_shells(const nk_shape* const* shapes, uint32_t count, double tolerance, int* closed, nk_shapes** out);
 
+/* ---- What single questions about a body need ---- */
+
+/* An edge's curve between its ends as Bezier pieces of one degree: how many, whether they have weights, and where `poles` is
+ * not null their control points, `degree` + 1 a piece, with a weight each. */
+int nk_edge_beziers(const nk_shape* edge, uint32_t* pieces, uint32_t* degree, int* rational, double* poles, double* weights);
+/* Whether a part runs in its body the way it was made. */
+int nk_is_forward(const nk_shape* shape, int* out);
+int nk_sphere_radius(const nk_shape* face, double* out);
+/* The first of the places at which two shapes are nearest: `from3` on `a`, `to3` on `b`. The rest as nk_distance has it. */
+int nk_nearest_pair(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner, double* from3, double* to3);
+
 /* ---- Triangles ---- */
 
 typedef struct nk_mesh nk_mesh;
-/* The triangles of a shape's faces and, with `lines`, its edges as pairs of points: in the order of its distinct faces
- * and edges. Made on a copy. */
-int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int lines, nk_mesh** out);
+/* The triangles of a shape's distinct faces and, with NK_MESH_LINES, its distinct edges as pairs of points, both in the
+ * shape's order. Made on a copy. */
+#define NK_MESH_LINES 1
+/* Each face as often as the shape holds it: once for each of two solids that share it, turned out of each. */
+#define NK_MESH_REPEATED 2
+int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int how, nk_mesh** out);
 const float* nk_mesh_points(const nk_mesh* mesh, uint32_t* count);
 const float* nk_mesh_normals(const nk_mesh* mesh, uint32_t* count);
 const uint32_t* nk_mesh_triangles(const nk_mesh* mesh, uint32_t* count);

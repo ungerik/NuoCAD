@@ -15,6 +15,7 @@
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -97,7 +98,7 @@ void add_edge(const TopoDS_Edge& edge, const NCollection_List<TopoDS_Shape>* fac
 
 extern "C" {
 
-int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int lines, nk_mesh** out) {
+int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int what, nk_mesh** out) {
   NK_RECIPE({
     // Meshing leaves its triangles on the faces, and a body does not change once made. The copy shares the geometry.
     nk::step("copy");
@@ -111,10 +112,14 @@ int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int lines
     nk::check_stopped();
     nk::step("read");
     auto mesh = std::make_unique<nk_mesh>();
-    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
-    TopExp::MapShapes(copy, TopAbs_FACE, faces);
-    for (int i = 1; i <= faces.Extent(); i++) add_face(TopoDS::Face(faces(i)), *mesh);
-    if (lines) {
+    if (what & NK_MESH_REPEATED) {
+      for (TopExp_Explorer face(copy, TopAbs_FACE); face.More(); face.Next()) add_face(TopoDS::Face(face.Current()), *mesh);
+    } else {
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
+      TopExp::MapShapes(copy, TopAbs_FACE, faces);
+      for (int i = 1; i <= faces.Extent(); i++) add_face(TopoDS::Face(faces(i)), *mesh);
+    }
+    if (what & NK_MESH_LINES) {
       NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> beside;
       TopExp::MapShapesAndAncestors(copy, TopAbs_EDGE, TopAbs_FACE, beside);
       NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;

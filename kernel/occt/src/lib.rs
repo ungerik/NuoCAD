@@ -7,7 +7,9 @@ mod build;
 mod ffi;
 mod files;
 mod measure;
+mod pieces;
 mod read;
+mod sections;
 mod shape;
 mod sweep;
 
@@ -17,7 +19,9 @@ pub use build::{
 };
 pub use files::{Step, read_shapes, write_shapes};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
+pub use pieces::{Bezier, Nearest};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
+pub use sections::EdgeSpline;
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
 pub use sweep::{Carried, CurveOn, Knots, Loft, Pipe, Revolved, cylinder, holed_face_on, planar_face, revolved, sewn_shells, spline_face, turned, wire_on};
 
