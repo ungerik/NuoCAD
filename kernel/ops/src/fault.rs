@@ -70,6 +70,8 @@ impl Fault {
     /// The fault with the operation it happened in and what that was given. One that says so already stays as it is.
     pub fn told(self, operation: &str, input: impl Into<String>) -> Box<Told> {
         let (kind, detail, call) = match self {
+            // The deadline passed between two calls, where nobody said the operation.
+            Self::Told(t) if t.operation.is_empty() => (t.kind, t.detail, t.call),
             Self::Told(t) => return t,
             Self::Plain(sentence) => (FailureKind::NotBuilt { alerts: Vec::new() }, sentence, None),
             Self::Occt(e) => {
@@ -94,7 +96,7 @@ pub trait Explain<T> {
 impl<T, E: Into<Fault>> Explain<T> for std::result::Result<T, E> {
     fn explain(self, operation: &str, input: impl FnOnce() -> String) -> Result<T> {
         self.map_err(|e| match e.into() {
-            told @ Fault::Told(_) => told,
+            Fault::Told(t) if !t.operation.is_empty() => Fault::Told(t),
             other => Fault::Told(other.told(operation, input())),
         })
     }
