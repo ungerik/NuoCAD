@@ -963,7 +963,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
   families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay; and measuring the module's size again after KM2's first family.
+  brings into replay. **2026-12-29:** the first family of KM2, solids and reads, is moved, and the size is measured again
+  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later).
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
