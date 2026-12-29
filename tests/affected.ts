@@ -106,6 +106,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/oracle.test.ts": ["tests/oracle/"],
   "tests/sketch-dof.test.ts": ["tests/oracle/"],
   "tests/step-assembly.test.ts": ["tests/fixtures/step/"],
+  "tests/step-kernel-files.test.ts": ["tests/fixtures/step/"],
+  "tests/kernel-vectors.test.ts": ["kernel/geom/tests/meshes.json"],
   "tests/svg-filter.test.ts": ["tests/svg-fuzz/"],
   "tests/svg-fuzz.test.ts": ["tests/svg-fuzz/"],
   "tests/web.test.ts": ["tests/fixtures/web-grids.json"],

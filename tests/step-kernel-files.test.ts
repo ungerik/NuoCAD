@@ -1,0 +1,94 @@
+// STEP files that OCCT wrote by its own calls, not through NuoCAD's kernel, and meshes through the kernel's own writer
+// and back. Everything here goes through GeometryKernel or the commands, so it runs on any kernel: it takes the place of
+// the tests of tests/step-import.test.ts and tests/mesh-step.test.ts that reach into replicad (tests/kernel-gate/test-kinds.ts).
+//
+// The two files are what those tests wrote on 2026-12-29 (tests/fixtures/step/):
+//   two_parts_placed.step   an assembly "Rig" of two parts, Short and Tall, each placed by a translation
+//   mesh_beside_solid.step  a cube of 10 mm as a solid, and beside it the same cube as triangles alone
+
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { isMeshBody, meshBody, type MeshBody } from "../src/kernel/meshbody.js";
+import type { Body } from "../src/kernel/types.js";
+import { measureMesh, weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { kernel, meta, must, solver } from "./support.js";
+
+const fixture = (name: string) => new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, "fixtures/step", name)));
+const FLAT = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
+
+/** A cube, each side two triangles. */
+function cube(s = 10): TriMesh {
+  const at = (i: number): number[] => [i & 1 ? s : 0, i & 2 ? s : 0, i & 4 ? s : 0];
+  const sides = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  const positions = sides.flatMap(([a, b, c, d]) => [a, b, c, a, c, d].flatMap((i) => at(i!)));
+  return weldMesh(positions, positions.slice(0, positions.length / 3).map((_, i) => i), 0);
+}
+const square: TriMesh = { positions: Float64Array.from([0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0]), indices: Uint32Array.from([0, 1, 2, 0, 2, 3]) };
+
+function meshOf(body: Body): MeshBody {
+  if (!isMeshBody(body)) throw new Error("not a mesh body");
+  return body;
+}
+/** Bodies as the kernel writes them, and what it reads of that. */
+function throughAFile(...bodies: readonly Body[]) {
+  const text = kernel.writeStep("Part", bodies.map((body, k) => ({ name: `Body ${k + 1}`, body })));
+  return { text, shapes: kernel.readStep(new TextEncoder().encode(text), "z").shapes };
+}
+
+describe("files of other systems", () => {
+  it("names each solid an assembly places after its own entity", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { asset } = must(ops.addAsset(fixture("two_parts_placed.step")));
+    must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the rig")));
+    expect(ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]).sort()).toEqual([["Short", 320], ["Tall", 576]]);
+  });
+
+  it("reads where an assembly places its parts", () => {
+    const placed = kernel.readStep(fixture("two_parts_placed.step"), "z", "part").shapes.map((s) => s.location?.filter((_, k) => k % 4 === 3));
+    expect(placed).toEqual([[30, 0, 0], [60, 15, 0]]);
+  });
+
+  it("reads triangles without surfaces as a mesh body, beside a solid", () => {
+    const { shapes, leftOut } = kernel.readStep(fixture("mesh_beside_solid.step"), "z");
+    expect(leftOut).toBe(0);
+    expect(shapes.map((s) => [isMeshBody(s.body), s.solid, s.valid, s.topology.faces.length])).toEqual([[false, true, true, 6], [true, true, true, 0]]);
+    for (const s of shapes) expect(kernel.measure(s.body).volume_mm3).toBeCloseTo(1000, 9);
+  });
+});
+
+describe("a mesh through the kernel's STEP writer and reader", () => {
+  it("comes back as the same closed mesh", () => {
+    const { text, shapes } = throughAFile(meshBody(cube()));
+    expect(text).toContain("TESSELLATED_SOLID(");
+    expect(text).toMatch(/TRIANGULATED_FACE\('',#\d+,8,/);
+    const back = meshOf(shapes[0]!.body);
+    expect([shapes.length, shapes[0]!.solid, back.kind]).toEqual([1, true, "body"]);
+    expect([back.mesh.positions.length, back.mesh.indices.length]).toEqual([24, 36]);
+    const m = measureMesh(back.mesh);
+    expect(m.volume_mm3).toBeCloseTo(1000, 9);
+    expect(m.area_mm2).toBeCloseTo(600, 9);
+  });
+
+  it("stays a shell when it is open, and keeps its winding", () => {
+    const { text, shapes } = throughAFile(meshBody(square));
+    expect(text).toContain("TESSELLATED_SHELL(");
+    const back = meshOf(shapes[0]!.body);
+    expect([shapes[0]!.solid, back.kind, back.defects.open]).toEqual([false, "surface", 4]);
+    expect([...back.mesh.positions]).toEqual([...square.positions]);
+    expect([...back.mesh.indices]).toEqual([...square.indices]);
+  });
+
+  it("is written beside an exact solid, which stays exact", () => {
+    const { text, shapes } = throughAFile(kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT).body, meshBody(cube()));
+    expect(text).toContain("MANIFOLD_SOLID_BREP('Body 1'");
+    expect(shapes.map((s) => isMeshBody(s.body))).toEqual([false, true]);
+  });
+
+  it("is turned with the file that has Y up", () => {
+    const text = kernel.writeStep("Part", [{ name: "Sheet", body: meshBody(square) }]);
+    const { shapes } = kernel.readStep(new TextEncoder().encode(text), "y");
+    expect([...meshOf(shapes[0]!.body).mesh.positions]).toEqual([0, 0, 0, 10, 0, 0, 10, 0, 10, 0, 0, 10]);
+  });
+});

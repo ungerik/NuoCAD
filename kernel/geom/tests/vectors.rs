@@ -1,0 +1,53 @@
+//! The answers of NuoCAD's TypeScript, which does the same with meshes: tests/kernel-vectors.test.ts writes them.
+
+use nuocad_kernel_geom::facets::planar_facets;
+use nuocad_kernel_geom::mesh::edge_defects;
+use nuocad_kernel_geom::trimesh::{TriMesh, weld_equal};
+use serde_json::{Value, json};
+
+fn cases() -> Vec<Value> {
+    serde_json::from_str(include_str!("meshes.json")).unwrap()
+}
+fn numbers(v: &Value) -> Vec<f64> {
+    v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect()
+}
+fn places(v: &Value) -> Vec<u32> {
+    v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()
+}
+fn mesh(v: &Value) -> TriMesh {
+    TriMesh { positions: numbers(&v["positions"]), indices: places(&v["indices"]) }
+}
+
+#[test]
+fn points_are_joined_as_in_typescript() {
+    for c in cases() {
+        assert_eq!(weld_equal(&numbers(&c["positions"]), places(&c["triangles"]).as_chunks().0), mesh(&c["welded"]), "{}", c["name"]);
+    }
+}
+
+#[test]
+fn meshes_measure_as_in_typescript() {
+    for c in cases() {
+        let m = mesh(&c["oriented"]);
+        assert_eq!(json!(edge_defects(&m.indices)), json!([c["open"], c["overShared"]]), "{}", c["name"]);
+        assert_eq!(Some(m.area()), c["area"].as_f64(), "{}", c["name"]);
+        assert_eq!(m.is_closed().then(|| m.signed_volume()), c["volume"].as_f64(), "{}", c["name"]);
+    }
+}
+
+#[test]
+fn flat_faces_are_those_of_typescript() {
+    let mut compared = 0;
+    for c in cases() {
+        let Some(wanted) = c["facets"].as_array() else { continue };
+        let found = planar_facets(&mesh(&c["oriented"]), c["tolerance"].as_f64().unwrap());
+        assert_eq!(found.len(), wanted.len(), "{}", c["name"]);
+        for (f, w) in found.iter().zip(wanted) {
+            assert_eq!([f.origin, f.normal].as_flattened(), [numbers(&w["origin"]), numbers(&w["normal"])].concat(), "{}", c["name"]);
+            let loops: Vec<Vec<Vec<f64>>> = w["loops"].as_array().unwrap().iter().map(|l| l.as_array().unwrap().iter().map(numbers).collect()).collect();
+            assert_eq!(f.loops.iter().map(|l| l.iter().map(|p| p.to_vec()).collect::<Vec<_>>()).collect::<Vec<_>>(), loops, "{}", c["name"]);
+        }
+        compared += 1;
+    }
+    assert!(compared >= 6);
+}
