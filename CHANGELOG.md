@@ -16,7 +16,7 @@ This is no port iteration.
 - **Combining bodies:** Combine with Intersect, Cut and Join: a die and a stand shaped to it.
 - **Embossing and engraving:** a door sign from a DXF outline, an SVG emblem and SVG lettering.
 - **Tracing a picture:** a scanned drawing brought to size, straightened, traced and extruded.
-- **Placing parts:** one cup placed twice, a copy of its own with a slot, all moved into a tray that is then turned.
+- **Placing parts:** one cup placed twice, a copy of its own with a slot, a decal on the tray, and all three moved into the tray before it is turned.
 - **Parameters:** a drawer organizer whose table of named sizes drives its sketch, shell and pattern.
 - **Working with imported parts:** a mount built on a STEP motor, and an STL knob made a solid.
 - **Fits and clearances:** a press fit marked as intended, and requirements that say so when a change breaks them.
