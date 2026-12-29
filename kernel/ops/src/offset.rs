@@ -39,7 +39,7 @@ pub fn offset_faces(shape: &Shape, request: &OffsetFaces) -> Result<((Shape, Top
         return Err(refused("offsetFaces", "no face to offset", summary));
     }
     let made = || -> Result<((Shape, Topology), History)> {
-        let all = shape.explore(Kind::Face)?;
+        let all = faces_of(shape)?;
         let mut chosen = picked_faces(faces, all.len(), "offsetFaces", &summary)?;
         if *chain {
             chosen = smooth_chain(shape, &chosen)?;

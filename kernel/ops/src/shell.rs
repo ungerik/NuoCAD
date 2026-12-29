@@ -13,7 +13,7 @@ use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::fillet::OPEN_BODY;
 use crate::inferred;
 use crate::names::{face, face_roles, number_duplicates_by, plain_topology, with_names};
-use crate::parts::{Places, open_edge_count, size_of, solid_count, together};
+use crate::parts::{Places, faces_of, open_edge_count, size_of, solid_count, together};
 use crate::skins::{picked_faces, smooth_chain};
 use crate::trace;
 use check::{Explained, Part};
@@ -78,8 +78,9 @@ pub fn shell(body: &Body, open: &[u32], options: ShellOptions, names: Option<She
         if solid_count(&body.shape)? == 0 {
             return Err(refused("shell", OPEN_BODY, &summary));
         }
-        for f in crate::parts::faces_of(&body.shape)? {
-            if crate::measure::is_screw(&f)? {
+        let faces = faces_of(&body.shape)?;
+        for f in &faces {
+            if crate::measure::is_screw(f)? {
                 return Err(refused(
                     "shell",
                     "the body has a modeled thread or coil, whose faces the kernel cannot offset; shell it before the thread is cut",
@@ -92,7 +93,6 @@ pub fn shell(body: &Body, open: &[u32], options: ShellOptions, names: Option<She
             Some(names) => names,
             None => ShellNames { topology: plain_topology(&body.shape)?, inner: rule("inner("), opening: rule("opening(") },
         };
-        let faces = body.shape.explore(Kind::Face)?;
         let roles = face_roles(&names.topology, faces.len());
         let ask = Ask { shape: &body.shape, faces, names: &names, roles, thickness, direction, summary: &summary };
         ask.shelled(&picked_faces(open, ask.faces.len(), "shell", &summary)?, tangent_chain)

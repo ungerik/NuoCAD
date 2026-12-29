@@ -245,9 +245,13 @@ impl<'a> Ask<'a> {
         let what = format!("bevels along {} of {} chain(s)", which.len(), chains.len());
         trace::in_time()?;
         match trace::stage("chamfer", || self.build(chains, sides, which)) {
-            Ok(made) => {
-                trace::tried(what, if made.is_some() { "sound" } else { "unsound" });
-                Ok(made)
+            Ok(Ok(made)) => {
+                trace::tried(what, "sound");
+                Ok(Some(made))
+            }
+            Ok(Err(why)) => {
+                trace::tried(what, why);
+                Ok(None)
             }
             Err(e) if e.is_final() => Err(e),
             Err(_) => {
@@ -257,7 +261,8 @@ impl<'a> Ask<'a> {
         }
     }
 
-    fn build(&self, chains: &[Vec<usize>], sides: &[FirstFace], which: &[usize]) -> Result<Option<Beveled>> {
+    /// The chamfer, or what is wrong with it.
+    fn build(&self, chains: &[Vec<usize>], sides: &[FirstFace], which: &[usize]) -> Result<std::result::Result<Beveled, &'static str>> {
         let mut builder = Chamfer::new(&self.body.shape)?;
         let edge = |c: usize, at: usize| &self.skin.owners[chains[c][at]].edge;
         for c in which {
@@ -269,27 +274,30 @@ impl<'a> Ask<'a> {
         let body = Body::of(builder.shape()?);
         // An oversized chamfer can come back "done" with faces that cross each other, or without the hole or boss whose
         // outline on a face beside the edge it ran over whole, or with its bevel through a hole from another side.
-        if !body.is_valid()? || solid_count(&body.shape)? != solid_count(&self.body.shape)? {
-            return Ok(None);
+        if !body.is_valid()? {
+            return Ok(Err("unsound"));
+        }
+        if solid_count(&body.shape)? != solid_count(&self.body.shape)? {
+            return Ok(Err("another number of solids"));
         }
         let faces = faces_of(&body.shape)?;
         let mut made = Beveled { builder, places: Places::of(&faces), body, faces, images: Vec::new() };
         // A chamfer only trims faces: every one of the input is still there, and no bevel runs into one of them.
         for f in &self.skin.faces {
             let now = match made.builder.image(f)? {
-                Image::Gone => return Ok(None),
+                Image::Gone => return Ok(Err("a face is lost")),
                 Image::Same => made.at(std::slice::from_ref(f)),
                 Image::Changed(now) => made.at(&now),
             };
             if now.is_empty() {
-                return Ok(None);
+                return Ok(Err("a face is lost"));
             }
             made.images.push(now);
         }
         let mut is_old = vec![false; made.faces.len()];
         made.images.iter().flatten().for_each(|k| is_old[*k] = true);
         let new: Vec<usize> = (0..made.faces.len()).filter(|k| !is_old[*k]).collect();
-        Ok((!new_face_crosses(&made.faces, &new, false)?).then_some(made))
+        Ok(if new_face_crosses(&made.faces, &new, false)? { Err("a bevel runs into another face") } else { Ok(made) })
     }
 
     /// Why the chamfer of all chains is not the part: the first chain that does not fit alone.

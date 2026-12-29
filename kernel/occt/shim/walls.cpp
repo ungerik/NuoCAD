@@ -59,19 +59,21 @@ int nk_draft_faces(const nk_shape* shape, const nk_shape* const* faces, const do
   NK_RECIPE({
     const gp_Pln neutral(nk::point(origin), nk::direction(normal));
     nk::alerts().clear();
-    BRepOffsetAPI_DraftAngle draft(shape->shape);
+    nk::Copies copies;
+    const TopoDS_Shape own = copies.cloned(shape->shape);
+    BRepOffsetAPI_DraftAngle draft(own);
     nk::step("add faces");
     for (uint32_t i = 0; i < count; i++) {
-      draft.Add(TopoDS::Face(faces[i]->shape), nk::direction(pulls + 3 * i), angle, neutral, true);
+      draft.Add(TopoDS::Face(copies.copy(faces[i]->shape)), nk::direction(pulls + 3 * i), angle, neutral, true);
       if (!draft.AddDone()) throw nk::NotBuilt{"a face takes no draft"};
     }
     nk::step("build");
     draft.Build(nk::indicator()->Start());
     nk::check_stopped();
     if (!draft.IsDone()) throw nk::NotBuilt{"the draft did not build"};
-    auto made = std::make_unique<nk_shape>(nk_shape{draft.ModifiedShape(shape->shape)});
+    auto made = std::make_unique<nk_shape>(nk_shape{copies.restored(draft.ModifiedShape(own))});
     auto list = std::make_unique<nk_shapes>();
-    for (uint32_t i = 0; i < part_count; i++) list->add(draft.ModifiedShape(parts[i]->shape));
+    for (uint32_t i = 0; i < part_count; i++) list->add(copies.restored(draft.ModifiedShape(copies.copy(parts[i]->shape))));
     *out = made.release();
     *now = list.release();
   });
@@ -122,15 +124,17 @@ void nk_offset_free(nk_offset* made) { delete made; }
 
 int nk_face_in_plane(const nk_shape* outer, const nk_shape* hole, nk_shape** out) {
   NK_RECIPE({
-    BRepBuilderAPI_MakeFace face(TopoDS::Wire(outer->shape), true);
+    // OCCT raises the tolerances of the wire's own edges and corners here, which can be a body's.
+    nk::Copies copies;
+    BRepBuilderAPI_MakeFace face(TopoDS::Wire(copies.cloned(outer->shape)), true);
     if (!face.IsDone()) throw nk::NotBuilt{"the outline does not lie in one plane"};
     if (hole) {
-      face.Add(TopoDS::Wire(hole->shape));
+      face.Add(TopoDS::Wire(copies.cloned(hole->shape)));
       ShapeFix_Face fix(face.Face());
       fix.FixOrientation();
-      *out = new nk_shape{fix.Face()};
+      *out = new nk_shape{copies.restored(fix.Face())};
     } else {
-      *out = new nk_shape{face.Face()};
+      *out = new nk_shape{copies.restored(face.Face())};
     }
   });
 }

@@ -86,6 +86,11 @@ pub fn notice(code: NoticeCode, detail: impl Into<String>) {
     TRACE.with_borrow_mut(|t| t.notices.push(Notice { code, detail: detail.into() }));
 }
 
+/// The way that is tried next, for the record of one that ends in a trap.
+pub fn trying(what: &str) {
+    occt::note(&format!("trying {what}"));
+}
+
 /// One way that was tried, with what came of it.
 pub fn tried(what: impl Into<String>, outcome: impl Into<String>) {
     keep("tried", what.into(), outcome.into(), |t| &mut t.attempts);
