@@ -26,11 +26,14 @@
 #include <GC_MakeArcOfCircle.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_TrimmedCurve.hxx>
+#include <Message_Report.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_List.hxx>
 #include <Precision.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_AlertWithShape.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <TopoDS_Wire.hxx>
@@ -62,6 +65,52 @@ void image(BRepBuilderAPI_MakeShape& builder, nk::Copies& copies, const TopoDS_S
     if (list->items.empty()) list->add(copies.restored(given));
   }
   *out = list.release();
+}
+
+/// What an alert names, as parts of the inputs. A pair, as of two faces that cross, comes as a compound made for the alert.
+void blamed(const TopoDS_Shape& named, const nk::Copies& copies, std::vector<TopoDS_Shape>& parts) {
+  const TopoDS_Shape original = copies.original(named);
+  if (named.ShapeType() == TopAbs_COMPOUND && original.IsSame(named))
+    for (TopoDS_Iterator it(named); it.More(); it.Next()) blamed(it.Value(), copies, parts);
+  else
+    parts.push_back(original);
+}
+
+/// Keeps what a boolean says of itself, its errors first.
+void reported(const BRepAlgoAPI_BooleanOperation& builder, const nk::Copies& copies) {
+  for (const Message_Gravity gravity : {Message_Fail, Message_Alarm, Message_Warning})
+    for (const Handle(Message_Alert)& given : builder.GetReport()->GetAlerts(gravity)) {
+      nk::Alert alert{given->GetMessageKey(), {}};
+      if (const Handle(TopoDS_AlertWithShape) named = Handle(TopoDS_AlertWithShape)::DownCast(given); !named.IsNull() && !named->GetShape().IsNull())
+        blamed(named->GetShape(), copies, alert.parts);
+      nk::alerts().push_back(std::move(alert));
+    }
+}
+
+const char* word(ChFiDS_ErrorStatus status) {
+  switch (status) {
+    case ChFiDS_Ok: return "ChFiDS_Ok";
+    case ChFiDS_WalkingFailure: return "ChFiDS_WalkingFailure";
+    case ChFiDS_StartsolFailure: return "ChFiDS_StartsolFailure";
+    case ChFiDS_TwistedSurface: return "ChFiDS_TwistedSurface";
+    default: return "ChFiDS_Error";
+  }
+}
+
+/// Keeps where a round failed: the edges of each contour with its status, and the corners.
+void faulty(const nk_fillet& made) noexcept {
+  try {
+    const BRepFilletAPI_MakeFillet& builder = *made.builder;
+    for (int i = 1; i <= builder.NbFaultyContours(); i++) {
+      const int contour = builder.FaultyContour(i);
+      nk::Alert alert{word(builder.StripeStatus(contour)), {}};
+      for (int k = 1; k <= builder.NbEdges(contour); k++) alert.parts.push_back(made.copies.original(builder.Edge(contour, k)));
+      nk::alerts().push_back(std::move(alert));
+    }
+    for (int i = 1; i <= builder.NbFaultyVertices(); i++) nk::alerts().push_back({"faulty corner", {made.copies.original(builder.FaultyVertex(i))}});
+  } catch (...) {
+    // The failure itself is what is told.
+  }
 }
 
 } // namespace
@@ -197,6 +246,8 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
     if (kind == NK_FUSE) made->builder = std::make_unique<BRepAlgoAPI_Fuse>();
     else if (kind == NK_CUT) made->builder = std::make_unique<BRepAlgoAPI_Cut>();
     else made->builder = std::make_unique<BRepAlgoAPI_Common>();
+    // One without a history answers a question on the way, as why a round failed: it leaves the alerts be unless it fails.
+    if (history) nk::alerts().clear();
     nk::step("copy the inputs");
     NCollection_List<TopoDS_Shape> a, t;
     for (uint32_t i = 0; i < arg_count; i++) a.Append(made->copies.of(args[i]->shape));
@@ -210,6 +261,10 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
     nk::step("build");
     b.Build(nk::indicator()->Start());
     nk::check_stopped();
+    if (history || b.HasErrors()) {
+      nk::alerts().clear();
+      reported(b, made->copies);
+    }
     if (b.HasErrors()) throw nk::NotBuilt{"OCCT reported errors"};
     *out = made.release();
   });
@@ -235,6 +290,7 @@ void nk_boolean_free(nk_boolean* made) { delete made; }
 int nk_fillet_new(const nk_shape* shape, const nk_shape* const* edges, uint32_t count, double radius, nk_fillet** out) {
   NK_RECIPE({
     auto made = std::make_unique<nk_fillet>();
+    nk::alerts().clear();
     nk::step("copy the input");
     const TopoDS_Shape own = made->copies.cloned(shape->shape);
     nk::step("take the edges");
@@ -258,7 +314,14 @@ int nk_fillet_edges(const nk_fillet* made, nk_shapes** out) {
 }
 
 int nk_fillet_shape(nk_fillet* made, nk_shape** out) {
-  NK_RECIPE({ *out = new nk_shape{made->copies.restored(made->builder->Shape())}; });
+  NK_RECIPE({
+    try {
+      *out = new nk_shape{made->copies.restored(made->builder->Shape())};
+    } catch (...) {
+      faulty(*made);
+      throw;
+    }
+  });
 }
 
 int nk_fillet_image(nk_fillet* made, const nk_shape* face, int* gone, nk_shapes** out) {

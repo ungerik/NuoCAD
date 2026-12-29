@@ -4,6 +4,7 @@
 
 import type { Frame, Vec2, Vec3 } from "../geom/types.js";
 import type { FairOptions, FairReport } from "./fair.js";
+import type { Failure } from "./generated/api.js";
 import type { TessellationPaint } from "../mesh/paint.js";
 
 export type { Frame, Vec2, Vec3 };
@@ -214,13 +215,33 @@ export type TessellationFor<P extends TessellationPurpose> = Extract<Tessellatio
  *  `intersect` the volume the target shares with the tools (taken as one body). */
 export type BooleanOperation = "join" | "cut" | "intersect";
 
-/** A boolean's operand: a body and the role of each of its faces, by face index (the body's own face order, the order
- *  its Topology indexes). The caller names the faces; the kernel only carries the names over to the result. */
+/** A naming rule as data: the role of what was replaced (or a curve's id), between two texts (`nameBy`). A kernel in a
+ *  module of its own cannot call a function of its caller, and a recorded call can be read again. */
+export interface NameRule {
+  readonly before: string;
+  readonly after: string;
+}
+
+/** The name `rule` gives. */
+export const nameBy = (rule: NameRule, replaced: string): string => rule.before + replaced + rule.after;
+
+/** The rule that names `<by>(<replaced>)`. */
+export const namedAs = (by: string): NameRule => ({ before: `${by}(`, after: ")" });
+
 /** How a fillet names its faces: the input body's topology, and the role of a face it made from what that face
  *  replaced (an edge's or a corner's role). */
 export interface FilletNames {
   readonly topology: Topology;
-  readonly blend: (replaced: string) => string;
+  readonly blend: NameRule;
+}
+
+/** Something a user should hear of a result that was built all the same: `cornerFlat`, a chamfered corner that was to run
+ *  to a point stayed flat; `unchecked`, a check of what was built could not be made. What a caller acts on is a field of
+ *  the result, never a notice. */
+export interface Notice {
+  readonly code: "cornerFlat" | "unchecked";
+  /** The sentence a user reads. */
+  readonly detail: string;
 }
 
 /** The size of a chamfer of a solid's edges (upstream solid.chamfer): `distance` back from the edge along both faces, or
@@ -248,10 +269,12 @@ export interface ShellOptions {
  *  and of the side of the opening cut through it. */
 export interface ShellNames {
   readonly topology: Topology;
-  readonly inner: (role: string) => string;
-  readonly opening: (role: string) => string;
+  readonly inner: NameRule;
+  readonly opening: NameRule;
 }
 
+/** A boolean's operand: a body and the role of each of its faces, by face index (the body's own face order, the order
+ *  its Topology indexes). The caller names the faces; the kernel only carries the names over to the result. */
 export interface RoledBody {
   readonly body: Body;
   readonly faceRoles: readonly string[];
@@ -364,12 +387,12 @@ export interface SpacePath {
 export type SweepOrientation = "perpendicular" | "parallel" | { readonly direction: Vec3 };
 
 /** A closed region to sweep, on a frame's plane: its outer loop and its holes, in the frame's coordinates. `wallRole`
- *  names the wall a section piece grows (default `side:<curveId>`). */
+ *  names the wall a section piece grows, from its curve's id (default `side:<curveId>`). */
 export interface SweepSection {
   readonly frame: Frame;
   readonly outer: ProfileLoop;
   readonly holes: readonly ProfileLoop[];
-  readonly wallRole?: (curveId: string) => string;
+  readonly wallRole?: NameRule;
 }
 
 /** An axis in a frame's plane, in the frame's coordinates: a point on it and its direction. */
@@ -422,20 +445,38 @@ export type SplitTool =
 /** One cut of a split. */
 export interface SplitCut {
   readonly tool: SplitTool;
-  /** The role of a face the cut leaves on both sides of it: from which face of the tool body, or which sketch curve. */
-  readonly role: (of: { readonly face: number; readonly curve?: string }) => string;
+  /** The role of a face the cut leaves on both sides of it: one for all, one per face of the tool body it lies on (by that
+   *  body's face order), or from the id of the sketch curve it lies along. */
+  readonly role: string | readonly string[] | NameRule;
   /** What a split is refused with when it goes through no piece the cuts before it left; null: it may miss (one of several
    *  planes). */
   readonly refusal: string | null;
 }
 
-/** One connected piece of a split body: on which side of each cut it lies (`key`: `+` or `-` per cut), its volume (a surface's area), its centre and its faces' roles. `+` is in front of a plane, behind a
- *  face or inside a solid, and to the right of a chain of curves, as upstream orders the pieces. */
-export interface SplitLump {
+/** One connected piece of a split body, with its faces' roles: on which side of each cut it lies (`key`: `+` or `-` per
+ *  cut), its volume (a surface's area) and its centre. `+` is in front of a plane, behind a face or inside a solid, and to
+ *  the right of a chain of curves, as upstream orders the pieces. Its body may share faces with the other pieces:
+ *  joinLumps makes one of it that does not. */
+export interface SplitLump extends RoledBody {
   readonly key: string;
   readonly size: number;
   readonly center: Vec3;
-  readonly roles: readonly string[];
+}
+
+/** The edges of a split surface body that have names, by their midpoints (those the cuts opened, then the body's own), and
+ *  how near an edge's midpoint must be to one of them to be it. None for a solid, whose edges are named by their faces. */
+export interface SplitEdges {
+  readonly named: readonly { readonly at: Vec3; readonly role: string }[];
+  readonly within: number;
+}
+
+/** What the cuts of a split left (GeometryKernel.split): how many connected pieces the body was in before, the pieces there
+ *  are now, and what joinLumps needs to name a surface piece's edges. The pieces are bodies as any other: they take the
+ *  kernel's memory until nothing holds them any more, also once joinLumps has copied them (docs/kernel-api.md, "Bodies"). */
+export interface SplitLumps {
+  readonly had: number;
+  readonly lumps: readonly SplitLump[];
+  readonly edges: SplitEdges;
 }
 
 /** How an extension continues a surface past an edge (upstream ExtendMode): `natural` the surface itself, `tangent` along
@@ -516,11 +557,15 @@ export type NetworkCurve =
   | { readonly frame: Frame; readonly chain: SegmentChain; readonly label: string }
   | { readonly point: Vec3; readonly label: string };
 
+/** A refusal, or an operation that did not build. `operation`, `detail` and `inputSummary` make the sentence a user
+ *  reads. `failure` is what the kernel module says beside it, its kind and its debug record; today's adapter has none, and
+ *  nothing in NuoCAD's behaviour depends on it. */
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
     readonly detail: string,
     readonly inputSummary: string,
+    readonly failure?: Failure,
   ) {
     super(`${operation}: ${detail}`);
   }
@@ -669,8 +714,8 @@ export interface GeometryKernel {
    *  the frame's), not a scaled profile; a taper that closes the profile before the far end is a KernelFailure. */
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
   /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). Faces of
-   *  the input keep their roles (`names.topology`, the body's topology), a round takes `names.blend(<edge role>)` of the
-   *  edge it replaced and a corner patch `names.blend(<corner role>)` (upstream `F<feature>:blend(<edge>)`); a face the
+   *  the input keep their roles (`names.topology`, the body's topology), a round takes `names.blend` of the role of the
+   *  edge it replaced and a corner patch of the corner's (upstream `F<feature>:blend(<edge>)`); a face the
    *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`.
    *  Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left of
    *  such an edge now is rounded, every piece of it. A hole or pocket the round runs over stays, open on the round; one that
@@ -682,21 +727,21 @@ export interface GeometryKernel {
   /** The end faces[1] of a solid made one half round between its parallel sides faces[0] and faces[2] (indices; upstream
    *  full_round), and the round's radius, half the distance between them. The end is flat with four straight edges, and may
    *  slope between the sides; its two other neighbours are flat and square to the edges taken away. The round takes
-   *  `names.blend(<the end's role>)`, every other face keeps its role; a hole the round runs over stays, open on it. A
+   *  `names.blend` of the end's role, every other face keeps its role; a hole the round runs over stays, open on it. A
    *  KernelFailure for other faces, a surface body, and where the round would not take the whole end or leave both sides. */
   fullRound(body: Body, faces: readonly [number, number, number], names?: FilletNames): { body: Body; topology: Topology; radius: number };
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
    *  name. Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left
    *  of such an edge now is chamfered, every piece of it. `size.corner` says how three bevels meet at a corner; one asked
-   *  to run to a point stays flat, with a `warning`, where the kernel cannot build the point. A
+   *  to run to a point stays flat, with the notice `cornerFlat`, where the kernel cannot build the point. A
    *  KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a seam, faces that meet
    *  smoothly) or the size does not fit. */
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; warning?: string };
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; notices?: readonly Notice[] };
   /** The body hollowed out, the faces in `open` (indices) left open; none leaves a closed cavity. The walls' faces meet at
    *  their intersections, sharp. The outer side of a wall keeps the role of the body's face, also where the walls grew
-   *  outward, its inner side takes `names.inner(<role>)`, and the rim round an opening the opened face's own role, numbered
-   *  where it falls apart; the opening has a side of its own, `names.opening(<role>)`, only where the opened face runs
+   *  outward, its inner side takes `names.inner` of that role, and the rim round an opening the opened face's own role, numbered
+   *  where it falls apart; the opening has a side of its own, `names.opening` of the role, only where the opened face runs
    *  smoothly into a wall. Every wall is checked to be `thickness` thick: a KernelFailure says why it cannot be (a round of
    *  just that radius, a body too thin), and refuses a surface body, a modeled thread, and opening every face. A body
    *  in several pieces is hollowed in the pieces with an opened face, in all when none is opened; `pieces` counts the
@@ -719,9 +764,9 @@ export interface GeometryKernel {
   /** The body's triangles within `tolerance` mm of its surface, their corners as exact as the kernel's own (tessellate's
    *  are rounded for the graphics card): what a rib's rays are cast at. */
   triangles(body: Body, tolerance: number): { readonly positions: Float64Array; readonly indices: Uint32Array };
-  /** Where a point lies against a solid's exact faces: in its material, on its skin (within the kernel's tolerance), or
-   *  outside. A mesh body and a surface body are refused. */
-  where(body: Body, p: Vec3): "in" | "on" | "out";
+  /** Where each of `points` lies against a solid's exact faces: in its material, on its skin (within the kernel's
+   *  tolerance), or outside. A mesh body and a surface body are refused. */
+  where(body: Body, points: readonly Vec3[]): ("in" | "on" | "out")[];
   /** The body with some of its flat, cylindrical and conical faces tilted `degrees` about where each meets the `neutral`
    *  plane, leaning in along `pull` and out against it (positive): a face's own `pull` is the direction in it that stays
    *  square to the line it turns about. Every face keeps its role. A KernelFailure when a face cannot be tilted so. */
@@ -743,8 +788,8 @@ export interface GeometryKernel {
    *  order). A KernelFailure for a surface body, and when the kernel cannot measure it. */
   signedDistances(body: Body, points: readonly Vec3[]): PointToSkin[];
   /** How many bytes the kernel's memory takes now; it never shrinks, and what was freed in it is used again. OCCT's ends
-   *  at 4 GB, and the kernel with it. Absent: a kernel without such a limit. */
-  memoryBytes?(): number;
+   *  at 4 GB, and the kernel with it. */
+  memoryBytes(): number;
   /** Whether face `i` of `a` and face `j` of `b` have an area in common: "same" where they face the same way there,
    *  "opposite" where they do not (a ball's outside and the wall of a hollow of its size), null for faces that only meet.
    *  A KernelFailure when the kernel can't tell. */
@@ -807,11 +852,13 @@ export interface GeometryKernel {
    *  second piece of one face, in position order); an edge along the cut is `trim:<face>`, the others keep their roles.
    *  A solid is refused (Trim cuts sheets). */
   trim(source: NamedBody, tool: TrimTool, keep: TrimKeep): { body: Body; topology: Topology };
-  /** A solid or surface body cut apart by `cuts`, one after another (upstream split_body). `group` puts the connected
-   *  pieces together into bodies, in the order the bodies are wanted (`had`: how many pieces the source is in; a piece in
-   *  no group is dropped); `sides`, when given, are the keys (SplitLump.key) there may be: a cut that would make only
-   *  another one is not made there. Faces keep their roles, those along a cut take `cut.role`. */
-  split(source: NamedBody, cuts: readonly SplitCut[], group: (lumps: readonly SplitLump[], had: number) => readonly (readonly number[])[], sides?: ReadonlySet<string>): { body: Body; topology: Topology }[];
+  /** A solid or surface body cut apart by `cuts`, one after another (upstream split_body), into its connected pieces.
+   *  `sides`, when given, are the keys (SplitLump.key) there may be: a cut that would make only another one is not made
+   *  there. Faces keep their roles, those along a cut take `cut.role`. */
+  split(source: NamedBody, cuts: readonly SplitCut[], sides?: readonly string[]): SplitLumps;
+  /** Pieces of one split made one body, whose faces and edges are named as any body's are. It shares no face or edge with
+   *  them, the body they were cut from or another such body. `edges`: the split's. */
+  joinLumps(lumps: readonly RoledBody[], edges: SplitEdges): { body: Body; topology: Topology };
   /** Face `face` of a body with holes taken away (upstream untrim): the inner loops with an edge through a point of
    *  `holes` (each point on one), or every one; `outer` also gives the face its surface's whole span back (a free-form
    *  surface's own bounds, an analytic surface's span of the face). `inPlace`: the face replaced in the body (a surface
@@ -941,7 +988,7 @@ export interface GeometryKernel {
    *  section is used where it lies, so the body passes through it and covers the whole path (a section part-way along
    *  is carried back to the start); it turns by `orientation`, and every corner of the path is a mitre: the walls run on
    *  and meet in the plane that halves the corner, and stretches of the path that pass through each other are joined.
-   *  Faces: the section's `wallRole` per wall (`#2`, `#3`… along a path of several pieces), `start` and `end` for
+   *  Faces: the section's `wallRole` of the curve per wall (`#2`, `#3`… along a path of several pieces), `start` and `end` for
    *  the caps of an open path (a closed path has none), and `mitre` for a part of a corner's plane that no other stretch
    *  covers. A sweep that crosses itself, or sweeps no volume, is a
    *  KernelFailure, never an invalid body. `twist` (degrees, within 1440 either way): the section turns that much about

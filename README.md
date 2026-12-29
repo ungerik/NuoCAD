@@ -335,6 +335,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS (NuoCAD's until 2026-12-28) and upstream's Rust solver, the LGPL, the toolchain |
 | [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` (not used by the app yet) built and measured against today's adapter |
+| [docs/kernel-api.md](docs/kernel-api.md) | The API of that module: requests, bodies, failures, what JSON cannot carry, and how a module is named, fetched and published |
 | [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver, which the app runs, and the OpenCascade module slice, which it does not use yet |
 | [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compared with PlaneGCS on NuoCAD's tests and recordings before it replaced it, which designs moved and what was decided |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
@@ -398,6 +399,10 @@ deployment.
 
 Each version becomes available under the Apache License 2.0 four years after its first public
 distribution under the BSL.
+
+The geometry kernel is licensed apart, so that other projects can use it: `kernel/`, `src/kernel/client/` and
+`src/kernel/generated/` are under the MIT licence or the Apache License 2.0 at your choice (SPDX: `MIT OR Apache-2.0`),
+its crate `kernel/geom-solidcore` under the Apache License 2.0 alone ([kernel/README.md](kernel/README.md)).
 
 ### Commercial licence
 

@@ -23,6 +23,7 @@ nuocad-kernel-geom = { path = "geom" }
 nuocad-kernel-geom-solidcore = { path = "geom-solidcore" }
 nuocad-kernel-occt = { path = "occt" }
 nuocad-kernel = { path = "ops" }
+schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }

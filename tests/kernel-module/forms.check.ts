@@ -1,11 +1,15 @@
 // Every request and every answer of the kernel module's interface once, through the types generated from the Rust ones.
 
 import { describe, expect, it } from "vitest";
-import { answerTo, formsOf, misfitOf } from "./conforms.js";
+import { everyCall } from "../kernel-gate/every.js";
+import { numbered, requestOf } from "../kernel-gate/wire.js";
+import { kernel as today } from "../support.js";
+import { answerTo, misfitOf } from "./conforms.js";
 import { everyOperation, FLAT, plate } from "./exercise.js";
 import { failureOf, holedPlates, MODULE_FOLDER, moduleFiles, openModule, stepFile } from "./module.js";
 import { KernelInstance } from "../../src/kernel/client/instance.js";
-import type { Failure } from "../../src/kernel/generated/api.js";
+import { FAMILIES, type Failure } from "../../src/kernel/generated/api.js";
+import { MODULE_METHODS } from "../../src/kernel/module.js";
 
 const kernel = await openModule();
 
@@ -18,7 +22,22 @@ describe("the module's interface", () => {
       const { ok: _, ...done } = result;
       expect(misfitOf(done, `Done<${answerTo(op)}>`), op).toBeNull();
     }
-    expect(new Set([...steps.map((s) => s.op), "fail"])).toEqual(new Set(formsOf("Request", "op")));
+    expect(new Set([...steps.map((s) => s.op), "fail"])).toEqual(new Set([...MODULE_METHODS, ...FAMILIES.session]));
+  });
+
+  // One it can't read is refused as such: its types would not be the ones the client's were generated from.
+  it("reads the request of every method, also of those it does not have yet", () => {
+    const others = everyCall(today, stepFile()).filter((c) => !(MODULE_METHODS as readonly string[]).includes(c.method));
+    expect(new Set(others.map((c) => c.method)).size).toBe(Object.values(FAMILIES).flat().length - FAMILIES.session.length - MODULE_METHODS.length);
+    const b = numbered();
+    for (const c of others) expect(failureOf(kernel, requestOf(b, c)).kind, c.method).toEqual({ type: "refused", refusal: "unsupported" });
+  });
+
+  it("takes a picked point that is no number for a place where no edge is", () => {
+    const { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT), nowhere = failureOf(kernel, { op: "fillet", body: kernel.idOf(body), edges: [[1e9, 0, 0]], radius: 1 });
+    const none = failureOf(kernel, { op: "fillet", body: kernel.idOf(body), edges: [[NaN, 0, 0]], radius: 1 });
+    expect(none.kind).toEqual(nowhere.kind);
+    expect(failureOf(kernel, { op: "fillet", body: kernel.idOf(body), edges: "all", radius: Infinity })).toMatchObject({ kind: { type: "refused", refusal: "input" }, detail: "every number must be finite, and radius is not" });
   });
 
   it("notices an answer of another form", () => {
@@ -87,6 +106,9 @@ describe("the module's interface", () => {
     const { body } = kernel.primitive({ kind: "box", size: [1, 1, 1] }, FLAT);
     const r = other.run({ op: "measure", body: kernel.idOf(body) });
     expect(r.ok ? null : r.failure.detail).toBe("the kernel holds no such body");
+    // Nor does it free one.
+    other.release(kernel.idOf(body));
+    expect(kernel.measure(body).volume_mm3).toBeCloseTo(1, 9);
     other.close();
     const closed = other.run({ op: "measure", body: kernel.idOf(body) });
     expect(closed.ok ? null : closed.failure.detail).toBe("the session is closed");

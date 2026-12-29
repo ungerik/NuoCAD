@@ -10,7 +10,7 @@ use crate::parts::{Places, faces_of, inside_any, open_edge_count, solid_count};
 use crate::trace;
 use nuocad_kernel_api::{BooleanOperation, FaceOrigin, Topology, Vec3};
 use nuocad_kernel_geom::vec3::{along, unit};
-use nuocad_kernel_occt::{Boolean, BooleanKind, Code, Image, Kind, Shape, Shapes, compound, face_on, shell, solid_of_shell};
+use nuocad_kernel_occt::{Boolean, BooleanKind, Code, Image, Kind, Shape, Shapes, clear_alerts, compound, face_on, shell, solid_of_shell};
 use std::cell::OnceCell;
 
 /// The angle (radians) under which faces a boolean leaves side by side are merged.
@@ -107,6 +107,8 @@ fn combined(operation: BooleanOperation, target: Operand, tools: &[Operand], sum
     if !made.body.is_valid()? {
         return Err(not_built("boolean", UNRESOLVED, summary));
     }
+    // It is sound: what OCCT warned of is no cause of a later failure.
+    clear_alerts();
     let topology = trace::stage("name the parts", || named(&made, &several))?;
     Ok(Answer { body: Some(made.body), topology, pieces, origins: made.origins })
 }
@@ -142,7 +144,9 @@ fn through_union(made: &[FaceOrigin], union: &[FaceOrigin]) -> Vec<FaceOrigin> {
 fn built(kind: BooleanKind, args: &[&Shape], tools: &[&Shape], merge: bool, errors: impl Fn() -> Fault, invalid: impl Fn() -> Fault) -> Result<Boolean> {
     let mut builder =
         trace::stage("intersect", || Boolean::new(kind, args, tools, 0.0, true)).map_err(|e| if e.code == Code::NotBuilt { errors() } else { e.into() })?;
-    if !trace::check(format!("the {} is a valid shape", word(kind)), trace::stage("check", || builder.shape()?.is_valid())?) {
+    let bare = builder.shape()?;
+    trace::built(&bare);
+    if !trace::check(format!("the {} is a valid shape", word(kind)), trace::stage("check", || bare.is_valid())?) {
         return Err(invalid());
     }
     trace::stage("merge", || builder.simplify(merge, UNIFY_ANGLE))?;
@@ -151,7 +155,9 @@ fn built(kind: BooleanKind, args: &[&Shape], tools: &[&Shape], merge: bool, erro
 
 /// The join of two shapes a feature is made of, refused as `invalid` says where OCCT could not resolve it.
 pub fn merged_fuse(a: &Shape, b: &Shape, invalid: impl Fn() -> Fault) -> Result<Shape> {
-    Ok(built(BooleanKind::Fuse, &[a], &[b], true, &invalid, &invalid)?.shape()?)
+    let joined = built(BooleanKind::Fuse, &[a], &[b], true, &invalid, &invalid)?.shape()?;
+    clear_alerts();
+    Ok(joined)
 }
 
 /// One boolean of `args` with `tools`. `merge`: whether faces side by side on one surface become one.

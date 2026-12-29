@@ -16,7 +16,7 @@ import { SolverCrashed, SolverRestarting } from "../src/sketch/solver.js";
 const BUILD: SketchBuildInfo = { id: "0123456789abcdef", solver: "a commit", kernel: "0.0.0", rust: "1.101", flags: "" };
 type Solve = { op: "solveSketch" } & SolveSketch;
 const EMPTY: Solve = { op: "solveSketch", sketch: { points: [], curves: [], constraints: [] } };
-const DEBUG = { call: null, panic: null, stages: [], attempts: [], checks: [], messages: [], memoryBytes: 65536, liveBodies: null, build: BUILD.id };
+const DEBUG = { call: null, panic: null, stages: [], attempts: [], checks: [], given: [], built: null, messages: [], memoryBytes: 65536, liveBodies: null, build: BUILD.id };
 
 /** An instance as the file is one: its text goes through its memory, by address and length. `answer` gets each request;
  *  what it throws is a trap. `panicked` is what the panic left written, `asked` what the instance says when it is asked. */
@@ -209,7 +209,7 @@ describe("SketchSolver over the sketch solver's file", () => {
   });
 
   it("starts from the last solved state where the sketch does not solve as it stands", () => {
-    const conflict = failure({ type: "notBuilt", alerts: [{ code: "conflict", parts: ["k1", "k1"] }] }), last = drawn(20);
+    const conflict = failure({ type: "notBuilt", alerts: [{ code: "conflict", parts: [], constraints: ["k1", "k1"] }] }), last = drawn(20);
     pointById(last, "b").pos = [0, 30];
     let looked = 0;
     const solved = () => (looked++, last);
@@ -220,7 +220,7 @@ describe("SketchSolver over the sketch solver's file", () => {
     // It is looked up only then, and what the sketch as it stands failed for is what is said.
     solverOf(1).solver.solve(drawn(), { solved });
     expect(looked).toBe(1);
-    const both = solverOf(conflict, failure({ type: "notBuilt", alerts: [{ code: "conflict", parts: ["k2"] }] }));
+    const both = solverOf(conflict, failure({ type: "notBuilt", alerts: [{ code: "conflict", parts: [], constraints: ["k2"] }] }));
     expect(both.solver.solve(drawn(), { solved })).toMatchObject({ status: "failed", dof: -1, conflicting: ["k1"] });
     // Without such a state, and while something is held or dragged, it is one question.
     for (const options of [{ solved: () => undefined }, { solved, hold: ["b"] }, { solved, holdRadii: ["c1"] }, { solved, toward: { points: [["b", [1, 1]]] as const } }]) {

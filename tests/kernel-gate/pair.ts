@@ -4,14 +4,18 @@
 // here instead would be caught by the code under test, as a kernel's own refusal is.
 //
 // Bodies are kept in pairs: each body today's adapter returns is remembered with the second adapter's body from the same
-// place of the same result, and a later call hands each adapter its own.
+// place of the same result, and a later call hands each adapter its own. A second adapter that has only some of the methods
+// can take over what the others made (carried.ts): every call of a method it has is then compared, whatever made its
+// bodies, and the report says how many calls were left to today's adapter.
 
 import { isMeshBody } from "../../src/kernel/meshbody.js";
 import type { Body, GeometryKernel } from "../../src/kernel/types.js";
 import type { SecondAdapter } from "./adapter.js";
+import { bytesOf, partsOf, type Carrying } from "./carried.js";
 import { bodiesIn, exchangeBodies } from "./bodies.js";
-import { compareBodies, Comparison, newTally, outcomeOf, RULES, sameEnd, type Outcome, type Reader, type Tally } from "./compare.js";
-import { METHODS, type Method, type SliceMethod } from "./methods.js";
+import { compareBodies, Comparison, newTally, outcomeOf, sameEnd, type Outcome, type Reader, type Tally } from "./compare.js";
+import { RULES } from "./families/index.js";
+import { METHODS, type Method } from "./methods.js";
 
 export interface MethodTally extends Tally {
   calls: number;
@@ -21,9 +25,15 @@ export interface MethodTally extends Tally {
   bodies: number;
   /** Calls whose results differ. */
   different: number;
+  /** Bodies today's adapter handed over before its calls, those handed over again among them. */
+  carried: number;
+  /** Calls that ran on today's adapter only: the second has not the method, or not yet what the call needs of it. */
+  left: number;
+  /** Reads of bodies it made that the second adapter does not have for such a body yet, and that were not compared. */
+  unread: number;
 }
 
-export const newMethodTally = (): MethodTally => ({ ...newTally(), calls: 0, refused: 0, bodies: 0, different: 0 });
+export const newMethodTally = (): MethodTally => ({ ...newTally(), calls: 0, refused: 0, bodies: 0, different: 0, carried: 0, left: 0, unread: 0 });
 
 /** What a run compared, by method. */
 export type Tallies = Partial<Record<Method, MethodTally>>;
@@ -85,8 +95,17 @@ export function alone(second: SecondAdapter, watch: Watch, disturb = false): Geo
   }) as GeometryKernel;
 }
 
-/** Today's adapter and the second side by side. `disturb` runs before every call of either: see SecondAdapter. */
-export function pair<K extends GeometryKernel>(today: K, second: SecondAdapter, watch: Watch, disturb?: () => void): K {
+export interface Pairing {
+  /** Runs before every call of either: see SecondAdapter. */
+  readonly disturb?: (() => void) | undefined;
+  /** Leaves the methods the second adapter has not to today's, and hands their bodies over. */
+  readonly carry?: boolean;
+}
+
+/** Today's adapter and the second side by side. */
+export function pair<K extends GeometryKernel>(today: K, second: SecondAdapter, watch: Watch, { disturb, carry = false }: Pairing = {}): K {
+  if (carry && !second.carrying) throw new Error(`${second.name} takes no bodies over (tests/kernel-gate/adapter.ts, carrying)`);
+  const carrying = carry ? second.carrying! : null;
   const theirs = new WeakMap<Body, Body>();
   let call = 0;
 
@@ -99,12 +118,34 @@ export function pair<K extends GeometryKernel>(today: K, second: SecondAdapter, 
     throw new Unpaired();
   };
 
+  /** Gives the second adapter a body for each of today's in `args`, and sees that the two sides share the same parts. The
+   *  bodies both adapters made themselves stay as long as they do. */
+  const handOver = (args: readonly unknown[], { take, parts }: Carrying, tally: MethodTally): void => {
+    const own = [...new Set(bodiesIn(args).map((x) => x.body))].filter((b) => !isMeshBody(b));
+    const over = (bodies: readonly Body[]) => {
+      const taken = take(bodies, () => bytesOf(bodies));
+      if (taken.length !== bodies.length) throw new Error(`${second.name} took ${bodies.length} bodies over and has ${taken.length}`);
+      bodies.forEach((b, i) => theirs.set(b, taken[i]!));
+      tally.carried += bodies.length;
+    };
+    const alike = () => own.length < 2 || partsOf(own) === parts(own.map(other));
+    const missing = own.filter((b) => !theirs.has(b));
+    if (missing.length) over(missing);
+    if (alike()) return;
+    over(own);
+    if (!alike()) throw new Error("bodies handed over together do not share the parts they share on today's adapter");
+  };
+
   return withMethods(today, (m) => {
     const ours = calling(today, m);
+    if (m === "memoryBytes" && carrying) return () => today.memoryBytes();
     const their = second.methods.includes(m) ? calling(second.kernel, m) : undefined;
-    if (!ours || !their) return outside(watch, second, m);
-    const rule = RULES[m as SliceMethod] as ((c: Comparison, a: unknown, b: unknown, args: readonly unknown[]) => void) | undefined;
-    if (!rule) throw new Error(`the harness has no rule to compare GeometryKernel.${m} by (tests/kernel-gate/compare.ts RULES)`);
+    if (!ours || (!their && !carrying)) return outside(watch, second, m);
+    if (!their) return (...args) => {
+      watch.of(m).left++;
+      return ours.apply(today, args);
+    };
+    const rule = RULES[m as keyof typeof RULES] as (c: Comparison, a: unknown, b: unknown, args: readonly unknown[]) => void;
     return (...args) => {
       const n = ++call, tally = watch.of(m), c = new Comparison(tally);
       tally.calls++;
@@ -113,17 +154,25 @@ export function pair<K extends GeometryKernel>(today: K, second: SecondAdapter, 
         watch.report(`call ${n}, ${m}:\n${c.lines.map((l) => `  ${l}`).join("\n")}`);
       };
       // The second adapter's arguments first: today's adapter may not have made a body in them.
-      const handed = outcomeOf(() => exchangeBodies(args, other));
+      const handed = outcomeOf(() => {
+        if (carrying) handOver(args, carrying, tally);
+        return exchangeBodies(args, other);
+      });
       disturb?.();
       const a = outcomeOf(() => ours.apply(today, args));
       if ("thrown" in handed) {
-        if (!(handed.thrown instanceof Unpaired)) throw handed.thrown;
-        c.say("a body in its arguments was made by neither adapter, or by a call the second adapter refused: the call ran on today's adapter only");
+        if (!carrying && !(handed.thrown instanceof Unpaired)) throw handed.thrown;
+        c.say(carrying ? `its bodies can't be handed over (${String(handed.thrown)}): the call ran on today's adapter only` : "a body in its arguments was made by neither adapter, or by a call the second adapter refused: the call ran on today's adapter only");
         differs();
         return given(a);
       }
       disturb?.();
       const b = outcomeOf(() => their.apply(second.kernel, handed.value as unknown[]));
+      if (carrying?.lacks && "thrown" in b && carrying.lacks(b.thrown)) {
+        tally.calls--;
+        tally.left++;
+        return given(a);
+      }
       if (sameEnd(c, a, b)) {
         const x = (a as { value: unknown }).value;
         // A result of another form than the interface's must not throw into the command that asked: it is a difference.
@@ -139,7 +188,7 @@ export function pair<K extends GeometryKernel>(today: K, second: SecondAdapter, 
               continue;
             }
             tally.bodies++;
-            compareBodies(c, today, body, second.kernel as Reader, twin);
+            tally.unread += compareBodies(c, today, body, second.kernel as Reader, twin, carrying?.lacks);
           }
           for (const path of its.keys()) c.say(`no body at ${path || "the result"}, where the second adapter's result has one`);
         });

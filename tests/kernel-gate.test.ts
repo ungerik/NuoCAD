@@ -87,7 +87,7 @@ describe("two adapters that agree", () => {
   it("still agree when unrelated memory is allocated before every call", () => {
     const watch = new Watch(), disturb = disturbance();
     let times = 0;
-    const k = pair(kernel, wrong({}), watch, () => (times++, disturb()));
+    const k = pair(kernel, wrong({}), watch, { disturb: () => (times++, disturb()) });
     halves(k);
     expect(watch.take()).toBeNull();
     expect(times).toBe(6);
@@ -502,5 +502,14 @@ describe("the outcome of a run of the set", () => {
     expect(verdict([file("tests/s.test.ts", "passed", {})], [], ["tests/s.test.ts"]).notRun).toHaveLength(2);
     expect(verdict([], [], ["tests/none.test.ts"])).toMatchObject({ ok: false, notRun: [], noMember: ["tests/none.test.ts"] });
     expect(verdict([A], [report()], ["tests/a.test.ts", "tests/tpyo.test.ts"])).toMatchObject({ ok: false, noMember: ["tests/tpyo.test.ts"] });
+  });
+
+  it("is none when a run of every test compared no call", () => {
+    const every = (reports: readonly GateReport[]) => verdictOf(null, { testResults: [A] }, reports, [], "/repo", 0).ok;
+    expect(every([report()])).toBe(true);
+    expect(every([])).toBe(false);
+    // A file's setup can call the kernel though every test of it is skipped.
+    expect(verdictOf(null, { testResults: [file("tests/a.test.ts", "passed", { "a one": "skipped" })] }, [report()], [], "/repo", 0).ok).toBe(false);
+    expect(every([{ ...report(), tallies: { measure: { ...newMethodTally(), left: 2 } } }])).toBe(false);
   });
 });

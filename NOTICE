@@ -8,6 +8,14 @@ required for any external offering, free or paid, made available to third
 parties outside your organization (erik@erikunger.com, https://unger.software/).
 The third-party material below keeps its own licence.
 
+NuoCAD's geometry kernel is licensed apart: the folders kernel/,
+src/kernel/client/ and src/kernel/generated/ are under the MIT License or the
+Apache License, Version 2.0, at your choice (kernel/LICENSE-MIT,
+kernel/LICENSE-APACHE), except for the crate kernel/geom-solidcore, which is
+under the Apache License, Version 2.0 alone. What the kernel takes from others,
+with their notices, is in kernel/NOTICE. The rest of src/kernel/, which connects
+the kernel to NuoCAD, is part of NuoCAD and under the Business Source License.
+
 This repository ports vocabulary, semantics, test data and selected code from
 SolidCraft (https://github.com/tangency-labs/solidcraft), which is licensed under
 MIT OR Apache-2.0 and whose MIT notice is reproduced below, except for solidcore,

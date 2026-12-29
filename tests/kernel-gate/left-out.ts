@@ -15,6 +15,10 @@ export const LEFT_OUT: readonly { readonly file: string; readonly name: string; 
   { file: "tests/ui-datums.test.ts", name: "", reason: "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it" },
 ];
 
+/** Tests that a comparison on every test (scripts/kernel/compare.ts --every-test) skips: a call in them ends otherwise on
+ *  two adapters for a reason that lies in the test. */
+export const NOT_COMPARED: typeof LEFT_OUT = LEFT_OUT.filter((x) => x.name);
+
 /** Tests that call only the slice's methods, too, but on a kernel they start themselves, as an embedding app or a server
  *  does (loadCadRuntime, loadParts), and not on the one of tests/support.ts that the harness replaces. They run on today's
  *  adapter whatever KERNEL says. Found on 2026-12-27 by recording every kernel that starts in the tests' own process; what

@@ -3,7 +3,7 @@
 //! src/kernel/client/instance.ts.
 
 use nuocad_kernel::Session;
-use nuocad_kernel_api::{BodyId, Budget, Buffer, Failure, FailureKind, Refusal, Request, put_in, take_out};
+use nuocad_kernel_api::{BodyId, Budget, Buffer, DebugRecord, Failure, FailureKind, Refusal, Request, json, put_in, take_out};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -12,7 +12,7 @@ thread_local! {
 }
 
 /// One piece of an answer: where it lies, how many bytes it has, and what kind of numbers (1: bytes, 2: 32-bit floats,
-/// 3: 32-bit unsigned).
+/// 3: 32-bit unsigned, 4: 64-bit floats).
 #[repr(C)]
 pub struct Part {
     at: *const u8,
@@ -44,6 +44,7 @@ fn reply(text: String, buffers: Vec<Buffer>) -> *mut Reply {
         Buffer::U8(x) => part(x, 1),
         Buffer::F32(x) => part(x, 2),
         Buffer::U32(x) => part(x, 3),
+        Buffer::F64(x) => part(x, 4),
     }));
     Box::into_raw(Box::new(Reply { parts: parts.as_ptr(), count: parts.len() as u32, held: Held { _text: text, _buffers: buffers, _parts: parts } }))
 }
@@ -110,7 +111,13 @@ pub extern "C" fn nuocad_release(session: u32, serial: f64) {
 
 fn refused(detail: String) -> Box<Failure> {
     let kind = FailureKind::Refused { refusal: Refusal::Request };
-    Box::new(Failure { operation: "request".into(), kind, detail, input: String::new(), debug: Default::default() })
+    Box::new(Failure {
+        operation: "request".into(),
+        kind,
+        detail,
+        input: String::new(),
+        debug: DebugRecord { build: nuocad_kernel::build_info().id, ..Default::default() },
+    })
 }
 
 /// Runs a request: `text` is its JSON, `buffers` the address and length of each buffer it names. `deadline_ms` below 0
@@ -130,22 +137,29 @@ pub unsafe extern "C" fn nuocad_run(session: u32, text: *mut u8, length: u32, bu
     let answer = SESSIONS.with_borrow_mut(|(_, all)| {
         let session = all.get_mut(&session).ok_or_else(|| refused("the session is closed".into()))?;
         let request: Request = serde_json::from_slice(&text).map_err(|e| refused(format!("the request cannot be read: {e}")))?;
-        session.run(request, budget)
+        drop(take_out());
+        let operation = request.op();
+        let done = session.run(request, budget)?;
+        let text = json::text(&done).map_err(|place| session.not_finite(operation, &place, done.spent.ms));
+        session.answered();
+        text
     });
     put_in(Vec::new());
-    drop(take_out());
-    let text = match &answer {
-        Ok(done) => serde_json::to_string(done).map(|t| format!("{{\"ok\":true,{}", &t[1..])),
-        Err(failure) => serde_json::to_string(failure).map(|t| format!("{{\"ok\":false,\"failure\":{t}}}")),
+    let text = match answer {
+        Ok(done) => format!("{{\"ok\":true,{}", &done[1..]),
+        Err(failure) => {
+            drop(take_out());
+            // Its numbers are times and counts.
+            format!("{{\"ok\":false,\"failure\":{}}}", json::text(&failure).unwrap_or_else(|_| "null".into()))
+        }
     };
-    // Only a map without text keys fails here, and none of the types holds one. A number that is none is written as null.
-    reply(text.expect("an answer is written as JSON"), take_out())
+    reply(text, take_out())
 }
 
 /// What the module was built from, as a reply.
 #[unsafe(no_mangle)]
 pub extern "C" fn nuocad_build_info() -> *mut Reply {
-    reply(serde_json::to_string(&nuocad_kernel::build_info()).expect("the build information is written as JSON"), Vec::new())
+    reply(json::text(&nuocad_kernel::build_info()).expect("it has no numbers"), Vec::new())
 }
 
 /// # Safety

@@ -20,7 +20,16 @@ for (const s of (parseAst(text, { lang: "ts" }) as unknown as { body: Node[] }).
 type Bound = ReadonlyMap<string, readonly [Node, Bound]>;
 const NONE: Bound = new Map();
 const shown = (v: unknown) => (JSON.stringify(v) ?? String(v)).slice(0, 80);
-const ARRAYS: Record<string, unknown> = { Uint8Array, Float32Array, Uint32Array };
+const ARRAYS: Record<string, unknown> = { Uint8Array, Float32Array, Float64Array, Uint32Array };
+
+/** The fields of an object type, one named elsewhere or one put together from several. */
+function membersOf(type: Node): readonly Node[] {
+  if (type.type === "TSIntersectionType") return (type.types as Node[]).flatMap(membersOf);
+  if (type.type === "TSTypeLiteral") return type.members as Node[];
+  const named = type.type === "TSTypeReference" ? TYPES.get(nameOf(type.typeName)) : undefined;
+  if (!named || named.params.length) throw new Error(`an intersection with a type of the kind ${type.type}`);
+  return membersOf(named.body);
+}
 
 function misfit(value: unknown, type: Node, at: string, bound: Bound): string | null {
   const wrong = (what: string) => `${at}: ${shown(value)} is not ${what}`;
@@ -28,6 +37,7 @@ function misfit(value: unknown, type: Node, at: string, bound: Bound): string | 
     case "TSNumberKeyword": return typeof value === "number" && Number.isFinite(value) ? null : wrong("a number");
     case "TSStringKeyword": return typeof value === "string" ? null : wrong("a text");
     case "TSBooleanKeyword": return typeof value === "boolean" ? null : wrong("true or false");
+    case "TSUnknownKeyword": return null;
     case "TSNullKeyword": return value === null ? null : wrong("null");
     case "TSLiteralType": return value === (type.literal as Node).value ? null : wrong(shown((type.literal as Node).value));
     case "TSParenthesizedType": case "TSTypeOperator": return misfit(value, type.typeAnnotation as Node, at, bound);
@@ -41,10 +51,10 @@ function misfit(value: unknown, type: Node, at: string, bound: Bound): string | 
       const all = (type.types as Node[]).map((t) => misfit(value, t, at, bound));
       return all.includes(null) ? null : `${at}: ${shown(value)} is of no form of ${all.length}: ${all.map((w) => w!.slice(at.length)).join("; ").slice(0, 600)}`;
     }
-    case "TSTypeLiteral": {
+    case "TSIntersectionType": case "TSTypeLiteral": {
       if (typeof value !== "object" || value === null || Array.isArray(value)) return wrong("an object");
       const left = new Map(Object.entries(value));
-      for (const m of type.members as Node[]) {
+      for (const m of membersOf(type)) {
         const key = nameOf(m.key);
         if (!left.has(key)) {
           if (!m.optional) return `${at}.${key} is missing`;
@@ -90,12 +100,4 @@ export function answerTo(op: string): string {
   if (!member) throw new Error(`Answers has no ${op}`);
   const a = (member.typeAnnotation as Node).typeAnnotation as Node & { start: number; end: number };
   return text.slice(a.start, a.end);
-}
-
-/** The forms of a union that is told by a field, by that field's value. */
-export function formsOf(name: string, field: string): string[] {
-  return (TYPES.get(name)!.body.types as Node[]).map((t) => {
-    const m = (t.members as Node[]).find((m) => nameOf(m.key) === field)!;
-    return String((((m.typeAnnotation as Node).typeAnnotation as Node).literal as Node).value);
-  });
 }

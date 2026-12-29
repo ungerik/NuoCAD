@@ -11,8 +11,8 @@
 
 import { edgeDefects } from "../../src/kernel/tessellation.js";
 import { TOLERANCES } from "../../src/ops/player.js";
-import { KernelFailure, type Body, BooleanResult, DisplayTessellation, FaceSurface, GeometryKernel, Measures, StepRead, Tessellation, Topology, Vec3 } from "../../src/kernel/types.js";
-import type { SliceMethod } from "./methods.js";
+import { KernelFailure, type Body, DisplayTessellation, FaceSurface, GeometryKernel, Measures, Tessellation, Topology, Vec3 } from "../../src/kernel/types.js";
+import type { Method } from "./methods.js";
 
 /** The numbers compared: how many, how many of them the same bit for bit, and the most of its tolerance one used up. */
 export interface Tally {
@@ -59,7 +59,7 @@ export class Comparison {
   }
 
   /** Counts how many of a mesh's numbers are the same bit for bit; how far others may lie is for `mesh` to say. */
-  private bits(a: Float32Array, b: Float32Array): void {
+  private bits(a: Places, b: Places): void {
     this.tally.values += a.length;
     a.forEach((x, i) => Object.is(x, b[i]) && this.tally.identical++);
   }
@@ -87,6 +87,22 @@ export class Comparison {
   fields(what: string, a: object, b: object): boolean {
     const had = (x: object) => Object.entries(x).filter(([, v]) => v !== undefined).map(([k]) => k).sort();
     return this.exact(`${what}, its fields`, had(a), had(b));
+  }
+
+  /** Two results of plain data, field by field: texts, truths and nulls the same, numbers as `units` says for the field
+   *  they stand in, or for the nearest one round it that is named there; places and lengths in mm where none is. A body is
+   *  left to compareBodies. */
+  like(what: string, a: unknown, b: unknown, units: Readonly<Record<string, "exact" | "relative">> = {}, unit: "exact" | "relative" | "mm" = "mm"): void {
+    if (typeof a === "number" && typeof b === "number") return void this[unit](what, a, b);
+    if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return void this.exact(what, a, b);
+    if (Array.isArray(a) && Array.isArray(b)) {
+      // Numbers of one place are shown together.
+      if (a.length && [...a, ...(b as unknown[])].every((x) => typeof x === "number")) return void this[unit](what, a as number[], b as number[]);
+      if (this.exact(`${what}, how many`, a.length, b.length)) a.forEach((x, i) => this.like(`${what} ${i}`, x, b[i], units, unit));
+      return;
+    }
+    if ((a as Partial<Body>).__brand === "Body" || !this.fields(what, a, b)) return;
+    for (const [k, x] of Object.entries(a)) this.like(`${what}, ${k}`, x, (b as Record<string, unknown>)[k], units, units[k] ?? unit);
   }
 
   /** Two lists of named geometry, place by place: same length, same names, each name at the same place. */
@@ -154,7 +170,7 @@ export class Comparison {
    *  way with the same area, about as many triangles, and the same volume enclosed; a print mesh as closed as the other; a
    *  display mesh's normals on the side its triangles face, and its edges' lines along the same path. Two meshers may cut
    *  a face into other triangles; that is counted (`sameMeshes`) and no difference. */
-  mesh(a: Tessellation, b: Tessellation, tolerance: number): void {
+  mesh(a: Mesh, b: Mesh, tolerance: number): void {
     if (!this.exact("purpose", a.purpose, b.purpose)) return;
     this.tally.meshes++;
     const faults = [faultOf(a), faultOf(b)];
@@ -162,7 +178,9 @@ export class Comparison {
     const display = a.purpose === "display" && b.purpose === "display" ? { a, b } : null;
     this.bits(a.positions, b.positions);
     if (display) this.bits(display.a.normals, display.b.normals), this.bits(display.a.lines, display.b.lines);
-    const close = (x: Float32Array, y: Float32Array, t: number) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]!) <= Math.max(t, 1e-6 * Math.abs(v)));
+    // 32-bit places are off by up to 1e-7 of their size.
+    const rounding = a.positions instanceof Float64Array && b.positions instanceof Float64Array ? 1e-12 : 1e-6;
+    const close = (x: Places, y: Places, t: number) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]!) <= Math.max(t, rounding * Math.abs(v)));
     if (close(a.positions, b.positions, TOLERANCES.mm) && a.indices.length === b.indices.length && a.indices.every((v, i) => v === b.indices[i]) && (!display || (close(display.a.normals, display.b.normals, 1e-4) && close(display.a.lines, display.b.lines, TOLERANCES.mm)))) this.tally.sameMeshes++;
 
     // The same OCCT meshes alike. Far fewer triangles are a mesh coarser than was asked for, which nothing below sees.
@@ -173,8 +191,8 @@ export class Comparison {
     if (a.purpose === "print") this.exact("open edges of the print mesh", p.open, q.open);
     this.exact("edges of the mesh that two triangles run the same way", p.overShared, q.overShared);
 
-    // A mesh lies within `tolerance` of its surface, and 32-bit places are off by up to 1e-7 of their size.
-    const reach = (p: readonly number[]) => 2 * tolerance + TOLERANCES.mm + 1e-6 * Math.max(...p.map(Math.abs));
+    // A mesh lies within `tolerance` of its surface.
+    const reach = (p: readonly number[]) => 2 * tolerance + TOLERANCES.mm + rounding * Math.max(...p.map(Math.abs));
     const spans = (what: string, x: Part, y: Part, xs: (k: number) => Point, ys: (k: number) => Point): number[] | null => {
       this.mm(`${what}, its middle`, x.middle, y.middle);
       const p = boxOf(x, xs), q = boxOf(y, ys);
@@ -230,6 +248,9 @@ export class Comparison {
   }
 }
 
+type Places = Float32Array | Float64Array;
+/** A mesh for the screen or a file, or one whose places are in double precision (`triangles`). */
+type Mesh = Tessellation | (Omit<Extract<Tessellation, { readonly purpose: "print" }>, "positions"> & { readonly positions: Float64Array });
 type Point = [number, number, number];
 interface Range { readonly start: number; readonly count: number }
 type Part = Range & { readonly middle: Vec3 };
@@ -240,7 +261,7 @@ const apart = (a: number, b: number): number => (typeof a === "number" && typeof
 const diagonal = (box: readonly number[]) => Math.hypot(box[3]! - box[0]!, box[4]! - box[1]!, box[5]! - box[2]!);
 
 const describe = (x: { index: number; role: string; of?: string | undefined; also?: readonly string[] | undefined; mixed?: true | undefined }) => `\`${x.role}\`${x.of === undefined ? "" : ` of ${x.of}`}${x.also ? ` with ${x.also.join(", ")}` : ""}${x.mixed ? " (mixed)" : ""}`;
-const vertex = (xs: Float32Array, k: number): Point => [xs[3 * k]!, xs[3 * k + 1]!, xs[3 * k + 2]!];
+const vertex = (xs: Places, k: number): Point => [xs[3 * k]!, xs[3 * k + 1]!, xs[3 * k + 2]!];
 
 /** The box of the points a range of a mesh holds; null for an empty one. */
 function boxOf(range: Range, point: (k: number) => Point): number[] | null {
@@ -285,7 +306,7 @@ function length(x: Range, xs: (k: number) => Point): number {
 }
 
 /** A triangle's corners, and the cross product of two of its sides: twice its area, on the side it faces. */
-function triangle(m: Tessellation, i: number): { readonly corners: readonly [Point, Point, Point]; readonly cross: Point } {
+function triangle(m: Mesh, i: number): { readonly corners: readonly [Point, Point, Point]; readonly cross: Point } {
   const [a, b, c] = [0, 1, 2].map((k) => vertex(m.positions, m.indices[i + k]!)) as [Point, Point, Point];
   const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const, w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
   return { corners: [a, b, c], cross: [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] };
@@ -309,7 +330,7 @@ function astray(m: DisplayTessellation, f: Range): { readonly long: number; read
 
 /** Why a mesh can't be read, or null: a place that is no number, a triangle on a point that isn't there, or faces that
  *  don't share out the triangles among them. */
-function faultOf(m: Tessellation): string | null {
+function faultOf(m: Mesh): string | null {
   const points = m.positions.length / 3;
   if (!Number.isInteger(points) || !m.positions.every(Number.isFinite)) return "its points are no numbers";
   if (m.indices.length % 3 || !m.indices.every((k) => k < points)) return "a triangle names a point that is not there";
@@ -327,7 +348,7 @@ function faultOf(m: Tessellation): string | null {
 }
 
 /** The sum of a face's triangles as vectors, half the cross product of two sides each, and the sum of their areas. */
-function facing(m: Tessellation, f: Range): number[] {
+function facing(m: Mesh, f: Range): number[] {
   const sum = [0, 0, 0, 0];
   for (let i = f.start; i < f.start + f.count; i += 3) {
     const { cross } = triangle(m, i);
@@ -339,7 +360,7 @@ function facing(m: Tessellation, f: Range): number[] {
 
 /** The area of a range of a mesh's triangles, what they enclose with the point `from` (those turned inside out count
  *  against it), and how far from there they reach. */
-function enclosed(m: Tessellation, from: Point, range: Range): { volume: number; area: number; reach: number } {
+function enclosed(m: Mesh, from: Point, range: Range): { volume: number; area: number; reach: number } {
   let volume = 0, area = 0, reach = 0;
   for (let i = range.start; i < range.start + range.count; i += 3) {
     const { corners: [a], cross } = triangle(m, i), r = [a[0] - from[0], a[1] - from[1], a[2] - from[2]] as const;
@@ -386,62 +407,32 @@ export function sameEnd<A, B>(c: Comparison, a: Outcome<A>, b: Outcome<B>): b is
 }
 
 /** Compares one body made by both adapters, read by each from its own: what it measures, its faces, edges and corners
- *  with their places, and the surface of each face. A role the operation gave holds the geometry its index names here. */
-export function compareBodies(c: Comparison, first: Reader, a: Body, second: Reader, b: Body): void {
+ *  with their places, and the surface of each face. A role the operation gave holds the geometry its index names here.
+ *  Returns how many of the three the second adapter does not have for this body yet, as `lacks` tells from its refusal:
+ *  those are not compared. */
+export function compareBodies(c: Comparison, first: Reader, a: Body, second: Reader, b: Body, lacks?: (thrown: unknown) => boolean): number {
+  let unread = 0;
   const read = <T>(what: string, f: (k: Reader, body: Body) => T, compare: (x: T, y: T) => void) => {
     const had = c.lines.length, x = outcomeOf(() => f(first, a)), y = outcomeOf(() => f(second, b));
+    if ("thrown" in y && lacks?.(y.thrown)) return void unread++;
     if (sameEnd(c, x, y)) compare((x as { value: T }).value, y.value);
     if (c.lines.length > had) c.lines.splice(had, 0, `the body's ${what}:`);
   };
   read("measures", (k, body) => k.measure(body), (x, y) => c.measures(x, y));
   read("faces, edges and corners", (k, body) => k.topology(body), (x, y) => c.topology(x, y));
   read("surfaces", (k, body) => k.faceSurfaces(body), (x, y) => c.surfaces(x, y));
+  return unread;
 }
 
 export type Reader = Pick<GeometryKernel, "measure" | "topology" | "faceSurfaces">;
 
-type Rule<M extends SliceMethod> = (c: Comparison, a: ReturnType<GeometryKernel[M]>, b: ReturnType<GeometryKernel[M]>, args: readonly unknown[]) => void;
+/** How two results of a method are compared, beside the bodies in them, which compareBodies reads. The rules stand in one
+ *  file for each family of methods (tests/kernel-gate/families/). */
+export type Rule<M extends Method> = (c: Comparison, a: ReturnType<GeometryKernel[M]>, b: ReturnType<GeometryKernel[M]>, args: readonly unknown[]) => void;
+export type Rules<M extends Method> = { readonly [K in M]: Rule<K> };
 
-type Made = { readonly body: Body; readonly topology: Topology };
-const made = (c: Comparison, a: Made, b: Made) => {
+/** The rule of a method that makes one body and names its parts. */
+export const made = (c: Comparison, a: { readonly topology: Topology }, b: { readonly topology: Topology }): void => {
   c.fields("the result", a, b);
   c.topology(a.topology, b.topology);
-};
-
-/** How the results of each method are compared, beside the bodies in them, which compareBodies reads. A method that joins
- *  the comparison (step KM2's families) gets its rule here; the harness refuses one without. */
-export const RULES: { readonly [M in SliceMethod]: Rule<M> } = {
-  primitive: made,
-  extrude: made,
-  fillet: made,
-  boolean: (c, a: BooleanResult, b: BooleanResult) => {
-    c.fields("the result", a, b);
-    c.exact("whether anything is left", a.body !== null, b.body !== null);
-    c.exact("solids", a.pieces, b.pieces);
-    c.topology(a.topology, b.topology);
-  },
-  transform: () => undefined,
-  topology: (c, a, b) => c.topology(a, b),
-  measure: (c, a, b) => c.measures(a, b),
-  faceSurfaces: (c, a, b) => c.surfaces(a, b),
-  tessellate: (c, a: Tessellation, b: Tessellation, args) => c.mesh(a, b, typeof args[2] === "number" ? args[2] : 0.01),
-  meets: (c, a, b) => void c.exact("whether they meet", a, b),
-  facesShare: (c, a, b) => void c.exact("what the faces share", a, b),
-  faceStays: (c, a, b) => void c.exact("whether the face stays", a, b),
-  readStep: (c, a: StepRead, b: StepRead) => {
-    c.exact("faces, edges and points in no body", a.leftOut, b.leftOut);
-    if (!c.exact("bodies read", a.shapes.length, b.shapes.length)) return;
-    a.shapes.forEach((x, i) => {
-      const y = b.shapes[i]!;
-      made(c, x, y);
-      c.exact(`body ${i}, solid, valid, its entity`, [x.solid, x.valid, x.entity], [y.solid, y.valid, y.entity]);
-      // A row-major 3×4 matrix: how it is turned, and in its last column how far it is moved.
-      const column = (m: readonly number[], moved: boolean) => m.filter((_, k) => (k % 4 === 3) === moved);
-      if (x.location && y.location) {
-        c.relative(`body ${i}, how the file turns it`, column(x.location, false), column(y.location, false));
-        c.mm(`body ${i}, where the file moves it`, column(x.location, true), column(y.location, true));
-      }
-      else c.exact(`body ${i}, whether the file places it`, !!x.location, !!y.location);
-    });
-  },
 };

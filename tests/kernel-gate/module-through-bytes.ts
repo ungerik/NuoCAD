@@ -13,6 +13,7 @@ import type { Body, GeometryKernel } from "../../src/kernel/types.js";
 import type { ModuleKernel } from "../../src/kernel/module.js";
 import { isMeshBody } from "../../src/kernel/meshbody.js";
 import type { SecondAdapter } from "./adapter.js";
+import { carryingOf } from "./carried.js";
 import { disturbance, openModule } from "./module.js";
 import { SLICE } from "./methods.js";
 
@@ -30,13 +31,13 @@ function bodies(x: unknown, f: (b: Body) => Body): unknown {
 export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
   const inputs = process.env.NUOCAD_KERNEL_INPUTS === "1", written = new WeakMap<Body, Uint8Array>();
   const readBack = (b: Body): Body => {
-    if (!inputs) return kernel.readBody(kernel.writeBody(b));
-    written.set(b, kernel.writeBody(b));
+    if (!inputs) return kernel.readBodies(kernel.writeBodies([b]))[0]!;
+    written.set(b, kernel.writeBodies([b]));
     return b;
   };
   const check = (method: string, args: readonly unknown[]) => {
     bodies(args, (b) => {
-      const was = written.get(b), now = kernel.writeBody(b);
+      const was = written.get(b), now = kernel.writeBodies([b]);
       written.set(b, now);
       const at = was ? was.findIndex((v, i) => v !== now[i]) : -1;
       if (was && (at >= 0 || was.length !== now.length)) throw new Error(`${method} changed the bytes of a body it was given (${was.length} bytes, now ${now.length}; the first that differs is ${at}: ${was[at]}, now ${now[at]})`);
@@ -55,5 +56,5 @@ export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
 
 export async function openAdapter(): Promise<SecondAdapter> {
   const kernel = await openModule();
-  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}, bodies as bytes`, methods: SLICE, kernel: throughBytes(kernel), disturb: disturbance(kernel) };
+  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}, bodies as bytes`, methods: SLICE, kernel: throughBytes(kernel), disturb: disturbance(kernel), carrying: carryingOf(kernel) };
 }

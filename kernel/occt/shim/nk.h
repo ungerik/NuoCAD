@@ -92,8 +92,18 @@ uint32_t nk_shapes_count(const nk_shapes* list);
 nk_shape* nk_shapes_take(nk_shapes* list, uint32_t at);
 void nk_shapes_free(nk_shapes* list);
 
+/* What the last boolean or round says is at fault, its warnings too: the kernel's own word and the parts it names. A part of
+ * an input is that part itself. Forgotten when the next one starts. */
+uint32_t nk_alerts_count(void);
+/* Valid until the next boolean or round. */
+const char* nk_alert_code(uint32_t at);
+int nk_alert_parts(uint32_t at, nk_shapes** out);
+void nk_alerts_clear(void);
+
 /* The parts of one kind in the order OCCT explores them; `distinct` keeps the first of each. */
 int nk_explore(const nk_shape* shape, int kind, int distinct, nk_shapes** out);
+/* What a shape is made of directly, in its order, each placed and turned as it stands there. */
+int nk_children(const nk_shape* shape, nk_shapes** out);
 /* A copy that shares nothing with it, parts in the same order, moved by a matrix of three rows of four. */
 int nk_transform(const nk_shape* shape, const double* matrix, nk_shape** out);
 int nk_compound(const nk_shape* const* shapes, uint32_t count, nk_shape** out);
@@ -275,9 +285,10 @@ void nk_mesh_free(nk_mesh* mesh);
 typedef struct nk_bytes nk_bytes;
 const uint8_t* nk_bytes_data(const nk_bytes* bytes, uint32_t* length);
 void nk_bytes_free(nk_bytes* bytes);
-/* A shape in OCCT's binary format at version 4, without triangles, and back. */
-int nk_write(const nk_shape* shape, nk_bytes** out);
-int nk_read(const uint8_t* data, uint32_t length, nk_shape** out);
+/* Shapes in OCCT's binary format at version 4, without triangles, and back in their order. What they share is written once
+ * and shared again; the bytes of one shape are what OCCT itself writes for it. */
+int nk_write(const nk_shape* const* shapes, uint32_t count, nk_bytes** out);
+int nk_read(const uint8_t* data, uint32_t length, nk_shapes** out);
 /* A STEP file as OCCT reads it, in millimetres. `readable`: whether it is one; `whole` is null where it holds no shape. */
 typedef struct nk_step nk_step;
 int nk_step_read(const uint8_t* data, uint32_t length, int* readable, nk_shape** whole, nk_step** out);

@@ -11,6 +11,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <gp_Trsf.hxx>
@@ -34,6 +35,14 @@ int nk_explore(const nk_shape* shape, int kind, int distinct, nk_shapes** out) {
     NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> seen;
     for (TopExp_Explorer ex(shape->shape, static_cast<TopAbs_ShapeEnum>(kind)); ex.More(); ex.Next())
       if (!distinct || seen.Add(ex.Current())) list->add(ex.Current());
+    *out = list.release();
+  });
+}
+
+int nk_children(const nk_shape* shape, nk_shapes** out) {
+  NK_RECIPE({
+    auto list = std::make_unique<nk_shapes>();
+    for (TopoDS_Iterator it(shape->shape); it.More(); it.Next()) list->add(it.Value());
     *out = list.release();
   });
 }

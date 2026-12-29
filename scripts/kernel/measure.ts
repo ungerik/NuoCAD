@@ -85,22 +85,22 @@ if (wants("bytes")) {
   let write = 0, read = 0, size = 0, same = 0, again = 0, largest = 0;
   const taken = kernel.instance.memoryTaken, outside: Uint8Array[] = [];
   for (const body of made) {
-    const first = kernel.writeBody(body);
-    write += median(Array.from({ length: 10 }, () => ms(() => kernel.writeBody(body))));
-    read += median(Array.from({ length: 10 }, () => ms(() => kernel.readBody(first))));
+    const first = kernel.writeBodies([body]);
+    write += median(Array.from({ length: 10 }, () => ms(() => kernel.writeBodies([body]))));
+    read += median(Array.from({ length: 10 }, () => ms(() => kernel.readBodies(first)[0]!)));
     size += first.length;
     largest = Math.max(largest, first.length);
     outside.push(first);
-    const back = kernel.readBody(first);
+    const back = kernel.readBodies(first)[0]!;
     if (told(back) === told(body)) same++;
-    if (Buffer.compare(kernel.writeBody(back), first) === 0) again++;
+    if (Buffer.compare(kernel.writeBodies([back]), first) === 0) again++;
   }
   const n = made.length, kb = (x: number) => `${(x / 1000).toFixed(1)} kB`;
   console.log(`| Per body, in the middle of ten | |\n|---|---|\n| Size | ${kb(size / n)}, the largest ${kb(largest)} |\n| Writing | ${(write / n).toFixed(2)} ms |\n| Reading | ${(read / n).toFixed(2)} ms |\n| Faces, edges, corners, measures and surfaces the same, in the same order, to the last bit | ${same} of ${n} |\n| Written again, the same bytes | ${again} of ${n} |\n| More of the instance's memory taken, with ten copies of each body at a time | ${kb(kernel.instance.memoryTaken - taken)} |\n| Held outside, all bodies together | ${kb(outside.reduce((s, b) => s + b.length, 0))} |`);
   console.log(`\nThe most memory the instance needed: ${(kernel.instance.memoryTaken / 1e6).toFixed(1)} MB after everything above, ${(taken / 1e6).toFixed(1)} MB when only the session had run, and the same bodies as bytes ${kb(outside.reduce((s, b) => s + b.length, 0))}.`);
-  const { a } = holedPlates(kernel, 18), plate = kernel.request({ op: "writeBody", body: a });
+  const { a } = holedPlates(kernel, 18), plate = kernel.request({ op: "writeBodies", bodies: [a] });
   if (plate.ok) {
     const bytes = plate.value;
-    console.log(`\nA plate with 324 holes: ${kb(bytes.length)}, written in ${median(Array.from({ length: 5 }, () => ms(() => kernel.request({ op: "writeBody", body: a })))).toFixed(1)} ms, read in ${median(Array.from({ length: 5 }, () => ms(() => kernel.readBody(bytes)))).toFixed(1)} ms.`);
+    console.log(`\nA plate with 324 holes: ${kb(bytes.length)}, written in ${median(Array.from({ length: 5 }, () => ms(() => kernel.request({ op: "writeBodies", bodies: [a] })))).toFixed(1)} ms, read in ${median(Array.from({ length: 5 }, () => ms(() => kernel.readBodies(bytes)))).toFixed(1)} ms.`);
   }
 }

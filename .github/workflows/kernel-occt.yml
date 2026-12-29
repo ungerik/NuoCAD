@@ -18,6 +18,9 @@ on:
       - "!scripts/kernel/lane-sketch.sh"
       - "!scripts/kernel/sketch-build.sh"
       - "!scripts/kernel/sketch-file.sh"
+      # Checked by kernel-newest.yml and, without Docker, by scripts/tests/run.sh.
+      - "!scripts/kernel/newest.sh"
+      - "!scripts/kernel/fetch.sh"
       - "!scripts/kernel/solver-source.sh"
       - "licenses/sources.txt"
       - "src/kernel/client/**"
@@ -25,6 +28,7 @@ on:
       - "src/kernel/meshbody.ts"
       - "src/kernel/module.ts"
       - "src/kernel/replicad.ts"
+      - "src/kernel/requests.ts"
       - "src/kernel/types.ts"
       - "tests/kernel-gate/**"
       - "tests/kernel-module/**"

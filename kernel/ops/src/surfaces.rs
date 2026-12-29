@@ -2,7 +2,7 @@
 
 use crate::fault::{Explain, Result};
 use crate::parts::{edges_of, faces_of};
-use nuocad_kernel_api::{FaceSurface, Vec3};
+use nuocad_kernel_api::{FaceSurface, Radians, Vec3};
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, sub, unit};
 use nuocad_kernel_occt::{Kind, Range, Shape, Surface};
 use std::f64::consts::PI;
@@ -58,7 +58,7 @@ fn cylinder(f: &Shape) -> Result<FaceSurface> {
         convex: dot(n, radial) > 0.0,
         along: [c.along[0].min(c.along[1]), c.along[0].max(c.along[1])],
         x_dir,
-        angles,
+        angles: angles.map(Radians),
         full_turn,
         rectangular,
         holes,

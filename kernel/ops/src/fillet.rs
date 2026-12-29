@@ -19,7 +19,7 @@ use crate::parts::{Places, edges_of, faces_of, point_text, solid_count};
 use crate::trace;
 use features::{CAP, Feature};
 use flaw::{Flaw, round_flaw};
-use nuocad_kernel_api::{AllEdges, EdgePick, FaceOrigin, FilletNames, NameRule, Topology, Vec3, VertexInfo};
+use nuocad_kernel_api::{All, EdgePick, FaceOrigin, FilletNames, NameRule, Topology, Vec3, VertexInfo};
 use nuocad_kernel_geom::js::number;
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::vec3::dist;
@@ -41,7 +41,7 @@ pub fn fillet(body: &Body, edges: &EdgePick, radius: f64, names: Option<FilletNa
         return Err(refused("fillet", format!("radius must be finite and at least {} mm", number(MIN_LENGTH_MM)), format!("radius {}", number(radius))));
     }
     let count = match edges {
-        EdgePick::All(AllEdges::All) => "all".to_owned(),
+        EdgePick::All(All::All) => "all".to_owned(),
         EdgePick::At(at) => at.len().to_string(),
     };
     let summary = format!("radius {} on {count} edges", number(radius));
@@ -53,7 +53,7 @@ pub fn fillet(body: &Body, edges: &EdgePick, radius: f64, names: Option<FilletNa
         // Every referenced edge must still be on the body: an earlier fillet may have rounded it away, and a silent drop
         // would build a different part than the one asked for.
         let (picked, all) = match edges {
-            EdgePick::All(AllEdges::All) => (edges_of(&body.shape)?, true),
+            EdgePick::All(All::All) => (edges_of(&body.shape)?, true),
             EdgePick::At(at) => (named::named_edges("fillet", &body.shape, at, named_on.unwrap_or_default())?, false),
         };
         let names = match names {

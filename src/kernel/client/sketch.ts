@@ -157,7 +157,7 @@ export class SketchKernel {
   }
 
   private record(): DebugRecord {
-    return { call: null, panic: null, stages: [], attempts: [], checks: [], messages: [], memoryBytes: this.memoryBytes ?? 0, liveBodies: null, build: this.build.id };
+    return { call: null, panic: null, stages: [], attempts: [], checks: [], given: [], built: null, messages: [], memoryBytes: this.memoryBytes ?? 0, liveBodies: null, build: this.build.id };
   }
 
   private failed(request: SketchRequest, kind: FailureKind, detail: string, debug: DebugRecord = this.record()): { readonly ok: false; readonly failure: Failure } {

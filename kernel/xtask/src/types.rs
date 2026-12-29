@@ -1,9 +1,13 @@
-//! The TypeScript types of the kernel's API, written from the Rust ones into src/kernel/generated/: `api.ts` holds the
-//! requests of the geometry kernel and the envelope that every request shares, `sketch.ts` what is only asked of the sketch
-//! solver.
+//! What is generated from the crate kernel/api into src/kernel/generated/: the TypeScript types of the geometry kernel's
+//! requests and of the envelope that every request shares (`api.ts`), a JSON Schema of each of these requests and answers
+//! (`api.schema.json`), and the types of what is only asked of the sketch solver (`sketch.ts`).
 
 use crate::{Outcome, build::read};
-use nuocad_kernel_api::{Answers, Budget, BuildInfo, Done, Failure, Request, SketchAnswers, SketchBuildInfo, SketchReproduction, SketchRequest};
+use nuocad_kernel_api::{
+    Answers, Budget, BuildInfo, Done, Failure, Family, Reproduction, Request, SketchAnswers, SketchBuildInfo, SketchReproduction, SketchRequest,
+};
+use schemars::generate::SchemaSettings;
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -27,24 +31,32 @@ impl TypeVisitor for Written<'_> {
         if self.types.contains_key(&name) {
             return;
         }
-        // What JavaScript is given or gives is never changed on the other side.
-        let mut declared = T::decl(self.config).replace("Array<", "ReadonlyArray<");
-        for pair in ["[number, ", "[string, "] {
-            declared = declared.replace(pair, &format!("readonly {pair}"));
-        }
-        self.types.insert(name, format!("\n{}export {declared}\n", T::docs().unwrap_or_default()));
+        self.types.insert(name, format!("\n{}export {}\n", T::docs().unwrap_or_default(), unchanging(&T::decl(self.config))));
         T::visit_dependencies(self);
         T::visit_generics(self);
     }
 }
 
-/// Whether `text` names the type `name`, outside of its comments.
-fn names(text: &str, name: &str) -> bool {
-    let code = text.lines().filter(|l| !l.trim_start().starts_with(['*', '/']));
-    code.flat_map(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_')).any(|word| word == name)
+/// A declaration whose arrays and tuples are read only: what JavaScript is given or gives is never changed on the other
+/// side.
+fn unchanging(declared: &str) -> String {
+    let arrays = declared.replace("Array<", "ReadonlyArray<").replace("Float32ReadonlyArray", "Float32Array");
+    let mut out = String::with_capacity(arrays.len());
+    let mut quoted = false;
+    for c in arrays.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            // ts-rs writes a tuple as `[a, b]` and a map as `{ [key in string]: a }`, and nothing else with a bracket.
+            '[' if !quoted => out.push_str("readonly "),
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
 }
 
-pub fn write(check: bool) -> Outcome {
+/// The texts of `api.ts` and `sketch.ts`.
+fn typescript() -> (String, String) {
     let config = Config::new();
     let mut shared = Written { config: &config, types: BTreeMap::new() };
     shared.visit::<Request>();
@@ -53,6 +65,7 @@ pub fn write(check: bool) -> Outcome {
     shared.visit::<Done<bool>>();
     shared.visit::<Failure>();
     shared.visit::<BuildInfo>();
+    shared.visit::<Reproduction>();
     let mut sketch = Written { config: &config, types: BTreeMap::new() };
     sketch.visit::<SketchRequest>();
     sketch.visit::<SketchAnswers>();
@@ -62,8 +75,78 @@ pub fn write(check: bool) -> Outcome {
     let own: String = sketch.types.into_values().collect();
     let used: Vec<&str> = shared.types.keys().map(String::as_str).filter(|name| names(&own, name)).collect();
     let from = format!("\nimport type {{ {} }} from \"./api.js\";\n", used.join(", "));
-    file("api.ts", &(HEAD.to_owned() + &shared.types.into_values().collect::<String>()), check)?;
-    file("sketch.ts", &(HEAD.to_owned() + &from + &own), check)
+    (HEAD.to_owned() + &families() + &shared.types.into_values().collect::<String>(), HEAD.to_owned() + &from + &own)
+}
+
+/// Whether `text` names the type `name`, outside of its comments.
+fn names(text: &str, name: &str) -> bool {
+    let code = text.lines().filter(|l| !l.trim_start().starts_with(['*', '/']));
+    code.flat_map(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_')).any(|word| word == name)
+}
+
+/// Which operations belong together, for whoever goes through them family by family.
+fn families() -> String {
+    let mut of: Vec<(String, Vec<&str>)> = Vec::new();
+    for (op, family) in Request::ALL {
+        let name = match family {
+            Family::Solids => "solids",
+            Family::Rounds => "rounds",
+            Family::Sweeps => "sweeps",
+            Family::Surfaces => "surfaces",
+            Family::Exchange => "exchange",
+            Family::Sections => "sections",
+            Family::Session => "session",
+        };
+        match of.last_mut() {
+            Some((last, ops)) if last == name => ops.push(op),
+            _ => of.push((name.into(), vec![op])),
+        }
+    }
+    let lines: String =
+        of.iter().map(|(name, ops)| format!("  {name}: [{}],\n", ops.iter().map(|op| format!("\"{op}\"")).collect::<Vec<_>>().join(", "))).collect();
+    format!("\n/** The operations by family, each by its `op`. */\nexport const FAMILIES = {{\n{lines}}} as const;\n")
+}
+
+/// One document: `#/$defs/<type>` for every type, and by `op` the schema of the request and of the answer's value.
+fn schemas() -> Outcome<String> {
+    let mut requests = SchemaSettings::draft2020_12().for_deserialize().into_generator();
+    let request = requests.subschema_for::<Request>();
+    let mut answers = SchemaSettings::draft2020_12().for_serialize().into_generator();
+    let answer = answers.subschema_for::<Answers>();
+    let failure = answers.subschema_for::<Failure>();
+    let done = answers.subschema_for::<Done<bool>>();
+    // A type that is asked and answered is described twice, and alike but for what may be left out.
+    let own = |defs: Map<String, Value>, prefix: &str| -> Outcome<Vec<(String, Value)>> {
+        let text = serde_json::to_string(&Value::Object(defs)).map_err(|e| e.to_string())?.replace("#/$defs/", &format!("#/$defs/{prefix}"));
+        let defs: Map<String, Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(defs.into_iter().map(|(name, schema)| (format!("{prefix}{name}"), schema)).collect())
+    };
+    let mut defs: BTreeMap<String, Value> = own(requests.take_definitions(true), "")?.into_iter().collect();
+    defs.extend(own(answers.take_definitions(true), "answered.")?);
+    let moved = |schema: schemars::Schema| -> Outcome<Value> {
+        let text = serde_json::to_string(&schema).map_err(|e| e.to_string())?.replace("#/$defs/", "#/$defs/answered.");
+        serde_json::from_str(&text).map_err(|e| e.to_string())
+    };
+    for (name, schema) in [("answers", answer), ("failure", failure), ("done", done)] {
+        defs.insert(name.into(), moved(schema)?);
+    }
+    // What the envelope holds hangs on the operation: `answered.Answers` has it by `op`.
+    defs.get_mut("answered.Done").and_then(|d| d.pointer_mut("/properties/value")).map(|v| *v = json!(true)).ok_or("the envelope has no value")?;
+    let document = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$comment": "Written by `cargo run -p xtask -- types` from the crate kernel/api. Do not edit. SPDX-License-Identifier: MIT OR Apache-2.0",
+        "title": "NuoCAD's kernel: a request; in $defs its answers (answered.Answers, by op), the envelope and the failure",
+        "$ref": request.get("$ref").ok_or("a request has no schema of its own")?,
+        "$defs": defs,
+    });
+    Ok(serde_json::to_string_pretty(&document).map_err(|e| e.to_string())? + "\n")
+}
+
+pub fn write(check: bool) -> Outcome {
+    let (api, sketch) = typescript();
+    file("api.ts", &api, check)?;
+    file("sketch.ts", &sketch, check)?;
+    file("api.schema.json", &schemas()?, check)
 }
 
 fn file(name: &str, text: &str, check: bool) -> Outcome {

@@ -201,6 +201,6 @@ function missReason({ id, kind, error }: Miss, count: number): string {
 /** A failure as the report of a solve: the constraints it names, or why it failed when no constraint is at fault. A sketch
  *  too large for the solver (the one refusal that comes here, ask) stays so. */
 function report({ kind, detail }: Failure): SolveReport {
-  const conflicting = kind.type === "notBuilt" ? [...new Set(kind.alerts.flatMap((a) => a.parts))] : [];
+  const conflicting = kind.type === "notBuilt" ? [...new Set(kind.alerts.flatMap((a) => a.constraints))] : [];
   return { status: "failed", dof: -1, redundant: [], conflicting, solver: SOLVER_NAME, ...(conflicting.length ? {} : { reason: detail }), ...(kind.type === "refused" ? { lasting: true } : {}) };
 }

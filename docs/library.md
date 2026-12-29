@@ -14,6 +14,7 @@ service made available to third parties outside your organization — free or pa
 (`erik@erikunger.com`, [unger.software](https://unger.software/)). Hosts that bundle the LGPL peer package
 `replicad-opencascadejs` must ship its notices and corresponding source (`NOTICE`, `licenses/`). The sketch solver inside
 `nuocad` is under permissive licences; ship the list of them, `dist/lib/sketch-solver.LICENCES.txt`, with it.
+The types of NuoCAD's geometry kernel that the package holds are licensed apart, under "MIT OR Apache-2.0" (`kernel/NOTICE`).
 
 ## Install
 

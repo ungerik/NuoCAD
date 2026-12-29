@@ -15,6 +15,8 @@ import { askRequest } from "../src/mcp/user.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PLUGIN = path.join(ROOT, "plugins/nuocad");
+/** The plugin holds nothing of the geometry kernel, for which package.json names two licences more. */
+const PLUGIN_LICENSE = "BUSL-1.1";
 const LAUNCHER = path.join(PLUGIN, "bin/nuocad-mcp.mjs");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
   version: string;
@@ -78,7 +80,7 @@ describe("the plugin's manifests", () => {
     const parts = (v: string): number[] => v.split(".").map(Number);
     const [a, b] = [parts(version), parts(pkg.version)];
     expect(a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!, `plugin ${version} is above package.json's ${pkg.version}`).toBeLessThanOrEqual(0);
-    for (const m of [claude, codex, antigravity]) expect(m).toMatchObject({ name: "nuocad", version, license: pkg.license, description: claude["description"] });
+    for (const m of [claude, codex, antigravity]) expect(m).toMatchObject({ name: "nuocad", version, license: PLUGIN_LICENSE, description: claude["description"] });
     for (const icon of [claude["icon"], (codex["interface"] as Record<string, string>)["logo"], antigravity["logo"]]) {
       expect(fs.existsSync(path.join(PLUGIN, icon as string)), String(icon)).toBe(true);
     }
@@ -117,7 +119,7 @@ describe("the plugin's manifests", () => {
     const runtime = json("plugins/nuocad/package.json") as { version: string; license: string; private: boolean; dependencies: Record<string, string> };
     const installed = (name: string): string => (json(`node_modules/${name}/package.json`) as { version: string }).version;
     const tarball = `https://github.com/ungerik/NuoCAD/releases/download/v${runtime.version}/nuocad-${runtime.version}.tgz`;
-    expect(runtime).toMatchObject({ license: pkg.license, private: true });
+    expect(runtime).toMatchObject({ license: PLUGIN_LICENSE, private: true });
     // Named too while the plugin runs a release that asks for it (0.13 and before): its solver of sketches.
     const { "@salusoft89/planegcs": _, ...dependencies } = runtime.dependencies;
     expect(dependencies).toEqual({

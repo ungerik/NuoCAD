@@ -185,15 +185,15 @@ redundant: ReadonlyArray<string>, };
 /**
  * Where a sketch stood when it was last solved, and for which values. What it leaves out is taken as the sketch has it.
  */
-export type SolvedState = { points: { [key in string]: readonly [number, number] }, 
+export type SolvedState = { points: { readonly [key in string]: readonly [number, number] }, 
 /**
  * Of circles and ellipses.
  */
-radii: { [key in string]: number }, 
+radii: { readonly [key in string]: number }, 
 /**
  * The values of the dimensions, by constraint. One that is left out is measured where the sketch stood.
  */
-values: { [key in string]: number }, };
+values: { readonly [key in string]: number }, };
 
 /**
  * Which edges of two circles a distance lies between, when they do not lie apart: they cross, one lies in the other, or it

@@ -101,7 +101,10 @@ pub struct Build {
     pub own: PathBuf,
 }
 
-/// The line of OCCT in `licenses/sources.txt`: what is built is what is offered as source.
+/// The line of OCCT in `licenses/sources.txt`: what is built is what is offered as source. `NUOCAD_KERNEL_OCCT_SOURCE` names
+/// another OCCT for a build that nobody is given (scripts/kernel/newest.sh). With `NUOCAD_KERNEL_LEAVE_OUT=1`
+/// a patch that does not fit that one is left out and named: it may have the fix, or changed the lines round it, and the
+/// report says which.
 struct Pin {
     sha256: String,
     url: String,
@@ -119,8 +122,9 @@ impl Build {
     }
 
     fn pin(&self) -> Outcome<Pin> {
+        let given = std::env::var("NUOCAD_KERNEL_OCCT_SOURCE").ok().filter(|line| !line.is_empty());
         let list = read(&self.kernel.join("../licenses/sources.txt"))?;
-        let line = list.lines().find_map(|l| l.strip_prefix("occt ")).ok_or("licenses/sources.txt has no line `occt`")?;
+        let line = given.as_deref().or_else(|| list.lines().find_map(|l| l.strip_prefix("occt "))).ok_or("licenses/sources.txt has no line `occt`")?;
         let mut parts = line.split_whitespace();
         match (parts.next(), parts.next()) {
             (Some(sha256), Some(url)) => Ok(Pin { sha256: sha256.into(), url: url.into() }),
@@ -176,13 +180,20 @@ impl Build {
         Ok(self.out.join(self.key()?))
     }
 
+    /// Whether OCCT's libraries are there, and with every patch unless one may be left out.
+    pub fn is_built(&self) -> Outcome<bool> {
+        let done = self.installed()?;
+        Ok(done.join("complete").is_file() && (may_leave_out() || !done.join(LEFT_OUT).is_file()))
+    }
+
     pub fn occt(&self) -> Outcome {
         self.emscripten()?;
         let done = self.installed()?;
         // Another checkout may be building the same: whoever comes second waits and finds it built.
         let lock = fs::File::create(self.out.join("occt.lock")).map_err(|e| e.to_string())?;
         lock.lock().map_err(|e| format!("occt.lock: {e}"))?;
-        if done.join("complete").is_file() {
+        // Libraries that lack a patch count only for whoever may leave patches out; `source` names the patch to anyone else.
+        if self.is_built()? {
             eprintln!("xtask: {} is built", done.display());
             return Ok(());
         }
@@ -203,30 +214,50 @@ impl Build {
         // `-k 0`: every file that does not compile is named in one run.
         run(Command::new("cmake").arg("--build").arg(&scratch).args(jobs()).args(["--", "-k", "0"]))?;
         run(Command::new("cmake").arg("--install").arg(&scratch).stdout(Stdio::null()))?;
+        let (left_out, listed) = (source.join(LEFT_OUT), done.join(LEFT_OUT));
+        if left_out.is_file() {
+            fs::copy(&left_out, &listed).map_err(|e| e.to_string())?;
+        } else if listed.is_file() {
+            fs::remove_file(&listed).map_err(|e| e.to_string())?;
+        }
         fs::write(done.join("complete"), "").map_err(|e| e.to_string())?;
         // The objects are several gigabytes and in the libraries; a build that stopped keeps them and goes on.
         fs::remove_dir_all(&scratch).map_err(|e| e.to_string())
+    }
+
+    /// The folder of OCCT's patched source.
+    pub fn source_folder(&self) -> Outcome<PathBuf> {
+        let mut patched = self.pin()?.sha256;
+        for patch in self.patches()? {
+            patched.push_str(&read(&patch)?);
+        }
+        Ok(self.out.join(format!("occt-src-{}", &sha256_of(patched.as_bytes())?[..16])))
     }
 
     /// OCCT's source at the pin with the patches, unpacked once for each set of patches.
     fn source(&self) -> Outcome<PathBuf> {
         let pin = self.pin()?;
         let archive = self.out.join(format!("occt-{}.tar.gz", &pin.sha256[..16]));
+        // The module's source archive has it beside the sources (scripts/kernel/source-archive.sh).
+        let beside = self.kernel.join("../occt").join(format!("occt-{}.tar.gz", &pin.sha256[..16]));
         if !archive.is_file() {
+            // Under its own name only once it is whole and the right one: a build that stopped leaves the partial file.
             let partial = archive.with_extension("partial");
-            run(Command::new("curl").args(["-fsSL", "--retry", "3", "-o"]).arg(&partial).arg(&pin.url))?;
+            let from = if beside.is_file() { beside.display().to_string() } else { pin.url.clone() };
+            if beside.is_file() {
+                fs::copy(&beside, &partial).map_err(|e| format!("{from}: {e}"))?;
+            } else {
+                run(Command::new("curl").args(["-fsSL", "--retry", "3", "-o"]).arg(&partial).arg(&pin.url))?;
+            }
             let have = sha256_of(&fs::read(&partial).map_err(|e| e.to_string())?)?;
             if have != pin.sha256 {
-                return Err(format!("{} has SHA-256 {have}; licenses/sources.txt says {}", pin.url, pin.sha256));
+                return Err(format!("{from} has SHA-256 {have} and should have {}", pin.sha256));
             }
             fs::rename(&partial, &archive).map_err(|e| e.to_string())?;
         }
-        let mut patched = pin.sha256.clone();
-        for patch in self.patches()? {
-            patched.push_str(&read(&patch)?);
-        }
-        let source = self.out.join(format!("occt-src-{}", &sha256_of(patched.as_bytes())?[..16]));
-        if source.join("patched").is_file() {
+        let source = self.source_folder()?;
+        let left_out = source.join(LEFT_OUT);
+        if source.join("patched").is_file() && (may_leave_out() || !left_out.is_file()) {
             return Ok(source);
         }
         let _ = fs::remove_dir_all(&source);
@@ -234,11 +265,29 @@ impl Build {
         run(Command::new("tar").arg("xzf").arg(&archive).arg("-C").arg(&source).args(["--strip-components", "1"]))?;
         for patch in self.patches()? {
             // No fuzz: a patch that no longer fits its lines is read again by a person.
-            run(Command::new("patch").args(["-p1", "--fuzz=0", "--no-backup-if-mismatch", "-s", "-d"]).arg(&source).arg("-i").arg(&patch))?;
+            let with = |more: &[&str]| {
+                run(Command::new("patch").args(["-p1", "--fuzz=0", "--no-backup-if-mismatch", "-s", "-d"]).arg(&source).args(more).arg("-i").arg(&patch))
+            };
+            if may_leave_out() && with(&["--dry-run", "--force"]).is_err() {
+                let name = patch.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                eprintln!("xtask: left out, as it does not fit this OCCT: {name}");
+                let had = fs::read_to_string(&left_out).unwrap_or_default();
+                fs::write(&left_out, format!("{had}{name}\n")).map_err(|e| e.to_string())?;
+                continue;
+            }
+            with(&[])?;
         }
         fs::write(source.join("patched"), "").map_err(|e| e.to_string())?;
         Ok(source)
     }
+}
+
+/// The list of the patches that OCCT's unpacked source, or the libraries built of it, lack, as they did not fit it.
+const LEFT_OUT: &str = "left-out-patches";
+
+/// Whether a patch that does not fit is left out, and does not end the build.
+fn may_leave_out() -> bool {
+    std::env::var("NUOCAD_KERNEL_LEAVE_OUT").is_ok_and(|v| v == "1")
 }
 
 /// `-j <n>` from NUOCAD_KERNEL_JOBS, or as many as the machine has processors.

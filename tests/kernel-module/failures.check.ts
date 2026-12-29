@@ -2,8 +2,7 @@
 // were, and a next call that works; after a trap in the C++ side, an instance that refuses every call and can still be read.
 
 import { describe, expect, it } from "vitest";
-import { failureBehind } from "../../src/kernel/module.js";
-import { KernelFailure } from "../../src/kernel/types.js";
+import { KernelFailure, type Body, type Topology, type Vec3 } from "../../src/kernel/types.js";
 import { FLAT } from "./exercise.js";
 import { failureOf, MODULE_FOLDER, openModule } from "./module.js";
 import { namedStackOf } from "../../scripts/kernel/symbols.js";
@@ -21,8 +20,33 @@ describe("a failure", () => {
       }
     })();
     expect((why as object).constructor).toBe(KernelFailure);
-    expect(failureBehind(why)).toMatchObject({ kind: { type: "notBuilt" }, debug: { attempts: [{ what: "a round of 50 mm on 12 edge(s)" }] } });
-    expect(failureBehind(new KernelFailure("x", "y", "z"))).toBeUndefined();
+    expect((why as KernelFailure).failure).toMatchObject({ kind: { type: "notBuilt" }, debug: { attempts: [{ what: "a round of 50 mm on 12 edge(s)" }] } });
+  });
+
+  // The boolean of tests/primitives.test.ts that "takes the whole body". A body with a ball's face is copied another way.
+  it.each([["a cylinder", false], ["one with a ball's dent", true]])("of a boolean names the faces of %s that OCCT blames", async (_, dented) => {
+    const kernel = await openModule(), at = (origin: Vec3) => ({ ...FLAT, origin });
+    const box = (corner: Vec3, size: Vec3) => kernel.primitive({ kind: "box", size }, at(corner));
+    const roled = ({ body, topology }: { body: Body; topology: Topology }) => ({ body, faceRoles: topology.faces.map((f) => f.role) });
+    const cut = (target: { body: Body; topology: Topology }, tool: { body: Body; topology: Topology }) => {
+      const { body, topology } = kernel.boolean("cut", roled(target), [roled(tool)]);
+      return { body: body!, topology };
+    };
+    let part = kernel.primitive({ kind: "cylinder", radius: 10, height: 6 }, FLAT);
+    if (dented) part = cut(part, kernel.primitive({ kind: "sphere", radius: 1 }, at([5, 5, 0])));
+    part = cut(part, box([-11, 0, 0], [22, 11, 4]));
+    const why = (() => {
+      try {
+        return cut(part, box([0, -11, 2], [11, 11, 4]));
+      } catch (e) {
+        return e;
+      }
+    })();
+    const kind = (why as KernelFailure).failure!.kind;
+    if (kind.type !== "notBuilt") throw new Error(kind.type);
+    const unused = kind.alerts.find((x) => x.code === "BOPAlgo_AlertSolidBuilderUnusedFaces");
+    expect(unused?.parts).toContainEqual({ input: 0, kind: "face", index: 0 });
+    expect(kind.alerts.every((x) => x.parts.length > 0)).toBe(true);
   });
 
   it("of a fillet and a panic leave the bodies as they were, and the next call works", async () => {
@@ -32,7 +56,7 @@ describe("a failure", () => {
     if (!box.ok) throw new Error("no cube");
     const { body } = box.value;
     const bytes = () => {
-      const r = session.run({ op: "writeBody", body });
+      const r = session.run({ op: "writeBodies", bodies: [body] });
       if (!r.ok) throw new Error(r.failure.detail);
       return [...r.value];
     };
@@ -40,6 +64,9 @@ describe("a failure", () => {
 
     const tooLarge = run({ op: "fillet", body, edges: "all", radius: 50 });
     if (tooLarge.ok) throw new Error("a 50 mm fillet on a 10 mm box was built");
+    // One body, also where the request names it again as the one its edges were read from.
+    const twice = run({ op: "fillet", body, edges: [[0, 0, 5]], radius: 50, namedOn: [body] });
+    expect(twice.ok ? null : twice.failure.debug.given).toEqual([{ faces: 6, edges: 12 }]);
     expect(tooLarge.failure).toMatchObject({ operation: "fillet", kind: { type: "notBuilt" }, input: "radius 50 on all edges", debug: { panic: null, liveBodies: 1 } });
     expect(tooLarge.failure.debug.attempts.length + tooLarge.failure.debug.checks.length + (tooLarge.failure.debug.call ? 1 : 0)).toBeGreaterThan(0);
     expect(bytes()).toEqual(before);
@@ -47,7 +74,7 @@ describe("a failure", () => {
     const panicked = run({ op: "fail", how: "panic" });
     if (panicked.ok) throw new Error("no panic");
     expect(panicked.failure).toMatchObject({ kind: { type: "internal", unusable: false }, debug: { panic: { message: "asked to panic" }, liveBodies: 1 } });
-    expect(panicked.failure.debug.panic!.place).toMatch(/lib\.rs:\d+$/);
+    expect(panicked.failure.debug.panic!.place).toMatch(/session\.rs:\d+$/);
     expect(bytes()).toEqual(before);
 
     // The next body is the second there is: neither failure left one.
@@ -83,7 +110,7 @@ describe("a failure", () => {
     // The checked builds carry the names themselves.
     const stack = namedStackOf(crash.stack, MODULE_FOLDER);
     // The optimizer may have put the shim's function into its caller; the notes above name it in any case.
-    expect(stack).toMatch(/Session[^\n]*perform[\s\S]*nuocad_run/);
+    expect(stack).toMatch(/perform[\s\S]*Session[^\n]*run[\s\S]*nuocad_run/);
     if (stack !== crash.stack) expect(stack).toMatch(/ at kernel\/occt\/shim\/debug\.cpp:\d+ \([\s\S]* at kernel\/ops\/src\/lib\.rs:\d+ \([\s\S]* at kernel\/wasm\/src\/lib\.rs:\d+ \(/);
 
     const later = failureOf(kernel, { op: "topology", body: id });
