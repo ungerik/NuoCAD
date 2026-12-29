@@ -24,7 +24,8 @@ pub fn tessellate(body: &Body, purpose: Purpose, tolerance: f64) -> Result<Tesse
     .explain("tessellate", input)
 }
 
-/// The triangles of a body with corners in double precision, each face as often as the body holds it.
+/// The triangles of a body, each face as often as the body holds it. Their corners are answered as doubles and are rounded
+/// to single precision before, as today's adapter does too: OCCT's mesh passes through floats in both.
 pub fn triangles(shape: &Shape, tolerance: f64) -> Result<ExactTriangles> {
     let made = Mesh::closed(shape, tolerance, ANGLE).explain("tessellate", || format!("triangles, tolerance {}", number(tolerance)))?;
     let m = made.read();

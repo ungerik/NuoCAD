@@ -96,6 +96,7 @@ describe("where a cone and a ball end", () => {
     expect(module.edgePieces(cone!, [0, 10, 0])).toMatchObject([{ kind: "line" }]);
     // Today's adapter has an arc whose centre is no number for the tip, here and among the curves round the cone's face.
     expect(module.edgeCurve(cone!, [0, 10, 0])).toMatchObject({ kind: "line" });
+    expect(module.faceNearest(cone!, 1, [0, 20, 0])).toEqual({ at: [0, 10, 0], normal: [0, 0, 0] }); // a tip has no normal
     const { loops } = module.faceGeometry(cone!, [2.5, 5, 0])!;
     expect(loops.map((l) => l.map((c) => c.kind).sort())).toEqual([["circle", "line"]]);
     expect(today.faceGeometry(today.revolveProfiles([half], FLAT, { origin: [0, 0], direction: [0, 1] }, { start: 0, sweep: 360 }).body, [2.5, 5, 0])!.loops[0]!.some((c) => c.kind === "arc" && Number.isNaN(c.center[0]))).toBe(true);

@@ -23,19 +23,21 @@ fn through(shape: &Shape, at: Vec3) -> Result<Shapes> {
     Ok(out)
 }
 
-/// Those of them that have a curve. The tip of a cone or the pole of a ball is an edge without one: today's adapter gives an
-/// arc round nothing at the first, and at the second it asks OCCT for the curve, which ends the whole kernel.
-fn curved_through(shape: &Shape, at: Vec3) -> Result<Shapes> {
-    let mut out = Shapes::new();
+/// Those of them whose pieces can be read, each with its curve. The pole of a ball is an edge without a curve: today's
+/// adapter asks OCCT for it, which ends the whole kernel.
+fn curved_through(shape: &Shape, at: Vec3) -> Result<Vec<(Shape, EdgeCurve)>> {
+    let mut out = Vec::new();
     for e in through(shape, at)? {
-        if !e.is_degenerated()? {
-            out.push(e);
+        let Some(curve) = known_curve(&e)? else { continue };
+        if !(matches!(curve, EdgeCurve::Other { .. }) && e.is_degenerated()?) {
+            out.push((e, curve));
         }
     }
     Ok(out)
 }
 
-/// What curve an edge runs along; none for the tip of a cone, which today's adapter calls an arc round no number.
+/// What curve an edge runs along; none for the tip of a cone where today's adapter calls it an arc round no number. Where
+/// rounding leaves the points of a tip apart, both call it an arc of no size.
 pub fn known_curve(e: &Shape) -> Result<Option<EdgeCurve>> {
     let curve = curve_of(e)?;
     let known = match &curve {
@@ -58,7 +60,7 @@ pub fn edge_curve(shape: &Shape, at: Vec3) -> Result<Option<EdgeCurve>> {
 }
 
 pub fn edge_pieces(shape: &Shape, at: Vec3) -> Result<Option<Vec<SpacePiece>>> {
-    let read = || curved_through(shape, at)?.first().map(|e| pieces_of(e, curve_of(e)?)).transpose();
+    let read = || curved_through(shape, at)?.into_iter().next().map(|(e, curve)| pieces_of(&e, curve)).transpose();
     read().explain("edgePieces", || format!("edge at {}", json_numbers(&at)))
 }
 
@@ -86,7 +88,7 @@ fn pieces_of(e: &Shape, curve: EdgeCurve) -> Result<Vec<SpacePiece>> {
 }
 
 pub fn edges_at(shape: &Shape, at: Vec3) -> Result<Vec<EdgeAt>> {
-    let one = |e: &Shape| -> Result<EdgeAt> {
+    let one = |(e, curve): (Shape, EdgeCurve)| -> Result<EdgeAt> {
         let mut place = None;
         for t in [0.0, 1.0, 0.5] {
             if dist(e.point_at(t)?, at) <= ON_EDGE_MM {
@@ -96,10 +98,9 @@ pub fn edges_at(shape: &Shape, at: Vec3) -> Result<Vec<EdgeAt>> {
         }
         // A curve has no direction in a cusp.
         let dir = place.map(|t| e.tangent_at(t)).transpose()?.filter(|d| length(*d) > 1e-9).map(unit_or_zero);
-        let curve = curve_of(e)?;
-        Ok(EdgeAt { mid: e.middle()?, pieces: pieces_of(e, curve.clone())?, curve, ends: place.is_some_and(|t| t != 0.5), dir })
+        Ok(EdgeAt { mid: e.middle()?, pieces: pieces_of(&e, curve.clone())?, curve, ends: place.is_some_and(|t| t != 0.5), dir })
     };
-    let read = || curved_through(shape, at)?.iter().map(one).collect();
+    let read = || curved_through(shape, at)?.into_iter().map(one).collect();
     Result::explain(read(), "edgesAt", || format!("edges at {}", json_numbers(&at)))
 }
 
