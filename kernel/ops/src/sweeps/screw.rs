@@ -1,9 +1,9 @@
 //! `screwSweep`: a section turned about an axis as it runs along it.
 
-use super::pipe::{in_range, too_short};
 use super::walls::{Expected, motion_face, moved_cap, sewn_solid};
 use crate::fault::{Explain, Fault, Result, refused};
-use crate::names::{faces_named, named_topology};
+use crate::limits::{in_range, too_short};
+use crate::names::topology_by_roles;
 use crate::wires::in_space;
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
 use nuocad_kernel_api::{ScrewSweep, Topology, Vec2};
@@ -49,7 +49,7 @@ pub fn screw_sweep(ScrewSweep { section, frame, axis, pitch, turns }: &ScrewSwee
         }
         let expected = Expected { volume, within: 0.01 * volume };
         let (shape, roles) = sewn_solid("coil", &summary, &expected, |s| Ok(s.volume_by(Integration::FixedOrder)?.0), &walls)?;
-        let topology = named_topology(&shape, faces_named(&shape, |k, _| Ok(roles[k].clone()))?)?;
+        let topology = topology_by_roles(&shape, &roles)?;
         Ok((shape, topology))
     };
     build().explain("coil", || summary.clone())

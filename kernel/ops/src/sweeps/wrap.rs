@@ -1,10 +1,10 @@
 //! `wrap`: a flat sketch laid round a cylindrical wall and raised or sunk into a solid. Translated from `wrap`, `wrapMap`,
 //! `curvePieces`, `wallLoop` and `wrapTopology` of src/kernel/replicad.ts.
 
-use super::pipe::{in_range, too_short};
 use super::walls::or_not_built;
 use crate::boolean::merged_fuse;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
+use crate::limits::{in_range, too_short};
 use crate::names::{faces_named, named_topology};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
 use nuocad_kernel_api::{CylinderAxis, Frame, ProfileLoop, ProfileSegment, Topology, Vec2, Vec3, Wrap};
@@ -210,7 +210,7 @@ fn solid(placed: &[Vec<Vec<CurveOn>>], wall: &CylinderAxis, map: &Laid, radii: [
             wires.push(loops.iter().map(open).collect::<Result<_>>()?);
         }
         for (on, wires) in surfaces.iter().zip(&wires) {
-            let face = holed_face_on(on, &wires[0], &wires[1..]);
+            let face = holed_face_on(on, &wires[0], &wires[1..].iter().collect::<Vec<_>>());
             parts.push(face.map_err(|e| or_not_built(e, || gave_up("a wrapped profile did not make a face on the wall")))?);
         }
         // The side walls: each loop's curve on the one radius joined straight out to the same curve on the other.

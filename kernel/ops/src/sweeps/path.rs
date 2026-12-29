@@ -1,21 +1,21 @@
 //! `sweepPath`: a region along a path in space, round its corners and twisted.
 
 use super::Roled;
-use super::pipe::{in_range, mitred_or_carried, on_plane, too_short};
+use super::pipe::{mitred_or_carried, on_plane};
 use super::planar::pipe_roles;
 use super::turn::outline_middle;
 use super::walls::{Expected, motion_face, moved_cap, sewn_solid};
 use crate::body::Body;
-use crate::boolean::{Made, Operand, boolean, run, run_apart};
+use crate::boolean::{Made, Operand, all_named, boolean, run, run_apart};
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::names::{faces_named, named_topology};
+use crate::limits::{in_range, too_short};
+use crate::names::{topology_by_roles, unnumbered};
 use crate::parts::solid_count;
 use crate::primitive::primitive;
-use crate::wires::{in_space, loop_wire, space_edge};
+use crate::wires::{circle_wire, in_space, loop_wire, space_edge};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, measure, trace};
 use nuocad_kernel_api::{
-    BooleanOperation, Degrees, Frame, NameRule, PrimitiveSolid, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, SweepPath, SweepSection, Topology,
-    Vec3,
+    BooleanOperation, Frame, PrimitiveSolid, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, SweepPath, SweepSection, Topology, Vec3,
 };
 use nuocad_kernel_geom::js::{json_numbers, number, rounded};
 use nuocad_kernel_geom::mitre::{MitredPath, RunEnd, mitre_cut, mitred_path, mitres_hold};
@@ -33,11 +33,6 @@ const MAX_PIECES: usize = 1000;
 const LEAST_TWIST_MM: f64 = 1e-7;
 /// How far a twisted sweep's volume may be from its section's area carried along the path, as a share of it.
 const TWIST_VOLUME: f64 = 1e-5;
-
-/// The name of the wall a section's curve grows.
-fn wall_name(rule: Option<&NameRule>, curve_id: &str) -> String {
-    rule.map_or_else(|| format!("side:{curve_id}"), |r| r.name(curve_id))
-}
 
 /// A section on its way along a path, checked.
 struct Job<'a> {
@@ -144,18 +139,14 @@ fn swept(section: &SweepSection, pieces: &[SpacePiece], orientation: &SweepOrien
     job.build(turn.as_ref(), round.as_ref()).explain("sweep", || summary.clone())
 }
 
-fn topology_of(solid: &Roled) -> Result<Topology> {
-    let shape = &solid.body.shape;
-    named_topology(shape, faces_named(shape, |k, _| Ok(solid.roles[k].clone()))?)
-}
-
 impl Job<'_> {
     fn not_built(&self, why: impl Into<String>) -> Fault {
         not_built("sweep", why, self.summary.clone())
     }
 
+    /// The name of the wall a section's curve grows.
     fn wall(&self, curve_id: &str) -> String {
-        wall_name(self.section.wall_role.as_ref(), curve_id)
+        self.section.wall_role.as_ref().map_or_else(|| format!("side:{curve_id}"), |r| r.name(curve_id))
     }
 
     fn build(&self, turn: Option<&Twist>, round: Option<&MitredPath>) -> Result<(Shape, Topology)> {
@@ -182,7 +173,7 @@ impl Job<'_> {
         if round.is_none() || holds {
             match self.loops.iter().enumerate().map(one).collect::<Result<Vec<_>>>() {
                 Ok(made) => parts = made,
-                Err(e) if round.is_none() || !matches!(e, Fault::Told(_)) || e.is_final() => return Err(e),
+                Err(e) if round.is_none() || !e.is_told() => return Err(e),
                 Err(_) => trace::tried("the kernel's own mitres", "did not build"),
             }
         }
@@ -193,7 +184,7 @@ impl Job<'_> {
         }
         let (whole, holes) = parts.split_first().ok_or_else(|| self.not_built("the kernel could not sweep the section along the path"))?;
         if holes.is_empty() {
-            let topology = topology_of(whole).explain("sweep", || format!("topology of {}", self.summary))?;
+            let topology = topology_by_roles(&whole.body.shape, &whole.roles).explain("sweep", || format!("topology of {}", self.summary))?;
             return Ok((whole.body.shape.clone(), topology));
         }
         let tools: Vec<Operand> = holes.iter().map(Roled::operand).collect();
@@ -272,15 +263,12 @@ impl Job<'_> {
             // The plain sweep numbers its walls by its faces' centres, down to rounding where they tie: asked, not guessed.
             let plain = match trace::stage("sweep without the twist", || swept(self.section, self.pieces, self.orientation, 0.0, false)) {
                 Ok((_, topology)) => topology.faces,
-                Err(e) if e.is_final() || !matches!(e, Fault::Told(_)) => return Err(e),
+                Err(e) if !e.is_told() => return Err(e),
                 Err(_) => Vec::new(),
             };
             for group in &groups {
                 let base = walls[group[0]].base.clone();
-                let numbered = |role: &str| {
-                    role.strip_prefix(&base).and_then(|r| r.strip_prefix('#')).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-                };
-                let faces: Vec<_> = plain.iter().filter(|f| f.role == base || numbered(&f.role)).collect();
+                let faces: Vec<_> = plain.iter().filter(|f| f.role == base || unnumbered(&f.role) == base).collect();
                 // The nearest pairs first, along the path where two are as near: a wall the plain sweep has too is its own
                 // face's.
                 let far = |w: usize, f: usize| (dist(faces[f].center, walls[w].center) * 1e5 + 0.5).floor();
@@ -333,15 +321,7 @@ impl Job<'_> {
         let world = |p| in_space(on.frame, p);
         let spine = wire(&on.pieces.iter().map(space_edge).collect::<Result<Vec<_>>>()?)?;
         let outline = match (on.seam, &section.segments[0]) {
-            (Some(x), ProfileSegment::Circle { center, r, curve_id, .. }) => wire(&[space_edge(&SpacePiece::Arc {
-                center: world(*center),
-                x,
-                y: cross(normal, x),
-                radius: *r,
-                start: Degrees(0.0),
-                end: Degrees(360.0),
-                curve_id: curve_id.clone(),
-            })?])?,
+            (Some(x), ProfileSegment::Circle { center, r, .. }) => circle_wire(world(*center), x, cross(normal, x), *r)?,
             _ => loop_wire(section, world, normal)?,
         };
         let carried = match on.orientation {
@@ -404,7 +384,7 @@ impl Job<'_> {
         match join() {
             Ok(Some(whole)) => return Ok(whole),
             Ok(None) => {}
-            Err(Fault::Told(t)) if t.operation == "boolean" && !Fault::Told(t.clone()).is_final() => trace::tried("join the parts", t.detail),
+            Err(Fault::Told(t)) if t.operation == "boolean" && !t.is_final() => trace::tried("join the parts", t.detail),
             Err(e) => return Err(e),
         }
         if seam_at == SeamAt::Inside && self.loops.iter().any(|l| matches!(l.segments[0], ProfileSegment::Circle { .. })) {
@@ -460,7 +440,7 @@ impl Job<'_> {
             let normal = unit_or_zero(at.normal);
             let mut solid = match self.sweep_loop(l, &on, normal, true) {
                 // Lines that bend by less than a corner's turn: OCCT's mitres of them cross, and the section goes on as it is.
-                Err(e @ Fault::Told(_)) if !e.is_final() && pieces.len() > 1 => self.sweep_loop(l, &on, normal, false)?,
+                Err(e) if e.is_told() && pieces.len() > 1 => self.sweep_loop(l, &on, normal, false)?,
                 other => other?,
             };
             for role in &mut solid.roles {
@@ -493,8 +473,7 @@ fn combined(kind: BooleanKind, target: &Roled, tools: &[Roled]) -> Result<Roled>
     Ok(roled(run(kind, &[target.operand()], &tools.iter().map(Roled::operand).collect::<Vec<_>>(), true)?))
 }
 fn roled(made: Made) -> Roled {
-    let roles = made.roles.into_iter().enumerate().map(|(k, r)| r.unwrap_or_else(|| format!("face:{k}"))).collect();
-    Roled { body: made.body, roles }
+    Roled { body: made.body, roles: all_named(made.roles) }
 }
 
 /// Whether a sweep with its holes cut out has the volume that leaves, the outline's solid first of `parts` and the holes'

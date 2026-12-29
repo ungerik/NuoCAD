@@ -5,6 +5,7 @@
 
 use crate::space_path::READS;
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
+use nuocad_kernel_geom::frame::in_space;
 use nuocad_kernel_geom::js::{Extreme, hypot};
 use nuocad_kernel_geom::twist::{at_path_start, centre_of, curve_jets, outline_points, section_reach, twist_motion};
 use nuocad_kernel_geom::vec3::{along, cross, dot, len3, scale, sub, unit_or_nan as unit};
@@ -88,7 +89,7 @@ pub fn folding_bend(pieces: &[SpacePiece], orientation: &SweepOrientation, frame
     let lean = [dot(n, axes[0]) / through, dot(n, axes[1]) / through];
     // Of a point of the section: how far it lies across the path, and the same with the section's tilt.
     let offsets = |q: Vec2| {
-        let d = sub(along(along(start.origin, start.x_dir, q[0]), start.y_dir, q[1]), from.p);
+        let d = sub(in_space(&start, q), from.p);
         let (a, o) = (dot(d, t0), [dot(d, axes[0]), dot(d, axes[1])]);
         (o, [o[0] - a * lean[0], o[1] - a * lean[1]])
     };

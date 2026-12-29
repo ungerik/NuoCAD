@@ -3,33 +3,18 @@
 //! and `nearestFace`.
 
 use crate::fault::{Fault, Result, not_built, refused};
+use crate::limits::{in_range, too_short};
 use crate::names::faces_named;
 use crate::parts::strict_inside_point;
 use crate::wires::{in_space, path_wire};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
-use nuocad_kernel_api::{FaceInfo, Frame, KeptOrientation, PlanarPath, ProfileSegment, SheetOrientation, Vec2, Vec3};
+use nuocad_kernel_api::{FaceInfo, Frame, KeptOrientation, PlanarPath, ProfileSegment, SheetOrientation, Vec3};
+pub use nuocad_kernel_geom::frame::on_plane;
 use nuocad_kernel_geom::js::{hypot, number};
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::profile;
-use nuocad_kernel_geom::vec3::{dot, length, sub};
+use nuocad_kernel_geom::vec3::length;
 use nuocad_kernel_occt::{Carried, Code, Kind, Pipe, Shape};
-
-/// A piece too short to grow a wall: a circle by its radius, any other by its chord.
-pub fn too_short<'a>(segments: impl IntoIterator<Item = &'a ProfileSegment>) -> Option<&'a ProfileSegment> {
-    let size = |s: &ProfileSegment| if let ProfileSegment::Circle { r, .. } = s { *r } else { profile::chord_length(s) };
-    segments.into_iter().find(|s| size(s) < MIN_LENGTH_MM)
-}
-
-/// Whether numbers are finite and within the modelling range.
-pub fn in_range(numbers: impl IntoIterator<Item = f64>) -> bool {
-    numbers.into_iter().all(|x| x.is_finite() && x.abs() <= MODELLING_RANGE_MM)
-}
-
-/// A point of space in the coordinates of a frame's plane.
-pub fn on_plane(frame: &Frame, p: Vec3) -> Vec2 {
-    let d = sub(p, frame.origin);
-    [dot(d, frame.x_dir), dot(d, frame.y_dir)]
-}
 
 /// Whether a chain of segments ends where it starts.
 pub fn chain_closed(chain: &[ProfileSegment]) -> bool {

@@ -164,7 +164,7 @@ unsafe extern "C" {
     pub fn nk_surface_range(face: *const nk_shape, out4: *mut f64) -> c_int;
     pub fn nk_face_cylinder(face: *const nk_shape, origin3: *mut f64, axis3: *mut f64, x3: *mut f64, radius: *mut f64, along2: *mut f64) -> c_int;
     pub fn nk_face_center(face: *const nk_shape, out3: *mut f64) -> c_int;
-    pub fn nk_face_point(face: *const nk_shape, u: f64, v: f64, out3: *mut f64) -> c_int;
+    pub fn nk_face_points(face: *const nk_shape, at: *const f64, count: u32, out: *mut f64) -> c_int;
     pub fn nk_face_normal(face: *const nk_shape, u: f64, v: f64, point3: *mut f64, normal3: *mut f64) -> c_int;
     pub fn nk_face_parameters(face: *const nk_shape, point3: *const f64, out2: *mut f64) -> c_int;
     pub fn nk_face_spline(face: *const nk_shape, out: *mut nk_spline) -> c_int;
@@ -188,7 +188,7 @@ unsafe extern "C" {
     pub fn nk_circle(center3: *const f64, normal3: *const f64, radius: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_circle_arc(center3: *const f64, normal3: *const f64, x3: *const f64, radius: f64, from: f64, to: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_spline_edge(poles: *const f64, weights: *const f64, count: u32, knots: *const f64, repeats: *const c_int, knot_count: u32, degree: c_int, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_smooth_spline_edge(poles: *const f64, weights: *const f64, count: u32, knots: *const f64, repeats: *const c_int, knot_count: u32, degree: c_int, within: f64, smooth: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_smooth_spline_edge(poles: *const f64, weights: *const f64, count: u32, knots: *const f64, repeats: *const c_int, knot_count: u32, degree: c_int, within: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_wire(edges: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_flat_face(outer: *const nk_shape, holes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_face_on(face: *const nk_shape, wire: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
@@ -251,7 +251,7 @@ unsafe extern "C" {
     pub fn nk_pole_counts(face: *const nk_shape, out2: *mut u32) -> c_int;
     pub fn nk_poles(face: *const nk_shape, out: *mut f64) -> c_int;
     pub fn nk_with_poles(shape: *const nk_shape, faces: *const u32, count: u32, poles: *const f64, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_pipe_new(spine: *const nk_shape, wire: *const nk_shape, how: c_int, direction3: *const f64, x3: *const f64, mitred: c_int, scale: f64, built: *mut c_int, out: *mut *mut nk_pipe) -> c_int;
+    pub fn nk_pipe_new(spine: *const nk_shape, wire: *const nk_shape, how: c_int, direction3: *const f64, x3: *const f64, mitred: c_int, scale: f64, out: *mut *mut nk_pipe) -> c_int;
     pub fn nk_pipe_close(made: *mut nk_pipe, closed: *mut c_int) -> c_int;
     pub fn nk_pipe_shape(made: *mut nk_pipe, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_pipe_made(made: *mut nk_pipe, part: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
@@ -259,7 +259,7 @@ unsafe extern "C" {
     pub fn nk_pipe_free(made: *mut nk_pipe);
     pub fn nk_turned(shape: *const nk_shape, origin3: *const f64, axis3: *const f64, angle: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_revolved(shape: *const nk_shape, origin3: *const f64, axis3: *const f64, angle: f64, out: *mut *mut nk_shape, first: *mut *mut nk_shape, last: *mut *mut nk_shape) -> c_int;
-    pub fn nk_loft_new(sections: *const *const nk_shape, count: u32, solid: c_int, ruled: c_int, built: *mut c_int, out: *mut *mut nk_loft) -> c_int;
+    pub fn nk_loft_new(sections: *const *const nk_shape, count: u32, solid: c_int, ruled: c_int, out: *mut *mut nk_loft) -> c_int;
     pub fn nk_loft_shape(made: *mut nk_loft, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_loft_wall(made: *const nk_loft, edge: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_loft_free(made: *mut nk_loft);
@@ -267,7 +267,6 @@ unsafe extern "C" {
     pub fn nk_planar_face(wire: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_cylinder(origin3: *const f64, axis3: *const f64, x3: *const f64, radius: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_wire_on(face: *const nk_shape, poles: *const f64, weights: *const f64, pieces: *const u32, degrees: *const c_int, count: u32, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_holed_face_on(face: *const nk_shape, outer: *const nk_shape, holes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_sewn_shells(shapes: *const *const nk_shape, count: u32, tolerance: f64, closed: *mut c_int, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_edge_beziers(edge: *const nk_shape, pieces: *mut u32, degree: *mut u32, rational: *mut c_int, poles: *mut f64, weights: *mut f64) -> c_int;
     pub fn nk_is_forward(shape: *const nk_shape, out: *mut c_int) -> c_int;

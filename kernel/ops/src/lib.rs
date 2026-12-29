@@ -12,6 +12,7 @@ mod faces;
 mod family;
 mod fault;
 mod fillet;
+mod limits;
 mod lost;
 mod measure;
 mod names;
@@ -42,8 +43,6 @@ use std::rc::Rc;
 const MIN_LENGTH_MM: f64 = 1e-6;
 /// Far past any part: OCCT's precision model assumes a bounded modelling range.
 const MODELLING_RANGE_MM: f64 = 1e7;
-/// The placement that moves nothing, as three rows of four.
-const IDENTITY: [f64; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 thread_local! {
     /// The panic that was caught last.

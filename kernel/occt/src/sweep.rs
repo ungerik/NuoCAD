@@ -30,10 +30,8 @@ impl Pipe {
             Carried::Fixed { normal, x } => (ffi::NK_PIPE_FIXED, normal, x),
             Carried::Toward(d) => (ffi::NK_PIPE_TOWARD, d, [0.0; 3]),
         };
-        let (mut built, mut out) = (0, null_mut());
-        done(unsafe {
-            ffi::nk_pipe_new(spine.raw(), wire.raw(), how, direction.as_ptr(), x.as_ptr(), i32::from(mitred), scale, &raw mut built, &raw mut out)
-        })?;
+        let mut out = null_mut();
+        done(unsafe { ffi::nk_pipe_new(spine.raw(), wire.raw(), how, direction.as_ptr(), x.as_ptr(), i32::from(mitred), scale, &raw mut out) })?;
         Ok(NonNull::new(out).map(Self))
     }
     /// Closes its ends into a solid, and says whether that worked.
@@ -87,8 +85,8 @@ impl Loft {
     /// OCCT gave up.
     pub fn new(sections: &[Shape], solid: bool, ruled: bool) -> Result<Option<Self>> {
         let raw = raws(sections);
-        let (mut built, mut out) = (0, null_mut());
-        done(unsafe { ffi::nk_loft_new(raw.as_ptr(), raw.len() as u32, i32::from(solid), i32::from(ruled), &raw mut built, &raw mut out) })?;
+        let mut out = null_mut();
+        done(unsafe { ffi::nk_loft_new(raw.as_ptr(), raw.len() as u32, i32::from(solid), i32::from(ruled), &raw mut out) })?;
         Ok(NonNull::new(out).map(Self))
     }
     pub fn shape(&self) -> Result<Shape> {
@@ -162,11 +160,6 @@ pub fn wire_on(face: &Shape, curves: &[CurveOn]) -> Result<Shape> {
     Shape::made(|out| unsafe {
         ffi::nk_wire_on(face.raw(), poles.as_ptr().cast(), weights.as_ptr(), pieces.as_ptr(), degrees.as_ptr(), curves.len() as u32, out)
     })
-}
-/// A face on another's surface inside a wire, less the holes.
-pub fn holed_face_on(face: &Shape, outer: &Shape, holes: &[Shape]) -> Result<Shape> {
-    let raw = raws(holes);
-    Shape::made(|out| unsafe { ffi::nk_holed_face_on(face.raw(), outer.raw(), raw.as_ptr(), raw.len() as u32, out) })
 }
 /// The shells that faces make when sewn, and whether no edge is left free.
 pub fn sewn_shells(shapes: &[Shape], tolerance: f64) -> Result<(Shapes, bool)> {

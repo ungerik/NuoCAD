@@ -56,15 +56,26 @@ pub fn stopped() -> Fault {
     told(FailureKind::Stopped { stage: String::new(), after_ms: 0.0 }, "", "", "")
 }
 
+impl Told {
+    pub fn is_final(&self) -> bool {
+        matches!(self.kind, FailureKind::Stopped { .. } | FailureKind::OutOfMemory)
+    }
+}
+
 impl Fault {
     /// Whether nothing else may be tried: the deadline passed or memory ran out. Whoever catches a fault to try another
     /// way lets these through.
     pub fn is_final(&self) -> bool {
         match self {
-            Self::Told(t) => matches!(t.kind, FailureKind::Stopped { .. } | FailureKind::OutOfMemory),
+            Self::Told(t) => t.is_final(),
             Self::Occt(e) => matches!(e.code, Code::Stopped | Code::NoMemory),
             Self::Plain(_) => false,
         }
+    }
+
+    /// Whether it has a sentence of its own, which says that a way to build something is closed, not that it broke.
+    pub fn is_told(&self) -> bool {
+        matches!(self, Self::Told(t) if !t.is_final())
     }
 
     /// The fault with the operation it happened in and what that was given. One that says so already stays as it is.

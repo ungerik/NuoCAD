@@ -8,11 +8,10 @@
 //! meets it face to face. So a stretch shorter than its mitres take keeps what lies between their planes and no more, and
 //! runs that pass through each other are joined into one solid.
 
+use crate::frame::in_space;
 use crate::js::{Extreme, hypot, rounded};
 use crate::path::Reads;
-use crate::twist::{
-    CORNER_TURN, apart, at_path_start, carried_frame, centre_of, in_plane, outline_points, tangent_of, turn_between, turned_frame, turns_onto_itself,
-};
+use crate::twist::{CORNER_TURN, apart, at_path_start, carried_frame, centre_of, outline_points, tangent_of, turn_between, turned_frame, turns_onto_itself};
 use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit_or_nan as unit};
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
 use std::f64::consts::PI;
@@ -143,7 +142,7 @@ pub fn mitred_path(
         // section comes back turned, which leaves a step at the start as upstream does.
         let count = runs.len();
         let end = runs[count - 1].poses[runs[count - 1].poses.len() - 1];
-        let lands = |q: &Vec2| len3(sub(in_plane(&first, *q), in_plane(&end, *q))) < CLOSED_MM;
+        let lands = |q: &Vec2| len3(sub(in_space(&first, *q), in_space(&end, *q))) < CLOSED_MM;
         if loops.iter().all(|l| turns_onto_itself(pieces, &first, l)) || loops.iter().all(|l| outline_points(l).iter().all(lands)) {
             let (head, last) = (runs.remove(0), runs.pop());
             let cut = mitres[count - 1];
@@ -239,13 +238,13 @@ pub fn mitres_hold(read: &Reads, path: &MitredPath, outline: &ProfileLoop) -> bo
             let pose = run.poses[i];
             if is_line(piece) {
                 let (t, long) = (tangent_of(read, piece, 0.0), (read.length)(piece));
-                let until = |m: Option<Mitre>, open: f64, q: Vec2| m.map_or(open, |m| dot(sub(m.at, in_plane(&pose, q)), m.normal) / dot(t, m.normal));
+                let until = |m: Option<Mitre>, open: f64, q: Vec2| m.map_or(open, |m| dot(sub(m.at, in_space(&pose, q)), m.normal) / dot(t, m.normal));
                 let start = |q: Vec2| until(entry.filter(|_| i == 0), 0.0, q);
                 let end = |q: Vec2| until(exit.filter(|_| i == last), long, q);
                 if !(least_over(outline, &points, |q| end(q) - start(q)) > if straight { LEFT_MM } else { 1e-3 * size }) {
                     return false;
                 }
-                let hull = points.iter().flat_map(|q| [along(in_plane(&pose, *q), t, start(*q)), along(in_plane(&pose, *q), t, end(*q))]).collect();
+                let hull = points.iter().flat_map(|q| [along(in_space(&pose, *q), t, start(*q)), along(in_space(&pose, *q), t, end(*q))]).collect();
                 parts.push(Part::new(r, hull, 0.0));
                 continue;
             }
@@ -255,8 +254,8 @@ pub fn mitres_hold(read: &Reads, path: &MitredPath, outline: &ProfileLoop) -> bo
             let mut at = pose;
             for k in 0..n as usize {
                 let next = carried_frame(read, piece, &at, k as f64 / n, (k + 1) as f64 / n);
-                let hull = points.iter().flat_map(|q| [in_plane(&at, *q), in_plane(&next, *q)]).collect();
-                let wide = points.iter().fold(f64::NEG_INFINITY, |most, q| most.most(len3(sub(in_plane(&at, *q), in_plane(&next, *q)))));
+                let hull = points.iter().flat_map(|q| [in_space(&at, *q), in_space(&next, *q)]).collect();
+                let wide = points.iter().fold(f64::NEG_INFINITY, |most, q| most.most(len3(sub(in_space(&at, *q), in_space(&next, *q)))));
                 parts.push(Part::new(r, hull, wide * (turn / n / 2.0).tan()));
                 at = next;
             }
@@ -301,7 +300,7 @@ pub fn mitre_cut(read: &Reads, run: &PathRun, mitre: &Mitre, end: RunEnd, outlin
     let slope = dot(way, n).most(1e-6);
     // How far the section on a frame reaches from a point, back and forth along a direction.
     let span = |f: &Frame, from: Vec3, along: Vec3| -> [f64; 2] {
-        let value = |q: Vec2| dot(sub(in_plane(f, q), from), along);
+        let value = |q: Vec2| dot(sub(in_space(f, q), from), along);
         [least_over(outline, &points, value), -least_over(outline, &points, |q| -value(q))]
     };
     let ([n0, n1], [u0, u1], [v0, v1]) = (span(&pose, mitre.at, n), span(&pose, mitre.at, u), span(&pose, mitre.at, v));

@@ -34,7 +34,7 @@ pub fn spline(poles: &[Vec3], weights: &[f64], knots: &[(f64, i32)], degree: usi
 pub fn smooth_spline(poles: &[Vec3], weights: &[f64], knots: &[(f64, i32)], degree: usize, within: f64) -> Result<Option<Shape>> {
     let (values, repeats): (Vec<f64>, Vec<i32>) = knots.iter().copied().unzip();
     let weights = if weights.is_empty() { null() } else { weights.as_ptr() };
-    let (count, (mut smooth, mut out)) = (values.len() as u32, (0, null_mut()));
+    let (count, mut out) = (values.len() as u32, null_mut());
     done(unsafe {
         ffi::nk_smooth_spline_edge(
             poles.as_ptr().cast(),
@@ -45,7 +45,6 @@ pub fn smooth_spline(poles: &[Vec3], weights: &[f64], knots: &[(f64, i32)], degr
             count,
             degree as i32,
             within,
-            &raw mut smooth,
             &raw mut out,
         )
     })?;

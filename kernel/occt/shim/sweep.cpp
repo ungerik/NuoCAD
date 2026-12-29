@@ -53,7 +53,7 @@ nk_shape* some(const TopoDS_Shape& shape) { return shape.IsNull() ? nullptr : ne
 
 extern "C" {
 
-int nk_pipe_new(const nk_shape* spine, const nk_shape* wire, int how, const double* direction3, const double* x, int mitred, double scale, int* built, nk_pipe** out) {
+int nk_pipe_new(const nk_shape* spine, const nk_shape* wire, int how, const double* direction3, const double* x, int mitred, double scale, nk_pipe** out) {
   NK_RECIPE({
     std::unique_ptr<nk_pipe> made(new nk_pipe{BRepOffsetAPI_MakePipeShell(TopoDS::Wire(spine->shape))});
     BRepOffsetAPI_MakePipeShell& b = made->builder;
@@ -71,8 +71,7 @@ int nk_pipe_new(const nk_shape* spine, const nk_shape* wire, int how, const doub
     }
     nk::step("build");
     b.Build();
-    *built = b.IsDone();
-    if (*built) *out = made.release();
+    if (b.IsDone()) *out = made.release();
   });
 }
 
@@ -123,7 +122,7 @@ int nk_revolved(const nk_shape* shape, const double* origin, const double* axis,
   });
 }
 
-int nk_loft_new(const nk_shape* const* sections, uint32_t count, int solid, int ruled, int* built, nk_loft** out) {
+int nk_loft_new(const nk_shape* const* sections, uint32_t count, int solid, int ruled, nk_loft** out) {
   NK_RECIPE({
     std::unique_ptr<nk_loft> made(new nk_loft{BRepOffsetAPI_ThruSections(solid != 0, ruled != 0, 1e-6)});
     BRepOffsetAPI_ThruSections& b = made->builder;
@@ -134,8 +133,7 @@ int nk_loft_new(const nk_shape* const* sections, uint32_t count, int solid, int 
     }
     nk::step("build");
     b.Build();
-    *built = b.IsDone();
-    if (*built) *out = made.release();
+    if (b.IsDone()) *out = made.release();
   });
 }
 
@@ -211,15 +209,6 @@ int nk_wire_on(const nk_shape* face, const double* poles, const double* weights,
     nk::step("curves in space");
     BRepLib::BuildCurves3d(made);
     *out = new nk_shape{made};
-  });
-}
-
-int nk_holed_face_on(const nk_shape* face, const nk_shape* outer, const nk_shape* const* holes, uint32_t count, nk_shape** out) {
-  NK_RECIPE({
-    BRepBuilderAPI_MakeFace made(BRep_Tool::Surface(TopoDS::Face(face->shape)), TopoDS::Wire(outer->shape), true);
-    for (uint32_t i = 0; i < count; i++) made.Add(TopoDS::Wire(holes[i]->shape));
-    if (!made.IsDone()) throw nk::NotBuilt{"the kernel made no face on the surface"};
-    *out = new nk_shape{made.Face()};
   });
 }
 

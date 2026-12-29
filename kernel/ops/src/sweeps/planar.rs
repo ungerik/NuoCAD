@@ -1,8 +1,9 @@
 //! `sweep`: a section along a path on a plane, a direction kept.
 
-use super::pipe::{in_range, too_short};
+use crate::boolean::all_named;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
-use crate::names::{faces_named, named_topology};
+use crate::limits::{in_range, too_short};
+use crate::names::topology_by_roles;
 use crate::parts::{Places, edges_of, faces_of};
 use crate::wires::{PathWire, in_space, loop_wire, path_wire};
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM, trace};
@@ -54,8 +55,7 @@ pub fn sweep(Sweep { section, path, binormal }: &Sweep) -> Result<(Shape, Topolo
         Ok((shape, roles))
     };
     let (shape, roles) = build().explain("sweep", || summary.clone())?;
-    let topology = faces_named(&shape, |k, _| Ok(roles[k].clone())).and_then(|faces| named_topology(&shape, faces));
-    let topology = topology.explain("sweep", || format!("topology of {summary}"))?;
+    let topology = topology_by_roles(&shape, &roles).explain("sweep", || format!("topology of {summary}"))?;
     Ok((shape, topology))
 }
 
@@ -93,5 +93,5 @@ pub fn pipe_roles(
             }
         }
     }
-    Ok(roles.into_iter().enumerate().map(|(k, r)| r.unwrap_or_else(|| format!("face:{k}"))).collect())
+    Ok(all_named(roles))
 }
