@@ -202,6 +202,7 @@ int nk_volume(const nk_shape* shape, int method, double accuracy, double* volume
   NK_RECIPE({
     GProp_GProps props;
     if (method == NK_BY_FIXED_ORDER) BRepGProp::VolumeProperties(shape->shape, props, false, false, false);
+    else if (method == NK_BY_ADAPTIVE) BRepGProp::VolumeProperties(shape->shape, props, accuracy, false, false);
     else BRepGProp::VolumePropertiesGK(shape->shape, props, accuracy, false, true, method == NK_BY_GAUSS_KRONROD, false, false);
     *volume = props.Mass();
     if (method == NK_BY_GAUSS_KRONROD_VOLUME) center[0] = center[1] = center[2] = 0;
@@ -213,6 +214,14 @@ int nk_area(const nk_shape* shape, double* out) {
   NK_RECIPE({
     GProp_GProps props;
     BRepGProp::SurfaceProperties(shape->shape, props, false, false);
+    *out = props.Mass();
+  });
+}
+
+int nk_area_within(const nk_shape* shape, double accuracy, double* out) {
+  NK_RECIPE({
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(shape->shape, props, accuracy, false);
     *out = props.Mass();
   });
 }

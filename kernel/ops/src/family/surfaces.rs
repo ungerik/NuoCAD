@@ -47,9 +47,17 @@ fn corner_side<'a>(side: &'a CornerSide, body: &'a Rc<Body>) -> corner::Side<'a>
     corner::Side { source: Source { shape: &body.shape, topology: &side.source.topology }, name: &side.name, keep: side.keep }
 }
 
+/// The history of a sheet drawn from curves: the faces are told by where they lie, and no body was changed.
+fn from_curves() -> History {
+    History { generated: Known::Inferred, modified: Known::Exact, deleted: Known::Exact, faces: Vec::new() }
+}
+
 pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
     let op = request.op();
+    // What is drawn from curves alone has nothing to say of a body it changed. Of the operations on bodies OCCT does not say
+    // which face came from which in one answer, as they are several steps: their history stays unknown.
     let built = |named| Outcome::built(named, History::default());
+    let drawn = |named| Outcome::built(named, from_curves());
     Ok(match request {
         Request::Stitch(Stitch { parts, tolerance, stays_surface, count_seams }) => {
             let bodies = parts.iter().map(|p| session.body(op, p.body)).collect::<Result<Vec<_>>>()?;
@@ -78,11 +86,11 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
             let body = session.body(op, source.body)?;
             built(join::reverse_faces(Source { shape: &body.shape, topology: &source.topology }, &faces)?)
         }
-        Request::ExtrudeSheet(asked) => built(drawn::extrude_sheet(&asked)?),
-        Request::RevolveSheet(asked) => built(drawn::revolve_sheet(&asked)?),
-        Request::SweepSheet(asked) => built(drawn::sweep_sheet(&asked)?),
-        Request::LoftSheet(asked) => built(drawn::loft_sheet(&asked)?),
-        Request::PatchRegions(PatchRegions { profiles, frame }) => built(patch::patch_regions(&profiles, &frame)?),
+        Request::ExtrudeSheet(asked) => drawn(drawn::extrude_sheet(&asked)?),
+        Request::RevolveSheet(asked) => drawn(drawn::revolve_sheet(&asked)?),
+        Request::SweepSheet(asked) => drawn(drawn::sweep_sheet(&asked)?),
+        Request::LoftSheet(asked) => drawn(drawn::loft_sheet(&asked)?),
+        Request::PatchRegions(PatchRegions { profiles, frame }) => drawn(patch::patch_regions(&profiles, &frame)?),
         Request::Trim(Trim { source, tool, keep }) => {
             let body = session.body(op, source.body)?;
             let own = tool_body(session, op, &tool)?;
@@ -151,12 +159,12 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
             let (from, to) = (Source { shape: &own.shape, topology: &source.topology }, Source { shape: &other.shape, topology: &target.topology });
             built(matched::match_surface(from, face as usize, to, &edges, order, as_saved == Some(true))?)
         }
-        Request::BoundaryLoop(BoundaryLoop { frame, sides, crown }) => built(boundary::boundary_loop(&frame, &sides, crown)?),
+        Request::BoundaryLoop(BoundaryLoop { frame, sides, crown }) => drawn(boundary::boundary_loop(&frame, &sides, crown)?),
         Request::BoundaryNetwork(BoundaryNetwork { u, v }) => {
             let ((shape, topology), off) = boundary::boundary_network(&u, &v)?;
             Outcome {
                 shapes: vec![Body::of(shape)],
-                history: History::default(),
+                history: from_curves(),
                 value: Box::new(move |ids| Response::Network(NetworkSurface { body: ids[0], topology, off })),
             }
         }

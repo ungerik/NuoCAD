@@ -22,6 +22,7 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepPrimAPI_MakeTorus.hxx>
+#include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <Geom_BSplineCurve.hxx>
@@ -285,6 +286,15 @@ int nk_boolean_simplify(nk_boolean* made, int faces, double angle) {
   NK_RECIPE({
     made->copies.changed();
     made->builder->SimplifyResult(true, faces != 0, angle);
+  });
+}
+
+int nk_boolean_drop_internals(nk_boolean* made) {
+  NK_RECIPE({
+    made->copies.changed();
+    // In place: the faces stay the builder's own, so its record still finds them.
+    TopoDS_Shape whole = made->builder->Shape();
+    BRepTools::RemoveInternals(whole, false);
   });
 }
 

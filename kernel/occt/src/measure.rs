@@ -11,6 +11,8 @@ pub enum Integration {
     GaussKronrod(f64),
     /// The same for the volume alone; the centre is left at zero.
     GaussKronrodVolume(f64),
+    /// OCCT's adaptive integration to a relative error, for the walls of a helical sweep.
+    Adaptive(f64),
 }
 
 /// How two shapes lie to each other.
@@ -31,6 +33,7 @@ impl Shape {
             Integration::FixedOrder => (ffi::NK_BY_FIXED_ORDER, 0.0),
             Integration::GaussKronrod(e) => (ffi::NK_BY_GAUSS_KRONROD, e),
             Integration::GaussKronrodVolume(e) => (ffi::NK_BY_GAUSS_KRONROD_VOLUME, e),
+            Integration::Adaptive(e) => (ffi::NK_BY_ADAPTIVE, e),
         };
         let (mut volume, mut center) = (0.0, [0.0; 3]);
         done(unsafe { ffi::nk_volume(self.raw(), method, accuracy, &raw mut volume, center.as_mut_ptr()) })?;
@@ -40,6 +43,13 @@ impl Shape {
     pub fn area(&self) -> Result<f64> {
         let mut out = 0.0;
         done(unsafe { ffi::nk_area(self.raw(), &raw mut out) })?;
+        Ok(out)
+    }
+
+    /// The same by OCCT's adaptive integration, to a relative error.
+    pub fn area_within(&self, accuracy: f64) -> Result<f64> {
+        let mut out = 0.0;
+        done(unsafe { ffi::nk_area_within(self.raw(), accuracy, &raw mut out) })?;
         Ok(out)
     }
 
@@ -139,9 +149,18 @@ pub struct Triangles<'a> {
 impl Mesh {
     /// `lines`: with the edges.
     pub fn of(shape: &Shape, tolerance: f64, angle: f64, lines: bool) -> Result<Self> {
+        Self::made(shape, tolerance, angle, if lines { ffi::NK_MESH_LINES } else { 0 })
+    }
+
+    /// With each face as often as the shape holds it: only so do the triangles of two solids that share a face close.
+    pub fn closed(shape: &Shape, tolerance: f64, angle: f64) -> Result<Self> {
+        Self::made(shape, tolerance, angle, ffi::NK_MESH_REPEATED)
+    }
+
+    fn made(shape: &Shape, tolerance: f64, angle: f64, how: i32) -> Result<Self> {
         let mut out = null_mut();
         // SAFETY: as above.
-        done(unsafe { ffi::nk_mesh_new(shape.raw(), tolerance, angle, i32::from(lines), &raw mut out) })?;
+        done(unsafe { ffi::nk_mesh_new(shape.raw(), tolerance, angle, how, &raw mut out) })?;
         Ok(Self(NonNull::new(out).expect("the shim hands out a mesh when it says it did")))
     }
 

@@ -6,9 +6,10 @@ use super::join::{Named, shell_of};
 use super::topology::{Placed, carried_topology, face_points};
 use super::{ByPart, Op, Source, distinct};
 use crate::fault::{Explain, Result, not_built};
-use crate::measure::is_screw;
+use crate::measure::area_of;
 use crate::names::{faces_named, named_topology};
 use crate::parts::{faces_of, inside_point, size_of, solid_count, together};
+use crate::screws::{SCREW_FUZZY_MM, has_screws};
 use crate::trace;
 use nuocad_kernel_api::{CutRole, FacePick, Frame, NamedPoint, ProfileSegment, SegmentChain, SplitEdges, Vec2, Vec3};
 use nuocad_kernel_geom::js::{hypot, number};
@@ -20,8 +21,6 @@ use std::collections::HashMap;
 
 /// How much smaller or larger all pieces together may be than what they were cut from, as a share of it.
 const SPLIT_SIZE: f64 = 1e-6;
-/// How far apart parts may lie and count as touching, in a cut of the walls of a helical or twisted sweep (mm).
-const SCREW_FUZZY_MM: f64 = 1e-5;
 
 /// What one cut is made with.
 pub enum With<'a> {
@@ -267,7 +266,7 @@ impl Whole<'_> {
     fn size_of(&self, pieces: &[Piece]) -> Result<f64> {
         let mut sum = 0.0;
         for p in pieces {
-            sum += if self.solid { p.shape.volume_by(Integration::FixedOrder)?.0 } else { p.shape.area()? };
+            sum += if self.solid { p.shape.volume_by(Integration::FixedOrder)?.0 } else { area_of(&p.shape)? };
         }
         Ok(sum)
     }
@@ -386,12 +385,7 @@ impl Whole<'_> {
 fn split_shape(source: Source, cuts: &[CutWith], sides: Option<&[String]>, op: Op) -> Result<Lumps> {
     let shape = source.shape;
     let size = size_of(shape)?;
-    let mut fuzzy = 0.0;
-    for f in faces_of(shape)? {
-        if is_screw(&f)? {
-            fuzzy = SCREW_FUZZY_MM;
-        }
-    }
+    let fuzzy = if has_screws(shape)? { SCREW_FUZZY_MM } else { 0.0 };
     let whole = Whole { solid: solid_count(shape)? > 0, size, tol: pick_tolerance(size), fuzzy, op };
     let mut own = ByPart::new();
     let named: HashMap<usize, &String> = source.topology.faces.iter().map(|f| (f.index as usize, &f.role)).collect();
@@ -445,7 +439,7 @@ fn split_shape(source: Source, cuts: &[CutWith], sides: Option<&[String]>, op: O
     let mut lumps = Vec::new();
     for cell in cells {
         for Piece { shape, roles } in cell.pieces {
-            let (size, center) = if whole.solid { shape.volume_by(Integration::FixedOrder)? } else { (shape.area()?, centre_of(&shape)?) };
+            let (size, center) = if whole.solid { shape.volume_by(Integration::FixedOrder)? } else { (area_of(&shape)?, centre_of(&shape)?) };
             lumps.push(Lump { shape, roles, key: cell.key.clone(), size, center });
         }
     }

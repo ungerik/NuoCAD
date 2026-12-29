@@ -152,12 +152,6 @@ impl Shape {
         done(unsafe { ffi::nk_edge_range(self.raw(), out.as_mut_ptr()) })?;
         Ok(out)
     }
-    /// The points of an edge's curve at parameters.
-    pub fn values_at(&self, parameters: &[f64]) -> Result<Vec<Vec3>> {
-        let mut out = vec![[0.0; 3]; parameters.len()];
-        done(unsafe { ffi::nk_edge_values(self.raw(), parameters.as_ptr(), parameters.len() as u32, out.as_mut_ptr().cast()) })?;
-        Ok(out)
-    }
     /// The part of an edge's curve between two parameters.
     pub fn edge_between(&self, from: f64, to: f64) -> Result<Self> {
         Self::made(|out| unsafe { ffi::nk_edge_between(self.raw(), from, to, out) })

@@ -237,14 +237,6 @@ int nk_edge_range(const nk_shape* edge, double* out) {
   NK_RECIPE({ BRep_Tool::Range(TopoDS::Edge(edge->shape), out[0], out[1]); });
 }
 
-int nk_edge_values(const nk_shape* edge, const double* parameters, uint32_t count, double* out) {
-  NK_RECIPE({
-    double first, last;
-    const Handle(Geom_Curve) curve = BRep_Tool::Curve(TopoDS::Edge(edge->shape), first, last);
-    for (uint32_t i = 0; i < count; i++) put(curve->Value(parameters[i]).XYZ(), out + 3 * i);
-  });
-}
-
 int nk_edge_between(const nk_shape* edge, double from, double to, nk_shape** out) {
   NK_RECIPE({
     double first, last;

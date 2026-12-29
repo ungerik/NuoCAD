@@ -1,6 +1,6 @@
 // NuoCAD's own kernel module behind the GeometryKernel seam (step KM0, the gate, of
-// docs/plans/2026-12-27-occt-kernel-module.md): the slice of 13 methods the gate compares with today's adapter
-// (replicad.ts). A method outside it is not here, so a call of one fails at once; step KM2 adds them, family by family.
+// docs/plans/2026-12-27-occt-kernel-module.md, and step KM2, the operations). The gate compares its methods with today's
+// adapter (replicad.ts). A method it has not yet is not here, so a call of one fails at once.
 // Which request a method is, and what it returns of the answer, is in requests.ts.
 //
 // The operations, their names, refusals and checks are in the module (kernel/ops). Here are only what JavaScript has and
@@ -17,12 +17,14 @@ import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import { MAX_TWIST_DEG } from "./twist.js";
 import {
   KernelFailure, MIN_LENGTH_MM,
-  type BlendSide, type Body, type BooleanOperation, type BooleanResult, type CornerShape, type CornerSide, type CornerTrim, type CylinderAxis,
-  type ExtendLimit, type ExtendMode, type ExtendOptions, type Extent, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve,
-  type PatchContinuity, type PatchEdge, type PlanarAxis, type PlanarPath, type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment,
-  type RevolveSpan, type RoledBody, type RuledOptions, type SegmentChain, type SpacePath, type SplitCut, type SplitEdges, type SplitLumps,
-  type StepFrame, type StepRead, type StepUp, type StitchOptions, type SweepOptions, type SweepOrientation, type SweepSection, type TessellationFor,
-  type TessellationPurpose, type Topology, type TrimKeep, type TrimTool, type Vec3,
+  type BlendSide, type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type CornerShape, type CornerSide, type CornerTrim,
+  type CylinderAxis, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type ExtendLimit, type ExtendMode, type ExtendOptions, type Extent,
+  type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type LoftSection,
+  type Measures, type NamedBody, type NetworkCurve, type PatchContinuity, type PatchEdge, type PlanarAxis, type PlanarPath, type PointToSkin,
+  type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment, type RevolveSpan, type RoledBody, type RuledOptions, type SegmentChain,
+  type SpacePath, type SpacePiece, type SplitCut, type SplitEdges, type SplitLumps, type StepFrame, type StepRead, type StepUp, type StitchOptions,
+  type SweepOptions, type SweepOrientation, type SweepSection, type TessellationFor, type TessellationPurpose, type Topology, type TrimKeep,
+  type TrimTool, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
@@ -30,6 +32,8 @@ export const MODULE_METHODS = [
   "primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
   "extrudeSheet", "revolveSheet", "sweepSheet", "loftSheet", "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend",
   "ruled", "blend", "matchSurface", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "fairFaces",
+  "lumps", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
+  "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges",
   "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
 ] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
@@ -43,6 +47,9 @@ const frameNumbers = (f: Frame): readonly number[] => [...f.origin, ...f.xDir, .
 const segmentNumbers = (s: ProfileSegment): readonly unknown[] => Object.values(s).flat(3) as unknown[];
 const spanNumbers = (span: RevolveSpan): readonly number[] => ("toPoint" in span ? span.toPoint : "toPlane" in span ? [...span.toPlane.origin, ...span.toPlane.normal] : [span.start, span.sweep]);
 const profileSegments = (profiles: readonly Profile[]): readonly ProfileSegment[] => profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
+/** The last number that the module's own can be, for one that counts no face: no body has that many. */
+const NO_FACE = 2 ** 32 - 1;
+const place = (face: number): number => (Number.isInteger(face) && face >= 0 && face < NO_FACE ? face : NO_FACE);
 
 /** A method and its request, which names the bodies already: whatever is wrong with one of them has been said. */
 interface Asked<M extends Method> { readonly method: M; readonly request: Request }
@@ -142,6 +149,106 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const asked = this.ask("faceStays", a, i, b, j, between), summary = `face ${i} of one body on faces of ${between.length + 1} others`;
     this.places([i, j, ...between.flatMap((x) => x.faces)], "faceStays", summary);
     return this.run(asked, summary);
+  }
+
+  lumps(body: Body): Body[] {
+    this.alive("lumps");
+    if (isMeshBody(body)) return [body];
+    return this.run(this.ask("lumps", body), "1 body");
+  }
+
+  faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {
+    const summary = `face at ${JSON.stringify(at)}, ${from} to ${to} mm`;
+    this.finite([from, to, ...at], "faceSlab", `the offsets and the point must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
+    return this.run(this.ask("faceSlab", body, at, from, to), summary);
+  }
+
+  triangles(body: Body, tolerance: number): { readonly positions: Float64Array; readonly indices: Uint32Array } {
+    this.alive("tessellate");
+    if (isMeshBody(body)) return { positions: Float64Array.from(body.mesh.positions), indices: Uint32Array.from(body.mesh.indices) };
+    return this.run(this.ask("triangles", body, tolerance), `triangles, tolerance ${tolerance}`, "tessellate");
+  }
+
+  edgeCurve(body: Body, at: Vec3): EdgeCurve | null {
+    return this.run(this.ask("edgeCurve", body, at), `edge at ${JSON.stringify(at)}`);
+  }
+
+  edgePieces(body: Body, at: Vec3): SpacePiece[] | null {
+    return this.run(this.ask("edgePieces", body, at), `edge at ${JSON.stringify(at)}`);
+  }
+
+  edgesAt(body: Body, at: Vec3): EdgeAt[] {
+    return this.run(this.ask("edgesAt", body, at), `edges at ${JSON.stringify(at)}`);
+  }
+
+  edgeEnds(body: Body): EdgeEnds[] {
+    return this.run(this.ask("edgeEnds", body), "the body's edges");
+  }
+
+  edgeTopology(body: Body): EdgeTopology {
+    this.alive("edgeTopology");
+    if (isMeshBody(body)) return { edges: [], faces: [] };
+    return this.run(this.ask("edgeTopology", body), "body edges");
+  }
+
+  faceGeometry(body: Body, at: Vec3): FaceGeometry | null {
+    return this.run(this.ask("faceGeometry", body, at), `face at ${JSON.stringify(at)}`);
+  }
+
+  faceDescriptors(body: Body): FaceDescriptor[] {
+    return this.run(this.ask("faceDescriptors", body), "body faces");
+  }
+
+  facesAt(body: Body, at: Vec3, within?: number): number[] {
+    return this.run(this.ask("facesAt", body, at, within), `faces at ${JSON.stringify(at)}`);
+  }
+
+  facesAmong(body: Body, indices: readonly number[]): FaceAmong[] {
+    return this.run(this.ask("facesAmong", body, indices.map(place)), `faces ${indices.join(", ")}`);
+  }
+
+  faceInside(body: Body, index: number): Vec3 | null {
+    return this.run(this.ask("faceInside", body, place(index)), `face ${index}`);
+  }
+
+  faceNormal(body: Body, index: number, at: Vec3): Vec3 | null {
+    return this.run(this.ask("faceNormal", body, place(index), at), `face ${index}`);
+  }
+
+  faceNearest(body: Body, index: number, at: Vec3): { readonly at: Vec3; readonly normal: Vec3 } | null {
+    return this.run(this.ask("faceNearest", body, place(index), at), `face ${index}`);
+  }
+
+  smoothFaces(body: Body, index: number): number[] {
+    return this.run(this.ask("smoothFaces", body, place(index)), `face ${index}`);
+  }
+
+  holds(body: Body, at: Vec3): boolean {
+    return this.run(this.ask("holds", body, at), `a point at ${JSON.stringify(at)}`);
+  }
+
+  where(body: Body, points: readonly Vec3[]): ("in" | "on" | "out")[] {
+    return this.run(this.ask("where", body, points), "1 body");
+  }
+
+  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance {
+    const summary = `two bodies${aFaces ? `, ${aFaces.length} face(s) of the first` : ""}${bFaces ? `, ${bFaces.length} face(s) of the second` : ""}${shift ? `, the first moved by ${JSON.stringify(shift)}` : ""}`;
+    const asked = this.ask("distance", a, b, aFaces, bFaces, shift);
+    for (const [faces, which] of [[aFaces, "first"], [bFaces, "second"]] as const) {
+      const bad = faces?.find((k) => place(k) !== k);
+      if (bad !== undefined) this.refuse("distance", `the ${which} body has no face ${bad}`, summary);
+    }
+    return this.run(asked, summary);
+  }
+
+  signedDistances(body: Body, points: readonly Vec3[]): PointToSkin[] {
+    return this.run(this.ask("signedDistances", body, points), `${points.length} point(s) and a body`);
+  }
+
+  openEdges(body: Body): number {
+    this.alive("openEdges");
+    if (isMeshBody(body)) return body.defects.open + body.defects.overShared;
+    return this.run(this.ask("openEdges", body), "open edges");
   }
 
   readStep(bytes: Uint8Array, up: StepUp, frame: StepFrame = "file"): StepRead {

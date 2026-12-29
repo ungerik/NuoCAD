@@ -1,10 +1,11 @@
 //! Edges picked on a body, and how they run on from one another. Translated from `edgeWithFace`, `edgeBeside`, `closedLoop`,
-//! `edgeChain`, `chainedEdges` and `circumcenter` of src/kernel/replicad.ts.
+//! `edgeChain` and `chainedEdges` of src/kernel/replicad.ts.
 
 use super::Source;
 use crate::fault::Result;
 use crate::parts::size_of;
 use nuocad_kernel_api::Vec3;
+use nuocad_kernel_geom::curve::circumcenter;
 use nuocad_kernel_geom::js::{compare, number, to_precision};
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, scale, sub, unit_or_zero};
 use nuocad_kernel_occt::{Kind, Shape};
@@ -144,16 +145,6 @@ pub fn chained_edges(edges: &[Shape]) -> Result<Vec<&Shape>> {
         at = far;
     }
     Ok(out)
-}
-
-/// The centre of the circle through three points in space.
-fn circumcenter(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
-    let (ab, ac) = (sub(b, a), sub(c, a));
-    let n = cross(ab, ac);
-    let n2 = dot(n, n);
-    let (t1, t2) = (cross(n, ab), cross(ac, n));
-    let (k1, k2) = (dot(ac, ac) / (2.0 * n2), dot(ab, ab) / (2.0 * n2));
-    std::array::from_fn(|k| a[k] + t1[k] * k1 + t2[k] * k2)
 }
 
 /// The centre and the axis of an edge that is a circle or a part of one, from its points.

@@ -190,7 +190,7 @@ fn walls_cross(shape: &Shape) -> Result<bool> {
         let longest = segments[i].iter().flatten().copied().reduce(|best, s| if s.3 > best.3 { s } else { best });
         let Some((_, _, d, long)) = longest else { return false };
         let flat = 1e-8 * long.max(1.0);
-        if !rows.iter().all(|row| row.iter().all(|p| far(off(*p, rows[0][0], d)) <= flat)) {
+        if !rows.iter().all(|row| row.iter().all(|p| far(off(*p, row[0], d)) <= flat)) {
             return false;
         }
         let same_side = |k: usize| -> bool {

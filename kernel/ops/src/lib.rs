@@ -3,16 +3,22 @@
 
 mod body;
 mod boolean;
+mod curves;
+mod edges;
 mod extrude;
+mod faces;
 mod family;
 mod fault;
 mod fillet;
+mod lost;
 mod measure;
 mod names;
 mod overlay;
 mod parts;
 mod primitive;
+mod screws;
 mod sheets;
+mod sides;
 mod step;
 mod surfaces;
 mod sweeps;

@@ -305,7 +305,7 @@ fn between_crossings(curve: &Curve, ends: [&Curve; 2]) -> Result<Vec<Shape>> {
     let mut tips = Vec::new();
     for e in edges {
         let range = e.edge_range()?;
-        let at = e.values_at(&range)?;
+        let at = e.values(&range)?;
         tips.push((range, [at[0], at[1]]));
     }
     // Whether the curve runs an edge from its last parameter to its first: the end it shares with the edge beside it.
@@ -339,7 +339,7 @@ fn between_crossings(curve: &Curve, ends: [&Curve; 2]) -> Result<Vec<Shape>> {
             let (mut best, mut least) = (0.0, f64::INFINITY);
             for (i, e) in edges.iter().enumerate() {
                 let [t0, t1] = tips[i].0;
-                let (t, d) = nearest_parameter(|at| Ok(e.values_at(at)?.into_iter().map(|q| dist(q, p)).collect()), [t0, t1])?;
+                let (t, d) = nearest_parameter(|at| Ok(e.values(at)?.into_iter().map(|q| dist(q, p)).collect()), [t0, t1])?;
                 if d < least {
                     (best, least) = (i as f64 + if backwards[i] { t1 - t } else { t - t0 } / (t1 - t0), d);
                 }
