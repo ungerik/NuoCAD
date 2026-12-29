@@ -112,20 +112,20 @@ function surfaces(ask: Ask): void {
   ask({ op: "extend", source: round, edges: [edgeOf(round.topology, "side:a|top")], mode: "law", limit: { distance: 4 }, options: { angle: 0.3, neighbours: false, solid: false } });
   ask({ op: "ruled", source: round, edges: [edgeOf(round.topology, "side:a|top")], options: { distance: 3, mode: { kind: "tangent" }, face: null, flip: false, solid: false } });
   const hole = floor.topology.edges.filter((e) => Math.hypot(e.midpoint[0] - 10, e.midpoint[1] - 5) < 3.5);
-  ask({ op: "patchEdges", sources: [floor], edges: hole.map((e) => ({ at: e.midpoint, continuity: "g0" as const })), points: [[10, 5, 2]], crown: 0 });
+  const domed = ask({ op: "patchEdges", sources: [floor], edges: hole.map((e) => ({ at: e.midpoint, continuity: "g0" as const })), points: [[10, 5, 2]], crown: 0 });
   const far = ask({ op: "extrudeSheet", chains: [[line([0, 30], [20, 30], "f")]], frame: FLAT, extent: up(10) });
   ask({ op: "matchSurface", source: far, face: 0, target: wall, edges: [foot], order: "g1" });
   const end = (source: typeof wall, role: string) => ({ source, edges: [edgeOf(source.topology, role)], continuity: "g1", seam: null }) as const;
   ask({ op: "blend", from: end(wall, "side:l|top"), to: end(far, "side:f|top") });
   const side = (from: Vec2, to: Vec2, label: string) => ({ chain: [line(from, to, label)], label, continuity: "g0" }) as const;
-  ask({ op: "boundaryLoop", frame: FLAT, sides: [side([0, 0], [20, 0], "a"), side([20, 0], [20, 12], "b"), side([20, 12], [0, 12], "c"), side([0, 12], [0, 0], "d")], crown: 2 });
+  ask({ op: "boundaryLoop", frame: FLAT, sides: [side([0, 0], [20, 0], "a"), side([20, 0], [20, 12], "b"), side([20, 12], [0, 12], "c"), side([0, 12], [0, 0], "d")], crown: 0 });
   const curve = (frame: Frame, to: Vec2, label: string) => ({ frame, chain: [line([0, 0], to, label)], label });
   const turned = (x: number): Frame => ({ origin: [x, 0, 0], xDir: [0, 1, 0], yDir: [0, 0, 1], normal: [1, 0, 0] });
   ask({ op: "boundaryNetwork", u: [curve(FLAT, [20, 0], "u0"), curve(at([0, 10, 0]), [20, 0], "u1")], v: [curve(turned(0), [10, 0], "v0"), curve(turned(20), [10, 0], "v1")] });
   const corner = { a: { source: wall, name: "wall", keep: [10, 0, 9] }, b: { source: floor, name: "floor", keep: [10, 9.5, 0] }, trim: "both" } as const;
   ask({ op: "surfaceCorner", ...corner, shape: { kind: "fillet", radius: 1.5 } });
   ask({ op: "surfaceCorner", ...corner, shape: { kind: "chamfer", distance: 1, distance2: null, angle: null, flip: false } });
-  ask({ op: "fairFaces", source: round, faces: "all", options: { strength: 0.5, iterations: 2, keepEdges: true, tolerance: 0.1 } });
+  ask({ op: "fairFaces", source: domed, faces: "all", options: { strength: 0.5, iterations: 2, keepEdges: true, tolerance: 0.1 } });
   const halves = ask({ op: "split", source: floor, cuts: [{ tool: { kind: "plane", origin: [5, 0, 0], normal: [1, 0, 0] }, role: "cut", refusal: null }] });
   ask({ op: "joinLumps", lumps: halves.lumps, edges: halves.edges });
 }
