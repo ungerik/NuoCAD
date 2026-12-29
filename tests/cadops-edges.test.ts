@@ -233,6 +233,7 @@ describe("execute as the generic entry", () => {
       "sketch.offset",
       "sketch.insert_svg",
       "sketch.insert_dxf",
+      "sketch.insert_geometry",
       "sketch.redefine",
       "construct.plane.offset",
       "construct.plane.at_angle",

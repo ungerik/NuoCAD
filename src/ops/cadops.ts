@@ -19,6 +19,7 @@
 
 import { GONE, nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
+import { insertGeometryError, type InsertGeometryParams } from "../sketch/insertGeometry.js";
 import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
@@ -694,6 +695,9 @@ export interface SketchEditParams {
     text: string; path?: null; at?: [number, number]; scale?: number; width?: number; height?: number; dpi?: null; size_from?: "geometry";
     angle?: number; align?: "origin" | "center"; tolerance?: number; simplify?: number; fixed?: boolean; plane?: unknown; name?: string; sketch?: string;
   };
+  /** NuoCAD's own (src/sketch/insertGeometry.ts): points, curves and geometric constraints into the open sketch in one
+   *  step, under the ids given. */
+  "sketch.insert_geometry": InsertGeometryParams;
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -833,6 +837,7 @@ export interface CadOps {
     offset: Edit<"sketch.offset">;
     insertSvg: Edit<"sketch.insert_svg">;
     insertDxf: Edit<"sketch.insert_dxf">;
+    insertGeometry: Edit<"sketch.insert_geometry">;
     /** sketch.drawing_bounds, a read (src/ops/commands/sketch.drawing_bounds.ts): an SVG drawing's box, its sheet and its
      *  edges, before it is inserted. */
     drawingBounds(params: DrawingBoundsParams): Result<DrawingBounds>;
@@ -1361,6 +1366,12 @@ export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
   return replayStateOf(ops).steps;
 }
 
+/** The bodies, sketches and construction geometry as the steps so far leave them: for a converter of another program's
+ *  file (src/solidcraft/), which reads them back after each step it runs. As `replaySteps`, the replay state's own objects. */
+export function builtDesign(ops: PilotCadOps): Pick<ReplayState, "bodies" | "sketches" | "planes" | "axes" | "points"> {
+  return replayStateOf(ops);
+}
+
 /** A body as a step left it (bodySteps): the step that made it, its shape and names, what it was built from (the body
  *  before the step and each body the step used up, as the steps before left them; for the faces an Unstitch took out, the
  *  body it took them out of), the makers of the bodies the step read for it and kept (the tools a combine kept, the body
@@ -1693,6 +1704,7 @@ export class PilotCadOps implements CadOps {
     offset: this.editOp("sketch.offset"),
     insertSvg: this.insertDrawing("sketch.insert_svg"),
     insertDxf: this.insertDrawing("sketch.insert_dxf"),
+    insertGeometry: this.editOp("sketch.insert_geometry"),
     drawingBounds: (params: DrawingBoundsParams): Result<DrawingBounds> => this.read("sketch.drawing_bounds", params) as Result<DrawingBounds>,
     exportDxf: (params: ExportDxfParams): Result<DxfExportResult> => this.read("sketch.export_dxf", params) as Result<DxfExportResult>,
     inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
@@ -12112,6 +12124,11 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.pattern.circular":
     case "sketch.offset":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
+    case "sketch.insert_geometry": {
+      // Its lists run longer and nest deeper than boundedValues takes: insertGeometryError checks every value.
+      const bad = insertGeometryError(p);
+      return optionalString(id, p, "sketch") ?? (bad && badParams(id, bad[0], bad[1], brief(bad[2])));
+    }
     case "sketch.insert_svg":
     case "sketch.insert_dxf":
       // The file's text is no short id (boundedValues): svgops.ts checks it, and every other key.
@@ -12880,6 +12897,10 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.pattern.circular": {
       const bad = patternParamsError(id, p);
       return bad ? badParams(id, bad.path, bad.expected, p[bad.path.slice(1)]) : null;
+    }
+    case "sketch.insert_geometry": {
+      const bad = insertGeometryError(p);
+      return bad && badParams(id, bad[0], bad[1], brief(bad[2]));
     }
     case "sketch.insert_svg":
     case "sketch.insert_dxf":

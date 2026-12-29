@@ -205,6 +205,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
     `owner/repo`. For a private repository use a personal access token or sign in from the desktop app.
   - **Dropbox, Google Drive, OneDrive and S3** store a `.nuocad` file. Sign in with the service or enter
     credentials. For S3, check the [bucket settings](docs/deploy.md#s3-bucket-settings).
+- **[solidcraft designs](docs/plans/2026-12-28-solidcraft-files.md)** (`.sc`, `.solidcraft`) open with File › Open…
+  as editable NuoCAD designs: sketches, constraints, parameters, features, components, looks, materials and canvases
+  become steps. A window lists what NuoCAD could not take over and what came out different.
 - **[Design links](docs/design-links.md)** open a design in the browser or desktop app. Share an editable copy,
   show the finished part or play its construction. Try [the ribs demo](https://nuocad.com/#demo=ribs).
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
@@ -265,7 +268,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
 - **Feature demos**: twenty-seven scripted demos that together show most construction commands (still without a demo: the
   plan-scan ones — SVG and DXF import, canvases, emboss, engrave — parameters, requirements and intended contacts, STEP
-  and mesh imports, mesh conversion, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`),
+  and mesh imports, mesh conversion, `sketch.insert_geometry`, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in
+  `tests/sessions.test.ts`),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
@@ -352,10 +356,10 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
-Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `formats`, `extensions`, `log`, `ops`, `project`, `storage`,
-`runtime`, `mcp`, `lib`, `ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the
-software renderer for agent pictures), and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated
-catalogue, examples),
+Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `formats`, `extensions`, `solidcraft`, `log`, `ops`, `project`,
+`storage`, `runtime`, `mcp`, `lib`, `ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and
+the software renderer for agent pictures), and the shared helpers in `geom` and `util`), `spec/` (CAD API types,
+generated catalogue, examples),
 `scripts/` (port extraction/sync, reference captures of upstream's app, generators, test and packaging checks),
 `tests/` (unit, oracle, UI, and recorded sessions), `demos/` (the feature demos the app bundles), `plugins/` (the agent
 plugin), `listings/` (its prepared directory listings), `kernel/` (NuoCAD's own kernel in Rust: a slice of its

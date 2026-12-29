@@ -23,7 +23,8 @@ copied. This is step KS3 (the Rust solver in PlaneGCS's place) of the
   read in `sketch.solve` and `sketch.inspect`.
 - **Larger sketches and drawings:** 4,000 unknowns (two for each point, one for each radius) in one connected group instead
   of 600, and any number of groups. Which geometry is fully constrained shows in sketches of up to 1,000 points and radii
-  instead of 150.
+  instead of 150. A solidcraft
+  design that is opened keeps the constraints of its sketches up to the same size.
 - **Dragging:** a parallelogram linkage also follows its side links.
 - **If the solver crashes,** the design stays open, only the change that caused it fails, and Help › Save Sketch Solver
   Report saves the sketch it crashed on, to report the fault. Agents do the same with `sketch.solver_report`.
@@ -48,6 +49,30 @@ copied. This is step KS3 (the Rust solver in PlaneGCS's place) of the
   file does without that kernel, which was three quarters of it.
 - The recorded sessions `dimension-side-kept`, `ellipses`, `preferences-sketch`, `sketch-draw`, `sweep-loft`,
   `constraints-wider`, `sketch-mixed`, `splines` and `dimension-type-case` are recorded again, each for a reason above.
+
+## v0.15.0 (2026-12-28): Open solidcraft designs as editable NuoCAD designs
+
+This is no port iteration: no solidcraft code is copied. The files are read as solidcraft writes them at the ledger pin
+(`0b976da3bc2406ccde5b057f049805e1a13a8ab6`). The plan is
+[docs/plans/2026-12-28-solidcraft-files.md](docs/plans/2026-12-28-solidcraft-files.md).
+
+- **File › Open… takes solidcraft's design files** (`.sc`, `.solidcraft`, and bare JSON documents). Sketches with their
+  constraints and dimensions, parameters with expressions, features, components and placements, looks, materials and
+  canvases become editable steps of a new NuoCAD design. The result has no file until you save it, so the solidcraft
+  file is never written. The open design stays untouched if a file is refused, and the app asks again if the design
+  changed while converting.
+- **A window says what did not come over.** NuoCAD does not have every solidcraft feature yet (joints, drawings, sheet
+  metal and offset face are among the missing). Whenever anything is left out or comes out different — including an
+  unsupported setting, a canvas on a construction plane, or fillet rounds of different radii meeting at a corner — a
+  window with a Copy button lists each item with its reason.
+- **A shape can still differ without a note,** because the two programs compute some lofts and rounds differently, the
+  file holds no volumes to check against, and offsets of imported assembly parts (`body_offsets`) are not read yet.
+  Compare the parts that matter. Designs with a thousand features or more take minutes.
+- **For agents:** `doc.open` in `nuocad-mcp` opens a `.sc`, `.solidcraft` or bare JSON design, answers what was left
+  out and what came out different in `converted`, and returns `Conflict` if the open design changed meanwhile;
+  `file.save` then needs a `path`. `nuocad-mcp design.sc` starts on one and prints the report on stderr.
+- **New command `sketch.insert_geometry`:** many points, curves and geometric constraints in one step, under ids of
+  your choice.
 
 ## v0.14.0 (2026-12-28): Blender files, and imported models in their own materials
 

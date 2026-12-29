@@ -16,6 +16,8 @@ import type { LinkFiles, Looked } from "./links.js";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
+import { isSolidcraftFile } from "../solidcraft/file.js";
+import { projectOf, toldOf } from "../solidcraft/report.js";
 import { encodeMaxPng } from "../project/png.js";
 import { applyAutoPreview, PREVIEW_HEIGHT, PREVIEW_WIDTH, screenshotsOf } from "../project/screenshots.js";
 import { directoryUse, loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
@@ -43,6 +45,7 @@ import type { CommandHandler, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
 import { MAX_MESH_BYTES, MAX_STEP_BYTES } from "../ops/assets.js";
 import { errorText } from "../util/error.js";
+import type { DesignMark } from "../runtime/protocol.js";
 
 export interface FileHandlersOptions {
   /** The directory every path is resolved in and confined to. */
@@ -440,12 +443,16 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     return { structured: { ...out, ...note }, revision: r.value.revision };
   };
 
+  const unexpected = (kind: string): ErrorBase => ({ code: "Internal", what: `unexpected runtime answer ${kind}`, recovery: "retry", sideEffects: "none", context: {} });
+
   const open: CommandHandler = async (params, ctx: ToolContext) => {
     const given = params["path"] as string;
     const target = inside(given, "/path", true);
     if (typeof target !== "string") return target;
     let project: Project;
     let isContainer: boolean;
+    let converted: ReturnType<typeof toldOf> | null = null;
+    let over: DesignMark | undefined;
     if (fs.statSync(target).isDirectory()) {
       try {
         const loaded = loadDirectory(target, localLocator(target, "directory"));
@@ -459,19 +466,32 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       // grown after the check above is refused.
       const file = readConfined(root, path.relative(root, target), MAX_PART_BYTES);
       if ("refused" in file) return refuse(`${given}: ${file.refused === "too large" ? `the file is ${file.size} bytes or more, more than the ${MAX_PART_BYTES} a design file may be` : file.refused}`, "/path", given);
-      const read = readDesignFile(file.bytes);
-      if (!read.ok) return { structured: null, error: { code: "BadParams", what: `${given}: ${read.code}: ${read.what}`, recovery: "open another file; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path", code: read.code } } };
-      project = read.project;
-      isContainer = read.zip;
+      if (isSolidcraftFile(file.bytes)) {
+        const c = await ctx.request({ kind: "design.convert", bytes: file.bytes });
+        if (c.kind !== "design.converted") return { structured: null, error: c.kind === "failed" ? c.error : unexpected(c.kind) };
+        if (!c.ok) return { structured: null, error: { ...c.error, what: `${given}: ${c.error.what}`, context: { ...c.error.context, pointer: "/path" } } };
+        // The converter works beside the open design: one opened meanwhile, or changed, is not dropped unasked.
+        over = c.over;
+        project = projectOf(c);
+        isContainer = true;
+        converted = toldOf(c.report);
+      } else {
+        const read = readDesignFile(file.bytes);
+        if (!read.ok) return { structured: null, error: { code: "BadParams", what: `${given}: ${read.code}: ${read.what}`, recovery: "open another file; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path", code: read.code } } };
+        project = read.project;
+        isContainer = read.zip;
+      }
     }
-    const r = await ctx.request({ kind: "open", log: project.log, assets: assetsOf(project) });
+    const r = await ctx.request({ kind: "open", log: project.log, assets: assetsOf(project), ...(over ? { over } : {}) });
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
     if (!r.ok) return { structured: null, error: r.error };
-    current = { file: target, project: isContainer ? project : null };
+    // A converted design has no file yet: file.save asks for a path, and the solidcraft file is never written.
+    const own = converted ? null : target;
+    current = { file: own, project: isContainer ? project : null };
     const revision = r.snapshot.state.revision;
-    options.onFile?.(target, revision);
+    options.onFile?.(own, revision);
     opened++;
-    return { structured: { path: path.relative(root, target), revision, warnings: [...r.warnings] }, revision };
+    return { structured: { path: path.relative(root, target), revision, warnings: [...r.warnings], ...(converted ? { converted } : {}) }, revision };
   };
 
   const link: CommandHandler = async (params, ctx) => {

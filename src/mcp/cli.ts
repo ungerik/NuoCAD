@@ -3,7 +3,7 @@
 // `view` drawing the design in software (src/view/headless.ts, docs/plans/2026-12-18-agent-views.md V4). A client that
 // starts a command (Claude Code, Claude Desktop) runs it:
 //
-//   nuocad-mcp [design.nuocad | project-dir | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--no-fetch] [--version]
+//   nuocad-mcp [design.nuocad | project-dir | log.jsonl | design.sc] [--commands <patterns>] [--tools <names>] [--headless] [--no-fetch] [--version]
 //
 //   --commands sketch.*,inspect.*   the commands the tools accept (ids, or prefixes ending in *); default all
 //   --tools read,execute,screenshot the tools served, by their default names; default all
@@ -12,7 +12,8 @@
 //   --version                       prints the version, then exits (--help prints it too)
 //
 // The design is opened from the file when one is given, else it starts empty. The file tool saves it (file.save, by
-// default to that file) and opens another (doc.open), in the file's directory (else the working directory) only.
+// default to that file) and opens another (doc.open), in the file's directory (else the working directory) only. A
+// solidcraft design (.sc) is converted into a new design, which has no file until file.save is given a path.
 //
 // Auto mode (V10 of docs/plans/2026-12-18-agent-views.md; auto.ts): with no design file, --commands, --tools or
 // --headless, nuocad-mcp relays to nuocad-bridge when a NuoCAD tab is linked to it, found through the bridge's state
@@ -23,6 +24,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assetsOf, readDesignFile, type Project } from "../project/container.js";
+import { isSolidcraftFile } from "../solidcraft/file.js";
+import { projectOf, summaryOf } from "../solidcraft/report.js";
 import { loadDirectory, localLocator } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
 import { FILE_INSTRUCTIONS, nodeDesignReader, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
@@ -47,7 +50,7 @@ import { version } from "../version.js";
 
 export { bridgeStateFile };
 
-export const USAGE = "usage: nuocad-mcp [design.nuocad | project-dir | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--no-fetch] [--version]";
+export const USAGE = "usage: nuocad-mcp [design.nuocad | project-dir | log.jsonl | design.sc] [--commands <patterns>] [--tools <names>] [--headless] [--no-fetch] [--version]";
 
 /** The tools the command serves: the default tools, the view tools, and the live 3D view (its app-only scene tool goes
  *  with show_design). */
@@ -117,6 +120,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   const { file, commands, tools, headless, noFetch } = parsed.args;
   let log: string | null = null;
   let project: Project | null = null;
+  let solidcraft: Uint8Array | null = null;
   if (file !== null) {
     let isDir = false;
     try {
@@ -142,13 +146,16 @@ export async function main(argv: readonly string[]): Promise<number | null> {
         process.stderr.write(`cannot read ${file}: ${errorText(e)}\n`);
         return 1;
       }
-      const read = readDesignFile(bytes);
-      if (!read.ok) {
-        process.stderr.write(`${read.code}: ${read.what}\n`);
-        return 1;
+      if (isSolidcraftFile(bytes)) solidcraft = bytes;
+      else {
+        const read = readDesignFile(bytes);
+        if (!read.ok) {
+          process.stderr.write(`${read.code}: ${read.what}\n`);
+          return 1;
+        }
+        log = read.project.log;
+        project = read.zip ? read.project : null;
       }
-      log = read.project.log;
-      project = read.zip ? read.project : null;
     }
   }
   // Auto mode: the bridge's tab when one is linked, else a design of its own that moves there while unchanged.
@@ -160,6 +167,15 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       runtime = await loadCadRuntime();
     } catch (e) {
       return `the CAD runtime did not start: ${errorText(e)}`;
+    }
+    if (solidcraft) {
+      const c = await runtime.aside({ kind: "design.convert", bytes: solidcraft })!;
+      if (c.kind !== "design.converted" || !c.ok) return `${file}: ${c.kind === "design.converted" || c.kind === "failed" ? c.error.what : "not converted"}`;
+      project = projectOf(c);
+      log = c.log;
+      const left = c.report.left_out.map((x) => `  left out: ${x.feature}: ${x.why}\n`), differ = c.report.changed.map((x) => `  different: ${x.feature}: ${x.what}\n`);
+      // The names come from the file: none of them moves the terminal's cursor.
+      process.stderr.write(`${file}: ${summaryOf(c.report)}\n${[...left, ...differ].join("").replace(/[^\P{Cc}\n]/gu, "?")}`);
     }
     if (log !== null) {
       const opened = runtime.handle({ kind: "open", log, ...(project ? { assets: assetsOf(project) } : {}) });
@@ -176,8 +192,10 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const viewEndpoint = headlessViewEndpoint(() => snapshotOf(context), { image: (asset, n) => imageOf(context, asset, n), drawn: () => runtime.drawnKey, unsaved: () => runtime.ops.revision !== savedRevision || unsavedRecord, liveView });
     const views = viewTools(viewEndpoint).filter((t) => !tools || tools.includes(t.name as ServedToolName) || (t.name === SCENE_TOOL && liveView));
     // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
-    const own = file !== null ? path.resolve(file) : null;
-    const root = own !== null ? path.dirname(own) : process.cwd();
+    const given = file !== null ? path.resolve(file) : null;
+    const root = given !== null ? path.dirname(given) : process.cwd();
+    // A converted solidcraft design has no file of its own yet: file.save asks for a path.
+    const own = solidcraft ? null : given;
     let currentFile = own;
     const projectDir = () => (currentFile !== null ? path.dirname(currentFile) : null);
     // A file.insert_step names a STEP file by its path, read in the same directory as the design's files.

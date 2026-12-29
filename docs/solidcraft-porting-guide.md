@@ -243,6 +243,8 @@ means an asset.
    changed at a time, and fails where the command takes what its schema excludes; a command no recorded log holds goes
    into `tests/command-docs-unrecorded.ts`, with calls of its own in `CASES` of `tests/command-docs.test.ts`.
 5. No file from the §2.6 list.
+6. If the unit is a feature solidcraft's design files hold, its converter in `src/solidcraft/features.ts`, so that opening a
+   `.sc` file takes the feature over (`docs/plans/2026-12-28-solidcraft-files.md`).
 
 ## 3. Layer map
 
@@ -1002,7 +1004,8 @@ or the script by hand, and for every reported item:
 5. **Renamed id?** Add `old → new` to `renames`, rename the row's `id`, keep `upstreamId` history
    in `notes`.
 6. **Format bump that changes semantics?** Upstream's `FORMAT` moves often (28 at the pin); only a
-   change that alters what a feature *means* matters; note it against the affected variants.
+   change that alters what a feature *means* matters; note it against the affected variants. Check the change against the
+   converter of design files (`src/solidcraft/`) and raise `SOLIDCRAFT_FORMAT` in `src/solidcraft/file.ts` once it reads the new format.
 7. A ported unit's row is updated **in the same commit** as its code. **Status:** a row is
    `ported` until an upstream change to it after the port has been read; once one has, and its
    decision is in `notes` (preserve, adapt or a breaking change, "no change" included), it is

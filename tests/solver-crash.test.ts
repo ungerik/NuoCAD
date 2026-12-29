@@ -8,6 +8,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { compileWasm } from "../src/kernel/client/compile.js";
 import { readReproduction, SketchKernel, type Instantiate } from "../src/kernel/client/sketch.js";
+import type { Sketch } from "../src/kernel/generated/sketch.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers } from "../src/lib/mcp-server.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
@@ -22,6 +23,7 @@ import { SOLVER_FILE } from "../src/sketch/solver-file.js";
 import { saveSolverReport } from "../src/ui/solverReport.js";
 import * as files from "../src/ui/file.js";
 import { useStore } from "../src/ui/store.js";
+import { converted, documentOf, extrude, outlines, square, XY } from "./solidcraft-support.js";
 import { kernel, meta, must } from "./support.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-solver-"));
@@ -30,11 +32,11 @@ afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 let module: WebAssembly.Module;
 beforeAll(async () => void (module = await compileWasm(SOLVER_FILE)));
 
-/** A solver on an instance of its own whose next `crashes.due` solves crash it. */
-async function fragile(instantiate?: Instantiate) {
+/** A solver on an instance of its own whose next `crashes.due` solves crash it, or those of the sketches `on` names. */
+async function fragile(instantiate?: Instantiate, on: (sketch: Sketch) => boolean = () => true) {
   const real = await SketchKernel.load(module, instantiate), crashes = { due: 0 };
   const solver = new KernelSolver({
-    run: ((request) => (request.op === "solveSketch" && crashes.due > 0 ? (crashes.due--, real.run({ op: "crashSketch" })) : real.run(request))) as SketchKernel["run"],
+    run: ((request) => (request.op === "solveSketch" && crashes.due > 0 && on(request.sketch) ? (crashes.due--, real.run({ op: "crashSketch" })) : real.run(request))) as SketchKernel["run"],
     reproduction: (request, failure) => real.reproduction(request, failure),
   });
   return { real, solver, crashes };
@@ -98,6 +100,21 @@ describe("a crash of the sketch solver", () => {
     expect(() => solver.solve(m)).toThrow(SolverRestarting);
     await real.settled();
     expect(solver.solve(m)).toMatchObject({ status: "ok", dof: 4 });
+  });
+});
+
+describe("a crash while a solidcraft design is converted", () => {
+  it("draws the sketch without its constraints, says why, and builds what follows", async () => {
+    // A sketch that crashes the solver does so each time it is solved.
+    const { real, solver, crashes } = await fragile(undefined, (s) => s.constraints.length > 0);
+    const sketch = outlines(1, XY, square(0, 0, 10));
+    (sketch["sketch"] as { constraints: unknown[] }).constraints = [{ id: "k0", type: "equal", a: 0, b: 1 }];
+    crashes.due = Infinity;
+    const { report, volumes } = await converted(documentOf([sketch, extrude(2, 1, { distance: "2" }, "Plate")]), solver);
+    expect(real.crashes).toBeGreaterThan(0);
+    expect(volumes).toEqual({ Plate: expect.closeTo(200, 6) });
+    expect(report.left_out).toEqual([]);
+    expect(report.changed).toEqual([{ feature: "Sketch1", what: expect.stringMatching(/^NuoCAD's sketch solver crashed on it: its 1 constraints/) }]);
   });
 });
 

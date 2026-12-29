@@ -101,6 +101,28 @@ describe("a runtime whose kernel still loads", () => {
     expect(r.kind === "mutated" && r.ok && r.snapshot.bodies.map((b) => b.name)).toEqual(["Box"]);
   });
 
+  // Answered beside the design's requests (CadRuntime.aside), but building the solids it names takes the kernel.
+  it("converts a solidcraft design once the kernel came, and says how far it is to the client that asked", async () => {
+    const { client, arrive } = serve();
+    await client.ready;
+    const told: number[] = [];
+    client.onPush((p) => p.kind === "design.converting" && told.push(p.done));
+    const box = { id: 1, type: "box", name: "Box1", corner: [0, 0, 0], length: "2", width: "3", height: "4", operation: "new_body", body_names: ["A"] };
+    const bytes = new TextEncoder().encode(JSON.stringify({ format: "solidcraft/102", name: "made", params: [], features: [box] }));
+    let answered = false;
+    const converted = client.request({ kind: "design.convert", bytes }).then((r) => ((answered = true), r));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answered).toBe(false);
+    // Progress is told every so often: here the clock jumps on at each look.
+    let clock = Date.now();
+    const now = vi.spyOn(Date, "now").mockImplementation(() => (clock += 10_000));
+    arrive();
+    const r = await converted.finally(() => now.mockRestore());
+    if (r.kind !== "design.converted" || !r.ok) throw new Error(JSON.stringify(r));
+    expect(r.report).toMatchObject({ features: 1, converted: 1, left_out: [] });
+    expect(told).toEqual([0]);
+  });
+
   // sketch.edit runs whatever command it names (runtime.ts invoke), also from a client that names a solid's.
   it("holds a solid that is sent as a sketch edit", async () => {
     revision = 0;

@@ -18,6 +18,7 @@ import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, releaseOffsetsFollowing, type OffsetChain } from "../sketch/offset.js";
+import { INSERT_GEOMETRY_KEYS, insertGeometry, type InsertGeometryParams } from "../sketch/insertGeometry.js";
 import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
@@ -236,6 +237,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "construction", "sketch"],
   "sketch.insert_svg": INSERT_SVG_KEYS,
   "sketch.insert_dxf": INSERT_DXF_KEYS,
+  "sketch.insert_geometry": INSERT_GEOMETRY_KEYS,
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -1666,6 +1668,13 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       // Upstream's insert (src/sketch/drawing.ts): geometry, not a constraint, so a sketch that does not solve keeps it.
       addDrawing(m, planForSketch(m, drawingInsertParams(p), formatOf(command)));
       return { created: created(), strict: false };
+    }
+    case "sketch.insert_geometry": {
+      // Geometry, as a drawing is: a sketch whose constraints do not all hold keeps it and names them. A constraint goes
+      // with what it holds when a later amend takes that away.
+      insertGeometry(m, p as InsertGeometryParams);
+      const made = created();
+      return { created: made, strict: false, incidental: made.constraints };
     }
   }
 }

@@ -1,0 +1,93 @@
+{
+  "description": "sketch.insert_geometry: a rounded tab drawn in one call under given ids (three lines, an arc, a circle on the arc's centre, a construction line, geometric constraints), its circle dimensioned and the tab extruded by the ids; the width dimension amended, which the constraints follow; a second call adding onto the sketch's own points with minted ids, reopened; a spline and an ellipse; an outline on fixed points, on which a dimension is refused. Refused: an id the sketch has, an id that is an axis's name, a point that is not there, a curve kind that does not exist, nothing to draw, a dimension given as a constraint. Undo, redo.",
+  "calls": [
+    { "intent": "the tab's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "nothing to draw", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.insert_geometry", "params": { "points": [] } } },
+    {
+      "intent": "the tab with a round end and a bore",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_geometry",
+        "params": {
+          "points": [
+            { "id": "a", "at": [0, 0.3] },
+            { "id": "b", "at": [30, 0] },
+            { "id": "c", "at": [30, 20] },
+            { "id": "d", "at": [0, 20] },
+            { "id": "m", "at": [30, 10] }
+          ],
+          "curves": [
+            { "type": "line", "id": "bottom", "start": "a", "end": "b" },
+            { "type": "arc", "id": "round", "center": "m", "start": "b", "end": "c" },
+            { "type": "line", "id": "top", "start": "c", "end": "d" },
+            { "type": "line", "id": "back", "start": "d", "end": "a" },
+            { "type": "circle", "id": "bore", "center": "m", "radius": 4 },
+            { "type": "line", "id": "across", "start": "b", "end": "c", "construction": true }
+          ],
+          "constraints": [
+            { "type": "coincident", "a": "a", "b": "origin" },
+            { "type": "horizontal", "curve": "bottom" },
+            { "type": "horizontal", "curve": "top" },
+            { "type": "vertical", "curve": "back" },
+            { "type": "tangent", "a": "bottom", "b": "round" },
+            { "type": "vertical", "curve": "across" }
+          ]
+        }
+      }
+    },
+    { "intent": "an id the sketch has", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.insert_geometry", "params": { "points": [{ "id": "bore", "at": [1, 1] }] } } },
+    { "intent": "an axis's name as an id", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.insert_geometry", "params": { "points": [{ "id": "x", "at": [1, 1] }] } } },
+    { "intent": "a line to a point that is not there", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.insert_geometry", "params": { "curves": [{ "type": "line", "start": "a", "end": "nowhere" }] } } },
+    { "intent": "a curve kind that does not exist", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.insert_geometry", "params": { "curves": [{ "type": "helix", "start": "a", "end": "b" }] } } },
+    { "intent": "a dimension given as a constraint", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.insert_geometry", "params": { "constraints": [{ "type": "distance", "a": "a", "b": "b" }] } } },
+    { "intent": "the height", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["back"], "value": 20 } } },
+    { "intent": "the length", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["bottom"], "value": 30 } } },
+    { "intent": "the bore", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["bore"], "value": 8 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the tab", "call": { "op": "solid.extrude", "params": { "profiles": [{ "curves": ["bottom", "round", "top", "back"] }], "distance": 5, "name": "Tab" } } },
+    { "intent": "a longer tab", "call": { "op": "amend", "stepId": "$9", "params": { "entities": ["bottom"], "value": 45 } } },
+    { "intent": "back to the shorter one", "call": { "op": "undo" } },
+    { "intent": "the longer one again", "call": { "op": "redo" } },
+    { "intent": "the sketch again", "call": { "op": "execute", "id": "sketch.edit", "params": { "sketch": "$0" } } },
+    { "intent": "a lug on the tab's own points, its ids made", "call": { "op": "sketch.edit", "command": "sketch.insert_geometry", "params": { "points": [{ "id": "tip", "at": [-12, 10] }], "curves": [{ "type": "line", "start": "d", "end": "tip" }, { "type": "line", "start": "tip", "end": "a" }] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the free curves' sketch", "call": { "op": "sketch.create", "params": { "plane": "XZ" } } },
+    {
+      "intent": "a closed spline, an open one by its control points and an ellipse",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_geometry",
+        "params": {
+          "points": [
+            { "id": "s1", "at": [0, 0] }, { "id": "s2", "at": [20, -4] }, { "id": "s3", "at": [24, 14] }, { "id": "s4", "at": [2, 12] },
+            { "id": "k1", "at": [40, 0] }, { "id": "k2", "at": [50, 12] }, { "id": "k3", "at": [60, -12] }, { "id": "k4", "at": [70, 0] },
+            { "id": "ec", "at": [100, 0] }, { "id": "em", "at": [115, 0] }
+          ],
+          "curves": [
+            { "type": "spline", "id": "blob", "points": ["s1", "s2", "s3", "s4"], "periodic": true },
+            { "type": "spline", "id": "wave", "points": ["k1", "k2", "k3", "k4"], "control": true, "degree": 3 },
+            { "type": "ellipse", "id": "oval", "center": "ec", "major": "em", "minor_radius": 6 }
+          ]
+        }
+      }
+    },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the oval", "call": { "op": "solid.extrude", "params": { "profiles": [{ "curves": ["oval"] }], "distance": 5, "name": "Oval" } } },
+    { "intent": "the blob", "call": { "op": "solid.extrude", "params": { "sketch": "$19", "profiles": [{ "curves": ["blob"] }], "distance": 5, "name": "Blob" } } },
+    { "intent": "the fixed outline's sketch", "call": { "op": "sketch.create", "params": { "plane": "YZ" } } },
+    {
+      "intent": "a triangle on points that stay",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_geometry",
+        "params": {
+          "points": [{ "id": "t1", "at": [0, 40], "fixed": true }, { "id": "t2", "at": [20, 40], "fixed": true }, { "id": "t3", "at": [0, 60], "fixed": true }],
+          "curves": [{ "type": "line", "id": "u", "start": "t1", "end": "t2" }, { "type": "line", "id": "v", "start": "t2", "end": "t3" }, { "type": "line", "id": "w", "start": "t3", "end": "t1" }]
+        }
+      }
+    },
+    { "intent": "a length the fixed points do not allow", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["u"], "value": 25 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the wedge", "call": { "op": "solid.extrude", "params": { "distance": 5, "name": "Wedge" } } }
+  ]
+}

@@ -23,8 +23,8 @@ interface OwnedEndpoint extends RuntimeEndpoint {
 export interface InProcessRuntime {
   handle(req: Request, session?: RuntimeSession): Response;
   /** Answers what takes no turn among the design's requests (CadRuntime.aside), else null. Without it no file is
-   *  converted: Blender files, zips and glTF in several files are not read. */
-  aside?(req: Request): Promise<Response> | null;
+   *  converted: Blender files, zips and glTF in several files are not read, nor are solidcraft designs. */
+  aside?(req: Request, session?: RuntimeSession): Promise<Response> | null;
   connect(push?: (p: Pushed) => void): RuntimeSession;
   disconnect(session: RuntimeSession): void;
 }
@@ -101,6 +101,8 @@ export function toolContext(runtime: InProcessRuntime | RuntimeEndpoint, options
     document = doc;
   };
   const stopPushes = endpoint.onPush?.((p) => {
+    // How far this client's own doc.open of a solidcraft file is: nothing a listener reads again.
+    if (p.kind === "design.converting") return;
     if (p.kind === "revision") {
       if (p.document === document) seen(p.revision);
       else replaced(p.revision, p.document);
@@ -180,7 +182,7 @@ function inProcess(runtime: InProcessRuntime): OwnedEndpoint {
     request: async (req) => {
       // An adapter made before `aside` was: it converts nothing, and a mesh file goes in as it is.
       if (req.kind === "file.convert" && !runtime.aside) return { kind: "file.converted", ok: true, kept: true };
-      return (await runtime.aside?.(req)) ?? runtime.handle(req, session);
+      return (await runtime.aside?.(req, session)) ?? runtime.handle(req, session);
     },
     onPush(listen) {
       listeners.add(listen);

@@ -4,6 +4,10 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
+import { isSolidcraftFile, SOLIDCRAFT_EXTENSIONS } from "../solidcraft/file";
+import { projectOf, summaryOf } from "../solidcraft/report";
+import type { SolidcraftReport } from "../solidcraft/convert";
+import { closeImportReport, showImportReport } from "./importReport";
 import { assetsOf, newProject, PROJECT_EXTENSION, ProjectBoundsError, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project, type ReadBounds } from "../project/container";
 import { applyAutoPreview } from "../project/screenshots";
 import type { WorkerWrite } from "../project/worker";
@@ -103,6 +107,15 @@ export function readPicked(bytes: Uint8Array, bounds?: ReadBounds): Promise<Desi
   return io.read ? io.read(bytes, bounds) : Promise.resolve(readDesignFile(bytes, bounds));
 }
 
+/** A picked file's design as readPicked gives it, a solidcraft file (`.sc`) converted by the runtime, with what became of
+ *  it: the open design stays until the project is opened. */
+async function readAnyDesign(file: PickedFile): Promise<{ readonly ok: false; readonly code: string; readonly what: string } | (Extract<DesignRead, { ok: true }> & { readonly report?: SolidcraftReport })> {
+  if (!isSolidcraftFile(file.bytes)) return readPicked(file.bytes);
+  useStore.getState().say(`Converting ${file.name} from solidcraft…`);
+  const r = await useStore.getState().convertSolidcraft(file.bytes);
+  return r.ok ? { ok: true, zip: false, project: projectOf(r), report: r.report } : { ok: false, code: "E_SOLIDCRAFT", what: r.error.what.replace(/^E_SOLIDCRAFT: /, "") };
+}
+
 /** A design's project file, written where the IO writes it (the browser's: a worker, as a STEP file deflates for
  *  seconds). Throws writeProject's ProjectBoundsError. */
 export function writeOff(project: Project): Promise<Uint8Array> {
@@ -164,7 +177,7 @@ export function recordExport(command: string, params: Readonly<Record<string, un
 
 /** A design's name from its file name: the extension goes. */
 export function designName(fileName: string): string {
-  return fileName.replace(/\.(nuocad|jsonl|json|zip)$/i, "") || "Untitled";
+  return fileName.replace(/\.(nuocad|jsonl|json|zip|sc|solidcraft)$/i, "") || "Untitled";
 }
 
 /** Counts the Saves started, in the order their design files are written (one at a time, `inTurn`). */
@@ -350,13 +363,14 @@ export async function saveCopyWithoutSessions(): Promise<boolean> {
 export async function openDesign(): Promise<boolean> {
   if (useStore.getState().replay) return useStore.getState().say(`Open: ${REPLAYING}`, true), false;
   if (!(await dropChanges("Open"))) return false;
+  const asked = openDocument();
   let picked: PickedFile | null;
   try {
     picked = await fileIO().pick();
   } catch (e) {
     return useStore.getState().say(`Open: ${errorText(e)}`, true), false;
   }
-  return picked ? openFile(picked) : false;
+  return picked ? openFile(picked, asked) : false;
 }
 
 /** Opens a file handed over from outside the page (the desktop app's `.nuocad` files opened with it): asks first, as
@@ -367,28 +381,38 @@ export async function openGiven(file: PickedFile): Promise<boolean> {
   return openFile({ name: file.name, bytes: file.bytes });
 }
 
-/** Opens a picked file: a project, or a bare log. */
-export async function openFile(file: PickedFile): Promise<boolean> {
+/** What is open, as openFile compares it. */
+const openDocument = () => {
   const s = useStore.getState();
-  const revision = s.snapshot?.state.revision;
-  const doc = s.doc;
-  const read = await readPicked(file.bytes);
+  return { revision: s.snapshot?.state.revision, doc: s.doc };
+};
+
+/** Opens a picked file: a project, a bare log, or a solidcraft design, which becomes a NuoCAD design without a file.
+ *  `asked`: what was open when the caller asked about unsaved changes, so that a change made since, also while the file
+ *  was picked, is asked about. */
+export async function openFile(file: PickedFile, asked = openDocument()): Promise<boolean> {
+  const s = useStore.getState();
+  const read = await readAnyDesign(file);
   if (!read.ok) return s.say(`Open ${file.name}: ${read.code}: ${read.what}`, true), false;
   // The page stayed live while the file was read: a replay begun, an edit made or a voice note recorded meanwhile is not
   // dropped unasked. An edit still queued when the read answers counts too, so the revision is compared once the queue
   // has drained.
   await useStore.getState().settled();
   if (useStore.getState().replay) return s.say(`Open: ${REPLAYING}`, true), false;
-  const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
+  const now = openDocument(), changed = now.revision !== asked.revision || now.doc !== asked.doc || voiceBusy();
   if (changed && !(await dropChanges("Open"))) return false;
   endTool();
-  const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
+  // An agent's change that lands from here on refuses the open.
+  const at = useStore.getState().snapshot;
+  const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project), ...(at?.document !== undefined ? { over: { document: at.document, revision: at.state.revision } } : {}) });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
-  useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip ? read.project : null, handle });
+  useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip || read.report ? read.project : null, handle });
   recorder.start();
-  s.say(`Opened ${file.name}${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
+  if (read.report) showImportReport(file.name, read.report);
+  else closeImportReport();
+  s.say(`Opened ${file.name}${read.report ? `, ${summaryOf(read.report)}` : ""}${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
   useStore.getState().requestFit();
   linksReplaced(read.project.log);
   return true;
@@ -431,9 +455,11 @@ export async function watchRecording(): Promise<boolean> {
     return useStore.getState().say(`Watch Recording: ${errorText(e)}`, true), false;
   }
   if (!picked) return false;
-  const read = await readPicked(picked.bytes);
+  const read = await readAnyDesign(picked);
   if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.code}: ${read.what}`, true), false;
-  return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()], project: read.project });
+  const playing = await startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()], project: read.project });
+  if (playing && read.report) showImportReport(picked.name, read.report);
+  return playing;
 }
 
 /** Take over (src/ui/demos.ts): the watched project, already cut at the step shown (src/project/handover.ts), replaces the
@@ -521,7 +547,7 @@ function browserIO(): FileIO {
     async pick(accept) {
       if (w.showOpenFilePicker) {
         try {
-          const types = accept ? [{ description: accept.description, accept: { [accept.mime]: [...accept.extensions] } }] : [...TYPES, { description: "NuoCAD log", accept: { "application/jsonl": [".jsonl"] } }];
+          const types = accept ? [{ description: accept.description, accept: { [accept.mime]: [...accept.extensions] } }] : [...TYPES, { description: "NuoCAD log", accept: { "application/jsonl": [".jsonl"] } }, { description: "solidcraft design", accept: { "application/x-solidcraft": SOLIDCRAFT_EXTENSIONS.map((x) => `.${x}`) } }];
           const [h] = await w.showOpenFilePicker({ types });
           if (!h) return null;
           const f = await h.getFile();
@@ -531,7 +557,7 @@ function browserIO(): FileIO {
           throw e;
         }
       }
-      const f = (await chosen((input) => (input.accept = accept ? accept.extensions.join(",") : `${PROJECT_EXTENSION},.jsonl,.zip`)))?.[0];
+      const f = (await chosen((input) => (input.accept = accept ? accept.extensions.join(",") : [PROJECT_EXTENSION, ".jsonl", ".zip", ...SOLIDCRAFT_EXTENSIONS.map((x) => `.${x}`)].join(","))))?.[0];
       return f ? { name: f.name, bytes: await bytesOf(f) } : null;
     },
     async pickMany(accept) {
@@ -554,6 +580,7 @@ function browserIO(): FileIO {
         try {
           const types = type ? [{ description: type.description, accept: { [type.mime]: [...type.extensions] } }] : TYPES;
           const h = (handle as FsHandle | null) ?? (await w.showSaveFilePicker({ suggestedName, types }));
+          if (SOLIDCRAFT_EXTENSIONS.some((x) => h.name.toLowerCase().endsWith(`.${x}`))) throw new Error(`${h.name} is a solidcraft design, which NuoCAD does not write: choose another name`);
           const out = await h.createWritable();
           await out.write(bytes);
           await out.close();

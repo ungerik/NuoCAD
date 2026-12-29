@@ -21,7 +21,7 @@ function inProcess(rt: CadRuntime): Transport {
       setTimeout(() => {
         const answer = (r: Response) => t.onmessage?.({ data: { nuocad: 1, id, body: r } });
         // What takes no turn among the design's requests is answered beside them, as the worker does (src/runtime/answer.ts).
-        const aside = rt.aside(body);
+        const aside = rt.aside(body, session);
         if (aside) void aside.then(answer);
         else answer(rt.handle(body, session));
       }, 0);
