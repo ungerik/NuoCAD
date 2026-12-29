@@ -20,17 +20,20 @@ STEP text is compared line by line, without the time in its header. Neither what
 
 ## Two explained differences
 
-### The sign of a zero that a fillet made
+### The sign of a zero, lost when the comparison hands a body over
 
-`writeStep` and `writeStepAssembly` write `DIRECTION('',(1.,0.,0.))` where today's adapter writes `(1.,0.,-0.)`, in a few
-lines of files with a filleted part. The two say the same direction. The writer only makes it visible: the body it is given
-has the other zero already. It comes from the module's `fillet`, which was built before this step and belongs to the family of
-rounds and walls. The comparison of bodies takes 0 and -0 for the same number; the text of a file shows them apart.
+In a few lines of files with a filleted part, the comparison finds `DIRECTION('',(1.,0.,0.))` from the module where today's
+adapter writes `(1.,0.,-0.)`. The two say the same direction, and neither kernel is at fault.
 
-Measured on a plate with a bore and one rounded edge: before the fillet both kernels' bodies give the same text; after it they
-differ in two or three lines; and the module's fillet gives the same zero when it starts from today's own body, handed over as
-bytes. Each kernel repeats its own answer every time. Why the two fillets differ is not known, and the thread of work on
-rounds and walls has been told.
+Until every operation is in the module, the comparison gives it bodies that only today's adapter can make, as bytes in OCCT's
+binary format (`BinTools`; `tests/kernel-gate/carried.ts`). Reading that format loses the sign of some zeros, in today's build
+of OCCT as well. A later fillet carries the other zero into the directions it computes. Bodies are compared by numbers, which
+take 0 and -0 for the same; the text of a file shows them apart.
+
+Measured in the second test named below: of its 13 fillets, 12 differ in the text. In 11 of these, today's own fillet gives exactly the
+module's text once its body was written and read again in that format. The twelfth was not followed up. Parts that each kernel
+built by itself (a plate, a bore, a rounded edge) give the same text. The cause was found in the work on rounds and walls. The
+difference goes when no body has to be handed over, at step KM3 (the switch).
 
 Five tests meet it: "folds the steps before an outside cut into the snapshot and rebinds the later ones" and "brings a hole made
 from outside into the copy as its own step" in `tests/paste-new-moved.test.ts`, and the recorded sessions `paste-new-frozen`,
