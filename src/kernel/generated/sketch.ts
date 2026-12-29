@@ -32,7 +32,7 @@ constraints: ReadonlyArray<SketchConstraint>,
 offsets?: ReadonlyArray<SketchOffset>, };
 
 /**
- * By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request.
+ * By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request, and for the schema.
  */
 export type SketchAnswers = { solveSketch: SolvedSketch, sketchDetermined: Determined, sketchFreedoms: SketchFreedoms, crashSketch: boolean, };
 
@@ -43,7 +43,7 @@ export type SketchAxis = "horizontal" | "vertical";
  */
 export type SketchBuildInfo = { 
 /**
- * A hash over everything the file was built from.
+ * The file's name, a hash of everything it is built from (`scripts/kernel/sketch-file.sh --id`), and which build it is.
  */
 id: string, 
 /**

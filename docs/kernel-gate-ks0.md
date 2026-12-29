@@ -2,7 +2,13 @@
 
 The report of step KS0 (the sketch solver's gate) of the [kernel module plan](plans/2026-12-27-occt-kernel-module.md),
 section "KS0 in more detail", written for the owner's go or no-go on 2026-12-27. **The owner said go on 2026-12-28**
-("What the owner decided"). NuoCAD solves sketches with PlaneGCS today. The plan wants to put upstream solidcraft's own
+("What the owner decided").
+
+**Since 2026-12-28 the Rust solver has PlaneGCS's place** (step KS3, the switch). This report stays as it was written: "today"
+is the day of the gate, and the scripts and tests that compared the two solvers went with PlaneGCS. They are in the git
+history at `6f648205`. What was built differently from what is said here is in the plan, "What was built (KS3)".
+
+NuoCAD solves sketches with PlaneGCS today. The plan wants to put upstream solidcraft's own
 solver in its place: the Rust crate `solidcraft-sketch`, compiled to WebAssembly as it is. This step ran that solver on
 NuoCAD's tests and recorded sessions beside PlaneGCS. Nothing is switched.
 

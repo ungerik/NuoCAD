@@ -91,7 +91,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   **Sketch core (`src/sketch/**`, `src/ops/sketchops.ts`), one after the other:** projecting ellipses and splines
   ("Reference geometry: what the 2026-11-19 port left"); free-form offsets ("Offset: what is not ported yet");
   sketch names matched ignoring ASCII case, `solid.extrude` by name and the profile check with a spline ("Upstream
-  changes found at 578451de"); "planegcs runs out of memory far below MAX_ENTITIES"; the "Not ported, M or more"
+  changes found at 578451de"); the "Not ported, M or more"
   commits of "Sketch-tool UI commits triaged at 578451de".
 
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
@@ -658,7 +658,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   tools, Include 3D Geometry, 3D DXF import and sweeps and pipes along 3D curves; step P ports Pierce.
 - **Why:** The b01cd951 port left the 3D manipulator out because NuoCAD sketches are planar; upstream's sweeps, pipes
   and lofts take 3D sketch curves as paths and rails.
-- **Cons:** A second solver (upstream's wire LM, ported) runs after planegcs in every sketch with 3D curves.
+- **Cons:** A second solver (upstream's wire LM, ported) runs after the 2D solver in every sketch with 3D curves.
 - **Effort:** W1, W2 CC M each; W3, W4, W6 CC L; W5, W7, W8 CC M; P CC S–M. **Priority:** P2. **Depends on:** nothing;
   the owner answered the plan's questions on 2026-12-20 (as upstream: sweep and pipe right after W2, 3D curves stay put
   when the plane moves, Pierce ported).
@@ -918,46 +918,35 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
   comparison command as a port (decision 3: `inspect.compare`, ported 2026-12-22); no paid agent runs for now (decision 4).
 
-## P2 — Sketch solver: answers of PlaneGCS that are wrong (found 2026-12-27 by the solver gate)
+## P2 — What the sketch solver holds and NuoCAD does not offer
 
-- **What:** The [comparison with upstream's Rust solver](docs/kernel-gate-ks0.md#faults-found-in-todays-solver)
-  found four faults in PlaneGCS, which NuoCAD uses today.
-  - A distance between two crossing circles is up to 5.5 mm off (`tests/sessions/constraints-wider`, from solve 27).
-  - A slot moved by a dimension comes back twisted, its straight sides folding back into the round ends
-    (`sketch-dimension-inputs.test.ts` "takes a text along…", `sketch-offset.test.ts` "lets an offset slot move…").
-  - PlaneGCS reports success for an arc length of zero (2.8 mm off, `sketch-dimension-inputs.test.ts`) and a
-    mirrored pair of arcs (1.5 mm off, `sketch-faults.test.ts`).
-  - In rare poses PlaneGCS counts degrees of freedom incorrectly, for example when two arcs share a centre and
-    both have mirror images, or when two lengths are given for the same pair of points.
-- **How to see them:** Build once with `scripts/kernel/lane-sketch.sh --build-only`. The following check of the
-  recordings shows only the crossing circles.
+- **What:** Since 2026-12-28 upstream's own solver solves NuoCAD's sketches, and it holds more than PlaneGCS did.
+  NuoCAD still refuses the following, with reasons that name what PlaneGCS could not do (`splineRefusal` and
+  `smoothRefusal` in `src/sketch/spline.ts`, `ellipseRefusal` in `src/sketch/ellipse.ts`):
+  - a point held on a spline's curve;
+  - Tangent of two fit point splines, of a spline and a circle or an ellipse, and of a spline and a curve that share no end;
+  - Curvature (Smooth) with a fit point spline, and of a control point spline with an arc or another spline;
+  - Tangent of an ellipse and anything but a line, and Concentric for an ellipse.
+- **Why:** Upstream offers them, and aircraft outlines are free-form.
+- **What to watch:** upstream meets a Tangent that touches a spline away from its ends only to about 0.0001 mm (the gate's
+  report, "Free-form curves"), and NuoCAD refuses a solution that misses a Tangent by more than 0.000001 mm
+  (`src/sketch/constraint-error.ts`). So that one needs a tolerance of its own, which is the owner's to accept, a fix
+  upstream, or a second solve with the touching point named, as a line tangent to an ellipse gets (`Upstream::touching` in
+  `kernel/sketch/src/upstream.rs`).
+- **Also:** a Smooth, or a spline's Tangent, whose curves no longer share an end (their Coincident was deleted) holds nothing,
+  as it did with PlaneGCS, and nothing says so: the sketch solves and still lists the constraint. Its glyph and the solve's
+  report could show it as inactive (`isApart` in `src/sketch/spline.ts`).
+- **Effort:** CC M. **Priority:** P2. **Depends on:** nothing.
 
-  ```sh
-  recordings=$(mktemp -d)
-  node --import tsx scripts/kernel/sketch/recordings.ts "$recordings"
-  bun scripts/kernel/sketch/summary.ts "$recordings" --list "planegcs misses"
-  ```
+## P2 — A rounded corner that comes out mirrored
 
-  Write the test results to a separate directory. List missed constraints for the arcs and differences in solve
-  status for the twisted slots.
-
-  ```sh
-  results=$(mktemp -d)
-  KS0_MODE=beside KS0_OUT="$results" bunx vitest run --config scripts/kernel/sketch/vitest.config.ts \
-    tests/sketch-dimension-inputs.test.ts tests/sketch-faults.test.ts tests/sketch-offset.test.ts
-  bun scripts/kernel/sketch/summary.ts "$results" --list "planegcs misses"
-  bun scripts/kernel/sketch/summary.ts "$results" --list status
-  ```
-
-  To see a wrong count of degrees of freedom, include `tests/parameters-refused.test.ts` in the same run and use
-  `bun scripts/kernel/sketch/summary.ts "$results" --list dof`. PlaneGCS calls a sketch fully constrained even
-  though a line can still turn about the origin.
-
-- **Why wait:** Upstream's Rust solver, which replaces PlaneGCS in step KS3 of the kernel plan (the owner's go of
-  2026-12-28), meets the circle distance and refuses twisted slots. If the faults hurt before that,
-  `src/sketch/planegcs.ts` could reject answers that miss constraints using `constraintError` from
-  `scripts/kernel/sketch/constraint-error.ts`. Wrong counts of degrees of freedom need a separate check.
-- **Effort:** CC S for the check. **Priority:** P2. **Depends on:** nothing; KS3 makes it unnecessary.
+- **What:** A dimension that turns one line of a filleted corner to the other side (an upright line set to -60°) is refused
+  as turned over, naming the corner's two tangents. Upstream runs the fillet's arc the other way then, which NuoCAD's
+  arcs cannot say: they go counter-clockwise from their start to their end.
+- **Idea:** give the arc its start and end point the other way round when that happens, so that it stays the short piece.
+  `<arc>.start` and `<arc>.end` then have to go on naming the same ends, as they do for a mirrored copy (`reversed`).
+- **Waits for:** the owner's choice between that and the refusal.
+- **Effort:** CC S-M. **Priority:** P2.
 
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
@@ -988,7 +977,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   solidcraft's geometry kernel included. **The owner said go on 2026-12-28** and accepted its other five
   recommendations: smooth joins off by up to 0.00001 mm; solidcraft's meaning of Equal for two ellipses (both
   half-axes); two slower cases; the 1.62 MB file now, with a try in KS3 at writing the curve functions in NuoCAD's own
-  Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere. PlaneGCS still solves every sketch until KS3.
+  Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere.
   **Two faults of the solver are reported and fixed here** (2026-12-28, at the owner's word): a smooth join to a cubic
   spline that was a little off ([#43035](https://github.com/tangency-labs/solidcraft/issues/43035)) and the slow dimension on
   an offset's copy ([#43036](https://github.com/tangency-labs/solidcraft/issues/43036)). The fixes are patch files in
@@ -997,34 +986,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   longer applies.
   **KS1 (sketches in the API) is built (2026-12-28):** a solve is a request of `kernel/api`, with the last solved state
   and the spot grabbed in a drag, without the pattern copies nothing refers to, and `src/sketch/kernel-solver.ts` is
-  `SketchSolver` over it. The four tests that waited for that pass on the Rust solver, in the kernel lane only.
-  **What KS3 (replacing PlaneGCS) still has to do:**
-  - publish the sketch solver's file and load it in the app, in Node and in the desktop app, with the licence notices it
-    needs (solidcraft's solver; solidcore with it, Apache-2.0 alone); try the smaller build first (above);
-  - check every solved sketch against its constraints and refuse one that misses them, with more room for smooth joins:
-    the measure is `scripts/kernel/sketch/constraint-error.ts`, and no answer of a request is checked today;
-  - change the tests that hold PlaneGCS's answers ([the list](docs/kernel-gate-ks0.md), "The tests on the Rust solver"),
-    and record the sessions again whose designs move;
-  - decide what a corner that comes out mirrored does: a dimension that turns one line of a filleted corner to the other
-    side (an upright line set to -60°) is refused as turned over today, naming its two tangents. Upstream runs the fillet's
-    arc the other way then, which NuoCAD's arcs cannot say (they go from their start to their end); PlaneGCS answers with
-    an arc that loops round;
-  - offer the user the reproduction file of a crash (`SolverCrashed.file`): nothing shows it yet, neither the app nor an
-    agent's tools, as only the kernel lane runs this solver;
-  - decide what to do with points about 600,000 mm from the origin, where a smooth join is off by about 0.00001 mm because
-    upstream takes the curve's derivatives from finite differences (the check of returned sketches above decides);
-  - decide whether a crash stack of the solver's file needs function names: the release build strips symbols
-    (`kernel/wasm-sketch/Cargo.toml`) and keeps no symbols file;
-  - decide whether to keep the debug record of failures that are not crashes: `SketchSolver` drops it today, and only a
-    crash carries a reproduction file (`SolverCrashed.file`);
-  - measure the search for the last solved state (`lastSolved` in `src/ops/replay.ts`) on long designs, since it has no
-    limit on how far back it looks;
-  - refuse the rest of what NuoCAD's model refuses first when a request comes from elsewhere (`kernel/sketch/src/upstream.rs`):
-    Tangent of two lines, Smooth of a line and a circle or of curves that share no end, a pattern's radius of a line, and
-    Equal of a circle and an ellipse are taken today;
-  - keep a change made by hand to solidcraft's source where its files could not all be fetched: `scripts/kernel/solver-source.sh`
-    checks the source out over it then;
-  - remove PlaneGCS, its guards for its own faults, and its restart after running out of memory.
+  `SketchSolver` over it.
+  **KS3 (the Rust solver in PlaneGCS's place) is built (2026-12-28):** what it did and decided is in the plan, "What was
+  built (KS3)". What it left:
+  - Publishing the solver's file as a GitHub release (`scripts/kernel/sketch-file.sh --publish`) waits for the owner's
+    word. Until then whoever checks NuoCAD out builds it, which takes Rust.
+  - The agent plugin (`plugins/nuocad`) still installs PlaneGCS, as the release it pins (0.12.0) needs it. It goes out of
+    `scripts/plugin-runtime-lock.sh` when the plugin moves to a release with the Rust solver.
+  - Opening a design asks for a sketch's last solved state only where the sketch does not solve from its drawing
+    (`lastSolved` in `src/ops/replay.ts`). In a made-up design where each of 800 changes of one dimension asks for it,
+    opening takes about 25 s on a busy computer, some 30 ms for each change; one change while editing stays under 0.3 s.
+    No design is known that does so, and a limit would leave such a design unsolved, so there is none.
 
   Stopping a solve waits for three changes upstream ([the report](docs/kernel-gate-ks0.md), "Stopping a solve"); until
   then a request has no budget and no deadline.
@@ -1916,7 +1888,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** The `2741cd9a` triage (CHANGELOG "pin moved to 2741cd9a" and "UI changes ported from 2741cd9a") ported what changed in the commands and UI NuoCAD has. These remain, each for when it is next in line or the feature it waits for lands:
   - **Upstream behaviour NuoCAD's sketch tools lack (found by the 2026-10-25 review, older than this pin):** none left open. Landed 2026-11-18: the loose-end markers on the open sketch (package 6); (package 7) the Dimension tool's live dimension, the cursor ring and coordinates for every sketch tool and with no tool, one Dimension value widget.
   - **Small UI ports of what NuoCAD has:** none left open. All five landed 2026-11-21 with the sketcher UI package (#28; CHANGELOG "Views and dialogs"): Ctrl/Cmd+1…7 turn the view to Front … Isometric (8cbde001, #5058; Chrome keeps Cmd+1…8 for its tabs, so on a Mac Ctrl+1…7 is the one that reaches the app), a trackpad swipe pans and Shift+swipe orbits while wheel notches and pinch zoom (be873036 #4834, 04dc68d9 #3446), a "select…"/"pick…" refusal shown as a hint (eef9a688, #6101), tooltip help for Combine, Loft, Mirror, both patterns and Sweep (f11ad0ce, #4592) and the palette's Finish Sketch across its footer inset (2c9d0a28, #5387); this entry was found stale on 2026-11-22 and each checked in the running app and `tests/sketcher-ui.test.ts`. Landed 2026-11-18 (package 7): the Dimension tool's click on a dimension's text, a line's midpoint selected without a tool (its context-menu half waits for constraint entries in the sketch menu), Create Sketch first in the empty-space menu, Esc ending a nav-bar mode.
-  - **With the sketcher's next units ("Continue the UI port" (1)):** a live drag frame that stops once its solves have done their share (43f21e8f, #6330): NuoCAD previews every frame from the committed sketch with the same `sketch.drag` call it commits, so a preview-only budget needs a `live` flag on `sketch.drag` that the release leaves out (measured: 225 ms a frame on a 52-curve sketch whose dragged point its constraints hold); grabbing a side link of a linkage held by redundant parallelograms (60efbe39, #4585: its free corner and its bottom side move since 2026-11-18, a side link's two-target solve still fails in planegcs); tool variants: the Create menu's family icons (98699977, #5244) with the shell redesign, a pinned tool leaving the main tool alone (d366b892, #4023) with tool families that remember their variant (9a7a75788, #4308), a tool's shortcut pressed again cycling its creation modes (5ca7c2fb, #2459) with Preferences (upstream made it a preference, off by default); Symmetry centring a line between two fixed lines and sliding a dimensioned shape onto its axis (52e496d0 #1796, a5f9ff45 #4030; done 2026-11-18, package 5: the solver retries a stalled DogLeg as FreeCAD does, and the tool takes the only construction line as the symmetry line); Offset of free-form curves keeping its source lines free (37b7b0bd, 3acb8196) moved to "Offset: what is not ported yet" below. Done: sketch fillet and chamfer at an offset's corners (46f80b76, #2874) landed with Offset on 2026-11-18, releasing the copy as upstream's later #8903 does. Landed 2026-11-18 (package 7): the tangent line's far end kept still in a drag (a2ae3ffb), the linkage's corner and bottom side (60efbe39), the Line tool's diameter snap with its tangent, parallel, perpendicular and extension snaps (43fa2545); the 2-point circle's typed diameter (d18cc0df) was already in.
+  - **With the sketcher's next units ("Continue the UI port" (1)):** a live drag frame that stops once its solves have done their share (43f21e8f, #6330): NuoCAD previews every frame from the committed sketch with the same `sketch.drag` call it commits, so a preview-only budget needs a `live` flag on `sketch.drag` that the release leaves out (measured: 225 ms a frame on a 52-curve sketch whose dragged point its constraints hold); tool variants: the Create menu's family icons (98699977, #5244) with the shell redesign, a pinned tool leaving the main tool alone (d366b892, #4023) with tool families that remember their variant (9a7a75788, #4308), a tool's shortcut pressed again cycling its creation modes (5ca7c2fb, #2459) with Preferences (upstream made it a preference, off by default); Symmetry centring a line between two fixed lines and sliding a dimensioned shape onto its axis (52e496d0 #1796, a5f9ff45 #4030; done 2026-11-18, package 5: the solver retries a stalled DogLeg as FreeCAD does, and the tool takes the only construction line as the symmetry line); Offset of free-form curves keeping its source lines free (37b7b0bd, 3acb8196) moved to "Offset: what is not ported yet" below. Done: sketch fillet and chamfer at an offset's corners (46f80b76, #2874) landed with Offset on 2026-11-18, releasing the copy as upstream's later #8903 does. Landed 2026-11-18 (package 7): the tangent line's far end kept still in a drag (a2ae3ffb), the linkage's corner and bottom side (60efbe39), the Line tool's diameter snap with its tangent, parallel, perpendicular and extension snaps (43fa2545); the 2-point circle's typed diameter (d18cc0df) was already in.
   - **With features not ported yet:** the extrude dialog's automatic operation decided where the extrude starts (2e3f27f0, #467), manually picked target planes (28fe5fdb, #4974), a face, vertex or parallel plane off the profile switching to To Object (1ed394f8, #2855), a face under a picked profile extruded too (ae7176cc, #3926) and press-and-pull extrude (cf1b0d67, #4767), all with join/cut and To/From Object; picked regions expanding across projected references (16286249, #5302) landed 2026-11-19 with `sketch.project`; Measure between items: faces and edges by point (2fd7b6f0, #4099), obtuse corner angles (eec6da06, #4625), projected and intersection curves pickable (0b91ff8a, #4337) and a copy button by the distance (2cab9dc1, #4442); fillet picks on several bodies (bba19536, #6378); `sketch.create`'s `frame` (ab03aa5b, #6000) with components; Look At's tooltip naming Ctrl+8 (26c9d1c4, #2476) with `view.normal_to`; orbit about the cursor over empty space (ee3d4121, #2616) with its preference; the running tool's icon beside the pointer and reference geometry seen through bodies (b671265f #4869, b79c03d2 #2697) with the View settings; ~~`#name = value` and a leading `=` in expressions (f7b08ab8 #2371, a9c3c8bb #4681)~~ (ported 2026-12-20 in `src/ops/expr.ts`).
 - **Why:** The ledger tracks commands only; UI commits, and changes that wait for a feature, are easy to lose between pin moves.
 - **Context:** The sync at the next pin lists what moved since `2741cd9a`; upstream changes to `not_started` units are read when those units are ported, so they are not listed here.
@@ -1988,7 +1960,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   and the Sketch Report (#23); 6 profiles (#22); 7 sketcher UI (#28); 8 acceptance checks (#26).
   - **Done 2026-11-19, constraints package (5):** Coincident on two lines makes them collinear (935fe72f8, #18281),
     pending event cleared; upstream's four solver changes pinned with tests (`tests/solver-behaviour.test.ts`; two
-    fixed, see "What planegcs moves least differs from upstream's solver" below for the one difference left).
+    fixed; the one difference left, what moves least, went with PlaneGCS on 2026-12-28).
   - **Offset package (2):** Trim on a piece of an offset copy made from several curves, and on topology offsets,
     releases the offset first (3873257a0 #17953, b7368420c #19109): landed with Offset (#20;
     `tests/sketch-offset.test.ts` names #19109). Offset of a chain with arcs goes to the side of the whole chain the
@@ -2317,13 +2289,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Found while recording `tests/sessions/constraints-wider` (2026-11-18).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
-## P3 — What planegcs moves least differs from upstream's solver
-
-- **What:** Driving a horizontal distance between two free points, upstream's Levenberg-Marquardt shares the change between both ends (upstream 3f1b48944's test: 10 → 6 moves each end by 2); planegcs's DogLeg moves them about 3.08 and 0.92. Sides are kept either way (`tests/solver-behaviour.test.ts`). Upstream also weights some variables (points held on a curve slide first, `SLIDE_WEIGHT`; mirror axes resist, which NuoCAD emulates with a held first solve). Decide whether NuoCAD's solve should aim at upstream's least motion (a planegcs algorithm or scaling choice, or the ported LM solver of guide §8) and pin it with upstream's `least_motion_tests.rs`.
-- **Why:** Where a person's drawing moves after an edit is what they see; the solvers converge to different but valid sketches.
-- **Context:** Package 5's solver pins, 2026-11-18.
-- **Effort:** human M / CC M. **Priority:** P3. **Depends on:** nothing; the LM port would settle it.
-
 ## P3 — The log loader's folding budget, by bytes
 
 - **What:** `parseLog` (`src/log/file.ts`) folds the log again after a head move before checking the next amend, within `MAX_FOLD_WORK` entries in all. Count the bytes folded instead (a fold JSON-copies every op's params on the path: a crafted 246 MB log of large extrudes and 4,400 undo/amend pairs passes the entry budget and takes about 280 s), and count the path, not every entry (undone branches are not folded). Also: an unknown amend key in a refusal is not shortened as the live `brief()` does.
@@ -2422,18 +2387,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** 2026-12-13. The kernel seam has `sweep` and `revolve` (`src/kernel/replicad.ts`); `src/ops/engrave.ts`
   builds the tool's section, finds where its solids of revolution go and the tightest bend.
 - **Effort:** human L / CC M. **Priority:** P3. **Depends on:** the emboss wrap above for curved faces.
-
-## P2 — planegcs's size check does not count equations
-
-- **What:** `checkSize` in `src/sketch/planegcs.ts` bounds unknowns, but planegcs's memory grows with unknowns ×
-  (equations + unknowns). A sketch of about 240 fixed lines (two Fix equations per point) runs the solver out of
-  memory, and the solves after it fail until the module reloads. `sketch.insert_svg` refuses such drawings up front
-  with its own measured bound (unknowns × (equations + unknowns) ≤ 1.6M, stricter for fixed arcs, whose third Fix is
-  redundant; `src/sketch/drawing.ts`); a sketch drawn by hand meets no such check.
-- **Fix:** move that bound into `checkSize` (counting equations, redundant ones included), so every path refuses
-  before the solver is called; then `drawing.ts` can use it instead of its own copy.
-- **Context:** Found by the SVG import port (plan-scans P1), 2026-12-13. Related: "planegcs runs out of memory far
-  below MAX_ENTITIES".
 
 ## P2 — Finding profiles among many overlapping curves takes seconds
 
@@ -2541,14 +2494,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** Op and amend entries carry `decided` (docs/design.md, "Recorded decisions"): a sketch edit's points, curves and constraints under the ids it minted, an extrude's index picks as `{curves}`, a fillet's index picks and rebinds by index as roles. The `retargeted` guard and the dimension value pins (`scale`) are gone; amends and retracts of earlier steps land and later steps keep what they named. It also settles the P2 item "Stable sketch entity ids across retracts".
 
-## P3 — Lazy fillet topology, cheaper topology extraction, planegcs component split
+## P3 — Lazy fillet topology, cheaper topology extraction
 
-- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; `extrudeTopology` matches every edge against every face's edges (O(faces × edges)); ~~planegcs solves a whole sketch as one system~~ (done 2026-12-22 for the parts an edit leaves alone).
+- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; `extrudeTopology` matches every edge against every face's edges (O(faces × edges)).
 - **Why:** Each is CPU spent on every new body or solve.
 - **Pros:** Faster replays once bodies get larger than a box.
 - **Cons:** None of them matters at pilot sizes.
 - **Context:** /ship review pass 1 (D6) and pass 2 (D10).
-- **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** nothing (fillet roles landed 2026-12-13; component split is done).
+- **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** nothing (fillet roles landed 2026-12-13).
 
 ## P2 — Live count_tokens run for D12
 
@@ -2597,21 +2550,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** a replay that stops early must not drop the later steps' memo entries (`evictStale`), and has to run whole where a
   sketch reads across mirrored components.
 - **Effort:** S-M. **Priority:** P3. **Depends on:** nothing.
-
-## P2 — planegcs runs out of memory far below MAX_ENTITIES
-
-- **Since 2026-12-22** this holds for one connected part of a sketch, not for the sketch: parts that already stand solved go to planegcs as constants (`PlanegcsSolver.solve`), and 225 separate rectangles solve in 28 ms. `checkSize` still counts those constants, so a sketch past `MAX_SOLVE_UNKNOWNS` (2,000 in all, 250 rectangles) is refused although it would solve. A single part past the limit, a sketch with patterns or offsets, and one with a redundant constraint still solve whole.
-- **What:** The vendored planegcs WASM build has a fixed heap (its `emscripten_resize_heap` stub calls `abort("OOM")`). A solve aborts at about 1,800 entities: 140 disjoint rectangles (1,681 entities) solve in 29 ms, and 150 (1,801) throw `Aborted(OOM)`. `MAX_ENTITIES` (src/sketch/model.ts) allows 10,000. Past the limit, every solve aborts:
-  - constraints and dimensions are refused;
-  - geometry lands unsolved;
-  - `sketch.finish` fails.
-
-  Aborts are never memoised, so each replay repeats every deterministic OOM. With 150 rectangles, 6 aborting steps make a replay take 68 ms instead of 41 ms.
-- **Why:** An agent may send what `MAX_ENTITIES` allows and get a sketch that can never solve, with a solver abort as the only explanation.
-- **Pros:** The cap then states what the solver can really hold.
-- **Cons:** Lowering the cap (to about 1,500) changes what agents may send; rebuilding planegcs with `ALLOW_MEMORY_GROWTH` means owning a WASM build.
-- **Context:** /ship re-run review 2026-10-21 (performance, D1 item 13, deferred). Options: lower `MAX_ENTITIES`; refuse an edit past a measured solver capacity with a clear error; rebuild or replace planegcs with memory growth; memoise aborts that are deterministic for the same input (an OOM) and retry only transient ones.
-- **Effort:** human S / CC S (cap or check), human M / CC M (WASM rebuild). **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — The surface area of a body with a spline wall is off
 
@@ -2680,6 +2618,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
 ## Completed
+
+### P2 and P3 — Sketch solver: what was wrong with PlaneGCS
+
+- **What:** Distances between crossing circles up to 5.5 mm off, twisted slots, arc lengths and mirrored arcs reported as
+  solved that were not, and wrong counts of degrees of freedom; running out of memory far below `MAX_ENTITIES`, with a size
+  check that did not count equations; moving other points than upstream when a dimension changes.
+- **Completed:** 2026-12-28, with solidcraft's Rust solver in PlaneGCS's place (the kernel plan's step KS3): every solved
+  sketch is held against its constraints, and a connected group may have 4,000 unknowns.
 
 ### P1 and P2 — Sketch: what the 2026-11-22 round left, but the UI half
 

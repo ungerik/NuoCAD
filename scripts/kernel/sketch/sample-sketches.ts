@@ -1,7 +1,6 @@
-// The timing set of the sketch solver gate: the sketches whose solves are timed one by one beside PlaneGCS (KS0's sixth
-// measurement; docs/kernel-gate-ks0.md lists them). Each is a sketch built here, the same every time, in the state a
-// solve is given: solved, then one value edited, or its points moved off, or something dragged. The recorded sessions
-// add the ten solves with the most unknowns (`RECORDED`).
+// Sketches of every kind and size to try the sketch solver on (docs/kernel-gate-ks0.md lists them as its timing set). Each
+// is built here, the same every time, in the state a solve is given: solved, then one value edited, or its points moved
+// off, or something dragged.
 
 import { addDrawing, planForSketch } from "../../../src/sketch/drawing.js";
 import { addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, emptySketch, ORIGIN, pointById, type ConstraintKind, type SketchModel } from "../../../src/sketch/model.js";
@@ -9,16 +8,14 @@ import { applyOffset } from "../../../src/sketch/offset.js";
 import { updatePattern } from "../../../src/sketch/pattern.js";
 import type { SolveOptions } from "../../../src/sketch/solver.js";
 
-export interface Timed {
+export interface Sample {
   readonly name: string;
   /** What it is, as the report's table says it. */
   readonly what: string;
   readonly model: SketchModel;
   readonly options?: SolveOptions;
-  /** Whether its constraints contradict each other, so both solvers are to fail it. */
+  /** Whether its constraints contradict each other, so its solve is to fail. */
   readonly fails?: true;
-  /** Past PlaneGCS's size limits: only the Rust solver answers, and it stands outside the bar. */
-  readonly beyond?: true;
 }
 
 const free = (m: SketchModel) => m.points.filter((p) => !p.fixed);
@@ -245,9 +242,9 @@ function drawing(n: number, fixed: boolean): SketchModel {
 }
 
 /** The timing set, built anew. */
-export function timingSet(): Timed[] {
-  const out: Timed[] = [];
-  const add = (name: string, what: string, model: SketchModel, more: Partial<Timed> = {}) => out.push({ name, what, model, ...more });
+export function sampleSketches(): Sample[] {
+  const out: Sample[] = [];
+  const add = (name: string, what: string, model: SketchModel, more: Partial<Sample> = {}) => out.push({ name, what, model, ...more });
   for (const n of [50, 150, 290]) {
     const s = stairs(n);
     add(`stairs-${n}`, `${n} level and plumb lines end to end, every length given; the first length changed by 10%`, edit(s.m, s.dims[0]!, (v) => v * 1.1));
@@ -319,19 +316,14 @@ export function timingSet(): Timed[] {
   }
   for (const n of [500, 1500]) {
     const s = stairs(n);
-    add(`stairs-${n}`, `${n} level and plumb lines end to end; the first length changed by 10%`, edit(s.m, s.dims[0]!, (v) => v * 1.1), { beyond: true });
+    add(`stairs-${n}`, `${n} level and plumb lines end to end; the first length changed by 10%`, edit(s.m, s.dims[0]!, (v) => v * 1.1));
   }
   {
     const r = rectangles(600);
-    add("rectangles-600", "600 separate dimensioned rectangles; one width changed by 10%", edit(r.m, r.widths[0]!, (v) => v * 1.1), { beyond: true });
+    add("rectangles-600", "600 separate dimensioned rectangles; one width changed by 10%", edit(r.m, r.widths[0]!, (v) => v * 1.1));
   }
   return out;
 }
-
-/** How many of the recorded sessions' solves join the timing set: over every sketch solve of every recording under
- *  tests/sessions/ and demos/, replayed entry by entry on PlaneGCS, the one with the most unknowns of each recording, and
- *  of those the largest. Unknowns are counted by `unknownsOf`; a tie goes to the first name. */
-export const RECORDED = 10;
 
 /** The unknowns a sketch has: two for each free point, one for each circle's and ellipse's radius. */
 export function unknownsOf(m: SketchModel): number {

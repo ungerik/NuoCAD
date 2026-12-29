@@ -1,0 +1,20 @@
+{
+  "description": "What the sketch solver is asked for beside its usual work, on one XY sketch: a line tangent to an ellipse 600 mm long, which it has to touch to a millionth of a millimetre, before and after the ellipse's smaller radius is set; and two lines smooth at ends that a Coincident ties, which is deleted: the Smooth then holds nothing and the sketch still solves. Nothing crashed, so the solver's crash report is empty.",
+  "calls": [
+    { "intent": "a sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a large ellipse", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [0, 0], "major": [300, 0], "minor_radius": 100, "axes": false } } },
+    { "intent": "a line above it", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-300, 130], [300, 150]], "infer": false, "connect": false } } },
+    { "intent": "the line touches the ellipse", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "$2.created.curves.0", "b": "$1.created.curves.0" } } },
+    { "intent": "the ellipse's smaller radius is 120", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0"], "value": 120 } } },
+    { "intent": "a line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, -200], [50, -200]], "infer": false, "connect": false } } },
+    { "intent": "its end fixed", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "$5.created.points.1" } } },
+    { "intent": "a line from the same place, not joined", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[50, -200], [100, -190]], "infer": false, "connect": false } } },
+    { "intent": "its start fixed", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "$7.created.points.0" } } },
+    { "intent": "the two ends tied, which are at one place already: the Coincident stays", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "$5.created.points.1", "b": "$7.created.points.0" } } },
+    { "intent": "the second line runs on smoothly", "call": { "op": "sketch.edit", "command": "sketch.constraint.curvature", "params": { "a": "$5.created.curves.0", "b": "$7.created.curves.0" } } },
+    { "intent": "the Coincident goes: the Smooth has no common end any more", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$9.created.constraints.0"] } } },
+    { "intent": "the second line turns away", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$7.created.points.1", "to": [100, -170] } } },
+    { "read": "sketch.solver_report", "params": {}, "intent": "the solver has not crashed", "expect": { "crashes": 0, "what": null, "file": null } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}

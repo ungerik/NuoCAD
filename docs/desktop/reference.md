@@ -18,7 +18,7 @@ The release workflow (`.github/workflows/release.yml`) builds one installer per 
 - **Electron version:** pinned exactly in `package.json` `devDependencies.electron` (`45.8.2`)
 - **File association:** `.nuocad` (`application/x-nuocad`, role `Editor`)
 - **Design links** use `nuocad://open#…` in the packaged app, with the same [sources and options](../design-links.md) as the web address.
-- **ASAR packaging:** `asar: true` with `asarUnpack: ["app/assets/*.wasm"]` so OCCT and PlaneGCS WebAssembly binaries stay unpacked beside `app.asar`
+- **ASAR packaging:** `asar: true` with `asarUnpack: ["app/assets/*.wasm"]` so the WebAssembly files of OCCT and the sketch solver stay unpacked beside `app.asar`
 - **Maximum opened file size:** `MAX_OPEN_BYTES = 536870912` (512 MiB, `src/electron/api.ts`), matching `src/project/container.ts` `MAX_TOTAL_BYTES`
 
 ## Scripts and CLI Flags
@@ -146,7 +146,7 @@ frame-ancestors 'none'
 
 ### macOS Hardened Runtime Entitlements (`src/electron/resources/entitlements.mac.plist`)
 
-- `com.apple.security.cs.allow-jit` (`true`) — V8 JS and OCCT/PlaneGCS WASM JIT compilation
+- `com.apple.security.cs.allow-jit` (`true`) — V8 JS and OCCT and sketch solver WASM JIT compilation
 - `com.apple.security.device.audio-input` (`true`) — Microphone recording for voice notes
 
 ## Preload API (`window.nuocadDesktop`)

@@ -80,8 +80,8 @@ describe("sketch.ellipse", () => {
   });
 
   // Value: protects=a Tangent moves a free ellipse whole, or grows it across, keeping its major axis; fails_when=the mover's
-  // first try keeps only its radius (planegcs stretched a 10 mm half-axis to 343.6 mm); why_new=the tangent test above holds
-  // the ellipse fixed; seam=none; no_claim=least motion in general (planegcs is no least-motion solver; two cases pinned)
+  // first try keeps only its radius (the solver stretched a 10 mm half-axis to 343.6 mm); why_new=the tangent test above holds
+  // the ellipse fixed; seam=none; no_claim=least motion in general (the solver is no least-motion solver; two cases pinned)
   it("Tangent to a level line slides a free ellipse whole, and grows one tied to the origin across, its major axis kept", () => {
     for (const [center, axes] of [[[5, 1], true], [[5, 1], false], [[0, 0], true]] as const) {
       const ops = open();
@@ -118,7 +118,7 @@ describe("sketch.ellipse", () => {
     expectClose(pos(ops, "l1.start")[1], 6, 1e-6);
   });
 
-  it("the radius across may be the larger one: the drawn major end is then planegcs's minor vertex", () => {
+  it("the radius across may be the larger one: the drawn major end is then the solver's minor vertex", () => {
     const ops = open();
     must(ops.sketch.ellipse({ center: [0, 0], major: [4, 0], minor_radius: 10, axes: false }, meta(ops, "taller than wide")));
     must(ops.sketch.constraintFix({ entities: ["e1.center", "e1.major"] }, meta(ops, "held")));
@@ -183,7 +183,7 @@ describe("sketch.ellipse", () => {
       expectClose(view(ops).profiles[0]!.area, Math.PI * a * to, 1e-6);
     }
     const ops = open();
-    // Off the origin: a centre both fixed and tied to the origin is redundant, and planegcs fails the harder steps of such
+    // Off the origin: a centre both fixed and tied to the origin is redundant, and the solver fails the harder steps of such
     // a sketch whatever its curves.
     must(ops.sketch.ellipse({ center: [20, 20], major: [30, 20], minor_radius: 6, axes: false }, meta(ops, "an ellipse")));
     must(ops.sketch.constraintFix({ entities: ["e1.center"] }, meta(ops, "its centre held")));
@@ -194,7 +194,7 @@ describe("sketch.ellipse", () => {
   });
 
   // Value: protects=an edit that puts an ellipse's major end on its centre is refused, and the sketch keeps solving; fails_when=the
-  // move commits, NaN reaches planegcs and every later solve fails; why_new=only drawing a zero axis was refused; seam=none;
+  // move commits, NaN reaches the solver and every later solve fails; why_new=only drawing a zero axis was refused; seam=none;
   // no_claim=a solve that would shrink the axis (collapsed() measures it)
   it("refuses a move that puts its major end on its centre", () => {
     const ops = open();
@@ -258,7 +258,7 @@ describe("sketch.ellipse", () => {
 
 describe("ellipses the third review pass found faults in", () => {
   // Value: protects=a drag of an ellipse's major end (or centre) keeps its radius across, past it either way, with axes
-  // or without; fails_when=nothing holds planegcs's free minor radius in the drag and the layout reseeds it (r went 4 -> 0.8,
+  // or without; fails_when=nothing holds the solver's free minor radius in the drag and the layout reseeds it (r went 4 -> 0.8,
   // and 15 -> 22.9); why_new=the drag test above holds r with a radius dimension; seam=none; no_claim=a drag of a minor
   // axis end, which is meant to change r
   it("a drag of its major end keeps its radius across, with or without axes, inside it or past it", () => {
@@ -323,13 +323,19 @@ describe("ellipses the third review pass found faults in", () => {
     must(ops.sketch.ellipse({ center: [60, 0], major: [70, 0], minor_radius: 3, axes: false }, meta(ops, "a third")));
     must(ops.sketch.constraintEqual({ a: "e3", b: "e1" }, meta(ops, "equal")));
     expectClose(ellipse(ops, "e3").r, ellipse(ops).r, 1e-6);
-    // Two ellipses both wider across than along their axes: planegcs holds each one's radius across as a distance.
+    // Both half-axes are equal, not the one across alone.
+    const along = (e: string) => Math.hypot(...[0, 1].map((i) => pos(ops, `${e}.major`)[i]! - pos(ops, `${e}.center`)[i]!));
+    expectClose(along("e3"), along("e1"), 1e-6);
+    // Two ellipses both wider across than along their axes: held at different lengths along they cannot be equal.
     must(ops.sketch.ellipse({ center: [0, 80], major: [4, 80], minor_radius: 6, axes: false }, meta(ops, "wide")));
     must(ops.sketch.ellipse({ center: [30, 80], major: [33, 80], minor_radius: 8, axes: false }, meta(ops, "wider")));
     must(ops.sketch.constraintFix({ entities: ["e4.center", "e4.major", "e5.center", "e5.major"] }, meta(ops, "axes held")));
     must(ops.sketch.dimension({ entities: ["e4"], type: "radius", value: 7 }, meta(ops, "7 across")));
+    expect(refused(ops.sketch.constraintEqual({ a: "e5", b: "e4" }, meta(ops, "equal")), "BadParams").what).toContain("fixed");
+    must(ops.sketch.constraintFix({ entity: "e5.major", fixed: false }, meta(ops, "its major end let go")));
     must(ops.sketch.constraintEqual({ a: "e5", b: "e4" }, meta(ops, "equal")));
     expectClose([ellipse(ops, "e4").r, ellipse(ops, "e5").r], [7, 7], 1e-6);
+    expectClose([along("e4"), along("e5")], [4, 4], 1e-6);
     must(ops.sketch.circleCenter({ center: [0, 60], radius: 3 }, meta(ops, "a circle")));
     expect(refused(ops.sketch.constraintEqual({ a: "e1", b: "c1" }, meta(ops, "to a circle")), "BadParams").what).toContain("another ellipse only");
   });
@@ -361,7 +367,7 @@ describe("ellipses the third review pass found faults in", () => {
   });
 
   // Value: protects=an ellipse drawn as a circle keeps its radius through later solves; fails_when=its seed of half the axis
-  // is all that holds planegcs's minor radius, and the next edit halves it (10 -> 5; with axes it jumped to 8.18);
+  // is all that holds the solver's minor radius, and the next edit halves it (10 -> 5; with axes it jumped to 8.18);
   // why_new=found while fixing the drags above, every test drew r apart from a; seam=none; no_claim=dragging it out of a
   // circle (the drag tests above)
   it("drawn as a circle, it stays one through the next edit, with axes or without", () => {
@@ -375,7 +381,7 @@ describe("ellipses the third review pass found faults in", () => {
   });
 
   // Value: protects=an ellipse whose radius across lands an ulp past its half-axis (a minor point snapped onto the
-  // circle) stays a circle; fails_when=layoutFor puts it in the layout where the radius across is planegcs's major radius,
+  // circle) stays a circle; fails_when=layoutFor puts it in the layout where the radius across is the solver's major radius,
   // seeded a tenth past the axis with nothing pulling it back, and the next edit reads 11 for 10; why_new=code review of
   // #21; seam=none; no_claim=a radius across further past the axis (the tests above).
   it("drawn a hair past a circle, it stays one through the next edit", () => {
@@ -402,7 +408,7 @@ describe("an ellipse whose centre is dimensioned", () => {
   // Value: protects=a dimension from an ellipse's centre to fixed geometry (the sketch's y axis here) keeps the ellipse's
   // size as upstream's least-change solve does: with its axes it moves whole, without them only the centre moves, its
   // major end and minor radius staying (sketchops ellipseCentreHold); fails_when=the dimension is solved with nothing held
-  // and planegcs's focus-and-radius encoding reshapes it (TODOS "Sketch: what the 2026-11-22 round left": the 8 × 4
+  // and the solver's focus-and-radius encoding reshapes it (TODOS "Sketch: what the 2026-11-22 round left": the 8 × 4
   // ellipse at [60, 32] ended 5.23 × 4.83 with its centre at x = 70, and x = 50 was refused); why_new=that entry;
   // seam=sketchops ellipseCentreHold, replay solveEdit's tries; no_claim=a centre moved past the major end within the
   // minor radius without axes (the axis turns there).
@@ -436,7 +442,7 @@ describe("an ellipse whose centre is dimensioned", () => {
   // Value: protects=a dimension from an ellipse's centre to its own major end measures the ellipse's size: the centre and
   // the major end share the change and the minor radius stays, as upstream's least-change solve; fails_when=
   // ellipseCentreHold holds the major end too (the centre slid the whole way, keeping the size), or holds nothing
-  // (planegcs reshaped the minor radius to 4.28); why_new=/code-review of the ellipse-centre fix; seam=sketchops
+  // (the solver reshaped the minor radius to 4.28); why_new=/code-review of the ellipse-centre fix; seam=sketchops
   // ellipseCentreHold.
   it("resizes an ellipse when its centre is dimensioned to its own major end", () => {
     for (const axes of [false, true]) {
@@ -446,7 +452,7 @@ describe("an ellipse whose centre is dimensioned", () => {
       expect(view(ops).report.status, String(axes)).toBe("ok");
       const c = pos(ops, "e1.center"), mj = pos(ops, "e1.major");
       expect(Math.hypot(mj[0] - c[0], mj[1] - c[1])).toBeCloseTo(10, 9);
-      // The least change splits the 2 mm between the centre and the major end (planegcs moves the end about 0.4 mm),
+      // The least change splits the 2 mm between the centre and the major end (the solver moves the end about 0.4 mm),
       // where the hold slid the centre the whole way from a major end that stayed put.
       expect(Math.hypot(mj[0] - 68, mj[1] - 32), `${axes}: the major end moved`).toBeGreaterThan(0.1);
       expect(ellipse(ops).r).toBeCloseTo(4, 6);

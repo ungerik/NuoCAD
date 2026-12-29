@@ -488,7 +488,7 @@ describe("sketch.break", () => {
   // Value: protects=Break at a tangent corner leaves the two curves free of each other: the Tangent that held them at
   // their shared end goes with the corner, so a drag of one no longer turns or shrinks the other; fails_when=the Tangent
   // stays and the solver takes it as tangency to the whole circle (tangent_la), coupling the curves and letting the arc
-  // collapse; why_new=/code-review; seam=planegcs sharedEnd; no_claim=a Tangent between curves that still meet at
+  // collapse; why_new=/code-review; seam=the solver's sharedEnd; no_claim=a Tangent between curves that still meet at
   // their other ends (it stays, still an endpoint tangency there).
   it("lets go of a Tangent held at the corner it separates", () => {
     const ops = open();
@@ -875,7 +875,7 @@ describe("sketch.extend: a line", () => {
 
   // Value: protects=a solver that throws fails the extend instead of reading as "the end may not move", which would add
   // a new line now and move the end on a later replay (different ids); fails_when=trySolve swallows the exception again;
-  // why_new=Step 11 review (Claude and Codex) found the swallowed abort; seam=a solve that throws; no_claim=which planegcs
+  // why_new=Step 11 review (Claude and Codex) found the swallowed abort; seam=a solve that throws; no_claim=which the solver
   // inputs throw.
   it("lets a solver abort fail the extend rather than add a different shape", () => {
     const ops = open();
@@ -883,10 +883,10 @@ describe("sketch.extend: a line", () => {
     const m = model(ops) as { curves: unknown[] };
     let calls = 0;
     const flaky = () => {
-      if (++calls > 1) throw new Error("planegcs aborted");
+      if (++calls > 1) throw new Error("the solver aborted");
       return { status: "ok" } as never;
     };
-    expect(() => extendCurve(m as never, "l1", [10, 0], flaky)).toThrow("planegcs aborted");
+    expect(() => extendCurve(m as never, "l1", [10, 0], flaky)).toThrow("the solver aborted");
     expect(m.curves).toHaveLength(1);
   });
 

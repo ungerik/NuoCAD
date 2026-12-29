@@ -70,8 +70,8 @@ async function child(file: string): Promise<void> {
 
 async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolean) => Ran }> {
   const { PilotCadOps } = await import("../../src/ops/cadops.js");
-  const { initPlanegcsSolver } = await import("../../src/sketch/planegcs.js");
-  const solver = await initPlanegcsSolver();
+  const { initSketchSolver } = await import("../../src/sketch/load-solver.js");
+  const solver = await initSketchSolver();
   // What an adapter's missing methods were asked for: the app takes some refusals for an answer and goes on.
   let missed: () => string | null = () => null;
   let name = "today's adapter", kernel: GeometryKernel, emptyCall: (() => void) | undefined, importing: number, loading: number;

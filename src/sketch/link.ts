@@ -4,7 +4,7 @@
 // sketches and the origin, and the sketch's own x and y axes as constraints and dimensions name them. The sketch keeps
 // the link (what it refers to) and the geometry it produced; resolving a reference against the design is the ops layer's
 // (src/ops/links.ts), which hands the geometry here. Linked points are fixed and linked circles keep their radius
-// (planegcs.ts pins them), so the solver treats them as constants; they bound profiles and take constraints and
+// (kernel/sketch/src/upstream.rs), so the solver treats them as constants; they bound profiles and take constraints and
 // dimensions like any curve. Upstream's conics, ellipses, splines, 3D wires and text are not ported: a source that gives
 // one is refused before it gets here.
 

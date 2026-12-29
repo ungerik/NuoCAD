@@ -1,4 +1,4 @@
-// The kernel while its WebAssembly still loads. OCCT is 23 MB (7 MB compressed), planegcs half a megabyte, and a design
+// The kernel while its WebAssembly still loads. OCCT is 23 MB (7 MB compressed), the sketch solver 1.6 MB (0.3), and a design
 // without bodies needs only the second: a runtime starts on a LateKernel, answers what never reaches OCCT (sketches on
 // the origin planes and on construction planes, parameters, and the reads of both) at once, and keeps the rest waiting
 // until OCCT is there (answer.ts).

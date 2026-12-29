@@ -6,15 +6,15 @@
     {"intent": "a point up and to the right", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [20, 12]}}},
     {"intent": "their distance along x, turned over", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$1.created.points.0", "$2.created.points.0"], "type": "Auto", "text_at": [10, 30], "value": -20}}},
     {"intent": "their distance along y instead", "call": {"op": "amend", "stepId": "$3", "params": {"value": 15, "text_at": [40, 6]}}},
-    {"intent": "the point is above", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 15]}]}},
+    {"intent": "the point is above", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 15]}]}, "tolerance": 1e-9},
     {"intent": "undo it", "call": {"op": "undo"}},
     {"intent": "redo it", "call": {"op": "redo"}},
     {"intent": "farther, on the same side", "call": {"op": "amend", "stepId": "$3", "params": {"type": "AUTO", "value": 18}}},
-    {"intent": "still above", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 18]}]}},
+    {"intent": "still above", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 18]}]}, "tolerance": 1e-9},
     {"intent": "along x again, turned over", "call": {"op": "amend", "stepId": "$3", "params": {"orientation": "Horizontal", "value": -25}}},
     {"intent": "the point is on the left", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [-25, 12]}]}},
     {"intent": "along y again", "call": {"op": "amend", "stepId": "$3", "params": {"orientation": "Vertical", "value": 15}}},
-    {"intent": "above, not below", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 15]}]}},
+    {"intent": "above, not below", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 15]}]}, "tolerance": 1e-9},
     {"intent": "done", "call": {"op": "sketch.finish", "params": {}}}
   ]
 }

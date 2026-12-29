@@ -21,6 +21,7 @@ import type { MeshFormat, MeshImportOptions, MeshUnit } from "../mesh/import.js"
 import type { MeshKind } from "../mesh/trimesh.js";
 import type { AssetStore } from "./assets.js";
 import type { DesignStates } from "./designState.js";
+import type { SolverCrash } from "../sketch/solver.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
 
@@ -81,6 +82,8 @@ export interface ReadContext {
     | "placedBody"
     | "sectionRegions"
   >;
+  /** The sketch solver's last crash, or null. */
+  readonly solverCrash: SolverCrash | null;
   /** The Section Analysis on show (section.ts): the session's, not the design's. */
   readonly section: SectionState;
   /** The construction planes a section command names. */

@@ -13,7 +13,8 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
 `.github/workflows/deploy.yml`, on every push to `main`:
 
 - **checks**: the full check lane (`scripts/test.sh --all`) over seven runners at once (`.github/workflows/checks.yml`,
-  which `docs-check` runs on pull requests too). Nothing below runs unless all of it passes.
+  which `docs-check` runs on pull requests too), after one that gets the sketch solver's file for them
+  (`.github/workflows/sketch-solver.yml`: from its release, or built from the sources). Nothing below runs unless all of it passes.
 - **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks
   that `node_modules` holds the library versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
   legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
@@ -59,7 +60,7 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   `/legal-notice/` and `/privacy/` (each a directory's `index.html`, so Caddy redirects the address without the slash
   to it), revalidated on every request.
 - `/assets/*`: every other file, its name carrying a hash of its content (the scripts, the worker, the stylesheet, the
-  fonts, `replicad_single-*.wasm` and `planegcs-*.wasm`, the demos' `.nuocad` files and pictures). The manifest's
+  fonts, `replicad_single-*.wasm` and `nuocad-sketch-*.wasm`, the demos' `.nuocad` files and pictures). The manifest's
   `ImmutablePaths` is `["/assets/*"]`: cached for a year, and carried into the next release so a page opened before a
   switch can still load them.
 - `/assets/replicad_single-*.wasm.br`: OpenCascade's 22.9 MB as Brotli at its highest level, 4.8 MB. A host that sends
@@ -95,8 +96,8 @@ can reach only the listed providers.
 (NuoCAD's own kernel module is not in the app and not published. What goes with it when it is, an archive of its own among
 other things, is in [kernel-api.md](kernel-api.md#publishing-a-module).)
 
-The app ships OCCT (through replicad-opencascadejs) and planegcs under the LGPL 2.1, which asks for their source beside
-the program (NOTICE). The four archives `licenses/sources.txt` pins come to about 69 MB, most of the host's 100 MB per
+The app ships OCCT (through replicad-opencascadejs) under the LGPL 2.1, which asks for its source beside the program
+(NOTICE). The three archives `licenses/sources.txt` pins come to about 66 MB, most of the host's 100 MB per
 upload, so nuocad.com does not carry them in each release: they are the assets of one GitHub release of
 ungerik/NuoCAD per version of `licenses/sources.txt`, tagged `lgpl-sources-<first 12 hex of its SHA-256>`
 (`scripts/lgpl-sources.sh tag`), and the app's `licences.txt` (Help › Licences and source) links that release and
