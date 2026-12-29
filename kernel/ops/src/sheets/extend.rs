@@ -16,7 +16,7 @@ use crate::trace;
 use nuocad_kernel_api::{ExtendMode, ExtendOptions, ExtensionMeets, Vec3};
 use nuocad_kernel_geom::js::{number, sort_by};
 use nuocad_kernel_geom::vec3::{add, along, cross, dist, dot, length, scale, sub, unit_or_zero};
-use nuocad_kernel_occt::{Derivatives, Kind, Own, Range, Shape, Shapes, Surface, face_over, flat_face, grid_face, line, sewn, wire};
+use nuocad_kernel_occt::{Derivatives, Kind, Range, Shape, Shapes, Surface, Working, face_over, flat_face, grid_face, line, sewn, wire};
 use std::f64::consts::PI;
 
 /// Upstream's limit on an extension's distance (mm).
@@ -132,8 +132,9 @@ pub fn extend(source: Source, edges: &[Vec3], mode: ExtendMode, limit: Limit, op
 
 fn extended(source: Source, edges: &[Vec3], mode: ExtendMode, limit: Limit, options: ExtendOptions, op: Op) -> Result<(Named, Option<ExtensionMeets>)> {
     // Joining a strip to its face changes the face's edges.
-    let own = Own::of(source.shape)?;
-    let source = Source { shape: &own.shape, ..source };
+    let mut working = Working::of(source.shape)?;
+    let own = working.shape()?;
+    let source = Source { shape: &own, ..source };
     let shape = source.shape;
     let tol = pick_tolerance(size_of(shape)?);
     let faces = shape.explore(Kind::Face)?;
@@ -186,7 +187,7 @@ fn extended(source: Source, edges: &[Vec3], mode: ExtendMode, limit: Limit, opti
     let now: Shapes = faces.iter().zip(&replaced).map(|(f, new)| new.as_ref().unwrap_or(f).clone()).collect();
     let sew_tol = (tol * 0.1).max(1e-6);
     let sewn = trace::stage("sew", || sewn(&now.iter().chain(strips.iter().map(|s| &s.face)).collect::<Vec<_>>(), sew_tol))?;
-    let out = own.restored(&if options.solid { closed_shells_solid(&sewn)? } else { sheet_of(&sewn)? })?;
+    let out = working.restored(&if options.solid { closed_shells_solid(&sewn)? } else { sheet_of(&sewn)? })?;
     trace::built(&out);
     let mut placed = Vec::new();
     for (k, f) in now.iter().enumerate() {

@@ -1,0 +1,32 @@
+{
+  "title": "Placing parts",
+  "group": "Components",
+  "order": 8.2,
+  "description": "A desk organizer put together from parts: a tray and three cups. Copy Instance and Move place the first cup again, Ground fixes the tray, Paste New makes a second kind of cup that is changed on its own, and the cups are moved into the tray, so that they go where it goes. A decal labels the tray. At the end the first cup is made taller, and its second place follows.",
+  "assets": [
+    "iVBORw0KGgoAAAANSUhEUgAAAKIAAABCCAIAAABb1JrOAAABDUlEQVR42u3dsa3CMBRAUUAsQcUilMzDCBTMxTJsQkcKiliO/ew8nVP9iohc2XrfRMrxcnscyO7kFshMEuffX5/3y+1I5np/Ws02bWRGZmRGZmRGZtYsxyMl/2VvVHIC0+paJVf/v1bdGVHd50TeVavZpo3MyIzMzDlp1013rSbSyF9IW83ekZ9sNSOzzMiMzGSatLPqd+5tNSMzMiMzMpu0S9Q9+dDqJLzftcbO8P2+l9Vs00ZmZEZmcj89Mv+1+k3IY5/AsZpt2siMzMiMp0fm12/2tpqRGZmRWWZM2pHGniHn+BZWs00bmZEZmQm3vLnGSxDy8RIEmzYyIzMyIzMyIzMFvNjXakZmduQL9oRKtEjtwmQAAAAASUVORK5CYII="
+  ],
+  "calls": [
+    { "intent": "a component for the tray", "say": "New Component: the tray is a part of its own. The first one of a design is grounded, which keeps it where it is.", "call": {"op": "execute", "id": "component.create", "params": {"name": "Tray"}} },
+    { "intent": "the tray", "say": "Box makes the tray, 150 by 60 mm and 12 mm high.", "call": {"op": "execute", "id": "solid.box", "params": {"length": 150, "width": 60, "height": 12, "corner": [-75, -30, 0], "name": "Tray body"}} },
+    { "intent": "back to the design", "say": "Activate Parent goes back up, so that the next part is not made inside the tray.", "call": {"op": "execute", "id": "component.activate.parent", "params": {}} },
+    { "intent": "a component for the cup", "say": "The cup is a second part, beside the tray.", "call": {"op": "execute", "id": "component.create", "params": {"name": "Cup"}} },
+    { "intent": "the cup", "say": "A cylinder standing on the tray.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 36, "height": 50, "base": [-48, 0, 12], "operation": "new", "name": "Cup body"}} },
+    { "intent": "hollow it", "say": "Shell with the top picked leaves a wall of 2 mm.", "call": {"op": "execute", "id": "solid.shell", "params": {"faces": [{"step": "$4", "role": "top"}], "thickness": 2}} },
+    { "intent": "back to the design again", "say": "Activate Parent, as the parts get placed in the design itself.", "call": {"op": "execute", "id": "component.activate.parent", "params": {}} },
+    { "intent": "a second cup", "say": "Copy Instance places the same cup again, 48 mm further along. It is not a copy of the shape: both are the one part.", "call": {"op": "execute", "id": "occurrence.copy", "params": {"component": "Cup", "translate": [48, 0, 0]}} },
+    { "intent": "a cup of its own", "say": "Paste New makes an independent copy instead, with its own steps: this cup is going to differ.", "call": {"op": "execute", "id": "component.paste_new", "params": {"component": "Cup", "translate": [96, 0, 0]}} },
+    { "intent": "work in the new cup", "say": "Activate Component goes into the copy.", "call": {"op": "execute", "id": "component.activate", "params": {"component": "Cup (copy)"}} },
+    { "intent": "a slot for scissors", "say": "A slot cut into its front wall, for scissors. The other two cups stay closed.", "call": {"op": "execute", "id": "solid.box", "params": {"length": 12, "width": 12, "height": 36, "corner": [-54, -24, 30], "operation": "cut", "targets": ["Cup body (2)"]}} },
+    { "intent": "back to the design once more", "say": "Activate Parent leaves the cup.", "call": {"op": "execute", "id": "component.activate.parent", "params": {}} },
+    { "intent": "a label on the tray", "say": "Decal lays a picture on a face: a label on the front of the tray.", "call": {"op": "execute", "id": "canvas.decal", "params": {"path": "assets/9ad20e68df3e02bbd0046282e6544ba614d5112703d2aea42b86cfea3c1c25b4.png", "face": {"face": {"step": "$1", "role": "-y"}}, "center": [0, 6], "width": 26, "name": "Label"}} },
+    { "intent": "move the middle cup back", "say": "Move shifts one placement. The other cup of the same part stays where it is.", "call": {"op": "execute", "id": "occurrence.move", "params": {"occurrence": "Cup:2", "translate": [0, 9, 0]}} },
+    { "intent": "the first cup belongs to the tray", "say": "Moved into the tray in the browser, the cup keeps its place, but from now on it goes where the tray goes.", "call": {"op": "execute", "id": "occurrence.reparent", "params": {"occurrence": "Cup:1", "parent": "Tray"}} },
+    { "intent": "the second cup too", "say": "The same for the cup in the middle.", "call": {"op": "execute", "id": "occurrence.reparent", "params": {"occurrence": "Cup:2", "parent": "Tray"}} },
+    { "intent": "and the cup for scissors", "say": "And for the one with the slot.", "call": {"op": "execute", "id": "occurrence.reparent", "params": {"occurrence": "Cup (copy):1", "parent": "Tray"}} },
+    { "intent": "let the tray go", "say": "Unground lets the tray be moved.", "call": {"op": "execute", "id": "occurrence.ground", "params": {"occurrence": "Tray:1", "grounded": false}} },
+    { "intent": "turn the organizer", "say": "Move turns the tray by 20 degrees, and all three cups turn with it.", "call": {"op": "execute", "id": "occurrence.move", "params": {"occurrence": "Tray:1", "axis": [0, 0, 1], "angle": "20 deg", "origin": [0, 0, 0]}} },
+    { "intent": "fix it again", "say": "Ground keeps it there.", "call": {"op": "execute", "id": "occurrence.ground", "params": {"occurrence": "Tray:1"}} },
+    { "intent": "a taller cup", "say": "Edit Feature on the first cup: 65 mm high instead of 50. Its second placement follows, as it is the same part, and the cup for scissors stays as it was.", "call": {"op": "amend", "stepId": "$4", "params": {"height": 65}} }
+  ]
+}

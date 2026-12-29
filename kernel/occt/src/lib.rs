@@ -2,7 +2,6 @@
 //! no other crate says `unsafe` to OpenCascade.
 
 mod build;
-mod chamfer;
 #[allow(clippy::all)]
 #[rustfmt::skip]
 mod ffi;
@@ -15,12 +14,12 @@ mod sections;
 mod shape;
 mod sheets;
 mod sweep;
+mod walls;
 
 pub use build::{
     Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, circle_arc, closed_solid, draft, face_on, flat_face, line, primitive, prism, smooth_spline,
     spline, wire,
 };
-pub use chamfer::{Chamfer, Second};
 pub use files::{Step, read_shapes, write_shapes};
 pub use fill::{Derivatives, Filling, Foot, crossing, grid_face, lofted, near_edge, planar_loop_face, spline_loop_face};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
@@ -28,8 +27,9 @@ pub use pieces::{Bezier, Nearest};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
 pub use sections::EdgeSpline;
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
-pub use sheets::{Outline, Own, Splitter, face_over, holed_face_on, plane_face, repaired_face, sewn};
+pub use sheets::{Outline, Splitter, face_over, holed_face_on, plane_face, repaired_face, sewn};
 pub use sweep::{Carried, CurveOn, Knots, Loft, Pipe, Revolved, cylinder, planar_face, revolved, sewn_shells, spline_face, turned, wire_on};
+pub use walls::{Chamfer, Join, Normals, Offset, OffsetWay, Second, Working, draft_faces, face_in_plane, general_fuse, hollow_solid, ruled, split, unified};
 
 use std::ffi::{CStr, c_char, c_int};
 

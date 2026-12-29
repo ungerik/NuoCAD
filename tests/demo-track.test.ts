@@ -1,6 +1,7 @@
 // The session track generated for a demo (src/runtime/demo-track.ts; "Feature demos" D2 in
 // docs/plans/2026-11-18-construction-replay.md): what a replay of a demo shows beside its steps, made from its script.
 
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { SketchView } from "../src/ops/cadops.js";
 import { clicksOf, DEMO_TRACK_ID, demoTrack, dialogOf, lastSection, type DemoStep } from "../src/runtime/demo-track.js";
@@ -60,6 +61,7 @@ describe("a demo's generated track", () => {
     // (2026-12-16); seam=dialogOf → dialogFields; no_claim=the To object's label beyond its role.
     const card = (params: Record<string, unknown>) => dialogFields(dialogOf({ op: "solid.extrude", params } as never)!);
     expect(card({ through_all: true, operation: "cut" })).toEqual([["Extent", "Through All"], ["Direction", "One side"], ["Profiles", "All profiles"], ["Operation", "Cut"]]);
+    expect(card({ distance: "height / 2" })).toContainEqual(["Distance", "height / 2"]); // an expression as typed
     expect(card({ extent: "through_all" })).toContainEqual(["Extent", "Through All"]);
     expect(card({ to: { face: { step: "E1", role: "end" } }, to_offset: 2 })).toEqual([["To Object", "Face end"], ["To Offset", "2 mm"], ["Direction", "One side"], ["Profiles", "All profiles"]]);
     expect(card({ distance: 5, distance2: 3, taper: 4, taper2: -2 })).toEqual([["Distance", "5 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Taper Angle", "4 deg"], ["Taper Angle 2", "-2 deg"], ["Profiles", "All profiles"]]);
@@ -100,6 +102,40 @@ describe("a demo's generated track", () => {
     expect(ev.some((e) => e.kind === "camera")).toBe(false); // the replay turns to each new feature instead
   });
 
+  // Value: protects=the caption of a call that lands no log entry (Activate Component) is said with the next step's, and
+  // that of a call that lands several (Insert STEP) stays through all of them; fails_when=one hides another, or a step in
+  // between has none; why_new=Convert Mesh in the demo of imported parts played without its explanation (review of
+  // 2026-12-29); seam=demoTrack → captionFor; no_claim=how long a caption stays on screen.
+  it("says every caption, of calls that land no entry or several", () => {
+    const run = (id: string) => ({ op: "execute", id, params: {} }) as never;
+    const log = ['{"kind":"header"}', ...[1, 2, 3, 4].map((i) => `{"entry":{"operationId":"op-${i}"}}`)].join("\n") + "\n";
+    const steps: DemoStep[] = [
+      { rev: 0, say: "Three at once.", sketch: null, call: run("file.insert_step") },
+      { rev: 3, say: "Go in.", sketch: null, call: run("component.activate") },
+      { rev: 3, say: "Convert it.", sketch: null, call: run("mesh.convert") },
+    ];
+    const r = parseTrack(demoTrack(steps, log), logIdOf(log));
+    if (!r.ok) throw new Error(r.what);
+    expect([1, 2, 3, 4].map((rev) => captionFor(r.events, rev))).toEqual(["Three at once.", "Three at once.", "Three at once.", "Go in. Convert it."]);
+    // One that lands nothing at the very end is said with the last step.
+    const end = parseTrack(demoTrack([...steps, { rev: 4, say: "Go out.", sketch: null, call: run("component.activate") }], log), logIdOf(log));
+    if (!end.ok) throw new Error(end.what);
+    expect(captionFor(end.events, 4)).toBe("Go in. Convert it. Go out.");
+  });
+
+  // Value: protects=a card counts the regions the call takes by itself, a hole in a region left out, as the dialog has
+  // them picked, and says "All profiles" only for "all"; fails_when=an Emboss that keeps a gear's hole open reads as one
+  // that fills it (review of 2026-12-29); why_new=as above; seam=dialogOf → dialogFields; no_claim=which regions they are.
+  it("counts the regions a call without profiles takes", () => {
+    const sketch = { ...XY, stepId: "S1", profiles: [{ material: true, pick: { point: [1, 0] } }, { material: false, pick: { point: [0, 0] } }] };
+    const snap = { steps: [{ stepId: "S1", command: "sketch.create", params: {} }], sketches: [sketch] } as never;
+    const profiles = (params: Record<string, unknown>) => dialogFields(dialogOf({ op: "execute", id: "solid.emboss", params: { depth: 1, ...params } } as never, snap)!).find(([k]) => k === "Profiles")![1];
+    expect(profiles({ sketch: "S1" })).toBe("1");
+    expect(profiles({})).toBe("1"); // the last sketch
+    expect(profiles({ sketch: "S1", profiles: "all" })).toBe("All profiles");
+    expect(profiles({ sketch: "S1", profiles: [0, 1] })).toBe("2");
+  });
+
   // Value: protects=the four dialogs D5's demos open have their card: Offset, both Sketch Patterns, Intersect and
   // Redefine Sketch Plane, with the values the call sent, in the shape the player reads (parseTrack keeps them) and as the
   // card lists them (dialogFields); fails_when=a dialog kind maps to none, a value is lost, or its shape is one parseTrack
@@ -132,6 +168,106 @@ describe("a demo's generated track", () => {
     const r = parseTrack(demoTrack(steps, log), logIdOf(log));
     if (!r.ok) throw new Error(r.what);
     expect(r.events.filter((e) => e.kind === "dialog" && e.dialog !== null).length).toBe(calls.length);
+  });
+
+  // Value: protects=the Hole, Emboss, Engrave, Insert SVG/DXF, Interference and canvas dialogs show in a demo with the
+  // values its call sent, in the shape the player reads; fails_when=one maps to no card, loses a value, or has a shape
+  // parseTrack drops; why_new=the demos of 2026-12-29 were the first to open them; seam=dialogOf → demoTrack →
+  // parseTrack; no_claim=the canvas cards that show a canvas's present values (the next test).
+  it("gives Hole, Emboss, Engrave, Insert SVG and DXF and Interference their dialog card", () => {
+    const run = (id: string, params: Record<string, unknown>) => ({ op: "execute", id, params });
+    const draw = (command: string, params: Record<string, unknown>) => ({ op: "sketch.edit", command, params });
+    const face = { step: "E1", role: "end" };
+    const calls = [
+      run("solid.hole", { position: [0, 0, 5], diameter: 6, depth: 9 }),
+      run("solid.emboss", { sketch: "S1", profiles: [{ point: [1, 2] }], face, depth: 0.8, mode: "deboss", angle: 15 }),
+      run("solid.emboss", { sketch: "S1", depth: 1 }),
+      run("solid.engrave", { sketch: "S1", curves: ["l1", "l2"], face, tool: { shape: "ball", diameter: 3, depth: 1 } }),
+      run("solid.engrave", { sketch: "S1", tool: { shape: "v", angle: 60, depth: 0.5 } }),
+      draw("sketch.insert_svg", { text: "<svg/>", name: "Gear", plane: { face }, align: "center", at: [3, -4], scale: 2, angle: 30 }),
+      draw("sketch.insert_dxf", { text: "0", plane: "XY" }), // without align it goes in by its own origin
+      run("assembly.intended_contact.add", { a: "Pin", b: "Block", reason: "press fit" }),
+      run("requirement.clearance", { prose: "it turns", a: "Pin", b: "Block", min_mm: 0.1 }),
+    ];
+    const made = calls.map((c) => dialogOf(c as never));
+    expect(made[0]).toMatchObject({ kind: "hole" });
+    expect(made[0]).not.toHaveProperty("editing");
+    expect(made[1]).toMatchObject({ kind: "emboss", sketch: "S1", profiles: [{ point: [1, 2] }], face: { ref: face, label: "end" }, depth: "0.8 mm", mode: "deboss", angle: "15 deg" });
+    expect(made[1]).not.toHaveProperty("all");
+    expect(made[2]).toMatchObject({ kind: "emboss", profiles: [], all: true, face: null, depth: "1 mm", mode: "emboss" });
+    expect(made[3]).toMatchObject({ kind: "engrave", curves: ["l1", "l2"], face: { label: "end" }, shape: "ball", diameter: "3 mm", depth: "1 mm" });
+    expect(made[4]).toMatchObject({ kind: "engrave", curves: [], face: null, shape: "v", angle: "60 deg", depth: "0.5 mm" });
+    expect(made[5]).toMatchObject({ kind: "insertSvg", format: "svg", file: "Gear.svg", align: "center", x: "3", y: "-4", scale: "2", angle: "30" });
+    expect(made[6]).toMatchObject({ kind: "insertSvg", format: "dxf", align: "origin", x: "0", y: "0", scale: "1", angle: "0" });
+    expect(dialogFields(made[1]!)).toEqual([["Type", "Deboss"], ["Depth", "0.8 mm"], ["Profiles", "1"], ["Target Face", "end"], ["Angle", "15 deg"]]);
+    expect(dialogFields(made[7]!)).toEqual([["Bodies", "All bodies"], ["Clearance", "0"], ["Pair", "Pin · Block"], ["Reason", "press fit"]]);
+    expect(dialogFields(made[8]!)).toEqual([["Bodies", "All bodies"], ["Pair", "Pin · Block"], ["Minimum gap", "0.1"], ["Requirement", "it turns"]]);
+    expect(dialogOf(run("requirement.clearance", { prose: "it turns", a: "Pin", b: "Block", min_mm: 0.1, max_mm: null }) as never)).toEqual(made[8]); // null: no largest gap
+    expect(dialogOf(run("canvas.decal", { path: "assets/0.png", face: { face }, name: "Label" }) as never)).toMatchObject({ kind: "insertCanvas", decal: true, file: "Label.png" });
+    // A requirement the dialog cannot make has none: one in words, and one with a largest gap.
+    expect(dialogOf(run("requirement.clearance", { prose: "it turns", a: "Pin", b: "Block", min_mm: 0.1, max_mm: 0.2 }) as never)).toBeNull();
+    expect(dialogOf(run("requirement.rationale", { prose: "why" }) as never)).toBeNull();
+    const log = ['{"kind":"header"}', ...calls.map((_, i) => `{"entry":{"operationId":"op-${i}"}}`)].join("\n") + "\n";
+    const steps: DemoStep[] = calls.map((call, rev) => ({ rev, say: "s", sketch: null, call: call as never }));
+    const text = demoTrack(steps, log);
+    const kinds = (t: string) => {
+      const r = parseTrack(t, logIdOf(log));
+      if (!r.ok) throw new Error(r.what);
+      return r.events.flatMap((e) => (e.kind === "dialog" && e.dialog !== null ? [e.dialog.kind] : []));
+    };
+    const all = made.map((d) => d!.kind);
+    expect(kinds(text)).toEqual(all);
+    // One of another shape is dropped, and only it.
+    expect(kinds(text.replace('"mode":"deboss"', '"mode":"both"'))).toEqual(all.filter((_, i) => i !== 1));
+    expect(kinds(text.replace('"shape":"ball"', '"shape":"round"'))).toEqual(all.filter((_, i) => i !== 3));
+  });
+
+  // Value: protects=the clicks and cards that need the design: a sketch's hole points, a hole's own point, the two bodies
+  // of an intended contact, and a canvas's calibration points on its own plane; fails_when=a hole is drilled with no
+  // click at one of its points, or a canvas card has the canvas's old name or size; why_new=as above; seam=recordCalls →
+  // picksOf, canvasDialogOf; no_claim=the picture's pixels.
+  it("clicks where holes are drilled and a canvas is measured", () => {
+    const c = (intent: string, call: unknown) => ({ intent, say: intent, call: call as never });
+    const run = (id: string, params: Record<string, unknown>) => ({ op: "execute", id, params });
+    const fish = JSON.parse(fs.readFileSync(new URL("../demos/tracing-a-picture.calls.json", import.meta.url), "utf8")) as CallsFile;
+    const insert = (fish.calls[0] as unknown as { call: { params: Record<string, unknown> } }).call;
+    const r = recordCalls(kernel, solver, {
+      title: "T", group: "G", order: 1, description: "d", assets: fish.assets,
+      calls: [
+        c("block", run("solid.box", { length: 40, width: 20, height: 10, name: "Block" })),
+        c("points", { op: "sketch.create", params: { plane: { face: { step: "$0", role: "+z" } } } }),
+        c("one", { op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } }),
+        c("two", { op: "sketch.edit", command: "sketch.point", params: { point: [15, 5] } }),
+        c("done", { op: "sketch.finish", params: {} }),
+        c("at the points", run("solid.hole", { sketch: "$1", diameter: 3 })),
+        c("by its place", run("solid.hole", { position: [30, 10, 10], diameter: 3 })),
+        c("a pin", run("solid.cylinder", { diameter: 3, height: 4, base: [30, 10, 10], operation: "new", name: "Pin" })),
+        c("it is glued", run("assembly.intended_contact.add", { a: "Pin", b: "Block", reason: "glued" })),
+        c("a picture", { op: "execute", id: "canvas.insert", params: { ...insert.params, name: "Scan" } }),
+        c("its size", run("canvas.calibrate", { canvas: "$9", a: [0, 0], b: [10, 0], distance: 20 })),
+        c("fade it", run("canvas.edit", { canvas: "$9", opacity: 0.25 })),
+        c("a label", run("canvas.decal", { path: insert.params["path"], face: { face: { step: "$0", role: "+z" } }, width: 5 })),
+      ],
+    } as CallsFile);
+    if (!r.ok || r.track === undefined) throw new Error(r.ok ? "no track" : r.what);
+    const t = parseTrack(r.track, logIdOf(r.log));
+    if (!t.ok) throw new Error(t.what);
+    const clicks = (rev: number) => t.events.flatMap((e) => (e.kind === "click" && e.rev === rev ? [e.at.map((v) => Math.round(v * 100) / 100 + 0)] : []));
+    const holes = clicks(5);
+    expect(holes).toHaveLength(2);
+    expect(holes.every((q) => q[2] === 10)).toBe(true); // on the face the sketch is on
+    expect(Math.abs(holes[1]![0]! - holes[0]![0]!)).toBe(10);
+    expect(clicks(6)).toEqual([[30, 10, 10]]);
+    expect(clicks(8)[0]).toEqual([30, 10, 12]); // the pin's middle, then the block's
+    expect(clicks(8)).toHaveLength(2);
+    expect(clicks(10)).toEqual([[0, 0, 0], [10, 0, 0]]);
+    const card = (rev: number) => t.events.flatMap((e) => (e.kind === "dialog" && e.rev === rev && e.dialog !== null ? [e.dialog] : []));
+    expect(card(9)).toMatchObject([{ kind: "insertCanvas" }]);
+    expect(card(10)).toMatchObject([{ a: ["0", "0"], b: ["10", "0"], distance: "20 mm" }]);
+    expect(card(11)).toMatchObject([{ kind: "editCanvas", name: "Scan", opacity: "0.25" }]);
+    expect(card(12)).toMatchObject([{ kind: "insertCanvas", decal: true }]);
+    expect(clicks(12)).toHaveLength(1); // on the face it is laid on
+    expect(clicks(12)[0]![2]).toBe(10);
   });
 
   it("keeps a Move/Copy card with an axis of its own, and drops one whose kept axis is no direction", () => {

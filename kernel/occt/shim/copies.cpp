@@ -15,6 +15,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <cmath>
 #include <vector>
 
 namespace nk {
@@ -76,20 +77,21 @@ bool same(const Curve& a, const Curve& b) {
   return true;
 }
 
-/// Whether two parts are alike, but for the parts under them.
-bool alike(const Part& a, const Part& b) {
+/// Whether two parts are alike, but for the parts under them. Tolerances and corners may be off by `slack`.
+bool alike(const Part& a, const Part& b, double slack) {
+  const auto near = [&](double x, double y) { return std::abs(x - y) <= slack; };
   if (a->ShapeType() != b->ShapeType() || a->Closed() != b->Closed() || a->Orientable() != b->Orientable() || a->Infinite() != b->Infinite() || a->Convex() != b->Convex()) return false;
   if (const Handle(BRep_TVertex) x = Handle(BRep_TVertex)::DownCast(a); !x.IsNull()) {
     const Handle(BRep_TVertex) y = Handle(BRep_TVertex)::DownCast(b);
-    return x->Tolerance() == y->Tolerance() && x->Pnt().IsEqual(y->Pnt(), 0) && x->Points().Extent() == y->Points().Extent();
+    return near(x->Tolerance(), y->Tolerance()) && x->Pnt().IsEqual(y->Pnt(), slack) && x->Points().Extent() == y->Points().Extent();
   }
   if (const Handle(BRep_TFace) x = Handle(BRep_TFace)::DownCast(a); !x.IsNull()) {
     const Handle(BRep_TFace) y = Handle(BRep_TFace)::DownCast(b);
-    return x->Tolerance() == y->Tolerance() && x->Surface() == y->Surface() && x->Location() == y->Location() && x->NaturalRestriction() == y->NaturalRestriction();
+    return near(x->Tolerance(), y->Tolerance()) && x->Surface() == y->Surface() && x->Location() == y->Location() && x->NaturalRestriction() == y->NaturalRestriction();
   }
   if (const Handle(BRep_TEdge) x = Handle(BRep_TEdge)::DownCast(a); !x.IsNull()) {
     const Handle(BRep_TEdge) y = Handle(BRep_TEdge)::DownCast(b);
-    if (x->Tolerance() != y->Tolerance() || x->SameParameter() != y->SameParameter() || x->SameRange() != y->SameRange() || x->Degenerated() != y->Degenerated()) return false;
+    if (!near(x->Tolerance(), y->Tolerance()) || x->SameParameter() != y->SameParameter() || x->SameRange() != y->SameRange() || x->Degenerated() != y->Degenerated()) return false;
     const std::vector<Curve> xs = curves(x), ys = curves(y);
     if (xs.size() != ys.size()) return false;
     for (size_t i = 0; i < xs.size(); i++)
@@ -199,7 +201,7 @@ TopoDS_Shape Copies::cloned(const TopoDS_Shape& shape) {
   return out;
 }
 
-TopoDS_Shape Copies::restored(const TopoDS_Shape& shape) {
+TopoDS_Shape Copies::restored(const TopoDS_Shape& shape, double slack) {
   const Part now = shape.TShape();
   TopoDS_Shape out = shape;
   if (const Part* known = back.Seek(now)) {
@@ -210,12 +212,12 @@ TopoDS_Shape Copies::restored(const TopoDS_Shape& shape) {
   std::vector<TopoDS_Shape> under;
   bool moved = false;
   for (const TopoDS_Shape& s : before) {
-    under.push_back(restored(s));
+    under.push_back(restored(s, slack));
     moved = moved || under.back().TShape() != s.TShape();
   }
   Part answer = now;
   const Part* original = original_of.Seek(now);
-  if (original && alike(now, *original) && [&] {
+  if (original && alike(now, *original, slack) && [&] {
         const std::vector<TopoDS_Shape> own = children(*original);
         if (own.size() != under.size()) return false;
         for (size_t i = 0; i < own.size(); i++)

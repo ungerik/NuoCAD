@@ -122,7 +122,7 @@ pub struct Derivatives {
 }
 
 impl Shape {
-    /// Faces of one surface joined into one. OCCT changes the faces and edges it is given: none of them may be a body's (`Own`).
+    /// Faces of one surface joined into one. OCCT changes the faces and edges it is given: none of them may be a body's (`Working`).
     pub fn merged(&self) -> Result<Self> {
         Self::made(|out| unsafe { ffi::nk_merged(self.raw(), out) })
     }

@@ -43,6 +43,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/sessions-undo-runtime.test.ts": RECORDINGS,
   "tests/sessions.test.ts": RECORDINGS,
   "tests/shards.test.ts": RECORDINGS,
+  "tests/demo-track.test.ts": ["demos/"],
   "tests/demos.test.ts": ["demos/"],
   "tests/handover.test.ts": ["demos/"],
   "tests/link.test.ts": ["demos/", "tests/links/"],

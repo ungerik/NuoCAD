@@ -2,7 +2,9 @@
 //! operations keep the order of the TypeScript, so that a result has the same bits: names and sentences hang on them.
 
 pub mod bezier;
+pub mod chain;
 pub mod crossing;
+pub mod curvature;
 pub mod curve;
 pub mod doubts;
 pub mod fair;
@@ -15,6 +17,7 @@ pub mod path;
 pub mod points;
 pub mod polygon;
 pub mod profile;
+pub mod shell_samples;
 pub mod turn;
 pub mod twist;
 pub mod vec3;

@@ -1,4 +1,4 @@
-// A boolean that is asked to stop at a deadline, and the session after it.
+// A boolean and a shell that are asked to stop at a deadline, and the session after it.
 
 import { describe, expect, it } from "vitest";
 import type { BooleanResult, Failure } from "../../src/kernel/generated/api.js";
@@ -51,5 +51,25 @@ describe("a deadline", () => {
     expect(inputs()).toEqual(bytes);
     const whole = kernel.request(small.join, { deadlineMs: 60_000 });
     expect(whole.ok && whole.spent.asked).toBeGreaterThan(0);
+  });
+
+  it("stops a long shell, and leaves its body as it was", async () => {
+    const kernel = await openModule(), { a: body } = holedPlates(kernel, FEW);
+    const shell = { op: "shell", body, open: [], options: { thickness: 0.5, direction: "inside", tangentChain: false } } as const;
+    const bytes = () => {
+      const r = kernel.request({ op: "writeBodies", bodies: [body] });
+      return r.ok ? [...r.value] : null;
+    };
+    const before = bytes(), t0 = performance.now();
+    expect(kernel.request(shell).ok).toBe(true);
+    // Halved until it stops one: the first run is the slowest.
+    let failure: Failure | null = null;
+    for (let deadlineMs = Math.floor((performance.now() - t0) / 2); !failure; deadlineMs = Math.floor(deadlineMs / 2)) {
+      const r = kernel.request(shell, { deadlineMs });
+      if (!r.ok && r.failure.kind.type === "stopped") failure = r.failure;
+      else if (deadlineMs <= 0) throw new Error("no deadline stopped the shell");
+    }
+    expect(failure.detail).toMatch(/^stopped at the deadline, after \d+ ms, during /);
+    expect(bytes()).toEqual(before);
   });
 });

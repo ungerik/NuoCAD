@@ -9,7 +9,7 @@ It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-modul
 The types cover every operation; which of the 75 methods the module has so far says `MODULE_METHODS` in
 [`src/kernel/module.ts`](../src/kernel/module.ts) (and it has the session's three), and step KM2 (moving the operations)
 adds the rest family by family, each with a report: [solids and reads](kernel-km2-solids.md),
-[sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). "Built" and "planned" below mean that difference.
+[rounds and walls](kernel-km2-rounds.md), [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). "Built" and "planned" below mean that difference.
 Sessions, deadlines, reproduction files and the debug area described here are the solids module's; the sketch solver's
 are in [kernel/README.md](../kernel/README.md).
 

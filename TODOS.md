@@ -273,7 +273,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** STEP export and import landed (steps X1 and X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
   `CHANGELOG.md`), and with A1 STEP assemblies both ways and `structure: products` on export. Left: materials both
   ways (colours landed with AP3); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
-  OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`); a demo. The product data (part
+  OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`). The product data (part
   number, project, description, revision), the header's time stamp, and one product per component (step A1) came 2026-12-20.
 - **Why:** Parts from suppliers and other CAD come as STEP assemblies with colours; a flat import loses which solids
   are one part.
@@ -295,7 +295,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - An app command for `file.stl_to_step` (upstream's File › Convert STL to STEP, two file pickers and a unit).
   - nuocad-mcp's `file` tool writes no `file.stl_to_step` output (it writes `file.save_mesh`, `sketch.export_dxf` and
     `file.export_step` to a `path`): the read refuses `output` and returns the STEP text as `data`.
-  - A demo (`DEMO_UNCOVERED` in `tests/sessions.test.ts`; `tests/sessions/mesh-import` covers the commands).
   - An insert reads the file twice: the builder's `meshFile` call leaves `units` out for a 3MF or glTF and the
     generated `file.import_mesh` steps record it, so the replayer's cache keys differ (`src/ops/replay.ts` meshFile).
     Key the cache by the unit and up axis the import took.
@@ -420,7 +419,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     views, groups shown and edited (`parameters.group.*` are calls only), sorting and filtering, held changes with Apply
     and Cancel, sliders, the dependency graph, and completion under the expression boxes (`parameters.complete` is
     ported), M.
-  - The parameters commands are not in a demo yet (`tests/sessions.test.ts` DEMO_UNCOVERED), S.
   - `a = 30` typed in an angle dimension's box is refused ("expected an angle, got a length"): the definition's
     parameter takes mm, as a bare number does, before the dimension's kind is known. Its unit could come from the
     dimension it is typed in, as a hand-written tool's angle field gives its own (`a = 30 deg` works today), S.
@@ -732,25 +730,29 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Done 2026-12-13, D1 (the demo corpus):** `demos/` with its README and the first demo, `sketch-basics`; a calls file with a `title` is a demo (group, order, a `say` per call, no refused call), checked by `tests/sessions.test.ts`.
 - **Done 2026-12-13, D2 (the generated track):** `record` writes `sessions/demo.jsonl` from the calls (captions, tools, dialog cards, clicks; `src/runtime/demo-track.ts`), and the replay overlay and the video export show each step's caption. 
 - **Done 2026-12-14, D3 (the gallery):** Help › Demos… and the empty design's link list the bundled demos by group and play the one picked at the demo pace (a step every 1.5 s), the person's pace put back after; app only (`src/ui/demoCatalog.ts` from `main.tsx`), the library build has none. Next: D4 (Take over).
-- **Done 2026-12-14, D5 (the other demos, owner: "a handful", several groups to a demo):** six demos in all (sketch basics, shapes and curves, constraints and dimensions, sketch editing, solid modeling, sketching on a part), together showing every command a log could hold then (the plan-scans commands merged from `main` later wait for their own demo, below), which the demo coverage gate in `tests/sessions.test.ts` keeps; each is replayed as fast as possible and its final picture compared with the stored one. Still open: the `AGENTS.md` rule that a new command lands with a demo (waits for the owner).
-- **Waiting for a demo:** STEP import (`file.insert_step`, `file.import_body`, 2026-12-20) is in `DEMO_UNCOVERED`
-  until its demo is watched in the app (a demo needs a STEP asset in its calls file, as `tests/sessions/step-import`
-  has).
+- **Done 2026-12-14, D5 (the other demos, owner: "a handful", several groups to a demo):** six demos in all (sketch basics, shapes and curves, constraints and dimensions, sketch editing, solid modeling, sketching on a part), together showing every command a log could hold then (the plan-scans commands merged from `main` later got theirs on 2026-12-29, below), which the demo coverage gate in `tests/sessions.test.ts` keeps; each is replayed as fast as possible and its final picture compared with the stored one. Still open: the `AGENTS.md` rule that a new command lands with a demo (waits for the owner).
 - **Done 2026-12-14, D4 (Take over, owner: a prominent demo notice and Stop button):** a banner over the viewport while a demo plays, with Stop (Space); stopped, Resume or Continue from here myself, which opens the design shown as an unsaved `<title> (from demo)` whose undo walks back through the demo's steps; at the end Take over and Watch again. Left: keeping the rest of the demo as redo after Take over (the plan's "Not in this plan").
-- **Open, a demo for the plan-scans commands** (merged from `main` 2026-12-14, PR #47): no demo shows SVG and DXF import, the canvas commands (insert, edit, frame, calibrate, straighten, delete, trace) or emboss and engrave, so `DEMO_UNCOVERED` in `tests/sessions.test.ts` lists them. A demo of them needs an image asset in its calls file (as `tests/sessions/canvases.calls.json` has), dialog cards for the Insert SVG/DXF, canvas, Emboss and Engrave dialogs in `src/runtime/demo-track.ts`, and a picture of a part with a canvas.
+- **Done 2026-12-29, nine more demos:** `embossing-and-engraving`, `tracing-a-picture`, `parameters`, `imported-parts`, `fits-and-clearances` and `placing-parts` show the commands that had none (SVG and DXF import, canvases and decals, emboss and engrave, parameters, STEP and mesh import, Convert Mesh, Remove, requirements, intended contacts, Paste New, moving, grounding and nesting placed parts); `holes`, `extrude-extents` and `combining-bodies` show the settings of Hole, Extrude and Combine that no demo used. With dialog cards for Hole, Emboss, Engrave, Insert SVG/DXF, Interference and the canvas dialogs.
+- **Open, after those nine:**
+  - `DEMO_UNCOVERED` in `tests/sessions.test.ts` still lists `sketch.insert_geometry` (no tool in the app) and `appearance.paste` (it needs the `appearance.copy` read, which a demo cannot hold).
+  - Insert Mesh, the Move dialog for placed parts and the Parameters window have no dialog card in a demo, so those steps show their caption only (Insert STEP and Convert Mesh open no dialog; `requirement.no_overlap` and `requirement.rationale` have no card either). In a recording made by hand, `dialogShapeOk` in `src/ui/track.ts` also drops the Insert Mesh, Save Mesh and moved-occurrence dialogs, as it has no case for them (Emboss and Engrave were dropped too until 2026-12-29).
+  - Settings no demo uses yet: Sweep's Twist and Orientation, Revolve To, Loft with Join or Cut, Engrave's flat end. The coverage gate counts commands, not settings.
+  - The Interference dialog makes a clearance requirement with a smallest gap only; one with a largest gap (`max_mm`) takes an agent.
+  - A placed decal is covered while the face it lies on is lit (the pointer on it, or the face selected), as the lit face is drawn over everything on it (`FaceHighlight` in `src/ui/viewport/scene.tsx`). To see it: `placing-parts`, taken over, with the pointer on the tray's front.
 - **Effort:** CC L in all (D1 to D4 CC S to M each, D5 CC L). **Priority:** P1. **Depends on:** nothing.
 
 ## P2 — Faults found while scripting the demos (2026-12-14)
 
-- **What:** behaviours the demo scripts had to work around (six; the last is fixed), each to reproduce in a session and then fix or confirm against upstream:
+- **What:** behaviours the demo scripts had to work around (seven; the sixth is fixed), each to reproduce in a session and then fix or confirm against upstream:
   1. **Concentric with a fixed arc centre distorts the sketch:** `sketch.constraint.concentric` with `{a: <circle>, b: <arc>}` while the arc's centre is fixed threw the outline far out of shape (a notch about 150 mm off); `{a: <arc>, b: <circle>}` works. The operand order should not matter.
   2. **Move/Copy of a rounded rectangle's curves leaves its centre point behind:** `sketch.move` given only the curves of a `sketch.rectangle.rounded` distorts it (40 × 24 moved by (155, 50) came out about 23 × 8, misplaced), as the centre point tied to its construction diagonal stays; moving its points works. Move should take the centre along, or refuse.
   3. **A face sketch is refused after a Combine Join through that face:** a 40 × 40 box joined with a cylinder centred on its top (radius 12, through the top), then `sketch.create` on `{face: {step: <box>, role: "top"}}` is refused with `UnresolvedReference`; with the cylinder at the box's edge it works (`booleans.calls.json`). The top face with a hole in it should keep its role.
   4. **Tangent Arc's `created.points` order follows the arc's direction:** for a clockwise tangent arc `created.points.0` is its end, for an anticlockwise one `created.points.1`; a script closing an outline on `.1` closed it at the arc's centre without a word. Compare with upstream (`sketch.arc.center_point` stores clockwise arcs reversed on purpose).
   5. **AutoConstrain adds constraints already implied** (a vertical on a polygon side that Polygon and Perpendicular fix, a length on a side Equal ties), leaving the solve at a borderline rank: the constraints demo recorded differently under Bun and Node until it was rewritten. The solver's freedom count takes such an implied constraint (a length on a Polygon side whose size is fixed, a second length under an Equal) as removing a freedom. Arcs add to it: their radius and angles go through `Math.hypot`/`Math.atan2` on every solve, which Bun and Node may round differently in the last digit, so a sketch whose arcs move while solving can record differently under the two.
   6. ~~Edit Sketch after a Combine and a Fillet silently drops later features~~ (fixed 2026-12-27: the fillet was built before the steps between it and the extrude whose edge it names; the session is `reopened-sketch`). The other five have other causes.
+  7. **Deepening an engraving breaks a sketch placed on the same face after it:** on a plate, engrave lettering with a V bit, place a sketch on the plate's top face, engrave a border from it, then Edit Feature the lettering deeper: the border's sketch goes into conflict and its engrave is skipped, as the letters now cut the face up differently. `embossing-and-engraving` engraves the border first (found 2026-12-29).
 - **Why:** each turns a reasonable script or UI action into a distorted or refused design.
-- **Context:** found by the agents that wrote `demos/` (2026-12-14); 1 to 5 are open. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
+- **Context:** found by the agents that wrote `demos/` (2026-12-14) and the nine of 2026-12-29; 1 to 5 and 7 are open. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — A cut in a mirrored body fails once its part gets another step (2026-12-27)
@@ -954,9 +956,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
   families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay. **2026-12-29:** two families of KM2 are moved: solids and reads, with the size measured again
-  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), and sweeps (`docs/kernel-km2-sweeps.md`,
-  which leaves two questions for the owner).
+  brings into replay. **2026-12-29:** four families of KM2 are moved: solids and reads, with the size measured again
+  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
+  (`docs/kernel-km2-rounds.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the owner), and
+  surfaces (`docs/kernel-km2-surfaces.md`).
   - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in today's adapter, so a construction axis on the seam
     says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
   - **A wrap that reaches more than 180° from the line where its sketch touches the wall** can name a side wall after
@@ -966,6 +969,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (`side:l3` and `side:l3#2`). One from -150° to 150° is named right. Fix both after step KM3 (the switch).
   - **A reproduction file loses the sign of a zero** because it is written with `JSON.stringify` (`docs/kernel-api.md`,
     "Reproduction files"), so a failure that hangs on `-0` may not repeat when it is run again.
+  - **Offset naming of two cylinders with one centre:** when two faces about one axis with one centre (a cylinder inside
+    another) are offset together, the second is named and attributed after the first (`side#2`) in both today's adapter
+    and the module, because `carriedTopology` matches by centre; to change after step KM3 (the switch), when the module is
+    the only one left to change.
+  - **OOM handle leak in `nk_shapes::add` (`kernel/occt/shim/guard.hxx`):** when a list of shapes is handed out and memory
+    runs out while the vector grows, one `nk_shape` handle leaks; very unlikely, older than the rounds-and-walls change.
+  - **A helical wall cannot be thickened:** both kernels read a radius of curvature of next to nothing (1e-14 mm) off it and
+    refuse, since the check looks between the knots of its spline (`curvatureRadii` in `src/kernel/replicad.ts`,
+    `kernel/geom/src/curvature.rs`). Kept as today until after step KM3 (the switch).
 - **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with today's
   adapter (`docs/kernel-km2-surfaces.md`, 2026-12-29). Left for after step KM3 (the switch): a history of which face came
   from which for the 14 operations on given bodies, what they refuse as not supported yet, and a smooth patch over the rim
@@ -1364,6 +1376,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   round bosses packed closer than two walls trapped on 6 of 1,102 plates. *(Decided by the owner, 2026-12-24)*: a known
   limit until the kernel is isolated; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
   bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
+- **A check that is never made:** `facesApart` measures between points when OCCT finds no nearest points between two faces
+  about one axis or centre, but `shapeDistance` answers "infinitely far" there instead of failing. A wall that came out too
+  thin round a bore could pass `checkedShell`. No such part is known. The kernel module does the same
+  (`faces_apart` in `kernel/ops/src/shell/source.rs`), so that both agree. A chamfer has the same gap: "infinitely far"
+  counts as clear where it looks whether a bevel runs into another face, and a corner's point into another part. Both the
+  shell and the chamfer are to be changed after step KM3 (the app switches to the module), when the module is the only one
+  left to change.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
   Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.

@@ -80,6 +80,17 @@ pub fn faces_named(shape: &Shape, mut role: impl FnMut(usize, &Shape) -> Result<
     faces_of(shape)?.iter().enumerate().map(|(k, f)| Ok(face(k, role(k, f)?, f.center()?, f.normal()?))).collect()
 }
 
+/// The names of a body's `count` faces in face order, `face:<k>` for one that has none.
+pub fn face_roles(topology: &Topology, count: usize) -> Vec<String> {
+    let mut roles: Vec<String> = (0..count).map(|k| format!("face:{k}")).collect();
+    for f in &topology.faces {
+        if let Some(role) = roles.get_mut(f.index as usize) {
+            role.clone_from(&f.role);
+        }
+    }
+    roles
+}
+
 /// The middle and the ends of an edge.
 pub struct EdgePoints {
     pub mid: Vec3,
@@ -127,7 +138,6 @@ pub fn with_names(shape: &Shape, faces: Vec<FaceInfo>) -> Result<Topology> {
         names
     };
     let at_mids = FacesByPoint::new(face_edges.iter().enumerate().flat_map(|(f, es)| es.iter().map(move |e| (f, e.mid))));
-    let at_ends = FacesByPoint::new(face_edges.iter().enumerate().flat_map(|(f, es)| es.iter().flat_map(move |e| e.ends.map(|p| (f, p)))));
     // The free edges are looked up only when some edge has one face.
     let mut free: Option<Vec<Vec3>> = None;
     let mut edges = Vec::new();
@@ -148,11 +158,27 @@ pub fn with_names(shape: &Shape, faces: Vec<FaceInfo>) -> Result<Topology> {
     }
     number_duplicates(&mut edges);
     by_role(&mut edges, |e, k| e.index = k);
+    let vertices = corners_named(shape, &face_edges, |at| owners(at).join("|"))?;
+    Ok(Topology { faces, edges, vertices: Some(vertices) })
+}
+
+/// The names of a shape's corners, each from the places of the faces that meet there.
+fn corners_named(shape: &Shape, face_edges: &[Vec<EdgePoints>], name: impl Fn(&[usize]) -> String) -> Result<Vec<VertexInfo>> {
+    let at_ends = FacesByPoint::new(face_edges.iter().enumerate().flat_map(|(f, es)| es.iter().flat_map(move |e| e.ends.map(|p| (f, p)))));
     let mut vertices: Vec<VertexInfo> =
-        corners_of(shape)?.into_iter().map(|point| VertexInfo { index: 0, role: owners(&at_ends.at(point)).join("|"), of: None, point }).collect();
+        corners_of(shape)?.into_iter().map(|point| VertexInfo { index: 0, role: name(&at_ends.at(point)), of: None, point }).collect();
     number_duplicates(&mut vertices);
     by_role(&mut vertices, |v, k| v.index = k);
-    Ok(Topology { faces, edges, vertices: Some(vertices) })
+    Ok(vertices)
+}
+
+/// The names of a shape's corners after the faces that meet there, by the names of its faces in their order.
+pub fn corners_by_face(shape: &Shape, face_edges: &[Vec<EdgePoints>], faces: &[FaceInfo]) -> Result<Vec<VertexInfo>> {
+    corners_named(shape, face_edges, |at| {
+        let mut names: Vec<&str> = at.iter().map(|f| faces[*f].role.as_str()).collect();
+        names.sort_by(|a, b| compare(a, b));
+        names.join("|")
+    })
 }
 
 /// A topology whose edges on one face only (a closed face's seam) are named `seam:<face>`.

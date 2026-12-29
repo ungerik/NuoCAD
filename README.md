@@ -266,11 +266,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: twenty-seven scripted demos that together show most construction commands (still without a demo: the
-  plan-scan ones — SVG and DXF import, canvases, emboss, engrave — parameters, requirements and intended contacts, STEP
-  and mesh imports, mesh conversion, `sketch.insert_geometry`, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in
-  `tests/sessions.test.ts`),
-  watched in the app and then
+- **Feature demos**: thirty-six scripted demos that together show the construction commands (still without a demo:
+  `sketch.insert_geometry` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`), watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
   [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from
@@ -336,6 +333,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS (NuoCAD's until 2026-12-28) and upstream's Rust solver, the LGPL, the toolchain |
 | [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` (not used by the app yet) built and measured against today's adapter |
 | [docs/kernel-api.md](docs/kernel-api.md) | The API of that module: requests, bodies, failures, what JSON cannot carry, and how a module is named, fetched and published |
+| [docs/kernel-km2-rounds.md](docs/kernel-km2-rounds.md) | Step KM2 (rounds and walls) report: fillet, full round, chamfer, shell, draft, offset of faces and thicken in the kernel module, compared with today's adapter |
 | [docs/kernel-km2-solids.md](docs/kernel-km2-solids.md) | Step KM2's (moving the operations) first family, solids and reads, moved into the module: what was compared, differences, projected size and the build for tests |
 | [docs/kernel-km2-sweeps.md](docs/kernel-km2-sweeps.md) | The sweeps of step KM2 (moving the operations) moved into the module: sweeps, coils, revolves, lofts and wraps, differences and two questions for the owner |
 | [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver, which the app runs, and the OpenCascade module, which has part of the operations so far and which the app does not use yet |

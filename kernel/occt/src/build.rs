@@ -61,6 +61,7 @@ pub fn smooth_spline(poles: &[Vec3], weights: &[f64], knots: &[(f64, i32)], degr
     })?;
     Ok(NonNull::new(out).map(Shape::own))
 }
+/// Edges joined into a wire. OCCT may change the edges: give it none of a body that is kept.
 pub fn wire(edges: &[Shape]) -> Result<Shape> {
     let raw = raws(edges);
     Shape::made(|out| unsafe { ffi::nk_wire(raw.as_ptr(), raw.len() as u32, out) })

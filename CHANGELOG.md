@@ -34,6 +34,49 @@ kernel's operations into the module). No module is published. The report is `doc
 - **Found on the way:** the numbers in the names of the rings that a modelled thread leaves of one wall (`bore#2`, `bore#3`)
   hang on rounding, today as well: another processor or browser can number them otherwise. Nothing is changed yet; the
   report asks how it should be.
+## v0.18.0 (2026-12-29): Demos for every major construction feature
+
+This is no port iteration.
+
+**Nine new demos under Help › Demos…**, thirty-six in all:
+
+- **Holes for screws and pins:** clearance holes with a counterbore or countersink for the screw's head, tapped and blind
+  holes, four at once on the points of a sketch.
+- **How far an Extrude goes:** a distance, up to a face, through everything, tapered and on two sides, and Fillet's Full Round.
+- **Combining bodies:** Combine with Intersect, Cut and Join: a die and a stand shaped to it.
+- **Embossing and engraving:** a door sign from a DXF outline, an SVG emblem and SVG lettering.
+- **Tracing a picture:** a scanned drawing brought to size, straightened, traced and extruded.
+- **Placing parts:** one cup placed twice, a copy of its own with a slot, a decal on the tray, and all three moved into the tray before it is turned.
+- **Parameters:** a drawer organizer whose table of named sizes drives its sketch, shell and pattern.
+- **Working with imported parts:** a mount built on a STEP motor, and an STL knob made a solid.
+- **Fits and clearances:** a press fit marked as intended, and requirements that say so when a change breaks them.
+
+While they play, the Hole, Emboss, Engrave, Insert SVG, Insert DXF, Interference and canvas dialogs show with their values,
+and the pointer goes to the holes, regions and faces picked. A replayed Interference dialog also lists the pair, the
+reason and the requirement typed. The Emboss and Engrave dialogs were missing from every replay before, also of designs
+you recorded yourself.
+
+**Fixed:** a decal seen at a slant no longer loses parts of its picture, or all of it, to the face it lies on, nor does its preview while you place it.
+
+Only `sketch.insert_geometry`, which no tool of the app draws with, and `appearance.paste` are in no demo.
+
+## v0.17.2 (2026-12-29): Rounds and walls in NuoCAD's own kernel module
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The second of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-rounds.md` is its report. No module is published.
+
+- **Six more operations in the module:** chamfer, full round, shell, draft, offset of faces and thicken. With the fillet
+  the family of rounds and walls is complete, and the module has 41 of the 75 methods.
+- **They answer as today's kernel does,** on every test and recorded session that uses them: the same faces, edges and
+  names in the same order, the same sizes, and the same sentence for what is refused.
+- **No operation changes the body it is given:** drafts and thickening work on copies so input bodies stay unchanged, and
+  the module lane's unchanged-inputs check now covers every method of the module and bodies carried over from today's
+  adapter.
+- **Four pieces of geometry are now in Rust with tests of their own:** the points that tell whether a shell was really
+  hollowed out, how tightly a surface bends, the order of a chain of edges, and which face a chamfer's first distance runs
+  along.
 
 ## v0.17.1 (2026-12-29): Solids and every reading of a body in NuoCAD's own kernel module
 
