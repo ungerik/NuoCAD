@@ -73,15 +73,16 @@ OCCT's own default. No call of the tests differs by it.
 None of them can come from a drawing or a recorded session; they are for a caller that hands over broken numbers.
 
 - **`loftProfiles`** refuses a number that is not finite ("the sections must be finite"), where today's adapter goes on and
-  fails somewhere in OCCT. `sweep` and `revolve` look at the directions of the frame too, where today's adapter looks at its
-  origin only.
+  fails somewhere in OCCT. `sweep`, `revolve` and `revolveProfiles` look at the directions of the frame too, where today's
+  adapter looks at its origin only.
 - **A free-form curve with fewer weights than points** is refused as such ("piece b has fewer weights than points"). Today's
-  adapter fails with a message of the layer between JavaScript and C++. An empty list of weights for a piece of a path
+  adapter fails too, with a message of OCCT or of the layer between it and JavaScript. An empty list of weights for a piece of a path
   counts as none, where OCCT refuses it today.
 - **A free-form curve with a part that has no points** is refused as such ("piece b has a part without points").
 - **A path piece without points** "has no direction", where today's adapter ends in a `TypeError`.
-- **Two faults at once** come in today's order, but for one: a twist that is not a number is refused before the checks of the
-  path's directions and lengths.
+- **Two faults at once** come in today's order, but for two. A twist that is not a number is refused right after the check
+  that there is a path and a section, before any other. A curve that lacks points or weights is refused before anything is
+  built, where today's adapter finds it only while it builds and so names some other faults first.
 
 ## What was left out, and why
 

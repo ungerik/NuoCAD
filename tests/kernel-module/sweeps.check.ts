@@ -98,7 +98,7 @@ describe("a sweep given what it cannot take", () => {
   const wall = { origin: [0, 0, 0], axis: [0, 1, 0], radius: 20 } as const;
   const profile: Profile = { outer: disc(10, 1), holes: [], area: Math.PI };
   const on = (x: number, holes = 0) => ({ frame: { ...FLAT, origin: [0, 0, x] as Vec3 }, profile: plate(10, 10, Array.from({ length: holes }, () => [5, 5, 1])) });
-  type Call = (k: Pick<GeometryKernel, "sweep" | "sweepPath" | "screwSweep" | "revolve" | "revolveProfiles" | "loftProfiles" | "wrap" | "measure">) => { readonly body: Body };
+  type Call = (k: Pick<GeometryKernel, "sweep" | "sweepPath" | "screwSweep" | "revolve" | "revolveProfiles" | "loftProfiles" | "wrap" | "extrude" | "measure">) => { readonly body: Body };
   const refusal = (k: Parameters<Call>[0], call: Call) => {
     try {
       k.measure(call(k).body);
@@ -152,6 +152,7 @@ describe("a sweep given what it cannot take", () => {
     ["a twisted sweepPath", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, up, "perpendicular", 30)],
     ["screwSweep", (s) => (k) => k.screwSweep(s, AXIAL, Z, 5, 2)],
     ["revolve", (s) => (k) => k.revolve(s, AXIAL, Y, 90)],
+    ["extrude", (s) => (k) => k.extrude([{ outer: s, holes: [], area: 1 }], FLAT, { type: "distance", distance: 5, direction: "positive" })],
     ["wrap", (s) => (k) => k.wrap([{ outer: s, holes: [], area: 1 }], { ...FLAT, origin: [0, 0, 20] }, wall, 19, 21)],
   ];
   it.each(few)("refuses a drawn curve with fewer weights than points: %s", async (_, of) => {
