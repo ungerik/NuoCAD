@@ -3,18 +3,27 @@
 use super::not_yet;
 use crate::body::Body;
 use crate::fault::Result;
-use crate::{Outcome, Session, draft, fillet, full_round, recorded};
+use crate::{Outcome, Session, chamfer, draft, fillet, full_round, recorded};
 use nuocad_kernel_api::*;
+use std::rc::Rc;
+
+/// The earlier bodies that a request's edges were read from.
+fn earlier(session: &Session, op: &str, named_on: Option<Vec<Option<BodyId>>>) -> Result<Option<Vec<Option<Rc<Body>>>>> {
+    named_on.map(|all| all.into_iter().map(|id| id.map(|id| session.body(op, id)).transpose()).collect()).transpose()
+}
 
 pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
     let op = request.op();
     Ok(match request {
         Request::Fillet(Fillet { body, edges, radius, names, named_on }) => {
-            let own = session.body(op, body)?;
-            let earlier =
-                named_on.map(|all| all.into_iter().map(|id| id.map(|id| session.body(op, id)).transpose()).collect::<Result<Vec<_>>>()).transpose()?;
+            let (own, earlier) = (session.body(op, body)?, earlier(session, op, named_on)?);
             let made = fillet::fillet(&own, &edges, radius, names, earlier.as_deref())?;
             Outcome::built((made.shape, made.topology), recorded(made.origins))
+        }
+        Request::Chamfer(Chamfer { body, edges, size, names, named_on }) => {
+            let (own, earlier) = (session.body(op, body)?, earlier(session, op, named_on)?);
+            let (built, history) = chamfer::chamfer(&own, &edges, size, names, earlier.as_deref())?;
+            Outcome::built(built, history)
         }
         Request::FullRound(FullRound { body, faces, names }) => {
             let made = full_round::full_round(&*session.body(op, body)?, faces, names)?;

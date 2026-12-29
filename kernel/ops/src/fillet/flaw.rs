@@ -54,7 +54,7 @@ pub fn sound_round(input: &Body, rounded: &Rounded) -> Result<bool> {
             return Ok(false);
         }
     }
-    Ok(!new_face_crosses(faces, made)?)
+    Ok(!new_face_crosses(faces, made, true)?)
 }
 
 /// How far an edge may be off the faces it joins: this many mm, or this part of its length where that is more, but never
@@ -77,8 +77,9 @@ fn invented_edge(face: &Shape) -> Result<bool> {
 }
 
 /// Whether a face that was `made` touches a face it shares no corner with, in more than touching: a round that runs into a
-/// hole or a pocket behind it, which OCCT leaves crossing.
-fn new_face_crosses(faces: &[Shape], made: &[usize]) -> Result<bool> {
+/// hole or a pocket behind it, which OCCT leaves crossing. Without `may_touch` any touch counts, and faces whose distance the
+/// kernel cannot tell are taken for clear of each other, as a chamfer's check has it.
+pub fn new_face_crosses(faces: &[Shape], made: &[usize], may_touch: bool) -> Result<bool> {
     let boxes = faces.iter().map(|f| QuickBox::of(f, 0.0)).collect::<nuocad_kernel_occt::Result<Vec<_>>>()?;
     let mut corners: Vec<Option<Shapes>> = vec![None; faces.len()];
     let mut is_made = vec![false; faces.len()];
@@ -97,7 +98,8 @@ fn new_face_crosses(faces: &[Shape], made: &[usize]) -> Result<bool> {
                 continue;
             }
             trace::in_time()?;
-            if told(faces[k].distance(&faces[j])?)? < EPS && !only_touch(&faces[k], &faces[j])? {
+            let apart = faces[k].distance(&faces[j])?;
+            if (if may_touch { told(apart)? } else { apart }) < EPS && !(may_touch && only_touch(&faces[k], &faces[j])?) {
                 return Ok(true);
             }
         }

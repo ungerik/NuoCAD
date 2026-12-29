@@ -82,7 +82,6 @@ pub fn built(shape: &occt::Shape) {
 }
 
 /// A reservation about what the operation answers, as a sentence for the user.
-#[expect(dead_code, reason = "a chamfer and an offset have the first ones, and the kernel has neither yet")]
 pub fn notice(code: NoticeCode, detail: impl Into<String>) {
     TRACE.with_borrow_mut(|t| t.notices.push(Notice { code, detail: detail.into() }));
 }

@@ -3,6 +3,7 @@
 
 mod body;
 mod boolean;
+mod chamfer;
 mod draft;
 mod extrude;
 mod family;

@@ -43,7 +43,7 @@ pub fn edge_owners(faces: &[Shape]) -> Result<Vec<Owned>> {
 }
 
 /// A flat face's plane: a point of it, and its normal out of the material.
-type Plane = Option<(Vec3, Vec3)>;
+pub type Plane = Option<(Vec3, Vec3)>;
 
 /// The plane of a flat face; none for another one.
 pub fn plane_of(face: &Shape) -> Result<Plane> {
@@ -81,23 +81,27 @@ impl Skin {
     /// flat side a rounded corner runs into), or there is no single nearest one (on a cylinder's axis). With `beyond` the
     /// surface counts past that stretch as well.
     pub fn height_over(&self, k: usize, p: Vec3, beyond: bool) -> Result<Option<f64>> {
-        if let Some((at, normal)) = self.plane(k)? {
-            return Ok(Some(dot(sub(p, at), normal)));
-        }
-        let face = &self.faces[k];
-        let range = face.range()?;
-        let uv = match face.parameters(p).map_err(Fault::from) {
-            Err(e) if e.is_final() => return Err(e),
-            Err(_) => return Ok(None),
-            Ok(uv) => uv,
-        };
-        let within = |t: f64, [min, max]: [f64; 2]| [t - 2.0 * PI, t, t + 2.0 * PI].iter().any(|x| *x > min - 1e-6 && *x < max + 1e-6);
-        if !beyond && !(within(uv[0], range.u) && within(uv[1], range.v)) {
-            return Ok(None);
-        }
-        let (foot, normal) = face.surface_normal(uv)?;
-        Ok(Some(dot(sub(p, foot), unit(normal))))
+        height_over(&self.faces[k], self.plane(k)?, p, beyond)
     }
+}
+
+/// `Skin::height_over` for a face with its plane, if it is flat.
+pub fn height_over(face: &Shape, plane: Plane, p: Vec3, beyond: bool) -> Result<Option<f64>> {
+    if let Some((at, normal)) = plane {
+        return Ok(Some(dot(sub(p, at), normal)));
+    }
+    let range = face.range()?;
+    let uv = match face.parameters(p).map_err(Fault::from) {
+        Err(e) if e.is_final() => return Err(e),
+        Err(_) => return Ok(None),
+        Ok(uv) => uv,
+    };
+    let within = |t: f64, [min, max]: [f64; 2]| [t - 2.0 * PI, t, t + 2.0 * PI].iter().any(|x| *x > min - 1e-6 && *x < max + 1e-6);
+    if !beyond && !(within(uv[0], range.u) && within(uv[1], range.v)) {
+        return Ok(None);
+    }
+    let (foot, normal) = face.surface_normal(uv)?;
+    Ok(Some(dot(sub(p, foot), unit(normal))))
 }
 
 /// Whether the material's corner along the edge between two faces is an outer one.
