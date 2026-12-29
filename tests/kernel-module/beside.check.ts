@@ -145,9 +145,11 @@ describe("a join that merges a coil's walls", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 19 }, meta(ops, "a shaft")));
     must(ops.solid.coil({ base: [0, 0, 1], diameter: 20, section_size: 2, revolutions: 3, pitch: 3 }, meta(ops, "a wire")));
-    const [shaft, wire] = own.readBodies(bytesOf([...(ops as unknown as { state: ReplayState }).state.bodies.values()].map((b) => b.body)), { apart: true });
+    const bodies = [...(ops as unknown as { state: ReplayState }).state.bodies.values()].map((b) => b.body);
+    const [shaft, wire] = own.readBodies(bytesOf(bodies), { apart: true });
     const bytes = () => [shaft!, wire!].map((b) => Buffer.from(own.writeBodies([b])).toString("base64")), before = bytes();
-    expect(own.boolean("join", { body: shaft!, faceRoles: [] }, [{ body: wire!, faceRoles: [] }]).pieces).toBe(1);
+    const join = (k: Slice, [to, from]: readonly Body[]) => k.boolean("join", { body: to!, faceRoles: [] }, [{ body: from!, faceRoles: [] }]).topology.faces.length;
+    expect(join(own, [shaft!, wire!])).toBe(join(replicad, bodies));
     expect(bytes()).toEqual(before);
   });
 });

@@ -256,18 +256,19 @@ void OwnSplines::exchange(const TopoDS_Shape& shape, const Surfaces& by) {
 }
 
 OwnSplines::OwnSplines(const TopoDS_Shape& shape) {
-  const auto pair = [&](const Handle(Geom_Surface)& given, const Handle(Geom_Surface)& own) { own_of.Bind(given, own), given_of.Bind(own, given); };
-  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
-    const Handle(Geom_Surface) given = Handle(BRep_TFace)::DownCast(ex.Current().TShape())->Surface();
-    const Handle(Geom_BSplineSurface) from = spline(given);
-    if (from.IsNull() || own_of.IsBound(given)) continue;
-    if (!own_of.IsBound(from)) pair(from, Handle(Geom_Surface)::DownCast(from->Copy()));
-    if (given == from) continue;
-    // Faces trimmed from one surface stay so.
-    double u0, u1, v0, v1;
-    given->Bounds(u0, u1, v0, v1);
-    pair(given, new Geom_RectangularTrimmedSurface(own_of.Find(from), u0, u1, v0, v1));
-  }
+  const auto pair = [&](const Handle(Geom_Surface)& given, const Handle(Geom_Surface)& own) {
+    if (!own_of.IsBound(given)) own_of.Bind(given, own), given_of.Bind(own, given);
+  };
+  // Trimmed ones first: each has a spline to itself, on which a face merged from its faces lies.
+  for (const bool trimmed : {true, false})
+    for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+      const Handle(Geom_Surface) given = Handle(BRep_TFace)::DownCast(ex.Current().TShape())->Surface();
+      const Handle(Geom_BSplineSurface) from = spline(given);
+      if (from.IsNull() || trimmed == (given == from) || own_of.IsBound(given)) continue;
+      const Handle(Geom_Surface) own = Handle(Geom_Surface)::DownCast(given->Copy());
+      pair(given, own);
+      if (trimmed) pair(from, spline(own));
+    }
   exchange(shape, own_of);
 }
 
