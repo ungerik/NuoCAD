@@ -128,7 +128,7 @@ step KM4 (removing replicad); it is now `kernel/geom/src/curve.rs`, with Rust te
   calls, within 0.6 MB. A leak of 8 KB a call, made on purpose, showed as 8 MB per 1,000 calls.
 - **Colours.** Each of the 256 values of a colour's channel comes out as the same number in the file as from today's
   adapter.
-- **Size.** The module grew from 17,603,118 to 18,616,662 bytes uncompressed: 0.44 MB for sections and outlines, 0.55 MB for
+- **Size.** The module grew from 17,603,118 to 18,616,662 bytes uncompressed: 0.44 MB for sections and outlines, 0.57 MB for
   exchange, which brings OCCT's writer for STEP documents.
 
 ## What it took
