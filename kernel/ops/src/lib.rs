@@ -4,6 +4,7 @@
 mod body;
 mod boolean;
 mod chamfer;
+mod collapse;
 mod draft;
 mod extrude;
 mod family;
@@ -12,12 +13,16 @@ mod fillet;
 mod full_round;
 mod measure;
 mod names;
+mod offset;
 mod overlay;
 mod parts;
 mod primitive;
+mod shell;
+mod skins;
 mod step;
 mod surfaces;
 mod tessellate;
+mod thicken;
 mod trace;
 
 use body::Body;
@@ -104,6 +109,11 @@ impl Outcome {
 /// OCCT's own record of what became of the inputs' faces.
 fn recorded(faces: Vec<FaceOrigin>) -> History {
     History { generated: Known::Exact, modified: Known::Exact, deleted: Known::Exact, faces }
+}
+
+/// The same told from where each face lies, for operations whose record OCCT keeps with gaps or not at all.
+fn inferred(faces: Vec<FaceOrigin>) -> History {
+    History { generated: Known::Inferred, modified: Known::Inferred, deleted: Known::Inferred, faces }
 }
 
 impl Session {

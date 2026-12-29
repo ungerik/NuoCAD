@@ -3,7 +3,7 @@
 use super::not_yet;
 use crate::body::Body;
 use crate::fault::Result;
-use crate::{Outcome, Session, chamfer, draft, fillet, full_round, recorded};
+use crate::{Outcome, Session, chamfer, draft, fillet, full_round, offset, recorded, shell, thicken};
 use nuocad_kernel_api::*;
 use std::rc::Rc;
 
@@ -34,9 +34,26 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
                 value: Box::new(move |ids| Response::FullRounded(FullRounded { body: ids[0], topology, radius })),
             }
         }
+        Request::Shell(Shell { body, open, options, names }) => {
+            let made = shell::shell(&*session.body(op, body)?, &open, options, names)?;
+            let ((shape, topology), pieces) = (made.built, made.pieces as u32);
+            Outcome {
+                shapes: vec![Body::of(shape)],
+                history: made.history,
+                value: Box::new(move |ids| Response::Shelled(Shelled { body: ids[0], topology, pieces })),
+            }
+        }
         Request::DraftFaces(DraftFaces { source, faces, neutral, angle }) => {
             let own = session.body("draft", source.body)?;
             let (built, history) = draft::drafted_faces(&own.shape, &source.topology, &faces, &neutral, angle.0)?;
+            Outcome::built(built, history)
+        }
+        Request::OffsetFaces(request) => {
+            let (built, history) = offset::offset_faces(&session.body(op, request.source.body)?.shape, &request)?;
+            Outcome::built(built, history)
+        }
+        Request::Thicken(Thicken { source, thickness, symmetric }) => {
+            let (built, history) = thicken::thicken(&session.body(op, source.body)?.shape, &source.topology, thickness, symmetric)?;
             Outcome::built(built, history)
         }
         other => return Err(not_yet(&other)),
