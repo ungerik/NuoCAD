@@ -118,7 +118,7 @@ const runtime = await loadCadRuntime({}, { kernel: initReplicadKernel() });
 
 In a worker: `serveRuntime({}, { kernel: initReplicadKernel({ locateFile: () => occt }) })`, with `occt` the address of
 `replicad-opencascadejs/wasm`. `nuocad-mcp` and `nuocad-bridge` take `NUOCAD_KERNEL=replicad`, and NuoCAD's own app the
-address `?kernel=replicad`.
+address `?kernel=replicad`. NuoCAD's agent plugin can't: it installs no replicad.
 
 ## Read-only React viewer
 

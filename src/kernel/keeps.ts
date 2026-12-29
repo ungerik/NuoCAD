@@ -13,6 +13,8 @@ export interface KeepsBodies {
   ledger(): BodyLedger;
   /** Runs `f`; the bodies made meanwhile are entered in `ledger`. */
   madeFor<T>(ledger: BodyLedger, f: () => T): T;
+  /** Enters bodies that were made for no holder in `ledger`, whose holder has them now. */
+  takeOver(ledger: BodyLedger, bodies: ReadonlySet<Body>): void;
   /** Frees the ledger's bodies that are not in `held`, and says how many. */
   letGo(ledger: BodyLedger, held: ReadonlySet<Body>): number;
 }

@@ -54,8 +54,10 @@ export const WASM_LICENCES: readonly string[] = [KERNEL.licences, SOLVER.licence
 function missing({ file, check }: WasmFile): string | null {
   // Windows has no bash of its own, and its checkouts may end lines another way, which gives the file another name.
   if (process.platform === "win32") return existsSync(path.join(ROOT, file)) ? null : `${file} is missing: ${check} gets it`;
+  // scripts/kernel/newest.sh names another OCCT for the module it compares; this is about the one that ships.
+  const { NUOCAD_KERNEL_OCCT_SOURCE: _, ...env } = process.env;
   try {
-    execFileSync(path.join(ROOT, check), ["--check"], { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" });
+    execFileSync(path.join(ROOT, check), ["--check"], { env, stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" });
     return null;
   } catch (e) {
     return (e as { stderr?: string }).stderr?.trim() || String(e);

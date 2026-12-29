@@ -23,6 +23,8 @@ step() { printf '\n== %s\n' "$1" >&2; }
 
 FOLDER=kernel/build/module
 [ "$VARIANT" = release ] || FOLDER=kernel/build/module-$VARIANT
+# The tests start the module that ships as well, which only the release's run builds: said before anything long is built.
+[ "$VARIANT" = release ] || scripts/kernel/fetch.sh --check || exit 3
 step "OCCT's libraries ($VARIANT)"
 # assert links the release's.
 OCCT=$VARIANT; [ "$VARIANT" != assert ] || OCCT=release

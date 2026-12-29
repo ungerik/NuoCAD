@@ -53,6 +53,11 @@ jobs:
             echo "::error::the kernel module of these sources is not published, and what goes to users links its release: publish it (docs/kernel-api.md, \"Publishing a module\"), then re-run the failed jobs"
             exit 1
           }
+          # The licences that go with it link the archive of its source (LGPL 2.1 §6(d)): it must be there for anyone, whole.
+          scripts/kernel/fetch.sh --source "$RUNNER_TEMP/kernel-source" || {
+            echo "::error::the kernel module's release lacks the archive of its source, which has to be offered with it (docs/kernel-api.md, \"Publishing a module\")"
+            exit 1
+          }
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

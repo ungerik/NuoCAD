@@ -4,7 +4,7 @@
 
 import type { Body, DisplayTessellation, FaceInfo, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
-import { keepsBodies, type BodyLedger } from "../kernel/keeps.js";
+import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.js";
 import { heldBodies } from "../ops/held.js";
 import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
@@ -181,9 +181,8 @@ export class CadRuntime {
     for (const o of views) o.lookClipboard = given;
     let res: Response;
     const keeper = keepsBodies(this.kernel);
-    if (keeper) this.bodies ??= { ledger: keeper.ledger(), left: 0, memory: this.kernel.memoryBytes(), document: this.documents };
     try {
-      res = keeper ? keeper.madeFor(this.bodies!.ledger, () => this.answer(req, session)) : this.answer(req, session);
+      res = keeper ? keeper.madeFor(this.ledgerOf(keeper), () => this.answer(req, session)) : this.answer(req, session);
     } catch (e) {
       this.forgetHeld(session); // what the client holds is unknown now
       res = { kind: "failed", error: internal(errorText(e)) };
@@ -194,6 +193,10 @@ export class CadRuntime {
     if (after.revision !== before.revision || after.document !== before.document || after.section !== before.section) this.pushExcept(session, { kind: "revision", ...after });
     this.tidy();
     return res;
+  }
+
+  private ledgerOf(keeper: KeepsBodies): BodyLedger {
+    return (this.bodies ??= { ledger: keeper.ledger(), left: 0, memory: this.kernel.memoryBytes(), document: this.documents }).ledger;
   }
 
   /** Frees the bodies that nothing of this runtime reaches any more: at once after another document took the open one's
@@ -232,6 +235,9 @@ export class CadRuntime {
       const log = serializeLog(ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString());
       const assets = Object.fromEntries(ops.assets.pick(ops.assetNames()));
       this.converted = { log, assets, ops };
+      // Made between other requests, so for none: they go with this design from here on.
+      const keeper = keepsBodies(this.kernel);
+      keeper?.takeOver(this.ledgerOf(keeper), heldBodies([ops], [this.kernel, this.solver]));
       return { kind: "design.converted", ok: true, log, assets, report, over };
     } catch (e) {
       return { kind: "failed", error: internal(errorText(e)) };

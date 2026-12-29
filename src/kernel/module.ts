@@ -103,6 +103,13 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     }
   }
 
+  takeOver(ledger: BodyLedger, bodies: ReadonlySet<Body>): void {
+    for (const body of bodies) {
+      const id = this.ids.get(body);
+      if (id) ledger.live.set(id.serial, id);
+    }
+  }
+
   letGo(ledger: BodyLedger, held: ReadonlySet<Body>): number {
     const kept = new Set<number>();
     for (const body of held) {

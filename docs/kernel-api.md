@@ -129,7 +129,9 @@ Two things follow for code that keeps a body:
 The recorded sessions free after every step (`tests/sessions-recorded.ts`), so a body that goes too early fails them, and
 `tests/held-bodies.test.ts` has a long editing session with the finalizers switched off.
 
-**The net below.** Bodies made outside a runtime's requests, by a test, a script, or a solidcraft design being converted, are
+A solidcraft design is converted between the requests; its runtime takes over the bodies of the finished design (`takeOver`).
+
+**The net below.** Bodies made outside a runtime's requests, by a test or a script, or on the way of such a conversion, are
 freed by a `FinalizationRegistry` once JavaScript has cleaned up the object `Body`. That is right in what it frees and late in
 when, because the engine does not see how much of the module's memory a small object stands for. `ModuleKernel.close()` frees
 everything at once. `KernelSession.release` frees only bodies of its own session; `release` is final in the module, and one

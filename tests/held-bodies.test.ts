@@ -2,6 +2,7 @@
 // docs/kernel-api.md "Who holds a body"). The finalizers are off, so what is freed here was let go. That nothing is let go
 // too early is held by the recorded sessions, which free after every step (tests/sessions-recorded.ts).
 
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadKernel } from "../src/kernel/load-module.js";
 import { ModuleKernel } from "../src/kernel/module.js";
@@ -72,6 +73,16 @@ describe("bodies that nothing holds", () => {
     expect(kernel.live).toBeGreaterThan(0);
     const [body] = ask({ kind: "snapshot" }, "snapshot").snapshot.bodies;
     expect(body).toBeDefined();
+    ask({ kind: "new" }, "snapshot");
+    expect(kernel.live).toBe(0);
+  });
+
+  it("are freed of a converted solidcraft design, too, once it was opened and another took its place", async () => {
+    const { kernel, rt, ask } = await start();
+    const c = await rt.aside({ kind: "design.convert", bytes: new Uint8Array(fs.readFileSync(new URL("./fixtures/solidcraft/bracket.sc", import.meta.url))) })!;
+    if (c.kind !== "design.converted" || !c.ok) throw new Error(JSON.stringify(c));
+    ask({ kind: "open", log: c.log, assets: c.assets }, "opened");
+    expect(kernel.live).toBeGreaterThan(3);
     ask({ kind: "new" }, "snapshot");
     expect(kernel.live).toBe(0);
   });
