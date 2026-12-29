@@ -23,6 +23,20 @@ pub fn hypot(values: &[f64]) -> f64 {
     sum.sqrt() * most
 }
 
+/// `Math.max` and `Math.min`, which answer NaN when either is: `f64::max` drops it, and a limit it should fail would hold.
+pub trait Extreme: Copy {
+    fn most(self, other: Self) -> Self;
+    fn least(self, other: Self) -> Self;
+}
+impl Extreme for f64 {
+    fn most(self, other: f64) -> f64 {
+        if self.is_nan() || other.is_nan() { f64::NAN } else { self.max(other) }
+    }
+    fn least(self, other: f64) -> f64 {
+        if self.is_nan() || other.is_nan() { f64::NAN } else { self.min(other) }
+    }
+}
+
 /// A number as `String(x)` writes it.
 pub fn number(x: f64) -> String {
     if x.is_nan() {

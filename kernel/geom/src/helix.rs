@@ -11,7 +11,7 @@
 //! crates/kernel/src/stub/ops.rs (require_unfolded_screw_section) at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR
 //! Apache-2.0): the rules, not the Rust.
 
-use crate::js::{hypot, sort_by};
+use crate::js::{Extreme, hypot, sort_by};
 use crate::profile::bezier_at;
 use crate::vec3::{add, along, cross, dot, length, scale, sub};
 use nuocad_kernel_api::{ProfileLoop, ProfileSegment, Vec2, Vec3};
@@ -129,7 +129,7 @@ pub fn section_curves(section: &ProfileLoop) -> Vec<SectionCurve> {
         degree,
     };
     let arc = |curve_id: &str, c: Vec2, r: f64, from: f64, sweep: f64| {
-        let n = (sweep.abs() / (PI / 2.0) - 1e-9).ceil().max(1.0);
+        let n = (sweep.abs() / (PI / 2.0) - 1e-9).ceil().most(1.0);
         let half = sweep / n / 2.0;
         let (mut poles, mut weights) = (Vec::new(), Vec::new());
         for i in 0..=2 * n as usize {
@@ -179,7 +179,7 @@ const MAX_CHORDS: f64 = 40_000.0;
 pub fn section_polygon(curves: &[SectionCurve]) -> Vec<Vec2> {
     let one = |c: &SectionCurve| {
         // A Bézier piece in n chords lies within d (d - 1) / 8 n² of the greatest second difference of its poles.
-        let bend = c.poles.windows(3).fold(0.0, |most: f64, p| most.max(hypot(&[p[2][0] - 2.0 * p[1][0] + p[0][0], p[2][1] - 2.0 * p[1][1] + p[0][1]])));
+        let bend = c.poles.windows(3).fold(0.0, |most: f64, p| most.most(hypot(&[p[2][0] - 2.0 * p[1][0] + p[0][0], p[2][1] - 2.0 * p[1][1] + p[0][1]])));
         let d = c.degree as f64;
         let chords = ((d * (d - 1.0) * bend) / 8.0 / CHORD_MM).sqrt().ceil().clamp(16.0, MAX_CHORDS);
         sampled(c, chords as usize)
@@ -299,23 +299,23 @@ fn turns_meet(trace: &[TracePoint], pitch: f64, tol: f64) -> Option<f64> {
     type Side = [TracePoint; 2];
     let (mut z0, mut z1) = (f64::INFINITY, f64::NEG_INFINITY);
     for [_, z, _] in trace {
-        (z0, z1) = (z0.min(*z), z1.max(*z));
+        (z0, z1) = (z0.least(*z), z1.most(*z));
     }
     // Only what lies in the heights both share can meet, sorted into bands of height.
-    let (lo, hi) = (z0.max(z0 + pitch) - tol, z1.min(z1 + pitch) + tol);
+    let (lo, hi) = (z0.most(z0 + pitch) - tol, z1.least(z1 + pitch) + tol);
     if !(lo <= hi) {
         return None;
     }
     let sides = |by: f64| -> Vec<Side> {
         let all = trace.iter().enumerate().map(|(i, p)| [*p, trace[(i + 1) % trace.len()]].map(|p| [p[0], p[1] + by, p[2]]));
-        all.filter(|[p, q]| p[1].max(q[1]) >= lo && p[1].min(q[1]) <= hi).collect()
+        all.filter(|[p, q]| p[1].most(q[1]) >= lo && p[1].least(q[1]) <= hi).collect()
     };
     let (own, next) = (sides(0.0), sides(pitch));
     let bands = next.len().clamp(1, 20_000);
     let band = |z: f64| ((((z - lo) / (hi - lo)) * bands as f64).floor().max(0.0) as usize).min(bands - 1);
     let mut sorted: Vec<Vec<Side>> = vec![Vec::new(); bands];
     for s in &next {
-        for list in &mut sorted[band(s[0][1].min(s[1][1]))..=band(s[0][1].max(s[1][1]))] {
+        for list in &mut sorted[band(s[0][1].least(s[1][1]))..=band(s[0][1].most(s[1][1]))] {
             list.push(*s);
         }
     }
@@ -329,10 +329,10 @@ fn turns_meet(trace: &[TracePoint], pitch: f64, tol: f64) -> Option<f64> {
     };
     let angle = |[p, q]: Side, t: f64| p[2] + (q[2] - p[2]) * t;
     let mut most: Option<f64> = None;
-    let mut met = |a: Side, t: f64, b: Side, u: f64| most = Some(most.unwrap_or(f64::NEG_INFINITY).max(angle(b, u) - angle(a, t)));
+    let mut met = |a: Side, t: f64, b: Side, u: f64| most = Some(most.unwrap_or(f64::NEG_INFINITY).most(angle(b, u) - angle(a, t)));
     for a in &own {
         let [p, q] = *a;
-        let (x0, x1, y0, y1) = (p[0].min(q[0]) - tol, p[0].max(q[0]) + tol, p[1].min(q[1]) - tol, p[1].max(q[1]) + tol);
+        let (x0, x1, y0, y1) = (p[0].least(q[0]) - tol, p[0].most(q[0]) + tol, p[1].least(q[1]) - tol, p[1].most(q[1]) + tol);
         for list in &sorted[band(y0)..=band(y1)] {
             for b in list {
                 let [r, s] = *b;
@@ -402,7 +402,7 @@ pub fn screw_check(f: &ScrewFrame, polygon: &[Vec2], place: impl Fn(Vec2) -> Vec
     // How fast the motion leaves the section's plane, per radian: affine over the plane.
     let speeds: Vec<f64> = at.iter().map(|q| n[1] * q[0] - n[0] * q[1] + (pitch / TAU) * n[2]).collect();
     let out = |q: &Vec3| hypot(&[q[0], q[1]]);
-    let size = at.iter().fold(pitch.abs(), |m, q| m.max(out(q)));
+    let size = at.iter().fold(pitch.abs(), |m, q| m.most(out(q)));
     if at.iter().any(|q| out(q) < 1e-6) {
         return Err("the section reaches the axis".into());
     }

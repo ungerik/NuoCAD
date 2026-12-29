@@ -3,6 +3,7 @@
 use super::Roled;
 use super::pipe::{in_range, mitred_or_carried, on_plane, too_short};
 use super::planar::pipe_roles;
+use super::turn::outline_middle;
 use super::walls::{Expected, motion_face, moved_cap, sewn_solid};
 use crate::body::Body;
 use crate::boolean::{Made, Operand, boolean, run, run_apart};
@@ -20,9 +21,7 @@ use nuocad_kernel_geom::js::{json_numbers, number, rounded, sort_by};
 use nuocad_kernel_geom::mitre::{MitredPath, RunEnd, mitre_cut, mitred_path, mitres_hold};
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::profile;
-use nuocad_kernel_geom::twist::{
-    End, MAX_TWIST_DEG, TwistMotion, at_path_start, centre_of, section_reach, turns_onto_itself, twist_crosses, twist_motion, twisted_loop,
-};
+use nuocad_kernel_geom::twist::{End, MAX_TWIST_DEG, TwistMotion, at_path_start, section_reach, turns_onto_itself, twist_crosses, twist_motion, twisted_loop};
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, length, scale, sub, unit_or_zero};
 use nuocad_kernel_geom_solidcore::space_path::{READS, piece_end, piece_length, piece_numbers, piece_start, piece_tangent};
 use nuocad_kernel_occt::{BooleanKind, Carried, Integration, Pipe, Shape, wire};
@@ -222,7 +221,7 @@ impl Job<'_> {
         }
         let no = |why: String| -> Fault { refused("sweep", why, format!("{}, twisted {} deg", self.summary, number(twist))) };
         let own = &self.section.frame;
-        let frame = at_path_start(&READS, self.pieces, self.orientation, own, centre_of(&self.section.outer, own)).map_err(no)?;
+        let frame = at_path_start(&READS, self.pieces, self.orientation, own, in_space(own, outline_middle(&self.section.outer))).map_err(no)?;
         let reach = section_reach(self.loops.iter().copied(), &frame, piece_start(&self.pieces[0]));
         if (reach * twist.abs() * PI) / 180.0 < LEAST_TWIST_MM {
             return Ok(None);

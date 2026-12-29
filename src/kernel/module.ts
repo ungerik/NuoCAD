@@ -36,6 +36,10 @@ const MODELLING_RANGE_MM = 1e7;
 
 const frameNumbers = (f: Frame): readonly number[] => [...f.origin, ...f.xDir, ...f.yDir, ...f.normal];
 const segmentNumbers = (s: ProfileSegment): readonly unknown[] => Object.values(s).flat(3) as unknown[];
+/** How far a revolve turns, as its refusals say it (span_text in kernel/ops/src/sweeps/turn.rs). */
+const spanText = (span: RevolveSpan): string =>
+  "sweep" in span ? `from ${span.start}° through ${span.sweep}°` : "toPoint" in span ? `to [${span.toPoint.map((x) => Number(x.toFixed(6))).join(", ")}]` : "to a plane";
+
 const profileSegments = (profiles: readonly Profile[]): readonly ProfileSegment[] => profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
 /** The last number that the module's own can be, for one that counts no face: no body has that many. */
 const NO_FACE = 2 ** 32 - 1;
@@ -283,7 +287,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   revolveProfiles(profiles: readonly Profile[], frame: Frame, axis: PlanarAxis, span: RevolveSpan): { body: Body; topology: Topology } {
-    const segments = profileSegments(profiles), summary = `${profiles.length} profile(s), ${segments.length} curves`;
+    const segments = profileSegments(profiles), summary = `${profiles.length} profile(s), ${segments.length} curves, ${spanText(span)}`;
     const turn = "toPoint" in span ? span.toPoint : "toPlane" in span ? [...span.toPlane.origin, ...span.toPlane.normal] : [span.start, span.sweep];
     this.finite([...turn, ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
     return this.run(this.ask("revolveProfiles", profiles, frame, axis, span), summary, "revolve");

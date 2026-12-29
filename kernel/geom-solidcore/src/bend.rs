@@ -5,7 +5,7 @@
 
 use crate::space_path::READS;
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
-use nuocad_kernel_geom::js::hypot;
+use nuocad_kernel_geom::js::{Extreme, hypot};
 use nuocad_kernel_geom::twist::{at_path_start, centre_of, curve_jets, outline_points, section_reach, twist_motion};
 use nuocad_kernel_geom::vec3::{along, cross, dot, len3, scale, sub, unit};
 
@@ -102,7 +102,7 @@ pub fn folding_bend(pieces: &[SpacePiece], orientation: &SweepOrientation, frame
         if round.is_some() {
             return circle_span(values);
         }
-        [values.iter().copied().fold(f64::INFINITY, f64::min), values.iter().copied().fold(f64::NEG_INFINITY, f64::max)]
+        [values.iter().copied().fold(f64::INFINITY, Extreme::least), values.iter().copied().fold(f64::NEG_INFINITY, Extreme::most)]
     };
     // The motion of a path in space is worked out in steps, so a bend that only just folds is let through.
     let slack = if flat { 1e-6 } else { 1e-3 };

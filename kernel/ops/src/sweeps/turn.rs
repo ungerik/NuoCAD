@@ -7,7 +7,7 @@ use crate::names::faces_named;
 use crate::parts::{edges_of, point_text, strict_inside_point};
 use crate::wires::in_space;
 use crate::{MODELLING_RANGE_MM, trace};
-use nuocad_kernel_api::{FaceInfo, Frame, PlanarAxis, Profile, ProfileSegment, RevolveSpan, Vec2, Vec3};
+use nuocad_kernel_api::{FaceInfo, Frame, PlanarAxis, ProfileLoop, ProfileSegment, RevolveSpan, Vec2, Vec3};
 use nuocad_kernel_geom::js::{hypot, number, rounded};
 use nuocad_kernel_geom::profile;
 use nuocad_kernel_geom::vec3::{along, cross, dot, length, scale, sub, unit_or_zero};
@@ -229,9 +229,10 @@ fn sweep_to(span: &RevolveSpan, at: Vec3, k: Vec3, radial: Vec3, summary: &str) 
     }
 }
 
-/// The mean of the samples of a profile's outline: the point whose side of the axis fixes a solid revolve's sense.
-pub fn profile_centre(p: &Profile) -> Vec2 {
-    let all: Vec<Vec2> = p.outer.segments.iter().flat_map(profile::samples).collect();
+/// The mean of the samples of an outline. Its side of the axis fixes a solid revolve's sense, and a twisted sweep starts where
+/// its path crosses the profile's plane nearest to it.
+pub fn outline_middle(outline: &ProfileLoop) -> Vec2 {
+    let all: Vec<Vec2> = outline.segments.iter().flat_map(profile::samples).collect();
     let mean = |k: usize| all.iter().fold(0.0, |sum, q| sum + q[k]) / all.len() as f64;
     [mean(0), mean(1)]
 }
