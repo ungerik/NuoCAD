@@ -37,6 +37,11 @@ impl Extreme for f64 {
     }
 }
 
+/// `Math.sign`: 0 for 0, where Rust's `signum` says 1.
+pub fn sign(x: f64) -> f64 {
+    if x == 0.0 { 0.0 } else { x.signum() }
+}
+
 /// A number as `String(x)` writes it.
 pub fn number(x: f64) -> String {
     if x.is_nan() {

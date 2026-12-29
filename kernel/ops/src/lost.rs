@@ -2,9 +2,10 @@
 //! `lostMaterial` and `lostSolid`; what each limit was measured on is written there.
 
 use crate::body::Body;
-use crate::boolean::{ON_WALL_MM, word};
+use crate::boolean::word;
 use crate::fault::{Result, refused};
-use crate::parts::{boxes_apart, inside_any, size_of, solid_count};
+use crate::parts::{ON_WALL_MM, boxes_apart, by_a_wall, inside_any, size_of, solid_count};
+use crate::tessellate::ANGLE;
 use crate::trace;
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::doubts::{Doubt, Joined, Triangles, boolean_doubts, held_volume};
@@ -32,7 +33,7 @@ fn triangles(shape: &Shape, tolerance: f64) -> Result<Triangles> {
     if solid_count(shape)? == 0 {
         return Ok(Triangles::default());
     }
-    let mesh = Mesh::closed(shape, tolerance, 0.3)?;
+    let mesh = Mesh::closed(shape, tolerance, ANGLE)?;
     let read = mesh.read();
     Ok(Triangles { points: read.points.to_vec(), corners: read.indices.to_vec() })
 }
@@ -86,15 +87,19 @@ pub fn lost_material(kind: BooleanKind, args: &[&Body], tools: &[&Body], made: &
         let affordable = CHECK_FINEST_MM.max(all / CHECK_TRIANGLES);
         (affordable / CHECK_MOST).max(coarse.min(affordable).min(CHECK_ROUGHEST * thin))
     };
-    let at_step = |step: f64| solids.iter().map(|s| triangles(s, step)).collect::<Result<Vec<_>>>();
-    let mut step = coarse;
+    let (mut step, mut made_at) = (coarse, own.clone());
     let mut finest = fits(&seen, &|i| own[i]);
     while 3.0 * finest < step {
         step = finest.max(step / 3.0);
-        seen = at_step(step)?;
+        seen = solids.iter().map(|s| triangles(s, step)).collect::<Result<_>>()?;
+        made_at.fill(step);
         finest = step.min(fits(&seen, &|_| step));
     }
-    seen = at_step(finest)?;
+    for (k, solid) in solids.iter().enumerate() {
+        if made_at[k] != finest {
+            seen[k] = triangles(solid, finest)?;
+        }
+    }
     // Shorter stretches are the triangles' own, or have their middle too near a wall to be asked about.
     let last = triangles(&made.shape, finest)?;
     let looks = boolean_doubts(joined, &seen[..targets], &seen[targets..], &last, (2.0 * ON_WALL_MM).min(6.0 * finest));
@@ -199,14 +204,7 @@ impl Solids {
         // A point this near a wall counts as outside on either side of it: there the triangles' word stands that the result
         // lacks it, if they are finer. Not that it has too much: two bodies that share a round wall have a gap between
         // their triangles.
-        let mut by_a_wall = false;
-        for x in self.targets.iter().chain(&self.others).chain(&self.result) {
-            let far = x.point_distance(p)?;
-            if far > 0.0 && far <= ON_WALL_MM {
-                by_a_wall = true;
-                break;
-            }
-        }
-        Ok(if !by_a_wall || (stays && self.is_apart(p)?) { Some(true) } else { None })
+        let unsure = by_a_wall(self.targets.iter().chain(&self.others).chain(&self.result), p)?;
+        Ok(if !unsure || (stays && self.is_apart(p)?) { Some(true) } else { None })
     }
 }

@@ -308,7 +308,7 @@ int nk_boolean_image(nk_boolean* made, uint32_t input, const nk_shape* face, int
   NK_RECIPE({ image(*made->builder, made->copies, made->copies.copy(input, face->shape), gone, out); });
 }
 
-void nk_boolean_free(nk_boolean* made) { delete made; }
+NK_FREE(nk_boolean)
 
 int nk_fillet_new(const nk_shape* shape, const nk_shape* const* edges, uint32_t count, double radius, nk_fillet** out) {
   NK_RECIPE({
@@ -359,6 +359,6 @@ int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out) {
   });
 }
 
-void nk_fillet_free(nk_fillet* made) { delete made; }
+NK_FREE(nk_fillet)
 
 } // extern "C"

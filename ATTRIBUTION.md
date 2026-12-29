@@ -230,6 +230,7 @@ translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts`
 `screws.rs`, `sides.rs`, `step.rs`, `sweeps.rs`, `sweeps/`, `wires.rs`: behaviour, not upstream's Rust).
 `kernel/occt/shim/sweep.cpp` has the recipes of the same adapter.
 `kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
+`kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`.
 
 | NuoCAD file | Source | Licence | What was taken |
 |---|---|---|---|

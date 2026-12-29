@@ -1,4 +1,4 @@
-// Every reading of a body, on the bodies of the recorded sessions and demos, in both adapters: the commands ask some of them
+// Every reading of a body, on the bodies of the recorded sessions, in both adapters: the commands ask some of them
 // of few bodies, and `edgePieces` of none. NUOCAD_KERNEL_READS=<i>/<n> takes the ith of n shares of all the recordings,
 // where the lane takes one in eight.
 
@@ -44,6 +44,7 @@ function readAll(k: GeometryKernel, body: Body): void {
     if (!tips.some((q) => near(q, e.midpoint))) ask(() => k.edgeCurve(body, e.midpoint)), ask(() => k.edgePieces(body, e.midpoint)), ask(() => k.edgesAt(body, e.midpoint));
   }
   for (const v of some(vertices, 10)) if (!tips.some((q) => near(q, v.point))) ask(() => k.edgesAt(body, v.point));
+  const atTips = new Set(tips.flatMap((p) => today.facesAt(body, p)));
   for (const i of some(all, 30)) {
     ask(() => k.smoothFaces(body, i));
     ask(() => k.faceNearest(body, i, mid));
@@ -51,7 +52,7 @@ function readAll(k: GeometryKernel, body: Body): void {
     ask(() => k.faceInside(body, i));
     if (!inside) continue;
     ask(() => k.faceNormal(body, i, inside));
-    if (!tips.some((p) => today.facesAt(body, p).includes(i))) ask(() => k.faceGeometry(body, inside));
+    if (!atTips.has(i)) ask(() => k.faceGeometry(body, inside));
   }
   const points = [mid, min, max, ...some(edges, 10).map((e) => e.midpoint)];
   ask(() => k.edgeEnds(body)), ask(() => k.edgeTopology(body)), ask(() => k.faceDescriptors(body)), ask(() => k.openEdges(body)), ask(() => k.triangles(body, 0.1));

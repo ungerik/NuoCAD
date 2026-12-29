@@ -7,7 +7,7 @@ use crate::space_path::READS;
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
 use nuocad_kernel_geom::js::{Extreme, hypot};
 use nuocad_kernel_geom::twist::{at_path_start, centre_of, curve_jets, outline_points, section_reach, twist_motion};
-use nuocad_kernel_geom::vec3::{along, cross, dot, len3, scale, sub, unit};
+use nuocad_kernel_geom::vec3::{along, cross, dot, len3, scale, sub, unit_or_nan as unit};
 
 /// A bend that folds a section.
 #[derive(Clone, Copy, Debug, PartialEq)]

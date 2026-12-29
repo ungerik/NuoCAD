@@ -9,7 +9,7 @@ import { expectClose, kernel as today, meta, must, solver } from "../support.js"
 import { FLAT, everyOperation } from "./exercise.js";
 import { CHECKED_BUILD, openForTests } from "./for-tests.js";
 import { stepFile } from "./module.js";
-import type { BodyId } from "../../src/kernel/generated/api.js";
+import { bodiesIn } from "../../src/kernel/client/crossing.js";
 import type { ReplayState } from "../../src/ops/replay.js";
 import type { PrimitiveSolid } from "../../src/kernel/types.js";
 import { PilotCadOps } from "../../src/ops/cadops.js";
@@ -27,8 +27,9 @@ const circle = (ops: PilotCadOps, plane: unknown, radius: number, center: P2 = [
 const square = (ops: PilotCadOps, plane: unknown, half: number, x = 0) => sketch(ops, plane, () => must(ops.sketch.rectangleTwoPoint({ p0: [x - half, -half], p1: [x + half, half] }, meta(ops, "a square"))));
 const loft = (ops: PilotCadOps, name: string, sections: readonly { readonly sketch: string }[]) => must(ops.solid.loft({ sections: sections.map(({ sketch: s }) => ({ sketch: s })), name }, meta(ops, name)));
 
-describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integration of the whole body to 1e-12", async () => {
-  const module = CHECKED_BUILD ? null! : await openForTests();
+const module = CHECKED_BUILD ? null! : await openForTests();
+
+describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integration of the whole body to 1e-12", () => {
   /** What `measure` says of a body of the design, and the integration apart from it. */
   const both = (ops: PilotCadOps, name: string) => {
     const { body } = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!, [own] = module.kernel.readBodies(bytesOf([body]), { apart: true });
@@ -77,9 +78,7 @@ describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integrati
   });
 });
 
-describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", async () => {
-  const module = CHECKED_BUILD ? null! : await openForTests();
-
+describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", () => {
   it.each<PrimitiveSolid>([{ kind: "box", size: [3, 4, 5] }, { kind: "cylinder", radius: 2, height: 5 }, { kind: "sphere", radius: 3 }, { kind: "torus", major: 8, minor: 2 }])("is one shape for a $kind, and nothing once that is released", (solid) => {
     const before = module.liveObjects(), { body } = module.kernel.primitive(solid, FLAT);
     expect(module.liveObjects()).toBe(before + 1);
@@ -90,15 +89,8 @@ describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", async () => {
 
   // Every operation, those that fail with half of their work done too.
   it("is nothing once every body of a design is released", () => {
-    const before = module.liveObjects(), bodies = new Map<number, BodyId>();
-    const collect = (x: unknown): void => {
-      if (typeof x !== "object" || x === null || ArrayBuffer.isView(x)) return;
-      if ("serial" in x && "session" in x) bodies.set((x as BodyId).serial, x as BodyId);
-      else Object.values(x).forEach(collect);
-    };
-    const steps = everyOperation(module.kernel, stepFile());
-    for (const { result } of steps) if (result.ok) collect(result.value);
-    const [body] = [...bodies.values()];
+    const before = module.liveObjects();
+    const bodies = bodiesIn(everyOperation(module.kernel, stepFile()).map(({ result }) => (result.ok ? result.value : null))), [body] = bodies;
     const failures = [
       module.kernel.request({ op: "fillet", body: body!, edges: "all", radius: 50 }),
       module.kernel.request({ op: "tessellate", body: body!, purpose: "print", tolerance: -1 }),
@@ -106,8 +98,8 @@ describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", async () => {
       module.kernel.request({ op: "boolean", operation: "cut", target: { body: body!, faceRoles: [] }, tools: [{ body: body!, faceRoles: [] }] }),
     ];
     expect(failures.slice(0, 3).map((f) => f.ok)).toEqual([false, false, false]);
-    expect(module.liveObjects()).toBeGreaterThan(before + bodies.size - 1);
-    for (const b of bodies.values()) module.kernel.instance.release(b.session, b.serial);
+    expect(module.liveObjects()).toBeGreaterThan(before + bodies.length - 1);
+    for (const b of bodies) module.kernel.instance.release(b.session, b.serial);
     expect(module.liveObjects()).toBe(before);
   });
 });

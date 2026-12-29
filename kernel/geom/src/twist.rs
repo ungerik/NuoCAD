@@ -13,7 +13,7 @@ use crate::helix::{Along, Jet, SectionCurve, TAU, quintic_poles, section_curves,
 use crate::js::{Extreme, hypot, number, rounded, to_precision};
 use crate::path::Reads;
 use crate::polygon::inside_polygon;
-use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit};
+use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit_or_nan as unit};
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -1221,5 +1221,12 @@ mod tests {
         for left in [0.0, -0.0] {
             assert_eq!(hull(&[[left, 5.0], [0.0, 1.0], [0.0, 3.0], [10.0, 0.0], [10.0, 10.0]]), corners);
         }
+    }
+
+    /// As the TypeScript does: its `unit` answers NaN where the direction runs along the path, and no limit holds for that.
+    #[test]
+    fn a_vector_without_a_direction_is_not_a_number() {
+        assert!(unit([0.0; 3]).iter().all(|x| x.is_nan()));
+        assert!(0.0.most(f64::NAN).is_nan() && f64::NAN.least(1.0).is_nan());
     }
 }

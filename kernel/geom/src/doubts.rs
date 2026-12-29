@@ -65,7 +65,7 @@ struct Bounds {
 }
 
 impl Bounds {
-    fn of<'a>(bodies: impl IntoIterator<Item = &'a Triangles>, view: &View) -> Self {
+    fn of(bodies: &[&Triangles], view: &View) -> Self {
         const NONE: [f64; 2] = [f64::INFINITY, f64::NEG_INFINITY];
         let mut out = Self { a: NONE, b: NONE, h: NONE };
         for m in bodies {
@@ -139,7 +139,7 @@ pub fn held_volume(m: &Triangles) -> f64 {
 
 /// Lines spread evenly over what the bodies cover of the box, so that a long thin one that lies across it, or a ring, is
 /// met by as many as a stout one.
-fn lines_over<'a>(bodies: impl IntoIterator<Item = &'a Triangles>, bounds: &Bounds, view: &View) -> Vec<Line> {
+fn lines_over(bodies: &[&Triangles], bounds: &Bounds, view: &View) -> Vec<Line> {
     const N: usize = 64;
     let ([a0, a1], [b0, b1]) = (bounds.a, bounds.b);
     let (w, d) = ((a1 - a0) / N as f64, (b1 - b0) / N as f64);
@@ -213,11 +213,71 @@ pub fn boolean_doubts(kind: Joined, targets: &[Triangles], tools: &[Triangles], 
     let u = unit(cross(way, [1.0, 0.0, 0.0]));
     let view = View { u, v: cross(way, u), way };
     let all: Vec<&Triangles> = targets.iter().chain(tools).collect();
-    let whole = Bounds::of(all.iter().copied(), &view);
-    let boxes: Vec<Bounds> = all.iter().map(|m| Bounds::of([*m], &view)).collect();
+    let whole = Bounds::of(&all, &view);
+    let boxes: Vec<Bounds> = all.iter().map(|m| Bounds::of(&[*m], &view)).collect();
     let few = SMALL * whole.across();
     let side = |of: &[Bounds]| of.iter().fold(0.0, |sum, b| sum + b.across());
-    let look = |bounds: Bounds, own: Option<usize>| look(kind, &all, targets.len(), made, least, &view, &boxes, bounds, own);
+    // The lines over a box, for the body `own` or without one for the smaller side.
+    let look = |bounds: Bounds, own: Option<usize>| -> Look {
+        let ([a0, a1], [b0, b1], [h0, h1]) = (bounds.a, bounds.b, bounds.h);
+        let cell = (a1 - a0).max(b1 - b0) / 40.0;
+        if !(cell > 0.0) {
+            return Look { of: own, doubts: Vec::new(), within: 0.0 };
+        }
+        let lines = lines_over(own.map_or(&all[..], |k| &all[k..=k]), &bounds, &view);
+        let beside = |o: &Bounds| o.a[0] > a1 || o.a[1] < a0 || o.b[0] > b1 || o.b[1] < b0;
+        let seen: Vec<_> =
+            all.iter().zip(&boxes).map(|(m, o)| if beside(o) { vec![Some(Vec::new()); lines.len()] } else { crossings(m, &view, &lines, cell) }).collect();
+        let last = crossings(made, &view, &lines, cell);
+        let mut doubts = Vec::new();
+        let (mut target, mut tool, mut body) = (0.0, 0.0, 0.0);
+        for (l, [x, y]) in lines.iter().enumerate() {
+            let (Some(at), Some(z)) = (seen.iter().map(|s| s[l].as_deref()).collect::<Option<Vec<_>>>(), &last[l]) else { continue };
+            let (xs, ys) = at.split_at(targets.len());
+            let mut stops = vec![h0, h1];
+            stops.extend(at.iter().copied().flatten().chain(z).map(|c| c.h).filter(|h| *h > h0 && *h < h1));
+            stops.sort_by(f64::total_cmp);
+            let (mut run, mut crossed) = (0.0, false);
+            let mut end = |h: f64, run: &mut f64, crossed: bool| {
+                if *run > least {
+                    let along = h - *run / 2.0;
+                    doubts.push(Doubt { crossed, at: std::array::from_fn(|k| x * view.u[k] + y * view.v[k] + along * view.way[k]), length: *run });
+                }
+                *run = 0.0;
+            };
+            for stretch in stops.windows(2) {
+                let [low, high] = [stretch[0], stretch[1]];
+                if !(high > low) {
+                    continue;
+                }
+                let mid = (low + high) / 2.0;
+                let (a, t) = (xs.iter().any(|c| times(c, mid) > 0), ys.iter().any(|c| times(c, mid) > 0));
+                let there = times(z, mid);
+                target += if a { high - low } else { 0.0 };
+                tool += if t { high - low } else { 0.0 };
+                if own.is_some_and(|k| times(at[k], mid) > 0) {
+                    body += high - low;
+                }
+                let solid = match kind {
+                    Joined::Fuse => a || t,
+                    Joined::Cut => a && !t,
+                    Joined::Common => a && t,
+                };
+                if there == i32::from(solid) {
+                    end(low, &mut run, crossed);
+                    continue;
+                }
+                let twice = !(0..=1).contains(&there);
+                if run != 0.0 && crossed != twice {
+                    end(low, &mut run, crossed);
+                }
+                crossed = twice;
+                run += high - low;
+            }
+            end(h1, &mut run, crossed);
+        }
+        Look { of: own, doubts, within: if own.is_some() { body } else { target.min(tool) } }
+    };
     // Over all of them only while enough of the lines meet the smaller side for what they see to mean something.
     let (ours, theirs) = boxes.split_at(targets.len());
     let mut looks = if side(ours).min(side(theirs)) < few { Vec::new() } else { vec![look(whole, None)] };
@@ -227,82 +287,6 @@ pub fn boolean_doubts(kind: Joined, targets: &[Triangles], tools: &[Triangles], 
         }
     }
     looks
-}
-
-/// The lines over a box, for the body `own` or without one for the smaller side.
-#[expect(clippy::too_many_arguments, reason = "one part of boolean_doubts, which holds all of them")]
-fn look(
-    kind: Joined,
-    all: &[&Triangles],
-    targets: usize,
-    made: &Triangles,
-    least: f64,
-    view: &View,
-    boxes: &[Bounds],
-    bounds: Bounds,
-    own: Option<usize>,
-) -> Look {
-    let ([a0, a1], [b0, b1], [h0, h1]) = (bounds.a, bounds.b, bounds.h);
-    let cell = (a1 - a0).max(b1 - b0) / 40.0;
-    if !(cell > 0.0) {
-        return Look { of: own, doubts: Vec::new(), within: 0.0 };
-    }
-    let lines = match own {
-        None => lines_over(all.iter().copied(), &bounds, view),
-        Some(k) => lines_over([all[k]], &bounds, view),
-    };
-    let beside = |o: &Bounds| o.a[0] > a1 || o.a[1] < a0 || o.b[0] > b1 || o.b[1] < b0;
-    let seen: Vec<_> =
-        all.iter().zip(boxes).map(|(m, o)| if beside(o) { vec![Some(Vec::new()); lines.len()] } else { crossings(m, view, &lines, cell) }).collect();
-    let last = crossings(made, view, &lines, cell);
-    let mut doubts = Vec::new();
-    let (mut target, mut tool, mut body) = (0.0, 0.0, 0.0);
-    for (l, [x, y]) in lines.iter().enumerate() {
-        let (Some(at), Some(z)) = (seen.iter().map(|s| s[l].as_deref()).collect::<Option<Vec<_>>>(), &last[l]) else { continue };
-        let (xs, ys) = at.split_at(targets);
-        let mut stops = vec![h0, h1];
-        stops.extend(at.iter().copied().flatten().chain(z).map(|c| c.h).filter(|h| *h > h0 && *h < h1));
-        stops.sort_by(f64::total_cmp);
-        let (mut run, mut crossed) = (0.0, false);
-        let mut end = |h: f64, run: &mut f64, crossed: bool| {
-            if *run > least {
-                let along = h - *run / 2.0;
-                doubts.push(Doubt { crossed, at: std::array::from_fn(|k| x * view.u[k] + y * view.v[k] + along * view.way[k]), length: *run });
-            }
-            *run = 0.0;
-        };
-        for stretch in stops.windows(2) {
-            let [low, high] = [stretch[0], stretch[1]];
-            if !(high > low) {
-                continue;
-            }
-            let mid = (low + high) / 2.0;
-            let (a, t) = (xs.iter().any(|c| times(c, mid) > 0), ys.iter().any(|c| times(c, mid) > 0));
-            let there = times(z, mid);
-            target += if a { high - low } else { 0.0 };
-            tool += if t { high - low } else { 0.0 };
-            if own.is_some_and(|k| times(at[k], mid) > 0) {
-                body += high - low;
-            }
-            let solid = match kind {
-                Joined::Fuse => a || t,
-                Joined::Cut => a && !t,
-                Joined::Common => a && t,
-            };
-            if there == i32::from(solid) {
-                end(low, &mut run, crossed);
-                continue;
-            }
-            let twice = !(0..=1).contains(&there);
-            if run != 0.0 && crossed != twice {
-                end(low, &mut run, crossed);
-            }
-            crossed = twice;
-            run += high - low;
-        }
-        end(h1, &mut run, crossed);
-    }
-    Look { of: own, doubts, within: if own.is_some() { body } else { target.min(tool) } }
 }
 
 #[cfg(test)]

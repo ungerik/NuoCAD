@@ -13,7 +13,7 @@ use crate::path::Reads;
 use crate::twist::{
     CORNER_TURN, apart, at_path_start, carried_frame, centre_of, in_plane, outline_points, tangent_of, turn_between, turned_frame, turns_onto_itself,
 };
-use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit};
+use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit_or_nan as unit};
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
 use std::f64::consts::PI;
 

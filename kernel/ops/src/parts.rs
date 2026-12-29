@@ -5,7 +5,7 @@ use crate::fault::Result;
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::js;
 use nuocad_kernel_geom::points::{EPS, PointCells};
-use nuocad_kernel_geom::vec3::{along, cross, dist, unit_or_zero};
+use nuocad_kernel_geom::vec3::{along, cross, dist, unit};
 use nuocad_kernel_occt::{Kind, QuickBox, Shape, Shapes, compound};
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -98,6 +98,29 @@ pub fn point_text(p: Vec3) -> String {
 /// Shapes as one: a compound, or the one there is.
 pub fn together(shapes: &[Shape]) -> Result<Shape> {
     if let [one] = shapes { Ok(one.clone()) } else { Ok(compound(shapes)?) }
+}
+
+/// How near a wall OCCT takes a point for one on it (0.001 mm), and a little more.
+pub const ON_WALL_MM: f64 = 1.2e-3;
+/// Whether a point lies too near a wall of one of some shapes to say on which side of it: near it, and not on it.
+pub fn by_a_wall<'a>(shapes: impl IntoIterator<Item = &'a Shape>, p: Vec3) -> Result<bool> {
+    for x in shapes {
+        let far = x.point_distance(p)?;
+        if far > 0.0 && far <= ON_WALL_MM {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The place of the first of some shapes that holds a point.
+pub fn first_holding<'a>(shapes: impl IntoIterator<Item = &'a Shape>, p: Vec3) -> Result<Option<usize>> {
+    for (k, x) in shapes.into_iter().enumerate() {
+        if x.point_distance(p)? < EPS {
+            return Ok(Some(k));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether a point lies inside one of some solids. The one that holds it moves to the front, since the next point is
@@ -198,7 +221,7 @@ pub fn thin_inside_point(f: &Shape, off: Option<f64>) -> Result<Option<Vec3>> {
     }
     js::sort_by(&mut starts, |x, y| y.2.total_cmp(&x.2));
     for (at, tangent, length) in starts.into_iter().take(8) {
-        let inward = unit_or_zero(cross(f.normal_near(at)?, tangent));
+        let inward = unit(cross(f.normal_near(at)?, tangent));
         let mut step = length / 2.0;
         while step > inside.margin()? {
             for side in [step, -step] {
@@ -266,7 +289,7 @@ pub fn spread_points(face: &Shape, most: usize) -> Result<Vec<Vec3>> {
             continue;
         }
         let mid = e.middle()?;
-        let across = unit_or_zero(cross(e.tangent_at(0.5)?, normal_near(face, mid)?));
+        let across = unit(cross(e.tangent_at(0.5)?, normal_near(face, mid)?));
         for step in steps {
             for side in [1.0, -1.0] {
                 if out.len() < most {
@@ -284,5 +307,5 @@ pub fn spread_points(face: &Shape, most: usize) -> Result<Vec<Vec3>> {
 /// The unit normal at the point of a face's surface nearest `at`; zero at the tip of a cone, which has none. A cone's comes
 /// from OCCT with the length of its radius.
 pub fn normal_near(face: &Shape, at: Vec3) -> Result<Vec3> {
-    Ok(unit_or_zero(face.normal_near(at)?))
+    Ok(unit(face.normal_near(at)?))
 }

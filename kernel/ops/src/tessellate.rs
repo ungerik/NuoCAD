@@ -9,7 +9,7 @@ use nuocad_kernel_geom::mesh::{edge_defects, weld_gap, weld_within};
 use nuocad_kernel_occt::{Mesh, Shape};
 
 /// How far the triangles of a round face may turn from one to the next (radians).
-const ANGLE: f64 = 0.3;
+pub const ANGLE: f64 = 0.3;
 
 pub fn tessellate(body: &Body, purpose: Purpose, tolerance: f64) -> Result<Tessellation> {
     let word = if purpose == Purpose::Display { "display" } else { "print" };
