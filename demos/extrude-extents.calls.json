@@ -23,7 +23,7 @@
     { "intent": "a sketch for the cable hole", "say": "A hole for a cable, drawn on the ground plane.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Cable"}} },
     { "intent": "the hole", "say": "A circle of 18 mm in the middle.", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 9}} },
     { "intent": "done", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}} },
-    { "intent": "cut through everything", "say": "Extent Type Through All with Cut: the hole goes through whatever is in its way, here both decks.", "call": {"op": "solid.extrude", "params": {"sketch": "$16", "through_all": true, "operation": "cut", "targets": ["Stand"]}} },
+    { "intent": "cut through everything", "say": "Extent Type All with Cut: the hole goes through whatever is in its way, here both decks.", "call": {"op": "solid.extrude", "params": {"sketch": "$16", "through_all": true, "operation": "cut", "targets": ["Stand"]}} },
     { "intent": "a sketch for the feet", "say": "Four feet, drawn on the ground plane too.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Feet"}} },
     { "intent": "a foot", "say": "A circle near a corner.", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [-54, -19], "radius": 8}} },
     { "intent": "three more", "say": "Rectangular Pattern repeats it at the other corners.", "call": {"op": "sketch.edit", "command": "sketch.pattern.rectangular", "params": {"entities": ["$21.created.curves.0"], "count": 2, "spacing": 108, "count2": 2, "spacing2": 38}} },

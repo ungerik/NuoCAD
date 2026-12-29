@@ -4,9 +4,9 @@
 // each one draws on. It records no camera, so the replay turns to each new feature as it does for any track without one.
 //
 // Per call, at the revision before it lands (the revision a person's events carry while they work towards that step):
-// its caption (`say`); the tool, when it changes (a sketch command's own id, none outside a sketch); the dialog the step
-// is made in (Create Sketch, Extrude, Hole, Emboss, Engrave, Fillet, Combine, Pipe, Sweep, Rib, Web, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane, Insert SVG and DXF, the canvas dialogs, Interference), closed
-// again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
+// its caption (`say`), at each revision of a call that lands several log entries, and joined to the next step's when it
+// lands none (Activate Component); the tool, when it changes (a sketch command's own id, none outside a sketch); the
+// dialog the step is made in (dialogOf; demos/README.md lists them), closed again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
 // click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
 
 import { toWorld } from "../geom/frame.js";
@@ -38,6 +38,7 @@ import { autoDialogOf, editDatumDialog } from "../ui/dialogs/datums.js";
 import { constructionRefs, isAutoCommand, isDatumCommand } from "../ops/construct.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
+import type { ProfilePick } from "../sketch/profiles.js";
 import type { BodyView, OpCall, Snapshot } from "./protocol.js";
 
 type V3 = [number, number, number];
@@ -72,19 +73,27 @@ export function demoTrack(steps: readonly DemoStep[], log: string, end: Snapshot
   let dialogOpen = false;
   // The section on show, which no log entry holds: at the revision that has it.
   let section: SectionState = NO_SECTION;
+  // What the calls since the last landed entry said: none of them has a revision of its own to show it at.
+  let unsaid: string[] = [];
   const cut = (at: { rev: number; t: number }, snap: Snapshot | null | undefined) => {
     const now = snap?.state.section ?? NO_SECTION;
     if (sameSection(now, section)) return;
     section = now;
     events.push({ ...at, kind: "section", section: now.planes.length ? now : null });
   };
-  for (const s of steps) {
+  for (const [i, s] of steps.entries()) {
     const at = { rev: s.rev, t: s.rev * STEP_MS };
     cut(at, s.before);
     // The dialog of the step before closes once it landed: at this revision, before this step's own events.
     if (dialogOpen) events.push({ ...at, kind: "dialog", dialog: null });
     dialogOpen = false;
-    events.push({ ...at, kind: "caption", text: s.say });
+    const landed = steps[i + 1]?.rev ?? id.revision;
+    unsaid.push(s.say);
+    const say = unsaid.join(" ");
+    if (landed > s.rev) {
+      events.push({ ...at, kind: "caption", text: say });
+      unsaid = [];
+    }
     const next = s.call.op === "sketch.edit" ? s.call.command : null;
     if (next !== tool) events.push({ ...at, kind: "tool", tool: (tool = next) });
     const dialog = dialogOf(s.call, s.before);
@@ -94,6 +103,7 @@ export function demoTrack(steps: readonly DemoStep[], log: string, end: Snapshot
     }
     if (s.call.op === "sketch.edit" && s.sketch) for (const p of clicksOf(s.call.command, s.call.params as Record<string, unknown>, s.sketch)) events.push({ ...at, kind: "click", at: toWorld(s.sketch.frame, p) });
     for (const p of s.picks ?? []) events.push({ ...at, kind: "click", at: p });
+    for (let rev = s.rev + 1; rev < landed; rev++) events.push({ rev, t: rev * STEP_MS, kind: "caption", text: say });
   }
   const to = id.revision;
   cut({ rev: to, t: to * STEP_MS }, end);
@@ -117,20 +127,17 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
       return { kind: "createSketch" };
     case "solid.extrude": {
       const p = call.params;
-      const picked = Array.isArray(p.profiles) ? p.profiles : null;
       // Where it runs as Edit Extrude shows a step's (Through All, To Object, Two Sides, the tapers); the keys an edit
       // would send back (`held`) are no part of the card.
       const { held: _held, ...extent } = extrudeExtentFields(p as unknown as Record<string, unknown>);
       return {
         kind: "extrude",
         sketch: p.sketch ?? null,
-        distance: typeof p.distance === "number" ? `${p.distance} mm` : "",
+        distance: fieldText(p.distance, "mm"),
         direction: extrudeDirection(p as unknown as Record<string, unknown>),
         reverse: p.direction === "negative",
         ...extent,
-        // An index names a profile only against the sketch it was taken from: the card counts it, as it counts a pick.
-        profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [],
-        ...(picked ? {} : { all: true as const }),
+        ...regionsOf(p as unknown as Record<string, unknown>, snap),
         ...(p.operation ? { operation: p.operation } : {}),
         ...(p.targets ? { targets: p.targets } : {}),
         ...stepPicks(p as unknown as Record<string, unknown>, "target_features", snap),
@@ -180,14 +187,14 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
       }
       if (call.id === "solid.hole") {
         const { editing: _editing, ...card } = holeDialogFromParams("", (call.params ?? {}) as Record<string, unknown>);
-        return card;
+        // The card names the sketch it drills at: its name, as its id says nothing to a person watching.
+        return { ...card, sketch: card.sketch === null ? null : (stepName(snap, card.sketch) ?? card.sketch) };
       }
       if (call.id === "solid.emboss" || call.id === "solid.engrave") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const sketch = typeof p["sketch"] === "string" ? p["sketch"] : null;
         if (call.id === "solid.engrave") return { kind: "engrave", sketch, ...engraveFields(p) };
-        const picked = Array.isArray(p["profiles"]) ? p["profiles"] : null;
-        return { kind: "emboss", sketch, profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [], ...(picked ? {} : { all: true as const }), ...embossFields(p) };
+        return { kind: "emboss", sketch, ...regionsOf(p, snap), ...embossFields(p) };
       }
       if (call.id.startsWith("canvas.")) return canvasDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>, snap);
       if (call.id === "requirement.clearance" || call.id.startsWith("assembly.intended_contact.")) return interferenceDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>);
@@ -203,14 +210,25 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
   }
 }
 
-/** The Interference dialog as it stands when Make Requirement, or Mark or Unmark as Intended, is pressed in it. */
-function interferenceDialogOf(id: string, p: Record<string, unknown>): Dialog {
+/** The regions of a card: the ones the call names, or without any those it takes by itself (every region but the holes,
+ *  as the dialog has them picked: actions.ts defaultRegions). `all`: every region, or the design is not known. */
+function regionsOf(p: Record<string, unknown>, snap: Snapshot | null | undefined): { profiles: readonly ProfilePick[]; all?: true } {
+  // An index names a profile only against the sketch it was taken from: the card counts it, as it counts a pick.
+  if (Array.isArray(p["profiles"])) return { profiles: p["profiles"].map((x) => (typeof x === "number" ? { curves: [] } : (x as ProfilePick))) };
+  const sketch = p["profiles"] === undefined && snap ? sketchOf(snap, p["sketch"]) : null;
+  return sketch ? { profiles: sketch.profiles.filter((q) => q.material).map((q) => q.pick) } : { profiles: [], all: true };
+}
+
+/** The Interference dialog as it stands when Make Requirement, or Mark or Unmark as Intended, is pressed in it; null for a
+ *  requirement with a maximum, which the dialog does not make. */
+function interferenceDialogOf(id: string, p: Record<string, unknown>): Dialog | null {
+  if (p["max_mm"] !== undefined) return null;
   const text = (key: string) => (typeof p[key] === "string" ? p[key] : "");
   return {
     kind: "interference",
     bodies: [],
-    // A pair that does not overlap is listed only within the clearance typed: its minimum is not enough for that, its maximum is.
-    clearance: id === "requirement.clearance" ? String(p["max_mm"] ?? p["min_mm"]) : "0",
+    // A pair that does not overlap is listed only within the clearance typed, which the call does not hold.
+    clearance: id === "requirement.clearance" ? "" : "0",
     pair: `${text("a")} · ${text("b")}`,
     reason: text("reason"),
     minimum: id === "requirement.clearance" ? String(p["min_mm"]) : "",
@@ -218,10 +236,10 @@ function interferenceDialogOf(id: string, p: Record<string, unknown>): Dialog {
   };
 }
 
-/** The canvas a call names, by its step id or name (absent: the last one, as canvas.to_sketch takes it). */
+/** The canvas a call names, by its step id or name (absent or null: the last one, as canvas.to_sketch takes it). */
 function canvasNamed(snap: Snapshot | null | undefined, key: unknown): CanvasView | undefined {
   const all = snap?.state.canvases ?? [];
-  return key === undefined ? all.at(-1) : (all.find((c) => c.id === key) ?? all.find((c) => c.name === key));
+  return key === undefined || key === null ? all.at(-1) : (all.find((c) => c.id === key) ?? all.find((c) => c.name === key));
 }
 
 /** The points of its image a canvas.to_sketch traces: each region's, or `at`'s one or several. */
@@ -232,7 +250,7 @@ function tracedAt(p: Record<string, unknown>): [number, number][] {
 
 /** A canvas command's card, with the values the call sends; null for one made without a dialog (Frame in Sketch, Delete). */
 function canvasDialogOf(id: string, p: Record<string, unknown>, snap?: Snapshot | null): Dialog | null {
-  if (id === "canvas.insert") return newInsertCanvasDialog(`${typeof p["name"] === "string" ? p["name"] : "Canvas"}${/\.\w+$/.exec(String(p["path"]))?.[0] ?? ""}`, false, p["frame"] !== undefined && p["frame"] !== false);
+  if (id === "canvas.insert") return newInsertCanvasDialog(`${typeof p["name"] === "string" ? p["name"] : "Canvas"}${/\.\w+$/.exec(String(p["path"]))?.[0] ?? ""}`, false, p["frame"] !== undefined && p["frame"] !== null && p["frame"] !== false);
   const v = canvasNamed(snap, p["canvas"]);
   if (!v) return null;
   const text = (q: unknown): [string, string] => (isXY(q) ? [String(q[0]), String(q[1])] : ["", ""]);
@@ -282,13 +300,11 @@ function pathDialogOf(id: "solid.pipe" | "solid.sweep", p: Record<string, unknow
     const wall = typeof p["wall"] === "number" ? p["wall"] : null;
     return { kind: "pipe", path, diameter: `${p["diameter"]} mm`, hollow: wall !== null, wall: wall === null ? "" : `${wall} mm`, ...operation, ...targets, ...features };
   }
-  const picked = Array.isArray(p["profiles"]) ? p["profiles"] : null;
   const o = p["orientation"];
   return {
     kind: "sweep",
     sketch: typeof p["sketch"] === "string" ? p["sketch"] : null,
-    profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [],
-    ...(picked ? {} : { all: true as const }),
+    ...regionsOf(p, snap),
     path,
     orientation: o === "parallel" ? "parallel" : Array.isArray(o) ? "direction" : "perpendicular",
     ...(Array.isArray(o) && o.length === 3 ? { direction: [Number(o[0]), Number(o[1]), Number(o[2])] as [number, number, number] } : {}),
@@ -316,7 +332,7 @@ function sketchDialogOf(command: string, p: Record<string, unknown>): Dialog | n
         format,
         plane: null,
         planeLabel: plane,
-        align: p["align"] === "origin" ? "origin" : "center",
+        align: p["align"] === "center" ? "center" : "origin",
         x: String(at[0]),
         y: String(at[1]),
         scale: fieldText(p["scale"], "", "1").trim(),

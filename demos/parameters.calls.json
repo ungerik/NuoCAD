@@ -22,7 +22,7 @@
     { "intent": "the width", "say": "Sketch Dimension takes a name in place of a number: this edge is as long as width says.", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["l1"], "value": "width"}} },
     { "intent": "the depth", "say": "And this one as long as depth.", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["l2"], "value": "depth"}} },
     { "intent": "the diagonal", "say": "A construction line from corner to corner.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": ["l1.start", "l2.end"], "construction": true}} },
-    { "intent": "how long it is", "say": "A driven dimension sets nothing, it only measures: the longest thing that fits in lies along the diagonal.", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$17.created.curves.0"], "driven": true}} },
+    { "intent": "how long it is", "say": "A driven dimension sets nothing, it only measures: this one reads the outline from corner to corner.", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$17.created.curves.0"], "driven": true}} },
     { "intent": "done", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}} },
     { "intent": "name what it measures", "say": "A driven dimension can have a name too. It then stands in the table and follows the outline.", "call": {"op": "execute", "id": "parameters.name_driven", "params": {"sketch": "$13", "constraint": "$18.created.dimensions.0", "name": "diagonal"}} },
     { "intent": "the block", "say": "Extrude, its distance the parameter height.", "call": {"op": "solid.extrude", "params": {"distance": "height", "name": "Organizer"}} },

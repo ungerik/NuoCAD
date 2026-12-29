@@ -244,6 +244,44 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
     expect(r.after.whole).toEqual(r.plain.whole);
   });
 
+  // Value: protects=a decal shows whole on its face from a slant, on faces seen steeply too; fails_when=the face wins the
+  // depth test over part of the picture or all of it, as on the tray of the demo of placed parts (2026-12-29);
+  // why_new=the decal above is looked at squarely; seam=canvas.decal → CanvasImages' depth offset; no_claim=a decal's colours.
+  it("shows a decal whole from a slant", async () => {
+    const yaws = [10, 30, 50, 70, 290, 310, 330, 350], distances = [60, 150];
+    const shots = distances.flatMap((distance) => yaws.map((yaw): RenderRequest => ({ session: null, source: "model", camera: { target: [20, 0, 6], yaw, pitch: 25, distance }, width: W, height: H, labels: "none", grid: false, axes: false, transparent: true, shown: noPin })));
+    const green = await page.evaluate<number[]>(`(async () => {
+      const { useStore } = await import("/store.ts");
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const run = async (call) => { const r = await useStore.getState().mutate(call, "x"); if (!r.ok) throw new Error(r.error.what); };
+      const cv = new OffscreenCanvas(8, 8), g = cv.getContext("2d");
+      g.fillStyle = "#00c000";
+      g.fillRect(0, 0, 8, 8);
+      const added = await useStore.getState().addAsset(new Uint8Array(await (await cv.convertToBlob({ type: "image/png" })).arrayBuffer()));
+      if (!added.ok) throw new Error(added.error.what);
+      await run({ op: "execute", id: "canvas.decal", params: { path: added.value.asset, face: [20, 0, 6], width: 8 } });
+      await new Promise((r) => setTimeout(r, 500));
+      const out = [];
+      for (const r of ${JSON.stringify(shots)}) {
+        const image = await createImageBitmap(new Blob([(await tabViewEndpoint().render(r)).png], { type: "image/png" }));
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        const { data } = ctx.getImageData(0, 0, image.width, image.height);
+        let n = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] < 60 && data[i + 1] > 150 && data[i + 2] < 60) n++;
+        out.push(n);
+      }
+      await run({ op: "undo" });
+      return out;
+    })()`, 60_000);
+    // A square seen from the side is as much narrower as the cosine of the turn: the same area once that is taken out.
+    distances.forEach((distance, k) => {
+      const square = yaws.map((yaw, i) => green[k * yaws.length + i]! / Math.cos((yaw * Math.PI) / 180));
+      expect(Math.min(...square) / Math.max(...square), `from ${distance} mm, of ${green.join()} px`).toBeGreaterThan(0.9); // its soft edge takes a few pixels
+    });
+    expect(Math.min(...green), "it is seen").toBeGreaterThan(400);
+  });
+
   it("does not cut an isolated body off at the planes that hold what the user sees", async () => {
     // Close up along the plate's length, from a target 45 mm behind it: with the plate hidden the user sees a speck there,
     // and planes round that alone end short of the plate.

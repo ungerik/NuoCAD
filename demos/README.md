@@ -13,7 +13,7 @@ Never rename or drop a published name. People may still have links to it.
 Every demo is also a test. `tests/sessions-recorded.ts` gives each one the recorded sessions' checks (golden, file round
 trip, backwards, cold, path where its log left steps behind, undo/redo, each sketch opened again and finished unchanged,
 the app's Open, re-record from its calls and the same generated track). `tests/sessions.test.ts` checks that each demo
-has a title, a group and an order, a caption on every step, no refused call, no failed step and no open conflict at
+has a title, a group and an order, a caption on every step and every caption shown, no refused call, no failed step and no open conflict at
 any entry, a track made for its log, its picture drawn again with at most 0.5 % of the pixels moved, and a line in the
 table below. `tests/handover.test.ts` opens each one cut at its first, middle and last step, as Take over does.
 
@@ -50,7 +50,8 @@ gallery's picture of the finished part, drawn from the home view (`src/runtime/t
 generated from the calls (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`): each step's caption, the tool, the dialog
 card (Create Sketch, Extrude, Hole, Emboss, Engrave, Insert SVG and DXF, the canvas dialogs, Interference, Fillet, Chamfer, Shell, Split Body, Combine, Move/Copy, Mirror, Rectangular and Circular Pattern of solids, Pipe, Sweep, Rib, Web, Coil, Thread, Box, Cylinder, Sphere, Torus, the construction planes, axes and points, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane, Section Analysis), the section on show, which no log entry holds, a
 click at every point a sketch command places and one at every face, edge or body a step picks in the model (a pipe's
-or a sweep's path curves and a rib's curves at their middles), so the replay shows
+or a sweep's path curves and a rib's curves at their middles, the points holes are drilled at, the regions embossed, the
+points a canvas is measured by), so the replay shows
 the pointer as it does for a recording made by hand. Recording again keeps voice notes added with
 `bun scripts/project.ts audio` while the log comes out the same, and refuses (`E_AUDIO`) when it changed.
 
@@ -58,12 +59,15 @@ the pointer as it does for a recording made by hand. Recording again keeps voice
 bun scripts/project.ts record demos/<name>.calls.json
 ```
 
+Write points as lists (`[x, y]`, not `{ "x": …, "y": … }`): the pointer and the dialog cards read those only. A call
+that lands no log entry, such as Activate Component, plays no step of its own: its caption is shown with the next one's.
+
 Keep its sketches well conditioned: drawn near their final shape, fixed or dimensioned before a large change. The CLI
 records under Bun and the tests record again under Node; a solve left near a borderline rank (an under-defined sketch
 pulled far, constraints AutoConstrain adds on top of ones that already imply them) can land differently in the last
 digits and fail the re-record check.
 
-Every command a log can hold must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
+Every command that changes a design must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
 that none shows. A new command goes into the demo of its group. `DEMO_UNCOVERED` there lists the commands no demo
 shows yet, each with its reason: `sketch.insert_geometry`, which agents and
 the conversion of solidcraft designs use (no tool in the app draws with it), and `appearance.paste`, which lands the look
@@ -84,8 +88,9 @@ move is meant and say why in the commit.
 | `tracing-a-picture` | Sketch drawing | Insert Canvas, Calibrate Canvas by a line of known length, Straighten Canvas, Edit Canvas, Frame in Sketch, Trace Region, Extrude, Delete of the canvas, an edit of the thickness: a key fob in the shape of a scanned fish |
 | `basic-solids` | Solid modeling | Box, Cylinder, Torus and Sphere each joined to the last, Fillet of the box's upright edges, a Cylinder cut, Edit Feature on the sphere under all of that: a drawer knob |
 | `solid-modeling` | Solid modeling | a sketch on XY, Extrude as a new body, a sketch on a face, Extrude Join and Cut from one sketch, Line and Tangent Arc, Extrude Symmetric, Extrude Intersect with a side profile, Combine Join, Edit Feature, Edit Sketch, Fillet, Undo and Redo, Hole (a blind M4 tapped hole), Chamfer (one pick, the whole rounded outline), Shell (a dust cap, its top open), Design Properties set and one removed: a pillow block |
+| `combining-bodies` | Solid modeling | Box, Sphere as a new body, Combine Intersect, a Sphere cut, Combine Cut with Keep Tools, Cylinder as a new body, Combine Join, Move, an edit of the ball that the die and its nest follow: a die in a stand shaped to it |
 | `holes` | Solid modeling | Box, Fillet of its upright edges, four Points in a sketch, Hole at all four (clearance for M5 socket head screws, counterbored), countersunk holes, an M10 tapped hole and blind pin holes placed on the face, an edit to M6 screws and one of the sketch that moves a hole: a mounting plate |
-| `extrude-extents` | Solid modeling | Extrude by a Distance, Offset Plane, Fillet as a Full Round at both ends of the upper deck, Extrude To Object, Extrude Cut Through All, Extrude with a Taper Angle, Extrude on Two Sides, an edit of the plane's distance that the posts and the cable hole follow: a stand with two decks |
+| `extrude-extents` | Solid modeling | Extrude by a Distance, Offset Plane, Fillet as a Full Round at both ends of the upper deck, Extrude To Object, Extrude Cut through All, Extrude with a Taper Angle, Extrude on Two Sides, an edit of the plane's distance that the posts and the cable hole follow: a stand with two decks |
 | `turning-profiles` | Solid modeling | a sketch on an upright plane, closed Line and a construction Line, Revolve of the half section about that line, a second sketch with 2-Point Rectangle, Revolve Cut of a groove about the first sketch's line, Line, Surface Revolve of the line, Thicken Symmetric, an edit of the Revolve to 270° that the groove follows: a turned candle holder with a shade, cut away |
 | `sweeping-and-lofting` | Solid modeling | sketches on offset planes, 2-Point Rectangle and Center Circles, Loft through a square, a circle and a smaller circle, Line and Center Point Arc for a path on an upright plane, Sweep Join of a disc along it, Surface Loft between two circles, Thicken Symmetric, Surface Sweep of a line round a circle, an edit of the Loft that leaves out a section, the handle following: a jug with a handle and a funnel with a collar |
 | `patterns-of-solids` | Solid modeling | Box, Fillet of its upright edges, a Box cut, Rectangular Pattern of the slot by its picked faces, Cylinder cuts, Chamfer of a screw hole, Circular Pattern of the hole and its chamfer as features about the bore's wall, Cylinder as a new body, Rectangular Pattern of that body as a grid, Edit Feature on the first slot with its copies following: a mounting plate for a stepper motor |
@@ -105,9 +110,10 @@ move is meant and say why in the commit.
 | `shaping-between-bodies` | Surface modeling | a sketch on XY, closed Line, Extrude, Ruled Surface off the top's four edges (a rim, mitred at the corners), sketches on planes across the block, 2-Point Rectangle, Patch, Surface Fillet of a divider into the solid's top face, Surface Chamfer of a second divider, Extrude of a lower pier, Blend from the block's top edge to the pier's (g1), Line, Boundary Surface between two lines with a crown, an edit of the fillet's radius: a display stand with dividers, a bridge and a canopy |
 | `fairing-and-matching` | Surface modeling | sketches on XY, Center Point Arc, Surface Extrude of two arcs into a wall and a panel beside it, Match Surface of the panel onto the wall's end edge (g1), a sketch on an offset plane, Line, Boundary Surface with a crown, Fair Surface of the canopy within 0.5 mm, Edit Feature of the fair's tolerance: a curved panel and a canopy |
 | `components` | Components | Rename root component, New Component, Activate Parent, Move Features, Create Components from Bodies, Move Bodies, Activate Component, Delete Component, Copy Instance (a bolt placed again), Mirror as the same part and as the opposite hand, Part Properties, Appearance on bodies and on components, and Replace Appearance: a mounting assembly organized into components, with four bolts and a pair of hooks, its brackets numbered as one part and its pin purchased, and given its looks |
+| `placing-parts` | Components | New Component, Box, Cylinder, Shell, Copy Instance, Paste New for a part of its own with a slot cut in it, Decal, Move of a placed part, three parts moved into another, Unground, a turn of the tray that they follow, Ground, an edit of the cup that both its places follow: a desk organizer |
 | `materials-and-mass` | Components | New Component, Activate Component, Activate Parent, Cylinder, Box joined, Shell, Sphere and a smaller one cut out of it, Physical Material on bodies, New Physical Material, Edit Physical Material, Delete Physical Material with another in its place, Include in Mass, Mass Override: a desk lamp of a steel foot, an aluminium pole, an oak shade and a glass bulb, its cable left out of the mass |
 | `pipes-and-sweeps` | 3D sketches | 3D Sketch, 3D Line, 3D Arc, 3D Point, 3D Control Point Spline, 3D Spline, Pipe (hollow, joined, then solid along a spline), a sketch on YZ, Center Circle, Sweep joined along a 3D spline: a towel rail with a hook and a brace on a wall plate |
 | `section-analysis` | Inspect | Cylinder as new bodies and cuts, Section Analysis across the part and along its axis with the other side kept, a saved section deleted and one renamed, Edit Feature of the bushing seen in the cut, a sketch inside the part with Slice, 2-Point Rectangle, Revolve Cut of a groove, a second section plane, both saved as one: a bearing housing with a bushing and a shaft, a quarter left standing |
 | `parameters` | Parameters | parameters imported from a table, added, changed, renamed, commented, marked as favorite, moved, deleted and put into groups, Sketch Dimensions by name, a driven dimension named, Extrude, Shell, Box and Rectangular Pattern with expressions, one change that resizes all of it: a drawer organizer |
 | `imported-parts` | Importing | Insert STEP, Remove of a body that is not needed, a sketch on an imported face, Extrude, Hole with a Circular and a Rectangular Pattern, Insert Mesh, Activate Component, Convert Mesh, a Cylinder cut in the converted body, an edit of the wall holes: a mount for a bought stepper motor with a knob on its shaft |
-| `fits-and-clearances` | Inspect | Box, Cylinder as new bodies, cuts and a join, a Torus cut, a press fit and a cast-in guard saved as intended contacts, a clearance requirement with a smallest and a largest gap, a no overlap requirement, a requirement in words, the guard moved and its contact unmarked, a thicker shaft that breaks the requirement and a wider bore that meets it again: a pulley on a shaft in a pressed-in bushing |
+| `fits-and-clearances` | Inspect | Box, Cylinder as new bodies, cuts and a join, a Torus cut, a press fit and a cast-in guard saved as intended contacts, a clearance requirement with a smallest gap, a no overlap requirement, a requirement in words, the guard moved and its contact unmarked, a thicker shaft that breaks the requirement and a wider bore that meets it again: a pulley on a shaft in a pressed-in bushing |

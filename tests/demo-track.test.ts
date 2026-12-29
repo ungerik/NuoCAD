@@ -61,6 +61,7 @@ describe("a demo's generated track", () => {
     // (2026-12-16); seam=dialogOf → dialogFields; no_claim=the To object's label beyond its role.
     const card = (params: Record<string, unknown>) => dialogFields(dialogOf({ op: "solid.extrude", params } as never)!);
     expect(card({ through_all: true, operation: "cut" })).toEqual([["Extent", "Through All"], ["Direction", "One side"], ["Profiles", "All profiles"], ["Operation", "Cut"]]);
+    expect(card({ distance: "height / 2" })).toContainEqual(["Distance", "height / 2"]); // an expression as typed
     expect(card({ extent: "through_all" })).toContainEqual(["Extent", "Through All"]);
     expect(card({ to: { face: { step: "E1", role: "end" } }, to_offset: 2 })).toEqual([["To Object", "Face end"], ["To Offset", "2 mm"], ["Direction", "One side"], ["Profiles", "All profiles"]]);
     expect(card({ distance: 5, distance2: 3, taper: 4, taper2: -2 })).toEqual([["Distance", "5 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Taper Angle", "4 deg"], ["Taper Angle 2", "-2 deg"], ["Profiles", "All profiles"]]);
@@ -99,6 +100,36 @@ describe("a demo's generated track", () => {
     expect([0, 1, 2, 3, 4].map((rev) => stateAt(ev, rev).tool?.tool ?? null)).toEqual([null, "sketch.line", null, null, null]);
     expect([0, 1, 2, 3, 4].map((rev) => stateAt(ev, rev).dialog?.dialog?.kind ?? null)).toEqual(["createSketch", null, null, "extrude", null]);
     expect(ev.some((e) => e.kind === "camera")).toBe(false); // the replay turns to each new feature instead
+  });
+
+  // Value: protects=the caption of a call that lands no log entry (Activate Component) is said with the next step's, and
+  // that of a call that lands several (Insert STEP) stays through all of them; fails_when=one hides another, or a step in
+  // between has none; why_new=Convert Mesh in the demo of imported parts played without its explanation (review of
+  // 2026-12-29); seam=demoTrack → captionFor; no_claim=how long a caption stays on screen.
+  it("says every caption, of calls that land no entry or several", () => {
+    const run = (id: string) => ({ op: "execute", id, params: {} }) as never;
+    const log = ['{"kind":"header"}', ...[1, 2, 3, 4].map((i) => `{"entry":{"operationId":"op-${i}"}}`)].join("\n") + "\n";
+    const steps: DemoStep[] = [
+      { rev: 0, say: "Three at once.", sketch: null, call: run("file.insert_step") },
+      { rev: 3, say: "Go in.", sketch: null, call: run("component.activate") },
+      { rev: 3, say: "Convert it.", sketch: null, call: run("mesh.convert") },
+    ];
+    const r = parseTrack(demoTrack(steps, log), logIdOf(log));
+    if (!r.ok) throw new Error(r.what);
+    expect([1, 2, 3, 4].map((rev) => captionFor(r.events, rev))).toEqual(["Three at once.", "Three at once.", "Three at once.", "Go in. Convert it."]);
+  });
+
+  // Value: protects=a card counts the regions the call takes by itself, a hole in a region left out, as the dialog has
+  // them picked, and says "All profiles" only for "all"; fails_when=an Emboss that keeps a gear's hole open reads as one
+  // that fills it (review of 2026-12-29); why_new=as above; seam=dialogOf → dialogFields; no_claim=which regions they are.
+  it("counts the regions a call without profiles takes", () => {
+    const sketch = { ...XY, stepId: "S1", profiles: [{ material: true, pick: { point: [1, 0] } }, { material: false, pick: { point: [0, 0] } }] };
+    const snap = { steps: [{ stepId: "S1", command: "sketch.create", params: {} }], sketches: [sketch] } as never;
+    const profiles = (params: Record<string, unknown>) => dialogFields(dialogOf({ op: "execute", id: "solid.emboss", params: { depth: 1, ...params } } as never, snap)!).find(([k]) => k === "Profiles")![1];
+    expect(profiles({ sketch: "S1" })).toBe("1");
+    expect(profiles({})).toBe("1"); // the last sketch
+    expect(profiles({ sketch: "S1", profiles: "all" })).toBe("All profiles");
+    expect(profiles({ sketch: "S1", profiles: [0, 1] })).toBe("2");
   });
 
   // Value: protects=the four dialogs D5's demos open have their card: Offset, both Sketch Patterns, Intersect and
@@ -149,10 +180,10 @@ describe("a demo's generated track", () => {
       run("solid.emboss", { sketch: "S1", depth: 1 }),
       run("solid.engrave", { sketch: "S1", curves: ["l1", "l2"], face, tool: { shape: "ball", diameter: 3, depth: 1 } }),
       run("solid.engrave", { sketch: "S1", tool: { shape: "v", angle: 60, depth: 0.5 } }),
-      draw("sketch.insert_svg", { path: "assets/a.svg", name: "Gear", plane: { face }, at: [3, -4], scale: 2, angle: 30 }),
-      draw("sketch.insert_dxf", { path: "assets/a.dxf", plane: "XY", align: "origin" }),
+      draw("sketch.insert_svg", { text: "<svg/>", name: "Gear", plane: { face }, align: "center", at: [3, -4], scale: 2, angle: 30 }),
+      draw("sketch.insert_dxf", { text: "0", plane: "XY" }), // without align it goes in by its own origin
       run("assembly.intended_contact.add", { a: "Pin", b: "Block", reason: "press fit" }),
-      run("requirement.clearance", { prose: "it turns", a: "Pin", b: "Block", min_mm: 0.1, max_mm: 0.2 }),
+      run("requirement.clearance", { prose: "it turns", a: "Pin", b: "Block", min_mm: 0.1 }),
     ];
     const made = calls.map((c) => dialogOf(c as never));
     expect(made[0]).toMatchObject({ kind: "hole" });
@@ -166,8 +197,9 @@ describe("a demo's generated track", () => {
     expect(made[6]).toMatchObject({ kind: "insertSvg", format: "dxf", align: "origin", x: "0", y: "0", scale: "1", angle: "0" });
     expect(dialogFields(made[1]!)).toEqual([["Type", "Deboss"], ["Depth", "0.8 mm"], ["Profiles", "1"], ["Target Face", "end"], ["Angle", "15 deg"]]);
     expect(dialogFields(made[7]!)).toEqual([["Bodies", "All bodies"], ["Clearance", "0"], ["Pair", "Pin · Block"], ["Reason", "press fit"]]);
-    expect(dialogFields(made[8]!)).toEqual([["Bodies", "All bodies"], ["Clearance", "0.2"], ["Pair", "Pin · Block"], ["Minimum gap", "0.1"], ["Requirement", "it turns"]]);
-    // A requirement the dialog cannot make has none.
+    expect(dialogFields(made[8]!)).toEqual([["Bodies", "All bodies"], ["Pair", "Pin · Block"], ["Minimum gap", "0.1"], ["Requirement", "it turns"]]);
+    // A requirement the dialog cannot make has none: one in words, and one with a largest gap.
+    expect(dialogOf(run("requirement.clearance", { prose: "it turns", a: "Pin", b: "Block", min_mm: 0.1, max_mm: 0.2 }) as never)).toBeNull();
     expect(dialogOf(run("requirement.rationale", { prose: "why" }) as never)).toBeNull();
     const log = ['{"kind":"header"}', ...calls.map((_, i) => `{"entry":{"operationId":"op-${i}"}}`)].join("\n") + "\n";
     const steps: DemoStep[] = calls.map((call, rev) => ({ rev, say: "s", sketch: null, call: call as never }));

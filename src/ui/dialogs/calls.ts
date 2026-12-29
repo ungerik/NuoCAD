@@ -194,29 +194,27 @@ function targetFace(v: unknown): Extract<Dialog, { kind: "emboss" }>["face"] {
 
 /** The Emboss dialog's fields for a recorded solid.emboss, but its profiles. */
 export function embossFields(p: Readonly<Record<string, unknown>>): Pick<Extract<Dialog, { kind: "emboss" }>, "face" | "depth" | "mode" | "offsetX" | "offsetY" | "angle"> {
-  const num = (v: unknown, unit: string) => (typeof v === "number" ? `${v} ${unit}` : "");
   return {
     face: targetFace(p["face"]),
-    depth: `${Number(p["depth"])} mm`,
+    depth: fieldText(p["depth"], "mm"),
     mode: p["mode"] === "deboss" ? "deboss" : "emboss",
-    offsetX: num(p["offset_x"], "mm"),
-    offsetY: num(p["offset_y"], "mm"),
-    angle: num(p["angle"], "deg"),
+    offsetX: fieldText(p["offset_x"], "mm"),
+    offsetY: fieldText(p["offset_y"], "mm"),
+    angle: fieldText(p["angle"], "deg"),
   };
 }
 
 /** The Engrave dialog's fields for a recorded solid.engrave. */
 export function engraveFields(p: Readonly<Record<string, unknown>>): Pick<Extract<Dialog, { kind: "engrave" }>, "curves" | "face" | "shape" | "angle" | "tip" | "diameter" | "depth"> {
   const t = (p["tool"] ?? {}) as { shape?: unknown; angle?: unknown; tip_diameter?: unknown; diameter?: unknown; depth?: unknown };
-  const num = (v: unknown, unit: string, empty = "") => (typeof v === "number" ? `${v} ${unit}` : empty);
   return {
     curves: Array.isArray(p["curves"]) ? p["curves"].map(String) : [],
     face: targetFace(p["face"]),
     shape: t.shape === "ball" || t.shape === "flat" ? t.shape : "v",
-    angle: num(t.angle, "deg", "90 deg"),
-    tip: num(t.tip_diameter, "mm"),
-    diameter: num(t.diameter, "mm", "2 mm"),
-    depth: num(t.depth, "mm"),
+    angle: fieldText(t.angle, "deg", "90 deg"),
+    tip: fieldText(t.tip_diameter, "mm"),
+    diameter: fieldText(t.diameter, "mm", "2 mm"),
+    depth: fieldText(t.depth, "mm"),
   };
 }
 

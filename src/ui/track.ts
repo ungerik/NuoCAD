@@ -277,8 +277,7 @@ export function dialogFields(d: Dialog): [string, string][] {
     case "interference":
       return [
         ["Bodies", d.bodies.join(", ") || "All bodies"],
-        ["Clearance", d.clearance],
-        ...([["Pair", d.pair ?? ""], ["Reason", d.reason], ["Minimum gap", d.minimum], ["Requirement", d.prose]] as [string, string][]).filter(([, v]) => v !== ""),
+        ...([["Clearance", d.clearance], ["Pair", d.pair ?? ""], ["Reason", d.reason], ["Minimum gap", d.minimum], ["Requirement", d.prose]] as [string, string][]).filter(([, v]) => v !== ""),
       ];
     case "centerOfMass":
       return [["Bodies", d.bodies.join(", ") || "All bodies"]];
