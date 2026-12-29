@@ -100,6 +100,29 @@ pub fn together(shapes: &[Shape]) -> Result<Shape> {
     if let [one] = shapes { Ok(one.clone()) } else { Ok(compound(shapes)?) }
 }
 
+/// How near a wall OCCT takes a point for one on it (0.001 mm), and a little more.
+pub const ON_WALL_MM: f64 = 1.2e-3;
+/// Whether a point lies too near a wall of one of some shapes to say on which side of it: near it, and not on it.
+pub fn by_a_wall<'a>(shapes: impl IntoIterator<Item = &'a Shape>, p: Vec3) -> Result<bool> {
+    for x in shapes {
+        let far = x.point_distance(p)?;
+        if far > 0.0 && far <= ON_WALL_MM {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The place of the first of some shapes that holds a point.
+pub fn first_holding<'a>(shapes: impl IntoIterator<Item = &'a Shape>, p: Vec3) -> Result<Option<usize>> {
+    for (k, x) in shapes.into_iter().enumerate() {
+        if x.point_distance(p)? < EPS {
+            return Ok(Some(k));
+        }
+    }
+    Ok(None)
+}
+
 /// Whether a point lies inside one of some solids. The one that holds it moves to the front, since the next point is
 /// likely in it as well.
 pub fn inside_any(solids: &mut [Shape], p: Vec3) -> Result<bool> {
@@ -281,7 +304,8 @@ pub fn spread_points(face: &Shape, most: usize) -> Result<Vec<Vec3>> {
     Ok(out)
 }
 
-/// The unit normal at the point of a face's surface nearest `at`. A cone's comes from OCCT with the length of its radius.
+/// The unit normal at the point of a face's surface nearest `at`; zero at the tip of a cone, which has none. A cone's comes
+/// from OCCT with the length of its radius.
 pub fn normal_near(face: &Shape, at: Vec3) -> Result<Vec3> {
     Ok(unit(face.normal_near(at)?))
 }

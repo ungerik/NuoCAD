@@ -3,6 +3,7 @@
 use super::Roled;
 use super::pipe::{in_range, mitred_or_carried, on_plane, too_short};
 use super::planar::pipe_roles;
+use super::turn::outline_middle;
 use super::walls::{Expected, motion_face, moved_cap, sewn_solid};
 use crate::body::Body;
 use crate::boolean::{Made, Operand, boolean, run, run_apart};
@@ -16,13 +17,11 @@ use nuocad_kernel_api::{
     BooleanOperation, Degrees, Frame, NameRule, PrimitiveSolid, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, SweepPath, SweepSection, Topology,
     Vec3,
 };
-use nuocad_kernel_geom::js::{json_numbers, number, rounded, sort_by};
+use nuocad_kernel_geom::js::{json_numbers, number, rounded};
 use nuocad_kernel_geom::mitre::{MitredPath, RunEnd, mitre_cut, mitred_path, mitres_hold};
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::profile;
-use nuocad_kernel_geom::twist::{
-    End, MAX_TWIST_DEG, TwistMotion, at_path_start, centre_of, section_reach, turns_onto_itself, twist_crosses, twist_motion, twisted_loop,
-};
+use nuocad_kernel_geom::twist::{End, MAX_TWIST_DEG, TwistMotion, at_path_start, section_reach, turns_onto_itself, twist_crosses, twist_motion, twisted_loop};
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, length, scale, sub, unit_or_zero};
 use nuocad_kernel_geom_solidcore::space_path::{READS, piece_end, piece_length, piece_numbers, piece_start, piece_tangent};
 use nuocad_kernel_occt::{BooleanKind, Carried, Integration, Pipe, Shape, wire};
@@ -222,7 +221,7 @@ impl Job<'_> {
         }
         let no = |why: String| -> Fault { refused("sweep", why, format!("{}, twisted {} deg", self.summary, number(twist))) };
         let own = &self.section.frame;
-        let frame = at_path_start(&READS, self.pieces, self.orientation, own, centre_of(&self.section.outer, own)).map_err(no)?;
+        let frame = at_path_start(&READS, self.pieces, self.orientation, own, in_space(own, outline_middle(&self.section.outer))).map_err(no)?;
         let reach = section_reach(self.loops.iter().copied(), &frame, piece_start(&self.pieces[0]));
         if (reach * twist.abs() * PI) / 180.0 < LEAST_TWIST_MM {
             return Ok(None);
@@ -287,7 +286,7 @@ impl Job<'_> {
                 let far = |w: usize, f: usize| (dist(faces[f].center, walls[w].center) * 1e5 + 0.5).floor();
                 let mut pairs: Vec<(usize, usize, f64)> =
                     group.iter().flat_map(|w| (0..faces.len()).map(move |f| (*w, f))).map(|(w, f)| (w, f, far(w, f))).collect();
-                sort_by(&mut pairs, |a, b| a.2.total_cmp(&b.2));
+                pairs.sort_by(|a, b| a.2.total_cmp(&b.2));
                 let mut used: HashSet<String> = HashSet::new();
                 for (w, f, _) in pairs {
                     let role = &faces[f].role;
@@ -314,7 +313,7 @@ impl Job<'_> {
 
     /// One loop of a twisted sweep's section as a solid.
     fn twist_loop(&self, section: &ProfileLoop, motion: &TwistMotion, frame: &Frame, names: &[String]) -> Result<Roled> {
-        let made = twisted_loop(motion, frame, section).map_err(|why| self.not_built(why))?;
+        let made = twisted_loop(motion, frame, section).map_err(|why| refused("sweep", why, self.summary.clone()))?;
         let mut walls = Vec::new();
         for (w, name) in made.walls.iter().zip(names) {
             walls.push((motion_face("sweep", name, &w.poles, &w.curve, &w.motion)?, name.clone()));

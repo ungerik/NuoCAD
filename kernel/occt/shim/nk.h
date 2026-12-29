@@ -211,8 +211,9 @@ int nk_box_apart(const nk_box* a, const nk_box* b);
 void nk_box_free(nk_box* made);
 
 /* How two shapes lie to each other. `done`: whether OCCT found an answer; `solutions`: at how many places they are
- * nearest; `inner`: whether one lies inside the other. `distance` is written only where there is one. */
-int nk_distance(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner);
+ * nearest; `inner`: whether one lies inside the other. `distance` is written only where there is one, and the first
+ * of the places: `from3` on `a`, `to3` on `b`. Both can be null. */
+int nk_distance(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner, double* from3, double* to3);
 /* How far a point is from a shape; `done` as above. */
 int nk_point_distance(const nk_shape* shape, const double* point3, int* done, double* distance);
 int nk_point_inside(const nk_shape* solid, const double* point3, int* out);
@@ -431,8 +432,6 @@ int nk_edge_beziers(const nk_shape* edge, uint32_t* pieces, uint32_t* degree, in
 /* Whether a part runs in its body the way it was made. */
 int nk_is_forward(const nk_shape* shape, int* out);
 int nk_sphere_radius(const nk_shape* face, double* out);
-/* The first of the places at which two shapes are nearest: `from3` on `a`, `to3` on `b`. The rest as nk_distance has it. */
-int nk_nearest_pair(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner, double* from3, double* to3);
 
 /* ---- Triangles ---- */
 

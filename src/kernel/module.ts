@@ -46,10 +46,15 @@ const facesWord = (faces: readonly number[] | "all"): string => (faces === "all"
 const frameNumbers = (f: Frame): readonly number[] => [...f.origin, ...f.xDir, ...f.yDir, ...f.normal];
 const segmentNumbers = (s: ProfileSegment): readonly unknown[] => Object.values(s).flat(3) as unknown[];
 const spanNumbers = (span: RevolveSpan): readonly number[] => ("toPoint" in span ? span.toPoint : "toPlane" in span ? [...span.toPlane.origin, ...span.toPlane.normal] : [span.start, span.sweep]);
+/** How far a revolve turns, as its refusals say it (span_text in kernel/ops/src/sweeps/turn.rs). */
+const spanText = (span: RevolveSpan): string =>
+  "sweep" in span ? `from ${span.start}° through ${span.sweep}°` : "toPoint" in span ? `to [${span.toPoint.map((x) => Number(x.toFixed(6))).join(", ")}]` : "to a plane";
+
 const profileSegments = (profiles: readonly Profile[]): readonly ProfileSegment[] => profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
 /** The last number that the module's own can be, for one that counts no face: no body has that many. */
 const NO_FACE = 2 ** 32 - 1;
-const place = (face: number): number => (Number.isInteger(face) && face >= 0 && face < NO_FACE ? face : NO_FACE);
+// Adding 0 makes -0 a 0, which is the only one of the two that is a whole number to the module.
+const place = (face: number): number => (Number.isInteger(face) && face >= 0 && face < NO_FACE ? face + 0 : NO_FACE);
 
 /** A method and its request, which names the bodies already: whatever is wrong with one of them has been said. */
 interface Asked<M extends Method> { readonly method: M; readonly request: Request }
@@ -158,7 +163,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
-    return this.run(this.ask("faceSetTool", body, faces.map(place), roles), `${faces.length} faces`);
+    const asked = this.ask("faceSetTool", body, faces, roles), summary = `${faces.length} faces`;
+    this.countFaces(faces, "faceSetTool", "the body", summary);
+    return this.run(asked, summary);
   }
 
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {
@@ -224,7 +231,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   smoothFaces(body: Body, index: number): number[] {
-    return this.run(this.ask("smoothFaces", body, place(index)), `face ${index}`);
+    const asked = this.ask("smoothFaces", body, index);
+    this.countFaces([index], "smoothFaces", "the body", `face ${index}`);
+    return this.run(asked, `face ${index}`);
   }
 
   holds(body: Body, at: Vec3): boolean {
@@ -238,10 +247,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance {
     const summary = `two bodies${aFaces ? `, ${aFaces.length} face(s) of the first` : ""}${bFaces ? `, ${bFaces.length} face(s) of the second` : ""}${shift ? `, the first moved by ${JSON.stringify(shift)}` : ""}`;
     const asked = this.ask("distance", a, b, aFaces, bFaces, shift);
-    for (const [faces, which] of [[aFaces, "first"], [bFaces, "second"]] as const) {
-      const bad = faces?.find((k) => place(k) !== k);
-      if (bad !== undefined) this.refuse("distance", `the ${which} body has no face ${bad}`, summary);
-    }
+    this.countFaces(aFaces ?? [], "distance", "the first body", summary);
+    this.countFaces(bFaces ?? [], "distance", "the second body", summary);
     return this.run(asked, summary);
   }
 
@@ -292,7 +299,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   revolveSheet(chains: readonly SegmentChain[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
     this.alive("revolveSheet");
-    const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves`;
+    const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves, ${spanText(span)}`;
     this.finite([...spanNumbers(span), ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
     return this.run(this.ask("revolveSheet", chains, frame, axis, span, options), summary, "revolve");
   }
@@ -458,7 +465,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   revolveProfiles(profiles: readonly Profile[], frame: Frame, axis: PlanarAxis, span: RevolveSpan): { body: Body; topology: Topology } {
-    const segments = profileSegments(profiles), summary = `${profiles.length} profile(s), ${segments.length} curves`;
+    const segments = profileSegments(profiles), summary = `${profiles.length} profile(s), ${segments.length} curves, ${spanText(span)}`;
     this.finite([...spanNumbers(span), ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
     return this.run(this.ask("revolveProfiles", profiles, frame, axis, span), summary, "revolve");
   }
@@ -578,6 +585,12 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
       this.finite(tool.along, operation, "the direction the curves are swept along must not be zero", summary);
       this.finite([...frameNumbers(tool.frame), ...tool.chains.flat().flatMap(segmentNumbers)], operation, "the curves and their plane must be finite", summary);
     }
+  }
+
+  /** The same, naming the number: `whose` body has no such face. */
+  private countFaces(faces: readonly number[], operation: string, whose: string, input: string): void {
+    const bad = faces.find((k) => place(k) !== k);
+    if (bad !== undefined) this.refuse(operation, `${whose} has no face ${bad}`, input);
   }
 
   private finite(numbers: readonly unknown[], operation: string, detail: string, input: () => string): void {

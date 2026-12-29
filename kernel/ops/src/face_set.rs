@@ -8,7 +8,7 @@ use crate::extended::{centre_of, extended_face, reach_past};
 use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::fillet::features::{Feature, Opening, feature_solid, push_new};
 use crate::fillet::places::{Owned, edge_owners};
-use crate::parts::{Places, faces_of, inside_point, normal_near, solid_count};
+use crate::parts::{Places, faces_of, first_holding, inside_point, normal_near, solid_count};
 use crate::trace;
 use nuocad_kernel_api::FaceSetRefusal;
 use nuocad_kernel_geom::points::EPS;
@@ -418,28 +418,14 @@ fn read_cell(
     for f in faces_of(cell)? {
         let at = inside_point(&f)?;
         let out = normal_near(&f, at)?;
-        let mut wall = None;
-        for k in own {
-            if net.faces[*k].point_distance(at)? < EPS {
-                wall = Some(*k);
-                break;
-            }
-        }
-        if let Some(k) = wall {
+        if let Some(k) = first_holding(own.iter().map(|k| &net.faces[*k]), at)?.map(|i| own[i]) {
             let recess = dot(normal_near(&net.faces[k], at)?, out) < 0.0;
             areas[usize::from(!recess)] += f.area()?;
             names.push(roles[k].clone());
             continue;
         }
-        let mut next = None;
-        for (k, s) in surfaces {
-            if s.point_distance(at)? < EPS {
-                next = Some(*k);
-                break;
-            }
-        }
         // A picked face beside an open cell is missing from the area the cells have.
-        let Some(face) = next else { return Ok(None) };
+        let Some(face) = first_holding(surfaces.iter().map(|s| &s.1), at)?.map(|i| surfaces[i].0) else { return Ok(None) };
         let there = &net.faces[face];
         outward.push(Outward { face, same: dot(normal_near(there, at)?, out) > 0.0, on: if there.point_distance(at)? < EPS { f.area()? } else { 0.0 } });
         names.push(cap(face));

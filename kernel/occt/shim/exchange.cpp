@@ -92,7 +92,7 @@ const uint8_t* nk_bytes_data(const nk_bytes* bytes, uint32_t* length) {
   *length = static_cast<uint32_t>(bytes->data.size());
   return reinterpret_cast<const uint8_t*>(bytes->data.data());
 }
-void nk_bytes_free(nk_bytes* bytes) { delete bytes; }
+NK_FREE(nk_bytes)
 
 int nk_write(const nk_shape* const* shapes, uint32_t count, nk_bytes** out) {
   NK_RECIPE({
@@ -163,7 +163,7 @@ int nk_step_read(const uint8_t* data, uint32_t length, int* readable, nk_shape**
   });
 }
 
-void nk_step_free(nk_step* step) { delete step; }
+NK_FREE(nk_step)
 
 int nk_step_entities(nk_step* step, const nk_shape* const* solids, uint32_t solid_count, const nk_shape* const* shells, uint32_t shell_count, uint32_t* out) {
   NK_RECIPE({

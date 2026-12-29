@@ -10,10 +10,10 @@
 //! derivatives exact at every knot (as helix.rs does for a coil).
 
 use crate::helix::{Along, Jet, SectionCurve, TAU, quintic_poles, section_curves, section_polygon};
-use crate::js::{hypot, number, rounded, sort_by, to_precision};
+use crate::js::{Extreme, hypot, number, rounded, to_precision};
 use crate::path::Reads;
 use crate::polygon::inside_polygon;
-use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit};
+use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit_or_nan as unit};
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -34,7 +34,7 @@ pub fn twist_walls_error(loops: &[usize], pieces: usize, twist_deg: f64, operati
     }
     let alone = operation == "new" && loops.len() == 1;
     let curves: usize = loops.iter().sum();
-    let turns = (twist_deg.abs() / 360.0).max(1.0);
+    let turns = (twist_deg.abs() / 360.0).most(1.0);
     let most = if alone { 2.0 * MAX_TOOL_WALLS } else { MAX_TOOL_WALLS };
     let walls = curves * pieces;
     if walls as f64 * turns <= most {
@@ -56,7 +56,7 @@ const MIN_SPANS: f64 = 8.0;
 /// How far the motion's B-spline may be from the motion (mm): a tenth of what the walls are sewn within.
 const MOTION_MM: f64 = 1e-6;
 /// The most spans the motion takes along one piece of the path.
-const MAX_SPANS: usize = 4096;
+const MAX_SPANS: f64 = 4096.0;
 /// Stations a span: where the motion is compared with its B-spline and the volume is summed (Simpson: an even number).
 const STATIONS: usize = 4;
 /// How far the sections of two pieces of the path may be apart where the pieces meet (mm).
@@ -174,7 +174,7 @@ pub fn curve_jets(piece: &SpacePiece, w: f64) -> Jets {
                     }
                 }
                 *h = c.first().copied().unwrap_or_default().map(|v| v * f);
-                f *= (points.len() as f64 - 1.0 - k as f64).max(0.0);
+                f *= (points.len() as f64 - 1.0 - k as f64).most(0.0);
                 net = net.windows(2).map(|n| std::array::from_fn(|m| n[1][m] - n[0][m])).collect();
             }
             let at = |k: usize| [h[k][0], h[k][1], h[k][2]];
@@ -359,7 +359,7 @@ pub fn twist_motion(read: &Reads, pieces: &[SpacePiece], orientation: &SweepOrie
     let closed = len3(sub(curve_jets(last, 1.0).p, curve_jets(first, 0.0).p)) < JOINT_MM;
     let corner = |a: Vec3, b: Vec3, at: Vec3| -> Result<(), String> {
         let bend = turn_between(a, b);
-        if parallel || bend * reach.max(1e-3) <= JOINT_MM {
+        if parallel || bend * reach.most(1e-3) <= JOINT_MM {
             return Ok(());
         }
         let degrees = to_precision((bend * 180.0) / PI, 3);
@@ -386,16 +386,17 @@ pub fn twist_motion(read: &Reads, pieces: &[SpacePiece], orientation: &SweepOrie
                 turn += turn_between((read.tangent)(piece, f64::from(i) / 64.0), (read.tangent)(piece, f64::from(i + 1) / 64.0));
             }
         }
-        let mut spans = ((turn / TAU) * SPANS_PER_TURN - 1e-9).ceil().max(MIN_SPANS) as usize;
+        let mut spans = ((turn / TAU) * SPANS_PER_TURN - 1e-9).ceil().most(MIN_SPANS);
         let made = loop {
-            if spans > MAX_SPANS {
+            // Refused as well where a direction along the path is not a number.
+            if spans.is_nan() || spans > MAX_SPANS {
                 return Err("the path bends too sharply for the twist to follow it".into());
             }
-            let made = piece_motion(piece, spans, &Course { parallel, d, t0, angle, total }, r, run);
+            let made = piece_motion(piece, spans as usize, &Course { parallel, d, t0, angle, total }, r, run);
             if motion_error(&made.0, reach) <= MOTION_MM {
                 break made;
             }
-            spans *= 2;
+            spans *= 2.0;
         };
         out.push(made.0);
         r = made.1;
@@ -476,7 +477,7 @@ fn motion_error(m: &PieceMotion, reach: f64) -> f64 {
         for i in 1..STATIONS {
             let s = &m.states[k * STATIONS + i];
             let off = |x: &VecJet, y: &VecJet, z: Vec3| len3(sub(quintic_at(x, y, h, i as f64 / STATIONS as f64), z));
-            worst = worst.max(
+            worst = worst.most(
                 off(&a.p, &b.p, s.p[0]) + reach * (off(&a.e[0], &b.e[0], s.e[0][0]) + off(&a.e[1], &b.e[1], s.e[1][0]) + off(&a.e[2], &b.e[2], s.e[2][0])),
             );
         }
@@ -550,7 +551,7 @@ fn area_of(curves: &[SectionCurve]) -> (f64, Vec2) {
 /// How far a section reaches from a point, by its curves' poles.
 pub fn section_reach<'a>(loops: impl IntoIterator<Item = &'a ProfileLoop>, frame: &Frame, from: Vec3) -> f64 {
     let poles = loops.into_iter().flat_map(section_curves).flat_map(|c| c.poles);
-    poles.fold(0.0, |most, p| most.max(len3(sub(in_plane(frame, p), from))))
+    poles.fold(0.0, |most, p| most.most(len3(sub(in_plane(frame, p), from))))
 }
 
 /// One loop of the section on `frame`, carried along the path, or why it sweeps no solid.
@@ -646,7 +647,8 @@ fn closes(curves: &[SectionCurve], first: impl Fn(Vec2) -> Vec3, last: impl Fn(V
 /// The convex hull of points in a plane.
 fn hull(points: &[Vec2]) -> Vec<Vec2> {
     let mut p = points.to_vec();
-    sort_by(&mut p, |a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    // -0 and 0 are one place: adding 0 makes them one number.
+    p.sort_by(|a, b| (a[0] + 0.0).total_cmp(&(b[0] + 0.0)).then((a[1] + 0.0).total_cmp(&(b[1] + 0.0))));
     let half = |from: &mut dyn Iterator<Item = &Vec2>| {
         let mut out: Vec<Vec2> = Vec::new();
         for q in from {
@@ -688,11 +690,11 @@ fn outer_hull(section: &ProfileLoop) -> Vec<Vec2> {
     for (k, from) in kept.iter().enumerate() {
         let to = kept.get(k + 1).copied().unwrap_or(n);
         for i in from + 1..to {
-            missed = missed.max(away(all[i], all[*from], all[to % n]));
+            missed = missed.most(away(all[i], all[*from], all[to % n]));
         }
     }
     // A curve bulges past the chord between two points along it a quarter as far as past the chord over both.
-    let bulge = outline.iter().flat_map(|c| c.windows(3)).fold(0.0, |most: f64, w| most.max(away(w[1], w[0], w[2]))) / 4.0;
+    let bulge = outline.iter().flat_map(|c| c.windows(3)).fold(0.0, |most: f64, w| most.most(away(w[1], w[0], w[2]))) / 4.0;
     widened(&kept.iter().map(|i| all[*i]).collect::<Vec<_>>(), missed + if bulge > 1e-12 { 1.1 * bulge } else { 0.0 })
 }
 
@@ -718,7 +720,7 @@ fn leaves_its_plane(a: &State, b: &State, h: f64, normal: Vec3, corners: &[Vec3]
         }
         out
     });
-    let slow = 1e-9 * len3(a.p[1]).max(len3(b.p[1]));
+    let slow = 1e-9 * len3(a.p[1]).most(len3(b.p[1]));
     fn positive(c: [f64; 10], slow: f64, depth: usize) -> bool {
         if !(c[0] > slow && c[9] > slow) {
             return false;
@@ -754,7 +756,7 @@ fn widened(points: &[Vec2], by: f64) -> Vec<Vec2> {
     };
     let moved = |(i, p): (usize, &Vec2)| {
         let (a, b) = (out((i + n - 1) % n), out(i));
-        let k = by / (1.0 + a[0] * b[0] + a[1] * b[1]).max(0.1);
+        let k = by / (1.0 + a[0] * b[0] + a[1] * b[1]).most(0.1);
         [p[0] + k * (a[0] + b[0]), p[1] + k * (a[1] + b[1])]
     };
     points.iter().enumerate().map(moved).collect()
@@ -766,7 +768,7 @@ fn round_hull(points: &[Vec2]) -> Vec<Vec2> {
     let angle = |i: usize| (i as f64 * TAU) / N as f64;
     let reach: [f64; N] = std::array::from_fn(|i| {
         let (c, s) = (angle(i).cos(), angle(i).sin());
-        points.iter().fold(f64::NEG_INFINITY, |most, p| most.max(p[0] * c + p[1] * s))
+        points.iter().fold(f64::NEG_INFINITY, |most, p| most.most(p[0] * c + p[1] * s))
     });
     let side = TAU / N as f64;
     let corner = |i: usize| {
@@ -814,7 +816,7 @@ impl Search<'_> {
         if let Some(seen) = self.slices.borrow().get(&w.to_bits()) {
             return seen.clone();
         }
-        let k = (total - 1.0).min(w.floor());
+        let k = (total - 1.0).least(w.floor());
         let piece = &self.m.pieces[k as usize];
         let f = (w - k) * piece.spans as f64;
         let i = (piece.spans - 1).min(f as usize);
@@ -842,7 +844,7 @@ impl Search<'_> {
         s.speed.get_or_init(|| {
             let (a, b, h, u) = &s.span;
             let e = 1e-4;
-            let (lo, hi) = ((u - e).max(0.0), (u + e).min(1.0));
+            let (lo, hi) = ((u - e).most(0.0), (u + e).least(1.0));
             let rate = |a: &VecJet, b: &VecJet| scale(sub(quintic_at(a, b, *h, hi), quintic_at(a, b, *h, lo)), 1.0 / ((hi - lo) * h));
             let (dp, de) = (rate(&a.p, &b.p), std::array::from_fn(|j| rate(&a.e[j], &b.e[j])));
             self.corners.iter().map(|c| unit(add(dp, combine(de, *c)))).collect()
@@ -862,8 +864,8 @@ impl Search<'_> {
         while k < b {
             let at = if k >= self.total() { k - self.total() } else { k };
             let n = (self.m.pieces[at as usize].spans * STATIONS) as f64;
-            let last = ((b - k) * n).floor().min(n);
-            let mut i = ((a - k) * n).ceil().max(0.0);
+            let last = ((b - k) * n).floor().least(n);
+            let mut i = ((a - k) * n).ceil().most(0.0);
             while i <= last {
                 out.push(self.slice(k + i / n));
                 i += 1.0;
@@ -879,7 +881,7 @@ impl Search<'_> {
     }
     fn in_order(&self, all: &[Rc<Slice>], a: f64, b: f64) -> bool {
         let mid = self.slice((a + b) / 2.0).normal;
-        let tilt = all.iter().fold(0.0, |most: f64, s| most.max(dot(s.normal, mid).min(1.0).acos()));
+        let tilt = all.iter().fold(0.0, |most: f64, s| most.most(dot(s.normal, mid).least(1.0).acos()));
         if !(tilt < PI / 3.0) {
             return false;
         }
@@ -897,7 +899,7 @@ impl Search<'_> {
         }
         let mid = self.slice((a + b) / 2.0);
         let all = self.inside(a, b).into_iter().chain(self.stations(a, b));
-        let far = all.fold(0.0, |far: f64, s| s.round.iter().zip(&mid.round).fold(far, |f, (q, m)| f.max(len3(sub(*q, *m)))));
+        let far = all.fold(0.0, |far: f64, s| s.round.iter().zip(&mid.round).fold(far, |f, (q, m)| f.most(len3(sub(*q, *m)))));
         let most = 1.1 * far;
         self.spreads.borrow_mut().insert(key, most);
         most
@@ -1013,7 +1015,7 @@ pub fn at_path_start(read: &Reads, pieces: &[SpacePiece], orientation: &SweepOri
     let n = unit(frame.normal);
     let height = |q: Vec3| dot(sub(q, frame.origin), n);
     let total = pieces.iter().fold(0.0, |s, p| s + length_between(p, 0.0, 1.0));
-    if height(curve_jets(&pieces[0], 0.0).p).abs() <= (total * 1e-9).max(1e-9) {
+    if height(curve_jets(&pieces[0], 0.0).p).abs() <= (total * 1e-9).most(1e-9) {
         return Ok(*frame);
     }
     let point = |k: usize, w: f64| curve_jets(&pieces[k], w).p;
@@ -1053,7 +1055,7 @@ pub fn at_path_start(read: &Reads, pieces: &[SpacePiece], orientation: &SweepOri
     } else {
         // No crossing: the point of the path nearest the profile.
         let (k, w, _) = nearest;
-        let (mut lo, mut hi) = ((w - 1.0 / 32.0).max(0.0), (w + 1.0 / 32.0).min(1.0));
+        let (mut lo, mut hi) = ((w - 1.0 / 32.0).most(0.0), (w + 1.0 / 32.0).least(1.0));
         for _ in 0..60 {
             let (a, b) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
             if away(k, a) < away(k, b) {
@@ -1167,7 +1169,7 @@ pub fn runs_into_itself(read: &Reads, pieces: &[SpacePiece], orientation: &Sweep
     let states: Vec<&State> = m.pieces.iter().enumerate().flat_map(|(i, p)| p.states.iter().skip(usize::from(i > 0))).collect();
     let steps: Vec<f64> = (0..states.len()).map(|i| if i > 0 { len3(sub(states[i].p[0], states[i - 1].p[0])) } else { 0.0 }).collect();
     let normals: Vec<Vec3> = states.iter().map(|s| normal_at(s, normal)).collect();
-    let margin = CLEAR_MM.max(0.01 * reach);
+    let margin = CLEAR_MM.most(0.01 * reach);
     // Where a point of the world lies in the section at a station, in the section's own sketch.
     let in_section = |s: &State, w: Vec3| -> Vec2 {
         let d = sub(w, s.p[0]);
@@ -1207,4 +1209,24 @@ pub fn runs_into_itself(read: &Reads, pieces: &[SpacePiece], orientation: &Sweep
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hull_keeps_its_corner_where_a_zero_has_a_sign() {
+        let corners = [[0.0, 1.0], [10.0, 0.0], [10.0, 10.0], [0.0, 5.0]];
+        for left in [0.0, -0.0] {
+            assert_eq!(hull(&[[left, 5.0], [0.0, 1.0], [0.0, 3.0], [10.0, 0.0], [10.0, 10.0]]), corners);
+        }
+    }
+
+    /// As the TypeScript does: its `unit` answers NaN where the direction runs along the path, and no limit holds for that.
+    #[test]
+    fn a_vector_without_a_direction_is_not_a_number() {
+        assert!(unit([0.0; 3]).iter().all(|x| x.is_nan()));
+        assert!(0.0.most(f64::NAN).is_nan() && f64::NAN.least(1.0).is_nan());
+    }
 }

@@ -15,3 +15,4 @@ pub mod polygon;
 pub mod profile;
 pub mod twist;
 pub mod vec3;
+pub mod windings;

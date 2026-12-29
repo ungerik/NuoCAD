@@ -5,27 +5,21 @@ use crate::edges::known_curve;
 use crate::fault::{Explain, Result, refused};
 use crate::fillet::places::edge_owners;
 use crate::names::{face, face_mids, named_topology};
-use crate::parts::{edges_of, faces_of, inside_point, normal_near, size_of};
+use crate::overlay::ON_FACE_MM;
+use crate::parts::{edges_of, faces_of, first_holding, inside_point, normal_near, size_of};
 use crate::surfaces::circle_at;
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM};
 use nuocad_kernel_api::{Axis, FaceAmong, FaceDescriptor, FaceGeometry, NearestPoint, Plane, SurfaceKind, Topology, Vec3};
 use nuocad_kernel_geom::js::{json_numbers, number};
 use nuocad_kernel_geom::points::EPS;
-use nuocad_kernel_geom::vec3::{dist, dot, length, scale, sub, unit_or_zero};
+use nuocad_kernel_geom::vec3::{dist, dot, length, scale, sub, unit};
 use nuocad_kernel_occt::{Code, Kind, Shape, Shapes, Surface, face_on, prism};
 use std::f64::consts::PI;
 
-/// How near a point must be to lie on a face among others.
-const ON_FACE_MM: f64 = 2e-7;
-
 /// The first face that holds a point.
 fn face_at(shape: &Shape, at: Vec3) -> Result<Option<Shape>> {
-    for f in faces_of(shape)? {
-        if f.point_distance(at)? < EPS {
-            return Ok(Some(f));
-        }
-    }
-    Ok(None)
+    let faces = faces_of(shape)?;
+    Ok(first_holding(&faces, at)?.and_then(|k| faces.into_iter().nth(k)))
 }
 
 pub fn face_inside(shape: &Shape, index: u32) -> Result<Option<Vec3>> {
@@ -65,8 +59,7 @@ pub fn smooth_faces(shape: &Shape, index: u32) -> Result<Vec<u32>> {
                     continue;
                 }
                 let Some(shared) = mids[a].iter().find(|m| mids[b].iter().any(|q| dist(**m, *q) < EPS)) else { continue };
-                let normal = |k: usize| -> Result<Vec3> { Ok(unit_or_zero(faces[k].normal_near(*shared)?)) };
-                if dot(normal(a)?, normal(b)?) > 1e-3_f64.cos() {
+                if dot(normal_near(&faces[a], *shared)?, normal_near(&faces[b], *shared)?) > 1e-3_f64.cos() {
                     out.push(b);
                 }
             }
@@ -109,7 +102,7 @@ fn described(f: &Shape) -> Result<FaceDescriptor> {
     let (axis, radius) = match kind {
         SurfaceKind::Cylinder => {
             let c = f.cylinder()?;
-            (Some(Axis { origin: c.origin, direction: unit_or_zero(c.axis) }), Some(c.radius))
+            (Some(Axis { origin: c.origin, direction: unit(c.axis) }), Some(c.radius))
         }
         SurfaceKind::Sphere => (None, Some(f.sphere_radius()?)),
         SurfaceKind::Cone | SurfaceKind::Torus => {
@@ -118,7 +111,7 @@ fn described(f: &Shape) -> Result<FaceDescriptor> {
             let is_cone = kind == SurfaceKind::Cone;
             let range = f.whole_range()?;
             let (first, along) = (circle_at(f, &range, 0.0)?, circle_at(f, &range, if is_cone { 10.0 } else { PI / 2.0 })?);
-            let axis = Axis { origin: first.0, direction: unit_or_zero(sub(along.0, first.0)) };
+            let axis = Axis { origin: first.0, direction: unit(sub(along.0, first.0)) };
             (Some(axis), Some(if is_cone { first.1 } else { along.1 }))
         }
         SurfaceKind::Plane | SurfaceKind::BSpline | SurfaceKind::Other => (None, None),
@@ -161,22 +154,21 @@ pub fn faces_among(shape: &Shape, indices: &[u32]) -> Result<Vec<FaceAmong>> {
                 beside[*a].extend(x.faces.iter().filter(|b| *b != a).map(|b| *b as u32));
             }
         }
+        for near in &mut beside {
+            near.sort_unstable();
+            near.dedup();
+        }
         let inside = indices.iter().map(|k| inside_point(&all[*k as usize])).collect::<Result<Vec<_>>>()?;
         let mut out = Vec::new();
         for (i, k) in indices.iter().enumerate() {
             let f = &all[*k as usize];
-            let mut near = std::mem::take(&mut beside[*k as usize]);
-            // Asked for twice, a face has the same neighbours twice.
-            near.sort_unstable();
-            near.dedup();
-            beside[*k as usize].clone_from(&near);
             let from = f.surface_point([0.0, 0.0])?;
             let axis = |to: Vec3| -> Vec3 {
                 let d = sub(to, from);
-                if length(d) > MIN_LENGTH_MM { unit_or_zero(d) } else { [0.0; 3] }
+                if length(d) > MIN_LENGTH_MM { unit(d) } else { [0.0; 3] }
             };
             let axes = [axis(f.surface_point([1.0, 0.0])?), axis(f.surface_point([0.0, 1.0])?)];
-            out.push(FaceAmong { inside: inside[i], area: f.area()?, round: round_it(f, i, &inside)?, beside: near, axes });
+            out.push(FaceAmong { inside: inside[i], area: f.area()?, round: round_it(f, i, &inside)?, beside: beside[*k as usize].clone(), axes });
         }
         Ok(out)
     };
@@ -223,7 +215,7 @@ pub fn face_slab(shape: &Shape, at: Vec3, from: f64, to: f64) -> Result<(Shape, 
         if !f.is_plane()? {
             return Err(refuse(format!("the face is {}, not flat", f.surface()?.name().to_lowercase())));
         }
-        let normal = unit_or_zero(f.normal()?);
+        let normal = unit(f.normal()?);
         // The face moved off itself by `from`, then swept to `to`: a prism of its outline with its holes.
         let moved = f.translated(scale(normal, from))?;
         Ok((prism(&moved, scale(normal, to - from))?, normal))

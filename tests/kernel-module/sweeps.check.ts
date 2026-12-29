@@ -43,6 +43,23 @@ describe("a full turn", () => {
   });
 });
 
+describe("a twisted sweep whose path crosses the profile's plane twice", () => {
+  it("starts where the path is nearest to the middle of the outline's points, as on today's adapter", async () => {
+    const kernel = await openModule(), today = await initReplicadKernel();
+    // The round end holds most of the points, so their middle lies nearer the second crossing (x = 12), the area's the first.
+    const outer: ProfileLoop = { segments: [
+      { kind: "line", from: [0.5, 0], to: [9.5, 0], curveId: "a" }, { kind: "arc", from: [9.5, 0], to: [9.5, 2], center: [9.5, 1], mid: [10.5, 1], ccw: true, curveId: "b" },
+      { kind: "line", from: [9.5, 2], to: [0.5, 2], curveId: "c" }, { kind: "line", from: [0.5, 2], to: [0.5, 0], curveId: "d" },
+    ] };
+    const line = (x: number, from: number, to: number) => ({ kind: "line", from: [x, 0, from], to: [x, 0, to], curveId: "p" }) as const;
+    const half = (x: number, z: number, radius: number, start: number) => ({ kind: "arc", center: [x, 0, z], x: [1, 0, 0], y: [0, 0, 1], radius, start, end: start + 180, curveId: "p" }) as const;
+    const pieces = [line(0, -2, 2), half(-15, 2, 15, 0), line(-30, 2, -2), half(-9, -2, 21, 180), line(12, -2, 2)];
+    const [there, here] = [today, kernel].map((k) => k.measure(k.sweepPath({ frame: FLAT, outer, holes: [] }, { pieces }, "perpendicular", 5).body).volume_mm3);
+    expect(there).toBeCloseTo(1632.0255, 3);
+    expect(here).toBeCloseTo(there!, 3);
+  });
+});
+
 describe("the history of a sweep", () => {
   it("says whether the kernel's own record or a point of the face names a wall, and that no body went in", async () => {
     const kernel = await openModule(), square = plate(4, 4, []), up = { kind: "line", from: [2, 2, 0], to: [2, 2, 20], curveId: "p" } as const;

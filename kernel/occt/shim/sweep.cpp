@@ -35,9 +35,11 @@
 
 struct nk_pipe {
   BRepOffsetAPI_MakePipeShell builder;
+  nk::Counted counted{};
 };
 struct nk_loft {
   BRepOffsetAPI_ThruSections builder;
+  nk::Counted counted{};
 };
 
 namespace {
@@ -100,7 +102,7 @@ int nk_pipe_ends(nk_pipe* made, nk_shape** first, nk_shape** last) {
   });
 }
 
-void nk_pipe_free(nk_pipe* made) { delete made; }
+NK_FREE(nk_pipe)
 
 int nk_turned(const nk_shape* shape, const double* origin, const double* axis, double angle, nk_shape** out) {
   NK_RECIPE({
@@ -145,7 +147,7 @@ int nk_loft_wall(const nk_loft* made, const nk_shape* edge, nk_shape** out) {
   NK_RECIPE({ *out = some(made->builder.GeneratedFace(edge->shape)); });
 }
 
-void nk_loft_free(nk_loft* made) { delete made; }
+NK_FREE(nk_loft)
 
 int nk_spline_face(const double* poles, const double* weights, uint32_t rows, uint32_t columns, const double* u_knots, const int* u_repeats, uint32_t u_count, int u_degree, const double* v_knots, const int* v_repeats, uint32_t v_count, int v_degree, nk_shape** out) {
   NK_RECIPE({

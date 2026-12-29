@@ -126,6 +126,6 @@ int nk_splitter_image(nk_splitter* made, const nk_shape* part, nk_shapes** out) 
   });
 }
 
-void nk_splitter_free(nk_splitter* made) { delete made; }
+NK_FREE(nk_splitter)
 
 } // extern "C"

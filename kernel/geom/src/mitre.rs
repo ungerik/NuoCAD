@@ -8,12 +8,12 @@
 //! meets it face to face. So a stretch shorter than its mitres take keeps what lies between their planes and no more, and
 //! runs that pass through each other are joined into one solid.
 
-use crate::js::{hypot, rounded};
+use crate::js::{Extreme, hypot, rounded};
 use crate::path::Reads;
 use crate::twist::{
     CORNER_TURN, apart, at_path_start, carried_frame, centre_of, in_plane, outline_points, tangent_of, turn_between, turned_frame, turns_onto_itself,
 };
-use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit};
+use crate::vec3::{add, along, cross, dot, len3, scale, sub, unit_or_nan as unit};
 use nuocad_kernel_api::{Frame, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation, Vec2, Vec3};
 use std::f64::consts::PI;
 
@@ -196,7 +196,7 @@ fn least_over(section: &ProfileLoop, points: &[Vec2], value: impl Fn(Vec2) -> f6
         let middle = value([*x, *y]);
         return middle - hypot(&[value([x + r, *y]) - middle, value([*x, y + r]) - middle]);
     }
-    points.iter().fold(f64::INFINITY, |least, q| least.min(value(*q)))
+    points.iter().fold(f64::INFINITY, |least, q| least.least(value(*q)))
 }
 
 /// A part of a sweep, the hull of its points; a curve's bulge between them is `slack`.
@@ -213,7 +213,7 @@ struct Part {
 impl Part {
     fn new(run: usize, hull: Vec<Vec3>, slack: f64) -> Self {
         let middle = scale(hull.iter().copied().reduce(add).unwrap_or_default(), 1.0 / hull.len() as f64);
-        let reach = hull.iter().fold(f64::NEG_INFINITY, |most, p| most.max(len3(sub(*p, middle))));
+        let reach = hull.iter().fold(f64::NEG_INFINITY, |most, p| most.most(len3(sub(*p, middle))));
         Self { run, middle, reach, hull, slack, first: false, last: false }
     }
 }
@@ -226,7 +226,7 @@ impl Part {
 pub fn mitres_hold(read: &Reads, path: &MitredPath, outline: &ProfileLoop) -> bool {
     let points = outline_points(outline);
     let straight = outline.segments.iter().all(|s| matches!(s, ProfileSegment::Line { .. } | ProfileSegment::Circle { .. }));
-    let size = points.iter().fold(f64::NEG_INFINITY, |most, q| most.max(hypot(&[q[0] - points[0][0], q[1] - points[0][1]])));
+    let size = points.iter().fold(f64::NEG_INFINITY, |most, q| most.most(hypot(&[q[0] - points[0][0], q[1] - points[0][1]])));
     let is_line = |p: &SpacePiece| matches!(p, SpacePiece::Line { .. });
     let mut parts: Vec<Part> = Vec::new();
     for (r, run) in path.runs.iter().enumerate() {
@@ -251,12 +251,12 @@ pub fn mitres_hold(read: &Reads, path: &MitredPath, outline: &ProfileLoop) -> bo
             }
             let way = |k: usize| tangent_of(read, piece, k as f64 / 32.0);
             let turn = (0..32).fold(0.0, |turn, k| turn + turn_between(way(k), way(k + 1)));
-            let n = ((turn / (2.0 * PI)) * PARTS_PER_TURN).ceil().max(1.0);
+            let n = ((turn / (2.0 * PI)) * PARTS_PER_TURN).ceil().most(1.0);
             let mut at = pose;
             for k in 0..n as usize {
                 let next = carried_frame(read, piece, &at, k as f64 / n, (k + 1) as f64 / n);
                 let hull = points.iter().flat_map(|q| [in_plane(&at, *q), in_plane(&next, *q)]).collect();
-                let wide = points.iter().fold(f64::NEG_INFINITY, |most, q| most.max(len3(sub(in_plane(&at, *q), in_plane(&next, *q)))));
+                let wide = points.iter().fold(f64::NEG_INFINITY, |most, q| most.most(len3(sub(in_plane(&at, *q), in_plane(&next, *q)))));
                 parts.push(Part::new(r, hull, wide * (turn / n / 2.0).tan()));
                 at = next;
             }
@@ -298,15 +298,15 @@ pub fn mitre_cut(read: &Reads, run: &PathRun, mitre: &Mitre, end: RunEnd, outlin
     let n = if forward { mitre.normal } else { scale(mitre.normal, -1.0) };
     let u = mitre.axis;
     let v = cross(n, u);
-    let slope = dot(way, n).max(1e-6);
+    let slope = dot(way, n).most(1e-6);
     // How far the section on a frame reaches from a point, back and forth along a direction.
     let span = |f: &Frame, from: Vec3, along: Vec3| -> [f64; 2] {
         let value = |q: Vec2| dot(sub(in_plane(f, q), from), along);
         [least_over(outline, &points, value), -least_over(outline, &points, |q| -value(q))]
     };
     let ([n0, n1], [u0, u1], [v0, v1]) = (span(&pose, mitre.at, n), span(&pose, mitre.at, u), span(&pose, mitre.at, v));
-    let (behind, ahead) = ((-n0).max(0.0), n1.max(0.0));
-    let lead = (behind / slope) * 1.1 + (ahead + behind).max(u1 - u0).max(v1 - v0) * 1e-3 + 1e-6;
+    let (behind, ahead) = ((-n0).most(0.0), n1.most(0.0));
+    let lead = (behind / slope) * 1.1 + (ahead + behind).most(u1 - u0).most(v1 - v0) * 1e-3 + 1e-6;
     let back = ahead / slope;
     // Along a line the section only moves; along an arc it turns as well, at most this far each way.
     let [mut turn_u, mut turn_v, mut turn_n] = [0.0; 3];
@@ -314,10 +314,10 @@ pub fn mitre_cut(read: &Reads, run: &PathRun, mitre: &Mitre, end: RunEnd, outlin
         && back > 0.0
     {
         let k = cross(*x, *y);
-        let angle = ((back / radius) * 1.1).min(((end.0 - start.0).abs() * PI) / 180.0);
+        let angle = ((back / radius) * 1.1).least(((end.0 - start.0).abs() * PI) / 180.0);
         let far = |from: Vec3, along: Vec3| {
             let [a, b] = span(&pose, from, along);
-            a.abs().max(b.abs())
+            a.abs().most(b.abs())
         };
         let moved = |w: Vec3| {
             (if angle >= PI { 2.0 } else { 1.0 - angle.cos() }) * far(*center, along(w, k, -dot(w, k)))
@@ -326,20 +326,20 @@ pub fn mitre_cut(read: &Reads, run: &PathRun, mitre: &Mitre, end: RunEnd, outlin
         (turn_u, turn_v, turn_n) = (moved(u), moved(v), moved(n));
     }
     let dv = dot(way, v);
-    let (low, high) = (v0 + (-back * dv).min(lead * dv), v1 + (-back * dv).max(lead * dv));
+    let (low, high) = (v0 + (-back * dv).least(lead * dv), v1 + (-back * dv).most(lead * dv));
     let (mut box_u, mut box_v, mut box_n) = ([u0, u1], [low, high], ahead + lead * slope);
     if matches!(piece, SpacePiece::Bezier { .. }) && back > 0.0 {
         // Upstream leaves out how a section turns along a spline; here it is carried back to where its inside crosses.
-        let part = (back / (read.length)(piece)).min(1.0);
+        let part = (back / (read.length)(piece)).least(1.0);
         let (mut at, mut w) = (pose, if forward { 1.0 } else { 0.0 });
         for i in 1..=8 {
             let step = (part * f64::from(i)) / 8.0;
             let next = if forward { 1.0 - step } else { step };
             at = carried_frame(read, piece, &at, w, next);
             let ([a, b], [c, d]) = (span(&at, mitre.at, u), span(&at, mitre.at, v));
-            box_u = [box_u[0].min(a), box_u[1].max(b)];
-            box_v = [box_v[0].min(c), box_v[1].max(d)];
-            box_n = box_n.max(span(&at, mitre.at, n)[1]);
+            box_u = [box_u[0].least(a), box_u[1].most(b)];
+            box_v = [box_v[0].least(c), box_v[1].most(d)];
+            box_n = box_n.most(span(&at, mitre.at, n)[1]);
             w = next;
         }
     }

@@ -25,7 +25,7 @@ Eleven of the 33 came with step KM0 (the kernel gate). This work moved the other
 
 - **Every test, call by call.** `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` runs the whole
   suite on both kernels. A body that the module cannot make yet is handed to it as bytes.
-- **Every reading, on the bodies of all SESSIONCOUNT recorded sessions** (`tests/kernel-module/reads.check.ts`). The commands ask
+- **Every reading, on the bodies of all 209 recorded sessions** (`tests/kernel-module/reads.check.ts`). The commands ask
   some readings of few bodies, and no command calls `edgePieces`, so the tests alone would have compared five of the 22
   hardly at all. This check asks every reading of up to eight bodies of a recording, on up to 30 edges and 30 faces of
   each. It found every difference listed below but the first. The lane runs it on one recording in eight;
@@ -42,13 +42,16 @@ None changes a part. In each of them the module does what today's adapter means 
 | Where | Today's adapter | The module | Why |
 |---|---|---|---|
 | `edgePieces` and `edgesAt` at the pole of a ball | end the whole kernel (a WebAssembly trap) | leave out the edge that has no curve | OCCT is asked for a curve that is not there. No command was found that gets there: the pole's edge has no name that a command takes |
-| `edgeCurve`, `edgePieces`, `edgesAt` and `faceGeometry` at the tip of a cone | answer an arc whose centre and radius are `NaN` | leave it out | Such an arc is none, and in the module an answer that holds a number that is not finite is a failure, which would have refused the whole cone |
+| `edgeCurve`, `edgePieces`, `edgesAt` and `faceGeometry` at the tip of a cone | answer, for some cones, an arc whose centre is `NaN` | leave that arc out | It is no arc, and in the module an answer that holds a number that is not finite is a failure, which would have refused the whole cone. For other cones rounding leaves the centre finite: then both answer an arc of no size |
 | `signedDistances` of a point as far from two faces | names one of them, and another once the body was meshed | names the same one before and after | OCCT's order among equals follows the boxes round the faces, which a mesh stored in the body changes. The module stores no mesh in a body. The distance is the same |
 | The wall of a round hole in a `faceSlab` | starts its angle at 0 or a turn before it | on a body handed over as bytes, sometimes the other | The same wall. On 240 slabs of bodies that each kernel made itself there is no difference |
 
-**Two faults of the module** were found on the way and are fixed. It accepted a wrong cut of two bars twisted in opposite hands,
+**Two faults of the module** were found by comparing and are fixed. It accepted a wrong cut of two bars twisted in opposite hands,
 which today's adapter refuses: a mesh had each face once, so two solids that share a face had open meshes, and the check for
 lost material said nothing. And it moved a face by a matrix, which rounds, where today's adapter moves it by a vector.
+
+**A review found a third:** `faceNearest` and `faceNormal` failed at the tip of a cone, where today's adapter answers a normal of
+zero. It is fixed and has a test. No recorded session asks for a normal there.
 
 ## What was refused before
 
@@ -57,7 +60,8 @@ yet":
 
 - **A body with the walls of a helical or twisted sweep** is taken now: its volume and area, the booleans' tolerance for such
   walls, the refusal of two bars that turn against each other, and the check for material that a boolean lost or added
-  (`kernel/ops/src/screws.rs`, `lost.rs`; `kernel/geom/src/doubts.rs` is the whole of `src/kernel/booleanCheck.ts`).
+  (`kernel/ops/src/screws.rs`, `lost.rs`; `kernel/geom/src/doubts.rs` is the whole of `src/kernel/booleanCheck.ts`, and
+  `windings.rs` beside it says how walls turn). The two in `kernel/geom` have tests in Rust.
 - **A taper on two sides whose ends lie on one side of the start** is no gap. Today's adapter refuses it in the same words, and
   so does the module, now as an ordinary refusal that the comparison looks at. The same holds for a taper of a profile with
   a spline or an ellipse.
@@ -114,5 +118,7 @@ how a shape is meshed, and telling a difference of the module from one of the ha
 
 ## Left for later
 
+- **The arc of no size at some cones' tips** and **the corners of `triangles`,** which both kernels round to single precision though
+  they answer doubles. Both are as today, and improvements wait until after step KM3.
 - **A cone's seam has the same name as its tip** in today's adapter (`seam:side:<curve>`), and a reference finds the tip first, so
   a construction axis on the seam says "a later step changed it". The names stay as they are until after step KM3.

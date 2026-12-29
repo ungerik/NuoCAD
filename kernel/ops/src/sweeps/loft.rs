@@ -5,10 +5,9 @@ use crate::boolean::merged;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::names::{named_topology, seams_named};
 use crate::parts::solid_count;
-use crate::trace;
 use crate::wires::{in_space, loop_wire};
+use crate::{IDENTITY, trace};
 use nuocad_kernel_api::{Frame, LoftProfiles, LoftSection, Profile, ProfileLoop, ProfileSegment, Topology, Vec3};
-use nuocad_kernel_geom::js::sort_by;
 use nuocad_kernel_geom::profile;
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, scale, sub, unit_or_zero};
 use nuocad_kernel_occt::{BooleanKind, Kind, Loft, Shape, Surface, vertex};
@@ -63,7 +62,7 @@ pub fn loft_profiles(LoftProfiles { sections }: &LoftProfiles) -> Result<(Shape,
             whole = merged(BooleanKind::Cut, &whole, &hole.shape, twisted)?;
         }
         // A copy with topology of its own.
-        let shape = whole.transformed(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])?;
+        let shape = whole.transformed(&IDENTITY)?;
         trace::built(&shape);
         if !trace::check("the loft is a valid solid", solid_count(&shape)? != 0 && trace::stage("check", || shape.is_valid())?) {
             return Err(twisted());
@@ -147,7 +146,7 @@ fn walls_cross(shape: &Shape) -> Result<bool> {
         }
         walls.push((u0, rows));
     }
-    sort_by(&mut walls, |a, b| a.0.total_cmp(&b.0));
+    walls.sort_by(|a, b| a.0.total_cmp(&b.0));
     let walls: Vec<Vec<Vec<Vec3>>> = walls.into_iter().map(|w| w.1).collect();
     let n = walls.len();
     let straight = |row: &Vec<Vec3>| -> Option<Straight> {

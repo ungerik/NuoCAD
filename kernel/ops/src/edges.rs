@@ -6,36 +6,21 @@ use crate::fault::{Explain, Result};
 use crate::parts::{Places, edges_of, normal_near};
 use nuocad_kernel_api::{Degrees, EdgeAt, EdgeCurve, EdgeEnds, EdgeFacts, EdgeTopology, FaceLoops, SpacePiece, Vec3};
 use nuocad_kernel_geom::js::json_numbers;
-use nuocad_kernel_geom::vec3::{cross, dist, dot, length, sub, unit_or_zero};
-use nuocad_kernel_occt::{Kind, Shape, Shapes};
+use nuocad_kernel_geom::vec3::{cross, dist, dot, length, sub, unit};
+use nuocad_kernel_occt::{Kind, Shape};
 use std::f64::consts::PI;
 
 /// How near a point must be to an edge to lie on it.
 const ON_EDGE_MM: f64 = 1e-6;
 
-fn through(shape: &Shape, at: Vec3) -> Result<Shapes> {
-    let mut out = Shapes::new();
-    for e in edges_of(shape)? {
-        if e.point_distance(at)? < ON_EDGE_MM {
-            out.push(e);
-        }
-    }
-    Ok(out)
+/// What is read off the edges through a point, one after the other: nothing of an edge that has none of it.
+fn through<T>(shape: &Shape, at: Vec3, read: impl Fn(&Shape) -> Result<Option<T>>) -> Result<impl Iterator<Item = Result<T>>> {
+    let one = move |e: Shape| -> Result<Option<T>> { if e.point_distance(at)? < ON_EDGE_MM { read(&e) } else { Ok(None) } };
+    Ok(edges_of(shape)?.into_iter().filter_map(move |e| one(e).transpose()))
 }
 
-/// Those of them that have a curve. The tip of a cone or the pole of a ball is an edge without one: today's adapter gives an
-/// arc round nothing at the first, and at the second it asks OCCT for the curve, which ends the whole kernel.
-fn curved_through(shape: &Shape, at: Vec3) -> Result<Shapes> {
-    let mut out = Shapes::new();
-    for e in through(shape, at)? {
-        if !e.is_degenerated()? {
-            out.push(e);
-        }
-    }
-    Ok(out)
-}
-
-/// What curve an edge runs along; none for the tip of a cone, which today's adapter calls an arc round no number.
+/// What curve an edge runs along; none for the tip of a cone where today's adapter calls it an arc round no number. Where
+/// rounding leaves the points of a tip apart, both call it an arc of no size.
 pub fn known_curve(e: &Shape) -> Result<Option<EdgeCurve>> {
     let curve = curve_of(e)?;
     let known = match &curve {
@@ -45,29 +30,30 @@ pub fn known_curve(e: &Shape) -> Result<Option<EdgeCurve>> {
     Ok(known.then_some(curve))
 }
 
+/// The curve of an edge whose pieces can be read. The pole of a ball is an edge without a curve: today's adapter asks OCCT
+/// for it, which ends the whole kernel.
+fn curve_in_pieces(e: &Shape) -> Result<Option<EdgeCurve>> {
+    let curve = known_curve(e)?;
+    Ok(if matches!(curve, Some(EdgeCurve::Other { .. })) && e.is_degenerated()? { None } else { curve })
+}
+
 pub fn edge_curve(shape: &Shape, at: Vec3) -> Result<Option<EdgeCurve>> {
-    let read = || -> Result<Option<EdgeCurve>> {
-        for e in through(shape, at)? {
-            if let Some(curve) = known_curve(&e)? {
-                return Ok(Some(curve));
-            }
-        }
-        Ok(None)
-    };
+    let read = || through(shape, at, known_curve)?.next().transpose();
     read().explain("edgeCurve", || format!("edge at {}", json_numbers(&at)))
 }
 
 pub fn edge_pieces(shape: &Shape, at: Vec3) -> Result<Option<Vec<SpacePiece>>> {
-    let read = || curved_through(shape, at)?.first().map(|e| pieces_of(e, curve_of(e)?)).transpose();
+    let pieces = |e: &Shape| curve_in_pieces(e)?.map(|curve| pieces_of(e, &curve)).transpose();
+    let read = || through(shape, at, pieces)?.next().transpose();
     read().explain("edgePieces", || format!("edge at {}", json_numbers(&at)))
 }
 
 /// An edge's exact pieces: a line, circle or arc as `curve_of` reads it, so that an edge is one thing to every reader, and
 /// any other curve as the Bézier pieces of its B-spline between the edge's ends.
-fn pieces_of(e: &Shape, curve: EdgeCurve) -> Result<Vec<SpacePiece>> {
+fn pieces_of(e: &Shape, curve: &EdgeCurve) -> Result<Vec<SpacePiece>> {
     let curve_id = || "edge".to_owned();
     let round = |center: Vec3, normal: Vec3, from: Vec3, to: Option<Vec3>| {
-        let x = unit_or_zero(sub(from, center));
+        let x = unit(sub(from, center));
         let y = cross(normal, x);
         let turned = |to: Vec3| {
             let d = sub(to, center);
@@ -75,7 +61,7 @@ fn pieces_of(e: &Shape, curve: EdgeCurve) -> Result<Vec<SpacePiece>> {
         };
         vec![SpacePiece::Arc { center, x, y, radius: dist(from, center), start: Degrees(0.0), end: Degrees(to.map_or(360.0, turned)), curve_id: curve_id() }]
     };
-    Ok(match curve {
+    Ok(match *curve {
         EdgeCurve::Line { a, b } => vec![SpacePiece::Line { from: a, to: b, curve_id: curve_id() }],
         EdgeCurve::Circle { center, normal, .. } => round(center, normal, e.point_at(0.0)?, None),
         EdgeCurve::Arc { center, normal, a, b, .. } => round(center, normal, a, Some(b)),
@@ -86,7 +72,8 @@ fn pieces_of(e: &Shape, curve: EdgeCurve) -> Result<Vec<SpacePiece>> {
 }
 
 pub fn edges_at(shape: &Shape, at: Vec3) -> Result<Vec<EdgeAt>> {
-    let one = |e: &Shape| -> Result<EdgeAt> {
+    let one = |e: &Shape| -> Result<Option<EdgeAt>> {
+        let Some(curve) = curve_in_pieces(e)? else { return Ok(None) };
         let mut place = None;
         for t in [0.0, 1.0, 0.5] {
             if dist(e.point_at(t)?, at) <= ON_EDGE_MM {
@@ -95,11 +82,10 @@ pub fn edges_at(shape: &Shape, at: Vec3) -> Result<Vec<EdgeAt>> {
             }
         }
         // A curve has no direction in a cusp.
-        let dir = place.map(|t| e.tangent_at(t)).transpose()?.filter(|d| length(*d) > 1e-9).map(unit_or_zero);
-        let curve = curve_of(e)?;
-        Ok(EdgeAt { mid: e.middle()?, pieces: pieces_of(e, curve.clone())?, curve, ends: place.is_some_and(|t| t != 0.5), dir })
+        let dir = place.map(|t| e.tangent_at(t)).transpose()?.filter(|d| length(*d) > 1e-9).map(unit);
+        Ok(Some(EdgeAt { mid: e.middle()?, pieces: pieces_of(e, &curve)?, curve, ends: place.is_some_and(|t| t != 0.5), dir }))
     };
-    let read = || curved_through(shape, at)?.iter().map(one).collect();
+    let read = || through(shape, at, one)?.collect();
     Result::explain(read(), "edgesAt", || format!("edges at {}", json_numbers(&at)))
 }
 
@@ -112,7 +98,7 @@ pub fn edge_ends(shape: &Shape) -> Result<Vec<EdgeEnds>> {
                 continue;
             }
             let p = e.points_at(&[0.5, 0.0, 1.0])?;
-            let dir = |t: f64| -> Result<Vec3> { Ok(unit_or_zero(e.tangent_at(t)?)) };
+            let dir = |t: f64| -> Result<Vec3> { Ok(unit(e.tangent_at(t)?)) };
             out.push(EdgeEnds { mid: p[0], start: p[1], start_dir: dir(0.0)?, end: p[2], end_dir: dir(1.0)? });
         }
         Ok(out)
@@ -142,7 +128,7 @@ fn hung(shape: &Shape) -> Result<EdgeTopology> {
     let mut uses: Vec<Vec<(usize, bool)>> = vec![Vec::new(); edges.len()];
     let (mut planes, mut outlines) = (Vec::new(), Vec::new());
     for (k, f) in faces.iter().enumerate() {
-        let plane = if f.is_plane()? { Some(unit_or_zero(f.normal()?)) } else { None };
+        let plane = if f.is_plane()? { Some(unit(f.normal()?)) } else { None };
         planes.push(plane);
         let outer = f.outer_wire()?;
         let (mut first, mut others) = (Vec::new(), Vec::new());
@@ -155,16 +141,15 @@ fn hung(shape: &Shape) -> Result<EdgeTopology> {
                 let Some(edge) = places.find(&edges, &e) else { continue };
                 uses[edge].push((k, e.is_forward()?));
                 // The explorer turns an edge's corners with the edge: the forward one is where the outline comes in.
-                let mut ends = e.explore(Kind::Vertex)?;
-                let mut from = None;
-                for (i, v) in ends.iter().enumerate() {
-                    if v.is_forward()? {
-                        from = Some(i);
-                        break;
+                let (mut from, mut to) = (None, None);
+                for v in e.explore(Kind::Vertex)? {
+                    if from.is_none() && v.is_forward()? {
+                        from = Some(v);
+                    } else if to.is_none() {
+                        to = Some(v);
                     }
                 }
-                let from = from.map(|i| ends.remove(i));
-                run.push(Run { edge, from, to: ends.into_iter().next() });
+                run.push(Run { edge, from, to });
             }
             let run = in_order(run);
             if !run.is_empty() {
@@ -206,7 +191,7 @@ fn facts_of(e: &Shape, at: &[(usize, bool)], faces: &[Shape], planes: &[Option<V
         }
         turn = angle;
         // Seen from outside, a face lies to the left of its outline: `b` facing away from that side is an outer corner.
-        let along = unit_or_zero(e.tangent_at(t)?);
+        let along = unit(e.tangent_at(t)?);
         side = dot(nb, cross(na, along)) * if at[0].1 { 1.0 } else { -1.0 };
     }
     if turn >= 0.0 {

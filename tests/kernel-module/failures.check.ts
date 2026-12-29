@@ -109,8 +109,7 @@ describe("a failure", () => {
     const crash = kernel.instance.crash!;
     // The checked builds carry the names themselves.
     const stack = namedStackOf(crash.stack, MODULE_FOLDER);
-    // The optimizer may have put the shim's function and the operation's into their caller, whose line is then the innermost
-    // one's; the notes above name the shim's in any case.
+    // The optimizer may have put the shim's function and `perform` into their caller; the notes above name the first in any case.
     expect(stack).toMatch(/Session[^\n]*run[\s\S]*nuocad_run/);
     if (stack !== crash.stack) expect(stack).toMatch(/ at kernel\/occt\/shim\/debug\.cpp:\d+ \([\s\S]* at kernel\/wasm\/src\/lib\.rs:\d+ \(/);
 

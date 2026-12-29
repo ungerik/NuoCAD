@@ -1,13 +1,13 @@
 //! `revolve` and `revolveProfiles`: sections turned about an axis in their plane.
 
 use super::pipe::in_range;
-use super::turn::{profile_centre, revolve_turn, span_text, turned_face_point, turned_faces};
+use super::turn::{outline_middle, revolve_turn, span_text, turned_face_point, turned_faces};
 use crate::boolean::merged_fuse;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::names::{faces_named, named_topology, seams_named};
 use crate::parts::{solid_count, strict_inside_point};
 use crate::wires::{in_space, loop_wire};
-use crate::{MODELLING_RANGE_MM, trace};
+use crate::{IDENTITY, MODELLING_RANGE_MM, trace};
 use nuocad_kernel_api::{ProfileSegment, Revolve, RevolveProfiles, Topology, Vec2, Vec3};
 use nuocad_kernel_geom::js::{hypot, number};
 use nuocad_kernel_geom::profile;
@@ -90,7 +90,7 @@ pub fn revolve_profiles(RevolveProfiles { profiles, frame, axis, span }: &Revolv
     let segments: Vec<&ProfileSegment> = profiles.iter().flat_map(|p| std::iter::once(&p.outer).chain(&p.holes)).flat_map(|l| &l.segments).collect();
     let summary = format!("{} profile(s), {} curves, {}", profiles.len(), segments.len(), span_text(span));
     let Some(first) = profiles.first() else { return Err(refused("revolve", "no profile to revolve", summary)) };
-    let turn = revolve_turn(&segments, frame, axis, span, &summary, || profile_centre(first), "the profile crosses the revolve axis")?;
+    let turn = revolve_turn(&segments, frame, axis, span, &summary, || outline_middle(&first.outer), "the profile crosses the revolve axis")?;
     let invalid = || not_built("revolve", "the turned profile is not a valid solid", summary.clone());
     let build = || -> Result<(Shape, Topology)> {
         let mut whole: Option<Shape> = None;
@@ -104,7 +104,8 @@ pub fn revolve_profiles(RevolveProfiles { profiles, frame, axis, span }: &Revolv
                 Some(so_far) => merged_fuse(&so_far, &solid, invalid)?,
             });
         }
-        let shape = whole.ok_or_else(invalid)?;
+        // A copy with topology of its own.
+        let shape = whole.ok_or_else(invalid)?.transformed(&IDENTITY)?;
         trace::built(&shape);
         if !trace::check("the turned profile is a valid solid", solid_count(&shape)? != 0 && trace::stage("check", || shape.is_valid())?) {
             return Err(invalid());

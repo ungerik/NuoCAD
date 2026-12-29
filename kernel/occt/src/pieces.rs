@@ -53,7 +53,7 @@ impl Shape {
         let (mut is_done, mut solutions, mut inner) = (0, 0, 0);
         let mut out = Nearest { distance: 0.0, from: [0.0; 3], to: [0.0; 3], inner: false };
         done(unsafe {
-            ffi::nk_nearest_pair(
+            ffi::nk_distance(
                 self.raw(),
                 other.raw(),
                 &raw mut is_done,

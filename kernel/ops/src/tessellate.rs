@@ -9,7 +9,7 @@ use nuocad_kernel_geom::mesh::{edge_defects, weld_gap, weld_within};
 use nuocad_kernel_occt::{Mesh, Shape};
 
 /// How far the triangles of a round face may turn from one to the next (radians).
-const ANGLE: f64 = 0.3;
+pub const ANGLE: f64 = 0.3;
 
 pub fn tessellate(body: &Body, purpose: Purpose, tolerance: f64) -> Result<Tessellation> {
     let word = if purpose == Purpose::Display { "display" } else { "print" };
@@ -24,7 +24,8 @@ pub fn tessellate(body: &Body, purpose: Purpose, tolerance: f64) -> Result<Tesse
     .explain("tessellate", input)
 }
 
-/// The triangles of a body with corners in double precision, each face as often as the body holds it.
+/// The triangles of a body, each face as often as the body holds it. Their corners are answered as doubles and are rounded
+/// to single precision before, as today's adapter does too: OCCT's mesh passes through floats in both.
 pub fn triangles(shape: &Shape, tolerance: f64) -> Result<ExactTriangles> {
     let made = Mesh::closed(shape, tolerance, ANGLE).explain("tessellate", || format!("triangles, tolerance {}", number(tolerance)))?;
     let m = made.read();
