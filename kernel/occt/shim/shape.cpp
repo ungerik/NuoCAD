@@ -1,4 +1,5 @@
 // Shapes, their parts and OCCT's checker. SPDX-License-Identifier: MIT OR Apache-2.0
+#include "copies.hxx"
 #include "guard.hxx"
 
 #include <BRepBuilderAPI_MakeSolid.hxx>
@@ -96,17 +97,14 @@ int nk_shell(const nk_shape* const* faces, uint32_t count, nk_shape** out) {
 
 int nk_solid_of_shell(const nk_shape* shell, nk_shape** out) {
   NK_RECIPE({
-    // The repair marks the shell as closed. It gets one of its own with the same faces, as this one may be a body's.
-    TopoDS_Shape own = shell->shape.EmptyCopied();
-    own.Closed(shell->shape.Closed());
-    BRep_Builder builder;
-    for (TopoDS_Iterator it(shell->shape, false, false); it.More(); it.Next()) builder.Add(own, it.Value());
+    // Of a copy: the shell may be a body's own, and OCCT notes in it that it closes and which faces it has looked at.
+    nk::Copies copies;
     BRepBuilderAPI_MakeSolid solid;
-    solid.Add(TopoDS::Shell(own));
+    solid.Add(TopoDS::Shell(copies.cloned(shell->shape)));
     ShapeFix_Solid fix;
     fix.Init(solid.Solid());
     fix.Perform();
-    *out = new nk_shape{fix.Solid()};
+    *out = new nk_shape{copies.restored(fix.Solid())};
   });
 }
 
