@@ -4,7 +4,7 @@
 // Arrays of numbers and bytes lie beside the text, which says `{"buffer": n}` where the n-th belongs. A number that is not
 // finite would be written as null; only the points an edge is picked by may hold one, since the operation itself answers
 // that no edge is there. `-0`, which JSON.stringify writes as 0, is written as -0: a wall's angles are told from the signs of
-// a frame's zeros. Text that is no Unicode (half of a surrogate pair) gets U+FFFD in that place.
+// a frame's zeros. Where a whole number belongs it stays 0, as Rust reads -0 as no whole number. Text that is no Unicode (half of a surrogate pair) gets U+FFFD in that place.
 
 import type { BodyId, Request } from "../generated/api.js";
 
@@ -18,9 +18,8 @@ export interface Written {
 
 /** The fields whose points pick edges by their midpoints (kernel/api/src/request.rs, `places`). */
 const PICKED = /^(?:from\.|to\.)?(?:edges|holes)\.\d+\.\d+$/;
-
-/** Half of a surrogate pair, which stands for -0 until the rest is written: no text of the request holds one by then. */
-const HALF = "\ud800";
+/** The fields that hold a whole number, wherever they are; tests/kernel-api.test.ts holds them to the schema. */
+export const WHOLE = /(?:^|\.)(?:root|product|face|other|index|iterations|session|serial|buffer|(?:faces|aFaces|bFaces|open)\.\d+|faces\.\d+\.0)$/;
 
 /** `request` as text and buffers, or the place of a number in it that is not finite. */
 export function written(request: Request): Written | { readonly broken: string } {
@@ -29,11 +28,9 @@ export function written(request: Request): Written | { readonly broken: string }
   const plain = (x: unknown): unknown => {
     if (typeof x === "number") {
       if (!Number.isFinite(x)) broken = true;
-      if (!Object.is(x, -0)) return x;
-      negativeZero = true;
-      return HALF;
+      if (Object.is(x, -0)) negativeZero = true;
+      return x;
     }
-    if (typeof x === "string") return x.replace(/\p{Surrogate}/gu, "\u{fffd}");
     if (typeof x !== "object" || x === null) return x;
     if (Array.isArray(x)) return x.map(plain);
     if (ArrayBuffer.isView(x)) {
@@ -48,7 +45,21 @@ export function written(request: Request): Written | { readonly broken: string }
   const at = broken ? firstBroken(request, "") : null;
   if (at !== null) return { broken: at };
   const text = JSON.stringify(value);
-  return { text: negativeZero ? text.replaceAll(JSON.stringify(HALF), "-0") : text, buffers };
+  // JSON.stringify escapes half a pair and nothing else of that range.
+  const halves = /\\ud[89a-f]/.test(text);
+  if (!halves && !negativeZero) return { text, buffers };
+  // A text no string of the request holds, in the place of each -0 until the rest is written.
+  let mark = "-0";
+  while (text.includes(mark)) mark += "~";
+  const exactly = (x: unknown, at: string): unknown => {
+    if (Object.is(x, -0)) return WHOLE.test(at) ? 0 : mark;
+    if (halves && typeof x === "string") return x.replace(/\p{Surrogate}/gu, "\u{fffd}");
+    if (typeof x !== "object" || x === null) return x;
+    if (Array.isArray(x)) return x.map((v, i) => exactly(v, `${at}.${i}`));
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, exactly(v, at ? `${at}.${k}` : k)]));
+  };
+  const exact = JSON.stringify(exactly(value, ""));
+  return { text: negativeZero ? exact.replaceAll(`"${mark}"`, "-0") : exact, buffers };
 }
 
 function firstBroken(x: unknown, at: string): string | null {
