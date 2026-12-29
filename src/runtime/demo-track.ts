@@ -4,16 +4,19 @@
 // each one draws on. It records no camera, so the replay turns to each new feature as it does for any track without one.
 //
 // Per call, at the revision before it lands (the revision a person's events carry while they work towards that step):
-// its caption (`say`); the tool, when it changes (a sketch command's own id, none outside a sketch); the dialog the step
-// is made in (Create Sketch, Extrude, Fillet, Combine, Pipe, Sweep, Rib, Web, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
+// its caption (`say`), at each revision of a call that lands several log entries; one that lands none (Activate
+// Component) is said with the next step's, or with the last step's when none follows; the tool, when it changes (a sketch
+// command's own id, none outside a sketch); the dialog the step is made in (dialogOf; demos/README.md lists them), closed
 // again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
 // click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
 
 import { toWorld } from "../geom/frame.js";
-import { curvePolyline } from "../sketch/geom.js";
+import { asModel, curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation } from "../kernel/types.js";
 import type { SketchView } from "../ops/cadops.js";
+import type { CanvasView } from "../ops/canvas.js";
 import { isPlaneCommand } from "../ops/constructplane.js";
+import { sketchHolePoints } from "../ops/hole.js";
 import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
@@ -21,7 +24,9 @@ import { solidPatternFromParams } from "../ui/dialogs/solidPattern.js";
 import { NO_SECTION, sameSection, type SectionState } from "../ops/section.js";
 import { sectionDialogFromParams } from "../ui/section/dialog.js";
 import { isSolidPattern, patternFeatures } from "../ops/bodyPattern.js";
-import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
+import { newCalibrateDialog, newEditCanvasDialog, newInsertCanvasDialog, newStraightenDialog, newTraceDialog } from "../ui/dialogs/canvas.js";
+import { chamferFields, embossFields, engraveFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../ui/dialogs/calls.js";
+import { openingInsert } from "../ui/dialogs/insertSvg.js";
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
 import { ribDialogFromParams } from "../ui/dialogs/ribCalls.js";
 import { primitiveDialogFromParams } from "../ui/dialogs/primitiveCalls.js";
@@ -34,6 +39,7 @@ import { autoDialogOf, editDatumDialog } from "../ui/dialogs/datums.js";
 import { constructionRefs, isAutoCommand, isDatumCommand } from "../ops/construct.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
+import type { ProfilePick } from "../sketch/profiles.js";
 import type { BodyView, OpCall, Snapshot } from "./protocol.js";
 
 type V3 = [number, number, number];
@@ -68,19 +74,27 @@ export function demoTrack(steps: readonly DemoStep[], log: string, end: Snapshot
   let dialogOpen = false;
   // The section on show, which no log entry holds: at the revision that has it.
   let section: SectionState = NO_SECTION;
+  // What the calls since the last landed entry said: none of them has a revision of its own to show it at.
+  let unsaid: string[] = [];
   const cut = (at: { rev: number; t: number }, snap: Snapshot | null | undefined) => {
     const now = snap?.state.section ?? NO_SECTION;
     if (sameSection(now, section)) return;
     section = now;
     events.push({ ...at, kind: "section", section: now.planes.length ? now : null });
   };
-  for (const s of steps) {
+  for (const [i, s] of steps.entries()) {
     const at = { rev: s.rev, t: s.rev * STEP_MS };
     cut(at, s.before);
     // The dialog of the step before closes once it landed: at this revision, before this step's own events.
     if (dialogOpen) events.push({ ...at, kind: "dialog", dialog: null });
     dialogOpen = false;
-    events.push({ ...at, kind: "caption", text: s.say });
+    const landed = steps[i + 1]?.rev ?? id.revision;
+    unsaid.push(s.say);
+    const say = unsaid.join(" ");
+    if (landed > s.rev) {
+      events.push({ ...at, kind: "caption", text: say });
+      unsaid = [];
+    }
     const next = s.call.op === "sketch.edit" ? s.call.command : null;
     if (next !== tool) events.push({ ...at, kind: "tool", tool: (tool = next) });
     const dialog = dialogOf(s.call, s.before);
@@ -90,8 +104,12 @@ export function demoTrack(steps: readonly DemoStep[], log: string, end: Snapshot
     }
     if (s.call.op === "sketch.edit" && s.sketch) for (const p of clicksOf(s.call.command, s.call.params as Record<string, unknown>, s.sketch)) events.push({ ...at, kind: "click", at: toWorld(s.sketch.frame, p) });
     for (const p of s.picks ?? []) events.push({ ...at, kind: "click", at: p });
+    for (let rev = s.rev + 1; rev < landed; rev++) events.push({ rev, t: rev * STEP_MS, kind: "caption", text: say });
   }
   const to = id.revision;
+  // The last calls landed nothing: the last step shown says their captions too, after its own.
+  const last = events.reduce((at, e, i) => (e.kind === "caption" ? i : at), -1), said = events[last];
+  if (unsaid.length && said?.kind === "caption") events[last] = { ...said, text: [said.text, ...unsaid].join(" ") };
   cut({ rev: to, t: to * STEP_MS }, end);
   if (dialogOpen) events.push({ rev: to, t: to * STEP_MS, kind: "dialog", dialog: null });
   if (tool !== null) events.push({ rev: to, t: to * STEP_MS, kind: "tool", tool: null });
@@ -113,20 +131,17 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
       return { kind: "createSketch" };
     case "solid.extrude": {
       const p = call.params;
-      const picked = Array.isArray(p.profiles) ? p.profiles : null;
       // Where it runs as Edit Extrude shows a step's (Through All, To Object, Two Sides, the tapers); the keys an edit
       // would send back (`held`) are no part of the card.
       const { held: _held, ...extent } = extrudeExtentFields(p as unknown as Record<string, unknown>);
       return {
         kind: "extrude",
         sketch: p.sketch ?? null,
-        distance: typeof p.distance === "number" ? `${p.distance} mm` : "",
+        distance: fieldText(p.distance, "mm"),
         direction: extrudeDirection(p as unknown as Record<string, unknown>),
         reverse: p.direction === "negative",
         ...extent,
-        // An index names a profile only against the sketch it was taken from: the card counts it, as it counts a pick.
-        profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [],
-        ...(picked ? {} : { all: true as const }),
+        ...regionsOf(p as unknown as Record<string, unknown>, snap),
         ...(p.operation ? { operation: p.operation } : {}),
         ...(p.targets ? { targets: p.targets } : {}),
         ...stepPicks(p as unknown as Record<string, unknown>, "target_features", snap),
@@ -174,6 +189,19 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
         const edges = picked && !picked.all ? picked.refs.map((ref, i) => ({ body: "", index: i, ref, label: `Edge ${i + 1}` })) : [];
         return { kind: "chamfer", edges, ...chamferFields(p), ...(picked?.all ? { all: picked.refs[0]!.step } : {}) };
       }
+      if (call.id === "solid.hole") {
+        const { editing: _editing, ...card } = holeDialogFromParams("", (call.params ?? {}) as Record<string, unknown>);
+        // The card names the sketch it drills at: its name, as its id says nothing to a person watching.
+        return { ...card, sketch: card.sketch === null ? null : (stepName(snap, card.sketch) ?? card.sketch) };
+      }
+      if (call.id === "solid.emboss" || call.id === "solid.engrave") {
+        const p = (call.params ?? {}) as Record<string, unknown>;
+        const sketch = typeof p["sketch"] === "string" ? p["sketch"] : null;
+        if (call.id === "solid.engrave") return { kind: "engrave", sketch, ...engraveFields(p) };
+        return { kind: "emboss", sketch, ...regionsOf(p, snap), ...embossFields(p) };
+      }
+      if (call.id.startsWith("canvas.")) return canvasDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>, snap);
+      if (call.id === "requirement.clearance" || call.id.startsWith("assembly.intended_contact.")) return interferenceDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>);
       if (call.id !== "sketch.redefine") return null;
       const p = (call.params ?? {}) as { sketch?: unknown; plane?: unknown; flip?: unknown };
       const flip = p.flip === "x" || p.flip === "y" ? p.flip : p.flip === false ? "plane" : "keep";
@@ -181,6 +209,87 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
     }
     case "sketch.edit":
       return sketchDialogOf(call.command, call.params as Record<string, unknown>);
+    default:
+      return null;
+  }
+}
+
+/** The regions of a card: the ones the call names, or without any those it takes by itself (every region but the holes,
+ *  as the dialog has them picked: actions.ts defaultRegions). `all`: every region, or the design is not known. */
+function regionsOf(p: Record<string, unknown>, snap: Snapshot | null | undefined): { profiles: readonly ProfilePick[]; all?: true } {
+  // An index names a profile only against the sketch it was taken from: the card counts it, as it counts a pick.
+  if (Array.isArray(p["profiles"])) return { profiles: p["profiles"].map((x) => (typeof x === "number" ? { curves: [] } : (x as ProfilePick))) };
+  const sketch = p["profiles"] === undefined && snap ? sketchOf(snap, p["sketch"]) : null;
+  return sketch ? { profiles: sketch.profiles.filter((q) => q.material).map((q) => q.pick) } : { profiles: [], all: true };
+}
+
+/** The Interference dialog as it stands when Make Requirement, or Mark or Unmark as Intended, is pressed in it; null for a
+ *  requirement with a maximum, which the dialog does not make. */
+function interferenceDialogOf(id: string, p: Record<string, unknown>): Dialog | null {
+  if (p["max_mm"] !== undefined && p["max_mm"] !== null) return null;
+  const text = (key: string) => (typeof p[key] === "string" ? p[key] : "");
+  return {
+    kind: "interference",
+    bodies: [],
+    // A pair that does not overlap is listed only within the clearance typed, which the call does not hold.
+    clearance: id === "requirement.clearance" ? "" : "0",
+    pair: `${text("a")} · ${text("b")}`,
+    reason: text("reason"),
+    minimum: id === "requirement.clearance" ? String(p["min_mm"]) : "",
+    prose: text("prose"),
+  };
+}
+
+/** The canvas a call names, by its step id or name (absent or null: the last one, as canvas.to_sketch takes it). */
+function canvasNamed(snap: Snapshot | null | undefined, key: unknown): CanvasView | undefined {
+  const all = snap?.state.canvases ?? [];
+  return key === undefined || key === null ? all.at(-1) : (all.find((c) => c.id === key) ?? all.find((c) => c.name === key));
+}
+
+/** The points of its image a canvas.to_sketch traces: each region's, or `at`'s one or several. */
+function tracedAt(p: Record<string, unknown>): [number, number][] {
+  const at = Array.isArray(p["regions"]) ? p["regions"].map((r) => o2(r)["at"]) : isXY(p["at"]) ? [p["at"]] : Array.isArray(p["at"]) ? p["at"] : [];
+  return at.filter(isXY).map((q) => [q[0], q[1]]);
+}
+
+/** A canvas command's card, with the values the call sends; null for one made without a dialog (Frame in Sketch, Delete). */
+function canvasDialogOf(id: string, p: Record<string, unknown>, snap?: Snapshot | null): Dialog | null {
+  if (id === "canvas.insert" || id === "canvas.decal") {
+    const decal = id === "canvas.decal";
+    const file = `${typeof p["name"] === "string" ? p["name"] : decal ? "Decal" : "Canvas"}${/\.\w+$/.exec(String(p["path"]))?.[0] ?? ""}`;
+    return newInsertCanvasDialog(file, false, p["frame"] !== undefined && p["frame"] !== null && p["frame"] !== false, decal);
+  }
+  const v = canvasNamed(snap, p["canvas"]);
+  if (!v) return null;
+  const text = (q: unknown): [string, string] => (isXY(q) ? [String(q[0]), String(q[1])] : ["", ""]);
+  switch (id) {
+    case "canvas.edit": {
+      const now = newEditCanvasDialog(v);
+      const num = (key: string, was: string) => (typeof p[key] === "number" ? String(p[key]) : was);
+      const flag = (key: string, was: boolean) => (typeof p[key] === "boolean" ? p[key] : was);
+      return {
+        ...now,
+        ...(isXY(p["center"]) ? { x: String(p["center"][0]), y: String(p["center"][1]) } : {}),
+        name: typeof p["name"] === "string" ? p["name"] : now.name,
+        width: num("width", now.width),
+        angle: num("angle", now.angle),
+        opacity: num("opacity", now.opacity),
+        flip: flag("flip", now.flip),
+        visible: flag("visible", now.visible),
+        locked: flag("locked", now.locked),
+      };
+    }
+    case "canvas.calibrate":
+      return { ...newCalibrateDialog(v), a: text(p["a"]), b: text(p["b"]), picked: 2, distance: `${String(p["distance"])} mm` };
+    case "canvas.straighten": {
+      const angle = typeof p["angle"] === "number" ? p["angle"] : 0;
+      return { ...newStraightenDialog(v), a: text(p["a"]), b: text(p["b"]), picked: 2, direction: angle === 0 ? "horizontal" : angle === 90 ? "vertical" : "angle", angle: String(angle) };
+    }
+    case "canvas.to_sketch": {
+      const card = newTraceDialog(v), points = tracedAt(p);
+      const t = Array.isArray(p["regions"]) ? o2(p["regions"][0])["tolerance"] : p["tolerance"];
+      return { ...card, points, tolerance: typeof t === "number" ? String(t) : card.tolerance, active: points.length ? points.length - 1 : null };
+    }
     default:
       return null;
   }
@@ -199,13 +308,11 @@ function pathDialogOf(id: "solid.pipe" | "solid.sweep", p: Record<string, unknow
     const wall = typeof p["wall"] === "number" ? p["wall"] : null;
     return { kind: "pipe", path, diameter: `${p["diameter"]} mm`, hollow: wall !== null, wall: wall === null ? "" : `${wall} mm`, ...operation, ...targets, ...features };
   }
-  const picked = Array.isArray(p["profiles"]) ? p["profiles"] : null;
   const o = p["orientation"];
   return {
     kind: "sweep",
     sketch: typeof p["sketch"] === "string" ? p["sketch"] : null,
-    profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [],
-    ...(picked ? {} : { all: true as const }),
+    ...regionsOf(p, snap),
     path,
     orientation: o === "parallel" ? "parallel" : Array.isArray(o) ? "direction" : "perpendicular",
     ...(Array.isArray(o) && o.length === 3 ? { direction: [Number(o[0]), Number(o[1]), Number(o[2])] as [number, number, number] } : {}),
@@ -223,6 +330,24 @@ function sketchDialogOf(command: string, p: Record<string, unknown>): Dialog | n
   const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   const idOrNull = (v: unknown) => (typeof v === "string" ? v : null);
   switch (command) {
+    case "sketch.insert_svg":
+    case "sketch.insert_dxf": {
+      const format = command === "sketch.insert_dxf" ? "dxf" : "svg";
+      const at = isXY(p["at"]) ? p["at"] : [0, 0];
+      const plane = planeLabel(p["plane"], "keep");
+      return {
+        ...openingInsert(`${typeof p["name"] === "string" ? p["name"] : "Drawing"}.${format}`),
+        format,
+        plane: null,
+        planeLabel: plane,
+        align: p["align"] === "center" ? "center" : "origin",
+        x: String(at[0]),
+        y: String(at[1]),
+        scale: fieldText(p["scale"], "", "1").trim(),
+        angle: fieldText(p["angle"], "", "0").trim(),
+        simplify: fieldText(p["simplify"], "", "0").trim(),
+      };
+    }
     case "sketch.offset":
       return {
         kind: "offset",
@@ -374,6 +499,40 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));
       // The round wall a thread runs on; the bodies a coil or a basic solid is applied to.
       if (call.id === "solid.thread") out.push(at({ face: p["face"] }));
+      // Where a hole is drilled: its point on a face, or the points of its sketch.
+      if (call.id === "solid.hole") {
+        const q = p["position"], sk = typeof p["sketch"] === "string" ? sketchOf(before, p["sketch"]) : null;
+        if (Array.isArray(q) && q.length === 3 && q.every((x) => typeof x === "number")) out.push(v3(q));
+        const only = Array.isArray(p["points"]) ? p["points"] : null;
+        const sites = only ?? (sk ? sketchHolePoints(asModel(sk)) : []);
+        for (const pt of sk?.points ?? []) if (sites.includes(pt.id)) out.push(v3(toWorld(sk!.frame, [pt.pos[0], pt.pos[1]])));
+      }
+      // The regions an emboss raises and the curves an engrave follows, then the face they go on.
+      if (call.id === "solid.emboss" || call.id === "solid.engrave") {
+        const sk = sketchOf(before, p["sketch"]);
+        for (const pick of Array.isArray(p["profiles"]) ? p["profiles"] : []) {
+          const pt = o2(pick)["point"];
+          if (sk && isXY(pt)) out.push(v3(toWorld(sk.frame, [pt[0], pt[1]])));
+        }
+        for (const c of Array.isArray(p["curves"]) ? p["curves"] : []) out.push(sk ? curveMiddle(sk, String(c)) : null);
+        out.push(at({ face: p["face"] }));
+      }
+      if (call.id === "solid.remove") for (const b of Array.isArray(p["bodies"]) ? p["bodies"] : []) out.push(named(b));
+      if (call.id === "mesh.convert") out.push(named(p["body"]));
+      // The two bodies a requirement or an intended contact is about.
+      if (call.id.startsWith("requirement.") || call.id.startsWith("assembly.intended_contact.")) for (const b of [p["a"], p["b"]]) if (b !== undefined) out.push(named(b));
+      // Where a canvas or a decal is placed: the point clicked, else the face it goes on.
+      if (call.id === "canvas.insert" || call.id === "canvas.decal") {
+        const on = call.id === "canvas.decal" ? p["face"] : p["plane"];
+        const spot = [p["at"], on, o2(on)["face"]].find((q): q is number[] => Array.isArray(q) && q.length === 3 && q.every((x) => typeof x === "number"));
+        out.push(spot ? v3(spot) : at(on));
+      }
+      // The two points a canvas is calibrated or straightened by, and the regions traced on it.
+      if (call.id === "canvas.calibrate" || call.id === "canvas.straighten" || call.id === "canvas.to_sketch") {
+        const v = canvasNamed(before, p["canvas"]);
+        const pts = call.id === "canvas.to_sketch" ? tracedAt(p) : [p["a"], p["b"]].filter(isXY);
+        if (v) for (const q of pts) out.push(v3(toWorld(v.frame, q)));
+      }
       // The body split, then the planes, faces, bodies or curves that cut it.
       if (call.id === "solid.split_body") {
         out.push(named(p["body"]));
@@ -415,6 +574,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       }
       break;
     case "sketch.edit":
+      if (call.command === "sketch.insert_svg" || call.command === "sketch.insert_dxf") out.push(at(p["plane"]));
       if (call.command === "sketch.project" || call.command === "sketch.intersect") for (const r of Array.isArray(p["refs"]) ? p["refs"] : []) out.push(at(r));
       break;
     case "solid.extrude": {
