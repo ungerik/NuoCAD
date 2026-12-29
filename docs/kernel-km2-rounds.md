@@ -15,7 +15,8 @@ result differs. No request or answer changed; two answers that were already writ
 now given.
 
 `bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` ran the whole test suite on both
-adapters side by side: 9,697 tests passed, none failed, and in none did a result differ.
+adapters side by side: in none of its 9,732 tests did a result differ. One test, which bounds the milliseconds that a check
+of about 30 steps takes, was over its bound while other work kept the computer busy, and passed when run again.
 
 | Method | Calls | Refused by both | Numbers the same bit for bit | Largest difference, as a share of the tolerance |
 |---|---|---|---|---|
