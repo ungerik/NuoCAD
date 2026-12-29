@@ -16,14 +16,24 @@ import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import {
   KernelFailure, MIN_LENGTH_MM,
   type Body, type BooleanOperation, type BooleanResult, type Extent, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type Measures,
-  type PrimitiveSolid, type Profile, type RoledBody, type StepFrame, type StepRead, type StepUp, type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
+  type NamedBody, type PrimitiveSolid, type Profile, type ProfileSegment, type RoledBody, type SplitCut, type SplitEdges, type SplitLumps, type StepFrame, type StepRead,
+  type StepUp, type StitchOptions, type TessellationFor, type TessellationPurpose, type Topology, type TrimKeep, type TrimTool, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
-export const MODULE_METHODS = ["primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep"] as const satisfies readonly Method[];
+export const MODULE_METHODS = [
+  "primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
+  "stitch", "unstitch", "reverseFaces", "patchRegions", "trim", "split", "joinLumps", "untrim",
+] as const satisfies readonly Method[];
 export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
 const MODELLING_RANGE_MM = 1e7;
+
+/** Whether a number can count a face: the module's own numbers go from 0 to 2³² − 1. */
+const isPlace = (k: number): boolean => Number.isInteger(k) && k >= 0 && k < 2 ** 32;
+const facesWord = (faces: readonly number[] | "all"): string => (faces === "all" ? "every face" : `faces ${faces.join(", ")}`);
+const frameNumbers = (f: Frame): readonly number[] => [...f.origin, ...f.xDir, ...f.yDir, ...f.normal];
+const segmentNumbers = (s: ProfileSegment): readonly unknown[] => Object.values(s).flat(3) as unknown[];
 
 /** A method and its request, which names the bodies already: whatever is wrong with one of them has been said. */
 interface Asked<M extends Method> { readonly method: M; readonly request: Request }
@@ -56,7 +66,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (extent.type === "span" ? !(extent.high - extent.low >= MIN_LENGTH_MM) : Number.isNaN(extent.distance)) this.refuse("extrude", `extent must be at least ${MIN_LENGTH_MM} mm`, input());
     if (extent.type === "span" && extent.taper) this.finite(extent.taper, "extrude", "taper must be between −90° and 90°", input);
     const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
-    const drawn = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments).flatMap((s) => Object.values(s).flat(3) as unknown[]);
+    const drawn = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments).flatMap(segmentNumbers);
     this.finite([...lengths, ...frame.origin, ...frame.xDir, ...frame.yDir, ...frame.normal, ...drawn], "extrude", "extent, origin and profile must be finite", input);
     const curves = profiles.reduce((n, p) => [p.outer, ...p.holes].reduce((m, l) => m + l.segments.length, n), 0);
     return this.run(this.ask("extrude", profiles, frame, extent), `${profiles.length} profile(s), ${curves} curves`);
@@ -132,6 +142,61 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (!(bytes instanceof Uint8Array) || !bytes.length) this.refuse("readStep", "the file is empty", summary);
     if (up !== "z" && up !== "y") this.refuse("readStep", `up must be "z" or "y", not ${JSON.stringify(up)}`, summary);
     return this.run(this.ask("readStep", bytes, up, frame), summary);
+  }
+
+  stitch(parts: readonly NamedBody[], tolerance: number, options: StitchOptions = {}): { body: Body; topology: Topology; open: number; seams: number | null } {
+    const asked = this.ask("stitch", parts, tolerance, options), summary = `${parts.length} bodies, tolerance ${tolerance}`;
+    if (parts.length) this.finite([tolerance], "stitch", "the tolerance must be a finite length of 0 or more", () => summary);
+    return this.run(asked, summary);
+  }
+
+  unstitch(source: NamedBody, faces: readonly number[] | "all"): { taken: { body: Body; topology: Topology }; rest: { body: Body; topology: Topology } | null } {
+    const asked = this.ask("unstitch", source, faces), summary = facesWord(faces);
+    this.picked(source.body, faces, "unstitch", summary);
+    return this.run(asked, summary);
+  }
+
+  reverseFaces(source: NamedBody, faces: readonly number[] | "all"): { body: Body; topology: Topology } {
+    const asked = this.ask("reverseFaces", source, faces), summary = facesWord(faces);
+    this.picked(source.body, faces, "reverseFaces", summary);
+    return this.run(asked, summary);
+  }
+
+  patchRegions(profiles: readonly Profile[], frame: Frame): { body: Body; topology: Topology } {
+    const segments = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments), summary = `${profiles.length} regions, ${segments.length} curves`;
+    this.finite([...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "patchRegions", "the regions and their plane must be finite", () => summary);
+    return this.run(this.ask("patchRegions", profiles, frame), summary);
+  }
+
+  trim(source: NamedBody, tool: TrimTool, keep: TrimKeep): { body: Body; topology: Topology } {
+    const picks = "side" in keep ? [keep.side] : keep.regions, summary = `${tool.kind} tool, keep ${JSON.stringify(picks)}`;
+    const asked = this.ask("trim", source, tool, keep);
+    if (picks.length) this.tool(tool, "trim", summary);
+    this.finite(picks.flat(), "trim", "the points to keep must be finite", () => summary);
+    return this.run(asked, summary);
+  }
+
+  split(source: NamedBody, cuts: readonly SplitCut[], sides?: readonly string[]): SplitLumps {
+    const asked = this.ask("split", source, cuts, sides), summary = `${cuts.length} cut(s): ${cuts.map((c) => c.tool.kind).join(", ")}`;
+    for (const { tool } of cuts) {
+      if (tool.kind === "faces") {
+        if (tool.faces !== "all" && tool.faces.some((k) => !isPlace(k))) this.refuse("split", "the tool body has no such face", summary);
+      } else this.tool(tool.kind === "curves" ? { kind: "curves", chains: [tool.chain], frame: tool.frame, along: tool.frame.normal } : tool, "split", summary);
+    }
+    return this.run(asked, summary);
+  }
+
+  joinLumps(lumps: readonly RoledBody[], edges: SplitEdges): { body: Body; topology: Topology } {
+    // Its failures are the split's: a user knows of no second operation.
+    this.alive("split");
+    return this.run(this.ask("joinLumps", lumps, edges), `${lumps.length} piece(s)`, "split");
+  }
+
+  untrim(source: NamedBody, face: number, holes: readonly Vec3[] | "all", outer: boolean, inPlace: boolean): { body: Body; topology: Topology } {
+    const asked = this.ask("untrim", source, face, holes, outer, inPlace);
+    const summary = `face ${face}, holes ${holes === "all" ? "all" : JSON.stringify(holes)}${outer ? ", outer" : ""}${inPlace ? ", in place" : ""}`;
+    this.picked(source.body, [face], "untrim", summary);
+    return this.run(asked, summary);
   }
 
   /** Bodies as bytes that `readBodies` takes, also in another instance of the same module. Parts they share stay shared. */
@@ -214,7 +279,27 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   /** Refuses what counts no face: a negative number or a broken one, which the module's own numbers cannot be. */
   private places(faces: readonly number[], operation: string, input: string): void {
-    if (faces.some((k) => !Number.isInteger(k) || k < 0 || k >= 2 ** 32)) this.refuse(operation, "no such face", input);
+    if (faces.some((k) => !isPlace(k))) this.refuse(operation, "no such face", input);
+  }
+
+  /** The same for faces of a body, in the sentence the module has for a face that is not there. */
+  private picked(body: Body, faces: readonly number[] | "all", operation: string, input: string): void {
+    const wrong = faces === "all" ? undefined : faces.find((k) => !isPlace(k));
+    if (wrong !== undefined) this.refuse(operation, `the body has no face ${wrong} (it has ${this.topology(body).faces.length})`, input);
+  }
+
+  /** Refuses what a cutting tool can't carry to the module. */
+  private tool(tool: TrimTool, operation: string, input: string): void {
+    const summary = () => input;
+    if (tool.kind === "plane") {
+      this.finite(tool.normal, operation, "the plane's normal must not be zero", summary);
+      this.finite(tool.origin, operation, "the plane's point must be finite", summary);
+    } else if (tool.kind === "surface") {
+      if (!isPlace(tool.face)) this.refuse(operation, `the tool body has no face ${tool.face}`, input);
+    } else if (tool.kind === "curves") {
+      this.finite(tool.along, operation, "the direction the curves are swept along must not be zero", summary);
+      this.finite([...frameNumbers(tool.frame), ...tool.chains.flat().flatMap(segmentNumbers)], operation, "the curves and their plane must be finite", summary);
+    }
   }
 
   private finite(numbers: readonly unknown[], operation: string, detail: string, input: () => string): void {

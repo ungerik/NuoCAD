@@ -9,9 +9,10 @@ mod topology;
 pub mod untrim;
 
 use crate::fault::{Fault, Result, not_built, refused, unsupported};
-use nuocad_kernel_api::{FacePick, Topology};
+use crate::parts::Places;
+use nuocad_kernel_api::{FacePick, Topology, Vec3};
 use nuocad_kernel_geom::js::json_numbers;
-use nuocad_kernel_occt::Shape;
+use nuocad_kernel_occt::{Shape, Shapes};
 
 /// A body with the names of its parts.
 #[derive(Clone, Copy)]
@@ -29,7 +30,7 @@ impl Source<'_> {
 
 /// The operation that runs, as its failures name it, and what it was given.
 #[derive(Clone, Copy)]
-struct Op<'a> {
+pub struct Op<'a> {
     name: &'static str,
     input: &'a str,
 }
@@ -59,7 +60,7 @@ fn faces_text(faces: &FacePick) -> String {
 }
 
 /// `JSON.stringify` of points.
-fn json_points(points: &[nuocad_kernel_api::Vec3]) -> String {
+fn json_points(points: &[Vec3]) -> String {
     format!("[{}]", points.iter().map(|p| json_numbers(p)).collect::<Vec<_>>().join(","))
 }
 
@@ -100,6 +101,31 @@ impl Groups {
     }
     fn roots(mut self) -> Vec<usize> {
         (0..self.0.len()).map(|k| self.root(k)).collect()
+    }
+}
+
+/// Values by the part of a body they are of.
+struct ByPart<T> {
+    parts: Shapes,
+    values: Vec<T>,
+    places: Places,
+}
+
+impl<T> ByPart<T> {
+    fn new() -> Self {
+        Self { parts: Shapes::new(), values: Vec::new(), places: Places::default() }
+    }
+    /// A part that has a value keeps it.
+    fn add(&mut self, part: Shape, value: T) {
+        self.places.add(&part, self.parts.len());
+        self.parts.push(part);
+        self.values.push(value);
+    }
+    fn get(&self, part: &Shape) -> Option<&T> {
+        self.places.find(&self.parts, part).map(|k| &self.values[k])
+    }
+    fn get_mut(&mut self, part: &Shape) -> Option<&mut T> {
+        self.places.find(&self.parts, part).map(|k| &mut self.values[k])
     }
 }
 

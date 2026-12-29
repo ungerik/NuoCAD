@@ -31,6 +31,9 @@ pub enum Response {
     Bodies(Vec<BodyId>),
     Share(Option<Facing>),
     Step(StepRead),
+    Stitched(Stitched),
+    Unstitched(Unstitched),
+    Split(SplitLumps),
     Bytes(Bytes),
     /// For the test of an answer that JSON cannot carry.
     Number(f64),

@@ -27,10 +27,8 @@ pub fn shell_of(faces: &[Shape]) -> Result<Shape> {
         }
     }
     let of = groups.roots();
-    let shells = distinct(&of)
-        .into_iter()
-        .map(|root| Ok(shell(faces.iter().zip(&of).filter(|(_, r)| **r == root).map(|(f, _)| f))?))
-        .collect::<Result<Vec<_>>>()?;
+    let shells =
+        distinct(&of).into_iter().map(|root| Ok(shell(faces.iter().zip(&of).filter(|(_, r)| **r == root).map(|(f, _)| f))?)).collect::<Result<Vec<_>>>()?;
     if let [one] = &shells[..] { Ok(one.clone()) } else { Ok(compound(&shells)?) }
 }
 

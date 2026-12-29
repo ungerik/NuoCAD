@@ -18,8 +18,8 @@ pub use build::{
 pub use files::{Step, read_shapes, write_shapes};
 pub use measure::{Integration, Mesh, QuickBox, Triangles};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
-pub use sheets::{Outline, Splitter, face_over, plane_face, repaired_face, sewn};
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
+pub use sheets::{Outline, Splitter, face_over, plane_face, repaired_face, sewn};
 
 use std::ffi::{CStr, c_char, c_int};
 

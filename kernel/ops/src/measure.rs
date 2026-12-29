@@ -13,7 +13,7 @@ const MEASURE_EPS: f64 = 1e-9;
 
 /// Whether a face lies on the wall of a helical or twisted sweep: a B-spline whose second direction is the screw motion's
 /// own (degree 5, every inner knot three times).
-fn is_screw(f: &Shape) -> Result<bool> {
+pub fn is_screw(f: &Shape) -> Result<bool> {
     if f.surface()? != Surface::Spline {
         return Ok(false);
     }

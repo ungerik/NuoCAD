@@ -1,7 +1,8 @@
 //! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength`,
-//! `elevate`, `segmentCoords`, `chainCoords`, `segmentSamples` and `nearestSegment` of src/kernel/replicad.ts).
+//! `elevate`, `segmentCoords`, `chainCoords`, `segmentSamples`, `nearestSegment`, `segmentTangent` and `wallSegment` of src/kernel/replicad.ts).
 
 use crate::js::hypot;
+use crate::points::EPS;
 use nuocad_kernel_api::{ProfileSegment, Vec2};
 use std::f64::consts::PI;
 
@@ -126,6 +127,48 @@ pub fn nearest<'a>(segments: &[&'a ProfileSegment], q: Vec2) -> &'a ProfileSegme
         let d = distance(s, q);
         if d < least {
             (best, least) = (s, d);
+        }
+    }
+    best
+}
+
+/// The direction a segment runs at the point `q` on it or near it.
+pub fn tangent(s: &ProfileSegment, q: Vec2) -> Vec2 {
+    let round = |center: &Vec2, back: bool| {
+        let (r, sign) = ([q[0] - center[0], q[1] - center[1]], if back { -1.0 } else { 1.0 });
+        [-r[1] * sign, r[0] * sign]
+    };
+    match s {
+        ProfileSegment::Line { from, to, .. } => [to[0] - from[0], to[1] - from[1]],
+        ProfileSegment::Arc { center, ccw, .. } => round(center, !ccw),
+        ProfileSegment::Circle { center, cw, .. } => round(center, *cw == Some(true)),
+        ProfileSegment::Bezier { pieces, weights, .. } => {
+            let points = polyline(pieces, weights.as_ref());
+            let (mut best, mut least) = (0, f64::INFINITY);
+            for (i, p) in points.iter().enumerate() {
+                let d = hypot(&[p[0] - q[0], p[1] - q[1]]);
+                if d < least {
+                    (best, least) = (i, d);
+                }
+            }
+            let (a, b) = (points[best.saturating_sub(1)], points[(best + 1).min(points.len() - 1)]);
+            [b[0] - a[0], b[1] - a[1]]
+        }
+    }
+}
+
+/// The place of the segment that a wall through `q` with the normal `n`, both on the segments' plane, grew from: the
+/// nearest, and where curves cross at `q` the one that runs square to `n`.
+pub fn wall(segments: &[ProfileSegment], q: Vec2, n: Vec2) -> usize {
+    let off: Vec<f64> = segments.iter().map(|s| distance(s, q)).collect();
+    let near = off.iter().copied().fold(f64::INFINITY, f64::min);
+    let (mut best, mut least) = (0, f64::INFINITY);
+    for (i, s) in segments.iter().enumerate().filter(|(i, _)| !(off[*i] > near + EPS)) {
+        let t = tangent(s, q);
+        let l = hypot(&t);
+        let skew = (t[0] * n[0] + t[1] * n[1]).abs() / if l > 0.0 { l } else { 1.0 };
+        if skew < least {
+            (best, least) = (i, skew);
         }
     }
     best
