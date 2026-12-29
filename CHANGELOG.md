@@ -34,6 +34,25 @@ kernel's operations into the module). No module is published. The report is `doc
   hang on rounding, today as well: another processor or browser can number them otherwise. Nothing is changed yet; the
   report asks how it should be.
 
+## Unreleased: Solids and every reading of a body in NuoCAD's own kernel module (2026-12-29)
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
+
+The first of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-solids.md` reports it. No module is published.
+
+- **All 33 operations that make plain solids and read a body are in the module,** 22 of them new: what an edge or a face is,
+  what lies where, distances, triangles, the separate solids of a body, and the solid that picked faces stand for.
+- **Bodies with the walls of a helical or twisted sweep are taken** by the module's measures, booleans and fillets, with the
+  check for material that a boolean lost.
+- **Every reading is compared on the bodies of all recorded sessions,** and not only where a command calls it. That found
+  that today's kernel answers `NaN` at the tip of a cone and crashes at the pole of a ball. No command was found that
+  gets to the crash.
+- **A second build of the module, for tests alone,** measures a volume apart from the kernel's operations and counts what is not
+  freed.
+- **The module's size** is projected at 5.23 to 5.84 MB compressed for all families, against a bound of 5.33; by what this
+  family added, about 5.2.
+
 ## v0.17.0 (2026-12-29): Sketches solved by solidcraft's own solver
 
 This is no port iteration. The solver is upstream's at the ledger pin (`0b976da3bc24`), built from its source and not

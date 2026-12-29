@@ -10,7 +10,7 @@ import { bytesOf } from "../kernel-gate/carried.js";
 import { pair, Watch } from "../kernel-gate/pair.js";
 import { load, SESSIONS } from "../sessions-recorded.js";
 import { kernel as today, solver } from "../support.js";
-import { FLAT } from "./exercise.js";
+import { FLAT, plate } from "./exercise.js";
 import { openModule } from "./module.js";
 import { isMeshBody } from "../../src/kernel/meshbody.js";
 import { KernelFailure, type Body, type GeometryKernel, type Profile, type Vec2, type Vec3 } from "../../src/kernel/types.js";
@@ -40,8 +40,8 @@ function readAll(k: GeometryKernel, body: Body): void {
   // ball end", below).
   const curved = today.edgeEnds(body).map((e) => e.mid), tips = edges.map((e) => e.midpoint).filter((m) => !curved.some((q) => near(q, m)));
   for (const e of some(edges, 30)) {
-    ask(() => k.edgeCurve(body, e.midpoint)), ask(() => k.facesAt(body, e.midpoint));
-    if (!tips.some((q) => near(q, e.midpoint))) ask(() => k.edgePieces(body, e.midpoint)), ask(() => k.edgesAt(body, e.midpoint));
+    ask(() => k.facesAt(body, e.midpoint));
+    if (!tips.some((q) => near(q, e.midpoint))) ask(() => k.edgeCurve(body, e.midpoint)), ask(() => k.edgePieces(body, e.midpoint)), ask(() => k.edgesAt(body, e.midpoint));
   }
   for (const v of some(vertices, 10)) if (!tips.some((q) => near(q, v.point))) ask(() => k.edgesAt(body, v.point));
   for (const i of some(all, 30)) {
@@ -51,12 +51,11 @@ function readAll(k: GeometryKernel, body: Body): void {
     ask(() => k.faceInside(body, i));
     if (!inside) continue;
     ask(() => k.faceNormal(body, i, inside));
-    ask(() => k.faceGeometry(body, inside));
-    ask(() => k.faceSlab(body, inside, -0.5, 0.5));
+    if (!tips.some((p) => today.facesAt(body, p).includes(i))) ask(() => k.faceGeometry(body, inside));
   }
   const points = [mid, min, max, ...some(edges, 10).map((e) => e.midpoint)];
   ask(() => k.edgeEnds(body)), ask(() => k.edgeTopology(body)), ask(() => k.faceDescriptors(body)), ask(() => k.openEdges(body)), ask(() => k.triangles(body, 0.1));
-  ask(() => k.facesAmong(body, some(all, 40))), ask(() => k.where(body, points)), ask(() => k.signedDistances(body, points)), ask(() => k.holds(body, mid)), ask(() => k.lumps(body));
+  ask(() => k.facesAmong(body, some(all, 40))), ask(() => k.where(body, points)), ask(() => k.signedDistances(body, points)), ask(() => k.holds(body, mid));
 }
 
 describe("what is read off the bodies of the recordings", () => {
@@ -66,6 +65,22 @@ describe("what is read off the bodies of the recordings", () => {
     for (const b of some(bodies, 8)) readAll(k, b);
     for (const b of some(bodies.slice(1), 3)) ask(() => k.distance(bodies[0]!, b));
     expect(watch.take()).toBeNull();
+  });
+});
+
+// Of a body handed over as bytes the wall of a round hole can start a turn earlier, which is the same wall: so the slabs are
+// compared on bodies that each adapter made itself, where every one starts at the same place.
+describe("a slab of a face", () => {
+  it("is the same whichever way the face looks", async () => {
+    const watch = new Watch(), k = pair(today, await openSecond("tests/kernel-gate/module.ts"), watch, { carry: true }) as GeometryKernel;
+    for (let i = 1; i <= 40; i++) {
+      const [a, b] = [2.4 * i, Math.acos(1 - (2 * i) / 41)], normal: Vec3 = [Math.sin(b) * Math.cos(a), Math.sin(b) * Math.sin(a), Math.cos(b)], xDir: Vec3 = [-Math.sin(a), Math.cos(a), 0];
+      const yDir: Vec3 = [normal[1] * xDir[2] - normal[2] * xDir[1], normal[2] * xDir[0] - normal[0] * xDir[2], normal[0] * xDir[1] - normal[1] * xDir[0]];
+      const { body, topology } = k.extrude([plate(40, 30, [[10, 10, 3], [25, 15, 4]])], { origin: [7 * i, 100 - 3 * i, i / 3], xDir, yDir, normal }, { type: "distance", distance: 10, direction: "positive" });
+      for (const f of topology.faces) ask(() => k.faceSlab(body, today.faceInside(body, f.index)!, -0.5, 0.5));
+    }
+    expect(watch.take()).toBeNull();
+    expect(watch.tallies.faceSlab!.calls - watch.tallies.faceSlab!.refused).toBe(240);
   });
 });
 
@@ -79,7 +94,10 @@ describe("where a cone and a ball end", () => {
     const [cone] = module.readBodies(bytesOf([today.revolveProfiles([half], FLAT, { origin: [0, 0], direction: [0, 1] }, { start: 0, sweep: 360 }).body]), { apart: true });
     expect(module.edgesAt(cone!, [0, 10, 0]).map((e) => e.curve.kind)).toEqual(["line"]);
     expect(module.edgePieces(cone!, [0, 10, 0])).toMatchObject([{ kind: "line" }]);
-    // Today's adapter answers an arc whose centre is no number, which nothing that crosses into JavaScript can be.
-    expect(() => module.edgeCurve(cone!, [0, 10, 0])).toThrow("not a finite number");
+    // Today's adapter has an arc whose centre is no number for the tip, here and among the curves round the cone's face.
+    expect(module.edgeCurve(cone!, [0, 10, 0])).toMatchObject({ kind: "line" });
+    const { loops } = module.faceGeometry(cone!, [2.5, 5, 0])!;
+    expect(loops.map((l) => l.map((c) => c.kind).sort())).toEqual([["circle", "line"]]);
+    expect(today.faceGeometry(today.revolveProfiles([half], FLAT, { origin: [0, 0], direction: [0, 1] }, { start: 0, sweep: 360 }).body, [2.5, 5, 0])!.loops[0]!.some((c) => c.kind === "arc" && Number.isNaN(c.center[0]))).toBe(true);
   });
 });

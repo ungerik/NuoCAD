@@ -5,7 +5,7 @@
 //     cp "$NUOCAD_KERNEL_OWN"/module-release/size/*.wasm "$NUOCAD_KERNEL_OWN"/module-release/size/*.symbols build/size/'
 //   bun scripts/kernel/size.ts [<folder with slice.wasm, whole.wasm, occt.wasm, named.wasm and slice.js.symbols>]
 //
-// OCCT's share is measured: `whole` holds every class today's adapter uses. NuoCAD's share is the bytes of the slice for
+// OCCT's share is measured: `whole` holds every class today's adapter uses. NuoCAD's share is the bytes of the module for
 // each line of TypeScript that was translated, times the lines still to translate. The least it can be counts the
 // functions of the operations, their geometry and the shim alone; the most counts everything the kernel adds to OCCT, the
 // types that cross to JavaScript and Rust's own library included, as if all of that grew with every line.
@@ -15,6 +15,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
 import { parseAst } from "rolldown/parseAst";
+import { MODULE_METHODS } from "../../src/kernel/module.js";
+import type { Method } from "../../src/kernel/requests.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const folder = path.resolve(process.argv[2] ?? path.join(ROOT, "kernel/build/size"));
@@ -81,13 +83,14 @@ function functionSizes(wasm: Uint8Array, symbols: string): Map<string, number> {
 /** What the plan counts as the kernel to translate: today's adapter and the geometry that belongs to it. */
 const ADAPTER = "src/kernel/replicad.ts";
 const GEOMETRY = ["bezier", "booleanCheck", "chamferSides", "fair", "heightFill", "helix", "matchSide", "mitre", "shellSamples", "spacePath", "taperclose", "tessellation", "twist"].map((f) => `src/kernel/${f}.ts`);
-/** The slice's methods of `GeometryKernel`, as kernel/ops has them. */
-const METHODS = ["primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep"];
-/** Reached by those and not translated: bodies with the walls of a helical or twisted sweep, and tessellated STEP geometry,
- *  which the slice refuses. */
+/** The methods of `GeometryKernel` that the module has. */
+const METHODS: readonly string[] = MODULE_METHODS;
+const until = (method: Method, names: readonly string[]) => (METHODS.includes(method) ? [] : names);
+/** Named by those and not translated: how a helical sweep is made, until the sweeps are in the module, and tessellated STEP
+ *  geometry, which `readStep` refuses until the module makes solids of meshes. */
 const LEFT = new Set([
-  "booleanDoubts", "heldVolume", "lostMaterial", "lostSolid", "hasScrewWall", "windings", "woundAgainst", "screwSurface", "screwVolume", "screwCheck", "screwFrame", "screwPoint", "screwWalls",
-  "toScrew", "sectionCurves", "sectionPolygon", "meshStepText", "planarFacets",
+  ...until("screwSweep", ["screwCheck", "screwFrame", "screwPoint", "screwWalls", "toScrew", "sectionCurves", "sectionPolygon"]),
+  ...until("meshToSolid", ["meshStepText", "planarFacets"]),
 ]);
 
 interface Node { readonly type: string; readonly start: number; readonly end: number; readonly [k: string]: unknown }
@@ -148,10 +151,10 @@ const read = (name: string) => fs.readFileSync(path.join(folder, `${name}.wasm`)
 const [today, slice, whole, occt, named] = (await Promise.all([fs.readFileSync(path.join(ROOT, TODAY)), read("slice"), read("whole"), read("occt"), read("named")].map(sizeOf))) as [Size, Size, Size, Size, Size];
 console.log(`${"MB".padEnd(58)} ${"raw".padStart(7)} ${"gzip".padStart(7)} ${"brotli".padStart(7)}`);
 row("today's module", today);
-row("the slice's module", slice);
+row("NuoCAD's module", slice);
 row("  with the functions' names in it", named);
 row("OCCT alone, with every class today's adapter uses", occt);
-row("the slice with every such class", whole);
+row("NuoCAD's module with every such class", whole);
 
 const kernel: Size = { raw: whole.raw - occt.raw, gzip: whole.gzip - occt.gzip, brotli: whole.brotli - occt.brotli };
 row("  so the kernel adds", kernel);
@@ -160,9 +163,10 @@ const sum = (is: (name: string) => boolean) => [...sizes].reduce((n, [name, size
 const isShim = (n: string) => /\bnk_|\bnk::|^nk_/.test(n);
 const isOperations = (n: string) => /\bnuocad_kernel(_geom|_geom_solidcore|_occt)?::/.test(n);
 const operations = sum((n) => isOperations(n) || isShim(n)), types = sum((n) => !isOperations(n) && /nuocad_kernel_(api|wasm)|serde/.test(n));
-console.log(`\nof the slice's code: the operations, their geometry and the shim ${mb(operations)} MB, the types that cross to JavaScript ${mb(types)} MB`);
+console.log(`\nof the module's code: the operations, their geometry and the shim ${mb(operations)} MB, the types that cross to JavaScript ${mb(types)} MB`);
 
 const { done, all } = translated(), left = all - done;
+console.log(`${METHODS.length} methods of the interface are in the module`);
 console.log(`lines of TypeScript: ${all}, translated ${done}, still to translate ${left}`);
 // What compresses is the whole kernel's part; the operations' own is taken to compress as well as all of it.
 const projected = (as: keyof Size) => {

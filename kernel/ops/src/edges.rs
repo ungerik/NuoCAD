@@ -35,8 +35,25 @@ fn curved_through(shape: &Shape, at: Vec3) -> Result<Shapes> {
     Ok(out)
 }
 
+/// What curve an edge runs along; none for the tip of a cone, which today's adapter calls an arc round no number.
+pub fn known_curve(e: &Shape) -> Result<Option<EdgeCurve>> {
+    let curve = curve_of(e)?;
+    let known = match &curve {
+        EdgeCurve::Circle { center, .. } | EdgeCurve::Arc { center, .. } => center.iter().all(|x| x.is_finite()),
+        EdgeCurve::Line { .. } | EdgeCurve::Other { .. } => true,
+    };
+    Ok(known.then_some(curve))
+}
+
 pub fn edge_curve(shape: &Shape, at: Vec3) -> Result<Option<EdgeCurve>> {
-    let read = || through(shape, at)?.first().map(curve_of).transpose();
+    let read = || -> Result<Option<EdgeCurve>> {
+        for e in through(shape, at)? {
+            if let Some(curve) = known_curve(&e)? {
+                return Ok(Some(curve));
+            }
+        }
+        Ok(None)
+    };
     read().explain("edgeCurve", || format!("edge at {}", json_numbers(&at)))
 }
 

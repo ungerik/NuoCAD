@@ -6,8 +6,10 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 [`src/kernel/generated/`](../src/kernel/generated/api.ts) from them. This document says what types cannot.
 
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
-types cover every operation; the module has the methods that `MODULE_METHODS` in `src/kernel/module.ts` lists (and the
-session's three), and step KM2 (moving the operations) adds the rest of the 75 family by family. "Built" and "planned" below mean that difference. Sessions, deadlines,
+types cover every operation; which of the 75 methods the module has so far says `MODULE_METHODS` in
+[`src/kernel/module.ts`](../src/kernel/module.ts) (and it has the session's three), and step KM2 (moving the operations) adds
+the rest family by family, each with a report: [solids and reads](kernel-km2-solids.md),
+[sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). "Built" and "planned" below mean that difference. Sessions, deadlines,
 reproduction files and the debug area described here are the solids module's; the sketch solver's are in
 [kernel/README.md](../kernel/README.md).
 
@@ -16,7 +18,7 @@ Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-go
 [Reproduction files](#reproduction-files) · [Changes to `GeometryKernel`](#what-changed-in-geometrykernel-and-what-did-not) ·
 [The generated files](#the-generated-files) · [Where KM1 differs from the plan](#where-km1-differs-from-the-plan) ·
 [One name for a module](#one-name-for-a-module) · [Publishing](#publishing-a-module) ·
-[OCCT's newest release](#occts-newest-release)
+[The build for tests](#the-build-for-tests) · [OCCT's newest release](#occts-newest-release)
 
 ## Requests
 
@@ -302,6 +304,14 @@ Three things wait for the first published module, as doing them now would name s
 
 `fetch.sh` checks a download against the sums in the same release. That finds a broken file, not a forged one: the sum of a
 built module can't stand in the sources that it is built from, so trust in it rests on who may write to the repository.
+
+## The build for tests
+
+`scripts/kernel/dev.sh` builds a second module from the same objects, `kernel/build/module-tests`, with two functions more
+(`kernel/wasm/src/for_tests.rs`): a body's volume by OCCT's own integration, whichever way `measure` takes, and how many
+objects of the C++ side are not freed. Tests that must not trust the operation they test ask it
+(`tests/kernel-module/for-tests.ts`). The link leaves both out of the module that would ship, and `publish.sh` refuses a
+build whose name is not the plain one.
 
 ## OCCT's newest release
 

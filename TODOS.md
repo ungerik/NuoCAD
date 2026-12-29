@@ -954,7 +954,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
   families). Left for later on purpose: publishing the first module, which needs the owner's yes; its own line in
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
-  brings into replay; and measuring the module's size again after KM2's first family.
+  brings into replay. **2026-12-29:** the first family of KM2, solids and reads, is moved, and the size is measured again
+  (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later).
 - **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with today's
   adapter (`docs/kernel-km2-surfaces.md`, 2026-12-29). Left for after step KM3 (the switch): a history of which face came
   from which for the 14 operations on given bodies, and what they refuse as not supported yet.
