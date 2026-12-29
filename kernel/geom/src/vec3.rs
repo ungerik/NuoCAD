@@ -28,15 +28,14 @@ pub fn length(a: Vec3) -> f64 {
 pub fn dist(a: Vec3, b: Vec3) -> f64 {
     hypot(&sub(a, b))
 }
-/// `a` divided by its length; not a number for a zero vector.
+/// `a` divided by its length, or zero for a zero vector (`unit` of src/kernel/replicad.ts; the one of src/geom/vec3.ts
+/// answers NaN there).
 pub fn unit(a: Vec3) -> Vec3 {
     let l = length(a);
-    [a[0] / l, a[1] / l, a[2] / l]
+    if l > 0.0 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0; 3] }
 }
-/// `a` divided by its length, or zero for a zero vector (`unit` of src/kernel/replicad.ts).
-pub fn unit_or_zero(a: Vec3) -> Vec3 {
-    if length(a) > 0.0 { unit(a) } else { [0.0; 3] }
-}
+/// The name the other families' branches use for it. It goes with the last of them (step KM2).
+pub use self::unit as unit_or_zero;
 /// By x, then y, then z.
 pub fn by_place(a: &Vec3, b: &Vec3) -> std::cmp::Ordering {
     let of = |k: usize| a[k].partial_cmp(&b[k]).unwrap_or(std::cmp::Ordering::Equal);

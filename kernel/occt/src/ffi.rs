@@ -158,7 +158,7 @@ unsafe extern "C" {
     pub fn nk_box_of(shape: *const nk_shape, gap: f64, out: *mut *mut nk_box) -> c_int;
     pub fn nk_box_apart(a: *const nk_box, b: *const nk_box) -> c_int;
     pub fn nk_box_free(made: *mut nk_box);
-    pub fn nk_distance(a: *const nk_shape, b: *const nk_shape, done: *mut c_int, solutions: *mut u32, distance: *mut f64, inner: *mut c_int) -> c_int;
+    pub fn nk_distance(a: *const nk_shape, b: *const nk_shape, done: *mut c_int, solutions: *mut u32, distance: *mut f64, inner: *mut c_int, from3: *mut f64, to3: *mut f64) -> c_int;
     pub fn nk_point_distance(shape: *const nk_shape, point3: *const f64, done: *mut c_int, distance: *mut f64) -> c_int;
     pub fn nk_point_inside(solid: *const nk_shape, point3: *const f64, out: *mut c_int) -> c_int;
     pub fn nk_nearest(shape: *const nk_shape, point3: *const f64, done: *mut c_int, out3: *mut f64) -> c_int;
@@ -203,7 +203,6 @@ unsafe extern "C" {
     pub fn nk_edge_beziers(edge: *const nk_shape, pieces: *mut u32, degree: *mut u32, rational: *mut c_int, poles: *mut f64, weights: *mut f64) -> c_int;
     pub fn nk_is_forward(shape: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_sphere_radius(face: *const nk_shape, out: *mut f64) -> c_int;
-    pub fn nk_nearest_pair(a: *const nk_shape, b: *const nk_shape, done: *mut c_int, solutions: *mut u32, distance: *mut f64, inner: *mut c_int, from3: *mut f64, to3: *mut f64) -> c_int;
     pub fn nk_mesh_new(shape: *const nk_shape, tolerance: f64, angle: f64, how: c_int, out: *mut *mut nk_mesh) -> c_int;
     pub fn nk_mesh_points(mesh: *const nk_mesh, count: *mut u32) -> *const f32;
     pub fn nk_mesh_normals(mesh: *const nk_mesh, count: *mut u32) -> *const f32;

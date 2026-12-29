@@ -8,3 +8,4 @@ pub mod mesh;
 pub mod points;
 pub mod profile;
 pub mod vec3;
+pub mod windings;

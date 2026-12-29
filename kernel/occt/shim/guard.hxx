@@ -7,11 +7,13 @@
 #include <Standard_Handle.hxx>
 #include <TopoDS_Shape.hxx>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace nk {
 
-/// Counts the objects the shim has handed out and not freed yet: each kind has one as its last member.
+/// Counts the objects the shim has handed out and not freed yet: each kind has one, `counted`, as its last
+/// member, or NK_FREE does not compile.
 struct Counted {
   static uint32_t live;
   Counted() { live++; }
@@ -85,5 +87,12 @@ int guarded(const char* function, Recipe&& recipe) noexcept {
 }
 
 } // namespace nk
+
+/// What frees a kind of object that the shim hands out.
+#define NK_FREE(kind)                                                                                  \
+  void kind##_free(kind* made) {                                                                       \
+    static_assert(std::is_same_v<decltype(kind::counted), nk::Counted>, "it is not counted");          \
+    delete made;                                                                                       \
+  }
 
 #define NK_RECIPE(...) return nk::guarded(__func__, [&]() __VA_ARGS__)

@@ -139,9 +139,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
-    const asked = this.ask("faceSetTool", body, faces.map(place), roles), bad = faces.find((k) => place(k) !== k);
-    if (bad !== undefined) this.refuse("faceSetTool", `the body has no face ${bad}`, `${faces.length} faces`);
-    return this.run(asked, `${faces.length} faces`);
+    const asked = this.ask("faceSetTool", body, faces, roles), summary = `${faces.length} faces`;
+    this.countFaces(faces, "faceSetTool", "the body", summary);
+    return this.run(asked, summary);
   }
 
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {
@@ -207,8 +207,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   smoothFaces(body: Body, index: number): number[] {
-    const asked = this.ask("smoothFaces", body, place(index));
-    if (place(index) !== index) this.refuse("smoothFaces", `the body has no face ${index}`, `face ${index}`);
+    const asked = this.ask("smoothFaces", body, index);
+    this.countFaces([index], "smoothFaces", "the body", `face ${index}`);
     return this.run(asked, `face ${index}`);
   }
 
@@ -223,10 +223,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance {
     const summary = `two bodies${aFaces ? `, ${aFaces.length} face(s) of the first` : ""}${bFaces ? `, ${bFaces.length} face(s) of the second` : ""}${shift ? `, the first moved by ${JSON.stringify(shift)}` : ""}`;
     const asked = this.ask("distance", a, b, aFaces, bFaces, shift);
-    for (const [faces, which] of [[aFaces, "first"], [bFaces, "second"]] as const) {
-      const bad = faces?.find((k) => place(k) !== k);
-      if (bad !== undefined) this.refuse("distance", `the ${which} body has no face ${bad}`, summary);
-    }
+    this.countFaces(aFaces ?? [], "distance", "the first body", summary);
+    this.countFaces(bFaces ?? [], "distance", "the second body", summary);
     return this.run(asked, summary);
   }
 
@@ -330,6 +328,12 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   /** Refuses what counts no face: a negative number or a broken one, which the module's own numbers cannot be. */
   private places(faces: readonly number[], operation: string, input: string): void {
     if (faces.some((k) => !Number.isInteger(k) || k < 0 || k >= 2 ** 32)) this.refuse(operation, "no such face", input);
+  }
+
+  /** The same, naming the number: `whose` body has no such face. */
+  private countFaces(faces: readonly number[], operation: string, whose: string, input: string): void {
+    const bad = faces.find((k) => place(k) !== k);
+    if (bad !== undefined) this.refuse(operation, `${whose} has no face ${bad}`, input);
   }
 
   private finite(numbers: readonly unknown[], operation: string, detail: string, input: () => string): void {

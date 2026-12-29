@@ -4,12 +4,12 @@
 use crate::faces::faces_at;
 use crate::fault::{Explain, Result, not_built, refused};
 use crate::fillet::places::{EDGE_SLACK_MOST_MM, SolidSides};
-use crate::parts::{boxes_apart, faces_of, inside_any, point_text};
+use crate::parts::{faces_of, inside_any, point_text};
 use nuocad_kernel_api::{BodyDistance, Place, PointToSkin, Vec3};
 use nuocad_kernel_geom::js::json_numbers;
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::vec3::dist;
-use nuocad_kernel_occt::{Kind, Shape, compound, vertex};
+use nuocad_kernel_occt::{Kind, QuickBox, Shape, compound, vertex};
 
 pub fn holds(shape: &Shape, at: Vec3) -> Result<bool> {
     if !faces_at(shape, at, Some(1e-5))?.is_empty() {
@@ -65,19 +65,16 @@ pub fn distance(a: Side, b: Side, shift: Option<Vec3>) -> Result<BodyDistance> {
     };
     let picked = |of: Side, which: &str, by: Option<Vec3>| -> Result<Shape> {
         // A moved copy keeps the order of the faces.
-        let shape = match by {
-            Some(by) => of.shape.translated(by)?,
-            None => of.shape.clone(),
-        };
-        let Some(list) = of.faces else { return Ok(shape) };
+        let moved = |shape: &Shape| Ok(by.map_or_else(|| Ok(shape.clone()), |by| shape.translated(by))?);
+        let Some(list) = of.faces else { return moved(of.shape) };
         if list.is_empty() {
             return Err(refused("distance", format!("no face of the {which} body to measure from"), summary()));
         }
-        let all = faces_of(&shape)?;
+        let all = faces_of(of.shape)?;
         if let Some(bad) = list.iter().find(|k| **k as usize >= all.len()) {
             return Err(refused("distance", format!("the {which} body has no face {bad}"), summary()));
         }
-        Ok(compound(list.iter().map(|k| &all[*k as usize]))?)
+        moved(&compound(list.iter().map(|k| &all[*k as usize]))?)
     };
     let one = |x: &Shape, y: &Shape, whole: bool| -> Result<BodyDistance> {
         let found = x.nearest_pair(y)?.ok_or_else(|| not_built("distance", "the kernel could not measure the distance between the bodies", summary()))?;
@@ -121,6 +118,8 @@ pub fn signed_distances(shape: &Shape, points: &[Vec3]) -> Result<Vec<PointToSki
             return Err(refused("signedDistances", "the body is not a closed solid, so it has no inside", summary()));
         }
         let (shells, sides, faces) = (shape.explore(Kind::Shell)?, SolidSides::of(shape)?, faces_of(shape)?);
+        // The boxes tell most faces apart, and measuring to each takes long on a body of many.
+        let boxes = faces.iter().map(|f| Ok(QuickBox::of(f, 0.0)?)).collect::<Result<Vec<_>>>()?;
         let one = |p: Vec3| -> Result<PointToSkin> {
             // The skin alone: inside the material the distance to the solid itself is 0.
             let mut closest: Option<Vec3> = None;
@@ -131,7 +130,7 @@ pub fn signed_distances(shape: &Shape, points: &[Vec3]) -> Result<Vec<PointToSki
                     closest = Some(foot);
                 }
             }
-            let face = closest.map(|c| face_holding(&faces, c)).transpose()?.flatten();
+            let face = closest.map(|c| face_holding(&faces, &boxes, c)).transpose()?.flatten();
             let (Some(closest), Some(face)) = (closest, face) else {
                 return Err(not_built("signedDistances", format!("the kernel could not measure the distance from {}", point_text(p)), summary()));
             };
@@ -145,12 +144,11 @@ pub fn signed_distances(shape: &Shape, points: &[Vec3]) -> Result<Vec<PointToSki
 }
 
 /// The place of the face that holds a point of the skin, within the tolerance of its edges.
-fn face_holding(faces: &[Shape], p: Vec3) -> Result<Option<usize>> {
-    let v = vertex(p)?;
-    // The boxes tell most faces apart, and measuring to each takes long on a body of many.
+fn face_holding(faces: &[Shape], boxes: &[QuickBox], p: Vec3) -> Result<Option<usize>> {
+    let here = QuickBox::of(&vertex(p)?, EDGE_SLACK_MOST_MM)?;
     let (mut best, mut least) = (None, EDGE_SLACK_MOST_MM);
     for (k, f) in faces.iter().enumerate() {
-        if boxes_apart(&v, f, EDGE_SLACK_MOST_MM)? {
+        if here.is_apart(&boxes[k]) {
             continue;
         }
         let d = f.point_distance(p)?;

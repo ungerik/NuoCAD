@@ -6,7 +6,7 @@ use crate::body::Body;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::lost::lost_material;
 use crate::names::{face, named_topology};
-use crate::parts::{Places, faces_of, inside_any, normal_near, open_edge_count, solid_count};
+use crate::parts::{ON_WALL_MM, Places, by_a_wall, faces_of, inside_any, normal_near, open_edge_count, solid_count};
 use crate::screws::{SCREW_FUZZY_MM, WOUND_AGAINST, has_screws, wound_against};
 use crate::trace;
 use nuocad_kernel_api::{BooleanOperation, FaceOrigin, Topology, Vec3};
@@ -317,8 +317,6 @@ const FILLED: f64 = 0.25;
 /// How thick a body is made to ask it for places, if it is thinner (mm): a place has to lie further than ON_WALL_MM from
 /// every wall.
 const ASKED_THICK_MM: f64 = 0.1;
-/// How near a wall OCCT takes a point for one on it (0.001 mm), and a little more.
-pub const ON_WALL_MM: f64 = 1.2e-3;
 /// How far along each side of the box the next place lies: numbers whose multiples fill a box evenly, in no row.
 const EVEN: [f64; 3] = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703];
 const GOLDEN: f64 = 0.6180339887498949;
@@ -501,11 +499,8 @@ fn much(a: &Asked, others: &[&Asked], bounds: Box3, inside: bool, nothing: bool,
         if inside_any(&mut rest, p)? != inside {
             return Ok(false);
         }
-        for x in mine.iter().chain(&rest) {
-            let far = x.point_distance(p)?;
-            if far > 0.0 && far <= ON_WALL_MM {
-                return Ok(false);
-            }
+        if by_a_wall(mine.iter().chain(&rest), p)? {
+            return Ok(false);
         }
         *found += 1.0;
         Ok(*found >= if nothing { 1.0 } else { FEWEST_PLACES.max(LEAST_WRONG * all / share) })

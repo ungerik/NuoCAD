@@ -63,7 +63,9 @@ impl Shape {
 
     pub fn gap_to(&self, other: &Self) -> Result<Gap> {
         let (mut is_done, mut solutions, mut distance, mut inner) = (0, 0, 0.0, 0);
-        done(unsafe { ffi::nk_distance(self.raw(), other.raw(), &raw mut is_done, &raw mut solutions, &raw mut distance, &raw mut inner) })?;
+        done(unsafe {
+            ffi::nk_distance(self.raw(), other.raw(), &raw mut is_done, &raw mut solutions, &raw mut distance, &raw mut inner, null_mut(), null_mut())
+        })?;
         Ok(Gap { distance: (solutions > 0).then_some(distance), inner: inner != 0, done: is_done != 0 })
     }
 

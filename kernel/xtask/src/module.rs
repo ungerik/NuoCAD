@@ -179,14 +179,16 @@ fn shim(build: &Build, occt: &Path) -> Outcome<Vec<PathBuf>> {
     Ok(objects)
 }
 
-/// The Rust crates as one static library.
+/// The Rust crates as one static library. The build for tests takes the release's, which so says of itself that it is the
+/// release: with values of its own cargo would compile the operations anew for each of the two.
 fn crates(build: &Build) -> Outcome<PathBuf> {
+    let variant = if build.variant == Variant::Tests { Variant::Release } else { build.variant };
     run(Command::new("cargo")
-        .env("NUOCAD_KERNEL_ID", id(build)?)
+        .env("NUOCAD_KERNEL_ID", name(build, variant)?)
         .env("NUOCAD_KERNEL_OCCT", build.occt_version()?)
         .env("NUOCAD_KERNEL_RUST", output(Command::new("rustc").arg("--version"))?.trim())
         .env("NUOCAD_KERNEL_EMSCRIPTEN", build.emscripten()?)
-        .env("NUOCAD_KERNEL_FLAGS", flags(build))
+        .env("NUOCAD_KERNEL_FLAGS", flags(variant))
         .current_dir(&build.kernel)
         // Emscripten's catch and Rust's use the same instructions, so a panic unwinds through no C++ frame unseen.
         .env("CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS", "-Ctarget-feature=+simd128")
@@ -197,13 +199,17 @@ fn crates(build: &Build) -> Outcome<PathBuf> {
 }
 
 /// The flags of the C++ and of the link, for the build information.
-fn flags(build: &Build) -> String {
-    [build.variant.cxx(), LINK.to_vec(), optimized(build.variant).to_vec()].concat().join(" ")
+fn flags(variant: Variant) -> String {
+    [variant.cxx(), LINK.to_vec(), optimized(variant).to_vec()].concat().join(" ")
 }
 
 /// The name of a module: what scripts/kernel/module-id.sh makes of the sources, so that a script without cargo knows it
 /// too. A checked build says which one it is.
 pub fn id(build: &Build) -> Outcome<String> {
+    name(build, build.variant)
+}
+
+fn name(build: &Build, variant: Variant) -> Outcome<String> {
     let name = output(&mut Command::new(build.kernel.join("../scripts/kernel/module-id.sh")))?.trim().to_string();
-    Ok(if build.variant == Variant::Release { name } else { format!("{name}-{}", build.variant.name()) })
+    Ok(if variant == Variant::Release { name } else { format!("{name}-{}", variant.name()) })
 }

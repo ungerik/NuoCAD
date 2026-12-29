@@ -229,6 +229,7 @@ translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts`
 (`kernel/ops/src/boolean.rs`, `edges.rs`, `extended.rs`, `extrude.rs`, `face_set.rs`, `faces.rs`, `lost.rs`, `primitive.rs`,
 `screws.rs`, `sides.rs`, `step.rs`: behaviour, not upstream's Rust).
 `kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
+`kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`.
 
 | NuoCAD file | Source | Licence | What was taken |
 |---|---|---|---|
