@@ -956,6 +956,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `licenses/sources.txt` and in the written offer, which come with it; counting who holds a body, which KM3 (the switch)
   brings into replay. **2026-12-29:** the first family of KM2, solids and reads, is moved, and the size is measured again
   (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later).
+  - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in today's adapter, so a construction axis on the seam
+    says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
+  - **A reproduction file loses the sign of a zero** because it is written with `JSON.stringify` (`docs/kernel-api.md`,
+    "Reproduction files"), so a failure that hangs on `-0` may not repeat when it is run again.
 - **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with today's
   adapter (`docs/kernel-km2-surfaces.md`, 2026-12-29). Left for after step KM3 (the switch): a history of which face came
   from which for the 14 operations on given bodies, what they refuse as not supported yet, and a smooth patch over the rim

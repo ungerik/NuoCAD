@@ -14,7 +14,8 @@ the set of bodies one caller holds in it. A **trap** is WebAssembly's word for a
 middle of a call.
 
 This report was written for the owner, who decides on go or no-go. **The owner said go on 2026-12-28,** with the sixth result below
-(the size) open. Nothing of the next steps has begun.
+(the size) open. Nothing of the next steps has begun. *(That was so on the day of the report; step KM1, the API, and the
+first family of step KM2, moving the operations, are built since.)*
 
 ## The result
 

@@ -28,8 +28,16 @@ Eleven of the 33 came with step KM0 (the kernel gate). This work moved the other
 - **Every reading, on the bodies of all 209 recorded sessions** (`tests/kernel-module/reads.check.ts`). The commands ask
   some readings of few bodies, and no command calls `edgePieces`, so the tests alone would have compared five of the 22
   hardly at all. This check asks every reading of up to eight bodies of a recording, on up to 30 edges and 30 faces of
-  each. It found every difference listed below but the first. The lane runs it on one recording in eight;
+  each. It found the differences at a cone's tip, in `signedDistances` and in `faceSlab` that are listed below. Because the
+  two kernels are known to differ there, it leaves out the edges without a curve at a cone's tip and a ball's pole, and
+  `faceGeometry` of the faces that touch one (a test of its own holds the module there), as well as points as far from two
+  faces and mesh bodies. `faceSlab` is compared on 40 plates that each adapter made itself (240 slabs), while `lumps` and
+  `faceSetTool` are compared only where tests and recorded sessions call them. The lane runs it on one recording in eight;
   `NUOCAD_KERNEL_READS=<i>/<n>` takes other shares.
+- **Whether an operation changes the bodies it is given.** The check (`NUOCAD_KERNEL_INPUTS=1` with
+  `tests/kernel-gate/module-through-bytes.ts`) covered the gate's 13 methods; it covers all methods of the module now,
+  and a body's first use as well. Run on 22 test files of this family's operations and of booleans on coils, sweeps and
+  lofts, every test of which runs, it found one join (see below) and passes now.
 - **The module alone** (`bunx vitest run --config scripts/kernel/vitest.config.ts`): every request once in the form of its type,
   in Node, Bun and a browser's worker, with the same answers to the last bit.
 - **What is freed.** The build for tests counts the objects of the C++ side. After every operation has run, and a few have
@@ -45,17 +53,24 @@ None changes a part. In each of them the module does what today's adapter means 
 | `edgeCurve`, `edgePieces`, `edgesAt` and `faceGeometry` at the tip of a cone | answer, for some cones, an arc whose centre is `NaN` | leave that arc out | It is no arc, and in the module an answer that holds a number that is not finite is a failure, which would have refused the whole cone. For other cones rounding leaves the centre finite: then both answer an arc of no size |
 | `signedDistances` of a point as far from two faces | names one of them, and another once the body was meshed | names the same one before and after | OCCT's order among equals follows the boxes round the faces, which a mesh stored in the body changes. The module stores no mesh in a body. The distance is the same |
 | The wall of a round hole in a `faceSlab` | starts its angle at 0 or a turn before it | on a body handed over as bytes, sometimes the other | The same wall. On 240 slabs of bodies that each kernel made itself there is no difference |
+| A join, cut or intersection whose merged walls go all the way round, as those of a round wire wound on a shaft | changes the body it was given | merges on surfaces of its own and leaves the body as it was | OCCT makes the spline surface under the merged faces periodic in place; the module gives those faces copies of their surfaces first. The results agree |
+| Calls that no command makes: a face number that the body does not have | `smoothFaces`, `faceSetTool` and `facesAmong` (on a compound holding a solid twice) end in a JavaScript error's text | says "the body has no face N" (`facesAmong` names `4294967295` for a negative or broken number, and with wrong numbers for both bodies `distance` may name the other one first) | The module counts faces in whole numbers from 0 |
 
-**Two faults of the module** were found by comparing and are fixed. It accepted a wrong cut of two bars twisted in opposite hands,
-which today's adapter refuses: a mesh had each face once, so two solids that share a face had open meshes, and the check for
-lost material said nothing. And it moved a face by a matrix, which rounds, where today's adapter moves it by a vector.
+**Ten faults of the module** were found while building and reviewing this branch, and all are fixed:
 
-**A review found a third:** `faceNearest` and `faceNormal` failed at the tip of a cone, where today's adapter answers a normal of
-zero. It is fixed and has a test. No recorded session asks for a normal there.
-
-**The sweeps' branch found a fourth,** which is fixed here too: a request lost the sign of zero, which today's adapter keeps and
-which can decide where the angles of a whole round wall start. It does not explain the last row above: there the walls still
-differ on bodies handed over as bytes.
+- **Comparing against today's adapter found two.** The module accepted a wrong cut of two bars twisted in opposite hands,
+  which today's adapter refuses: a mesh had each face once, so two solids that share a face had open meshes, and the check
+  for lost material said nothing. And it moved a face by a matrix, which rounds, where today's adapter moves it by a vector.
+- **An earlier review found a third:** `faceNearest` and `faceNormal` failed at the tip of a cone, where today's adapter
+  answers a normal of zero. No recorded session asks for a normal there.
+- **The sweeps' branch found a fourth:** a request lost the sign of zero, which today's adapter keeps and which can decide
+  where the angles of a whole round wall start. It does not explain the `faceSlab` row above, where the walls still differ on
+  bodies handed over as bytes.
+- **A review of the whole branch before the pull request found six more,** each fixed with a test of its own: a fillet over
+  helical walls lacked their tolerance and asked such a wall how far it reaches; `faceSetTool` could add faces in another
+  order from run to run; `facesAmong` read another face of a compound that holds a solid twice; `openEdges` counted an edge
+  that bounds no face; a face counted by `-0` was refused; and a call stopped at its deadline between two calls of OCCT did
+  not say which operation it was.
 
 ## What was refused before
 
@@ -115,7 +130,7 @@ lofts, sweeps and shells were not in this measurement.
 | | |
 |---|---|
 | Agent work | HOURS |
-| Code | about 2,750 lines of Rust and 370 of C++ for 1,552 lines of TypeScript, tests of the Rust among them |
+| Code | about 2,900 lines of Rust and 490 of C++ for the 1,552 lines of TypeScript, tests of the Rust among them |
 
 Most readings moved quickly. What took time was the boolean on twisted bodies, where the check for lost material depends on
 how a shape is meshed, and telling a difference of the module from one of the handover or of today's adapter.
@@ -123,6 +138,8 @@ how a shape is meshed, and telling a difference of the module from one of the ha
 ## Left for later
 
 - **The arc of no size at some cones' tips** and **the corners of `triangles`,** which both kernels round to single precision though
-  they answer doubles. Both are as today, and improvements wait until after step KM3.
+  they answer doubles. Both are as today, and improvements wait until after step KM3 (the switch).
+- **A corner's own notes of its place on a surface** (`BRep_TVertex`) keep the old surface where a merge made a face's surface
+  periodic; nothing in the module reads them.
 - **A cone's seam has the same name as its tip** in today's adapter (`seam:side:<curve>`), and a reference finds the tip first, so
-  a construction axis on the seam says "a later step changed it". The names stay as they are until after step KM3.
+  a construction axis on the seam says "a later step changed it". The names stay as they are until after step KM3 (the switch).

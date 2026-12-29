@@ -45,13 +45,18 @@ The first of the six families of step KM2 (moving the operations) of the kernel 
   what lies where, distances, triangles, the separate solids of a body, and the solid that picked faces stand for.
 - **Bodies with the walls of a helical or twisted sweep are taken** by the module's measures, booleans and fillets, with the
   check for material that a boolean lost.
-- **Every reading is compared on the bodies of all recorded sessions,** and not only where a command calls it. That found
-  that today's kernel answers `NaN` at the tip of a cone and crashes at the pole of a ball. No command was found that
-  gets to the crash.
+- **The readings are compared on the bodies of all recorded sessions,** and not only where a command calls them. The work
+  showed that today's kernel answers `NaN` at the tip of some cones and crashes at the pole of a ball. No command was found
+  that gets to the crash.
 - **A second build of the module, for tests alone,** measures a volume apart from the kernel's operations and counts what is not
   freed.
 - **The module's size** is projected at 5.23 to 5.84 MB compressed for all families, against a bound of 5.33; by what this
   family added, about 5.2.
+- **Whether an operation changes a body it is given is checked for every method of the module.** That found one: a join that
+  merges walls going all the way round, as today's kernel does it, changes the given body in place. The module merges on
+  copies of the surfaces.
+- **Requests to the solids module keep the sign of zero (`-0`)** in lengths and directions, which can decide where a round
+  wall's angles start; whole-number fields still cross as `0`, and reproduction files written with `JSON.stringify` lose it.
 
 ## v0.17.0 (2026-12-29): Sketches solved by solidcraft's own solver
 

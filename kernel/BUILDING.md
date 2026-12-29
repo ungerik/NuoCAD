@@ -17,7 +17,9 @@ You need Docker, and the network once, for the compilers' image. From this folde
 
 ```
 scripts/kernel/container.sh cargo run -p xtask -- occt      # compiles OCCT: 5 minutes on a fast machine, 25 on a slow one
-scripts/kernel/dev.sh                                       # links the module, into kernel/build/module
+scripts/kernel/dev.sh                                       # builds two modules: the one that ships into kernel/build/module
+                                                            # and one for tests into kernel/build/module-tests.
+                                                            # scripts/kernel/dev.sh release builds only the first.
 ```
 
 To change OCCT, write the change as a patch against its source, with paths like `a/src/…` and `b/src/…`, and put it into

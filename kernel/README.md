@@ -52,8 +52,9 @@ scripts/kernel/source-archive.sh                                       # what ot
 scripts/kernel/newest.sh                                               # the same module at OCCT's newest release, and a report
 ```
 
-`scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build is built and
-checked. The three checked builds (assertions, address sanitizer and undefined behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
+`scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build, with
+the build for tests beside it, is built and checked. The three checked builds (assertions, address sanitizer and undefined
+behaviour sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
 (`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run the frozen
 comparison set. `bun scripts/kernel/symbols.ts <module folder>` reads a crash stack from standard input and turns its
 WebAssembly function numbers into names and source lines using the symbols file and source map beside the module.
