@@ -290,15 +290,15 @@ void nk_chamfer_free(nk_chamfer* made);
  * plane through `origin3` square to `normal3`; per part what became of it. */
 int nk_draft_faces(const nk_shape* shape, const nk_shape* const* faces, const double* pulls, uint32_t count, const double* origin3, const double* normal3, double angle, const nk_shape* const* parts, uint32_t part_count, nk_shape** out, nk_shapes** now);
 
-/* A shell or solid offset along its faces' normals, on a copy; with `opened` a solid's walls, open at these faces. Where
- * faces grow apart they meet at their intersection, or with `arcs` in a round. `intersection`: all faces are crossed with
- * each other, not only neighbours. */
 /* A face whose points and normals are read, as `nk_face_normal` reads one, at many places. */
 typedef struct nk_normals nk_normals;
 int nk_normals_new(const nk_shape* face, nk_normals** out);
 int nk_normals_at(const nk_normals* of, double u, double v, double* point3, double* normal3);
 void nk_normals_free(nk_normals* of);
 
+/* A shell or solid offset along its faces' normals, on a copy; with `opened` a solid's walls, open at these faces. Where
+ * faces grow apart they meet at their intersection, or with `arcs` in a round. `intersection`: all faces are crossed with
+ * each other, not only neighbours. */
 typedef struct nk_offset nk_offset;
 int nk_offset_new(const nk_shape* shape, double distance, double tolerance, int intersection, int arcs, const nk_shape* const* opened, uint32_t count, nk_offset** out);
 int nk_offset_shape(nk_offset* made, nk_shape** out);
