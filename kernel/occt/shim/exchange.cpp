@@ -30,9 +30,11 @@
 
 struct nk_bytes {
   std::string data;
+  nk::Counted counted{};
 };
 struct nk_step {
   STEPControl_Reader reader;
+  nk::Counted counted{};
 };
 
 namespace {

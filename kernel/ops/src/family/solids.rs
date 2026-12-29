@@ -3,7 +3,7 @@
 use super::not_yet;
 use crate::body::Body;
 use crate::fault::{Explain, Result, refused};
-use crate::{Outcome, Session, boolean, edges, extrude, faces, measure, names, overlay, parts, primitive, recorded, sides, surfaces, tessellate};
+use crate::{Outcome, Session, boolean, edges, extrude, face_set, faces, measure, names, overlay, parts, primitive, recorded, sides, surfaces, tessellate};
 use nuocad_kernel_api::*;
 use nuocad_kernel_geom::js::json_numbers;
 use nuocad_kernel_occt::{Kind, Shape};
@@ -57,6 +57,17 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
             let solids = session.body(op, body)?.shape.explore(Kind::Solid).explain(op, || "1 body".into())?;
             Outcome { shapes: solids.into_iter().map(Body::of).collect(), history: History::default(), value: Box::new(|ids| Response::Bodies(ids.to_vec())) }
         }
+        Request::FaceSetTool(FaceSet { body, faces: list, roles }) => match face_set::face_set_tool(&*session.body(op, body)?, &list, &roles)? {
+            Err(refusal) => Outcome::told(Response::FaceSet(FaceSetAnswer::Refusal(refusal))),
+            Ok(face_set::Tools { tools, joins, added }) => {
+                let (shapes, roles): (Vec<_>, Vec<_>) = tools.into_iter().unzip();
+                let value = move |ids: &[BodyId]| {
+                    let tools = ids.iter().zip(roles).map(|(body, face_roles)| RoledBody { body: *body, face_roles }).collect();
+                    Response::FaceSet(FaceSetAnswer::Tool(FaceSetTool { tools, joins, added }))
+                };
+                Outcome { shapes, history: History::default(), value: Box::new(value) }
+            }
+        },
         Request::FaceSlab(FaceSlab { body, at, from, to }) => {
             Outcome::built(faces::face_slab(&session.body(op, body)?.shape, at, from, to)?, History::default())
         }

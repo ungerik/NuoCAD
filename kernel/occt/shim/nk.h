@@ -64,6 +64,8 @@ uint32_t nk_stop_questions(void);
 /* Bytes the instance's memory has, and bytes of it taken by the program so far. */
 double nk_memory_size(void);
 double nk_memory_used(void);
+/* How many of the objects this interface hands out are not freed yet. The build for tests exports it. */
+uint32_t nk_live_objects(void);
 
 /* ---- Shapes ---- */
 
@@ -106,6 +108,8 @@ int nk_explore(const nk_shape* shape, int kind, int distinct, nk_shapes** out);
 int nk_children(const nk_shape* shape, nk_shapes** out);
 /* A copy that shares nothing with it, parts in the same order, moved by a matrix of three rows of four. */
 int nk_transform(const nk_shape* shape, const double* matrix, nk_shape** out);
+/* The same, moved without turning: of a matrix the numbers would be rounded. */
+int nk_translate(const nk_shape* shape, const double* by, nk_shape** out);
 int nk_compound(const nk_shape* const* shapes, uint32_t count, nk_shape** out);
 int nk_shell(const nk_shape* const* faces, uint32_t count, nk_shape** out);
 /* A solid of a closed shell, turned outward. */
@@ -329,6 +333,33 @@ int nk_wire_on(const nk_shape* face, const double* poles, const double* weights,
 int nk_holed_face_on(const nk_shape* face, const nk_shape* outer, const nk_shape* const* holes, uint32_t count, nk_shape** out);
 /* The shells that faces make when sewn; `closed`: whether no edge is left free. */
 int nk_sewn_shells(const nk_shape* const* shapes, uint32_t count, double tolerance, int* closed, nk_shapes** out);
+
+/* ---- Surface bodies ---- */
+
+/* The same part turned over, and whether it stands turned over in its body. */
+int nk_reversed(const nk_shape* shape, nk_shape** out);
+int nk_is_reversed(const nk_shape* shape, int* out);
+/* The same part as OCCT built it, not turned over. */
+int nk_forward(const nk_shape* shape, nk_shape** out);
+/* A copy with parts, surfaces and curves of its own. */
+int nk_copied(const nk_shape* shape, nk_shape** out);
+/* Shapes sewn where their edges lie within `tolerance`: what OCCT makes of it, solids and closed shells not told apart. */
+int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out);
+/* A flat square face round `origin3`, `half` to each side. */
+int nk_plane_face(const double* origin3, const double* normal3, double half, nk_shape** out);
+/* The bounds a face's surface itself has, as nk_surface_range, and its periods; 0 in a direction without one. */
+int nk_surface_bounds(const nk_shape* face, double* out4, double* periods2);
+/* A face on another's surface: inside `outer`, or where that is null over the parameters `box4`, less the holes. `fix`
+ * lets OCCT's repair of faces look over it. */
+int nk_face_within(const nk_shape* face, const nk_shape* outer, const double* box4, const nk_shape* const* holes, uint32_t count, int fix, nk_shape** out);
+
+/* Shapes cut where the tools cross them, both sides kept. OCCT works on copies (copies.hxx). */
+typedef struct nk_splitter nk_splitter;
+int nk_splitter_new(const nk_shape* const* args, uint32_t arg_count, const nk_shape* const* tools, uint32_t tool_count, double fuzzy, nk_splitter** out);
+int nk_splitter_shape(nk_splitter* made, nk_shape** out);
+/* What a face or edge of an input is in the result: the parts it was cut into, or itself. */
+int nk_splitter_image(nk_splitter* made, const nk_shape* part, nk_shapes** out);
+void nk_splitter_free(nk_splitter* made);
 
 /* ---- What single questions about a body need ---- */
 

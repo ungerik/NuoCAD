@@ -9,12 +9,27 @@
 #include <string>
 #include <vector>
 
+namespace nk {
+
+/// Counts the objects the shim has handed out and not freed yet: each kind has one as its last member.
+struct Counted {
+  static uint32_t live;
+  Counted() { live++; }
+  Counted(const Counted&) { live++; }
+  Counted& operator=(const Counted&) = default;
+  ~Counted() { live--; }
+};
+
+} // namespace nk
+
 struct nk_shape {
   TopoDS_Shape shape;
+  nk::Counted counted{};
 };
 
 struct nk_shapes {
   std::vector<nk_shape*> items;
+  nk::Counted counted{};
   ~nk_shapes() {
     for (nk_shape* s : items) delete s;
   }

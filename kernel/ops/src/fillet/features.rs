@@ -26,13 +26,13 @@ pub struct Feature {
 }
 
 /// A wire of a face that is not its outer one.
-struct Opening {
-    face: usize,
-    wire: Shape,
-    edges: Vec<usize>,
+pub struct Opening {
+    pub face: usize,
+    pub wire: Shape,
+    pub edges: Vec<usize>,
 }
 
-fn push_new(list: &mut Vec<usize>, k: usize) {
+pub fn push_new(list: &mut Vec<usize>, k: usize) {
     if !list.contains(&k) {
         list.push(k);
     }
@@ -115,7 +115,7 @@ pub fn dropped_features(shape: &Shape, rounded: &Rounded, roles: &[String]) -> R
             return Ok(None);
         }
         let mouths: Vec<&Opening> = mouths.into_iter().map(|m| &openings[m]).filter(|m| !own.contains(&m.face)).collect();
-        let Some(feature) = feature_solid(&faces, own, &mouths, roles)? else { return Ok(None) };
+        let Some(feature) = feature_solid(&faces, own, &mouths, roles, |_| CAP.to_owned())? else { return Ok(None) };
         features.push(feature);
     }
     // A boss on the floor of a pocket that went with it is part of the pocket.
@@ -124,19 +124,20 @@ pub fn dropped_features(shape: &Shape, rounded: &Rounded, roles: &[String]) -> R
     Ok(Some(features.into_iter().zip(whole).filter(|x| x.1).map(|x| x.0).collect()))
 }
 
-/// The faces `own` of a body closed by a cap on each of the openings they stand in, or none when they do not close.
-fn feature_solid(faces: &[Shape], own: Vec<usize>, mouths: &[&Opening], roles: &[String]) -> Result<Option<Feature>> {
-    let mut parts: Vec<(Shape, &str)> = own.iter().map(|k| (faces[*k].clone(), roles[*k].as_str())).collect();
+/// The faces `own` of a body closed by a cap on each of the openings they stand in, or none when they do not close. `cap`:
+/// the role of the cap on a face.
+pub fn feature_solid(faces: &[Shape], own: Vec<usize>, mouths: &[&Opening], roles: &[String], cap: impl Fn(usize) -> String) -> Result<Option<Feature>> {
+    let mut parts: Vec<(Shape, String)> = own.iter().map(|k| (faces[*k].clone(), roles[*k].clone())).collect();
     for m in mouths {
         match face_on(&faces[m.face], Some(&m.wire)) {
-            Ok(cap) => parts.push((cap, CAP)),
+            Ok(made) => parts.push((made, cap(m.face))),
             Err(e) if e.code == Code::NotBuilt => return Ok(None),
             Err(e) => return Err(e.into()),
         }
     }
     let Some((solid, now)) = closed_solid(&parts.iter().map(|p| &p.0).collect::<Vec<_>>(), 1e-6)? else { return Ok(None) };
     let faced = faces_of(&solid)?;
-    let named: Option<Vec<String>> = faced.iter().map(|f| now.iter().position(|p| p.is_same(f)).map(|k| parts[k].1.to_owned())).collect();
+    let named: Option<Vec<String>> = faced.iter().map(|f| now.iter().position(|p| p.is_same(f)).map(|k| parts[k].1.clone())).collect();
     // A point on one of the faces. Any face will do, so a shallow wall that no sample hits passes the question on.
     let mut found = None;
     for (from, (face, _)) in parts.iter().enumerate().take(own.len()) {

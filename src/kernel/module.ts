@@ -17,7 +17,7 @@ import { MAX_TWIST_DEG } from "./twist.js";
 import {
   KernelFailure, MIN_LENGTH_MM,
   type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type CylinderAxis, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology,
-  type Extent, type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type LoftSection,
+  type Extent, type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type LoftSection,
   type Measures, type PlanarAxis, type PlanarPath, type PointToSkin, type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment,
   type RevolveSpan, type RoledBody, type SpacePath, type SpacePiece, type StepFrame, type StepRead, type StepUp, type SweepOrientation, type SweepSection,
   type TessellationFor, type TessellationPurpose, type Topology, type Vec3,
@@ -26,7 +26,7 @@ import {
 /** The methods the module has. */
 export const MODULE_METHODS = [
   "primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
-  "lumps", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
+  "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
   "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges",
   "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
 ] as const satisfies readonly Method[];
@@ -145,6 +145,10 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     this.alive("lumps");
     if (isMeshBody(body)) return [body];
     return this.run(this.ask("lumps", body), "1 body");
+  }
+
+  faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
+    return this.run(this.ask("faceSetTool", body, faces.map(place), roles), `${faces.length} faces`);
   }
 
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {

@@ -23,13 +23,25 @@ fn through(shape: &Shape, at: Vec3) -> Result<Shapes> {
     Ok(out)
 }
 
+/// Those of them that have a curve. The tip of a cone or the pole of a ball is an edge without one: today's adapter gives an
+/// arc round nothing at the first, and at the second it asks OCCT for the curve, which ends the whole kernel.
+fn curved_through(shape: &Shape, at: Vec3) -> Result<Shapes> {
+    let mut out = Shapes::new();
+    for e in through(shape, at)? {
+        if !e.is_degenerated()? {
+            out.push(e);
+        }
+    }
+    Ok(out)
+}
+
 pub fn edge_curve(shape: &Shape, at: Vec3) -> Result<Option<EdgeCurve>> {
     let read = || through(shape, at)?.first().map(curve_of).transpose();
     read().explain("edgeCurve", || format!("edge at {}", json_numbers(&at)))
 }
 
 pub fn edge_pieces(shape: &Shape, at: Vec3) -> Result<Option<Vec<SpacePiece>>> {
-    let read = || through(shape, at)?.first().map(|e| pieces_of(e, curve_of(e)?)).transpose();
+    let read = || curved_through(shape, at)?.first().map(|e| pieces_of(e, curve_of(e)?)).transpose();
     read().explain("edgePieces", || format!("edge at {}", json_numbers(&at)))
 }
 
@@ -70,7 +82,7 @@ pub fn edges_at(shape: &Shape, at: Vec3) -> Result<Vec<EdgeAt>> {
         let curve = curve_of(e)?;
         Ok(EdgeAt { mid: e.middle()?, pieces: pieces_of(e, curve.clone())?, curve, ends: place.is_some_and(|t| t != 0.5), dir })
     };
-    let read = || through(shape, at)?.iter().map(one).collect();
+    let read = || curved_through(shape, at)?.iter().map(one).collect();
     Result::explain(read(), "edgesAt", || format!("edges at {}", json_numbers(&at)))
 }
 

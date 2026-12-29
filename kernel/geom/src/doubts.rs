@@ -356,4 +356,62 @@ mod tests {
             near(looks[0].doubts[0].length, first);
         }
     }
+
+    // The inputs of tests/sweep-twist.test.ts, "booleanDoubts", which goes with today's adapter.
+
+    /// A box from `x` to `x + w`, 10 mm deep and high, laid out as that test has it.
+    fn bar(x: f32, w: f32) -> Triangles {
+        let points = (0..8).flat_map(|i| [x + if i & 1 != 0 { w } else { 0.0 }, if i & 2 != 0 { 10.0 } else { 0.0 }, if i & 4 != 0 { 10.0 } else { 0.0 }]);
+        const QUADS: [[u32; 4]; 6] = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+        Triangles { points: points.collect(), corners: QUADS.iter().flat_map(|[a, b, c, d]| [*a, *b, *c, *a, *c, *d]).collect() }
+    }
+    /// One corner at `at` in x and y, `w` wide and `d` high.
+    fn cube(at: f32, w: f32, d: f32) -> Triangles {
+        let Triangles { points, corners } = bar(0.0, 10.0);
+        Triangles { points: points.iter().enumerate().map(|(i, x)| if i % 3 == 2 { x / 10.0 * d } else { at + x / 10.0 * w }).collect(), corners }
+    }
+    /// The worst share of the bodies in doubt; 1 where no line met them.
+    fn worst(kind: Joined, target: &Triangles, tool: &Triangles, made: &Triangles, least: f64) -> f64 {
+        let share = |l: &Look| if l.within > 0.0 { l.doubts.iter().map(|d| d.length).sum::<f64>() / l.within } else { 1.0 };
+        boolean_doubts(kind, from_ref(target), from_ref(tool), made, least).iter().map(share).fold(f64::MIN, f64::max)
+    }
+    fn about(a: f64, b: f64) {
+        assert!((a - b).abs() < 0.05, "{a} is not about {b}");
+    }
+
+    #[test]
+    fn nothing_for_the_right_result_and_the_wrong_share_for_a_wrong_one() {
+        let (a, b, none) = (bar(0.0, 10.0), bar(6.0, 10.0), Triangles::default());
+        assert_eq!(worst(Joined::Common, &a, &b, &bar(6.0, 4.0), 0.1), 0.0);
+        assert_eq!(worst(Joined::Cut, &a, &b, &bar(0.0, 6.0), 0.1), 0.0);
+        assert_eq!(worst(Joined::Fuse, &a, &b, &bar(0.0, 16.0), 0.1), 0.0);
+        // What the smaller side has in the other, here four tenths, by the lines that meet it.
+        about(worst(Joined::Common, &a, &b, &none, 0.1), 0.4);
+        about(worst(Joined::Common, &a, &b, &bar(6.0, 2.0), 0.1), 0.2);
+        about(worst(Joined::Cut, &a, &b, &a, 0.1), 0.4);
+        about(worst(Joined::Fuse, &a, &b, &a, 0.1), 0.6);
+        // A stretch too short to ask about.
+        assert_eq!(worst(Joined::Common, &a, &b, &bar(6.01, 3.99), 0.1), 0.0);
+    }
+
+    #[test]
+    fn a_small_tool_in_a_large_body_is_seen() {
+        let (plate, pin, none) = (cube(0.0, 1000.0, 10.0), cube(300.0, 2.0, 10.0), Triangles::default());
+        about(worst(Joined::Cut, &plate, &pin, &plate, 0.01), 1.0);
+        about(worst(Joined::Common, &plate, &pin, &none, 0.01), 1.0);
+        assert_eq!(worst(Joined::Common, &plate, &pin, &pin, 0.01), 0.0);
+        // Over a long bar lying across the lines, too, and with nothing to go by a result is not taken for right.
+        let long = cube(0.0, 1.0, 2000.0);
+        about(worst(Joined::Cut, &long, &long, &long, 0.01), 1.0);
+        assert_eq!(worst(Joined::Common, &none, &none, &none, 0.01), 1.0);
+    }
+
+    #[test]
+    fn each_place_lies_in_what_is_wrong() {
+        let looks = boolean_doubts(Joined::Common, &[bar(0.0, 10.0)], &[bar(6.0, 10.0)], &Triangles::default(), 0.1);
+        assert!(looks[0].doubts.len() > 50);
+        for Doubt { at: [x, y, z], .. } in &looks[0].doubts {
+            assert!((6.0..10.0).contains(x) && (0.0..10.0).contains(y) && (0.0..10.0).contains(z), "{x}, {y}, {z}");
+        }
+    }
 }

@@ -49,6 +49,8 @@ pub enum Variant {
     Address,
     /// The sanitizer for undefined behaviour.
     Undefined,
+    /// The release with a few functions more, which only tests call. All its objects are the release's.
+    Tests,
 }
 
 impl Variant {
@@ -58,7 +60,8 @@ impl Variant {
             "assert" => Ok(Self::Assert),
             "asan" => Ok(Self::Address),
             "ubsan" => Ok(Self::Undefined),
-            _ => Err(format!("no variant `{name}`: release, assert, asan or ubsan")),
+            "tests" => Ok(Self::Tests),
+            _ => Err(format!("no variant `{name}`: release, assert, asan, ubsan or tests")),
         }
     }
 
@@ -68,13 +71,14 @@ impl Variant {
             Self::Assert => "assert",
             Self::Address => "asan",
             Self::Undefined => "ubsan",
+            Self::Tests => "tests",
         }
     }
 
     /// The compiler flags of the C++, for OCCT and for the shim.
     pub fn cxx(self) -> Vec<&'static str> {
         let mut flags = match self {
-            Self::Release | Self::Assert => vec!["-O3"],
+            Self::Release | Self::Assert | Self::Tests => vec!["-O3"],
             Self::Address => vec!["-O1", "-fsanitize=address"],
             // OCCT compares and calls through mismatched handle types by design (`vptr`, `function`), reads the null
             // reference of an empty handle, and its block allocator (NCollection_IncAllocator) gives places that are
@@ -86,8 +90,8 @@ impl Variant {
     }
 
     /// The variant whose OCCT libraries this one links.
-    fn libraries(self) -> Self {
-        if self == Self::Assert { Self::Release } else { self }
+    pub fn libraries(self) -> Self {
+        if matches!(self, Self::Assert | Self::Tests) { Self::Release } else { self }
     }
 }
 

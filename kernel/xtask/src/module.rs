@@ -42,6 +42,10 @@ pub const EXPORTS: &[&str] = &[
     "nk_memory_used",
 ];
 
+/// What the build for tests has besides (kernel/wasm/src/for_tests.rs): measures apart from the kernel's operations, and
+/// the count of objects that are not freed.
+const FOR_TESTS: &[&str] = &["nuocad_test_volume", "nk_live_objects"];
+
 pub struct Made {
     pub js: PathBuf,
     pub wasm: PathBuf,
@@ -74,7 +78,8 @@ pub fn link(build: &Build) -> Outcome {
     let parts = prepared(build)?;
     let made = made(build);
     fs::create_dir_all(made.js.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
-    link_with(build, &parts, &made.js, EXPORTS, &[])?;
+    let more = if build.variant == Variant::Tests { FOR_TESTS } else { &[] };
+    link_with(build, &parts, &made.js, &[EXPORTS, more].concat(), &[])?;
     // Beside the module, so that what fetches or publishes one need not run it.
     fs::write(made.js.with_extension("id"), id(build)? + "\n").map_err(|e| e.to_string())?;
     fs::write(made.js.with_file_name("LICENCES.txt"), crate::licences::text(build)?).map_err(|e| e.to_string())?;
@@ -120,6 +125,8 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
         Variant::Assert => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=2", "-sSTACK_OVERFLOW_CHECK=2", "--profiling-funcs"],
         // The address sanitizer replaces the allocator, and Emscripten lets it replace only its own.
         Variant::Address => &["-O1", "-sFILESYSTEM=1", "-sMALLOC=dlmalloc", "-sASSERTIONS=1", "--profiling-funcs"],
+        // The release's objects, linked without the work on size.
+        Variant::Tests => &["-O1", "--profiling-funcs"],
         Variant::Undefined => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=1", "--profiling-funcs"],
     }
 }
@@ -127,7 +134,7 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
 /// The shim's objects, compiled anew where a file is younger than its object.
 fn shim(build: &Build, occt: &Path) -> Outcome<Vec<PathBuf>> {
     let from = build.kernel.join("occt/shim");
-    let to = build.own.join(format!("shim-{}", build.variant.name()));
+    let to = build.own.join(format!("shim-{}", build.variant.libraries().name()));
     fs::create_dir_all(&to).map_err(|e| e.to_string())?;
     let mut sources: Vec<PathBuf> = fs::read_dir(&from).map_err(|e| e.to_string())?.filter_map(|e| e.ok().map(|e| e.path())).collect();
     sources.sort();

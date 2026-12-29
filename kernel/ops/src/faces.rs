@@ -225,8 +225,7 @@ pub fn face_slab(shape: &Shape, at: Vec3, from: f64, to: f64) -> Result<(Shape, 
         }
         let normal = unit_or_zero(f.normal()?);
         // The face moved off itself by `from`, then swept to `to`: a prism of its outline with its holes.
-        let [x, y, z] = scale(normal, from);
-        let moved = f.transformed(&[1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z])?;
+        let moved = f.translated(scale(normal, from))?;
         Ok((prism(&moved, scale(normal, to - from))?, normal))
     };
     let (made, normal) = build().explain("faceSlab", summary)?;

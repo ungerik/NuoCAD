@@ -15,6 +15,7 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
 #include <new>
 
 extern "C" {
@@ -51,6 +52,16 @@ int nk_transform(const nk_shape* shape, const double* m, nk_shape** out) {
   NK_RECIPE({
     gp_Trsf move;
     move.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
+    BRepBuilderAPI_Transform made(shape->shape, move, true, false);
+    if (!made.IsDone()) throw nk::NotBuilt{"the kernel could not move the body"};
+    *out = new nk_shape{made.Shape()};
+  });
+}
+
+int nk_translate(const nk_shape* shape, const double* by, nk_shape** out) {
+  NK_RECIPE({
+    gp_Trsf move;
+    move.SetTranslation(gp_Vec(by[0], by[1], by[2]));
     BRepBuilderAPI_Transform made(shape->shape, move, true, false);
     if (!made.IsDone()) throw nk::NotBuilt{"the kernel could not move the body"};
     *out = new nk_shape{made.Shape()};

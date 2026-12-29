@@ -85,6 +85,10 @@ pub struct nk_loft {
     _opaque: [u8; 0],
 }
 #[repr(C)]
+pub struct nk_splitter {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
 pub struct nk_mesh {
     _opaque: [u8; 0],
 }
@@ -113,6 +117,7 @@ unsafe extern "C" {
     pub fn nk_stop_questions() -> u32;
     pub fn nk_memory_size() -> f64;
     pub fn nk_memory_used() -> f64;
+    pub fn nk_live_objects() -> u32;
     pub fn nk_shape_free(shape: *mut nk_shape);
     pub fn nk_shape_clone(shape: *const nk_shape) -> *mut nk_shape;
     pub fn nk_shape_kind(shape: *const nk_shape) -> c_int;
@@ -128,6 +133,7 @@ unsafe extern "C" {
     pub fn nk_explore(shape: *const nk_shape, kind: c_int, distinct: c_int, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_children(shape: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_transform(shape: *const nk_shape, matrix: *const f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_translate(shape: *const nk_shape, by: *const f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_compound(shapes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_shell(faces: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_solid_of_shell(shell: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
@@ -213,6 +219,18 @@ unsafe extern "C" {
     pub fn nk_wire_on(face: *const nk_shape, poles: *const f64, weights: *const f64, pieces: *const u32, degrees: *const c_int, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_holed_face_on(face: *const nk_shape, outer: *const nk_shape, holes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_sewn_shells(shapes: *const *const nk_shape, count: u32, tolerance: f64, closed: *mut c_int, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_reversed(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_is_reversed(shape: *const nk_shape, out: *mut c_int) -> c_int;
+    pub fn nk_forward(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_copied(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_sewn(shapes: *const *const nk_shape, count: u32, tolerance: f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_plane_face(origin3: *const f64, normal3: *const f64, half: f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_surface_bounds(face: *const nk_shape, out4: *mut f64, periods2: *mut f64) -> c_int;
+    pub fn nk_face_within(face: *const nk_shape, outer: *const nk_shape, box4: *const f64, holes: *const *const nk_shape, count: u32, fix: c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_splitter_new(args: *const *const nk_shape, arg_count: u32, tools: *const *const nk_shape, tool_count: u32, fuzzy: f64, out: *mut *mut nk_splitter) -> c_int;
+    pub fn nk_splitter_shape(made: *mut nk_splitter, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_splitter_image(made: *mut nk_splitter, part: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_splitter_free(made: *mut nk_splitter);
     pub fn nk_edge_beziers(edge: *const nk_shape, pieces: *mut u32, degree: *mut u32, rational: *mut c_int, poles: *mut f64, weights: *mut f64) -> c_int;
     pub fn nk_is_forward(shape: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_sphere_radius(face: *const nk_shape, out: *mut f64) -> c_int;
