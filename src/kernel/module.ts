@@ -47,6 +47,9 @@ const MAX_PATH_PIECES = 1000;
 const isPlace = (k: number): boolean => Number.isInteger(k) && k >= 0 && k < 2 ** 32;
 /** Whether there is nothing to draw, or a chain of nothing. */
 const isEmpty = (chains: readonly SegmentChain[]): boolean => !chains.length || chains.some((c) => !c.length);
+/** What a patch may bulge by, and the sentence for anything else. */
+const isCrown = (crown: number): boolean => crown >= -0.9 && crown <= 3;
+const CROWN_RANGE = "the crown must be between -0.9 and 3";
 const facesWord = (faces: readonly number[] | "all"): string => (faces === "all" ? "every face" : `faces ${faces.join(", ")}`);
 const frameNumbers = (f: Frame): readonly number[] => [...f.origin, ...f.xDir, ...f.yDir, ...f.normal];
 const segmentNumbers = (s: ProfileSegment): readonly unknown[] => Object.values(s).flat(3) as unknown[];
@@ -307,11 +310,12 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const summary = `${chains.length} chain(s), ${segments.length} curves`;
     this.alive("extrudeSheet");
     if (isEmpty(chains)) this.refuse("extrudeSheet", "no curves to extrude", summary);
-    if (extent.type === "span" ? Number.isNaN(extent.high - extent.low) : Number.isNaN(extent.distance)) this.refuse("extrudeSheet", `extent must be at least ${MIN_LENGTH_MM} mm`, input());
     // A sheet has no taper, and today's adapter takes no notice of one.
     const untapered: Extent = extent.type === "span" ? { type: "span", low: extent.low, high: extent.high } : extent;
     const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
-    this.finite([...lengths, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "extrudeSheet", "extent, origin and curves must be finite", input);
+    this.finite([...lengths, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "extrudeSheet", "extent, origin and curves must be finite", input, {
+      [`extent must be at least ${MIN_LENGTH_MM} mm`]: !((extent.type === "span" ? extent.high - extent.low : extent.distance) >= MIN_LENGTH_MM),
+    });
     return this.run(this.ask("extrudeSheet", chains, frame, untapered), summary);
   }
 
@@ -381,7 +385,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology } {
     const asked = this.ask("patchEdges", sources, edges, points, crown, asSaved), summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
     if (!edges.length) this.refuse("patchEdges", "no edge to patch", summary);
-    this.finite([crown], "patchEdges", "the crown must be between -0.9 and 3", () => summary);
+    if (!isCrown(crown)) this.refuse("patchEdges", CROWN_RANGE, summary);
     for (const { at } of edges) this.finite(at, "patchEdges", `no edge of the bodies at (${at.map((x) => +x.toPrecision(6)).join(", ")})`, () => summary);
     this.finite(points.flat(), "patchEdges", "the points must be finite", () => summary);
     return this.run(asked, summary);
@@ -403,11 +407,14 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     // A face that is none of the body's borders no edge: as if none was picked.
     const asked = this.ask("ruled", source, edges, { ...options, face: options.face !== null && isPlace(options.face) ? options.face : null });
     const { distance, mode } = options, summary = `${edges.length} edges, distance ${distance}, ${mode.kind}${options.flip ? ", flipped" : ""}`;
+    const before = {
+      "the distance must be positive and finite": !(distance > 0 && distance < 1e6),
+      "pick the edges of a chain": !edges.length,
+      "the angle must be finite, a full turn at most": mode.kind === "angle" && !(Math.abs(mode.angle) <= 2 * Math.PI),
+    };
     this.finite([distance], "ruled", "the distance must be positive and finite", () => summary);
-    if (edges.length && mode.kind === "angle") {
-      this.finite([mode.angle], "ruled", "the angle must be finite, a full turn at most", () => summary);
-      this.finite(mode.reference ?? [], "ruled", "the reference direction must be finite", () => summary);
-    } else if (mode.kind === "direction") this.finite(mode.direction, "ruled", "the direction must be finite", () => summary);
+    if (mode.kind === "angle") this.finite([mode.angle, ...(mode.reference ?? [])], "ruled", "the reference direction must be finite", () => summary, before);
+    else if (mode.kind === "direction") this.finite(mode.direction, "ruled", "the direction must be finite", () => summary, before);
     return this.run(asked, summary);
   }
 
@@ -429,8 +436,10 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     this.alive("boundaryLoop");
     const summary = `${sides.length} curves, crown ${crown}`;
     if (sides.length < 2 || sides.length > 4) this.refuse("boundary", "a boundary patch runs through 2 to 4 curves", summary);
-    this.finite([crown], "boundary", "the crown must be between -0.9 and 3", () => summary);
-    this.finite([...frameNumbers(frame), ...sides.flatMap((s) => s.chain).flatMap(segmentNumbers)], "boundary", "the curves and their plane must be finite", () => summary);
+    if (!isCrown(crown)) this.refuse("boundary", CROWN_RANGE, summary);
+    this.finite([...frameNumbers(frame), ...sides.flatMap((s) => s.chain).flatMap(segmentNumbers)], "boundary", "the curves and their plane must be finite", () => summary, {
+      "not supported yet: a crown on a patch through three or four curves (it is the flat patch of its sides)": crown !== 0 && sides.length > 2,
+    });
     return this.run(this.ask("boundaryLoop", frame, sides, crown), summary, "boundary");
   }
 

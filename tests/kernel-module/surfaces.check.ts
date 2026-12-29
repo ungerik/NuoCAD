@@ -37,6 +37,9 @@ const TOP: Vec3 = [10, 0, 10], AXIS = { origin: [0, 0], direction: [0, 1] } as c
 const AHEAD = { orientation: "perpendicular", ...SHEET } as const, HOW = { angle: 0, neighbours: true, solid: false } as const;
 const PATH = { frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] }, segments: line([0, 0], [0, 20], "p") } as const;
 
+const RULED = { distance: 5, face: null, flip: false, solid: false } as const;
+const SIDES = [0, 10, 20].map((y) => ({ chain: line([0, y], [20, y]), label: `s${y}`, continuity: "g0" }) as const);
+
 describe("surfaces beside today's adapter", () => {
   const refusals: readonly ((k: Slice, wall: Part) => unknown)[] = [
     (k) => k.extrudeSheet([], FLAT, up(10)),
@@ -91,6 +94,14 @@ describe("surfaces beside today's adapter", () => {
     (k, wall) => k.extend(wall, [], "natural", { distance: Number.NaN }, HOW),
     (k, wall) => k.extend(wall, [TOP], "law", { distance: -5 }, { ...HOW, angle: Number.NaN }),
     (k) => k.boundaryLoop(FLAT, [], Number.NaN),
+    (k) => k.extrudeSheet([line([0, 0], [Number.NaN, 0])], FLAT, up(0)),
+    (k, wall) => k.patchEdges([wall], [{ at: TOP, continuity: "g0" }], [[Number.NaN, 0, 0]], 5),
+    (k) => k.boundaryLoop({ ...FLAT, origin: [Number.NaN, 0, 0] }, SIDES.slice(0, 2), 5),
+    (k) => k.boundaryLoop({ ...FLAT, origin: [Number.NaN, 0, 0] }, SIDES, 1),
+    (k, wall) => k.ruled(wall, [], { ...RULED, mode: { kind: "direction", direction: [Number.NaN, 0, 0] } }),
+    (k, wall) => k.ruled(wall, [TOP], { ...RULED, distance: -5, mode: { kind: "direction", direction: [Number.NaN, 0, 0] } }),
+    (k, wall) => k.ruled(wall, [TOP], { ...RULED, distance: -5, mode: { kind: "angle", angle: Number.NaN, reference: null } }),
+    (k, wall) => k.ruled(wall, [TOP], { ...RULED, mode: { kind: "angle", angle: 7, reference: [Number.NaN, 0, 0] } }),
     // The sweep of the curves refuses, under the name of the operation that sweeps them.
     (k, wall) => k.trim(wall, { kind: "curves", chains: [[]], frame: FLAT, along: [0, 0, 1] }, { side: [0, 0, 1] }),
     // Four edges that run smoothly on, along walls square to the plane they lie in: no height field, and no side to cut.
