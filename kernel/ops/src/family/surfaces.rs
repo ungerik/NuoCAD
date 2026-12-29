@@ -5,7 +5,7 @@ use crate::body::Body;
 use crate::fault::Result;
 use crate::sheets::cut::Tool;
 use crate::sheets::split::{CutWith, With};
-use crate::sheets::{Source, blend, boundary, corner, cut, fair, fill, join, matched, patch, ruled, split, untrim};
+use crate::sheets::{Source, blend, boundary, corner, cut, drawn, extend, fair, fill, join, matched, patch, ruled, split, untrim};
 use crate::{Outcome, Session};
 use nuocad_kernel_api::*;
 use std::rc::Rc;
@@ -78,6 +78,10 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
             let body = session.body(op, source.body)?;
             built(join::reverse_faces(Source { shape: &body.shape, topology: &source.topology }, &faces)?)
         }
+        Request::ExtrudeSheet(asked) => built(drawn::extrude_sheet(&asked)?),
+        Request::RevolveSheet(asked) => built(drawn::revolve_sheet(&asked)?),
+        Request::SweepSheet(asked) => built(drawn::sweep_sheet(&asked)?),
+        Request::LoftSheet(asked) => built(drawn::loft_sheet(&asked)?),
         Request::PatchRegions(PatchRegions { profiles, frame }) => built(patch::patch_regions(&profiles, &frame)?),
         Request::Trim(Trim { source, tool, keep }) => {
             let body = session.body(op, source.body)?;
@@ -112,6 +116,21 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
         Request::Untrim(Untrim { source, face, holes, outer, in_place }) => {
             let body = session.body(op, source.body)?;
             built(untrim::untrim(Source { shape: &body.shape, topology: &source.topology }, face as usize, &holes, outer, in_place)?)
+        }
+        Request::Extend(Extend { source, edges, mode, limit, options }) => {
+            let body = session.body(op, source.body)?;
+            let own = if let ExtendLimit::UpTo(tool) = &limit { tool_body(session, op, tool)? } else { None };
+            let limit = match &limit {
+                ExtendLimit::Distance(d) => extend::Limit::Distance(*d),
+                ExtendLimit::UpTo(tool) => extend::Limit::UpTo(tool_of(tool, own.as_ref(), op)?),
+                ExtendLimit::Bounds(_) => extend::Limit::Bounds,
+            };
+            let ((shape, topology), meets) = extend::extend(Source { shape: &body.shape, topology: &source.topology }, &edges, mode, limit, options)?;
+            Outcome {
+                shapes: vec![Body::of(shape)],
+                history: History::default(),
+                value: Box::new(move |ids| Response::Extended(Extended { body: ids[0], topology, meets })),
+            }
         }
         Request::PatchEdges(PatchEdges { sources, edges, points, crown, as_saved }) => {
             let bodies = sources.iter().map(|p| session.body(op, p.body)).collect::<Result<Vec<_>>>()?;

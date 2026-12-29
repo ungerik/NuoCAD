@@ -18,17 +18,17 @@ import { MAX_TWIST_DEG } from "./twist.js";
 import {
   KernelFailure, MIN_LENGTH_MM,
   type BlendSide, type Body, type BooleanOperation, type BooleanResult, type CornerShape, type CornerSide, type CornerTrim, type CylinderAxis,
-  type Extent, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve,
+  type ExtendLimit, type ExtendMode, type ExtendOptions, type Extent, type FaceSurface, type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve,
   type PatchContinuity, type PatchEdge, type PlanarAxis, type PlanarPath, type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment,
   type RevolveSpan, type RoledBody, type RuledOptions, type SegmentChain, type SpacePath, type SplitCut, type SplitEdges, type SplitLumps,
-  type StepFrame, type StepRead, type StepUp, type StitchOptions, type SweepOrientation, type SweepSection, type TessellationFor,
+  type StepFrame, type StepRead, type StepUp, type StitchOptions, type SweepOptions, type SweepOrientation, type SweepSection, type TessellationFor,
   type TessellationPurpose, type Topology, type TrimKeep, type TrimTool, type Vec3,
 } from "./types.js";
 
 /** The methods the module has. */
 export const MODULE_METHODS = [
   "primitive", "extrude", "boolean", "fillet", "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
-  "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim",
+  "extrudeSheet", "revolveSheet", "sweepSheet", "loftSheet", "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend",
   "ruled", "blend", "matchSurface", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "fairFaces",
   "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
 ] as const satisfies readonly Method[];
@@ -41,6 +41,7 @@ const isPlace = (k: number): boolean => Number.isInteger(k) && k >= 0 && k < 2 *
 const facesWord = (faces: readonly number[] | "all"): string => (faces === "all" ? "every face" : `faces ${faces.join(", ")}`);
 const frameNumbers = (f: Frame): readonly number[] => [...f.origin, ...f.xDir, ...f.yDir, ...f.normal];
 const segmentNumbers = (s: ProfileSegment): readonly unknown[] => Object.values(s).flat(3) as unknown[];
+const spanNumbers = (span: RevolveSpan): readonly number[] => ("toPoint" in span ? span.toPoint : "toPlane" in span ? [...span.toPlane.origin, ...span.toPlane.normal] : [span.start, span.sweep]);
 const profileSegments = (profiles: readonly Profile[]): readonly ProfileSegment[] => profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
 
 /** A method and its request, which names the bodies already: whatever is wrong with one of them has been said. */
@@ -170,6 +171,34 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(asked, summary);
   }
 
+  extrudeSheet(chains: readonly SegmentChain[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
+    const input = () => JSON.stringify(extent), segments = chains.flat();
+    if (extent.type === "span" ? Number.isNaN(extent.high - extent.low) : Number.isNaN(extent.distance)) this.refuse("extrudeSheet", `extent must be at least ${MIN_LENGTH_MM} mm`, input());
+    const lengths = extent.type === "span" ? [extent.low, extent.high, ...(extent.taper ?? [])] : [extent.distance];
+    this.finite([...lengths, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "extrudeSheet", "extent, origin and curves must be finite", input);
+    return this.run(this.ask("extrudeSheet", chains, frame, extent), `${chains.length} chain(s), ${segments.length} curves`);
+  }
+
+  revolveSheet(chains: readonly SegmentChain[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves`;
+    this.finite([...spanNumbers(span), ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
+    return this.run(this.ask("revolveSheet", chains, frame, axis, span, options), summary, "revolve");
+  }
+
+  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves, along a ${path.segments.length}-piece path`;
+    const toward = typeof options.orientation === "string" ? [] : options.orientation;
+    this.finite([...frameNumbers(path.frame), ...frameNumbers(frame), ...[...path.segments, ...segments].flatMap(segmentNumbers), ...toward], "sweep", `the path and the profile must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
+    if (options.scale !== undefined) this.finite([options.scale], "sweep", "the end scale must be within 0.01…100", () => summary);
+    return this.run(this.ask("sweepSheet", chains, frame, path, options), summary, "sweep");
+  }
+
+  loftSheet(sections: readonly { readonly frame: Frame; readonly chain: SegmentChain }[], options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+    const summary = `${sections.length} sections`;
+    this.finite(sections.flatMap((s) => [...frameNumbers(s.frame), ...s.chain.flatMap(segmentNumbers)]), "loft", "the sections must be finite", () => summary);
+    return this.run(this.ask("loftSheet", sections, options), summary, "loft");
+  }
+
   patchRegions(profiles: readonly Profile[], frame: Frame): { body: Body; topology: Topology } {
     const segments = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments), summary = `${profiles.length} regions, ${segments.length} curves`;
     this.finite([...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "patchRegions", "the regions and their plane must be finite", () => summary);
@@ -212,6 +241,16 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (edges.length) this.finite([crown], "patchEdges", "the crown must be between -0.9 and 3", () => summary);
     for (const { at } of edges) this.finite(at, "patchEdges", `no edge of the bodies at (${at.map((x) => +x.toPrecision(6)).join(", ")})`, () => summary);
     this.finite(points.flat(), "patchEdges", "the points must be finite", () => summary);
+    return this.run(asked, summary);
+  }
+
+  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology; meets?: "own" | "unread" | "other" } {
+    const how = "distance" in limit ? `${limit.distance} mm` : "upTo" in limit ? `up to a ${limit.upTo.kind}` : "to the surface's bounds";
+    const summary = `${edges.length} edge(s), ${mode}, ${how}`, input = () => summary, asked = this.ask("extend", source, edges, mode, limit, options);
+    if ("distance" in limit && !Number.isFinite(limit.distance)) this.refuse("extend", limit.distance > 0 ? "the extension distance must be at most 1000000 mm" : "the extension distance must be positive", summary);
+    if ("upTo" in limit) this.tool(limit.upTo, "extend", summary);
+    this.finite([options.angle], "extend", "a law strip's angle must lie between -90 and 90 deg", input);
+    this.finite(edges.flat(), "extend", "the edges to extend must be given by finite points", input);
     return this.run(asked, summary);
   }
 
@@ -300,8 +339,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   revolveProfiles(profiles: readonly Profile[], frame: Frame, axis: PlanarAxis, span: RevolveSpan): { body: Body; topology: Topology } {
     const segments = profileSegments(profiles), summary = `${profiles.length} profile(s), ${segments.length} curves`;
-    const turn = "toPoint" in span ? span.toPoint : "toPlane" in span ? [...span.toPlane.origin, ...span.toPlane.normal] : [span.start, span.sweep];
-    this.finite([...turn, ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
+    this.finite([...spanNumbers(span), ...frameNumbers(frame), ...axis.origin, ...axis.direction, ...segments.flatMap(segmentNumbers)], "revolve", `the profile, the axis and the angles must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary);
     return this.run(this.ask("revolveProfiles", profiles, frame, axis, span), summary, "revolve");
   }
 

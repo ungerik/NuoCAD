@@ -102,7 +102,7 @@ pub fn cutter_of(tool: Tool, sheet: &Shape, op: Op) -> Result<Shape> {
 
 /// A face of a body as its whole surface: a direction that closes one whole turn from where the face starts, one without an
 /// end `reach` past the face both ways, any other to its own bounds.
-fn extended_face(body: &Shape, index: usize, reach: f64, op: Op) -> Result<Shape> {
+pub fn extended_face(body: &Shape, index: usize, reach: f64, op: Op) -> Result<Shape> {
     let faces = body.explore(Kind::Face)?;
     let face = faces.get(index).ok_or_else(|| op.refused(format!("the tool body has no face {index}")))?;
     let (own, periods) = face.surface_bounds()?;

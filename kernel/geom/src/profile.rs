@@ -1,4 +1,4 @@
-//! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength`,
+//! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength`, `arcSweep`, `sheetCurveLength`,
 //! `elevate`, `segmentCoords`, `chainCoords`, `segmentSamples`, `nearestSegment`, `segmentTangent` and `wallSegment` of src/kernel/replicad.ts).
 
 use crate::js::hypot;
@@ -82,6 +82,27 @@ pub fn chord_length(s: &ProfileSegment) -> f64 {
             polyline(pieces, weights.as_ref()).windows(2).fold(0.0, |sum, w| sum + hypot(&[w[1][0] - w[0][0], w[1][1] - w[0][1]]))
         }
         ProfileSegment::Line { from, to, .. } | ProfileSegment::Arc { from, to, .. } => hypot(&[to[0] - from[0], to[1] - from[1]]),
+    }
+}
+
+/// How far an arc turns, in radians: once round where its ends meet, and not at all where its middle lies there too.
+fn arc_sweep(from: Vec2, to: Vec2, center: Vec2, mid: Vec2, ccw: bool) -> f64 {
+    let apart = |a: Vec2, b: Vec2| hypot(&[a[0] - b[0], a[1] - b[1]]);
+    if apart(to, from) < EPS {
+        return if apart(mid, from) < EPS { 0.0 } else { 2.0 * PI };
+    }
+    let angle = |p: Vec2| (p[1] - center[1]).atan2(p[0] - center[0]);
+    let turn = if ccw { angle(to) - angle(from) } else { angle(from) - angle(to) };
+    (turn % (2.0 * PI) + 2.0 * PI) % (2.0 * PI)
+}
+
+/// The length of a segment's curve.
+pub fn curve_length(s: &ProfileSegment) -> f64 {
+    match s {
+        ProfileSegment::Arc { from, to, center, mid, ccw, .. } => {
+            hypot(&[from[0] - center[0], from[1] - center[1]]) * arc_sweep(*from, *to, *center, *mid, *ccw)
+        }
+        _ => chord_length(s),
     }
 }
 
