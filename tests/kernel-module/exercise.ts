@@ -4,7 +4,7 @@
 import type { StartModule } from "../../src/kernel/client/instance.js";
 import { initModuleKernel, type ModuleKernel } from "../../src/kernel/module.js";
 import type { Answers, Profile, Request, RoledBody, Topology } from "../../src/kernel/generated/api.js";
-import type { Body, Frame, Vec3 } from "../../src/kernel/types.js";
+import type { Body, Frame, Vec2, Vec3 } from "../../src/kernel/types.js";
 
 export const FLAT: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
 export const at = (origin: Vec3): Frame => ({ ...FLAT, origin });
@@ -53,10 +53,54 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   const top = (t: Topology) => t.faces.find((f) => f.normal[2] > 0.99)!.index;
   ask({ op: "facesShare", a: body, face: top(cut.topology), b: block.body, other: top(block.topology) });
   ask({ op: "faceStays", a: body, face: top(cut.topology), b: block.body, other: top(block.topology), between: [] });
+  surfaces(ask);
   ask({ op: "readStep", file: stepFile, up: "z", frame: "part" });
   const bytes = ask({ op: "writeBodies", bodies: [body, block.body] });
   ask({ op: "readBodies", file: bytes });
   return steps;
+}
+
+type Ask = <R extends Request>(request: R) => Answers[R["op"]];
+
+/** Each operation on surface bodies. */
+function surfaces(ask: Ask): void {
+  const line = (from: Vec2, to: Vec2, curveId = "l") => ({ kind: "line", from, to, curveId }) as const;
+  const UPRIGHT: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
+  const options = { faced: true, solid: false }, up = (distance: number) => ({ type: "distance", distance, direction: "positive" }) as const;
+  const wall = ask({ op: "extrudeSheet", chains: [[line([0, 0], [20, 0])]], frame: FLAT, extent: up(10) });
+  const bent = [{ kind: "arc", from: [0, 0], to: [20, 0], center: [10, 0], mid: [10, 10], ccw: false, curveId: "a" }] as const;
+  const round = ask({ op: "extrudeSheet", chains: [bent], frame: FLAT, extent: up(10) });
+  ask({ op: "revolveSheet", chains: [[line([5, 0], [8, 10])]], frame: UPRIGHT, axis: { origin: [0, 0], direction: [0, 1] }, span: { start: 0, sweep: 200 }, options });
+  ask({ op: "sweepSheet", chains: [bent], frame: FLAT, path: { frame: UPRIGHT, segments: [line([0, 0], [0, 20])] }, options: { orientation: "perpendicular", scale: 1.5, ...options } });
+  ask({ op: "loftSheet", sections: [0, 10, 25].map((z) => ({ frame: at([z / 5, 0, z]), chain: bent })), options });
+  const floor = ask({ op: "patchRegions", profiles: [plate(20, 10, [[10, 5, 3]])], frame: FLAT });
+  const edgeOf = (t: Topology, role: string) => t.edges.find((e) => e.role === role)!.midpoint;
+  const foot = edgeOf(wall.topology, "bottom|side:l");
+  const corner90 = ask({ op: "stitch", parts: [wall, floor], tolerance: 0.01, staysSurface: true, countSeams: true });
+  ask({ op: "unstitch", source: corner90, faces: [1] });
+  ask({ op: "reverseFaces", source: corner90, faces: "all" });
+  ask({ op: "trim", source: round, tool: { kind: "plane", origin: [0, 0, 5], normal: [0, 0, 1] }, keep: { side: [0, 0, 1] } });
+  ask({ op: "untrim", source: floor, face: 0, holes: [], outer: true, inPlace: true });
+  ask({ op: "extend", source: wall, edges: [edgeOf(wall.topology, "side:l|top")], mode: "natural", limit: { distance: 4 }, options: { angle: 0, neighbours: true, solid: false } });
+  ask({ op: "extend", source: round, edges: [edgeOf(round.topology, "side:a|top")], mode: "law", limit: { distance: 4 }, options: { angle: 0.3, neighbours: false, solid: false } });
+  ask({ op: "ruled", source: round, edges: [edgeOf(round.topology, "side:a|top")], options: { distance: 3, mode: { kind: "tangent" }, face: null, flip: false, solid: false } });
+  const hole = floor.topology.edges.filter((e) => Math.hypot(e.midpoint[0] - 10, e.midpoint[1] - 5) < 3.5);
+  ask({ op: "patchEdges", sources: [floor], edges: hole.map((e) => ({ at: e.midpoint, continuity: "g0" as const })), points: [[10, 5, 2]], crown: 0 });
+  const far = ask({ op: "extrudeSheet", chains: [[line([0, 30], [20, 30], "f")]], frame: FLAT, extent: up(10) });
+  ask({ op: "matchSurface", source: far, face: 0, target: wall, edges: [foot], order: "g1" });
+  const end = (source: typeof wall, role: string) => ({ source, edges: [edgeOf(source.topology, role)], continuity: "g1", seam: null }) as const;
+  ask({ op: "blend", from: end(wall, "side:l|top"), to: end(far, "side:f|top") });
+  const side = (from: Vec2, to: Vec2, label: string) => ({ chain: [line(from, to, label)], label, continuity: "g0" }) as const;
+  ask({ op: "boundaryLoop", frame: FLAT, sides: [side([0, 0], [20, 0], "a"), side([20, 0], [20, 12], "b"), side([20, 12], [0, 12], "c"), side([0, 12], [0, 0], "d")], crown: 2 });
+  const curve = (frame: Frame, to: Vec2, label: string) => ({ frame, chain: [line([0, 0], to, label)], label });
+  const turned = (x: number): Frame => ({ origin: [x, 0, 0], xDir: [0, 1, 0], yDir: [0, 0, 1], normal: [1, 0, 0] });
+  ask({ op: "boundaryNetwork", u: [curve(FLAT, [20, 0], "u0"), curve(at([0, 10, 0]), [20, 0], "u1")], v: [curve(turned(0), [10, 0], "v0"), curve(turned(20), [10, 0], "v1")] });
+  const corner = { a: { source: wall, name: "wall", keep: [10, 0, 9] }, b: { source: floor, name: "floor", keep: [10, 9.5, 0] }, trim: "both" } as const;
+  ask({ op: "surfaceCorner", ...corner, shape: { kind: "fillet", radius: 1.5 } });
+  ask({ op: "surfaceCorner", ...corner, shape: { kind: "chamfer", distance: 1, distance2: null, angle: null, flip: false } });
+  ask({ op: "fairFaces", source: round, faces: "all", options: { strength: 0.5, iterations: 2, keepEdges: true, tolerance: 0.1 } });
+  const halves = ask({ op: "split", source: floor, cuts: [{ tool: { kind: "plane", origin: [5, 0, 0], normal: [1, 0, 0] }, role: "cut", refusal: null }] });
+  ask({ op: "joinLumps", lumps: halves.lumps, edges: halves.edges });
 }
 
 /** What `everyOperation` answered and one failure said, without what differs from run to run: times and memory. */

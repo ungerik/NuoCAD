@@ -1,0 +1,123 @@
+// Surface bodies: refusals no test of the app reaches, in the same words as today's adapter's, and what only the module
+// says: how it found an answer, and that it leaves the bodies it is given as they are.
+
+import { describe, expect, it } from "vitest";
+import type { Request } from "../../src/kernel/generated/api.js";
+import type { ModuleMethod } from "../../src/kernel/module.js";
+import { initReplicadKernel } from "../../src/kernel/replicad.js";
+import { KernelFailure, type Body, type GeometryKernel, type SegmentChain, type Topology, type Vec2, type Vec3 } from "../../src/kernel/types.js";
+import { at, everyOperation, FLAT } from "./exercise.js";
+import { failureOf, openModule, stepFile } from "./module.js";
+
+type Slice = Pick<GeometryKernel, ModuleMethod>;
+interface Part { readonly body: Body; readonly topology: Topology }
+const line = (from: Vec2, to: Vec2, curveId = "l"): SegmentChain => [{ kind: "line", from, to, curveId }];
+const up = (distance: number) => ({ type: "distance", distance, direction: "positive" }) as const;
+const wallOf = (k: Slice): Part => k.extrudeSheet([line([0, 0], [20, 0])], FLAT, up(10));
+const TOP: Vec3 = [10, 0, 10], AXIS = { origin: [0, 0], direction: [0, 1] } as const, SHEET = { faced: true, solid: false } as const;
+const AHEAD = { orientation: "perpendicular", ...SHEET } as const, HOW = { angle: 0, neighbours: true, solid: false } as const;
+const PATH = { frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] }, segments: line([0, 0], [0, 20], "p") } as const;
+
+describe("surfaces beside today's adapter", () => {
+  const refusals: readonly ((k: Slice, wall: Part) => unknown)[] = [
+    (k) => k.extrudeSheet([], FLAT, up(10)),
+    (k) => k.extrudeSheet([[]], FLAT, up(10)),
+    (k) => k.extrudeSheet([line([0, 0], [1e-9, 0])], FLAT, up(10)),
+    (k) => k.extrudeSheet([line([0, 0], [20, 0])], FLAT, up(0)),
+    (k) => k.extrudeSheet([line([0, 0], [20, 0])], FLAT, up(Number.NaN)),
+    (k) => k.extrudeSheet([line([0, 0], [20, 0])], FLAT, up(Infinity)),
+    (k) => k.extrudeSheet([line([0, 0], [Number.NaN, 0])], FLAT, up(10)),
+    (k) => k.extrudeSheet([line([0, 0], [1e9, 0])], FLAT, up(10)),
+    (k) => k.extrudeSheet([line([0, 0], [20, 0])], { ...FLAT, normal: [0, 0, 0] }, up(10)),
+    (k) => k.revolveSheet([], FLAT, AXIS, { start: 0, sweep: 90 }, SHEET),
+    (k) => k.revolveSheet([line([5, 0], [5, 1e-9])], FLAT, AXIS, { start: 0, sweep: 90 }, SHEET),
+    (k) => k.revolveSheet([line([5, 0], [8, 10])], FLAT, AXIS, { start: 0, sweep: 0 }, SHEET),
+    (k) => k.revolveSheet([line([-5, 0], [8, 10])], FLAT, AXIS, { start: 0, sweep: 90 }, SHEET),
+    (k) => k.revolveSheet([line([0, 0], [0, 10])], FLAT, AXIS, { start: 0, sweep: 90 }, SHEET),
+    (k) => k.revolveSheet([[{ kind: "circle", center: [5, 0], r: 5, curveId: "c" }]], FLAT, AXIS, { start: 0, sweep: 90 }, SHEET),
+    (k) => k.sweepSheet([], FLAT, PATH, AHEAD),
+    (k) => k.sweepSheet([line([0, 0], [20, 0])], FLAT, { ...PATH, segments: [] }, AHEAD),
+    (k) => k.sweepSheet([line([0, 0], [20, 0])], FLAT, PATH, { ...AHEAD, scale: 0.001 }),
+    (k) => k.sweepSheet([line([0, 0], [20, 0])], FLAT, PATH, { ...AHEAD, orientation: [0, 0, 0] }),
+    (k) => k.loftSheet([{ frame: FLAT, chain: line([0, 0], [20, 0]) }], SHEET),
+    (k) => k.loftSheet([{ frame: FLAT, chain: line([0, 0], [20, 0]) }, { frame: at([0, 0, 10]), chain: [{ kind: "circle", center: [5, 0], r: 5, curveId: "c" }] }], SHEET),
+    (k, wall) => k.extend(wall, [], "natural", { distance: 5 }, HOW),
+    (k, wall) => k.extend(wall, [TOP], "tangent", { bounds: true }, HOW),
+    (k, wall) => k.extend(wall, [TOP], "natural", { distance: -5 }, HOW),
+    (k, wall) => k.extend(wall, [TOP], "natural", { distance: 2_000_000 }, HOW),
+    (k, wall) => k.extend(wall, [TOP], "law", { distance: 5 }, { ...HOW, angle: 2 }),
+    (k, wall) => k.extend(wall, [TOP, TOP], "natural", { distance: 5 }, HOW),
+    (k, wall) => k.extend(wall, [[10, 7, 10]], "natural", { distance: 5 }, HOW),
+    (k, wall) => k.extend(wall, [TOP], "natural", { bounds: true }, HOW),
+    (k, wall) => k.extend(wall, [TOP], "natural", { upTo: { kind: "plane", origin: [0, 0, -5], normal: [0, 0, 1] } }, HOW),
+    (k, wall) => k.extend(wall, [TOP], "natural", { upTo: { kind: "plane", origin: [0, 0, 5], normal: [0, 0, 1] } }, HOW),
+    (k, wall) => k.trim(wall, { kind: "plane", origin: [0, 0, 20], normal: [0, 0, 1] }, { side: [0, 0, 1] }),
+    (k, wall) => k.trim(wall, { kind: "plane", origin: [0, 0, 5], normal: [0, 0, 0] }, { side: [0, 0, 1] }),
+    (k, wall) => k.unstitch(wall, [0]),
+    (k, wall) => k.reverseFaces(wall, [3]),
+  ];
+
+  it("are refused in the same words", async () => {
+    const kernels: readonly Slice[] = [await initReplicadKernel(), await openModule()];
+    for (const ask of refusals) {
+      const [today, module] = kernels.map((k) => {
+        const wall = wallOf(k);
+        try {
+          ask(k, wall);
+        } catch (e) {
+          if (e instanceof KernelFailure) return e.message;
+          throw e;
+        }
+        return null;
+      });
+      expect(module, ask.toString()).toBe(today);
+      expect(module, ask.toString()).toBeTypeOf("string");
+    }
+  });
+});
+
+describe("the module's surfaces", () => {
+  it("say that a drawn sheet's names were read off the geometry, and that no body went in", async () => {
+    const r = (await openModule()).request({ op: "extrudeSheet", chains: [line([0, 0], [20, 0])], frame: FLAT, extent: up(10) });
+    expect(r.ok && r.history).toEqual({ generated: "inferred", modified: "exact", deleted: "exact", faces: [] });
+  });
+
+  it("leave stages, ways and checks in the record of a failure", async () => {
+    const f = failureOf(await openModule(), {
+      op: "sweepSheet", chains: [line([0, 0], [20, 0])], frame: FLAT, options: AHEAD,
+      // A half turn of 1 mm for a line of 20 mm.
+      path: { frame: PATH.frame, segments: [...line([0, 0], [0, 20], "p"), { kind: "arc", from: [0, 20], mid: [1, 21], to: [2, 20], center: [1, 20], ccw: false, curveId: "q" }, ...line([2, 20], [2, 0], "r")] },
+    } as Request);
+    expect(f).toMatchObject({ operation: "sweep", kind: { type: "notBuilt" }, detail: expect.stringContaining("the sweep crosses itself") });
+    expect(f.debug.attempts).toEqual([{ what: "mitred corners", outcome: "the sweep crosses itself" }]);
+    expect(f.debug.checks.at(-1)).toEqual({ what: "the swept sheet is valid", outcome: "failed" });
+    expect(f.debug.stages.map((x) => x.stage)).toContain("sweep");
+  });
+
+  it("leave every body they are given as it was", async () => {
+    const kernel = await openModule();
+    const bytesOf = (bodies: readonly unknown[]): string => {
+      const r = kernel.request({ op: "writeBodies", bodies } as Request);
+      if (!r.ok) throw new Error(r.failure.detail);
+      return Buffer.from(r.value as Uint8Array).toString("base64");
+    };
+    /** Every body a request names. */
+    const named = (x: unknown): unknown[] => {
+      if (typeof x !== "object" || x === null || ArrayBuffer.isView(x)) return [];
+      if ("session" in x && "serial" in x) return [x];
+      return Object.values(x).flatMap(named);
+    };
+    const changed: string[] = [], seen = new Set<string>(), run = kernel.request.bind(kernel);
+    const watched = Object.create(kernel, {
+      request: { value: (request: Request) => {
+        const bodies = named(request), before = bodies.length ? bytesOf(bodies) : "", answer = run(request);
+        if (bodies.length) seen.add(request.op);
+        if (bodies.length && bytesOf(bodies) !== before) changed.push(request.op);
+        return answer;
+      } },
+    }) as typeof kernel;
+    everyOperation(watched, stepFile());
+    expect(changed).toEqual([]);
+    for (const op of ["stitch", "unstitch", "reverseFaces", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend", "ruled", "blend", "surfaceCorner", "matchSurface", "fairFaces"]) expect(seen).toContain(op);
+  });
+});
