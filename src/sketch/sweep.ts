@@ -1,7 +1,7 @@
 // Sketch dimension sweep (step L6 of docs/plans/2026-11-18-extensions-mesh-assemblies.md; owner's decision 37):
 // drives one driving dimension of a 2D sketch through a range on a copy, starting each sample from the previous
 // sample's solution so a linkage stays on one assembly branch, and refining the step near failures (where a linkage is
-// singular, such as an over-centre lock, and planegcs converges worst). Pure sketch logic: mutates nothing on the
+// singular, such as an over-centre lock, and a solve converges worst). Pure sketch logic: mutates nothing on the
 // caller's SketchModel and loads no WASM.
 
 import { MIN_LENGTH_MM, type Vec2 } from "../kernel/types.js";

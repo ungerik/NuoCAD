@@ -15,7 +15,7 @@ import { assetsOf, readProject } from "../src/project/container.js";
 import type { OpCall, Response, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { pickSketch } from "../src/sketch/geom.js";
-import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
+import { initSketchSolver } from "../src/sketch/load-solver.js";
 import { snapPoint } from "../src/ui/sketch/snap.js";
 import { snapCurves } from "../src/ui/sketch/snapCurves.js";
 import { HOME } from "../src/ui/viewport/camera.js";
@@ -25,7 +25,7 @@ import { project, syncCamera, view } from "../src/ui/viewport/view.js";
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1]!.split(",") : null;
 const wants = (group: string) => !only || only.includes(group);
 const kernel = await initReplicadKernel();
-const solver = await initPlanegcsSolver();
+const solver = await initSketchSolver();
 
 const rows: Record<string, { median: number; max: number; n: number }> = {};
 function note(name: string, times: number[]): void {

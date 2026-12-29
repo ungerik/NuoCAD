@@ -48,7 +48,7 @@ describe("nuocad (the core entry)", () => {
     expect("stepResults" in PilotCadOps.prototype).toBe(false);
   });
 
-  it("shares OCCT and planegcs between runtimes and keeps their documents apart", async () => {
+  it("shares OCCT and the sketch solver between runtimes and keeps their documents apart", async () => {
     const a = await loadCadRuntime();
     const b = await loadCadRuntime();
     openPlate(a);
@@ -134,7 +134,7 @@ describe("nuocad/worker", () => {
   it("reports a runtime that does not start in its hello, so ready rejects", async () => {
     const { scope, transport } = channel();
     const client = new RuntimeClient(transport);
-    // A fresh module load would read this path; OCCT and planegcs are loaded already in this process, so the failure
+    // A fresh module load would read this path; OCCT and the sketch solver are loaded already in this process, so the failure
     // is simulated through the options instead: a random source that throws when the runtime mints its operation prefix.
     void serveRuntime({}, { random: () => { throw new Error("no randomness"); } }, scope);
     await expect(client.ready).rejects.toThrow("the CAD runtime did not start: no randomness");

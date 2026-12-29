@@ -1,5 +1,5 @@
 # The sketch solver's WebAssembly file: what JavaScript calls (src/kernel/client/sketch.ts is the other side), around the
-# crate kernel/sketch. scripts/kernel/lane-sketch.sh builds it. It is not published yet.
+# crate kernel/sketch. scripts/kernel/sketch-file.sh gets it, built by scripts/kernel/sketch-build.sh.
 [package]
 name = "nuocad-kernel-wasm-sketch"
 description = "The WebAssembly file of NuoCAD's sketch solver"
@@ -28,7 +28,7 @@ workspace = true
 # A workspace apart from kernel/Cargo.toml's, which says why.
 [workspace]
 resolver = "3"
-members = ["../sketch"]
+members = ["../sketch", "../sketch-curves"]
 
 [workspace.lints.clippy]
 neg_cmp_op_on_partial_ord = "allow"

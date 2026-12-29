@@ -339,7 +339,7 @@ export async function applyDimensionEdit(): Promise<void> {
 export function dofLine(name: string, sk: Pick<SketchView, "curves" | "points" | "report">): string {
   if (!sk.curves.length && sk.points.every((p) => p.id === ORIGIN)) return `${name} — no geometry yet`;
   const r = sk.report;
-  return `${name} — ${r.status !== "ok" ? "constraints conflict" : r.dof === 0 ? "fully constrained" : `${r.dof} degree${r.dof === 1 ? "" : "s"} of freedom`}`;
+  return `${name} — ${r.status !== "ok" ? (r.reason ? "does not solve" : "constraints conflict") : r.dof === 0 ? "fully constrained" : `${r.dof} degree${r.dof === 1 ? "" : "s"} of freedom`}`;
 }
 
 /** The hovered glyph's label beside the pointer, clear of the cursor (glyphLabelAt), else beside the glyph: its own component, so moving over an annotation

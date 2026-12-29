@@ -12,7 +12,7 @@
     { "intent": "a mirror line under the arch", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, -30], [20, -30]] } } },
     { "intent": "the arch mirrored below it", "call": { "op": "sketch.edit", "command": "sketch.mirror", "params": { "entities": ["s1"], "line": "$8.created.curves.0" } } },
     { "intent": "a point on the arch's curve", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "s1.p1", "b": "s2" } } },
-    { "intent": "the arch tangent to its chord", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "s1", "b": "$2.created.curves.0" } } },
+    { "intent": "the closed spline, which has no end, tangent to the chord", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "s2", "b": "$2.created.curves.0" } } },
     { "intent": "trim the hump", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "s3", "at": [80, 4] } } },
     { "intent": "a control point spline", "call": { "op": "sketch.edit", "command": "sketch.spline.control_point", "params": { "points": [[0, 40], [0, 50], [10, 55], [20, 50], [20, 40]] } } },
     { "intent": "its chord closes it", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": ["$13.created.points.4", "$13.created.points.0"] } } },

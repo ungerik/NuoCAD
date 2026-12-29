@@ -180,11 +180,11 @@ describe("sketch.project", () => {
     expect(again.what).toContain("already projected");
   });
 
-  // Value: protects=a projected circle keeps its radius (planegcs pins it) and a circle edge projects exactly; and when the
+  // Value: protects=a projected circle keeps its radius (the solver pins it) and a circle edge projects exactly; and when the
   // source circle's radius is amended, the linked circle takes the new radius under its own id (link.ts followLink's
   // radius update), still pinned there; fails_when=the solver resizes it, it projects as a polygon, or a follow moves the
   // centre but keeps the old radius; why_new=no test amended a projected circle's source (the follow tests move lines and
-  // points only); seam=planegcs.ts linked radius, link.ts followLink; no_claim=a circle that changes into another shape.
+  // points only); seam=the solver's linked radius, link.ts followLink; no_claim=a circle that changes into another shape.
   it("keeps a projected circle's radius, and takes the source's new one when it is amended", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a disc")));

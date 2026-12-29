@@ -7,9 +7,9 @@
 
 import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
-import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
+import { initSketchSolver } from "../src/sketch/load-solver.js";
 
-const ops = new PilotCadOps(await initReplicadKernel(), await initPlanegcsSolver());
+const ops = new PilotCadOps(await initReplicadKernel(), await initSketchSolver());
 let n = 0;
 const meta = (intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `bench-${++n}` });
 const must = <T>(r: { ok: true; value: T } | { ok: false; error: { what: string } }): T => {

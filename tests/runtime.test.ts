@@ -3,7 +3,7 @@
 // previews that never commit.
 
 import { describe, expect, it, vi } from "vitest";
-import { DETERMINED_PROBES } from "../src/ops/replay.js";
+import { DETERMINED_MAX } from "../src/ops/replay.js";
 import type { Mutation, OpCall, Request, Response, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime, onPolyline } from "../src/runtime/runtime.js";
 import { kernel, solver, kernelReads } from "./support.js";
@@ -336,10 +336,10 @@ describe("CadRuntime", () => {
     expect([roles(u), roles(ui.snapshot())]).toEqual([roles(d), roles(d)]);
   });
 
-  // Value: protects=what the open sketch determines (one solve per point) is computed for committed snapshots only,
-  // and not past DETERMINED_PROBES probes, so a big sketch or a tool's dry run never stalls the worker; fails_when=a
-  // 600-point sketch probes every point on each snapshot (the worker ran out of memory) or every preview pays for it;
-  // why_new=pre-landing review; seam=the protocol; no_claim=the probe's own cost per point.
+  // Value: protects=what the open sketch determines is computed for committed snapshots only,
+  // and not past DETERMINED_MAX points and radii, so a big sketch or a tool's dry run never stalls the worker; fails_when=a
+  // sketch of thousands of points is read on each snapshot or every preview pays for it;
+  // why_new=pre-landing review; seam=the protocol; no_claim=the reading's own cost.
   it("bounds what the open sketch determines", () => {
     const rt = new CadRuntime(kernel, solver);
     mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -348,10 +348,10 @@ describe("CadRuntime", () => {
     const p = rt.handle({ kind: "preview", call: { op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } } });
     if (p.kind !== "preview" || !p.ok) throw new Error("preview refused");
     expect(p.preview.sketches[0]!.determined).toBeUndefined();
-    const zigzag = Array.from({ length: DETERMINED_PROBES }, (_, i) => [20 + i, i % 2] as [number, number]);
+    const zigzag = Array.from({ length: DETERMINED_MAX }, (_, i) => [20 + i, i % 2] as [number, number]);
     const big = mutate(rt, { op: "sketch.edit", command: "sketch.line", params: { points: zigzag } }, "a long zigzag");
     expect(big.ok).toBe(true);
-    expect(big.snapshot.sketches[0]!.points.length).toBeGreaterThan(DETERMINED_PROBES);
+    expect(big.snapshot.sketches[0]!.points.length).toBeGreaterThan(DETERMINED_MAX);
     expect(big.snapshot.sketches[0]!.determined).toBeUndefined();
   });
 
@@ -498,7 +498,7 @@ describe("the runtime's read request", () => {
     mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     mutate(rt, { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the outline");
     const r = rt.handle({ kind: "read", id: "sketch.solve", params: {} });
-    expect(r).toEqual({ kind: "read", ok: true, revision: 2, value: { status: "solved", dof: 2, failing: [], redundant: [], solver: "planegcs", profiles: 1 } });
+    expect(r).toEqual({ kind: "read", ok: true, revision: 2, value: { status: "solved", dof: 2, failing: [], redundant: [], solver: "solidcraft", profiles: 1 } });
     const v = rt.ops.read("sketch.solve", {});
     expect(v.ok && v.value).toEqual(r.kind === "read" && r.ok ? r.value : null);
     expect(rt.handle({ kind: "read", id: "sketch.lin", params: {} })).toMatchObject({ kind: "read", ok: false, error: { code: "UnknownCommand" } });

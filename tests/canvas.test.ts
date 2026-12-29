@@ -428,7 +428,7 @@ describe("anchored canvases", () => {
     const curves = () => ops.sketches().find((k) => k.stepId === sketch)!.curves.length;
     const n = curves();
     const a = asset(ops, 40, 20);
-    // Placed near the origin: NuoCAD's solver (planegcs) pulls a 3-point rectangle's corner far onto the origin only by
+    // Placed near the origin: NuoCAD's solver pulls a 3-point rectangle's corner far onto the origin only by
     // shrinking a side (it then refuses the coincidence), where upstream's moves the rectangle; a pull of half a millimetre
     // shows the same thing, the image following its corner.
     const r = insert(ops, { path: a, plane: "XY", center: [10.5, 5.5], width: 20, frame: true });

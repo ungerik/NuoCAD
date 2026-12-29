@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, recordedPicks, type OpResult } from "../src/ops/cadops.js";
-import { DETERMINED_PROBES, hash, Replayer } from "../src/ops/replay.js";
+import { DETERMINED_MAX, FREEDOM_PROBES, hash, Replayer } from "../src/ops/replay.js";
 import { canonical } from "../src/util/json.js";
 import { DocumentLog, type EntityRef, type Folded, type FoldedStep } from "../src/log/document.js";
 import type { SketchDecision } from "../src/ops/sketchops.js";
@@ -523,7 +523,7 @@ describe("memo keys and bound", () => {
   // the typed call checks each value against a solve, so the throw refuses it; fails_when=the throw is cached (the plate
   // stays unsolved after the solver recovers) or an amend lands on a throw; why_new=pre-landing review, recorded
   // decisions since (the record replays without the typed-value solves); seam=a SketchSolver that throws on a sketch
-  // with a driving dimension; no_claim=a real planegcs abort.
+  // with a driving dimension; no_claim=a real crash of the solver.
   it("never memoises a solver throw inside a dimensioned draw", () => {
     let broken = false;
     const throwing = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => {
@@ -566,17 +566,17 @@ describe("memo keys and bound", () => {
     expectArea(b.profiles[0]!.area, Math.PI * 36);
   });
 
-  // Value: protects=what a sketch determines (one solve per point and per circle radius) is skipped past
-  // DETERMINED_PROBES probes, counting circles that share a point; fails_when=only points are counted (a thousand
-  // circles on the origin cost a thousand solves on every snapshot); why_new=pre-landing review pass 2 (security);
-  // seam=the Replayer; no_claim=the cost of one probe.
-  it("bounds the probes of what a sketch determines, circles included", () => {
+  // Value: protects=what a sketch determines is skipped past DETERMINED_MAX points and radii, counting circles
+  // that share a point; fails_when=only points are counted (thousands of circles on the origin are read on every
+  // snapshot); why_new=pre-landing review pass 2 (security);
+  // seam=the Replayer; no_claim=the cost of the reading.
+  it("bounds the size of what a sketch determines, circles included", () => {
     const replayer = new Replayer(kernel, solver);
     const m = emptySketch();
     rectangleTwoPoint(m, [0, 0], [10, 10]);
     expect(replayer.determined(m)).not.toBeNull();
-    for (let i = 0; i < DETERMINED_PROBES; i++) addCircle(m, { pos: [0, 0], ref: "origin" }, 1 + i);
-    expect(m.points.length).toBeLessThan(DETERMINED_PROBES); // the circles add no points
+    for (let i = 0; i < DETERMINED_MAX; i++) addCircle(m, { pos: [0, 0], ref: "origin" }, 1 + i);
+    expect(m.points.length).toBeLessThan(DETERMINED_MAX); // the circles add no points
     expect(replayer.determined(m)).toBeNull();
   });
 
@@ -593,36 +593,35 @@ describe("memo keys and bound", () => {
     expect(replayer.freedoms(m)!.points.has(p.id)).toBe(false);
   });
 
-  // Value: protects=the ellipses count toward what a sketch determines (a radius probe each, as circles do);
+  // Value: protects=the ellipses count toward the size of what a sketch determines (a radius each, as circles do);
   // fails_when=only circles are counted; why_new=code review of stage 1; seam=the Replayer; no_claim=none.
-  it("counts ellipses among the probes of what a sketch determines", () => {
+  it("counts the radii of ellipses in the size of what a sketch determines", () => {
     const replayer = new Replayer(kernel, solver);
     const m = emptySketch();
     const major = addPoint(m, [10, 0]);
-    for (let i = 0; i < DETERMINED_PROBES; i++) addEllipse(m, { pos: [0, 0], ref: "origin" }, { pos: [10, 0], ref: major.id }, 1 + i * 0.05);
-    expect(m.points.length + m.curves.filter((c) => c.type === "circle").length).toBeLessThan(DETERMINED_PROBES); // the ellipses add no points
+    for (let i = 0; i < DETERMINED_MAX; i++) addEllipse(m, { pos: [0, 0], ref: "origin" }, { pos: [10, 0], ref: major.id }, 1 + i * 0.005);
+    expect(m.points.length + m.curves.filter((c) => c.type === "circle").length).toBeLessThan(DETERMINED_MAX); // the ellipses add no points
     expect(replayer.determined(m)).toBeNull();
   });
 
   // Value: protects=which coordinates are free is skipped when its probes (up to three per undetermined point, two per
-  // undetermined circle: both poses) pass DETERMINED_PROBES, though what the sketch determines (one per point) is within
-  // it; fails_when=freedoms counts each point once (a sketch just under the bound costs three times its solves on every
+  // undetermined circle: both poses) pass FREEDOM_PROBES, though what the sketch determines is read; fails_when=freedoms counts each point once (a sketch just under the bound costs three times its solves on every
   // sketch.inspect); why_new=code review of stage 1; seam=the Replayer; no_claim=the cost of one probe.
   it("bounds the probes of which coordinates are free, three per open point", () => {
     const replayer = new Replayer(kernel, solver);
     const m = emptySketch();
-    for (let i = 0; i < DETERMINED_PROBES / 3 + 1; i++) addPoint(m, [i, i]);
+    for (let i = 0; i < FREEDOM_PROBES / 3 + 1; i++) addPoint(m, [i, i]);
     expect(replayer.determined(m)).not.toBeNull();
     expect(replayer.freedoms(m)).toBeNull();
     const few = emptySketch();
-    for (let i = 0; i < DETERMINED_PROBES / 3; i++) addPoint(few, [i, i]);
-    expect(replayer.freedoms(few)?.points.size).toBe(DETERMINED_PROBES / 3);
+    for (let i = 0; i < FREEDOM_PROBES / 3; i++) addPoint(few, [i, i]);
+    expect(replayer.freedoms(few)?.points.size).toBe(FREEDOM_PROBES / 3);
   });
 
-  // Value: protects=a solver that is only restarting (planegcs after running out of memory) leaves no cached "none", so
+  // Value: protects=a solver that is only restarting (after a crash) leaves no cached "none", so
   // the next read answers, while a sketch the solver fails on is cached and not probed again; fails_when=every throw is
   // cached (sketch.inspect shows freedom "omitted" until the cache evicts the sketch); why_new=code review of stage 1;
-  // seam=the Replayer over a stub solver; no_claim=planegcs's restart itself.
+  // seam=the Replayer over a stub solver; no_claim=the restart itself.
   it("caches no answer while the solver restarts", () => {
     const calls = { determined: 0, freedoms: 0 };
     let restarting = true;
@@ -1838,7 +1837,7 @@ describe("a solver abort", () => {
   // Value: protects=a sketch.finish whose solver throws lands as a committed failure that closes the sketch (like a
   // failed solve), the call returns a value, and the document keeps accepting mutations; fails_when=the throw escapes
   // replay or leaves the sketch open; why_new=pass-2 review: the catch landed the step but kept the sketch open; seam=a
-  // throwing SketchSolver (the seam allows a throw for a malformed model); no_claim=a real planegcs WASM abort.
+  // throwing SketchSolver (the seam allows a throw for a malformed model); no_claim=a real crash of the solver.
   it("closes the sketch and the document stays usable", () => {
     let broken = true;
     const flaky = { solve: (m: Parameters<typeof solver.solve>[0]) => { if (broken) throw new Error("solver aborted"); return solver.solve(m); } };
@@ -1861,7 +1860,7 @@ describe("a solver abort", () => {
   // Value: protects=a solver abort is never memoised: once the solver works, the next replay solves the same finish
   // again and it turns ok; fails_when=the thrown solve is cached (the sketch stays failed after the solver recovers);
   // why_new=pass-3 testing audit: the abort test re-finishes under a new step id, so it never read the cache;
-  // seam=a throwing SketchSolver; no_claim=a real planegcs abort.
+  // seam=a throwing SketchSolver; no_claim=a real crash of the solver.
   it("solves again once the solver recovers", () => {
     let broken = true;
     const flaky = { solve: (m: Parameters<typeof solver.solve>[0]) => { if (broken) throw new Error("solver aborted"); return solver.solve(m); } };

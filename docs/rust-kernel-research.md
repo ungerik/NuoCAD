@@ -761,6 +761,9 @@ licence.
 
 ## The sketch solver: PlaneGCS
 
+*2026-12-28: upstream's Rust solver has taken PlaneGCS's place (the kernel plan's step KS3, the switch). This section is
+what was found the day before, when NuoCAD still solved with PlaneGCS.*
+
 The owner asked on 2026-12-27 whether PlaneGCS should be wrapped in the same way as OCCT, whether it is already
 used in a better way, and whether both should become one kernel behind one API; and then how manageable upstream's
 Rust solver is. Read in NuoCAD's code and measured on upstream's code that day.

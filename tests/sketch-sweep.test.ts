@@ -242,7 +242,7 @@ describe("sketch.sweep: four-bar linkage fixture (closed-form geometry)", () => 
 describe("sketch.sweep: over-centre retract fixture (closed-form geometry)", () => {
   // Value: protects=a folding drag-brace retract driven by leg angle reaches its exact collinear toggle lock at
   // beta = 90 deg (|AB| = sqrt(60^2 + 80^2) = 100 = 50 + 50, knee K = (30, 40)), refines the lock boundary within
-  // `refine` even when coarse steps straddle 90 deg, and fails past 90 deg; fails_when=planegcs stalls short of the
+  // `refine` even when coarse steps straddle 90 deg, and fails past 90 deg; fails_when=the solver stalls short of the
   // singular collinear lock or refinement does not close the bracket; why_new=L6 fixture 2 (leg-driven lock).
   it("reaches the exact 90° collinear lock on a leg-driven retract and refines the lock boundary", () => {
     const { ops, dimId, bId, kId } = buildOverCentreRetract("leg");
@@ -321,7 +321,7 @@ describe("sketch.sweep: step refinement recovery near a singularity", () => {
   // reported as unsolvable without trying smaller continuation steps; why_new=plan open point limit 1 (finer step
   // before counting a failure).
   it("recovers from a coarse-step convergence failure via finer sub-steps and reports the recovery refinement", () => {
-    // Wrap real PlanegcsSolver so any single solve that jumps the driven angle by > 5 deg fails to converge
+    // Wrap real KernelSolver so any single solve that jumps the driven angle by > 5 deg fails to converge
     // (simulating a stiff/singular convergence radius), while smaller continuation steps solve normally.
     const maxSingleJumpRad = 5 * DEG_TO_RAD;
     const stiffSolver: SketchSolver = {
@@ -338,7 +338,7 @@ describe("sketch.sweep: step refinement recovery near a singularity", () => {
             let diff = Math.abs(target - prevAngle) % (2 * Math.PI);
             if (diff > Math.PI) diff = 2 * Math.PI - diff;
             if (diff > maxSingleJumpRad) {
-              return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "stiff-planegcs" };
+              return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "stiff" };
             }
           }
         }

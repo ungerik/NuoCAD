@@ -3,7 +3,7 @@
 //! and answer has a JSON Schema. docs/kernel-api.md says what the types do not.
 //!
 //! The requests of the sketch solver ([`SketchRequest`]) are answered by a file of their own (crate `nuocad-kernel-sketch`),
-//! in the same envelope. They have no JSON Schema yet.
+//! in the same envelope, and have schemas of their own.
 //!
 //! Lengths are millimetres, and a field without a word of its own is one. An angle's type is [`Degrees`] or [`Radians`];
 //! in the sketch solver's requests its field says which it is.

@@ -10,8 +10,8 @@
 // Where NuoCAD differs: a conic (upstream's, which NuoCAD's sketch has no kind for) comes in as a cubic control spline:
 // the same curve for an SVG's quadratic Bézier, within 2.7e-4 of the radius for a DXF elliptical arc's quarter-turn
 // pieces (conicCubic); text is left out and counted (sketch text is not ported); the limits are
-// NuoCAD's (MAX_ENTITIES counts points, curves and constraints together, and the solver takes 2000 unknowns in all and
-// 600 in one connected outline, which Simplify's fit counts too), each refused before anything is added, as upstream refuses its own; a placed point outside the modelling range is refused.
+// NuoCAD's (MAX_ENTITIES counts points, curves and constraints together, and the solver takes 4000 unknowns in one
+// connected group, which Simplify's fit counts too), each refused before anything is added, as upstream refuses its own; a placed point outside the modelling range is refused.
 
 import type { Vec2 } from "../kernel/types.js";
 import { bezierExtremes, bsplineBeziers, fitBeziers, MAX_SPLINE_POINTS } from "./curves.js";
@@ -28,12 +28,9 @@ export const DEFAULT_TOLERANCE_MM = 1e-4;
 export const MIN_DPI = 1;
 export const MAX_DPI = 10_000;
 
-/** The most unknowns the solver takes in one solve and in one connected group: planegcs.ts MAX_SOLVE_UNKNOWNS and
- *  MAX_GROUP_UNKNOWNS, which this module cannot import (planegcs.ts loads the solver's module; tests/svg-import.test.ts
- *  keeps them equal). A Fix constraint does not lower them: it holds a point with two equations, the point stays two
- *  unknowns. */
-export const SOLVER_MAX_UNKNOWNS = 2000;
-export const SOLVER_MAX_GROUP_UNKNOWNS = 600;
+/** The most unknowns (two for a point, one for a radius) the solver takes in one connected group (upstream
+ *  MAX_COMPONENT_VARS); it refuses more by itself, and tests/svg-import.test.ts holds the two together. */
+export const SOLVER_MAX_GROUP_UNKNOWNS = 4000;
 
 const TAU = 2 * Math.PI;
 
@@ -354,88 +351,32 @@ function curvePoints(c: PlannedCurve): readonly number[] {
   }
 }
 
-/** An ellipse's unknowns: its minor radius, and the hidden foci planegcs-ellipse.ts places (two points at most). */
-const ELLIPSE_UNKNOWNS = 5;
-/** The equations an arc and an ellipse bring of their own (planegcs.ts arc_rules: each end at its angle and on the
- *  radius; planegcs-ellipse.ts: the major end on the ellipse and on its axis, the foci about the centre), and a
- *  constraint already in the sketch (two, as most are). */
-const ARC_EQUATIONS = 4;
-const ELLIPSE_EQUATIONS = 3;
-const CONSTRAINT_EQUATIONS = 2;
-/** The most work, unknowns × (equations + unknowns), planegcs's fixed heap takes once there are equations: its
- *  diagnosis holds dense matrices of those sizes, which planegcs.ts checkSize does not count (measured: 230 lines
- *  inserted fixed, 920 unknowns and 920 equations, solve; 240, 960 and 960, abort out of memory; 120 free arcs solve and
- *  150 abort). Below the abort with a margin. A system with redundant equations is diagnosed again to name them, at
- *  REDUNDANT_WORK times the cost (measured: 60 arcs inserted fixed, each one Fix redundant as an arc's rules hold its
- *  end on its circle, solve; 70 abort). */
-export const SOLVER_MAX_WORK = 1_600_000;
-const REDUNDANT_WORK = 2.5;
-
-/** What the solver gets: unknowns (planegcs.ts checkSize's count, an ellipse with its foci; a Fix leaves a point two
- *  unknowns) and equations. A line, a circle and a free point bring none. */
-interface SolverSize {
-  readonly unknowns: number;
-  readonly equations: number;
-}
-
-function sizeOf(m: SketchModel): SolverSize {
-  let unknowns = 0, equations = CONSTRAINT_EQUATIONS * m.constraints.length;
-  for (const p of m.points) if (!p.fixed) unknowns += 2;
-  for (const c of m.curves) {
-    if (c.type === "arc") (unknowns += 3), (equations += ARC_EQUATIONS);
-    else if (c.type === "circle") unknowns += 1;
-    else if (c.type === "ellipse") (unknowns += ELLIPSE_UNKNOWNS), (equations += ELLIPSE_EQUATIONS);
-  }
-  return { unknowns, equations };
-}
-
-/** The unknowns and equations a plan gives the solver, and its largest connected group's unknowns (planegcs.ts
- *  checkSize): a line, an arc, a circle and an ellipse join the points they name; a spline's points are not in the
- *  solver's curve, so they join nothing. With `fixed`, each point's Fix is two equations. The plan's points are new, so
- *  its groups never join the sketch's. */
-export function solverLoad(plan: DrawingPlan, fixed: boolean): SolverSize & { largest: number; redundant: number } {
+/** The most unknowns a plan joins in one group: an arc keeps its ends as far from its centre as each other, so arcs that
+ *  share points are one. Nothing else a drawing brings joins two points: lines that share an end do not, until a
+ *  constraint does. The plan's points are new, so its groups never join the sketch's. */
+export function largestGroup(plan: DrawingPlan): number {
   const parent = plan.points.map((_, i) => i);
   const find = (i: number): number => {
     while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!;
     return i;
   };
-  const join = (ids: readonly number[]) => {
-    for (const j of ids.slice(1)) parent[find(j)] = find(ids[0]!);
-  };
-  const own = new Map<number, number>();
-  const add = (i: number, n: number) => own.set(i, (own.get(i) ?? 0) + n);
-  let equations = fixed ? 2 * plan.points.length : 0;
-  for (const c of plan.curves) {
-    switch (c.kind) {
-      case "line": join([c.a, c.b]); break;
-      case "arc": join([c.c, c.a, c.b]), add(c.c, 3), (equations += ARC_EQUATIONS); break;
-      case "circle": add(c.c, 1); break;
-      case "ellipse": join([c.c, c.m]), add(c.c, ELLIPSE_UNKNOWNS), (equations += ELLIPSE_EQUATIONS); break;
-      case "spline": break;
-    }
-  }
+  for (const c of plan.curves) if (c.kind === "arc") (parent[find(c.a)] = find(c.c)), (parent[find(c.b)] = find(c.c));
   const groups = new Map<number, number>();
-  let unknowns = 0;
+  let largest = 0;
   for (let i = 0; i < plan.points.length; i++) {
-    const n = 2 + (own.get(i) ?? 0);
-    unknowns += n;
-    groups.set(find(i), (groups.get(find(i)) ?? 0) + n);
+    const n = (groups.get(find(i)) ?? 0) + 2;
+    groups.set(find(i), n);
+    if (n > largest) largest = n;
   }
-  // A fixed arc's three Fixes and its rules are one equation more than it has unknowns.
-  const redundant = fixed ? plan.curves.filter((c) => c.kind === "arc").length : 0;
-  return { unknowns, equations, largest: Math.max(0, ...groups.values()), redundant };
+  return largest;
 }
 
-/** Why the solver could not take `plan` added to a sketch of size `has`, null when it can: past one of these the sketch
- *  would land unsolved (or abort the solver), and an unsolved sketch finishes without its consumers. */
-function solverRefusal(plan: DrawingPlan, fixed: boolean, has: SolverSize): string | null {
-  const load = solverLoad(plan, fixed);
-  const unknowns = has.unknowns + load.unknowns, equations = has.equations + load.equations;
-  const fewer = `insert it with \`simplify\` (mm) so it is followed with fewer edges, or split it across sketches${fixed ? " (each point's Fix adds to the solver's work)" : ""}`;
-  if (load.largest > SOLVER_MAX_GROUP_UNKNOWNS) return `the drawing joins ${load.largest} unknowns (point coordinates and radii) in one connected outline, more than the ${SOLVER_MAX_GROUP_UNKNOWNS} the solver takes at once: ${fewer}`;
-  if (unknowns > SOLVER_MAX_UNKNOWNS) return `the drawing would give the sketch ${unknowns} unknowns (point coordinates and radii), more than the ${SOLVER_MAX_UNKNOWNS} the solver takes at once: ${fewer}`;
-  if (equations > 0 && unknowns * (equations + unknowns) * (load.redundant ? REDUNDANT_WORK : 1) > SOLVER_MAX_WORK) return `the drawing would give the sketch ${unknowns} unknowns and ${equations} equations, more than the solver's memory takes at once: ${fewer}`;
-  return null;
+/** Why the solver could not take `plan`, null when it can: past this the sketch would land unsolved, and an unsolved
+ *  sketch finishes without its consumers. Points a Fix holds are no unknowns. */
+function solverRefusal(plan: DrawingPlan, fixed: boolean): string | null {
+  const largest = fixed ? 0 : largestGroup(plan);
+  if (largest <= SOLVER_MAX_GROUP_UNKNOWNS) return null;
+  return `the drawing joins ${largest} unknowns (point coordinates) in one run of arcs, more than the ${SOLVER_MAX_GROUP_UNKNOWNS} the solver takes at once: insert it with \`simplify\` (mm) so it is followed with fewer edges, with \`fixed\`, or split it across sketches`;
 }
 
 const refuse = (why: string): never => {
@@ -617,19 +558,19 @@ export function planThinned(p: SvgInsertParams, format: DrawingFormat, inRange: 
 }
 
 /** Why the sketch `m` could not take `plan`, null when it can (addDrawing's refusals, which the Insert SVG dialog shows
- *  before anything is sent): more entities than MAX_ENTITIES, or more unknowns than the solver takes (solverRefusal). */
+ *  before anything is sent): more entities than MAX_ENTITIES, or a run of arcs longer than the solver takes (solverRefusal). */
 export function drawingRefusal(m: SketchModel, plan: SvgInsertPlan): string | null {
   const adds = plan.points.length + plan.curves.length + (plan.fixed ? plan.points.length : 0);
   const has = m.points.length + m.curves.length + m.constraints.length;
   if (has + adds > MAX_ENTITIES) {
     return `the drawing adds ${plan.points.length} points and ${plan.curves.length} curves${plan.fixed ? `, and as many Fix constraints as points` : ""}; with the ${has} the sketch has that is more than the ${MAX_ENTITIES} a sketch takes: insert it with \`simplify\` (mm) so it has fewer edges, or into a sketch of its own`;
   }
-  return solverRefusal(plan, plan.fixed, sizeOf(m));
+  return solverRefusal(plan, plan.fixed);
 }
 
 /** Adds an insert's plan to the open sketch `m` (upstream add_geometry, then a Fix on every point it added with `fixed`).
- *  Refused before anything is added when the sketch could not hold it: more entities than MAX_ENTITIES, or more unknowns
- *  than the solver takes in all or in one connected outline (solverLoad). */
+ *  Refused before anything is added when the sketch could not hold it: more entities than MAX_ENTITIES, or a run of
+ *  arcs longer than the solver takes (largestGroup). */
 export function addDrawing(m: SketchModel, plan: SvgInsertPlan): void {
   const why = drawingRefusal(m, plan);
   if (why) refuse(why);
@@ -651,7 +592,7 @@ export function addDrawing(m: SketchModel, plan: SvgInsertPlan): void {
  *  `geom` to an empty sketch, 0 when it fits as drawn, null when no distance up to the cap (a hundredth of its span, and
  *  MAX_SIMPLIFY_MM) does. Counted as the insert adds it, with the join tolerance it uses by default: points and curves
  *  past MAX_ENTITIES (the sketch's origin is one) do not fit, nor a point outside the modelling range as drawn, nor
- *  (NuoCAD's) more unknowns than the solver takes (solverLoad), which `fixed` does not change. */
+ *  (NuoCAD's) a run of arcs longer than the solver takes when it is not inserted `fixed` (largestGroup). */
 export function fitSimplify(geom: readonly DrawingGeom[], span: number): number | null {
   const cap = Math.min(MAX_SIMPLIFY_MM, span * 0.01);
   if (!(cap > 0 && Number.isFinite(cap))) return null;
@@ -667,7 +608,7 @@ export function fitSimplify(geom: readonly DrawingGeom[], span: number): number 
       if (e instanceof DrawingError) return false;
       throw e;
     }
-    return 1 + plan.points.length + plan.curves.length <= MAX_ENTITIES && solverRefusal(plan, false, { unknowns: 0, equations: 0 }) === null;
+    return 1 + plan.points.length + plan.curves.length <= MAX_ENTITIES && solverRefusal(plan, false) === null;
   };
   if (fits(0)) return 0;
   if (!fits(cap)) return null;

@@ -3,6 +3,7 @@
 
 import { strToU8 } from "fflate";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import type { SketchSolver } from "../src/sketch/solver.js";
 import { convertSolidcraft } from "../src/solidcraft/convert.js";
 import { readSolidcraftFile } from "../src/solidcraft/file.js";
 import { kernel, solver } from "./support.js";
@@ -30,10 +31,10 @@ export const extrude = (id: number, sketch: number, extent: Json, name: string, 
 
 export const documentOf = (features: Json[], over: Json = {}): Uint8Array => strToU8(JSON.stringify({ format: "solidcraft/102", name: "made", units: "mm", params: [], features, ...over }));
 
-export async function converted(bytes: Uint8Array) {
+export async function converted(bytes: Uint8Array, by: SketchSolver = solver) {
   const read = readSolidcraftFile(bytes);
   if (!read.ok) throw new Error(read.what);
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new PilotCadOps(kernel, by);
   const report = await convertSolidcraft(read.file, ops, kernel);
   const measures = Object.fromEntries(ops.displayBodies().map((b) => [b.name, kernel.measure(b.body)]));
   const volumes = Object.fromEntries(Object.entries(measures).map(([name, m]) => [name, m.volume_mm3]));

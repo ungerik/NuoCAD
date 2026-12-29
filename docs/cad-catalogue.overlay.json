@@ -38134,6 +38134,11 @@
             "x-kind": "array",
             "description": "constraints the solver names as conflicting"
           },
+          "reason": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer"
+          },
           "redundant": {
             "type": "array",
             "items": {
@@ -38157,7 +38162,7 @@
               "skipped"
             ],
             "x-kind": "one-of",
-            "description": "whether each curve's and point's fully_constrained was measured (skipped past the probe budget)"
+            "description": "whether each curve's and point's fully_constrained was measured (skipped in a sketch of more than 1000 points and radii)"
           },
           "curves": {
             "type": "array",
@@ -43025,6 +43030,11 @@
             },
             "x-kind": "array",
             "description": "the constraints the solver names as conflicting"
+          },
+          "reason": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer"
           },
           "redundant": {
             "type": "array",

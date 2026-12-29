@@ -46,7 +46,7 @@ function length(ops: PilotCadOps, id: string): number {
 
 describe("sketch.drag", () => {
   // The solver is told which spot of a line was grabbed: where the constraints do not let both ends follow, that spot
-  // goes to the cursor (upstream's drag of a line). PlaneGCS does not read it.
+  // goes to the cursor (upstream's drag of a line).
   it("tells the solver the spot a line was grabbed at", () => {
     const m = emptySketch();
     addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] }, "l1");
@@ -65,7 +65,7 @@ describe("sketch.drag", () => {
   });
 
   // Value: protects=a free point follows the cursor exactly and reports it got all the way; fails_when=the temporary
-  // targets are not passed to planegcs, or `reached`/`at` are measured from the wrong start; why_new=sketch.drag is new;
+  // targets are not passed to the solver, or `reached`/`at` are measured from the wrong start; why_new=sketch.drag is new;
   // seam=SolveOptions.toward; no_claim=snapping on release (upstream drag_end's constraint).
   it("moves a free point to the cursor", () => {
     const ops = sketch();
@@ -79,7 +79,7 @@ describe("sketch.drag", () => {
 
   // Value: protects=a line held at the origin with a 10 mm length turns toward the cursor and its end lands on the circle
   // it can reach, nearest the cursor, the length kept; fails_when=temporaries are added as ordinary constraints (the
-  // solve would conflict) or continuation jumps branch; why_new=sketch.drag is new; seam=planegcs temporary subsystem;
+  // solve would conflict) or continuation jumps branch; why_new=sketch.drag is new; seam=the solver's temporary subsystem;
   // no_claim=a line grabbed by a spot along it (LineGrab, tested below).
   it("swings a line pinned at the origin toward the cursor, keeping its length", () => {
     const ops = sketch();
@@ -152,7 +152,7 @@ describe("sketch.drag", () => {
   // where sliding both ends left that spot short (a 10 mm arm grabbed at its middle and dragged to (0, 5) stands up, its
   // end at (0, 10)); fails_when=the cursor correction is not run, stops after one round, or splits the move between the
   // ends by the wrong weights; why_new=LineGrab is new (it was a noted deviation); seam=SolveOptions.toward;
-  // no_claim=upstream's null-space solver (NuoCAD reaches the same pose through planegcs targets).
+  // no_claim=upstream's null-space solver (NuoCAD reaches the same pose through the solver's targets).
   it("turns a line held at one end until the grabbed spot is under the cursor", () => {
     const ops = sketch();
     must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "an arm from the origin")));
@@ -289,7 +289,7 @@ describe("sketch.drag", () => {
 
   // Value: protects=a step that throws some point far away (a far solution) is undone and the drag ends before it
   // (upstream FLUNG); fails_when=flungSince is dropped from the step check, or compares positions with the wrong step;
-  // why_new=pre-landing review: no real sketch made planegcs jump that far, so no test reached the guard; seam=Solve (the
+  // why_new=pre-landing review: no real sketch made the solver jump that far, so no test reached the guard; seam=Solve (the
   // solve dragEntity is handed, as replay hands it); no_claim=which real sketches fling (none found).
   it("undoes a step that throws geometry far away", () => {
     const m = emptySketch();
@@ -468,7 +468,7 @@ describe("sketch.drag", () => {
   });
 
   // Value: protects=a selection that names a circle twice (or the grabbed circle again) still drags: its radius is held
-  // once; fails_when=the selection's radii are a list (planegcs refuses the duplicate pin id, every step throws, and the
+  // once; fails_when=the selection's radii are a list (the solver refuses the duplicate pin id, every step throws, and the
   // free circle is refused as held by its constraints); why_new=pre-landing review (adversarial); seam=none; no_claim=the
   // UI, which sends no duplicates.
   it("drags a selection that names a circle twice", () => {
@@ -630,7 +630,7 @@ describe("sketch.drag with the constraint of a snap", () => {
 
   // Value: protects=a snap that ties a point where it is already held (a point slid along the line it is on) adds no
   // constraint, so sliding it again and again leaves one tie, not one per drag; fails_when=snapOnRelease keeps a constraint
-  // that removes no degree of freedom (planegcs then flags the older tie as redundant, not the new one); why_new=/ship
+  // that removes no degree of freedom (the solver then flags the older tie as redundant, not the new one); why_new=/ship
   // pre-landing review (red team, QA capture 004); seam=none; no_claim=the UI's snap search (tests/ui.test.ts).
   it("adds nothing when a point slides along the line it is already on", () => {
     const ops = twoLines();
@@ -763,10 +763,9 @@ describe("sketch.drag from upstream's later drag fixes", () => {
   // Value: protects=upstream 60efbe39 (#4585): two parallelogram linkages each held parallel and equal on both pairs of
   // sides (redundant constraints), the upper hanging off the lower one's moving side and tied to a fixed pivot by a
   // 30 mm rod, one degree of freedom: its free corner and its bottom side, dragged, follow most of the way and every
-  // constraint still holds; fails_when=planegcs's rank analysis under the drag's targets takes the redundant constraints
-  // for independent rows and nothing moves ("its constraints hold it where it is"); why_new=package 7; seam=dragEntity's
-  // solve without the constraints planegcs names redundant; no_claim=grabbing a side link (left, upper bottom), which
-  // planegcs still refuses (TODOS.md).
+  // constraint still holds; fails_when=a drag's solve takes the redundant constraints for independent
+  // rows and nothing moves ("its constraints hold it where it is"); why_new=package 7; seam=the solver's targets;
+  // no_claim=how far.
   it("moves a linkage held by redundant parallelograms", () => {
     const ops = sketch();
     const at = (deg: number, r: number): [number, number] => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
@@ -812,13 +811,17 @@ describe("sketch.drag from upstream's later drag fixes", () => {
     const r2 = must(ops.sketch.drag({ entity: bot!, from: grab, to: [grab[0] + 2, grab[1] + 2] }, meta(ops, "the bottom side")));
     expect(r2.dragged!.reached).toBeGreaterThan(0.8);
     expect(error()).toBeLessThan(1e-6);
+    // Side links too, each along the way it can swing.
+    for (const l of [left!, ubot!]) {
+      const [c, d] = ends(l), mid: [number, number] = [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2];
+      expect(must(ops.sketch.drag({ entity: l, from: mid, to: [mid[0] - 1, mid[1] - 1] }, meta(ops, "a side link"))).dragged!.reached).toBeGreaterThan(0.9);
+      expect(error()).toBeLessThan(1e-6);
+    }
     expect(view(ops).report.status).toBe("ok");
   });
 
-  // Value: protects=dragEntity's solve without redundant constraints drops one of a duplicated pair, never both: planegcs
-  // names a set whose removal leaves the rest independent, so the drag still keeps the lines equal and parallel;
-  // fails_when=withoutRedundant drops every constraint of a dependent group; why_new=/code-review finding; seam=Solve;
-  // no_claim=which of the pair planegcs names.
+  // Value: protects=constraints that hold twice still hold after a drag; fails_when=a drag's solve lets go of both of a
+  // duplicated pair; why_new=/code-review finding; seam=the solver's targets; no_claim=which of the pair is named redundant.
   it("keeps a duplicated constraint through a drag", () => {
     const m = emptySketch();
     const a = addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] }, "l1");
@@ -835,25 +838,6 @@ describe("sketch.drag from upstream's later drag fixes", () => {
     const [u, v] = [side("l1"), side("l2")];
     expect(Math.hypot(...u)).toBeCloseTo(Math.hypot(...v), 6);
     expect(u[0] * v[1] - u[1] * v[0]).toBeCloseTo(0, 6);
-  });
-
-  // Value: protects=the drag's cost: a caller that knows the sketch's last solve named nothing redundant (replay passes
-  // it) spares every drag, and every drag preview, the solve of a copy that looks for redundant constraints, and the
-  // geometry comes out the same; fails_when=dragEntity ignores the hint; why_new=/code-review finding (a structuredClone
-  // and a solve per pointer move); seam=Solve; no_claim=a sketch whose last solve did not hold (no hint is passed then).
-  it("skips the search for redundant constraints when the last solve named none", () => {
-    const drag = (known?: readonly string[]) => {
-      const m = emptySketch();
-      addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] }, "l1");
-      addLineAt(m, { pos: [0, 5] }, { pos: [10, 5] }, "l2");
-      addConstraint(m, { kind: "parallel", a: "l1", b: "l2" });
-      let calls = 0;
-      dragEntity(m, { entity: "l1.end", to: [10, 6] }, (sk, o) => (calls++, solver.solve(sk, o)), known);
-      return { calls, at: m.points.find((p) => p.id === "l1.end")!.pos };
-    };
-    const searched = drag(), hinted = drag([]);
-    expect(hinted.calls).toBe(searched.calls - 1);
-    expectClose(hinted.at, searched.at, 1e-9);
   });
 });
 

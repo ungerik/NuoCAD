@@ -10,7 +10,7 @@ import { builtDesign, type PilotCadOps } from "../ops/cadops.js";
 import { unitInfo } from "../ops/expr.js";
 import { usableId, type InsertedConstraint, type InsertedCurve, type InsertedPoint } from "../sketch/insertGeometry.js";
 import type { SketchCurve, SketchModel } from "../sketch/model.js";
-import { Context, frameFrom, LeftOut, SolverGone, matrixOf, nameOf, planeOfFrame, ROOT, sameFrame, vec3 } from "./context.js";
+import { Context, frameFrom, LeftOut, SolverGone, TooLarge, matrixOf, nameOf, planeOfFrame, ROOT, sameFrame, vec3 } from "./context.js";
 import { CONVERTERS, separatePieces } from "./features.js";
 import { errorText } from "../util/error.js";
 import { isObject, objects, SOLIDCRAFT_FORMAT, strings, text, type Json, type SolidcraftFile } from "./file.js";
@@ -44,50 +44,74 @@ const SAME = 1e-3;
 /** Degrees in a radian: solidcraft keeps a canvas's angle in radians, canvas.insert takes degrees. */
 const DEG = 180 / Math.PI;
 
-/** How long to wait for a sketch solver that ran out of memory to be there again (ms), and how often to look. */
+/** How long to wait for a sketch solver that crashed to be there again (ms), and how often to look. */
 const SOLVER_WAIT = 25, SOLVER_LOOKS = 200;
 
 /** How often a long conversion says how far it is (ms). */
 const TELL_EVERY = 500;
 
-/** Builds the design of `file` on `ops`, a new empty document. Waits only where a sketch was too large for the solver.
+/** Builds the design of `file` on `ops`, a new empty document. Waits only where the solver did not take a sketch.
  *  `progress` hears of a long conversion now and then: how many of the file's features are done. */
 export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, kernel: GeometryKernel, progress?: (done: number, features: number) => void): Promise<SolidcraftReport> {
   const c = new Context(file, ops, kernel);
   const leftOut: LeftOutEntry[] = [];
   const leave = (feature: string, type: string, why: string) => void leftOut.push({ feature, type, why });
 
-  /** Converts a feature, and once more when the solver ran out of memory on it: a sketch then without its constraints. */
+  const reasonOf = (e: unknown): string => (e instanceof LeftOut || e instanceof SolverGone ? e.message : `it could not be read (${errorText(e)})`);
+
+  /** Converts a feature. Where the solver does not take its sketch, once more without what would have to be solved; and as
+   *  often as it takes while the solver only starts again after a crash. */
   const feature = async (x: Json, type: string, convert: (c: Context, x: Json) => void): Promise<boolean> => {
     const mark = c.mark;
-    for (let again = false, look = 0; look < SOLVER_LOOKS; look++) {
+    for (let look = 0; look < SOLVER_LOOKS; look++) {
+      const crashes = ops.solverCrashes;
+      let took: string | null;
       try {
-        if (again) c.backTo(mark);
-        return part(nameOf(x), type, () => {
-          convert(c, x);
-          separatePieces(c, x);
-          for (const u of c.reads.unread(x)) c.note(unreadNote(u));
-        });
+        convert(c, x);
+        separatePieces(c, x);
+        for (const u of c.reads.unread(x)) c.note(unreadNote(u));
+        return true;
       } catch (e) {
-        if (!(e instanceof SolverGone)) throw e;
+        if (!(e instanceof SolverGone)) {
+          leave(nameOf(x), type, reasonOf(e));
+          return false;
+        }
+        took = e instanceof TooLarge ? "it is too large for NuoCAD's sketch solver" : ops.solverCrashes > crashes ? "NuoCAD's sketch solver crashed on it" : null;
       }
-      again = true;
-      c.unsolved.add(Number(x["id"]));
-      await new Promise((r) => setTimeout(r, SOLVER_WAIT));
+      if (!(await takeBack(mark))) break;
+      if (took === null) continue;
+      const had = c.unsolved.get(x);
+      if (had !== undefined) {
+        leave(nameOf(x), type, `${had}; without its constraints it crashed the solver`);
+        return false;
+      }
+      c.unsolved.set(x, took);
     }
-    leave(nameOf(x), type, "the sketch solver ran out of memory");
+    leave(nameOf(x), type, "NuoCAD's sketch solver crashed and did not start again");
     return false;
   };
 
-  /** Runs `make`, or reports why it could not. */
+  /** Takes back what a feature made, once the solver had a moment to start again; false when it does not. */
+  const takeBack = async (mark: number): Promise<boolean> => {
+    for (let look = 0; look < SOLVER_LOOKS; look++) {
+      await new Promise((r) => setTimeout(r, SOLVER_WAIT));
+      try {
+        c.backTo(mark);
+        return true;
+      } catch (e) {
+        if (!(e instanceof SolverGone)) throw e;
+      }
+    }
+    return false;
+  };
+
+  /** Runs `make`, or reports why it could not: what a damaged or unforeseen file brings up costs this part only. */
   const part: Part = (feature, type, make) => {
     try {
       make();
       return true;
     } catch (e) {
-      if (e instanceof SolverGone) throw e;
-      // Anything else a damaged or unforeseen file brings up costs this part only.
-      leave(feature, type, e instanceof LeftOut ? e.message : `it could not be read (${errorText(e)})`);
+      leave(feature, type, reasonOf(e));
       return false;
     }
   };
@@ -107,7 +131,9 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
       progress(i, c.features.length);
     }
     const convert = type === "sketch" ? convertSketch : CONVERTERS[type];
-    if (i >= marker) leave(nameOf(x), type, "it is rolled back in solidcraft: the design stands before it");
+    // Before anything is made: what it makes is kept, and taken back, by its number.
+    if (x["id"] !== null && typeof x["id"] === "object") leave(nameOf(x), type, "the file is damaged there");
+    else if (i >= marker) leave(nameOf(x), type, "it is rolled back in solidcraft: the design stands before it");
     else if (x["suppressed"] === true) leave(nameOf(x), type, "it is suppressed in solidcraft");
     else if (!Object.hasOwn(CONVERTERS, type) && type !== "sketch") leave(nameOf(x), type, `NuoCAD has no ${type.replaceAll("_", " ")} yet`);
     else if (await feature(x, type, convert!)) {
@@ -145,7 +171,7 @@ function addParameters(c: Context, part: Part): void {
         add(p);
         return false;
       } catch (e) {
-        if (e instanceof LeftOut) return true;
+        if (e instanceof LeftOut || e instanceof SolverGone) return true;
         throw e;
       }
     });
@@ -413,8 +439,8 @@ function drawSketch(c: Context, x: Json, step: string, sketch: Json, drawn: Draw
     ids.set(id, mine);
     return mine;
   };
-  // A sketch past what the solver takes at once is drawn where upstream had it, on points that do not move.
-  const plain = c.unsolved.has(Number(x["id"]));
+  // A sketch the solver does not take is drawn where upstream had it, on points that do not move.
+  const plain = c.unsolved.get(x);
   const points = [...kept.points, ...drawn.points].map((p) => ({ ...p, id: claim(p.id!), ...(plain ? { fixed: true } : {}) }));
   const named = (id: string): string => ids.get(id) ?? id;
   const curves = [...kept.curves, ...drawn.curves].map((k) => renamed(k, claim(k.id!), named));
@@ -422,7 +448,7 @@ function drawSketch(c: Context, x: Json, step: string, sketch: Json, drawn: Draw
   if (points.length || curves.length || constraints.length) insert(c, step, points, curves, plain ? [] : constraints, ids);
   if (drawn.constraints.length + kept.fixed.length > constraints.length) c.note(`${drawn.constraints.length + kept.fixed.length - constraints.length} constraints on geometry that is not here are left out`);
 
-  if (plain) c.note(`it is too large for NuoCAD's sketch solver: its ${drawn.constraints.length} constraints and ${drawn.dimensions.length} dimensions are left out, and its points are fixed where they were`);
+  if (plain) c.note(`${plain}: its ${drawn.constraints.length} constraints and ${drawn.dimensions.length} dimensions are left out, and its points are fixed where they were`);
   else addDimensions(c, step, drawn, ids);
   addWires(c, step, objects(sketch["wires"]), ids);
   for (const n of drawn.notes) c.note(n);
