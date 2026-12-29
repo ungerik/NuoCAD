@@ -82,7 +82,10 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   `.github/workflows/kernel-sketch.yml`.
 - `src/kernel/twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts` and `taperclose.ts` have a Rust copy in `kernel/geom/` or
   `kernel/geom-solidcore/`, held to them by shared vectors. When one of them gives another answer, change its copy too, then
-  rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`.
+  rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`. `src/kernel/fair.ts`
+  has its Rust copy in `kernel/geom/src/fair.rs`, held to it by `kernel/geom/vectors/fair.json` (rewrite with
+  `bun scripts/kernel/fair-vectors.ts`). `src/kernel/heightFill.ts` and `matchSide.ts` have Rust copies in
+  `kernel/geom-solidcore/src/height.rs` and `side.rs`, with Rust tests of the same inputs and no shared vectors.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
 - CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`), after one that gets the sketch solver's file for them (`sketch-solver.yml`). A failing share runs the same way locally.
@@ -92,4 +95,10 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `PilotCadOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.
 - Recorded sessions (`tests/sessions/`, its README says how): a new or changed command lands with a session that uses it, and a bug shown by a sequence of steps with a session that replays it. A failing golden file names the first entry whose design moved: fix the code, or record again when the move is meant and say why in the commit.
-- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` goes into `EVERY` (which defines `METHODS`) in `tests/kernel-gate/methods.ts`, and gets its request in `kernel/api` and `src/kernel/requests.ts`, its rule in `tests/kernel-gate/families/` and its call in `tests/kernel-gate/every.ts`, or `bun run check` or `tests/kernel-api.test.ts` fails; the same pull request also writes it in Rust, as every family has moved to the kernel module, and adds it to `MODULE_METHODS` in `src/kernel/module.ts`; when `src/kernel/` changes its use of OCCT, run `bun scripts/kernel/occt-classes.ts` to refresh the class list and C++ file (`--check` only checks them, and nothing runs it automatically).
+- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` goes into `EVERY` (which defines
+  `METHODS`) in `tests/kernel-gate/methods.ts`, and gets its request in `kernel/api` and `src/kernel/requests.ts`, its rule
+  in `tests/kernel-gate/families/` and its call in `tests/kernel-gate/every.ts`, or `bun run check` or
+  `tests/kernel-api.test.ts` fails. Because every family has moved to the kernel module, the same pull request also writes
+  the method in Rust and adds it to `MODULE_METHODS` in `src/kernel/module.ts`. When `src/kernel/` changes its use of OCCT,
+  run `bun scripts/kernel/occt-classes.ts` to refresh the class list and C++ file (`--check` only checks them, and nothing
+  runs it automatically).

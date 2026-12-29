@@ -8,16 +8,22 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.
 
-A part of step KM2 of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`; KM2 moves the operations to the
-module, family by family). `docs/kernel-km2-surfaces.md` is its report. No module is published.
+The sixth and last of the six families of step KM2 (moving the operations) of the kernel plan
+(`docs/plans/2026-12-27-occt-kernel-module.md`). `docs/kernel-km2-surfaces.md` is its report. With it, the module has all
+75 methods and step KM2 (moving the operations) is complete. No kernel module and no sketch solver file is published.
 
 - **All 21 operations on surface bodies are in the module:** sheets drawn from curves (extrude, revolve, sweep, loft),
-  stitch, unstitch, reverse, patch, trim, split, untrim, extend, ruled, blend, boundary, rounds and bevels between
-  surfaces, match and fair.
+  stitch, unstitch, reverse, patch, trim, split, join lumps, untrim, extend, ruled, blend, boundary, rounds and bevels
+  between surfaces, match and fair.
 - **They answer as today's kernel does,** on every test and recorded session that uses them: the same faces, edges and
   names in the same order, the same sizes, and the same sentence for what is refused.
 - **Three pieces of geometry are now in Rust with tests of their own:** the smooth fill of a closed loop, which side of a
-  face a surface match moves, and the fairing of control points, which the commands go on using in TypeScript too.
+  face a surface match moves, and the fairing of control points (held to `src/kernel/fair.ts` by shared test vectors;
+  only today's adapter still runs the TypeScript fairing).
+- **Building the sketch solver works with `rust-src` installed:** `scripts/kernel/sketch-build.sh` now maps the standard
+  library's source folder to the compiler's commit, so editors such as rust-analyzer no longer make the build refuse its
+  own output. The solver's file gets a new hash name because `kernel/api` gained new answer types; no sketch geometry
+  changes.
 
 ## v0.18.2 (2026-12-29): Sweeps, coils, revolves, lofts and wraps in NuoCAD's own kernel module
 

@@ -1305,7 +1305,9 @@ is the gate's first. The slice is written against it and may not change it. The 
   class today's adapter uses, in a generated C++ file that is never called, so that every toolkit the whole
   kernel needs is in the file. NuoCAD's share is projected from the slice, as bytes for each translated line
   over the lines still to translate, and reported as a range. A range that reaches across the bound of 10% is
-  reported as not decided, which is the owner's call like a missed bound and never a pass.
+  reported as not decided, which is the owner's call like a missed bound and never a pass. *(Changed by the
+  owner, 2026-12-29: 5 or 6 MB make no difference. The size is still measured, and
+  the owner is told when it comes to 10 MB.)*
 
 **What a result changes.** Decision 4 holds the results that are needed for a go, which the owner confirmed on
 2026-12-27. The others change the plan as follows:

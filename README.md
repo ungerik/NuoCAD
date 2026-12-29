@@ -338,7 +338,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/kernel-km2-sweeps.md](docs/kernel-km2-sweeps.md) | The sweeps of step KM2 (moving the operations) moved into the module: sweeps, coils, revolves, lofts and wraps, differences and two questions for the owner |
 | [docs/kernel-km2-exchange-sections.md](docs/kernel-km2-exchange-sections.md) | Two more families of step KM2 (moving the operations): STEP files with solids from meshes, and sections with outlines; what was compared, what differs and why |
 | [docs/kernel-km2-surfaces.md](docs/kernel-km2-surfaces.md) | The surfaces of step KM2 (moving the operations): the 21 operations that make, cut, join and reshape surface bodies in the kernel module, compared with today's adapter |
-| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver, which the app runs, and the OpenCascade module, which has part of the operations so far and which the app does not use yet |
+| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver, which the app runs, and the OpenCascade module, which now has all operations and which the app does not use yet |
 | [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compared with PlaneGCS on NuoCAD's tests and recordings before it replaced it, which designs moved and what was decided |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
@@ -366,7 +366,7 @@ generated catalogue, examples),
 `scripts/` (port extraction/sync, reference captures of upstream's app, generators, test and packaging checks),
 `tests/` (unit, oracle, UI, and recorded sessions), `demos/` (the feature demos the app bundles), `plugins/` (the agent
 plugin), `listings/` (its prepared directory listings), `kernel/` (NuoCAD's own kernel in Rust: its OpenCascade module,
-which has part of the operations so far and which the app does not use yet, and the API for sketches with solidcraft's
+which now has all operations and which the app does not use yet, and the API for sketches with solidcraft's
 sketch solver behind it, which the app runs), `site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence
 texts and the source pin), and `parts/`
 (home of upcoming engineering knowledge units).

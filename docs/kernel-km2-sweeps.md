@@ -115,7 +115,8 @@ None of them can come from a drawing or a recorded session; they are for a calle
 - **The `solid` part of `pipeSweep`** in today's adapter is never reached and has no copy.
 - **Sheets** (open surfaces swept, turned or lofted) belong to the surfaces family. The shared part they need is here and was
   handed over early: wires, paths, pipes, turns and lofts in `kernel/ops/src/wires.rs` and `kernel/ops/src/sweeps/`. What
-  only sheets use is compiled here and marked so; its first run is in that family.
+  only sheets use was compiled here and marked so; the [surfaces family](kernel-km2-surfaces.md) now uses it, and the marks
+  are gone.
 - **A deadline inside a sweep or a loft.** OCCT's `BRepOffsetAPI_MakePipeShell` and `BRepOffsetAPI_ThruSections` take a sign to
   stop and ignore it, and its turn (`BRepPrimAPI_MakeRevol`) takes none. A deadline is therefore checked between the steps of
   these operations and not during one. Sewing, by which coils, twisted sweeps and wraps end, does take it.
