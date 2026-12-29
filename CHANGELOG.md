@@ -20,7 +20,7 @@ The first of the six families of step KM2 (moving the operations) of the kernel 
   that gets to the crash.
 - **A second build of the module, for tests alone,** measures a volume apart from the kernel's operations and counts what is not
   freed.
-- **The module's size** is projected at 5.23 to 5.84 MB compressed for all families, against a bound of 5.33; by what this
+- **The module's size** is projected at 5.19 to 5.75 MB compressed for all families, against a bound of 5.33; by what this
   family added, about 5.2.
 - **Whether an operation changes a body it is given is checked for every method of the module.** That found one: a join that
   merges walls going all the way round, as today's kernel does it, changes the given body in place. The module merges on
