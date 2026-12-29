@@ -41,7 +41,8 @@ enough to swap rings: RING-COUNT.
 
 **The cause was shown by experiment.** With the four functions of `Math` in Node replaced by the module's own (Emscripten's,
 compiled to a small WebAssembly file and loaded before the tests), so that both kernels have the same sine and nothing else
-is changed, RING-PROOF.
+is changed, every test of `tests/thread.test.ts` (32) and `tests/ui-helix.test.ts` (16) agrees, and all 69 coils they make are the
+same bit for bit.
 
 **It is a weakness of today's adapter, not of the module.** Today's names already depend on the computer. Node's sine on an
 ARM Mac equals the textbook implementation (fdlibm) compiled with the processor's fused multiply-add for all 8,002 angles.
@@ -76,7 +77,7 @@ OCCT's own default. No call of the tests differs by it.
 - **A deadline inside a sweep or a loft.** OCCT's `BRepOffsetAPI_MakePipeShell` and `BRepOffsetAPI_ThruSections` take a sign to
   stop and ignore it. A deadline is therefore checked between the steps of these operations and not during one.
 
-## Twisted bodies whose boolean hung
+## Twisted bodies whose boolean was said to hang
 
 `TODOS.md` ("3D sketches") records that joining, cutting or intersecting the same bar twisted in opposite hands hung for
 minutes in 5 of 33 cases, for which today's adapter refuses such a pair above 270° together. The plan asked whether a
@@ -92,10 +93,15 @@ and intersected, with a deadline of 5 s.
 | Built | 2 |
 | Hung | 0 |
 
-After every one of them the session went on. DEADLINE-LONG
+After every one of them the session went on. The eight that were stopped were then run again with a deadline of 150 s,
+two at a time on a busy computer. **All eight ended by themselves,** after 22 to 61 s: four were built, four refused because
+the result had lost part of a body. In seven of the eight, the 5 s had run out in NuoCAD's own check for lost parts
+(`compare` in the debug record), after OCCT's boolean was done. So with enough time 6 of the 33 are built, and what looked
+like a hang was a slow boolean with a slow check behind it.
 
-**The refusal stays as it is.** It gives its reason at once, and without it only 2 of the 33 would have been built. The
-deadline is a net below it: pairs that the refusal does not foresee can be stopped.
+**The refusal stays as it is,** as today's behaviour comes first. It gives its reason at once, where the same answer or a
+body would take up to a minute. A deadline is a net below it: it stops pairs that the refusal does not foresee. Whether
+those pairs should be tried under a deadline instead of refused is a question for after the switch (question 2).
 
 ## Decisions taken on the way
 
@@ -135,3 +141,10 @@ TOOK
      saved before may once find another ring. *Recommended,* as a change of its own with the recorded
      sessions as its check.
    - **(b) Leave it.** Nothing to do, but a reference to such a ring stays a matter of luck.
+2. **Should a bar and the same bar twisted the other way, by more than 270° together, be tried instead of refused?** Today
+   NuoCAD refuses at once to join, cut or intersect such a pair (a knurl, for example), since it was thought to hang the
+   kernel for minutes.
+   - **(a) Keep refusing.** The user reads at once what to change. *Recommended:* of 33 such pairs only 6 were built, and
+     the others are refused anyway, most of them after seconds.
+   - **(b) Try them under a time limit, once the new kernel runs in the app.** Some 6 of 33 would work, after 4 to 51 s, and
+     most users would wait for a refusal.
