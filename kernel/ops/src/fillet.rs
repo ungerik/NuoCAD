@@ -12,10 +12,9 @@ mod wedges;
 
 use crate::MIN_LENGTH_MM;
 use crate::body::Body;
-use crate::fault::{Explain, Fault, Result, not_built, refused, unsupported};
+use crate::fault::{Explain, Fault, Result, not_built, refused};
 use crate::names::{face, named_topology, plain_topology};
 use crate::parts::{Places, edges_of, faces_of, point_text, solid_count};
-use crate::screws::has_screws;
 use crate::trace;
 use features::{CAP, Feature};
 use flaw::{Flaw, round_flaw};
@@ -48,9 +47,6 @@ pub fn fillet(body: &Body, edges: &EdgePick, radius: f64, names: Option<FilletNa
     let made = || -> Result<Made> {
         if solid_count(&body.shape)? == 0 {
             return Err(refused("fillet", OPEN_BODY, &summary));
-        }
-        if has_screws(&body.shape)? {
-            return Err(unsupported("fillet", "not supported yet: a body with the walls of a helical or twisted sweep", "a helical body"));
         }
         // Every referenced edge must still be on the body: an earlier fillet may have rounded it away, and a silent drop
         // would build a different part than the one asked for.
