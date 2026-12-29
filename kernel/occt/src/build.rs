@@ -25,6 +25,7 @@ pub fn spline(poles: &[Vec3], weights: &[f64], knots: &[(f64, i32)], degree: usi
         ffi::nk_spline_edge(poles.as_ptr().cast(), weights, poles.len() as u32, values.as_ptr(), repeats.as_ptr(), values.len() as u32, degree as i32, out)
     })
 }
+/// Edges joined into a wire. OCCT may change the edges: give it none of a body that is kept.
 pub fn wire(edges: &[Shape]) -> Result<Shape> {
     let raw = raws(edges);
     Shape::made(|out| unsafe { ffi::nk_wire(raw.as_ptr(), raw.len() as u32, out) })

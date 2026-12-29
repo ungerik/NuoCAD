@@ -186,12 +186,12 @@ impl Drop for Offset {
     }
 }
 
-/// A face in the plane of a wire, less a hole.
+/// A face in the plane of a wire, less a hole. OCCT may change the wires' edges: give it none of a body that is kept.
 pub fn face_in_plane(outer: &Shape, hole: Option<&Shape>) -> Result<Shape> {
     Shape::made(|out| unsafe { ffi::nk_face_in_plane(outer.raw(), hole.map_or(null(), Shape::raw), out) })
 }
 
-/// Straight lines from one edge to another.
+/// Straight lines from one edge to another. OCCT may change the edges: give it none of a body that is kept.
 pub fn ruled(a: &Shape, b: &Shape) -> Result<Shape> {
     Shape::made(|out| unsafe { ffi::nk_ruled(a.raw(), b.raw(), out) })
 }

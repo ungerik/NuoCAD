@@ -7,7 +7,9 @@
  *  - It returns NK_OK or why not. It never lets a C++ exception out: `nk_error` tells what it caught.
  *  - An output is written only on NK_OK. A shape, list, mesh or byte string it hands out belongs to the caller, who
  *    frees it with the matching `nk_*_free`.
- *  - It changes no shape it is given.
+ *  - It changes no shape it is given, but for `nk_wire`, `nk_face_in_plane` and `nk_ruled`: OCCT raises tolerances of
+ *    the edges these are given, moves their corners by a rounding step or adds curves to them. Give them edges of your
+ *    own, or those of an `nk_working` copy.
  *
  * `cargo run -p xtask -- ffi` writes the Rust declarations (kernel/occt/src/ffi.rs) from this file. It reads one
  * declaration per `;` and knows the types used here and no others.
@@ -218,6 +220,7 @@ int nk_arc(const double* a3, const double* mid3, const double* b3, nk_shape** ou
 int nk_circle(const double* center3, const double* normal3, double radius, nk_shape** out);
 /* `weights` null for a polynomial curve. */
 int nk_spline_edge(const double* poles, const double* weights, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, nk_shape** out);
+/* May change the edges it is given (above). */
 int nk_wire(const nk_shape* const* edges, uint32_t count, nk_shape** out);
 /* A flat face inside a wire, less the holes. */
 int nk_flat_face(const nk_shape* outer, const nk_shape* const* holes, uint32_t count, nk_shape** out);
@@ -315,11 +318,11 @@ int nk_offset_shape(nk_offset* made, nk_shape** out);
 int nk_offset_images(nk_offset* made, const nk_shape* part, int kind, nk_shapes** out);
 void nk_offset_free(nk_offset* made);
 
-/* A face in the plane of a wire, less a hole where `hole` is not null. */
+/* A face in the plane of a wire, less a hole where `hole` is not null. May change the wires it is given (above). */
 int nk_face_in_plane(const nk_shape* outer, const nk_shape* hole, nk_shape** out);
 /* A face on another's surface between parameters: u from, u to, v from, v to. */
 int nk_face_between(const nk_shape* face, const double* range4, nk_shape** out);
-/* Straight lines from one edge to another. */
+/* Straight lines from one edge to another. May change the edges it is given (above). */
 int nk_ruled(const nk_shape* a, const nk_shape* b, nk_shape** out);
 /* Shapes sewn where their edges lie together. */
 int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out);
