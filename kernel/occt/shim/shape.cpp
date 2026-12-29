@@ -96,8 +96,13 @@ int nk_shell(const nk_shape* const* faces, uint32_t count, nk_shape** out) {
 
 int nk_solid_of_shell(const nk_shape* shell, nk_shape** out) {
   NK_RECIPE({
+    // The repair marks the shell as closed. It gets one of its own with the same faces, as this one may be a body's.
+    TopoDS_Shape own = shell->shape.EmptyCopied();
+    own.Closed(shell->shape.Closed());
+    BRep_Builder builder;
+    for (TopoDS_Iterator it(shell->shape, false, false); it.More(); it.Next()) builder.Add(own, it.Value());
     BRepBuilderAPI_MakeSolid solid;
-    solid.Add(TopoDS::Shell(shell->shape));
+    solid.Add(TopoDS::Shell(own));
     ShapeFix_Solid fix;
     fix.Init(solid.Solid());
     fix.Perform();

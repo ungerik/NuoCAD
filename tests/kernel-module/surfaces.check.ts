@@ -2,7 +2,7 @@
 // says: how it found an answer, and that it leaves the bodies it is given as they are.
 
 import { describe, expect, it } from "vitest";
-import type { Request } from "../../src/kernel/generated/api.js";
+import type { NamedBody, Request } from "../../src/kernel/generated/api.js";
 import type { ModuleMethod } from "../../src/kernel/module.js";
 import { initReplicadKernel } from "../../src/kernel/replicad.js";
 import { KernelFailure, type Body, type GeometryKernel, type SegmentChain, type Topology, type Vec2, type Vec3 } from "../../src/kernel/types.js";
@@ -162,6 +162,18 @@ describe("the module's surfaces", () => {
       } },
     }) as typeof kernel;
     everyOperation(watched, stepFile());
+    // A surface that closes is made a solid of on the way, as a part to stitch and as a tool to trim with.
+    const drawn = (request: Request) => {
+      const r = watched.request(request);
+      if (!r.ok) throw new Error(r.failure.detail);
+      return r.value as NamedBody;
+    };
+    const outline = [...line([0, 0], [5, 0], "floor"), ...line([5, 0], [5, 10], "wall"), ...line([5, 10], [0, 10], "lid")];
+    const can = () => drawn({ op: "revolveSheet", chains: [outline], frame: PATH.frame, axis: AXIS, span: { start: 0, sweep: 360 }, options: SHEET });
+    const plane = drawn({ op: "extrudeSheet", chains: [line([-20, 3], [20, 3])], frame: { ...FLAT, origin: [0, -3, 5], normal: [0, 1, 0], yDir: [0, 0, 1] }, extent: up(6) });
+    drawn({ op: "stitch", parts: [can()], tolerance: 0, staysSurface: false, countSeams: false });
+    drawn({ op: "stitch", parts: [can()], tolerance: 0, staysSurface: true, countSeams: false });
+    drawn({ op: "trim", source: plane, tool: { kind: "sheet", body: can().body, sides: true }, keep: { side: [0, 0, 5] } });
     expect(changed).toEqual([]);
     for (const op of ["stitch", "unstitch", "reverseFaces", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend", "ruled", "blend", "surfaceCorner", "matchSurface", "fairFaces"]) expect(seen).toContain(op);
   });

@@ -10,12 +10,11 @@
 // is given: it fails when their bytes are others after it.
 
 import type { Body, GeometryKernel } from "../../src/kernel/types.js";
-import type { ModuleKernel } from "../../src/kernel/module.js";
+import { MODULE_METHODS, type ModuleKernel, type ModuleMethod } from "../../src/kernel/module.js";
 import { isMeshBody } from "../../src/kernel/meshbody.js";
 import type { SecondAdapter } from "./adapter.js";
 import { carryingOf } from "./carried.js";
 import { disturbance, openModule } from "./module.js";
-import { SLICE } from "./methods.js";
 
 const isBody = (x: unknown): x is Body => typeof x === "object" && x !== null && (x as Body).__brand === "Body" && !isMeshBody(x as Body);
 
@@ -27,7 +26,7 @@ function bodies(x: unknown, f: (b: Body) => Body): unknown {
   return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, bodies(v, f)]));
 }
 
-/** `kernel` with the slice's methods as said above. */
+/** `kernel` with the module's methods as said above. */
 export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
   const inputs = process.env.NUOCAD_KERNEL_INPUTS === "1", written = new WeakMap<Body, Uint8Array>();
   const readBack = (b: Body): Body => {
@@ -44,17 +43,17 @@ export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
       return b;
     });
   };
-  const method = (m: (typeof SLICE)[number]) => (...args: unknown[]) => {
+  const method = (m: ModuleMethod) => (...args: unknown[]) => {
     try {
       return bodies((kernel[m] as (...a: unknown[]) => unknown)(...args), readBack);
     } finally {
       if (inputs) check(m, args);
     }
   };
-  return Object.fromEntries(SLICE.map((m) => [m, method(m)])) as Partial<GeometryKernel>;
+  return Object.fromEntries(MODULE_METHODS.map((m) => [m, method(m)])) as Partial<GeometryKernel>;
 }
 
 export async function openAdapter(): Promise<SecondAdapter> {
   const kernel = await openModule();
-  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}, bodies as bytes`, methods: SLICE, kernel: throughBytes(kernel), disturb: disturbance(kernel), carrying: carryingOf(kernel) };
+  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}, bodies as bytes`, methods: MODULE_METHODS, kernel: throughBytes(kernel), disturb: disturbance(kernel), carrying: carryingOf(kernel) };
 }

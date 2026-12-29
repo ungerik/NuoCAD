@@ -10,8 +10,46 @@ surface body: faces without a volume.
 
 ## The result
 
-RESULT
+All 21 operations are in the module and agree with today's adapter on every test and recorded session that uses them: no
+answer of theirs differs in 3,855 calls.
 
+`bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test` ran the whole test suite, 9,737 tests, on
+both adapters side by side, with the families of solids and sweeps in the module too:
+
+| Method | Calls | Refused by both | Numbers the same bit for bit | Largest difference, as a share of the tolerance |
+|---|---|---|---|---|
+| `extrudeSheet` | 638 | 0 | 100% | none |
+| `revolveSheet` | 73 | 1 | 98.2% | none |
+| `sweepSheet` | 41 | 2 | 98.7% | none |
+| `loftSheet` | 59 | 1 | 100% | none |
+| `stitch` | 187 | 0 | 99.8% | 0.2 billionths |
+| `unstitch` | 87 | 2 | 99.8% | 0.1 billionths |
+| `reverseFaces` | 36 | 0 | 98.8% | 0.1 billionths |
+| `patchRegions` | 319 | 0 | 100% | none |
+| `patchEdges` | 183 | 2 | 98.8% | 0.3 billionths |
+| `trim` | 194 | 6 | 99.9% | none |
+| `split` | 427 | 10 | 100% | none |
+| `joinLumps` | 906 | 0 | 100% | none |
+| `untrim` | 53 | 2 | 100% | none |
+| `extend` | 175 | 1 | 100% | none |
+| `ruled` | 65 | 1 | 100% | none |
+| `blend` | 35 | 1 | 100% | none |
+| `boundaryLoop` | 90 | 1 | 99.8% | 0.7 billionths |
+| `boundaryNetwork` | 45 | 1 | 99.8% | 0.2 billionths |
+| `surfaceCorner` | 119 | 11 | 99.8% | 0.2 billionths |
+| `matchSurface` | 59 | 4 | 98.4% | 2.2 billionths |
+| `fairFaces` | 64 | 2 | 98.2% | 0.2 billionths |
+
+- **27 tests differ, none of them in an operation of this family.** All 27 are booleans on a body with a modelled thread or a
+  twisted sweep, where both adapters find the same rings of one round wall and number them otherwise (`bore#8` for
+  `bore#9`). Rounding decides that order, and the sine of today's adapter and of the module differ in the last bit. The
+  [report of the sweeps](kernel-km2-sweeps.md) shows the cause by experiment and asks the owner what to do about it.
+- **One test hit its time limit** of 60 seconds, a twisted sweep in `tests/sweep-twist.test.ts`, on a busy computer. It passed when that
+  file ran alone.
+- **Five calls were left to today's adapter,** all refused as "not supported yet" by the module: one of `patchEdges`, one of
+  `boundaryLoop`, one of `extend` and two of `blend`. The comparison does that with every refusal of this kind. Today's
+  adapter refuses the five as well, in the same words.
+- **145 bodies** that the module cannot make yet were handed to it.
 - **Refusals** are the same sentences. `tests/kernel-module/surfaces.check.ts` asks both adapters for 45 more that no test
   of the app reaches: no curves, a length that is no number, a curve past the modelling range, a face the body lacks.
 - **Order and names:** faces, edges and corners come in the same order with the same names, each compared with the place it
