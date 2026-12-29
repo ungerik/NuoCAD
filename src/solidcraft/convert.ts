@@ -131,7 +131,9 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
       progress(i, c.features.length);
     }
     const convert = type === "sketch" ? convertSketch : CONVERTERS[type];
-    if (i >= marker) leave(nameOf(x), type, "it is rolled back in solidcraft: the design stands before it");
+    // Before anything is made: what it makes is kept, and taken back, by its number.
+    if (x["id"] !== null && typeof x["id"] === "object") leave(nameOf(x), type, "the file is damaged there");
+    else if (i >= marker) leave(nameOf(x), type, "it is rolled back in solidcraft: the design stands before it");
     else if (x["suppressed"] === true) leave(nameOf(x), type, "it is suppressed in solidcraft");
     else if (!Object.hasOwn(CONVERTERS, type) && type !== "sketch") leave(nameOf(x), type, `NuoCAD has no ${type.replaceAll("_", " ")} yet`);
     else if (await feature(x, type, convert!)) {

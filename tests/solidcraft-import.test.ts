@@ -120,6 +120,13 @@ describe("a feature that cannot be read", () => {
     expect(volumes).toEqual({ B: expect.closeTo(1, 9) });
     expect(report.left_out.map((l) => l.feature)).toEqual(["Odd"]);
   });
+
+  it("leaves the bodies it would have changed as they are, with a name or without", async () => {
+    const cut = { ...box(0, "C", [0, 0, 0], [1, 1, 1]), id: { toString: null }, operation: "cut", participants: ["A"] };
+    const { report, volumes } = await converted(documentOf([box(1, "A", [0, 0, 0], [2, 2, 2]), { ...cut, name: "Cut" }, { ...cut, name: undefined }, box(3, "B", [9, 0, 0], [1, 1, 1])]));
+    expect(volumes).toEqual({ A: expect.closeTo(8, 9), B: expect.closeTo(1, 9) });
+    expect(report.left_out).toEqual(["Cut", "box"].map((feature) => ({ feature, type: "box", why: "the file is damaged there" })));
+  });
 });
 
 describe("a sketch too large for the solver", () => {

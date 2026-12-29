@@ -142,7 +142,7 @@ export class Context {
     const params = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, this.reads.raw(v)]));
     const intent = `From solidcraft: ${nameOf(this.current)}`.slice(0, MAX_INTENT_CHARS);
     const r = this.ops.batch([{ command, params, intent }], { intent, expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
-    if (!r.ok && SOLVER_GONE.test(r.error.what)) throw new SolverGone(r.error.what);
+    if (!r.ok && this.ops.solverCrashes > 0 && SOLVER_GONE.test(r.error.what)) throw new SolverGone(r.error.what);
     if (!r.ok && TOO_LARGE.test(r.error.what) && !this.unsolved.has(this.current)) throw new TooLarge(r.error.what);
     if (!r.ok) throw new LeftOut(r.error.what.replace(/^batch step 0 \([^)]*\): /, "").replace(/^step \S+ \([^)]*\) (?:is unbuildable|cannot be built): /, ""));
     this.done++;
@@ -176,7 +176,7 @@ export class Context {
   /** Takes back the last step; false when that is refused. */
   undo(): boolean {
     const r = this.ops.undo({ intent: "From solidcraft: taken back", expected_revision: this.ops.revision, operationId: `solidcraft-${++this.operations}` });
-    if (!r.ok && SOLVER_GONE.test(r.error.what)) throw new SolverGone(r.error.what);
+    if (!r.ok && this.ops.solverCrashes > 0 && SOLVER_GONE.test(r.error.what)) throw new SolverGone(r.error.what);
     if (r.ok) this.done--;
     return r.ok;
   }
@@ -665,6 +665,6 @@ export const turned = (f: Frame, aboutY: boolean): Frame => {
   return { origin: f.origin, xDir: aboutY ? neg(f.xDir) : f.xDir, yDir: aboutY ? f.yDir : neg(f.yDir), normal: neg(f.normal) };
 };
 
-export const nameOf = (f: Json): string => text(f["name"]) ?? `${text(f["type"]) ?? "feature"} ${String(f["id"] ?? "")}`.trim();
+export const nameOf = (f: Json): string => text(f["name"]) ?? `${text(f["type"]) ?? "feature"} ${typeof f["id"] === "object" ? "" : String(f["id"] ?? "")}`.trim();
 export const round = (n: number): string => String(Number(n.toFixed(4)));
 export const unique = (refs: readonly PickRef[]): PickRef[] => refs.filter((r, i) => refs.findIndex((q) => q.step === r.step && q.role === r.role) === i);
