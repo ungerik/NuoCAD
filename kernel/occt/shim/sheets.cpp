@@ -18,6 +18,11 @@
 #include <gp_Pln.hxx>
 #include <memory>
 
+struct nk_own {
+  nk::Copies copies;
+  nk::Counted counted{};
+};
+
 struct nk_splitter {
   BRepAlgoAPI_Splitter builder;
   // Of the inputs, which OCCT works on.
@@ -49,6 +54,23 @@ int nk_forward(const nk_shape* shape, nk_shape** out) {
 int nk_copied(const nk_shape* shape, nk_shape** out) {
   NK_RECIPE({ *out = new nk_shape{BRepBuilderAPI_Transform(shape->shape, gp_Trsf(), true).Shape()}; });
 }
+
+int nk_own_new(const nk_shape* shape, nk_own** out, nk_shape** own) {
+  NK_RECIPE({
+    auto made = std::make_unique<nk_own>();
+    *own = new nk_shape{made->copies.cloned(shape->shape)};
+    *out = made.release();
+  });
+}
+
+int nk_own_restored(nk_own* made, const nk_shape* shape, nk_shape** out) {
+  NK_RECIPE({
+    made->copies.changed();
+    *out = new nk_shape{made->copies.restored(shape->shape)};
+  });
+}
+
+NK_FREE(nk_own)
 
 int nk_sewn(const nk_shape* const* shapes, uint32_t count, double tolerance, nk_shape** out) {
   NK_RECIPE({

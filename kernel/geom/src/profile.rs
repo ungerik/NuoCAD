@@ -234,4 +234,32 @@ mod tests {
         let circle = ProfileSegment::Circle { center: [3.0, 0.0], r: 2.0, curve_id: "c".into(), cw: None };
         assert!((curve_length(&circle) - 4.0 * PI).abs() < 1e-12);
     }
+
+    #[test]
+    fn a_tangent_runs_the_way_its_curve_does() {
+        let arc = |ccw| ProfileSegment::Arc { from: [2.0, 0.0], to: [0.0, 2.0], center: [0.0, 0.0], mid: [0.0; 2], ccw, curve_id: "a".into() };
+        assert_eq!(tangent(&arc(true), [2.0, 0.0]), [0.0, 2.0]);
+        assert_eq!(tangent(&arc(false), [2.0, 0.0]), [0.0, -2.0]);
+        // Straight, so that its tangent has one direction all along.
+        let bezier = ProfileSegment::Bezier {
+            from: [0.0; 2],
+            to: [9.0, 3.0],
+            pieces: vec![vec![[0.0, 0.0], [3.0, 1.0], [6.0, 2.0], [9.0, 3.0]]],
+            weights: None,
+            curve_id: "b".into(),
+        };
+        for q in [[0.0, 0.0], [4.5, 1.5], [9.0, 3.0]] {
+            let [x, y] = tangent(&bezier, q);
+            assert!(x > 0.0 && (y - x / 3.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn a_wall_at_a_corner_grew_from_the_curve_square_to_it() {
+        let line = |from, to, id: &str| ProfileSegment::Line { from, to, curve_id: id.into() };
+        let sides = [line([0.0, 0.0], [5.0, 0.0], "a"), line([5.0, 0.0], [5.0, 5.0], "b")];
+        assert_eq!(wall(&sides, [2.0, 0.1], [1.0, 0.0]), 0);
+        assert_eq!(wall(&sides, [5.0, 0.0], [0.0, -1.0]), 0);
+        assert_eq!(wall(&sides, [5.0, 0.0], [1.0, 0.0]), 1);
+    }
 }

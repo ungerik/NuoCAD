@@ -6,7 +6,7 @@ use super::join::{Named, closed_shells_solid, shell_of};
 use super::topology::{Placed, carried_topology, face_points};
 use super::{Op, Source};
 use crate::fault::{Explain, Result};
-use crate::parts::size_of;
+use crate::parts::{normal_near, size_of};
 use crate::trace;
 use nuocad_kernel_api::{NamedPoint, RuledMode, RuledOptions, Vec3};
 use nuocad_kernel_geom::js::number;
@@ -198,10 +198,6 @@ fn ordered(strips: &mut Vec<Strip>, tol: f64, op: Op) -> Result<bool> {
     Ok(chain.closed)
 }
 
-fn normal_at(face: &Shape, p: Vec3) -> Result<Vec3> {
-    Ok(unit_or_zero(face.normal_near(p)?))
-}
-
 /// The face each edge takes its directions from: the picked face where it borders the edge; with none beside the chain, the
 /// face beside the most edges; carried on to an edge without one from a neighbour across the corner they share, as the face
 /// whose normal there is nearest the neighbour's. With it 1, or -1 where the way square to the edge points into the face.
@@ -224,10 +220,10 @@ fn sides_of(strips: &[Strip], faces: &[Shape], closed: bool, picked: Option<usiz
             for (k, u) in [(before, 0.0), (after, 1.0)] {
                 let Some(face) = k.and_then(|k| chosen[k]) else { continue };
                 let p = strips[j].point(u)?;
-                let want = normal_at(&faces[face], p)?;
+                let want = normal_near(&faces[face], p)?;
                 let (mut best, mut most) = (None, f64::NEG_INFINITY);
                 for f in &strips[j].beside {
-                    let like = dot(normal_at(&faces[*f], p)?, want);
+                    let like = dot(normal_near(&faces[*f], p)?, want);
                     if best.is_none() || like > most {
                         (best, most) = (Some(*f), like);
                     }
@@ -247,7 +243,7 @@ fn sides_of(strips: &[Strip], faces: &[Shape], closed: bool, picked: Option<usiz
     for (s, f) in strips.iter().zip(chosen) {
         let f = f.ok_or_else(|| op.refused(format!("the edge at {} has no face beside it", point_word(s.at))))?;
         let (p, t) = (s.point(0.5)?, s.tangent(0.5)?);
-        let b = unit_or_zero(cross(t, normal_at(&faces[f], p)?));
+        let b = unit_or_zero(cross(t, normal_near(&faces[f], p)?));
         let inside = faces[f].point_distance(along(p, b, eps))? < eps * 0.5;
         out.push((f, if inside { -1.0 } else { 1.0 }));
     }
@@ -258,7 +254,7 @@ fn sides_of(strips: &[Strip], faces: &[Shape], closed: bool, picked: Option<usiz
 fn planned(s: &Strip, face: &Shape, sign: f64, options: &RuledOptions, tol: f64, op: Op) -> Result<Plan> {
     let ruling = |u: f64| -> Result<Ruling> {
         let (p, t) = (s.point(u)?, s.tangent(u)?);
-        let n = normal_at(face, p)?;
+        let n = normal_near(face, p)?;
         let out = scale(unit_or_zero(cross(t, n)), sign);
         Ok(Ruling { p, r: ruling_at(options, t, n, out, op)?, t })
     };

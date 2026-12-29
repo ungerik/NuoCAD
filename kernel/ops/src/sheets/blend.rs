@@ -50,7 +50,7 @@ impl Side {
     }
 }
 
-const fn continuity_word(c: PatchContinuity) -> &'static str {
+pub const fn continuity_word(c: PatchContinuity) -> &'static str {
     match c {
         PatchContinuity::G0 => "g0",
         PatchContinuity::G1 => "g1",

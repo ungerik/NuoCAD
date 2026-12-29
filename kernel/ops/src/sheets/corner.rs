@@ -1,12 +1,13 @@
 //! A round or a bevel between two bodies that meet. Translated from `surfaceCornerShapes` and `seamGroups` of
 //! src/kernel/replicad.ts.
 
-use super::cut::{nearest_face, pick_tolerance, split_by};
+use super::cut::{pick_tolerance, split_by};
 use super::join::{Named, shell_of};
 use super::{Groups, Op, Source, distinct};
 use crate::fault::{Explain, Result};
 use crate::names::{faces_named, named_topology};
 use crate::parts::{Places, inside_point, normal_near, point_text, size_of, solid_count};
+use crate::sweeps::pipe::nearest_face;
 use crate::{MIN_LENGTH_MM, trace};
 use nuocad_kernel_api::{CornerShape, CornerTrim, Vec3};
 use nuocad_kernel_geom::js::number;

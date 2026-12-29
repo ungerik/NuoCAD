@@ -28,7 +28,7 @@ pub use pieces::{Bezier, Nearest};
 pub use read::{Curve, Cylinder, Range, Spline, Surface};
 pub use sections::EdgeSpline;
 pub use shape::{Kind, Shape, Shapes, compound, shell, solid_from_shell, solid_of_shell, vertex};
-pub use sheets::{Outline, Splitter, face_over, holed_face_on, plane_face, repaired_face, sewn};
+pub use sheets::{Outline, Own, Splitter, face_over, holed_face_on, plane_face, repaired_face, sewn};
 pub use sweep::{Carried, CurveOn, Knots, Loft, Pipe, Revolved, cylinder, planar_face, revolved, sewn_shells, spline_face, turned, wire_on};
 
 use std::ffi::{CStr, c_char, c_int};

@@ -7,7 +7,7 @@ use super::{ByPart, Op, Source, json_points};
 use crate::fault::{Explain, Result};
 use crate::parts::{edges_of, point_text, size_of, solid_count};
 use nuocad_kernel_api::{EdgePick, NamedPoint};
-use nuocad_kernel_occt::{Kind, Outline, Shape, Surface, repaired_face};
+use nuocad_kernel_occt::{Kind, Outline, Own, Shape, Surface, repaired_face};
 
 pub fn untrim(source: Source, face: usize, holes: &EdgePick, outer: bool, in_place: bool) -> Result<Named> {
     let picked = match holes {
@@ -22,6 +22,9 @@ fn untrimmed(source: Source, face: usize, holes: &EdgePick, outer: bool, in_plac
     if in_place && solid_count(source.shape)? > 0 {
         return Err(op.refused("a solid's face is copied out: in place untrims a surface body's face"));
     }
+    // Repairing the face adds curves to the edges it keeps where they lack them, as those of a placed body do.
+    let own = Own::of(source.shape)?;
+    let source = Source { shape: &own.shape, ..source };
     let mut all = source.shape.explore(Kind::Face)?;
     let picked = all.get(face).ok_or_else(|| op.refused(format!("the body has no face {face} (it has {})", all.len())))?;
     let f = picked.forward()?;
@@ -59,10 +62,10 @@ fn untrimmed(source: Source, face: usize, holes: &EdgePick, outer: bool, in_plac
     }
     let mut traces = traces_of(source)?;
     let role = traces.role(face, face);
-    let mut own = ByPart::new();
-    edges_of(source.shape)?.into_iter().for_each(|e| own.add(e, ()));
+    let mut known = ByPart::new();
+    edges_of(source.shape)?.into_iter().for_each(|e| known.add(e, ()));
     for e in made.explore(Kind::Edge)? {
-        if own.get(&e).is_none() {
+        if known.get(&e).is_none() {
             traces.edges.push(NamedPoint { at: e.middle()?, role: format!("untrim:{role}") });
         }
     }
@@ -74,7 +77,7 @@ fn untrimmed(source: Source, face: usize, holes: &EdgePick, outer: bool, in_plac
             faces.push(if k == face { placed.clone() } else { Placed { at: face_points(g)?, role: traces.role(k, k) } });
         }
         all[face] = made;
-        (shell_of(&all)?, faces)
+        (own.restored(&shell_of(&all)?)?, faces)
     } else {
         (shell_of(&[made])?.copied()?, vec![placed])
     };

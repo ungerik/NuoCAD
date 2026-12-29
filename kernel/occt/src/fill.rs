@@ -1,7 +1,7 @@
 //! Surfaces through curves and points, and a surface's own points.
 
 use crate::shape::raws;
-use crate::{Range, Result, Shape, Vec3, done, ffi};
+use crate::{Error, Range, Result, Shape, Vec3, done, ffi};
 use std::ffi::c_int;
 use std::ptr::{NonNull, null, null_mut};
 
@@ -48,12 +48,21 @@ pub fn planar_loop_face(edges: &[&Shape]) -> Result<Option<Shape>> {
     if_done(|is_done, out| unsafe { ffi::nk_planar_loop_face(raw.as_ptr(), raw.len() as u32, is_done, out) })
 }
 
+/// Rows of points one after another, with how many rows and how many in each; `function`: what they are for.
+fn grid(rows: &[Vec<Vec3>], function: &str) -> Result<(Vec<Vec3>, u32, u32)> {
+    let columns = rows.first().map_or(0, Vec::len);
+    if rows.iter().any(|r| r.len() != columns) {
+        return Err(Error::not_built(function, "the rows of a grid of points must be of one length"));
+    }
+    Ok((rows.concat(), rows.len() as u32, columns as u32))
+}
+
 /// A face on a polynomial B-spline surface of rows of poles along u, whose inner knots count once, inside the curves of a
-/// loop of edges; none where the loop bounds none that OCCT's checker accepts.
-pub fn spline_loop_face(poles: &[Vec<Vec3>], knots: &[Vec<f64>; 2], degree: usize, edges: &[&Shape]) -> Result<Option<Shape>> {
-    let flat = poles.concat();
+/// loop of edges; none where OCCT makes none. The loop bounds the inside only one way round, and the edges do not tell which:
+/// of the face made with `reversed` and the one made without, OCCT's checker accepts one at most.
+pub fn spline_loop_face(poles: &[Vec<Vec3>], knots: &[Vec<f64>; 2], degree: usize, edges: &[&Shape], reversed: bool) -> Result<Option<Shape>> {
     let raw = raws(edges.iter().copied());
-    let (rows, columns) = (poles.len() as u32, poles.first().map_or(0, Vec::len) as u32);
+    let (flat, rows, columns) = grid(poles, "nk_spline_loop_face")?;
     let [u, v] = knots;
     if_done(|is_done, out| unsafe {
         ffi::nk_spline_loop_face(
@@ -67,6 +76,7 @@ pub fn spline_loop_face(poles: &[Vec<Vec3>], knots: &[Vec<f64>; 2], degree: usiz
             degree as c_int,
             raw.as_ptr(),
             raw.len() as u32,
+            i32::from(reversed),
             is_done,
             out,
         )
@@ -75,9 +85,8 @@ pub fn spline_loop_face(poles: &[Vec<Vec3>], knots: &[Vec<f64>; 2], degree: usiz
 
 /// The whole cubic surface through a grid of points.
 pub fn grid_face(rows: &[Vec<Vec3>]) -> Result<Shape> {
-    let flat = rows.concat();
-    let columns = rows.first().map_or(0, Vec::len) as u32;
-    Shape::made(|out| unsafe { ffi::nk_grid_face(flat.as_ptr().cast(), rows.len() as u32, columns, out) })
+    let (flat, rows, columns) = grid(rows, "nk_grid_face")?;
+    Shape::made(|out| unsafe { ffi::nk_grid_face(flat.as_ptr().cast(), rows, columns, out) })
 }
 
 /// An edge near points within `tolerance`, of degree 3 to 5.
@@ -115,7 +124,7 @@ pub struct Derivatives {
 }
 
 impl Shape {
-    /// Faces of one surface joined into one.
+    /// Faces of one surface joined into one. OCCT changes the faces and edges it is given: none of them may be a body's (`Own`).
     pub fn merged(&self) -> Result<Self> {
         Self::made(|out| unsafe { ffi::nk_merged(self.raw(), out) })
     }
@@ -169,7 +178,8 @@ impl Shape {
     /// A copy whose B-spline faces of these numbers have these poles instead.
     pub fn with_poles(&self, faces: &[(usize, Vec<Vec3>)]) -> Result<Self> {
         let numbers: Vec<u32> = faces.iter().map(|(k, _)| *k as u32).collect();
+        let counts: Vec<u32> = faces.iter().map(|(_, p)| p.len() as u32).collect();
         let poles: Vec<Vec3> = faces.iter().flat_map(|(_, p)| p.iter().copied()).collect();
-        Self::made(|out| unsafe { ffi::nk_with_poles(self.raw(), numbers.as_ptr(), numbers.len() as u32, poles.as_ptr().cast(), out) })
+        Self::made(|out| unsafe { ffi::nk_with_poles(self.raw(), numbers.as_ptr(), counts.as_ptr(), numbers.len() as u32, poles.as_ptr().cast(), out) })
     }
 }

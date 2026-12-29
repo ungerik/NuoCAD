@@ -11,7 +11,6 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
-#include <BRepCheck_Analyzer.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_MakeFilling.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
@@ -52,7 +51,9 @@ Handle(Geom_Surface) surface_of(const nk_shape* face) { return BRep_Tool::Surfac
 /// The surface a face is on, without the face's place.
 Handle(Geom_BSplineSurface) spline_of(const TopoDS_Shape& face) {
   TopLoc_Location placed;
-  return Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(TopoDS::Face(face), placed));
+  const Handle(Geom_BSplineSurface) found = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(TopoDS::Face(face), placed));
+  if (found.IsNull()) throw nk::NotBuilt{"the face is on no B-spline surface"};
+  return found;
 }
 
 } // namespace
@@ -99,7 +100,7 @@ int nk_planar_loop_face(const nk_shape* const* edges, uint32_t count, int* done,
   });
 }
 
-int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const double* u_knots, uint32_t u_knot_count, const double* v_knots, uint32_t v_knot_count, int degree, const nk_shape* const* edges, uint32_t count, int* done, nk_shape** out) {
+int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const double* u_knots, uint32_t u_knot_count, const double* v_knots, uint32_t v_knot_count, int degree, const nk_shape* const* edges, uint32_t count, int reversed, int* done, nk_shape** out) {
   NK_RECIPE({
     *done = 0;
     NCollection_Array2<gp_Pnt> net(1, u, 1, v);
@@ -111,6 +112,7 @@ int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const doubl
     for (uint32_t i = 0; i < v_knot_count; i++) vk.SetValue(i + 1, v_knots[i]), vm.SetValue(i + 1, i == 0 || i + 1 == v_knot_count ? degree + 1 : 1);
     const Handle(Geom_BSplineSurface) surface = new Geom_BSplineSurface(net, uk, vk, um, vm, degree, degree, false, false);
     // Edges of its own: fixing the face sets their tolerance.
+    nk::step("join the loop");
     BRepBuilderAPI_MakeWire wire;
     for (uint32_t i = 0; i < count; i++) {
       double first, last;
@@ -118,20 +120,13 @@ int nk_spline_loop_face(const double* poles, uint32_t u, uint32_t v, const doubl
       wire.Add(BRepBuilderAPI_MakeEdge(curve, first, last).Edge());
     }
     if (!wire.IsDone()) return;
-    // The loop bounds the inside only one way round, and MakeFace can't tell which: its edges have no parameters on the
-    // surface yet. The other way round the checker refuses the face.
-    const TopoDS_Wire round = wire.Wire();
-    for (const TopoDS_Wire& w : {round, TopoDS::Wire(round.Reversed())}) {
-      BRepBuilderAPI_MakeFace made(surface, w, false);
-      if (!made.IsDone()) return;
-      ShapeFix_Face fix(made.Face());
-      fix.Perform();
-      const TopoDS_Face face = fix.Face();
-      if (!BRepCheck_Analyzer(face, true).IsValid()) continue;
-      *done = 1;
-      *out = new nk_shape{face};
-      return;
-    }
+    BRepBuilderAPI_MakeFace made(surface, reversed ? TopoDS::Wire(wire.Wire().Reversed()) : wire.Wire(), false);
+    if (!made.IsDone()) return;
+    nk::step("repair the face");
+    ShapeFix_Face fix(made.Face());
+    fix.Perform();
+    *done = 1;
+    *out = new nk_shape{fix.Face()};
   });
 }
 
@@ -180,8 +175,11 @@ int nk_lofted(const nk_shape* const* sections, uint32_t count, int straight, int
 
 int nk_merged(const nk_shape* shape, nk_shape** out) {
   NK_RECIPE({
+    nk::OwnSplines own(shape->shape);
     ShapeUpgrade_UnifySameDomain unify(shape->shape, true, true, false);
     unify.Build();
+    own.settle(shape->shape);
+    own.settle(unify.Shape());
     *out = new nk_shape{unify.Shape()};
   });
 }
@@ -261,13 +259,14 @@ int nk_poles(const nk_shape* face, double* out) {
   });
 }
 
-int nk_with_poles(const nk_shape* shape, const uint32_t* faces, uint32_t count, const double* poles, nk_shape** out) {
+int nk_with_poles(const nk_shape* shape, const uint32_t* faces, const uint32_t* pole_counts, uint32_t count, const double* poles, nk_shape** out) {
   NK_RECIPE({
     const TopoDS_Shape copy = BRepBuilderAPI_Copy(shape->shape, true, false).Shape();
     std::vector<TopoDS_Shape> all;
     for (TopExp_Explorer ex(copy, TopAbs_FACE); ex.More(); ex.Next()) all.push_back(ex.Current());
     for (uint32_t k = 0; k < count; k++) {
       const Handle(Geom_BSplineSurface) surface = spline_of(all.at(faces[k]));
+      if (pole_counts[k] != static_cast<uint32_t>(surface->NbUPoles() * surface->NbVPoles())) throw nk::NotBuilt{"a face has another number of poles than it is given"};
       for (int j = 1; j <= surface->NbVPoles(); j++)
         for (int i = 1; i <= surface->NbUPoles(); i++, poles += 3)
           if (const gp_Pnt p = point(poles); !p.IsEqual(surface->Pole(i, j), 0)) surface->SetPole(i, j, p);

@@ -1,7 +1,7 @@
 //! A surface body's face rebuilt to meet another body's edges. Translated from `matchSurfaceShapes`, `surfaceFoot`,
 //! `faceCuts` and `cutAgain` of src/kernel/replicad.ts.
 
-use super::blend::{End, blend};
+use super::blend::{End, blend, continuity_word};
 use super::cut::split_by;
 use super::edges::{Beside, edge_chain, edge_with_face, point_word};
 use super::join::{Named, shell_of};
@@ -69,11 +69,7 @@ fn chain_distance(chain: &[Beside], p: Vec3) -> f64 {
 
 /// `as_saved`: built as before upstream's changes, on the side nearest the picked edges and without the face's cuts.
 pub fn match_surface(source: Source, face: usize, target: Source, edges: &[Vec3], order: PatchContinuity, as_saved: bool) -> Result<Named> {
-    let word = match order {
-        PatchContinuity::G0 => "g0",
-        PatchContinuity::G1 => "g1",
-        PatchContinuity::G2 => "g2",
-    };
+    let word = continuity_word(order);
     let summary = format!("face {face}, {} target edge(s), {word}", edges.len());
     let op = Op { name: "match", input: &summary };
     let made = || -> Result<Named> {
@@ -290,12 +286,12 @@ fn best_crown(near: End, far: End, original: &Shape, op: Op) -> Result<Shape> {
 /// The mean distance (root of the mean square) of a grid of a sheet's face from the surface of another.
 fn stray(made: &Shape, original: &Shape, op: Op) -> Result<f64> {
     let face = first_face(made)?;
-    let share = |k: usize| k as f64 / (GRID - 1) as f64;
+    let at = |[from, to]: [f64; 2], k: usize| from + ((to - from) * k as f64) / (GRID - 1) as f64;
     let Range { u, v } = face.range()?;
     let mut points = Vec::new();
     for i in 0..GRID {
         for j in 0..GRID {
-            points.push(face.surface_point([u[0] + (u[1] - u[0]) * share(i), v[0] + (v[1] - v[0]) * share(j)])?);
+            points.push(face.surface_point([at(u, i), at(v, j)])?);
         }
     }
     let far: Vec<f64> = original.feet(&points, None)?.into_iter().flatten().map(|f| f.distance).filter(|d| d.is_finite()).collect();

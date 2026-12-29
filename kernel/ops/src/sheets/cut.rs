@@ -7,6 +7,7 @@ use super::{ByPart, Groups, Op, Source, json_points};
 use crate::extended::{self, centre_of, reach_past};
 use crate::fault::{Explain, Result};
 use crate::parts::{edges_of, free_edges, inside_any, inside_point, point_text, size_of, solid_count, together};
+use crate::sweeps::pipe::nearest_face;
 use crate::trace;
 use crate::wires::{chain_wire, in_space};
 use nuocad_kernel_api::{Frame, NamedPoint, SegmentChain, Topology, TrimKeep, Vec3};
@@ -83,7 +84,7 @@ pub fn cutter_of(tool: Tool, sheet: &Shape, op: Op) -> Result<Shape> {
             let r = reach_past(sheet, frame.origin)?;
             let start = Frame { origin: along(frame.origin, way, -r), ..*frame };
             let swept = |chain: &SegmentChain| -> Result<Shape> {
-                Ok(prism(&chain_wire(op.name, chain, |p| in_space(&start, p), frame.normal, op.input)?, scale(way, 2.0 * r))?)
+                Ok(prism(&chain_wire("extrudeSheet", chain, |p| in_space(&start, p), frame.normal, op.input)?, scale(way, 2.0 * r))?)
             };
             together(&chains.iter().map(swept).collect::<Result<Vec<_>>>()?)
         }
@@ -210,18 +211,6 @@ pub fn cut_topology(out: &Shape, source: Source, cut: &Cut, kept: &[usize], tol:
         }
     }
     carried_topology(out, &faces, &edges, tol)
-}
-
-/// The place of the face nearest `p` within `tol`, the last of equals.
-pub fn nearest_face(faces: &[Shape], p: Vec3, tol: f64) -> Result<Option<usize>> {
-    let (mut best, mut least) = (None, tol);
-    for (k, f) in faces.iter().enumerate() {
-        let d = f.point_distance(p)?;
-        if d <= least {
-            (best, least) = (Some(k), d);
-        }
-    }
-    Ok(best)
 }
 
 pub fn trim(source: Source, tool: Tool, keep: &TrimKeep) -> Result<Named> {

@@ -42,7 +42,7 @@ fn turned_out(frame: &Frame, v: Vec2) -> Vec3 {
 /// A sheet as the body: `solid`: each shell that closes a solid; else a copy with parts of its own.
 fn finished(sheets: &[Shape], solid: bool) -> Result<Shape> {
     let whole = together(sheets)?;
-    if solid { closed_shells_solid(&whole) } else { Ok(whole.transformed(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])?) }
+    if solid { closed_shells_solid(&whole) } else { Ok(whole.copied()?) }
 }
 
 /// Where along the normal an extent starts and how far it runs.

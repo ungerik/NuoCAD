@@ -7,6 +7,7 @@ use super::topology::{Placed, carried_topology, face_points};
 use super::{ByPart, Op, Source, distinct};
 use crate::extended::{centre_of, reach_past};
 use crate::fault::{Explain, Result, not_built};
+use crate::limits::incomplete_curve;
 use crate::measure::area_of;
 use crate::names::{faces_named, named_topology};
 use crate::parts::{faces_of, inside_point, size_of, solid_count, together};
@@ -168,7 +169,8 @@ impl<'a> Cutter<'a> {
             }
             With::Curves { chain, frame, extend } => {
                 let way = unit_or_zero(frame.normal);
-                let chain = if extend { extended_chain(chain, reach_past(body, frame.origin)?) } else { chain.clone() };
+                // A curve without its points has no direction to go on in: it is refused as it is drawn.
+                let chain = if extend && incomplete_curve(chain).is_none() { extended_chain(chain, reach_past(body, frame.origin)?) } else { chain.clone() };
                 let shape = cutter_of(Tool::Curves { chains: std::slice::from_ref(&chain), frame, way }, body, op)?;
                 let faces = shape.explore(Kind::Face)?;
                 let named = (0..faces.len()).collect();

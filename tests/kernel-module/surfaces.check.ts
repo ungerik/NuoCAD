@@ -1,11 +1,13 @@
 // Surface bodies: refusals no test of the app reaches, in the same words as today's adapter's, and what only the module
 // says: how it found an answer, and that it leaves the bodies it is given as they are.
 
+import { getOC } from "replicad";
 import { describe, expect, it } from "vitest";
 import type { NamedBody, Request } from "../../src/kernel/generated/api.js";
 import type { ModuleMethod } from "../../src/kernel/module.js";
 import { initReplicadKernel } from "../../src/kernel/replicad.js";
 import { KernelFailure, type Body, type Frame, type GeometryKernel, type Profile, type SegmentChain, type Topology, type Vec2, type Vec3 } from "../../src/kernel/types.js";
+import { bytesOf } from "../kernel-gate/carried.js";
 import { at, everyOperation, FLAT, plate } from "./exercise.js";
 import { failureOf, openModule, stepFile } from "./module.js";
 
@@ -13,6 +15,18 @@ type Slice = Pick<GeometryKernel, ModuleMethod>;
 interface Part { readonly body: Body; readonly topology: Topology }
 const line = (from: Vec2, to: Vec2, curveId = "l"): SegmentChain => [{ kind: "line", from, to, curveId }];
 const up = (distance: number) => ({ type: "distance", distance, direction: "positive" }) as const;
+/** A body of today's adapter lying somewhere else as a whole, with its faces where they were in it. */
+function placed(body: Body, at: Vec3): Body {
+  const o = getOC(), move = new o.gp_Trsf(), way = new o.gp_Vec(...at);
+  move.SetTranslation(way);
+  const place = new o.TopLoc_Location(move);
+  const { shape } = body as unknown as { shape: { wrapped: { Moved(to: unknown, scaled: boolean): unknown } } };
+  try {
+    return { shape: { wrapped: shape.wrapped.Moved(place, false) } } as unknown as Body;
+  } finally {
+    for (const x of [place, way, move]) x.delete();
+  }
+}
 /** A tube whose rim is a circle in four arcs. */
 const TUBE = [0, 1, 2, 3].map((q) => {
   const on = (a: number): Vec2 => [10 * Math.cos(a), 10 * Math.sin(a)], a = (q * Math.PI) / 2;
@@ -72,6 +86,13 @@ describe("surfaces beside today's adapter", () => {
     (k) => k.patchRegions([], { ...FLAT, origin: [Number.NaN, 0, 0] }),
     (k) => k.boundaryLoop({ ...FLAT, origin: [Number.NaN, 0, 0] }, [], 0),
     (k) => k.boundaryNetwork([], [{ frame: { ...FLAT, origin: [Number.NaN, 0, 0] }, chain: line([0, 0], [20, 0]), label: "v" }]),
+    (k) => k.stitch([], Number.NaN),
+    (k, wall) => k.patchEdges([wall], [], [], Number.NaN),
+    (k, wall) => k.extend(wall, [], "natural", { distance: Number.NaN }, HOW),
+    (k, wall) => k.extend(wall, [TOP], "law", { distance: -5 }, { ...HOW, angle: Number.NaN }),
+    (k) => k.boundaryLoop(FLAT, [], Number.NaN),
+    // The sweep of the curves refuses, under the name of the operation that sweeps them.
+    (k, wall) => k.trim(wall, { kind: "curves", chains: [[]], frame: FLAT, along: [0, 0, 1] }, { side: [0, 0, 1] }),
     // Four edges that run smoothly on, along walls square to the plane they lie in: no height field, and no side to cut.
     (k) => {
       const tube = k.extrudeSheet([TUBE], FLAT, up(10));
@@ -178,9 +199,75 @@ describe("the module's surfaces", () => {
     expect(found[1]!.area).toBeCloseTo(found[0]!.area!, 9);
   });
 
+  it("take no notice of a taper, which a sheet has none of", async () => {
+    for (const k of [await initReplicadKernel(), await openModule()]) {
+      const { body } = k.extrudeSheet([line([0, 0], [20, 0])], FLAT, { type: "span", low: 0, high: 10, taper: [Number.NaN, 0] });
+      expect(k.measure(body).area_mm2).toBeCloseTo(200, 9);
+    }
+  });
+
+  it("refuse a cut along a curve without points, and to take apart two solids that share a face", async () => {
+    const k = await openModule(), wall = wallOf(k);
+    const bare = [{ kind: "bezier", curveId: "b", from: [10, -1], to: [10, 1], pieces: [] }] as const;
+    expect(() => k.split(wall, [{ tool: { kind: "curves", chain: bare, frame: FLAT, extend: true }, role: "cut", refusal: null }])).toThrow(/^extrudeSheet: piece b has a part without points/);
+    // A box cut in two, its halves one body with the cut's face in both.
+    const today = await initReplicadKernel(), box = today.primitive({ kind: "box", size: [20, 20, 10] }, FLAT);
+    const { lumps } = today.split(box, [{ tool: { kind: "plane", origin: [0, 0, 5], normal: [0, 0, 1] }, role: "cut", refusal: null }]);
+    const o = getOC(), builder = new o.TopoDS_Builder(), wrapped = new o.TopoDS_Compound();
+    builder.MakeCompound(wrapped);
+    for (const { body } of lumps) builder.Add(wrapped, (body as unknown as { shape: { wrapped: never } }).shape.wrapped);
+    const both = { body: k.readBodies(bytesOf([{ shape: { wrapped } } as unknown as Body]))[0]!, topology: { faces: [], edges: [] } };
+    for (const x of [wrapped, builder]) x.delete();
+    expect(k.faceDescriptors(both.body).length).toBe(11);
+    expect(() => k.unstitch(both, "all")).toThrow(/^unstitch: two parts of the body share a face/);
+  });
+
+  // As the parts of a STEP assembly lie: OCCT finds no curves on a round face there for its edges, and adds some where it
+  // repairs the face or joins it to another.
+  it("leave a body that was placed as a whole as it was", async () => {
+    const today = await initReplicadKernel(), k = await openModule();
+    const roled = ({ body, topology }: Part, name: string) => ({ body, faceRoles: topology.faces.map((f) => name + f.role) });
+    const drill = today.primitive({ kind: "cylinder", radius: 3, height: 15 }, { origin: [0, 0, 20], xDir: [0, 0, 1], yDir: [1, 0, 0], normal: [0, 1, 0] });
+    const drilled = today.boolean("cut", roled(today.primitive({ kind: "cylinder", radius: 10, height: 40 }, FLAT), "rod:"), [roled(drill, "hole:")]);
+    const moved = ([x, y, z]: Vec3): Vec3 => [x + 5, y + 6, z + 7];
+    const topology: Topology = { faces: drilled.topology.faces, edges: drilled.topology.edges.map((e) => ({ ...e, midpoint: moved(e.midpoint) })) };
+    const sides = topology.faces.filter((f) => f.role.endsWith(":side")).map((f) => f.index);
+    // The rod's wall with the hole's, which they share an edge with: open at both ends of the rod.
+    const { taken } = k.unstitch({ body: k.readBodies(bytesOf([placed(drilled.body!, moved([0, 0, 0]))]))[0]!, topology }, sides);
+    const walls = k.stitch([taken], 0, { staysSurface: true }), edges = walls.topology.edges;
+    const bytes = () => Buffer.from(k.writeBodies([walls.body])).toString("base64");
+    const before = bytes(), rod = walls.topology.faces.find((f) => f.role === "rod:side")!.index;
+    const rim = edges.find((e) => Math.abs(e.midpoint[2] - 47) < 1e-6)!.midpoint, hole = edges.find((e) => e.role.includes("rod:side") && e.role.includes("hole:side"))!.midpoint;
+    const open = k.openEdges(walls.body), area = (body: Body) => k.measure(body).area_mm2!;
+    const longer = k.extend(walls, [rim], "natural", { distance: 4 }, HOW);
+    expect(bytes()).toBe(before);
+    expect(area(longer.body) - area(walls.body)).toBeCloseTo(2 * Math.PI * 10 * 4, 6);
+    // The walls are still joined where the hole starts.
+    expect(k.openEdges(longer.body)).toBe(open);
+    const plane = { kind: "plane", origin: [5, 6, 40], normal: [0, 0, 1] } as const;
+    const target = k.extrudeSheet([[{ kind: "circle", center: [5, 6], r: 10, curveId: "c" }]], at([0, 0, 50]), up(5));
+    const asks: Record<string, () => unknown> = {
+      "untrim in place": () => k.untrim(walls, rod, [hole], false, true),
+      untrim: () => k.untrim(walls, rod, [hole], false, false),
+      stitch: () => k.stitch([walls, target], 0.01),
+      unstitch: () => k.unstitch(walls, [rod]),
+      reverseFaces: () => k.reverseFaces(walls, [rod]),
+      trim: () => k.trim(walls, plane, { side: [5, 6, 0] }),
+      split: () => k.split(walls, [{ tool: plane, role: "cut", refusal: null }]),
+      patchEdges: () => k.patchEdges([walls], [{ at: rim, continuity: "g1" }], [], 0.2),
+      "extend as a strip": () => k.extend(walls, [rim], "law", { distance: 4 }, { ...HOW, angle: 0.3 }),
+      "extend up to a plane": () => k.extend(walls, [rim], "natural", { upTo: { ...plane, origin: [5, 6, 52] } }, HOW),
+      ruled: () => k.ruled(walls, [rim], { distance: 3, mode: { kind: "tangent" }, face: null, flip: false, solid: false }),
+    };
+    for (const [name, ask] of Object.entries(asks)) {
+      ask();
+      expect(bytes(), name).toBe(before);
+    }
+  });
+
   it("leave every body they are given as it was", async () => {
     const kernel = await openModule();
-    const bytesOf = (bodies: readonly unknown[]): string => {
+    const written = (bodies: readonly unknown[]): string => {
       const r = kernel.request({ op: "writeBodies", bodies } as Request);
       if (!r.ok) throw new Error(r.failure.detail);
       return Buffer.from(r.value as Uint8Array).toString("base64");
@@ -194,9 +281,9 @@ describe("the module's surfaces", () => {
     const changed: string[] = [], seen = new Set<string>(), run = kernel.request.bind(kernel);
     const watched = Object.create(kernel, {
       request: { value: (request: Request) => {
-        const bodies = named(request), before = bodies.length ? bytesOf(bodies) : "", answer = run(request);
+        const bodies = named(request), before = bodies.length ? written(bodies) : "", answer = run(request);
         if (bodies.length) seen.add(request.op);
-        if (bodies.length && bytesOf(bodies) !== before) changed.push(request.op);
+        if (bodies.length && written(bodies) !== before) changed.push(request.op);
         return answer;
       } },
     }) as typeof kernel;

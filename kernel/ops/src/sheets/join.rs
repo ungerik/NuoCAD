@@ -146,6 +146,9 @@ pub fn unstitch(source: Source, faces: &FacePick) -> Result<(Named, Option<Named
         }
         let chosen = picked_faces(all.len(), faces, op)?;
         let traces = traces_of(source)?;
+        if traces.faces.len() < all.len() {
+            return Err(op.refused("two parts of the body share a face, and a face on two surfaces has no one name: separate the parts first"));
+        }
         // Only an edge that is open in the body already keeps its name. One that this opens is named `open:<face>` on each
         // side, so that no name is on both bodies: a pick of an edge of the rest would land on the body that was taken out.
         let open = open_middles(source.shape)?;

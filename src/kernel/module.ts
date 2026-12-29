@@ -285,7 +285,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   stitch(parts: readonly NamedBody[], tolerance: number, options: StitchOptions = {}): { body: Body; topology: Topology; open: number; seams: number | null } {
     const asked = this.ask("stitch", parts, tolerance, options), summary = `${parts.length} bodies, tolerance ${tolerance}`;
-    if (parts.length) this.finite([tolerance], "stitch", "the tolerance must be a finite length of 0 or more", () => summary);
+    if (!parts.length) this.refuse("stitch", "nothing to stitch", summary);
+    this.finite([tolerance], "stitch", "the tolerance must be a finite length of 0 or more", () => summary);
     return this.run(asked, summary);
   }
 
@@ -307,9 +308,11 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     this.alive("extrudeSheet");
     if (isEmpty(chains)) this.refuse("extrudeSheet", "no curves to extrude", summary);
     if (extent.type === "span" ? Number.isNaN(extent.high - extent.low) : Number.isNaN(extent.distance)) this.refuse("extrudeSheet", `extent must be at least ${MIN_LENGTH_MM} mm`, input());
-    const lengths = extent.type === "span" ? [extent.low, extent.high, ...(extent.taper ?? [])] : [extent.distance];
+    // A sheet has no taper, and today's adapter takes no notice of one.
+    const untapered: Extent = extent.type === "span" ? { type: "span", low: extent.low, high: extent.high } : extent;
+    const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
     this.finite([...lengths, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "extrudeSheet", "extent, origin and curves must be finite", input);
-    return this.run(this.ask("extrudeSheet", chains, frame, extent), summary);
+    return this.run(this.ask("extrudeSheet", chains, frame, untapered), summary);
   }
 
   revolveSheet(chains: readonly SegmentChain[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
@@ -377,7 +380,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 
   patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology } {
     const asked = this.ask("patchEdges", sources, edges, points, crown, asSaved), summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
-    if (edges.length) this.finite([crown], "patchEdges", "the crown must be between -0.9 and 3", () => summary);
+    if (!edges.length) this.refuse("patchEdges", "no edge to patch", summary);
+    this.finite([crown], "patchEdges", "the crown must be between -0.9 and 3", () => summary);
     for (const { at } of edges) this.finite(at, "patchEdges", `no edge of the bodies at (${at.map((x) => +x.toPrecision(6)).join(", ")})`, () => summary);
     this.finite(points.flat(), "patchEdges", "the points must be finite", () => summary);
     return this.run(asked, summary);
@@ -388,8 +392,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     // Only a law strip has an angle: the other modes take no notice of what is there. A broken one of a strip is refused below.
     const angle = mode === "law" && Number.isFinite(options.angle) ? options.angle : 0;
     const asked = this.ask("extend", source, edges, mode, limit, { ...options, angle }), summary = `${edges.length} edge(s), ${mode}, ${how}`;
-    if (edges.length && "distance" in limit && !Number.isFinite(limit.distance)) this.refuse("extend", limit.distance > 0 ? "the extension distance must be at most 1000000 mm" : "the extension distance must be positive", summary);
-    if (edges.length && mode === "law" && !("bounds" in limit)) this.finite([options.angle], "extend", "a law strip's angle must lie between -90 and 90 deg", () => summary);
+    if (!edges.length) this.refuse("extend", "no edge to extend", summary);
+    if ("distance" in limit && !(limit.distance > 0 && limit.distance <= 1_000_000)) this.refuse("extend", limit.distance > 0 ? "the extension distance must be at most 1000000 mm" : "the extension distance must be positive", summary);
+    if (mode === "law" && !("bounds" in limit)) this.finite([options.angle], "extend", "a law strip's angle must lie between -90 and 90 deg", () => summary);
     if ("upTo" in limit) this.tool(limit.upTo, "extend", summary);
     return this.run(asked, summary);
   }
@@ -423,8 +428,9 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology } {
     this.alive("boundaryLoop");
     const summary = `${sides.length} curves, crown ${crown}`;
-    if (sides.length >= 2 && sides.length <= 4) this.finite([crown], "boundary", "the crown must be between -0.9 and 3", () => summary);
-    this.finite([...frameNumbers(frame), ...sides.flatMap((s) => s.chain).flatMap(segmentNumbers)], "boundary", "the curves and their plane must be finite", () => summary, { "a boundary patch runs through 2 to 4 curves": sides.length < 2 || sides.length > 4 });
+    if (sides.length < 2 || sides.length > 4) this.refuse("boundary", "a boundary patch runs through 2 to 4 curves", summary);
+    this.finite([crown], "boundary", "the crown must be between -0.9 and 3", () => summary);
+    this.finite([...frameNumbers(frame), ...sides.flatMap((s) => s.chain).flatMap(segmentNumbers)], "boundary", "the curves and their plane must be finite", () => summary);
     return this.run(this.ask("boundaryLoop", frame, sides, crown), summary, "boundary");
   }
 

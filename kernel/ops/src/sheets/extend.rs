@@ -2,7 +2,7 @@
 //! `paramStep`, `grownFace`, `mergedFaces`, `keptPieceWith`, `maxDistanceFrom`, `facingWith`, `quadFace`, `stepForLength`,
 //! `taylorStrip`, `lawStrip` and `planarGrown` of src/kernel/replicad.ts.
 
-use super::cut::{Tool, cutter_of, extended_face, nearest_face, pick_tolerance, split_by};
+use super::cut::{Tool, cutter_of, extended_face, pick_tolerance, split_by};
 use super::edges::closed_loop;
 use super::extend_meets::{Grew, extension_meets};
 use super::join::{Named, closed_shells_solid, sheet_of};
@@ -10,12 +10,13 @@ use super::topology::{Placed, Traces, carried_topology, face_points, traces_of};
 use super::{Op, Source, distinct};
 use crate::extended::{centre_of, reach_past};
 use crate::fault::{Explain, Fault, Result};
-use crate::parts::{edges_of, free_edges, inside_point, point_text, size_of, solid_count};
+use crate::parts::{edges_of, free_edges, inside_point, normal_near, point_text, size_of, solid_count};
+use crate::sweeps::pipe::nearest_face;
 use crate::trace;
 use nuocad_kernel_api::{ExtendMode, ExtendOptions, ExtensionMeets, Vec3};
 use nuocad_kernel_geom::js::{number, sort_by};
 use nuocad_kernel_geom::vec3::{add, along, cross, dist, dot, length, scale, sub, unit_or_zero};
-use nuocad_kernel_occt::{Derivatives, Kind, Range, Shape, Shapes, Surface, face_over, flat_face, grid_face, line, sewn, wire};
+use nuocad_kernel_occt::{Derivatives, Kind, Own, Range, Shape, Shapes, Surface, face_over, flat_face, grid_face, line, sewn, wire};
 use std::f64::consts::PI;
 
 /// Upstream's limit on an extension's distance (mm).
@@ -130,6 +131,9 @@ pub fn extend(source: Source, edges: &[Vec3], mode: ExtendMode, limit: Limit, op
 }
 
 fn extended(source: Source, edges: &[Vec3], mode: ExtendMode, limit: Limit, options: ExtendOptions, op: Op) -> Result<(Named, Option<ExtensionMeets>)> {
+    // Joining a strip to its face changes the face's edges.
+    let own = Own::of(source.shape)?;
+    let source = Source { shape: &own.shape, ..source };
     let shape = source.shape;
     let tol = pick_tolerance(size_of(shape)?);
     let faces = shape.explore(Kind::Face)?;
@@ -182,7 +186,7 @@ fn extended(source: Source, edges: &[Vec3], mode: ExtendMode, limit: Limit, opti
     let now: Shapes = faces.iter().zip(&replaced).map(|(f, new)| new.as_ref().unwrap_or(f).clone()).collect();
     let sew_tol = (tol * 0.1).max(1e-6);
     let sewn = trace::stage("sew", || sewn(&now.iter().chain(strips.iter().map(|s| &s.face)).collect::<Vec<_>>(), sew_tol))?;
-    let out = if options.solid { closed_shells_solid(&sewn)? } else { sheet_of(&sewn)? };
+    let out = own.restored(&if options.solid { closed_shells_solid(&sewn)? } else { sheet_of(&sewn)? })?;
     trace::built(&out);
     let mut placed = Vec::new();
     for (k, f) in now.iter().enumerate() {
@@ -322,13 +326,9 @@ fn reach_from(face: &Shape, p: Vec3) -> Result<f64> {
     Ok(far)
 }
 
-fn normal_at(face: &Shape, p: Vec3) -> Result<Vec3> {
-    Ok(unit_or_zero(face.normal_near(p)?))
-}
-
 /// A strip turned, where need be, to face along `way` at `p`.
 fn facing(strip: Shape, p: Vec3, way: Vec3) -> Result<Shape> {
-    if dot(normal_at(&strip, p)?, way) >= 0.0 { Ok(strip) } else { Ok(strip.reversed()?) }
+    if dot(normal_near(&strip, p)?, way) >= 0.0 { Ok(strip) } else { Ok(strip.reversed()?) }
 }
 
 fn outline_wire(corners: &[Vec3]) -> Result<Shape> {
@@ -540,7 +540,7 @@ impl Extension<'_> {
         let columns = (0..COLUMNS).map(|j| at(low + ((high - low) * j as f64) / (COLUMNS - 1) as f64)).collect::<Result<Vec<_>>>()?;
         let shares = [0.0, 1.0 / 6.0, 2.0 / 6.0, 3.0 / 6.0, 4.0 / 6.0, 5.0 / 6.0, 1.0];
         let rows: Vec<Vec<Vec3>> = shares.iter().map(|t| columns.iter().map(|d| carried(*d, t * h)).collect()).collect();
-        let strip = facing(grid_face(&rows)?, mid[0], normal_at(face, mid[0])?)?;
+        let strip = facing(grid_face(&rows)?, mid[0], normal_near(face, mid[0])?)?;
         self.kept_strip(strip, carried(mid, h * 1e-3), &pick.edge)
     }
 
@@ -552,7 +552,7 @@ impl Extension<'_> {
         let shares: [f64; COUNT] = std::array::from_fn(|i| i as f64 / (COUNT - 1) as f64);
         let points = edge.points_at(&shares)?;
         let tangents = shares.iter().map(|t| Ok(unit_or_zero(edge.tangent_at(*t)?))).collect::<Result<Vec<_>>>()?;
-        let normals = points.iter().map(|p| normal_at(face, *p)).collect::<Result<Vec<_>>>()?;
+        let normals = points.iter().map(|p| normal_near(face, *p)).collect::<Result<Vec<_>>>()?;
         // Which way is out: a step off the edge's middle that stays on the face (off it by no more than the surface bends)
         // points in.
         let side = unit_or_zero(cross(normals[M], tangents[M]));
@@ -606,7 +606,7 @@ impl Extension<'_> {
             holes.retain(|w| !w.is_same(&outer));
             let made = op.or_not_built(flat_face(&outline_wire(&outline)?, &holes), "OCCT could not make the grown face")?;
             let inside = inside_point(face)?;
-            let grown = facing(made, inside, normal_at(face, inside)?)?;
+            let grown = facing(made, inside, normal_near(face, inside)?)?;
             let grown = if self.cutter.is_some() { self.kept(&grown, inside, picks.iter().map(|p| &p.edge))? } else { grown };
             return Ok(Grown { face: Some(grown), strips: Vec::new(), beyond: Some(Vec::new()) });
         }
@@ -621,7 +621,7 @@ impl Extension<'_> {
             let off = scale(outward(a, b)?, self.reach);
             let made = flat_face(&outline_wire(&[a, b, add(b, off), add(a, off)])?, &[])?;
             let at = along(a, off, 0.5);
-            let rectangle = facing(made, at, normal_at(face, at)?)?;
+            let rectangle = facing(made, at, normal_near(face, at)?)?;
             let near = along(along(a, sub(b, a), 0.5), unit_or_zero(off), self.tol * 10.0);
             parts.push(self.kept_strip(rectangle, near, &p.edge)?);
         }

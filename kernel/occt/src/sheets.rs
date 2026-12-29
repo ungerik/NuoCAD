@@ -74,6 +74,30 @@ pub fn repaired_face(face: &Shape, outline: Outline, holes: &[&Shape]) -> Result
     face_within(face, outline, holes, true)
 }
 
+/// A body's double for recipes that change what they are given: faces, edges and corners of its own on the same surfaces and
+/// curves, joined to each other as the body's are.
+pub struct Own {
+    made: NonNull<ffi::nk_own>,
+    pub shape: Shape,
+}
+
+impl Own {
+    pub fn of(body: &Shape) -> Result<Self> {
+        let mut made = null_mut();
+        let shape = Shape::made(|out| unsafe { ffi::nk_own_new(body.raw(), &raw mut made, out) })?;
+        Ok(Self { made: NonNull::new(made).expect("the shim hands out a double when it says it did"), shape })
+    }
+    /// A shape made of the double, with the body's own part in place of each that is still as it was.
+    pub fn restored(&self, shape: &Shape) -> Result<Shape> {
+        Shape::made(|out| unsafe { ffi::nk_own_restored(self.made.as_ptr(), shape.raw(), out) })
+    }
+}
+impl Drop for Own {
+    fn drop(&mut self) {
+        unsafe { ffi::nk_own_free(self.made.as_ptr()) }
+    }
+}
+
 /// Shapes cut where tools cross them, both sides kept, with the record of what became of the parts. OCCT works on copies.
 pub struct Splitter(NonNull<ffi::nk_splitter>);
 
