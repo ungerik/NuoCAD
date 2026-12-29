@@ -24,6 +24,7 @@ case "${1:-}" in
   *) usage_fail "usage: scripts/kernel/sketch-build.sh [--solidcore]" "unknown argument: $1" ;;
 esac
 need_tool cargo "https://rustup.rs (rustup reads the version from kernel/rust-toolchain.toml)"
+need_tool rustc "https://rustup.rs (it comes with cargo)"
 need_tool node "brew install node (≥ 22)"
 
 CRATE=$ROOT/kernel/wasm-sketch
@@ -34,8 +35,17 @@ ID=$("$HERE/sketch-file.sh" --id)
 # The compiler's warnings are about upstream's crates: cargo shows them as the source is a folder here.
 export CARGO_BUILD_WARNINGS=allow
 # The file goes to others, so it names no folder of this computer: a panic says kernel/sketch/src/solve.rs. That also makes
-# two computers' builds of the same sources alike.
-export RUSTFLAGS="--remap-path-prefix=$ROOT/= --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src/=crates/"
+# two computers' builds of the same sources alike. The sources of Rust's standard library are in the toolchain's folder
+# where the component rust-src is installed (editors install it), and are then named as they are without it: by the
+# compiler's commit. Both are asked in the crate's folder, where rustup picks the pinned toolchain.
+SYSROOT=$(cd "$CRATE" && rustc --print sysroot) || SYSROOT=
+[ -n "$SYSROOT" ] || { echo "rustc does not say where its toolchain is (rustc --print sysroot)" >&2; exit 3; }
+RUST_COMMIT=$(cd "$CRATE" && rustc -vV | sed -n 's/^commit-hash: //p') || RUST_COMMIT=
+# A compiler that a distribution built can say "unknown".
+case "$RUST_COMMIT" in
+  ""|*[!0-9a-f]*) echo "rustc does not say which commit it was built from (rustc -vV)" >&2; exit 3 ;;
+esac
+export RUSTFLAGS="--remap-path-prefix=$ROOT/= --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src/=crates/ --remap-path-prefix=$SYSROOT/lib/rustlib/src/rust/=/rustc/$RUST_COMMIT/"
 # The two builds have a target directory each, so that they can run side by side.
 build() { # name, id, cargo arguments...
   local name=$1 id=$2; shift 2
