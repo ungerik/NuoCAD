@@ -3,7 +3,7 @@
 use crate::fault::{Fault, Result};
 use crate::parts::{FACE_SAMPLES, Places, normal_near};
 use nuocad_kernel_api::Vec3;
-use nuocad_kernel_geom::points::EPS;
+use nuocad_kernel_geom::points::{self, EPS};
 use nuocad_kernel_geom::vec3::{cross, dist, dot, sub, unit};
 use nuocad_kernel_occt::{Kind, Shape, Shapes, Surface};
 use std::cell::{OnceCell, RefCell};
@@ -127,7 +127,7 @@ pub fn edge_slack<'a>(faces: impl IntoIterator<Item = &'a Shape>) -> Result<f64>
 
 /// A distance that a check goes by: none found would read as clear of everything.
 pub fn told(distance: f64) -> Result<f64> {
-    if distance.is_finite() { Ok(distance) } else { Err(Fault::Plain("the kernel could not tell how far two parts of the rounded body are apart".into())) }
+    points::told(distance).ok_or_else(|| Fault::Plain("the kernel could not tell how far two parts of the rounded body are apart".into()))
 }
 
 /// Whether a face is made of straight lines.
