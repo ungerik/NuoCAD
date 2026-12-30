@@ -413,6 +413,39 @@ describe("local Git, beside the user's own work", () => {
     expect([read(repo, "README.md"), read(repo, ".gitignore")]).toEqual(["my own\n", "sessions/\n"]);
   });
 
+  const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const withPreview = () => project({ "preview.png": PNG });
+
+  it.each([
+    ["the preview in a folder", "part", "directory", "*.png\n", {}, "part/preview.png"],
+    ["the whole folder", "part", "directory", "part/\n", {}, "part/"],
+    ["a design file", "part.nuocad", "zip", "*.nuocad\n", {}, "part.nuocad"],
+    ["a file saved beside the design", "part", "directory", "*.stl\n", { alsoExports: [{ name: "part.stl", bytes: PNG }] }, "part/part.stl"],
+  ] as const)("writes nothing when the repository ignores %s, and says which rule does", async (_, subpath, encoding, rules, options, named) => {
+    const { repo, git, backend } = start();
+    fs.writeFileSync(path.join(repo, ".gitignore"), rules);
+    const loc = localGitLocator({ repoPath: repo, subpath }, encoding);
+    const refused = backend.save(loc, withPreview(), options);
+    await expect(refused).rejects.toMatchObject({ code: "Forbidden", message: expect.stringContaining(named) });
+    await expect(refused).rejects.toMatchObject({ message: expect.stringContaining(`${rules.trim()} in .gitignore`) });
+    expect(fs.readdirSync(repo).sort()).toEqual([".git", ".gitignore"]);
+    // Once the rule is gone the same save goes through: nothing was left in its way.
+    fs.writeFileSync(path.join(repo, ".gitignore"), "");
+    await backend.save(loc, withPreview(), options);
+    expect(git("ls-files")).toContain(subpath);
+  });
+
+  it("saves ignored files that Git tracks already, or that a rule takes back", async () => {
+    const { repo, git, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
+    const saved = await backend.save(loc, withPreview());
+    fs.writeFileSync(path.join(repo, ".gitignore"), "*.png\n");
+    await backend.save(loc, { ...withPreview(), log: '{"schema":1,"x":1}\n' }, { previous: saved });
+    fs.writeFileSync(path.join(repo, ".gitignore"), "*.png\n!preview.png\n");
+    await backend.save(localGitLocator({ repoPath: repo, subpath: "other" }, "directory"), withPreview());
+    expect(git("ls-files")).toContain("other/preview.png");
+  });
+
   it("leaves session tracks it is not asked for out of the commit, ignored by Git or not", async () => {
     const { repo, git, backend } = start();
     const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");

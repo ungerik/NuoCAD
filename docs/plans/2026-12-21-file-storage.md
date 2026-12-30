@@ -298,6 +298,9 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
   Node uses temporary files and renames. An asset that is missing or holds other bytes than the design's is
   written again, as one left damaged would make the project unreadable. Each save reads the assets in the folder for
   that, also those of an unchanged size (since 2026-12-30).
+- A local Git save asks Git first which files its ignore rules leave out (`git check-ignore`). If one of the save's own
+  files is among them, such as `preview.png` under a rule `*.png`, the save is refused with the rule's name and nothing
+  is written. Files that Git tracks already are saved whatever the rules say, and so are session tracks asked for.
 - The app's **Export on save** writes only beside a local `.nuocad` file. Other destinations report skipped exports.
 
 ---

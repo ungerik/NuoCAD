@@ -37,7 +37,7 @@ import {
 import { logIdOf } from "../project/track-file.js";
 import { errorText } from "../util/error.js";
 import { sha256Bytes } from "../util/sha256.js";
-import { loadDirectory, saveDirectory } from "./localFs.js";
+import { loadDirectory, planDirectorySave, saveDirectory } from "./localFs.js";
 import { defaultRepoTemplate } from "./templates.js";
 import {
   StorageError,
@@ -225,6 +225,33 @@ export class LocalGitBackend implements VersionedStorageBackend {
     return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   }
 
+  /** Refuses paths a save would add that the repository's ignore rules leave out: `git add` fails on them, which is known
+   *  only once the files are written. Files that Git tracks already are not ignored, whatever a rule says. */
+  private async refuseIgnored(repoPath: string, rels: readonly string[]): Promise<void> {
+    if (rels.length === 0) return;
+    let out: string;
+    try {
+      const run = execFileAsync(this.gitBin, ["check-ignore", "-v", "-z", "--stdin"], { cwd: repoPath, maxBuffer: MAX_PART_BYTES, encoding: "utf8" });
+      run.child.stdin?.on("error", () => undefined); // git ended early: its exit code says why
+      run.child.stdin?.end(rels.join("\0"));
+      out = (await run).stdout;
+    } catch (e) {
+      const err = e as { code?: unknown; stderr?: string };
+      if (err.code === 1) return; // none is ignored
+      throw new StorageError("IO", `git check-ignore: ${err.stderr?.trim() || errorText(e)}`, { cause: e });
+    }
+    // Four fields for each path a rule matches: the rule's file, its line, the rule, the path.
+    const fields = out.split("\0");
+    const ignored: string[] = [];
+    for (let i = 0; i + 3 < fields.length; i += 4) {
+      const [source, , rule, rel] = fields.slice(i, i + 4);
+      if (!rule!.startsWith("!")) ignored.push(`${rel} (rule ${rule} in ${source})`);
+    }
+    if (ignored.length === 0) return;
+    const more = ignored.length > 3 ? ` and ${ignored.length - 3} more` : "";
+    throw new StorageError("Forbidden", `nothing was saved: Git is told to ignore ${ignored.slice(0, 3).join(", ")}${more}. Change the rule, or save to another place`);
+  }
+
   private async headSha(repoPath: string): Promise<string | null> {
     try {
       return await this.gitText(repoPath, ["rev-parse", "HEAD"]);
@@ -377,7 +404,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
     const repoReal = fs.realpathSync(p.repoPath);
     const target = p.subpath ? path.join(repoReal, ...p.subpath.split("/")) : repoReal;
     if (p.subpath) assertRepoRelPath(repoReal, p.subpath);
-    if (!options?.force) {
+    // Checked again right before the write, as Git is asked about its ignore rules in between.
+    const refuseReplacing = (): void => {
+      if (options?.force) return;
       // An edit nobody committed doesn't move HEAD.
       const now = recordsAt(target);
       const left = this.uncommitted.get(target);
@@ -385,6 +414,25 @@ export class LocalGitBackend implements VersionedStorageBackend {
       if (now === "unreadable" || (now && (options?.previous?.entryDigests || now.digests.has(LOG_FILE)) && !ours.some((d) => REVISION_FILES.every((name) => now.ignored(name) || now.digests.get(name) === d.get(name))))) {
         throw new StorageError("Conflict", options?.previous ? `${target} changed on disk since it was opened or saved here` : `There is already a design at ${target}`, { remoteRevision: currentHead ?? undefined });
       }
+    };
+    refuseReplacing();
+    // The files beside the project's: template files at the repository's root, where the user has none of their own, and
+    // sibling exports (Also save as).
+    const beside = new Map<string, Uint8Array>();
+    for (const [rel, bytes] of options?.templateFiles ?? []) {
+      const abs = assertRepoRelPath(repoReal, rel);
+      const own = fs.existsSync(abs) && Buffer.compare(fs.readFileSync(abs), bytes) !== 0;
+      if (!own) beside.set(rel, bytes);
+    }
+    const exportDirRel = locator.encoding === "zip" ? path.posix.dirname(p.subpath) : p.subpath;
+    const exportPrefix = exportDirRel && exportDirRel !== "." ? `${exportDirRel}/` : "";
+    for (const exp of options?.alsoExports ?? []) {
+      if (!exp.name || exp.name.includes("/") || exp.name.includes("\\") || exp.name === "." || exp.name === "..") {
+        throw new StorageError("BadFormat", `invalid export filename ${JSON.stringify(exp.name)}`);
+      }
+      const rel = `${exportPrefix}${exp.name}`;
+      assertRepoRelPath(repoReal, rel);
+      beside.set(rel, exp.bytes);
     }
     const stagePaths: string[] = [];
     let digests: ReadonlyMap<string, string>;
@@ -400,6 +448,8 @@ export class LocalGitBackend implements VersionedStorageBackend {
         if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
         throw new StorageError("IO", errorText(e), { cause: e });
       }
+      await this.refuseIgnored(p.repoPath, [p.subpath, ...beside.keys()]);
+      refuseReplacing();
       fs.mkdirSync(path.dirname(target), { recursive: true });
       writeFileAtomicGit(target, bytes);
       stagePaths.push(p.subpath);
@@ -410,19 +460,18 @@ export class LocalGitBackend implements VersionedStorageBackend {
       // saveDirectory never writes a hidden path, such as a `.git/config` in a design from a stranger.
       for (const rel of entries.keys()) if (!isHiddenSystemPath(rel)) assertRepoRelPath(repoReal, `${prefix}${rel}`);
       // The Git HEAD was compared above: saveDirectory gets no commit to compare with its files' times.
-      const savedDir = saveDirectory(
-        target,
-        { ...locator, encoding: "directory" },
-        project,
-        {
-          ...options,
-          previous: options?.previous?.entryDigests ? { entryDigests: options.previous.entryDigests } : undefined,
-          includeSessions,
-          templateFiles: undefined,
-          alsoExports: undefined,
-        },
-        repoReal,
-      );
+      const directoryOptions: SaveOptions = {
+        ...options,
+        previous: options?.previous?.entryDigests ? { entryDigests: options.previous.entryDigests } : undefined,
+        includeSessions,
+        templateFiles: undefined,
+        alsoExports: undefined,
+      };
+      // Session tracks asked for are added whatever the rules say.
+      const added = new Set([...planDirectorySave(target, entries, directoryOptions).write, ...[...entries.keys()].filter(isManagedProjectPath)]);
+      await this.refuseIgnored(p.repoPath, [...[...added].filter((rel) => !rel.startsWith("sessions/")).map((rel) => `${prefix}${rel}`), ...beside.keys()]);
+      refuseReplacing();
+      const savedDir = saveDirectory(target, { ...locator, encoding: "directory" }, project, directoryOptions, repoReal);
       // Of the files NuoCAD doesn't know only those this save wrote: an edit of the user's own to a file beside the
       // project is not this commit's.
       // Session tracks left out of this save stay where they are, and out of the commit too.
@@ -434,32 +483,11 @@ export class LocalGitBackend implements VersionedStorageBackend {
 
     this.uncommitted.set(target, { design: designOf(project), digests });
 
-    // Write & stage optional template files at repo root, where the user has none of their own.
-    if (options?.templateFiles) {
-      for (const [rel, bytes] of options.templateFiles) {
-        const abs = assertRepoRelPath(repoReal, rel);
-        const own = fs.existsSync(abs) && Buffer.compare(fs.readFileSync(abs), bytes) !== 0;
-        if (own) continue;
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        writeFileAtomicGit(abs, bytes);
-        stagePaths.push(rel);
-      }
-    }
-
-    // Write & stage optional sibling exports (Also save as).
-    if (options?.alsoExports?.length) {
-      const exportDirRel = locator.encoding === "zip" ? path.posix.dirname(p.subpath) : p.subpath;
-      const exportPrefix = exportDirRel && exportDirRel !== "." ? `${exportDirRel}/` : "";
-      for (const exp of options.alsoExports) {
-        if (!exp.name || exp.name.includes("/") || exp.name.includes("\\") || exp.name === "." || exp.name === "..") {
-          throw new StorageError("BadFormat", `invalid export filename ${JSON.stringify(exp.name)}`);
-        }
-        const rel = `${exportPrefix}${exp.name}`;
-        const abs = assertRepoRelPath(repoReal, rel);
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        writeFileAtomicGit(abs, exp.bytes);
-        stagePaths.push(rel);
-      }
+    for (const [rel, bytes] of beside) {
+      const abs = assertRepoRelPath(repoReal, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileAtomicGit(abs, bytes);
+      stagePaths.push(rel);
     }
 
     const uniqueStage = [...new Set(stagePaths)];

@@ -217,9 +217,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
      - Write a user guide for saving and opening. Walk through choosing a destination, connecting, recovering from
        a conflict and moving to another place. The README gives only a quick start.
   5. **Folder and local Git saves**
-     - In the library's `LocalGitBackend` (`src/storage/git.ts`), put `*.png` in the repository's `.gitignore`
-       and save a project with a preview for the first time. `git add` fails after files have been written.
-       Detect the conflict before writing so the working tree is left intact.
      - Make a pre-commit hook fail while saving one variant. With the same `LocalGitBackend` instance, save a
        second variant with the same first step and no `previous` at that path. It replaces the uncommitted files.
        Distinguish a retry from a different variant so the first can still be recovered.

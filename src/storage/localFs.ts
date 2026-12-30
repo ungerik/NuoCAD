@@ -33,6 +33,7 @@ import {
   PROJECT_EXTENSION,
   ProjectBoundsError,
   projectToEntries,
+  type FolderSave,
   type Project,
 } from "../project/tree.js";
 import { errorText } from "../util/error.js";
@@ -472,6 +473,31 @@ function holds(abs: string, bytes: Uint8Array): boolean {
   }
 }
 
+/** What saveDirectory writes and deletes for `entries` in the directory as it is now, which may not exist yet. */
+export function planDirectorySave(rootReal: string, entries: ReadonlyMap<string, Uint8Array>, options?: SaveOptions): FolderSave {
+  // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
+  let ignoreFileText: string | null = null;
+  const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
+  try {
+    const ist = fs.statSync(ignorePath);
+    if (ist.isFile() && ist.size <= MAX_IGNORE_BYTES) ignoreFileText = fs.readFileSync(ignorePath, "utf8");
+  } catch {
+    ignoreFileText = null;
+  }
+  const matcher = createIgnoreMatcher({ ignoreFileText });
+  const there = fs.existsSync(rootReal) ? filesThere(rootReal, foldersOf(entries)) : new Map<string, number | null>();
+  return planFolderSave({
+    entries,
+    there,
+    damaged: new Set(assetsToCompare(entries, there).filter((rel) => !holds(path.join(rootReal, ...rel.split("/")), entries.get(rel)!))),
+    project: directoryUse(rootReal) === "project",
+    ignores: (rel) => matcher.ignores(rel),
+    previous: options?.previous?.entryDigests,
+    force: options?.force,
+    includeSessions: options?.includeSessions,
+  });
+}
+
 /** Saves an unpacked project directory in write-before-reference order, each file atomically, leaving the user's own files
  *  as they are (planFolderSave). A directory that holds a file of a name NuoCAD would overwrite, but no project, is
  *  refused as a Conflict unless forced. */
@@ -502,38 +528,15 @@ export function saveDirectory(
     throw new StorageError("Forbidden", `${dirPath} escapes ${confinementRoot}`);
   }
 
-  const use = directoryUse(rootReal);
   if (!options?.force) {
     const now = directoryToken(rootReal);
     if (options?.previous?.revisionToken && now !== undefined && now !== options.previous.revisionToken) {
       throw new StorageError("Conflict", `${dirPath} changed on disk since it was loaded`, { remoteRevision: now });
     }
-    if (use === "foreign") throw new StorageError("Conflict", `${dirPath} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
+    if (directoryUse(rootReal) === "foreign") throw new StorageError("Conflict", `${dirPath} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
   }
 
-  // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
-  let ignoreFileText: string | null = null;
-  const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
-  try {
-    const ist = fs.statSync(ignorePath);
-    if (ist.isFile() && ist.size <= MAX_IGNORE_BYTES) ignoreFileText = fs.readFileSync(ignorePath, "utf8");
-  } catch {
-    ignoreFileText = null;
-  }
-  const matcher = createIgnoreMatcher({ ignoreFileText });
-
-  const there = filesThere(rootReal, foldersOf(entries));
-  const plan = planFolderSave({
-    entries,
-    there,
-    damaged: new Set(assetsToCompare(entries, there).filter((rel) => !holds(path.join(rootReal, ...rel.split("/")), entries.get(rel)!))),
-    project: use === "project",
-    ignores: (rel) => matcher.ignores(rel),
-    previous: options?.previous?.entryDigests,
-    force: options?.force,
-    includeSessions: options?.includeSessions,
-  });
-
+  const plan = planDirectorySave(rootReal, entries, options);
   for (const rel of plan.write) {
     const abs = path.join(rootReal, ...rel.split("/"));
     // Guard against intermediate symlink directories escaping `rootReal`.
