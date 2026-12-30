@@ -17,6 +17,7 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { DropboxBackend } from "../src/storage/dropbox.js";
 import { gdriveLocator, GoogleDriveBackend } from "../src/storage/gdrive.js";
 import { LocalGitBackend, localGitLocator } from "../src/storage/git.js";
+import { readFolder, writeFolder, type FolderFileHandle, type FolderHandle } from "../src/storage/folder.js";
 import { GitHubBackend, githubLocator } from "../src/storage/github.js";
 import { base64ToBytes, bytesToBase64, safeFetch } from "../src/storage/http.js";
 import { LocalFsBackend, localLocator } from "../src/storage/localFs.js";
@@ -45,6 +46,50 @@ function folder(files: Record<string, string> = {}): string {
   return d;
 }
 const read = (dir: string, name: string): string | null => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), "utf8") : null);
+
+/** A folder the browser gives access to, in memory: its files by path, and each one written, in order. */
+function memoryFolder() {
+  const files = new Map<string, Uint8Array>();
+  const times = new Map<string, number>();
+  const written: string[] = [];
+  const missing = () => Object.assign(new Error("not there"), { name: "NotFoundError" });
+  const fileAt = (at: string): FolderFileHandle => ({
+    kind: "file",
+    name: at.split("/").at(-1)!,
+    getFile: async () => {
+      const bytes = files.get(at)!;
+      return { size: bytes.length, lastModified: times.get(at) ?? 0, arrayBuffer: async () => bytes.slice().buffer };
+    },
+    createWritable: async () => {
+      let bytes = new Uint8Array();
+      return {
+        write: async (data) => void (bytes = data.slice()),
+        close: async () => {
+          files.set(at, bytes);
+          times.set(at, written.push(at));
+        },
+      };
+    },
+  });
+  const dirAt = (prefix: string): FolderHandle => ({
+    kind: "directory",
+    name: prefix,
+    getDirectoryHandle: async (name) => dirAt(`${prefix}${name}/`),
+    getFileHandle: async (name, options) => {
+      if (!files.has(prefix + name)) {
+        if (!options?.create) throw missing();
+        files.set(prefix + name, new Uint8Array());
+      }
+      return fileAt(prefix + name);
+    },
+    removeEntry: async (name) => void files.delete(prefix + name),
+    async *entries() {
+      const inside = [...files.keys()].filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length));
+      for (const name of new Set(inside.map((f) => f.split("/")[0]!))) yield [name, inside.includes(name) ? fileAt(prefix + name) : dirAt(`${prefix}${name}/`)];
+    },
+  });
+  return { files, written, handle: dirAt("") };
+}
 
 /** The user's own files, in the places a project uses too. */
 const OWN = { "assets/logo.svg": "<svg/>", "assets/icons/a.png": "png", "sessions/notes.md": "mine", "src/app.ts": "app", "notes.txt": "my notes" };
@@ -204,6 +249,31 @@ describe("a save into a project folder", () => {
     fs.writeFileSync(path.join(dir, assetName(STEP, "step")), "ISO-10303-21; edited");
     await local.save(loc, { ...design, log: '{"schema":1,"x":1}\n' }, { previous: saved });
     expect((await local.load(loc)).project.files.get(assetName(STEP, "step"))).toEqual(STEP);
+  });
+
+  // Opening checks an asset against the hash it is named by, so one left damaged makes the whole project unreadable.
+  it("writes an asset again that someone changed without changing its size", async () => {
+    const asset = assetName(STEP, "step");
+    const design = project({ [asset]: STEP });
+    const next = { ...design, log: '{"schema":1,"x":1}\n' };
+    const damaged = STEP.map((b, i) => (i === 0 ? b ^ 1 : b));
+
+    const dir = folder();
+    const loc = localLocator(dir, "directory");
+    const saved = await local.save(loc, design);
+    fs.writeFileSync(path.join(dir, asset), damaged);
+    await local.save(loc, next, { previous: saved });
+    expect((await local.load(loc)).project.files.get(asset)).toEqual(STEP);
+
+    const picked = memoryFolder();
+    const before = await writeFolder(picked.handle, "x", design);
+    picked.files.set(asset, damaged);
+    await writeFolder(picked.handle, "x", next, { previous: before });
+    expect((await readFolder(picked.handle, "x")).project.files.get(asset)).toEqual(STEP);
+    // One that is as it was is not written again.
+    expect(picked.written.filter((f) => f === asset)).toHaveLength(2);
+    await writeFolder(picked.handle, "x", { ...design, log: '{"schema":1,"x":2}\n' }, { force: false, previous: { entryDigests: before.entryDigests } });
+    expect(picked.written.filter((f) => f === asset)).toHaveLength(2);
   });
 
   const local = new LocalFsBackend();

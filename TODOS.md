@@ -217,9 +217,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
      - Write a user guide for saving and opening. Walk through choosing a destination, connecting, recovering from
        a conflict and moving to another place. The README gives only a quick start.
   5. **Folder and local Git saves**
-     - Change an asset by hand without changing its size, then save an edit to the open folder project.
-       `planFolderSave` (`src/project/tree.ts`) skips the asset. Opening then fails because its hash differs
-       from its name. Check the contents before reusing a possibly changed asset.
      - In the library's `LocalGitBackend` (`src/storage/git.ts`), put `*.png` in the repository's `.gitignore`
        and save a project with a preview for the first time. `git add` fails after files have been written.
        Detect the conflict before writing so the working tree is left intact.

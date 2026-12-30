@@ -15,6 +15,7 @@ import path from "node:path";
 import { readDesignFile, readZipPreview, writeProject } from "../project/container.js";
 import { createIgnoreMatcher, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
 import {
+  assetsToCompare,
   entriesToProject,
   entryDigests,
   foldersOf,
@@ -461,6 +462,16 @@ function filesThere(rootReal: string, folders: ReadonlySet<string>): Map<string,
   return out;
 }
 
+/** Whether the file at `abs`, no link, holds `bytes`. One that can't be read doesn't. */
+function holds(abs: string, bytes: Uint8Array): boolean {
+  try {
+    const at = fs.lstatSync(abs);
+    return at.isFile() && at.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Saves an unpacked project directory in write-before-reference order, each file atomically, leaving the user's own files
  *  as they are (planFolderSave). A directory that holds a file of a name NuoCAD would overwrite, but no project, is
  *  refused as a Conflict unless forced. */
@@ -511,9 +522,11 @@ export function saveDirectory(
   }
   const matcher = createIgnoreMatcher({ ignoreFileText });
 
+  const there = filesThere(rootReal, foldersOf(entries));
   const plan = planFolderSave({
     entries,
-    there: filesThere(rootReal, foldersOf(entries)),
+    there,
+    damaged: new Set(assetsToCompare(entries, there).filter((rel) => !holds(path.join(rootReal, ...rel.split("/")), entries.get(rel)!))),
     project: use === "project",
     ignores: (rel) => matcher.ignores(rel),
     previous: options?.previous?.entryDigests,
@@ -527,14 +540,7 @@ export function saveDirectory(
     assertConfinedWritePath(rootReal, rel);
     const bytes = entries.get(rel)!;
     // Content-addressed immutable assets: skip rewrite only if on-disk bytes match identically.
-    if (rel.startsWith("assets/") && fs.existsSync(abs)) {
-      try {
-        const existing = fs.lstatSync(abs);
-        if (existing.isFile() && existing.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0) continue;
-      } catch {
-        // Fall through to write
-      }
-    }
+    if (rel.startsWith("assets/") && holds(abs, bytes)) continue;
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     writeFileAtomic(abs, bytes);
   }

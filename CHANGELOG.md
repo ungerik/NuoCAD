@@ -12,6 +12,8 @@ This is no port iteration, so it names no solidcraft commit.
   program changed since it was opened or saved, or another design that is already at the path. Nothing is written then.
   `overwrite: true` replaces it anyway. **Changed for scripts:** a call that saves over an existing file it did not open
   first now needs `overwrite: true`.
+- **A folder project mends a damaged file of its own.** A file in `assets/` that was changed by hand is written again at the
+  next save, also when its size stayed the same. Before, the save skipped it and the project no longer opened.
 
 ## v0.20.0 (2026-12-30): unsaved work and open designs survive a crash
 

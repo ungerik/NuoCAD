@@ -295,8 +295,9 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
   Hidden files and ignored extras are skipped. The default rules cover repository files such as `README.md`.
   `.nuocad-ignore` adds gitignore-style patterns. They cannot hide a design's hashed assets.
 - Write changed assets first, then sidecars and preview, then the log and manifest, then remove stale entries.
-  Node uses temporary files and renames. A missing or differently sized asset is written again. A same-size
-  edit can escape this check and fail hash validation at the next open (see [TODOS.md](../../TODOS.md#p2--file-storage)).
+  Node uses temporary files and renames. An asset that is missing or holds other bytes than the design's is
+  written again, as one left damaged would make the project unreadable. Each save reads the assets in the folder for
+  that, also those of an unchanged size (since 2026-12-30).
 - The app's **Export on save** writes only beside a local `.nuocad` file. Other destinations report skipped exports.
 
 ---

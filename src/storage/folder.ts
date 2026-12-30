@@ -4,6 +4,7 @@
 
 import { createIgnoreMatcher, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE, type IgnoreMatcher } from "../project/ignore.js";
 import {
+  assetsToCompare,
   entriesToProject,
   entryDigests,
   foldersOf,
@@ -49,6 +50,12 @@ async function fileIn(dir: FolderHandle, name: string): Promise<BrowserFile | nu
   } catch {
     return null;
   }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 async function matcherOf(dir: FolderHandle): Promise<IgnoreMatcher> {
@@ -107,7 +114,7 @@ export async function readFolder(dir: FolderHandle, label: string): Promise<Omit
   return { project: read.project, revisionToken, entryDigests: entryDigests(entries) };
 }
 
-/** Writes the project into `dir`: only what changed, `log.jsonl` and `manifest.json` last. Refuses with a Conflict when it
+/** Writes the project into `dir`: only what changed or was damaged there, `log.jsonl` and `manifest.json` last. Refuses with a Conflict when it
  *  isn't as this design was last loaded or saved there, or holds other files of a project's names. */
 export async function writeFolder(dir: FolderHandle, label: string, project: Project, options?: SaveOptions, signal?: AbortSignal): Promise<Omit<SavedState, "locator"> & { readonly files: number }> {
   let entries: Map<string, Uint8Array>;
@@ -140,22 +147,28 @@ export async function writeFolder(dir: FolderHandle, label: string, project: Pro
     }
   };
   await look(dir, "");
-  const plan = planFolderSave({
-    entries,
-    there,
-    project: use === "project",
-    ignores: (rel) => matcher.ignores(rel),
-    previous: previous?.entryDigests,
-    force,
-    includeSessions: options?.includeSessions,
-  });
-
   const parentOf = async (rel: string, create: boolean): Promise<[FolderHandle, string]> => {
     const parts = rel.split("/");
     let at = dir;
     for (const part of parts.slice(0, -1)) at = await at.getDirectoryHandle(part, { create });
     return [at, parts.at(-1)!];
   };
+  const damaged = new Set<string>();
+  for (const rel of assetsToCompare(entries, there)) {
+    const [at, name] = await parentOf(rel, false);
+    const now = await (await fileIn(at, name))?.arrayBuffer().catch(() => undefined);
+    if (!now || !sameBytes(new Uint8Array(now), entries.get(rel)!)) damaged.add(rel);
+  }
+  const plan = planFolderSave({
+    entries,
+    there,
+    damaged,
+    project: use === "project",
+    ignores: (rel) => matcher.ignores(rel),
+    previous: previous?.entryDigests,
+    force,
+    includeSessions: options?.includeSessions,
+  });
   if (signal?.aborted) throw new StorageError("Cancelled", "cancelled");
   for (const rel of plan.write) {
     const [at, name] = await parentOf(rel, true);
