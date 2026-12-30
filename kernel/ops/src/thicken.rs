@@ -166,8 +166,7 @@ fn between_skins(a: &Shape, b: &Shape, given: &str) -> Result<Shape> {
 }
 
 /// The wall from an open edge to its offset. A plane where the two lie in one, as every wall of an extruded sheet does: a
-/// free-form wall would send the body's measures to the slow adaptive integration, seconds for a circle's wall. Else
-/// straight lines between them.
+/// free-form wall would send the body's measures to a slower integration. Else straight lines between them.
 fn wall_between(edge: &Shape, image: &Shape) -> Result<Shape> {
     match flat_wall(edge, image) {
         Ok(Some(wall)) => Ok(wall),

@@ -284,6 +284,16 @@ describe("solid.sweep refuses what crosses itself", () => {
     }
   });
 
+  // The tube's walls close round its section where the disc starts, there on the plane that halves it: here at its top.
+  it("measures half of it with the line where its walls close off the cut", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.solid.box({ corner: [-20, -40, -10], length: 60, width: 60, height: 10, name: "Base" } as never, meta(ops, "the block")));
+    const p = sketch(ops, "P", { origin: [0, 0, 0], x_dir: [0, 0, 1], y_dir: [...across, 0] }, disc(4.99));
+    const w = sketch(ops, "W", "XY", parabola);
+    must(ops.solid.sweep({ sketch: p.id, path_sketch: w.id, path: w.curves, operation: "cut" } as never, meta(ops, "the sweep")));
+    expect(Math.abs(volume(ops, "Base") - 36_000 + (π * 4.99 * 4.99 * length) / 2)).toBeLessThan(1e-3);
+  });
+
   // Split Body holds the pieces against the body by their volumes, and refused these: "the kernel lost part of the body".
   it.each([3, 4.99])("splits a tube of radius %d along that bend into its two halves", (radius) => {
     const ops = new PilotCadOps(kernel, solver);

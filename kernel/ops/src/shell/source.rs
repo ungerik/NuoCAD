@@ -4,7 +4,6 @@
 use super::SHELL_TOL;
 use crate::fault::{Fault, Result};
 use crate::fillet::places::edge_owners;
-use crate::measure::volume_of;
 use crate::parts::{inside_any, normal_near, size_of, spread_points, together};
 use crate::skins::is_smooth;
 use crate::trace;
@@ -12,7 +11,7 @@ use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::js::hypot;
 use nuocad_kernel_geom::shell_samples::{FaceTriangles, Side, has_room};
 use nuocad_kernel_geom::vec3::{dot, sub};
-use nuocad_kernel_occt::{Kind, Mesh, Shape, Shapes, Surface};
+use nuocad_kernel_occt::{Integration, Kind, Mesh, Shape, Shapes, Surface};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -43,6 +42,7 @@ pub struct Source {
     pub open: Vec<usize>,
     pub walls: Vec<usize>,
     pub wall_shape: Shape,
+    /// By fixed order, as a shell made of it is measured: what that gets wrong of the walls both have.
     pub volume: f64,
     /// Its bounding box's diagonal.
     pub size: f64,
@@ -93,7 +93,7 @@ impl Source {
         }
         Ok(Self {
             wall_shape: together(&walls.iter().map(|k| faces[*k].clone()).collect::<Vec<_>>())?,
-            volume: volume_of(&solid)?.0,
+            volume: solid.volume_by(Integration::FixedOrder)?.0,
             size: size_of(&solid)?,
             areas: faces.iter().map(Shape::area).collect::<nuocad_kernel_occt::Result<_>>()?,
             samples: faces.iter().map(|_| OnceCell::new()).collect(),

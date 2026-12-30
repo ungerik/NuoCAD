@@ -196,7 +196,7 @@ int nk_outer_wire(const nk_shape* face, nk_shape** out);
 #define NK_BY_GAUSS_KRONROD 1
 /* As above without the centre, which can take seconds. */
 #define NK_BY_GAUSS_KRONROD_VOLUME 2
-/* OCCT's adaptive integration, for the walls of a helical sweep. */
+/* OCCT's adaptive integration, for helical and rational walls. */
 #define NK_BY_ADAPTIVE 3
 /* A volume and its centre, integrated one of these ways; `accuracy` is relative and unused at fixed order. */
 int nk_volume(const nk_shape* shape, int method, double accuracy, double* volume, double* center3);

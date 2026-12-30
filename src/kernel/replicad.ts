@@ -425,7 +425,7 @@ interface OcSpline {
   BRepBuilderAPI_MakeEdge: new (c: unknown) => { Edge(): unknown; delete(): void };
 }
 
-/** Relative error OCCT's adaptive integration is run to on a body with a free-form face. */
+/** Relative error OCCT's Gauss–Kronrod integration is run to on a body with a free-form face. */
 const MEASURE_EPS = 1e-9;
 
 /** Volume and centre of mass. OCCT's fixed-order Gauss integration is off by about 1e-5 of the volume over a spline's
@@ -443,9 +443,10 @@ const MEASURE_EPS = 1e-9;
  *  a wall and of the line that trims it: 1e-7 of the volume off over a sweep's whole wall, but 23 % over half a tube round a
  *  tight bend, 1e-3 over a helical wall and 9e-3 over a cylinder from a STEP file. Gauss–Kronrod is right, and takes up to
  *  10 s a face. OCCT's adaptive integration takes knot span by knot span and gets them, and the analytic faces they trim,
- *  right to 1e-7 in the time of fixed order or less (measured 2026-12-30: closed forms, and Gauss–Kronrod on 80 sweeps, pipes
- *  and fillets, whole and trimmed). It is off by up to 13 % over an extruded spline, so a body with such walls has its other
- *  free-form faces integrated apart, as in a body without them. */
+ *  right to 1e-7 in about the time of fixed order (measured 2026-12-30: closed forms, and Gauss–Kronrod on 80 sweeps, pipes
+ *  and fillets, whole and trimmed), but for a helical wall cut along its length (1e-4, TODOS.md). It is off by up to 13 %
+ *  over an extruded spline, so a body with such walls has its other free-form faces integrated apart, as in a body without
+ *  them. */
 function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
   return withTemps((own) => {
     // Each as often as the shape holds it.
@@ -998,10 +999,11 @@ function insideAny(solids: Occ[], p: Vec3): boolean {
   });
 }
 
-/** The surfaces OCCT's fixed-order integration measures exactly. */
+/** The surfaces OCCT's fixed-order integration measures exactly, unless a spline's edge trims them. */
 const ANALYTIC_SURFACES: readonly string[] = ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"];
 
-/** Whether a face lies on a rational B-spline surface (a sweep's wall along a curve). */
+/** Whether a face lies on a rational B-spline surface (a sweep's wall along a curve, a fillet's along
+ *  a curved edge, a round one of a STEP file that writes it as a spline). */
 function rationalSpline(f: ReplicadFace): boolean {
   if (f.geomType !== "BSPLINE_SURFACE") return false;
   const o = getOC() as unknown as OcRational;
@@ -9720,6 +9722,7 @@ interface ShellSource {
   readonly open: readonly number[];
   readonly walls: readonly number[];
   readonly wallShape: Occ;
+  /** By fixed order, as a shell made of it is measured: what that gets wrong of the walls both have. */
   readonly volume: number;
   /** Its bounding box's diagonal. */
   readonly size: number;
@@ -10507,7 +10510,7 @@ function shelledShape(shape: Shape3D, open: readonly number[], options: ShellOpt
         },
         solid: asShape, faces, index, open: openHere, walls,
         wallShape: compoundOf(walls.map((k) => faces[k]!), temps),
-        volume: volumeProperties(asShape).volume,
+        volume: volumeBy("fixed", asShape).volume,
         size,
         areas: faces.map((f) => measureArea(cast(f as never) as never)),
         samples: (k) => {
@@ -12253,8 +12256,8 @@ function offsetImages(mk: Occ, shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE"):
 }
 
 /** The wall from an open edge to its offset. A plane where the two lie in one, as every wall of an extruded sheet does
- *  (an exact plane keeps the body's measures on OCCT's exact integration: a B-spline wall would send them to the slow
- *  adaptive one, seconds for a circle's wall); else a ruled loft between them. OCCT objects made are pushed on `temps`. */
+ *  (an exact plane keeps the body's measures on OCCT's exact integration: a B-spline wall would send them to a slower
+ *  one); else a ruled loft between them. OCCT objects made are pushed on `temps`. */
 function wallBetween(edge: Occ, img: Occ, temps: Occ[]): Occ {
   const o = occ();
   const a = cast(edge as never) as unknown as ReplicadEdge, b = cast(img as never) as unknown as ReplicadEdge;
