@@ -378,6 +378,9 @@ export type Dialog =
   | {
       readonly kind: "fillet";
       readonly edges: readonly EdgePick[];
+      /** The edges it was opened with (Edit Feature): while they are the selection, OK sends none, so that a new size answers
+       *  no question which edge one of them was. */
+      readonly editedEdges?: readonly EdgePick[];
       readonly radius: string;
       /** Type (dialogs_dense.rs FILLET_TYPES): Constant radius when absent, or Full round, which takes `faces` (a side, the
        *  end to round, the parallel side) in place of the edges and the radius. */
@@ -394,6 +397,8 @@ export type Dialog =
        *  Type, each size as typed (kept while another type is shown), and Flip. */
       readonly kind: "chamfer";
       readonly edges: readonly EdgePick[];
+      /** As Fillet's. */
+      readonly editedEdges?: readonly EdgePick[];
       readonly size: "equal" | "two" | "angle";
       readonly distance: string;
       readonly distance2: string;

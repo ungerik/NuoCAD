@@ -310,7 +310,9 @@ dialogs, which list a step's bodies under their present names, always send it. T
 numbers them anew (`src/ops/edgePlaces.ts`): a name the step recorded keeps its edge, with a warning where another edge has
 that name now, and `current_names: true` reads the names as they are now. They are read so without it too where the list
 holds a recorded name beside a new one its edge has now. A step in conflict about an edge takes that edge's name, sent either
-way, as the answer: it means the edge that has the name now, and a warning says so; its other edges are read as above. Picks
+way, as the answer: it means the edge that has the name now, and a warning says so; its other edges are read as above. One
+that is not built for another reason, a size of 0 say, has asked nothing yet: an edge that is gone is asked for once the step
+is repaired. Picks
 an edit has merged into one edge are listed as that edge each, and count once when the list is sent back with others.
 Where a command takes whole steps (`target_features`, `tool_features`, `body_features`, 2026-12-25), it lists them by step
 id, and the bodies they stand for are worked out at each rebuild, not recorded: a listed step that is gone, failed or has

@@ -307,7 +307,9 @@ describe("an amend that names a blend's edges", () => {
       expect(step(ops, b).status).toBe("conflict");
       const { picks, params } = ops.foldedSteps().find((s) => s.stepId === b)!;
       const r = must(ops.amend(b, { edges: picks ?? params["edges"], radius: 1 }, meta(ops, "as shown"), { current_names: true }));
-      expect(r.warnings, `${index}`).toEqual([expect.stringContaining("could not tell which edge")]);
+      // The answer was cut away and no edge has its name now: the step asks still.
+      expect(step(ops, b).status).toBe(index ? "ok" : "conflict");
+      expect(r.warnings, `${index}`).toEqual(index ? [expect.stringContaining("could not tell which edge")] : []);
     }
   });
 
@@ -326,6 +328,37 @@ describe("an amend that names a blend's edges", () => {
       expectVolume(ops, b, sharp - perMm * mm);
       run(ops, "edit.undo", {});
     }
+  });
+
+  it("asks for an edge that went while the blend was not built, however the list is sent back", () => {
+    const { ops, sketch, cut } = plate(), was = pick(ops, cut, [31, 30, 10]);
+    run(ops, "parameters.add", { name: "r", expression: "2 mm" });
+    const b = run(ops, "solid.fillet", { edges: [was], radius: "r" }).feature!;
+    run(ops, "parameters.change", { name: "r", expression: "0 mm" });
+    // The picked piece is cut away whole, and another has its name.
+    run(ops, "sketch.edit", { sketch });
+    run(ops, "sketch.rectangle.two_point", { p0: [6, -5], p1: [8, 35] });
+    run(ops, "sketch.rectangle.two_point", { p0: [21, 20], p1: [45, 35] });
+    run(ops, "sketch.finish", {});
+    expect(edgeAt(ops, cut, [13, 30, 10]).role).toBe(was.role);
+    const { picks, params } = ops.foldedSteps().find((s) => s.stepId === b)!, shown = (picks ?? params["edges"]) as unknown[];
+    for (const how of [{}, { current_names: true }]) for (const more of [[], [pick(ops, cut, [31, 0, 10])]]) {
+      must(ops.amend(b, { edges: [...shown, ...more], radius: 1 }, meta(ops, "a size it can have"), how));
+      expect(step(ops, b).status).toBe("conflict");
+      run(ops, "edit.undo", {});
+    }
+  });
+
+  it("holds an older answer against none of the picks it reads by their names now", () => {
+    const { ops, cut } = plate();
+    run(ops, "parameters.add", { name: "r", expression: "1 mm" });
+    const b = run(ops, "solid.fillet", { edges: [pick(ops, cut, [9, 30, 10]), pick(ops, cut, [31, 30, 10])], radius: "r" }).feature!;
+    run(ops, "parameters.change", { name: "at", expression: "0 mm" });
+    must(ops.resolve(step(ops, b).conflict!.conflictKey, { rebind: pick(ops, cut, [22, 0, 10]) }, meta(ops, "the front edge")));
+    run(ops, "parameters.change", { name: "r", expression: "0 mm" });
+    const shown = ops.foldedSteps().find((s) => s.stepId === b)!.picks!, sharp = total(ops);
+    must(ops.amend(b, { edges: [...shown, pick(ops, cut, [20, 0, 0])], radius: 1 }, meta(ops, "and the bottom"), { current_names: true }));
+    expectVolume(ops, b, sharp - (1 - Math.PI / 4) * (36 + 36 + 40));
   });
 
   it("refuses one pick sent twice, and says of a kept one what it is though the edge asked about is shown by its name", () => {

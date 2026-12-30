@@ -15,7 +15,7 @@ import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, esc
 import { OWN_COMMANDS } from "../src/ops/own-commands.js";
 import { setPref } from "../src/ui/prefs.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, label as commandLabel, matchScore, panelCommands, promoted, searchCommands, SKETCH_PANELS, SOLID_PANELS } from "../src/ui/commands.js";
-import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
+import { extrudeCall, chamferCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
 import { editPatternOf, patternDialogClick, patternGlyphs } from "../src/ui/sketch/patterns.js";
 import { iconMarkupProblems } from "../src/ui/icons/allowlist.js";
@@ -3073,6 +3073,32 @@ describe("app state and sketch tools", () => {
     await mutated(filletCall({ ...fd, edges: [...fd.edges, added] }) as OpCall, "and the top edge");
     expect(useStore.getState().snapshot!.state.steps.find((x) => x.stepId === f.feature)!.status).toBe("ok");
     useStore.getState().openDialog(null);
+  });
+
+  // A new size says nothing of which edge a pick was: the edges go with it only once the selection was changed.
+  it("sends a blend's edges from its dialog only when they were picked anew", async () => {
+    await connected();
+    const box = await mutated({ op: "execute", id: "solid.box", params: { length: 40, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" } }, "a plate");
+    const [one, two] = useStore.getState().snapshot!.state.steps.find((x) => x.stepId === box.feature)!.topology!.edges.map((e) => ({ step: box.feature, role: e.role }));
+    for (const kind of ["fillet", "chamfer"] as const) {
+      const made = await mutated({ op: "execute", id: `solid.${kind}`, params: { edges: [one], ...(kind === "fillet" ? { radius: 1 } : { distance: 1 }) } }, kind);
+      await editFeature(made.feature);
+      const opened = () => useStore.getState().dialog as Extract<Dialog, { kind: "fillet" | "chamfer" }>;
+      const edges = () => {
+        const d = opened(), call = (d.kind === "fillet" ? filletCall(d) : chamferCall(d)) as { params: Record<string, unknown> };
+        return call.params["edges"];
+      };
+      useStore.getState().patchDialog(kind === "fillet" ? { radius: "2 mm" } : { distance: "2 mm" });
+      expect(edges()).toBeUndefined();
+      const picks = opened().edges;
+      useStore.getState().patchDialog({ edges: [...picks, { body: "Plate", index: -1, ref: two!, label: two!.role! }] });
+      expect(edges()).toEqual([one, two]);
+      // Taken out and picked again, the same edge is meant.
+      useStore.getState().patchDialog({ edges: [...picks] });
+      expect(edges()).toEqual([one]);
+      useStore.getState().openDialog(null);
+      await mutated({ op: "retract", stepId: made.feature }, "again");
+    }
   });
 
   // Value: protects=QA ISSUE-004's dialog part: after the producer's edges reorder, Edit Fillet labels an index pick with

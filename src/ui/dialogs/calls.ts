@@ -635,7 +635,7 @@ export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | str
   if (!d.edges.length) return "select edges first";
   const edges = d.edges.map(edgeNow);
   // An edit that turned a full round into a round of edges.
-  if (d.editing) return { op: "amend", stepId: d.editing, params: { ...(d.faces ? { type: null, faces: null } : {}), edges, radius } };
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { ...(d.faces ? { type: null, faces: null } : {}), ...(d.edges === d.editedEdges ? {} : { edges }), radius } };
   // The protocol's fillet radius is typed a number; the core takes an expression's text there too (exprFields.ts).
   return { op: "solid.fillet", params: { edges, radius } };
 }
@@ -677,7 +677,7 @@ export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | s
   if (d.all === undefined && !d.edges.length) return "select edges first";
   // An {all} chamfer's edges left alone go back as {all}, as a fillet's.
   const edges = d.all !== undefined ? { all: d.all } : d.edges.map(edgeNow);
-  if (d.editing) return { op: "amend", stepId: d.editing, params: { edges, distance2: null, angle: null, flip: null, ...sizes } };
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { ...(d.edges === d.editedEdges ? {} : { edges }), distance2: null, angle: null, flip: null, ...sizes } };
   return { op: "execute", id: "solid.chamfer", params: { edges, ...sizes } };
 }
 

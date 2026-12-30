@@ -1005,7 +1005,10 @@ export class Replayer {
           const now = given ?? evaluated;
           const one = "result" in now ? step : now.step;
           const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
-          r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
+          const failed = "result" in now && !outOfScope(step, folded, ctx) ? now : null;
+          if (failed && !EDGE_BLENDS.has(step.command)) r = failed;
+          else if (this.crashes.knows(own)) r = stepFailed(step, CRASHES);
+          else r = this.crashes.during(own, () => (failed ? this.unbuiltBlend(step, folded, ctx, failed) : this.runStep(one, folded, ctx)));
           const noted = "step" in evaluated ? evaluated.step : step;
           const unseen = r.result.status === "ok" ? [this.touchNote(noted, ctx), ...this.pieceNotes(noted, folded, ctx)].filter(Boolean).join("; ") : null;
           const notes = r.result.status === "ok" && given && "step" in given ? given.warnings : [];
@@ -3961,42 +3964,22 @@ export class Replayer {
       case "solid.chamfer": {
         if (isFullRound(step.command, p)) return this.fullRound(step, folded, ctx);
         const chamfer = step.command === "solid.chamfer" ? chamferSize(p, step.decided) : null;
-        if (chamfer && !chamfer.ok) return stepFailed(base, `${chamfer.pointer.slice(1)} must be ${chamfer.expected}`);
+        if (chamfer && !chamfer.ok) return this.unbuiltBlend(step, folded, ctx, stepFailed(base, `${chamfer.pointer.slice(1)} must be ${chamfer.expected}`));
         const radius = p["radius"];
-        if (!chamfer && !(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`);
+        if (!chamfer && !(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return this.unbuiltBlend(step, folded, ctx, stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`));
         const parsed = parseFilletEdges(p["edges"]);
         if (!parsed) return stepFailed(base, "edges must be a list of {step, role|index} references or {all: <step>}");
         const { refs, all } = parsed;
-        // Index picks round the edges they named when the step landed (edgeDecision).
-        const named = step.decided?.["edges"];
-        const decided = Array.isArray(named) && named.length === refs.length && named.every(isEdgeRef) ? named : null;
-        // What the picks mean, by the names their edges have now (`renamed`): with a conflict on one of them too, for an
-        // edit that answers it to leave the others where they are.
-        const effective: EntityRef[] = [], places = [...recordedPlaces(step.decided, refs.length)];
-        let renamed = false;
-        const conflictOf = (ref: EntityRef, candidates: readonly string[], error: string): { result: StepResult } => ({
-          result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false, ...(renamed ? { edges: effective } : {}) },
+        // A retract that answers a conflict drops the fillet: its consumers then see it off the path.
+        if (refs.some((ref) => "retract" in (folded.resolutions.get(conflictKey(step.stepId, ref)) ?? {}))) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        const { effective, renamed, untold } = this.blendPicks(step, folded, ctx, refs, all);
+        const unbuilt = ({ result }: { result: StepResult }): { result: StepResult } => (renamed ? { result: { ...result, edges: effective } } : { result });
+        const conflictOf = (ref: EntityRef, candidates: readonly string[], error: string): { result: StepResult } => unbuilt({
+          result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false },
         });
-        // Resolutions first: a retract drops the fillet (its consumers then see it off the path), a rebind
-        // replaces the reference it answers.
-        for (const [i, ref] of refs.entries()) {
-          const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
-          if (resolution && "retract" in resolution) {
-            ctx.onPath.delete(step.stepId);
-            return stepRetracted(base);
-          }
-          if (resolution && "rebind" in resolution) places[i] = resolution.edge_place;
-          effective.push(resolution && "rebind" in resolution ? (all ? { step: resolution.rebind.step } : resolution.rebind) : (decided?.[i] ?? ref));
-        }
-        // The edges picked, by the names they have now: an edit can cut an edge in more or fewer pieces, numbered anew.
-        let untold = -1;
-        for (let i = 0; !all && i < refs.length; i++) {
-          const eff = effective[i]!, place = placeFor(eff, places[i]), built = ctx.onPath.has(eff.step) ? ctx.bodyOfStep.get(eff.step) : undefined;
-          if (!place || !built) continue;
-          const role = this.edgeRoleOf(built.parts, place);
-          if (role === null) untold = untold < 0 ? i : untold;
-          else if (role !== eff.role) (renamed = true), (effective[i] = { step: eff.step, role });
-        }
         // A producer that left the path orphans its reference; one on the path that did not build skips the fillet.
         for (let i = 0; i < refs.length; i++) {
           const eff = effective[i]!;
@@ -4004,7 +3987,7 @@ export class Replayer {
         }
         const stepIds = [...new Set(effective.map((r) => r.step))];
         for (const id of stepIds) {
-          if (!ctx.bodyOfStep.has(id)) return stepSkipped(base, `producer step ${id} did not build`);
+          if (!ctx.bodyOfStep.has(id)) return unbuilt(stepSkipped(base, `producer step ${id} did not build`));
         }
         if (untold >= 0) {
           const eff = effective[untold]!;
@@ -4017,7 +4000,7 @@ export class Replayer {
         const sameBody = (a: StepPart, b: StepPart) => a.maker === b.maker && a.name === b.name;
         // Several steps may name edges of one body: an extrude its own, a chamfer on it the ones it made.
         if (!effective.every((ref) => producerOf(ref).parts.some((x) => producer.parts.some((y) => sameBody(x, y))))) {
-          return stepFailed(base, `all edges must belong to one body; the references (after resolutions) name steps ${stepIds.join(", ")}`);
+          return unbuilt(stepFailed(base, `all edges must belong to one body; the references (after resolutions) name steps ${stepIds.join(", ")}`));
         }
         // {all} names one body: which of several is not said, and their order moves when that step is amended.
         if (chamfer && all && producer.parts.length > 1) return stepFailed(base, `step ${effective[0]!.step} changed ${producer.parts.length} bodies (${producer.parts.map((x) => x.name).join(", ")}): name the edges to chamfer instead of {all: <step>}`);
@@ -4056,11 +4039,43 @@ export class Replayer {
             : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
           return { body: made.body, topology: made.topology, ...(made.notices ? { warning: made.notices.map((n) => n.detail).join("; ") } : {}), applied: [{ kind: "blend", label: step.stepId, component: current.component, body: current.maker, size: chamfer ? chamfer.size : (radius as number), mids: all ? "all" : mids }] };
         });
-        return renamed ? { result: { ...built.result, edges: effective } } : built;
+        return unbuilt(built);
       }
       default:
         return stepFailed(base, `no evaluator for ${step.command}`);
     }
+  }
+
+  /** What the picks `refs` of a blend mean: a rebind that answers one, an index pick by the edge it named when the step landed
+   *  (edgeDecision), and each edge by the name it has now (`renamed`: another than it was picked by), as an edit can cut an
+   *  edge in more or fewer pieces, numbered anew. `untold`: the first pick of which that can't be told, else -1. */
+  private blendPicks(step: FoldedStep, folded: Folded, ctx: Ctx, refs: readonly EntityRef[], all: boolean): { readonly effective: EntityRef[]; readonly renamed: boolean; readonly untold: number } {
+    const named = step.decided?.["edges"], decided = Array.isArray(named) && named.length === refs.length && named.every(isEdgeRef) ? named : null;
+    const recorded = recordedPlaces(step.decided, refs.length);
+    let renamed = false, untold = -1;
+    const effective = refs.map((ref, i): EntityRef => {
+      const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
+      const rebound = resolution && "rebind" in resolution ? resolution : null;
+      if (all) return rebound ? { step: rebound.rebind.step } : ref;
+      const eff = rebound?.rebind ?? decided?.[i] ?? ref, place = placeFor(eff, rebound ? rebound.edge_place : recorded[i]);
+      const built = ctx.onPath.has(eff.step) ? ctx.bodyOfStep.get(eff.step) : undefined;
+      if (!place || !built) return eff;
+      const role = this.edgeRoleOf(built.parts, place);
+      if (role === null) untold = untold < 0 ? i : untold;
+      if (role === null || role === eff.role) return eff;
+      renamed = true;
+      return { step: eff.step, role };
+    });
+    return { effective, renamed, untold };
+  }
+
+  /** The `result` of a blend that is not built for a size it can't have, with its edges by the names they have now: an edit
+   *  that repairs it shows and reads them so. */
+  private unbuiltBlend(step: FoldedStep, folded: Folded, ctx: Ctx, { result }: { result: StepResult }): { result: StepResult } {
+    const parsed = isFullRound(step.command, step.params) ? null : parseFilletEdges(step.params["edges"]);
+    if (!parsed || parsed.all) return { result };
+    const { effective, renamed } = this.blendPicks(step, folded, ctx, parsed.refs, false);
+    return { result: renamed ? { ...result, edges: effective } : result };
   }
 
   /**
@@ -9204,12 +9219,10 @@ export class Replayer {
     return at === null ? null : mates[at]!.role;
   }
 
-  /** The name now of the edge `ref` names, picked at `place` where that is recorded, on the bodies its step built; null
-   *  where it is not found there. */
-  edgeNow(state: ReplayState, ref: EntityRef, place: EdgePlace | undefined): string | null {
+  /** Whether the edge `ref` names, picked at `place` where that is recorded, is found on the bodies its step built. */
+  findsEdge(state: ReplayState, ref: EntityRef, place: EdgePlace | undefined): boolean {
     const parts = state.parts.get(ref.step) ?? [], role = place ? this.edgeRoleOf(parts, place) : ref.role;
-    if (role === null) return null;
-    return parts.flatMap((x) => x.topology.edges).find((e) => (role !== undefined ? e.role === role : e.index === ref.index))?.role ?? null;
+    return role !== null && parts.some((x) => x.topology.edges.some((e) => (role !== undefined ? e.role === role : e.index === ref.index)));
   }
 
   /** Which face `ref` names, for a reference that has to find it again (PickedFace): how it lay among the faces it shared a
