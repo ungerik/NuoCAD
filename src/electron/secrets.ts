@@ -7,15 +7,19 @@
 //
 // No Electron import: main.ts hands in the secret box, the tests a stand-in.
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { errorText } from "../util/error.js";
+import { isRecord } from "../util/json.js";
 import type { SecretsRead, SecretsState } from "./api.js";
 import { writeWhole, type SecretBox } from "./compute.js";
 
 const SECRETS_FILE = "storage-secrets.json";
 /** What could not be read when new credentials had to be kept, for a later start that can (SetAside). */
 const UNREAD_FILE = "storage-secrets-unread.json";
+/** One of the two files above under another name: it could not even be opened when it was to be replaced. */
+const UNOPENED_FILE = /^storage-secrets-unopened-[0-9a-f-]{36}\.json$/;
 /** The largest text the page may keep: a few tokens and keys, with room to spare. */
 export const MAX_SECRETS_BYTES = 64 * 1024;
 
@@ -43,10 +47,32 @@ interface Kept {
   readonly data: string;
 }
 
-/** A kept text set aside, and the services disconnected since: theirs don't come back. The file holds them oldest first. */
-interface SetAside extends Kept {
-  readonly without: readonly string[];
+/** A kept text set aside, or the name of a file that could not be opened (UNOPENED_FILE), and the services disconnected
+ *  since: theirs don't come back. The file holds them oldest first. */
+type SetAside = (Kept | { readonly file: string }) & { readonly without: readonly string[] };
+
+/** What a file of ours holds, null when there is none or it is damaged; throws when it can't be opened. */
+function readJson(file: string): unknown {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
+
+/** The texts set aside that a file holds: the list of them (UNREAD_FILE), or one text (SECRETS_FILE). */
+const asideIn = (held: unknown): SetAside[] =>
+  (Array.isArray(held) ? held : [held]).flatMap((k: unknown) => {
+    if (!isRecord(k) || (typeof k["data"] !== "string" && !(typeof k["file"] === "string" && UNOPENED_FILE.test(k["file"])))) return [];
+    return [{ ...k, without: Array.isArray(k["without"]) ? k["without"] : [] } as unknown as SetAside];
+  });
 
 /** The service a credential is for: its token and its sign-in, or both keys of S3, stand for each other. */
 const serviceOf = (name: string): string => name.replace(/(Token|SignIn|AccessKeyId|SecretAccessKey)$/, "");
@@ -66,27 +92,39 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
   /** The credentials the page has, as last read or asked to be kept; null: none, or not known. */
   let known: string | null = null;
 
-  const setAside = (): readonly SetAside[] => {
-    try {
-      const p: unknown = JSON.parse(fs.readFileSync(unreadFile, "utf8"));
-      if (Array.isArray(p)) return p as SetAside[];
-    } catch {
-      // None.
-    }
-    return [];
-  };
   /** The services the page had and doesn't in `text`: disconnected in between. */
   const goneFrom = (text: string): string[] => {
     const now = servicesIn(text);
     return [...servicesIn(known)].filter((x) => !now.has(x));
   };
-  /** Takes note in the texts set aside of the services disconnected by `text`, and with `also` sets the file aside too. */
+  /** Takes note in the texts set aside of the services disconnected by `text`, and with `also` sets the file aside too. One
+   *  that can't be opened is renamed, which needs no reading: it would be lost under the file written in its place. */
   const keepAside = (text: string, also: boolean): void => {
-    const old = setAside();
-    const now = also && fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as Kept) : null;
-    const all = now && !old.some((k) => k.data === now.data) ? [...old, { ...now, without: [] }] : old;
     const gone = goneFrom(text);
-    if (all.length > old.length || (all.length && gone.length)) writeWhole(unreadFile, JSON.stringify(all.map((k) => ({ ...k, without: [...new Set([...k.without, ...gone])] })) satisfies SetAside[]));
+    const renamed: { from: string; to: string }[] = [];
+    const heldBy = (from: string): SetAside[] => {
+      try {
+        return asideIn(readJson(from));
+      } catch {
+        const name = `storage-secrets-unopened-${randomUUID()}.json`;
+        const to = path.join(o.userData, name);
+        fs.renameSync(from, to);
+        renamed.push({ from, to });
+        return [{ file: name, without: [] }];
+      }
+    };
+    try {
+      // With nothing to note, the list stays as it is, opened or not.
+      if (!also && gone.length === 0) return;
+      const old = heldBy(unreadFile);
+      const now = also ? heldBy(file) : [];
+      const all = [...old, ...now.filter((k) => !old.some((x) => "data" in x && "data" in k && x.data === k.data))];
+      if (all.length > old.length || (all.length && gone.length) || renamed.length) writeWhole(unreadFile, JSON.stringify(all.map((k) => ({ ...k, without: [...new Set([...k.without, ...gone])] })) satisfies SetAside[]));
+    } catch (e) {
+      // Without the list that names them, nothing would look for the renamed files again.
+      for (const { from, to } of renamed) fs.renameSync(to, from);
+      throw e;
+    }
   };
 
   const write = async (text: string): Promise<boolean> => {
@@ -99,14 +137,38 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
     return encrypted;
   };
 
+  /** The texts set aside, with those of the renamed files that can be opened by now in their files' places. */
+  const setAside = (): { readonly kept: readonly SetAside[]; readonly opened: readonly string[] } => {
+    const opened: string[] = [];
+    const open = (all: readonly SetAside[]): SetAside[] =>
+      all.flatMap((k) => {
+        if (!("file" in k)) return [k];
+        const at = path.join(o.userData, k.file);
+        let held: unknown;
+        try {
+          held = readJson(at);
+        } catch {
+          return [k];
+        }
+        opened.push(at);
+        return open(asideIn(held).map((x) => ({ ...x, without: [...x.without, ...k.without] })));
+      });
+    try {
+      return { kept: open(asideIn(readJson(unreadFile))), opened };
+    } catch {
+      return { kept: [], opened }; // not to be opened now: it stays as it is
+    }
+  };
+
   /** `text` with the credentials set aside before, of the services it has none of, once they can be read. */
   const withUnread = async (text: string | null): Promise<string | null> => {
-    const kept = setAside();
-    if (kept.length === 0) return text;
+    const { kept, opened } = setAside();
+    if (kept.length === 0 && opened.length === 0) return text;
     let all: Record<string, unknown> = Object.fromEntries(Object.entries(credentialsIn(text)).filter(([, v]) => v));
     const still: SetAside[] = [];
     for (const k of [...kept].reverse()) {
       try {
+        if ("file" in k) throw new Error("not opened");
         const old = credentialsIn(k.encrypted ? await o.box.decrypt(Buffer.from(k.data, "base64")) : k.data);
         const has = servicesIn(JSON.stringify(all));
         all = { ...all, ...Object.fromEntries(Object.entries(old).filter(([name, v]) => v && !has.has(serviceOf(name)) && !k.without.includes(serviceOf(name)))) };
@@ -114,12 +176,13 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
         still.unshift(k);
       }
     }
-    if (still.length === kept.length) return text;
+    if (still.length === kept.length && opened.length === 0) return text;
     const both = Object.keys(all).length ? JSON.stringify(all) : null;
     try {
       if (both) await write(both);
       if (still.length) writeWhole(unreadFile, JSON.stringify(still));
       else fs.rmSync(unreadFile, { force: true });
+      for (const at of opened) fs.rmSync(at, { force: true });
     } catch {
       // Tried again at the next start.
     }
@@ -172,6 +235,7 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
           if (text === null) {
             fs.rmSync(file, { force: true });
             fs.rmSync(unreadFile, { force: true });
+            for (const name of fs.existsSync(o.userData) ? fs.readdirSync(o.userData) : []) if (UNOPENED_FILE.test(name)) fs.rmSync(path.join(o.userData, name), { force: true });
             known = null;
             return { kept: false, encrypted: false };
           }

@@ -19,6 +19,9 @@ This is no port iteration, so it names no solidcraft commit.
 - **Local Git (library): a save whose commit failed is not replaced by a variant.** After a failed pre-commit hook the files
   are on disk but in no commit. Only a save that holds everything in them may replace them; another variant of the same
   design is refused.
+- **Desktop app: a sign-in file that can't be opened is kept.** Connecting and disconnecting a storage service while
+  `storage-secrets.json` could not be opened lost the other sign-ins. The file is now renamed and set aside, and its
+  sign-ins come back once it can be opened.
 
 ## v0.20.0 (2026-12-30): unsaved work and open designs survive a crash
 

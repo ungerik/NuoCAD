@@ -168,6 +168,44 @@ describe("the desktop edition's storage credentials", () => {
     expect(JSON.parse((await createStorageSecrets({ userData: dir, box: keychain }).load()).text!)).toEqual({ githubToken: "g" });
   });
 
+  // The page reads at the start, and a service connected and disconnected after that must not end the other sign-ins.
+  // Root opens every file, so there is nothing to test for it.
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("keeps a file it can't even open, and has its sign-ins back once it can", async () => {
+    const dir = tmp();
+    const start = async () => { const s = createStorageSecrets({ userData: dir, box: keychain }); return { s, read: await s.load() }; };
+    const setMode = (mode: number, which: RegExp) => { for (const f of fs.readdirSync(dir)) if (which.test(f)) fs.chmodSync(path.join(dir, f), mode); };
+    await createStorageSecrets({ userData: dir, box: keychain }).save(JSON.stringify({ githubToken: "g", dropboxToken: "old", gdriveToken: "d" }));
+    setMode(0, /./);
+    const first = await start();
+    expect(first.read).toMatchObject({ text: null, problem: expect.stringContaining("could not be read") });
+    expect(await first.s.save(JSON.stringify({ dropboxToken: "new" }))).toEqual({ kept: true, encrypted: true });
+    await first.s.save("{}"); // disconnected from Dropbox: its old sign-in must not come back
+    // Still closed at the next start: what is connected there works, and joins the others later.
+    const second = await start();
+    expect(second.read).toEqual({ text: null });
+    await second.s.save(JSON.stringify({ onedriveToken: "o" }));
+    // The list of what was set aside can't be opened either, nor the new file.
+    setMode(0, /./);
+    const third = await start();
+    await third.s.save(JSON.stringify({ s3AccessKeyId: "id" }));
+    await third.s.save("{}");
+    setMode(0o600, /./);
+    expect(JSON.parse((await start()).read.text!)).toEqual({ githubToken: "g", gdriveToken: "d", onedriveToken: "o" });
+    expect(fs.readdirSync(dir)).toEqual(["storage-secrets.json"]);
+  });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("forgets the files it could not open too", async () => {
+    const dir = tmp();
+    await createStorageSecrets({ userData: dir, box: keychain }).save(CREDENTIALS);
+    fs.chmodSync(file(dir), 0);
+    const secrets = createStorageSecrets({ userData: dir, box: keychain });
+    await secrets.load();
+    await secrets.save(JSON.stringify({ dropboxToken: "new" }));
+    expect(fs.readdirSync(dir)).toHaveLength(3);
+    expect(await secrets.save(null)).toEqual({ kept: false, encrypted: false });
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("never asks the keychain for having nothing to keep", async () => {
     const dir = tmp();
     let asked = 0;
