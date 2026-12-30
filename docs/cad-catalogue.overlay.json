@@ -51144,7 +51144,7 @@
         "tool_sheet: faces, the tool face and tool_faces (of the same body) as they are, not extended",
         "tool: {body} and tool_bodies, whole bodies that cut along all their faces and stay in the design (the piece inside the first one first); each cuts every piece",
         "sketch with line, or curves joined end to end, swept along the sketch's normal; extend: false keeps an open chain to its drawn length (default true)",
-        "the first piece keeps the body's name and everything that refers to it; keep_name_at: [x, y, z] gives that to the piece the point is in",
+        "the largest piece keeps the body's name and everything that refers to it, as it was at the first split; the part inside keeps it where a whole solid cuts, and the first piece of a surface body does; keep_name_at: [x, y, z] gives that to the piece the point is in. The other pieces follow in order",
         "body_name or body_names: what the new bodies are called, in order; default <body> (1), <body> (2), ...",
         "a surface body, by a plane, a body or sketch curves",
         "faces along the cut are <step>:cut, <step>:cut(2) by the second plane, <step>:cut(<curve id>) by a curve, <step>:cut(<face role>) by a face of a body; the other faces keep their roles",
@@ -51607,7 +51607,7 @@
             "items": {
               "type": "number"
             },
-            "description": "a point, mm, in the piece that keeps the body's name"
+            "description": "a point, mm, in the piece that keeps the body's name (default: the largest piece, or the part inside a whole solid that cuts)"
           },
           "body_name": {
             "type": "string",

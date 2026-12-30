@@ -1632,6 +1632,7 @@ are as of `99b01fec5`. What was ported since is in `CHANGELOG.md`.
 - **#40156 (5928646419)** | high value | S | bug | changes replay | src/ops/splitbody.ts:252 (splitGroups) and src/ops/replay.ts:7239-7417 (splitBody)
   - Now: With no keep_name_at NuoCAD gives the body name to the first group, which is the piece on the + side of the cut, however small.
   - Change: solid.split_body without `keep_name_at`: the piece of the largest volume keeps the body name, and with it its material, looks and maker; where a whole solid is the cutter, the piece inside it keeps the name as now. Ties keep the present order. Steps saved before have their pieces recorded (decided.pieces) and keep their names; a step saved without that record needs the old order.
+  - **Ported 2026-12-30.**
 - **#41105 (314bcf654d)** | high value | M | bug | src/sketch/profiles.ts:1292 (profileByCurves) and src/ops/replay.ts:10573 (profileDecision)
   - Now: NuoCAD finds a saved profile only by its exact set of curves, so a hole moved over the edge of the plate makes the extrude fail ("no profile is bounded by exactly ..."); upstream now cuts a notch there.
   - Change: Record with each picked profile the curves of its holes, loop by loop. When no profile has exactly the recorded curves any more, take the regions that lie inside the recorded outline and outside every recorded hole, joined into one profile. A 20 mm hole moved over a plate edge then leaves a notch. Only a step that fails today changes, so no saved shape moves.

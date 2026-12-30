@@ -248,6 +248,14 @@ export function splitGroups(lumps: readonly SplitLump[], had: number, cells: boo
   return [...first, ...further];
 }
 
+/** `groups` with the largest first, the others in the order they had, for the piece that keeps the name of a solid (upstream
+ *  #40156 at ca999a7d371d). Of pieces as large as each other, to a millionth, the first in that order stays it. */
+export function largestFirst(lumps: readonly SplitLump[], groups: readonly number[][]): number[][] {
+  const sizes = groups.map((g) => g.reduce((sum, i) => sum + lumps[i]!.size, 0)), most = Math.max(...sizes);
+  const at = sizes.findIndex((s) => s >= most * (1 - 1e-6));
+  return at > 0 ? [groups[at]!, ...groups.slice(0, at), ...groups.slice(at + 1)] : [...groups];
+}
+
 /** What a split records of the piece made of the lumps `group`. */
 export function splitPiece(lumps: readonly SplitLump[], group: readonly number[]): SplitPiece {
   const own = group.map((i) => lumps[i]!), main = [...own].sort(byPlace)[0]!;

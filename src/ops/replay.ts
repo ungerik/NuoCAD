@@ -42,7 +42,7 @@ import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { fullRoundError, isFullRound } from "./fullRound.js";
 import { blendContinuity, blendSeams, boundaryContinuity, CORNER_TRIMS, cornerSide, networkEntries, ruledMode } from "./surfaceshape.js";
 import { shellOptions } from "./shell.js";
-import { MAX_SPLIT_PIECES, parseSplitPlane, recordedGroups, recordedPieces, splitBodyError, splitBy, splitGroups, splitPiece, splitRefList, turnedRound, type SplitPiece } from "./splitbody.js";
+import { largestFirst, MAX_SPLIT_PIECES, parseSplitPlane, recordedGroups, recordedPieces, splitBodyError, splitBy, splitGroups, splitPiece, splitRefList, turnedRound, type SplitPiece } from "./splitbody.js";
 import { CROWN_MAX, CROWN_MIN, cuttingPlane, extendUpTo, keepPoints, OFFSET_TOLERANCE, parseEdgeRefs, parseFaceRefs, patchContinuity, patchPoints, namesFaces, SURFACE_MODIFIERS, SURFACE_TOOLS, surfaceRefList, surfaceToolRefs, trimTool } from "./surfacetools.js";
 import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, regionCentroid, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
@@ -7295,6 +7295,8 @@ export class Replayer {
     const cuts: SplitCut[] = [];
     /** The whole bodies it cuts with, as they are called now: a refusal names them. */
     const toolNames: string[] = [];
+    /** Whether a solid is among them. */
+    let wholeSolid = false;
     const cutKey: unknown[] = [];
     const facing: (Vec3 | null)[] = [];
     const cutRole = (of?: string) => `${step.stepId}:cut${of === undefined ? "" : `(${of})`}`;
@@ -7374,6 +7376,7 @@ export class Replayer {
           if (seen.includes(tool.maker)) return fail(`\`${tool.name}\` is a splitting tool twice`);
           seen.push(tool.maker);
           toolNames.push(tool.name);
+          wholeSolid ||= !this.isSurface(tool.body);
           const several = by.bodies.length > 1;
           // One surface body cuts a solid as its picked faces do, and is refused in the same words.
           const sheet = !several && solid && this.isSurface(tool.body);
@@ -7433,7 +7436,11 @@ export class Replayer {
         return outcome(kept, { split: { pieces, fresh: false, facing }, ...(more ? { warning: `${self} falls into more pieces than when it was split: each new one stays with the piece next to it (edit the split to make bodies of them)` } : {}) });
       }
       if (by.kind === "planes" && by.several) together(lumps);
-      const groups = splitGroups(lumps, had, by.kind === "planes" && by.several);
+      const inOrder = splitGroups(lumps, had, by.kind === "planes" && by.several);
+      // A whole solid that cuts says which piece is meant, the part inside it, and so does `keep_name_at`. An open sheet's
+      // pieces have no volume.
+      const byOrder = !solid || nameAt !== undefined || (by.kind === "bodies" && wholeSolid);
+      const groups = byOrder ? inOrder : largestFirst(lumps, inOrder);
       if (groups.length > MAX_SPLIT_PIECES) throw new KernelFailure("split", `a split can make at most ${MAX_SPLIT_PIECES} bodies`, `${groups.length} pieces`);
       const pieces = groups.map((g): SplitMade => ({ record: splitPiece(lumps, g), made: joined(g) }));
       if (pieces.length < 2) throw new KernelFailure("split", "the tool does not split the body", "one piece");

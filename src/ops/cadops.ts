@@ -1373,6 +1373,12 @@ export function builtDesign(ops: PilotCadOps): Pick<ReplayState, "bodies" | "ske
   return replayStateOf(ops);
 }
 
+/** Which side of its cuts each piece of a split lies on, `+` or `-` per cut, the piece that keeps the name first: for a
+ *  converter as builtDesign is. */
+export function splitSides(ops: PilotCadOps, stepId: string): readonly string[] {
+  return recordedPieces(foldedOf(ops).steps.find((s) => s.stepId === stepId)?.decided)?.map((p) => p.key) ?? [];
+}
+
 /** A body as a step left it (bodySteps): the step that made it, its shape and names, what it was built from (the body
  *  before the step and each body the step used up, as the steps before left them; for the faces an Unstitch took out, the
  *  body it took them out of), the makers of the bodies the step read for it and kept (the tools a combine kept, the body
@@ -2272,8 +2278,9 @@ export class PilotCadOps implements CadOps {
       })),
     /**
      * Upstream solid.split_body: `body` cut into separate bodies by a plane (`plane`), several at once (`trim_planes`), a
-     * face, its surface extended or as it is, whole bodies (`tool`) or curves of a `sketch`. The first piece stays the
-     * body: it keeps the name, unless `keep_name_at` puts that on another piece. Each other piece is a body of a
+     * face, its surface extended or as it is, whole bodies (`tool`) or curves of a `sketch`. The largest piece stays
+     * the body: it keeps the name, unless `keep_name_at` puts that on another piece or a whole solid cuts, whose inside
+     * keeps it (the first piece of a surface body, which has no volume). Each other piece is a body of a
      * solid.split_piece step of its own, named by `body_names` or `<body> (n)`, in one unit with the split. With
      * `trim_piece` only that piece of `trim_planes` is kept, as the body. Tried first: a tool that does not split the body
      * is refused and nothing lands.

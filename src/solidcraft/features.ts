@@ -4,7 +4,7 @@
 
 import { IDENTITY_MAT, isIdentityMat, mulMat, rotationMat, translationMat } from "../geom/placement.js";
 import type { Vec3 } from "../geom/types.js";
-import { builtDesign, type OpResult, type ProfileView } from "../ops/cadops.js";
+import { builtDesign, splitSides, type OpResult, type ProfileView } from "../ops/cadops.js";
 import { LeftOut, matrixOf, unique, vec3, worldAxis, type Context, type Expression } from "./context.js";
 import { isObject, meshOfBlob, objects, plyOf, strings, text, type Json } from "./file.js";
 import type { PickRef } from "./picks.js";
@@ -581,6 +581,35 @@ const pattern: Converter = (c, x) => {
   }
 };
 
+/** The place of the piece that keeps the name among those the tool gives, as a Split Body of the file has it: the first,
+ *  or since solidcraft 0.77 the one it recorded (`name_kept_by`, #40156), its largest when it was made. Null for one it
+ *  recorded by a face, which NuoCAD's own rule finds as well. */
+function keptPlace(x: Json): number | null {
+  const record = list(list(x["name_kept_by"])[0])[1];
+  if (record === undefined) return 0;
+  const at = /^piece:(\d+)$/.exec(String(record));
+  return at ? Number(at[1]) : null;
+}
+
+/** Runs a Split Body that leaves the name on the piece at `place` of the tool's order, where NuoCAD's own rule would have
+ *  put it on another (`null`: its own rule). */
+function splitKeeping(c: Context, params: Params, place: number | null, component?: string): OpResult | string {
+  const r = c.attempt("solid.split_body", params, component);
+  if (typeof r === "string" || place === null) return r;
+  // The tool gives the pieces it faces first; what the largest came before keeps that order among the others.
+  const largest = splitSides(c.ops, r.feature!)[0]?.startsWith("-") ? 1 : 0;
+  if (r.created_bodies.length > 1 ? place > 0 || !largest : place === largest) return r;
+  const bodies = builtDesign(c.ops).bodies, piece = bodies.get(r.created_bodies[0]!)?.body;
+  const others = [String(params["body"]), ...r.created_bodies.slice(1)].map((n) => bodies.get(n)?.body);
+  const faces = piece ? c.kernel.topology(piece).faces : [];
+  for (const i of faces.keys()) {
+    const at = c.kernel.faceInside(piece!, i);
+    if (!at || others.some((b) => b && c.kernel.holds(b, at))) continue;
+    return c.takeBack() ? c.attempt("solid.split_body", { ...params, keep_name_at: at }, component) : r;
+  }
+  return r;
+}
+
 const split: Converter = (c, x) => {
   const params: Params = { body: c.body(x["body"]) };
   if (present(x["sketch"]) || present(x["tool"])) idle(x, "plane");
@@ -606,9 +635,11 @@ const split: Converter = (c, x) => {
   } else params["plane"] = c.plane(x["plane"]);
   if (present(x["keep_name_at"])) params["keep_name_at"] = x["keep_name_at"];
   const names = c.bodyNames;
-  let r: OpResult | string = names.length ? c.attempt("solid.split_body", { ...params, body_names: names.map((n) => n ?? "") }) : "name";
+  const kept = present(x["keep_name_at"]) ? null : keptPlace(x);
+  let r: OpResult | string = names.length ? splitKeeping(c, { ...params, body_names: names.map((n) => n ?? "") }, kept) : "name";
   // Another number of pieces than upstream had, or a name that is taken.
-  if (typeof r === "string") r = c.run("solid.split_body", params);
+  if (typeof r === "string") r = splitKeeping(c, params, kept);
+  if (typeof r === "string") throw new LeftOut(r);
   c.madeBodies(r, names);
   c.putWith(String(params["body"]), r.created_bodies);
 };
@@ -910,7 +941,7 @@ function separate(c: Context, body: string, names: (string | undefined)[], depth
   const upstream = root ?? [...c.makers].find(([, maker]) => maker === held.maker)?.[0] ?? body;
   const next = names.shift() ?? Array.from({ length: MAX_PIECES }, (_, i) => `${upstream} (${i + 1})`).find((n) => !c.makers.has(n));
   // In the body's own component, which a feature of another one can have cut it in.
-  const r = gap ? c.attempt("solid.split_body", { body, plane: gap, ...(next !== undefined ? { body_names: [next] } : {}) }, held.component) : "";
+  const r = gap ? splitKeeping(c, { body, plane: gap, ...(next !== undefined ? { body_names: [next] } : {}) }, 0, held.component) : "";
   if (typeof r === "string") {
     c.note(`the body ${JSON.stringify(upstream)} is in ${lumps.length} pieces, which solidcraft keeps as bodies of their own and NuoCAD as one`);
     return;

@@ -180,6 +180,12 @@ export class Context {
     if (r.ok) this.done--;
     return r.ok;
   }
+  /** Takes back the last step, one of the current feature, so that it can be run in another way. */
+  takeBack(): boolean {
+    if (!this.undo()) return false;
+    this.steps.get(Number(this.current["id"]))?.pop();
+    return true;
+  }
   /** Takes back the steps of the current feature made since `mark`. */
   backTo(mark: number): void {
     while (this.done > mark && this.undo());

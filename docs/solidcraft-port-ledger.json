@@ -5177,7 +5177,7 @@
       "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "0b976da3bc24: every tool ported: plane, trim_planes with trim_piece, tool (extended, tool_plane, faces, whole bodies with tool_bodies), sketch line and curves with extend; keep_name_at, body_name(s); planes, faces and bodies named by step; each further piece is a solid.split_piece step, so references outlive renames and earlier edits; tool_body_features, whole_curves and the feature name refused; ca999a7d371d: No parameter changed, but the default of `keep_name_at` did (#40156): the largest piece keeps the name, or the part inside a solid that cuts whole. To port. #40569 (pieces that appear later take material and looks) NuoCAD has; #39534 and #43901 are sheet metal."
+      "notes": "0b976da3bc24: every tool ported: plane, trim_planes with trim_piece, tool (extended, tool_plane, faces, whole bodies with tool_bodies), sketch line and curves with extend; keep_name_at, body_name(s); planes, faces and bodies named by step; each further piece is a solid.split_piece step, so references outlive renames and earlier edits; tool_body_features, whole_curves and the feature name refused; ca999a7d371d: No parameter changed, but the default of `keep_name_at` did (#40156): the largest piece keeps the name, or the part inside a solid that cuts whole. To port. #40569 (pieces that appear later take material and looks) NuoCAD has; #39534 and #43901 are sheet metal.; ca999a7d371d: ported (#40156): the largest piece of a solid keeps the name for new splits (largestFirst in src/ops/splitbody.ts), or the part inside a whole solid that cuts; recorded pieces stay; solidcraft files keep theirs through name_kept_by"
     },
     {
       "id": "solid.split_face",
@@ -6867,7 +6867,7 @@
       "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "0b976da3bc24: as solid.split_body; the pieces are recorded in the step (decided.pieces, facing) and matched again on replay by faces, side and place; ca999a7d371d: No parameter changed, but the default of `keep_name_at` did (#40156): the largest piece keeps the name, or the part inside a solid that cuts whole. To port. #40569 (pieces that appear later take material and looks) NuoCAD has; #39534 and #43901 are sheet metal. The other key that moved is upstream's own saved replay state or a type name, not a parameter of NuoCAD."
+      "notes": "0b976da3bc24: as solid.split_body; the pieces are recorded in the step (decided.pieces, facing) and matched again on replay by faces, side and place; ca999a7d371d: No parameter changed, but the default of `keep_name_at` did (#40156): the largest piece keeps the name, or the part inside a solid that cuts whole. To port. #40569 (pieces that appear later take material and looks) NuoCAD has; #39534 and #43901 are sheet metal. The other key that moved is upstream's own saved replay state or a type name, not a parameter of NuoCAD.; ca999a7d371d: ported (#40156): the largest piece of a solid keeps the name for new splits (largestFirst in src/ops/splitbody.ts), or the part inside a whole solid that cuts; recorded pieces stay; solidcraft files keep theirs through name_kept_by"
     },
     {
       "id": "SplitFace",

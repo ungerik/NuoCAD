@@ -15,6 +15,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   off to one side. A picture taken with a camera of its own is as before.
 - **Hidden entities of a DXF stay out of the sketch** (#37690): entities the drawing marks as not visible (group 60 = 1), such as
   the unused states of a dynamic block, are left out, inside blocks too. Sketches already inserted keep what they have.
+- **Split Body leaves the name on the largest piece** (#40156): a new split of a solid without `keep_name_at` gave the
+  body's name, and everything that refers to the body, to the piece on the plane's front side, however thin. Where a whole
+  solid cuts, the part inside it keeps the name as before; pieces of a surface body go by order. Splits in saved
+  designs keep their pieces. Reading and writing solidcraft files keeps which piece has the name, old files' rule
+  included.
 
 ### Pin moved to ca999a7d (2026-12-30)
 
