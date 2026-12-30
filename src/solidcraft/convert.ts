@@ -5,6 +5,7 @@
 import { framePoint } from "../geom/frame.js";
 import type { Frame, Vec3 } from "../geom/types.js";
 import { dot, sub } from "../geom/vec3.js";
+import { restartsOf } from "../kernel/restarts.js";
 import type { GeometryKernel, Vec2 } from "../kernel/types.js";
 import { builtDesign, type PilotCadOps } from "../ops/cadops.js";
 import { unitInfo } from "../ops/expr.js";
@@ -47,6 +48,9 @@ const DEG = 180 / Math.PI;
 /** How long to wait for a sketch solver that crashed to be there again (ms), and how often to look. */
 const SOLVER_WAIT = 25, SOLVER_LOOKS = 200;
 
+/** How often in a row the kernel may crash on what is converted already before the conversion goes on without it. */
+const KERNEL_LOOKS = 20;
+
 /** How often a long conversion says how far it is (ms). */
 const TELL_EVERY = 500;
 
@@ -59,19 +63,46 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
 
   const reasonOf = (e: unknown): string => (e instanceof LeftOut || e instanceof SolverGone ? e.message : `it could not be read (${errorText(e)})`);
 
-  /** Converts a feature. Where the solver does not take its sketch, once more without what would have to be solved; and as
+  const kernelGone = (): boolean => (restartsOf(kernel)?.crashed ?? null) !== null || ops.outdated;
+  /** Starts the kernel again where it crashed, and builds what is converted so far on it anew; false when that fails. */
+  const kernelBack = async (): Promise<boolean> => {
+    for (let look = 0; kernelGone(); look++) {
+      if (look === KERNEL_LOOKS) return false;
+      try {
+        await restartsOf(kernel)?.restart();
+      } catch {
+        return false;
+      }
+      if (ops.outdated) ops.rebuild();
+    }
+    return true;
+  };
+
+  /** Converts a feature. One that crashes the kernel is tried once more on a new one. Where the solver does not take its sketch, once more without what would have to be solved; and as
    *  often as it takes while the solver only starts again after a crash. */
   const feature = async (x: Json, type: string, convert: (c: Context, x: Json) => void): Promise<boolean> => {
     const mark = c.mark;
+    let kernelCrashed = false;
     for (let look = 0; look < SOLVER_LOOKS; look++) {
       const crashes = ops.solverCrashes;
       let took: string | null;
       try {
+        await kernelBack();
         convert(c, x);
         separatePieces(c, x);
+        if (kernelGone()) throw new LeftOut("OpenCascade crashed on it");
         for (const u of c.reads.unread(x)) c.note(unreadNote(u));
         return true;
       } catch (e) {
+        if (kernelGone()) {
+          if (await kernelBack()) c.backTo(mark);
+          if (!kernelGone() && !kernelCrashed) {
+            kernelCrashed = true;
+            continue;
+          }
+          leave(nameOf(x), type, "OpenCascade crashed on it");
+          return false;
+        }
         if (!(e instanceof SolverGone)) {
           leave(nameOf(x), type, reasonOf(e));
           return false;
@@ -144,10 +175,10 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
   }
 
   c.current = {};
-  moveBodies(c, part);
-  addPlacements(c, part);
-  addLooks(c, part);
-  addCanvases(c, part);
+  for (const add of [moveBodies, addPlacements, addLooks, addCanvases]) {
+    add(c, part);
+    await kernelBack();
+  }
   leaveTheRest(c, leave);
   if (file.format > SOLIDCRAFT_FORMAT) c.note(`the file is of format ${file.format}, newer than the ${SOLIDCRAFT_FORMAT} NuoCAD was written for: check the design against solidcraft`, { name: "The file" });
   checkBodies(c);

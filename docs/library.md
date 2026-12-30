@@ -76,11 +76,15 @@ import { loadCadRuntime, readProject } from "nuocad";
 const read = readProject(new Uint8Array(fs.readFileSync("plate.nuocad")));
 if (!read.ok) throw new Error(read.error.what);
 const runtime = await loadCadRuntime(); // under Node both .wasm files are found by themselves
-runtime.handle({ kind: "open", log: read.project.log });
-const measured = runtime.handle({ kind: "measure" });
+await runtime.request({ kind: "open", log: read.project.log });
+const measured = await runtime.request({ kind: "measure" });
 ```
 
-`handle` answers every request synchronously with a value and never throws. For `file.convert` and `design.convert` (a
+`request` answers every request with a value and never throws. The value is there at once, unless OpenCascade crashed: then
+it is a promise, while the kernel starts again, the design is built anew and the request is tried once more. A change that
+crashes it again is refused with `KernelFailed` and nothing changed, and what is asked meanwhile is answered afterwards, in
+order. Every session is pushed `kernel.restarted`. `handle` is the same without that: always synchronous, and after a crash it
+refuses whatever needs a solid, until a `request`. For `file.convert` and `design.convert` (a
 solidcraft design), which are asynchronous, `handle` answers a `failed` value pointing to `aside`. Call
 `runtime.aside(req)` instead: it returns a `Promise<Response>` for those and `null` for every other request. A custom
 in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `aside`, in which case it converts
@@ -120,7 +124,7 @@ const runtime = await loadCadRuntime({}, { kernel: initReplicadKernel() });
 ```
 
 In a worker: `serveRuntime({}, { kernel: initReplicadKernel({ locateFile: () => occt }) })`, with `occt` the address of
-`replicad-opencascadejs/wasm`. `nuocad-mcp` and `nuocad-bridge` take `NUOCAD_KERNEL=replicad`, and NuoCAD's own app the
+`replicad-opencascadejs/wasm`. This kernel does not start again after a crash. `nuocad-mcp` and `nuocad-bridge` take `NUOCAD_KERNEL=replicad`, and NuoCAD's own app the
 address `?kernel=replicad`. NuoCAD's agent plugin can't: it installs no replicad.
 
 ## Read-only React viewer
@@ -255,6 +259,9 @@ In the browser, storage credentials stay in memory unless the user ticks Remembe
 also holds the tokens and S3 keys in plain text in the configured preferences storage. With `storage: null`
 they last only for the page's lifetime. This option controls settings. Designs in the Browser Workspace use
 the origin's private file system (OPFS) separately.
+
+NuoCAD's own app keeps a copy of a design with unsaved changes in case of a crash (Preferences › General). A mounted
+NuoCAD does not: the host keeps its designs. The setting is dimmed there.
 
 ```ts
 mountNuoCAD(el, { runtime, preferences: { key: "myapp:nuocad", defaults: { length_decimals: 3 } } });

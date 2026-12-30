@@ -145,7 +145,11 @@ does not see how much of the module's memory a small object stands for. `ModuleK
 gone does nothing.
 
 **After a crash.** A trap (WebAssembly's word for an illegal access or a stack that ran over) ends the instance and with it
-every session and id. Releasing and closing then do nothing. No body survives; the app needs a reload, as today.
+every session and id. Releasing and closing then do nothing. No body survives. A kernel that knows where its module comes from (`initKernel`,
+`initModuleKernel`, or `reload` given to `ModuleKernel`) starts again with `restart()`: a new instance and session, without
+bodies, from the compiled file it kept. `crashed` says how it ended, `restarted` how often it began again, and a body from
+before is refused as not of this kernel. Until then it refuses every call. Whoever keeps a design builds it anew:
+`CadRuntime.request` does all of it, `PilotCadOps.rebuild` the last part (`src/kernel/restarts.ts`).
 
 ## Exact bodies and mesh bodies
 

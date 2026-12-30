@@ -223,7 +223,7 @@ export const LIMIT_EPS_MM = 1e-6;
 const EMPTY = { min_mm: null, max_mm: null, allowances_mm: 0, measured: null, along: null, nominal_mm: null, worst_mm: null, margin_mm: null, shortest_mm: null, overlap_mm3: null, from: null, to: null, a_side: null, b_side: null } as const;
 
 /** Each requirement step on the path, evaluated against the design `state` leaves. */
-export function evaluateRequirements(state: Omit<ReplayState, "requirements">, folded: Folded, rp: GapReads & Pick<Replayer, "placedBody">): RequirementVerdict[] {
+export function evaluateRequirements(state: Omit<ReplayState, "requirements">, folded: Folded, rp: GapReads & Pick<Replayer, "placedBody" | "crashes">): RequirementVerdict[] {
   const out: RequirementVerdict[] = [];
   const status = new Map(state.steps.map((s) => [s.stepId, s]));
   // A step that did not build leaves the design other than the log says: nothing measured on it is evidence.
@@ -280,7 +280,10 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
     // Between every place of a and every place of b (step A1: a component placed twice holds its bodies twice), within
     // one copy of a component that holds both (sameCopy): the requirement holds when it holds for each pair, and the
     // verdict is the worst pair's.
-    const measure = (an: string, bn: string): RequirementVerdict => {
+    const own = () => `requirement ${JSON.stringify([step.stepId, step.command, p])}`;
+    const measure = (an: string, bn: string): RequirementVerdict =>
+      rp.crashes.knows(own) ? verdict({ status: "unknown", why: "OpenCascade crashes on measuring it, so NuoCAD no longer does: amend the requirement to have it measured again" }) : rp.crashes.during(own, () => measured(an, bn));
+    const measured = (an: string, bn: string): RequirementVerdict => {
       let v: RequirementVerdict;
       if (step.command === "requirement.no_overlap") {
         let pair;

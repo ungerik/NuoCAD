@@ -178,7 +178,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       process.stderr.write(`${file}: ${summaryOf(c.report)}\n${[...left, ...differ].join("").replace(/[^\P{Cc}\n]/gu, "?")}`);
     }
     if (log !== null) {
-      const opened = runtime.handle({ kind: "open", log, ...(project ? { assets: assetsOf(project) } : {}) });
+      const opened = await runtime.request({ kind: "open", log, ...(project ? { assets: assetsOf(project) } : {}) });
       if (opened.kind !== "opened" || !opened.ok) return `${file}: ${opened.kind === "opened" && !opened.ok ? opened.error.what : "not opened"}`;
     }
     const exclude = tools ? DEFAULT_TOOLS.filter((t) => !tools.includes(t)) : [];

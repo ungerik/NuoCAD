@@ -777,6 +777,10 @@ export interface AppState {
   inspectSketch(sketch: string): Promise<Result<SketchInspected>>;
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
   fetchLog(): Promise<{ ok: true; log: string; revision: number; assets: Readonly<Record<string, Uint8Array>> } | { ok: false; error: ErrorBase }>;
+  /** The log as it is now, for the copy kept of unsaved changes (src/ui/autosave.ts): it waits for no change that is
+   *  queued and does not count as busy, so nothing the person does meanwhile is held up. null while it can't be read, and
+   *  when another design took the place of the one shown. */
+  readLog(assets: boolean): Promise<{ readonly log: string; readonly revision: number; readonly assets: Readonly<Record<string, Uint8Array>> } | null>;
   setDoc(doc: DocFile): void;
   /** Starts a replay of the open design's log, or of a log file (`log`, from file `source`), showing the empty design. */
   beginReplay(log?: { text: string; source: string; assets?: Readonly<Record<string, Uint8Array>> }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
@@ -1041,7 +1045,9 @@ export const useStore = create<AppState>()((set, get) => {
           if (client !== fresh) return;
           // A status only, not a line of the message log each time.
           if (p.kind === "design.converting") set({ status: { text: `Converting from solidcraft: ${p.done} of ${p.features} features…`, error: false, at: Date.now() } });
-          if (p.kind !== "revision") return;
+          if (p.kind === "kernel.restarted") get().say("OpenCascade, which builds the solids, crashed and was started again. The design is as it was before");
+          // Started again, the kernel can have left out a step that crashes it.
+          if (p.kind !== "revision" && p.kind !== "kernel.restarted") return;
           pushed = enqueue(async () => {
             const r = await fresh.request({ kind: "snapshot", refresh: true });
             if (client === fresh && r.kind === "snapshot") adopt(r.snapshot);
@@ -1426,6 +1432,11 @@ export const useStore = create<AppState>()((set, get) => {
         if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision, assets: r.assets ?? {} };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
       });
+    },
+
+    async readLog(assets) {
+      const r = await client?.request({ kind: "log", assets });
+      return r?.kind === "log" && !isAnother(r.document) ? { log: r.log, revision: r.revision, assets: r.assets ?? {} } : null;
     },
 
     setDoc(doc) {

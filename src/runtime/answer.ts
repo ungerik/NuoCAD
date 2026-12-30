@@ -122,16 +122,23 @@ function answer(runtime: CadRuntime, held: Held, end: WorkerScope | PortEnd): vo
       void aside?.catch(failed).then((r) => post(end, { nuocad: PROTOCOL, id, body: r } satisfies Envelope<Response>));
       return aside !== null;
     };
-    // handle() answers defects itself; this is the last guard (an answer that cannot be cloned included), so the
+    // request() answers defects itself; this is the last guard (an answer that cannot be cloned included), so the
     // client's waiting promise always resolves.
     const run = () => {
+      const fail = (err: unknown) => {
+        runtime.forgetHeld(session); // the answer that failed to post may have carried meshes
+        post(end, { nuocad: PROTOCOL, id, body: { kind: "failed", error: internal(errorText(err)) } } satisfies Envelope<Response>);
+      };
+      const reply = (r: Response) => end.postMessage({ nuocad: PROTOCOL, id, body: r } satisfies Envelope<Response>);
       try {
         if (held.missing !== null && needsKernel(body)) throw new Error(`OpenCascade did not load: ${held.missing}`);
         if (beside()) return;
-        end.postMessage({ nuocad: PROTOCOL, id, body: runtime.handle(body, session) } satisfies Envelope<Response>);
+        const answered = runtime.request(body, session);
+        // It is there at once unless the kernel crashed and starts again.
+        if (answered instanceof Promise) answered.then(reply).catch(fail);
+        else reply(answered);
       } catch (err) {
-        runtime.forgetHeld(session); // the answer that failed to post may have carried meshes
-        post(end, { nuocad: PROTOCOL, id, body: { kind: "failed", error: internal(errorText(err)) } } satisfies Envelope<Response>);
+        fail(err);
       }
     };
     // Converting a design builds it, which waits for the kernel in its turn (run).

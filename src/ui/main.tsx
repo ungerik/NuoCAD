@@ -16,6 +16,7 @@ import { VISITOR_WORDING } from "./unportedVisitor";
 import { desktop } from "./desktop";
 import { followAddress, openLinkText } from "./openLink";
 import { followUpdates } from "./updates";
+import { offerRecovery, startAutosave } from "./autosave";
 
 const NUOCAD_COM_RELEASE = import.meta.env.VITE_LEGAL_LINKS === "nuocad.com";
 
@@ -23,12 +24,16 @@ export function start(runtime: Worker): void {
   // Before the app first renders, so no control shows the developer wording first. The desktop app built for GitHub
   // Releases words it for users too; a local package keeps the developer wording (the electron-edition plan, decision 7).
   if (NUOCAD_COM_RELEASE || import.meta.env.VITE_DESKTOP_RELEASE === "github") setUnportedWording(VISITOR_WORDING);
+  // Unsaved changes are kept in case of a crash: the app's own, as an app that embeds NuoCAD has its own way to keep designs.
+  startAutosave();
   const mounted = mountNuoCAD(document.getElementById("root")!, { runtime });
   // The gallery's list (each demo's calls and picture) is not needed for the first render: it comes once the app drew.
   const listed = mounted.ready.then(() => import("./demoCatalog")).then(
     (m) => setDemoCatalog(m.appDemos()),
     () => useStore.getState().say("The demos did not load. Reload the page to see them.", true),
   );
+  // What was left unsaved last time. A page opened for a design link shows that: File › Recover Unsaved Designs… has them.
+  if (location.hash.length <= 1) void mounted.ready.then(offerRecovery);
   // A design link in the page's address (docs/plans/2026-12-27-design-links.md), now or pasted into the tab later.
   followAddress(listed);
   // The desktop edition (src/electron/) is told when the runtime loaded whole or why it did not start, and then hands over

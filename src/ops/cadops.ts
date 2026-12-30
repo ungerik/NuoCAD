@@ -41,6 +41,7 @@ import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { KernelFailure, MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
+import { restartsOf } from "../kernel/restarts.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import { featureCurves, OUTLINE_BEFORE } from "../sketch/link.js";
@@ -66,7 +67,7 @@ import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type 
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, pathCurves, sweepOrientationParam } from "./spacePath.js";
 import { DesignStates } from "./designState.js";
-import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
@@ -1469,7 +1470,9 @@ const KERNEL_MEMORY_FULL = 3 * 2 ** 30;
 
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
-  private readonly replayer: Replayer;
+  private replayer: Replayer;
+  /** How often the kernel had started again when the design was built on it (rebuild). */
+  private builtOn: number;
   private folded: Folded = this.log.fold();
   private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
   /** The Section Analysis on show and its undo: view state every client of the document shares, never logged. */
@@ -1529,6 +1532,7 @@ export class PilotCadOps implements CadOps {
 
   constructor(private readonly kernel: GeometryKernel, private readonly solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
+    this.builtOn = this.kernelStarts;
     this.replayer.valueCheck ??= loadedParamsError;
     this.assets = options.assets ?? new AssetStore();
     // A file.import_body or file.import_mesh step reads its file from the design's assets as it replays.
@@ -1548,6 +1552,25 @@ export class PilotCadOps implements CadOps {
     ops.folded = ops.foldOf(ops.log);
     ops.state = ops.replayer.replay(ops.folded);
     return ops;
+  }
+
+  private get kernelStarts(): number {
+    return restartsOf(this.kernel)?.restarted ?? 0;
+  }
+
+  /** Whether the kernel started again since the design was built, so that its bodies are gone (rebuild). */
+  get outdated(): boolean {
+    return this.builtOn !== this.kernelStarts;
+  }
+
+  /** Builds the design anew from its log, after the kernel crashed and started again. The log, the files, undo, the
+   *  results kept for a retry and the section on show stay as they are. */
+  rebuild(): void {
+    this.builtOn = this.kernelStarts;
+    this.replayer = this.replayer.afresh();
+    this.designs.clear();
+    this.folded = this.foldOf(this.log);
+    this.state = this.replayer.replay(this.folded);
   }
 
   /** The time an entry records. */
@@ -6863,6 +6886,11 @@ export class PilotCadOps implements CadOps {
     return [...this.state.consumedBy.keys()].map((maker) => ({ name: this.bodyNameNow(maker, ""), maker })).filter((b) => this.bodyMaker(b.name) === b.maker);
   }
 
+  /** What the kernel measured of a body as it was built. */
+  measuresOf(body: Body): Measures {
+    return this.replayer.measure(body);
+  }
+
   /** How far in mm a body's display mesh may lie from it (Replayer.displayTolerance). */
   displayTolerance(body: Body): number {
     return this.replayer.displayTolerance(body);
@@ -7165,18 +7193,13 @@ export class PilotCadOps implements CadOps {
     return { code: "EvaluationFailed", what: `${command} would be ${ev.status}: ${why}`, recovery: "change the params, or the steps it builds on", sideEffects: "none", context: { status: ev.status, ...(ev.conflict ? { conflict: ev.conflict } : {}) } };
   }
 
-  /**
-   * Runs `run` as one change: each mutation it makes gets `next(intent)` (its intent, the revision before it, an
-   * operationId under the unit's), and its entries are tagged with the unit, so undo takes them back together. A refusal
-   * puts the log, the state and the committed results back as they were before the unit: nothing of it is published.
-   */
-  private inUnit(meta: Meta, run: (next: (intent?: string) => Meta) => Result<OpResult>): Result<OpResult> {
-    const outer = this.unit;
+  /** What puts the log, the design and the committed results back as they are now. */
+  private wayBack(): () => void {
     const mark = this.log.mark();
     const sectionBack = this.section.mark();
     const folded = this.folded, raw = this.rawFolded, state = this.state, activeComp = this._activeComponent;
     const committed = new Map(this.committed);
-    const rollback = (): void => {
+    return () => {
       this.log.rollback(mark);
       sectionBack();
       this.folded = folded;
@@ -7187,6 +7210,16 @@ export class PilotCadOps implements CadOps {
       this.committed.clear();
       for (const [k, v] of committed) this.committed.set(k, v);
     };
+  }
+
+  /**
+   * Runs `run` as one change: each mutation it makes gets `next(intent)` (its intent, the revision before it, an
+   * operationId under the unit's), and its entries are tagged with the unit, so undo takes them back together. A refusal
+   * puts the log, the state and the committed results back as they were before the unit: nothing of it is published.
+   */
+  private inUnit(meta: Meta, run: (next: (intent?: string) => Meta) => Result<OpResult>): Result<OpResult> {
+    const outer = this.unit;
+    const rollback = this.wayBack();
     this.unit = outer ?? meta.operationId;
     let n = 0;
     const next = (intent?: string): Meta => {
@@ -8299,18 +8332,29 @@ export class PilotCadOps implements CadOps {
     if (ahead) this.aheadMint = { key: canonical([id, request, this.log.revision]), preview: this.previewing };
     let r: Result<OpResult>;
     const outermost = this.rawFolded === null;
+    // What a crash of the kernel left of a change is no change: nothing of it lands.
+    const kernel = outermost && !this.draft ? restartsOf(this.kernel) : null;
+    const back = kernel && kernel.crashed === null ? this.wayBack() : null;
     if (outermost) {
       this.rawFolded = this.folded;
       this.folded = this.evaluatedView(this.folded);
     }
     try {
       r = run();
+    } catch (e) {
+      if (back && kernel?.crashed) back();
+      throw e;
     } finally {
       if (ahead) this.aheadMint = null;
       if (outermost) {
         this.folded = this.rawFolded!;
         this.rawFolded = null;
       }
+    }
+    const crash = back && kernel?.crashed;
+    if (crash) {
+      back();
+      return fail(kernelCrashed(id, crash));
     }
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });

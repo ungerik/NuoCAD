@@ -104,6 +104,19 @@ export function kernelFailed(id: string, what: string, fix: string, cause?: stri
   };
 }
 
+/** The kernel crashed on `id`, twice where it was tried again, and `crash` is the engine's word for how. */
+export function kernelCrashed(id: string, crash: string): ErrorBase {
+  crash = crash.replace(/ \(evaluating .*/s, ""); // JavaScriptCore adds the line of code
+  return {
+    code: "KernelFailed",
+    what: `${id}: OpenCascade crashed on it (${crash})`,
+    fix: "try other values, or another way to the same shape",
+    recovery: "nothing was changed, and the design is as it was before",
+    sideEffects: "none",
+    context: { id, crash },
+  };
+}
+
 export function badParams(id: string, path: string, expected: string, got: unknown): ErrorBase {
   const pointer = clip(path); // an unknown key is part of the pointer
   return {

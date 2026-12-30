@@ -21,6 +21,7 @@ import "../storage";
 import { keyNames, setPref, usePrefs } from "../prefs";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
+import { openRecovery, useRecovery } from "../autosave";
 import { effectiveThemeId, selectAppearance, selectTheme } from "../theme/hooks.js";
 import { listThemes, useThemeRegistry } from "../theme/registry";
 import { Menu, type MenuItem } from "./Menu";
@@ -105,6 +106,7 @@ export function AppBar() {
   const doc = useStore((s) => s.doc);
   const dirty = useStore(unsaved);
   const demos = useDemos((d) => d.list.length > 0);
+  const keepsCopies = useRecovery((r) => r.on);
   const legal = useAbout((a) => a.legal);
   const downloads = useAbout((a) => a.downloads);
   const update = useUpdates((u) => u.state);
@@ -137,6 +139,7 @@ export function AppBar() {
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
     { label: "Open…", key: "Ctrl+O", tip: "Open a design from the Browser Workspace, a local .nuocad file or project folder, GitHub, Dropbox, Google Drive, OneDrive or S3", run: () => void loadCommand() },
     ...(demos ? [{ label: "Open Demo Design…", tip: "Open the finished design of a demo as a new, unsaved design, without watching it being built", run: chooseDemoDesign }] : []),
+    ...(keepsCopies ? [{ label: "Recover Unsaved Designs…", tip: "The designs with changes that were not saved when NuoCAD crashed or was closed", run: () => void openRecovery() }] : []),
     { label: "Save", key: "Ctrl+S", tip: "Save the design back to where it was loaded from or last saved; a design not saved yet opens Save As…", run: () => void saveCommand() },
     { label: "Save As…", key: "Ctrl+Shift+S", tip: "Choose where to save the design (Browser Workspace, a local .nuocad file or folder, GitHub, Dropbox, Google Drive, OneDrive or S3) and frame its preview picture", run: () => void saveAsCommand() },
     { label: "Save a Copy Without Sessions…", tip: "Save the design as a new file without the session tracks (the view, picks and dialogs of each sitting), for sharing; this design keeps its file", run: () => void saveCopyWithoutSessions() },

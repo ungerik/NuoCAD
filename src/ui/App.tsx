@@ -28,6 +28,7 @@ import "./styles/index.css";
 import { ChoiceMenu } from "./shell/ChoiceMenu";
 import { CopyLinkWindow } from "./dialogs/CopyLinkWindow";
 import { LinkWindow } from "./dialogs/LinkWindow";
+import { RecoveryWindow } from "./dialogs/RecoveryWindow";
 import { useDemos } from "./dialogs/demosState";
 import { installVoice } from "./voice";
 
@@ -66,6 +67,7 @@ export function App() {
         <LoadDialog />
         <CopyLinkWindow />
         <LinkWindow />
+        <RecoveryWindow />
       </PortalContainerProvider>
     </div>
   );

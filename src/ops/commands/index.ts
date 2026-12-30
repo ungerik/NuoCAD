@@ -16,6 +16,7 @@ import { occurrenceProperties } from "./occurrence.properties.js";
 import { documentMetadata } from "./document.metadata.js";
 import { docOpen, fileSave } from "./file.js";
 import { docLink, docOpenLink } from "./link.js";
+import { docRecover, docRecoveryDiscard, docRecoveryList } from "./recovery.js";
 import { fileSaveMesh } from "./file.save_mesh.js";
 import { fileExportStep } from "./file.export_step.js";
 import { fileInsertStep } from "./file.insert_step.js";
@@ -56,6 +57,9 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   docOpen,
   docLink,
   docOpenLink,
+  docRecoveryList,
+  docRecover,
+  docRecoveryDiscard,
   fileSaveMesh,
   fileExportStep,
   fileInsertStep,

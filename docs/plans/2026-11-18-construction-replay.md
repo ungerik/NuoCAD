@@ -248,8 +248,9 @@ Each step lands with its tests and ends with something a person can try.
   decisions dropped and its step id kept (`appendOp` takes one already), compared against the appended
   replay's fingerprints. It is what would show a port iteration changing snapping or id assignment. It needs
   redo from the log (step 1) and "One operationId per user action" (`TODOS.md`).
-- **Autosave and crash recovery:** entries written to browser storage (OPFS or IndexedDB) as they land. The
-  zip cannot be appended to cheaply, so it stays the save and export form.
+- **Autosave and crash recovery:** built 2026-12-30 as a copy of the unsaved design in IndexedDB, written shortly after
+  each change ([file storage plan](2026-12-21-file-storage.md), 2.7). The zip stays the save and export form. The copy
+  does not hold the session track of the current sitting.
 - **Rolling the history marker** (`timeline.roll_to`, `timeline.rollback`): a port unit of milestone 3; it
   changes the document, a replay does not.
 - **Branch from a replay point** into a variant (`docs/design.md` "Variants"): the log is a tree already, the

@@ -109,6 +109,8 @@ export interface Prefs extends ViewerNavigation {
   /** The desktop app checks GitHub Releases for a newer version by itself (NuoCAD's own, docs/plans/2026-12-20-
    *  electron-edition.md EL5); Help › Check for Updates works either way. */
   readonly check_for_updates: boolean;
+  /** A copy of unsaved changes is kept in the browser and offered after a crash (src/ui/autosave.ts). */
+  readonly keep_unsaved_in_browser: boolean;
 }
 
 /** The Preferences pages: upstream's, and NuoCAD's own Compute (its settings are src/ui/compute.ts's, not fields here).
@@ -217,6 +219,9 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   save_mesh_bodies: { default: "visible", page: null, check: oneOf("selected", "visible", "all") },
   save_mesh_per_body: { default: false, page: null, check: bool },
   check_for_updates: { default: true, page: "General", check: bool },
+  // On, where upstream's is off: upstream's other autosave (autosave_minutes, every five minutes) is on instead, which
+  // NuoCAD does not have. It asks on leaving either way (upstream's keep_unsaved_also_asks, on by default there too).
+  keep_unsaved_in_browser: { default: true, page: "General", check: bool },
 };
 
 const KEYS = Object.keys(FIELDS) as (keyof Prefs)[];

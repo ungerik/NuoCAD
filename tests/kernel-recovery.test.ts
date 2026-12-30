@@ -1,0 +1,340 @@
+// Getting over a crash of the kernel (CadRuntime.request, PilotCadOps.rebuild, src/kernel/restarts.ts): the design outlives
+// the instance of the module that built it, a change whose build crashed lands on the second try or not at all, and a
+// design with a step that crashes still opens. The crashes are real: the module runs into a trap when it is asked to.
+
+import { describe, expect, it } from "vitest";
+import { initKernel } from "../src/kernel/load-module.js";
+import type { ModuleKernel } from "../src/kernel/module.js";
+import { serveLoading, type WorkerScope } from "../src/runtime/answer.js";
+import { RuntimeClient, type Transport } from "../src/runtime/client.js";
+import type { OpCall, Pushed, Request, Response, Snapshot } from "../src/runtime/protocol.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import { heldBodies } from "../src/ops/held.js";
+import { toolContext } from "../src/mcp/context.js";
+import { convertSolidcraft } from "../src/solidcraft/convert.js";
+import { readSolidcraftFile } from "../src/solidcraft/file.js";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { documentOf, extrude, outlines, square, XY } from "./solidcraft-support.js";
+
+import { useStore } from "../src/ui/store.js";
+import { solver } from "./support.js";
+
+type Method = "primitive" | "fillet" | "tessellate" | "distance" | "boolean" | "extrude";
+
+/** A kernel that runs into a trap in `method` as often as `times` says, on the calls that `when` picks. `trapped` counts. */
+async function crashing(method: Method, times: number, when: (...args: never[]) => boolean = () => true) {
+  const kernel = await initKernel(), real = (kernel[method] as (...a: unknown[]) => unknown).bind(kernel);
+  const trap = { kernel, left: times, trapped: 0 };
+  Object.assign(kernel, {
+    [method]: (...args: never[]) => {
+      if (trap.left > 0 && kernel.crashed === null && when(...args)) {
+        trap.left--;
+        trap.trapped++;
+        kernel.request({ op: "fail", how: "trap" });
+      }
+      return real(...args);
+    },
+  });
+  return trap;
+}
+
+const cylinder = (radius: number, name: string, at = 0): OpCall => ({ op: "execute", id: "solid.cylinder", params: { radius, height: 10, base: [at, 0, 0], name } });
+const mutation = (rt: CadRuntime, call: OpCall): Request => ({ kind: "mutate", mutation: { call, intent: "test", expectedRevision: rt.ops.revision } });
+const change = async (rt: CadRuntime, call: OpCall): Promise<Extract<Response, { kind: "mutated" }>> => {
+  const r = await rt.request(mutation(rt, call));
+  if (r.kind !== "mutated") throw new Error(JSON.stringify(r).slice(0, 400));
+  return r;
+};
+const landed = async (rt: CadRuntime, call: OpCall): Promise<Snapshot> => {
+  const r = await change(rt, call);
+  if (!r.ok) throw new Error(r.error.what);
+  return r.snapshot;
+};
+const names = (s: Snapshot) => s.bodies.map((b) => b.name);
+const triangles = (s: Snapshot) => Object.fromEntries(s.bodies.map((b) => [b.name, (s.meshes[b.meshId]?.indices.length ?? 0) / 3]));
+/** Every body the design holds is one of the instance that runs. */
+const sound = (rt: CadRuntime, kernel: ModuleKernel) => {
+  const held = heldBodies([rt.ops], [kernel, solver]);
+  expect(held.size).toBeGreaterThan(0);
+  for (const b of held) expect(() => kernel.idOf(b)).not.toThrow();
+};
+const radius = (r: number) => (solid: { kind: string; radius?: number }) => solid.kind === "cylinder" && solid.radius === r;
+
+describe("a kernel", () => {
+  it("starts again after a crash, without the bodies it had, beside the others on its instance", async () => {
+    const [a, b] = [await initKernel(), await initKernel()];
+    const flat = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
+    const old = a.primitive({ kind: "box", size: [1, 1, 1] }, flat).body, first = a.instance;
+    const ledger = a.ledger();
+    a.madeFor(ledger, () => a.primitive({ kind: "box", size: [1, 1, 1] }, flat));
+    a.request({ op: "fail", how: "trap" });
+    expect([a.crashed, b.crashed]).toEqual([expect.any(String), expect.any(String)]);
+    await Promise.all([a.restart(), a.restart(), b.restart()]);
+    expect([a.restarted, b.restarted, a.crashed]).toEqual([1, 1, null]);
+    expect(a.instance).not.toBe(first);
+    expect(b.instance).toBe(a.instance);
+    expect(() => a.measure(old)).toThrow("not of this kernel");
+    // A ledger from before says nothing of the bodies made since.
+    const now = [1, 2, 3].map((n) => a.primitive({ kind: "box", size: [n, 1, 1] }, flat).body);
+    a.letGo(ledger, new Set());
+    expect(now.map((x) => a.measure(x).volume_mm3)).toEqual([1, 2, 3].map((n) => expect.closeTo(n, 9)));
+    await a.restart();
+    expect(a.restarted).toBe(1);
+  });
+});
+
+describe("a change that crashes the kernel", () => {
+  it("lands when the second try works, and every client is told", async () => {
+    const trap = await crashing("primitive", 1, radius(2)), rt = new CadRuntime(trap.kernel, solver);
+    const told: Pushed[] = [];
+    rt.connect((p) => told.push(p));
+    await landed(rt, cylinder(1, "One"));
+    const s = await landed(rt, cylinder(2, "Two", 20));
+    expect(trap.trapped).toBe(1);
+    expect(names(s)).toEqual(["One", "Two"]);
+    expect(Object.values(triangles(s)).every((n) => n > 0)).toBe(true);
+    expect(rt.ops.revision).toBe(2);
+    expect(told.filter((p) => p.kind === "kernel.restarted")).toEqual([{ kind: "kernel.restarted", crash: expect.any(String) }]);
+    sound(rt, trap.kernel);
+  });
+
+  it("is refused when it crashes again, and leaves the design, its undo and its redo as they were", async () => {
+    const trap = await crashing("primitive", Infinity, radius(2)), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    await landed(rt, cylinder(3, "Three", 20));
+    await landed(rt, { op: "undo", params: {} } as unknown as OpCall);
+    const before = JSON.stringify(rt.ops.entries());
+    const r = await change(rt, cylinder(2, "Two", 40));
+    expect(r).toMatchObject({ ok: false, error: { code: "KernelFailed", sideEffects: "none", what: expect.stringMatching(/^solid\.cylinder: OpenCascade crashed on it/) } });
+    expect(trap.trapped).toBe(2);
+    expect(names(r.snapshot)).toEqual(["One"]);
+    expect(triangles(r.snapshot)["One"]).toBeGreaterThan(0);
+    expect(JSON.stringify(rt.ops.entries())).toBe(before);
+    expect(names(await landed(rt, { op: "redo", params: {} } as unknown as OpCall))).toEqual(["One", "Three"]);
+    expect(names(await landed(rt, cylinder(4, "Four", 60)))).toEqual(["One", "Three", "Four"]);
+    sound(rt, trap.kernel);
+  });
+
+  // Found by trying random plates (TODOS.md, "OCCT can trap on an offset that has no answer"). Where a later OCCT refuses
+  // or builds it, another such plate has to be found, or this test goes.
+  it("is refused where OpenCascade crashes by itself: a shell of a plate with bosses and a hole too close together", async () => {
+    const kernel = await initKernel(), rt = new CadRuntime(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>): OpCall => ({ op: "execute", id, params });
+    await landed(rt, run("solid.box", { length: 100, width: 60, height: 14.4, corner: [0, 0, 0], name: "Plate" }));
+    for (const [x, y, z, height, operation] of [[50, 30, 14.4, 4, "join"], [62, 30, 6.7, 7.7, "cut"], [50, 42, 14.4, 4, "join"], [62, 42, 14.4, 4, "join"]] as const)
+      await landed(rt, run("solid.cylinder", { diameter: 8.7, height, base: [x, y, z], operation }));
+    const { faces } = rt.snapshot().bodies[0]!, top = faces.find((f) => f.flat && f.flat.normal[2] > 0.9 && Math.abs(f.flat.origin[2] - 14.4) < 1e-6)!.ref!;
+    const volume = rt.ops.getState().bodies[0]!.measures.volume_mm3;
+    const r = await change(rt, run("solid.shell", { faces: [{ step: top.step, role: top.role }], thickness: 3 }));
+    expect(r).toMatchObject({ ok: false, error: { code: "KernelFailed", what: expect.stringMatching(/^solid\.shell: OpenCascade crashed on it/) } });
+    expect(kernel.restarted).toBe(2);
+    expect(rt.ops.getState().bodies.map((b) => b.measures.volume_mm3)).toEqual([expect.closeTo(volume!, 6)]);
+    await landed(rt, run("solid.fillet", { edges: [{ step: top.step, role: `${top.role!.replace("+z", "+x")}|${top.role}` }], radius: 1 }));
+  }, 60_000);
+
+  it("takes the rest of its batch with it", async () => {
+    const trap = await crashing("primitive", Infinity, radius(2)), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    const steps = [cylinder(3, "Three", 20), cylinder(2, "Two", 40)].map((c) => (c.op === "execute" ? { command: c.id, params: c.params } : never()));
+    const r = await rt.request({ kind: "apply", mutation: { call: { op: "batch", steps } as OpCall, intent: "test", expectedRevision: 1 } });
+    expect(r).toMatchObject({ kind: "applied", ok: false, revision: 1, error: { code: "KernelFailed" } });
+    expect(names(rt.snapshot())).toEqual(["One"]);
+  });
+
+  it("is made once though what drew it crashed, and a retry of it answers what landed", async () => {
+    const trap = await crashing("tessellate", 1), rt = new CadRuntime(trap.kernel, solver);
+    const req = { kind: "mutate", mutation: { call: cylinder(1, "One"), intent: "test", expectedRevision: 0, operationId: "mine" } } as const;
+    const r = await rt.request(req);
+    expect(trap.trapped).toBe(1);
+    expect(r).toMatchObject({ kind: "mutated", ok: true, result: { revision: 1 } });
+    expect(triangles((r as { snapshot: Snapshot }).snapshot)["One"]).toBeGreaterThan(0);
+    expect(rt.ops.revision).toBe(1);
+    expect(await rt.request(req)).toMatchObject({ kind: "mutated", ok: true, result: { revision: 1 } });
+  });
+
+  it("keeps what is asked meanwhile waiting, in order", async () => {
+    const trap = await crashing("primitive", 1, radius(2)), rt = new CadRuntime(trap.kernel, solver), order: string[] = [];
+    const ask = async (name: string, req: Request) => {
+      const r = await rt.request(req);
+      order.push(name);
+      return r;
+    };
+    const two = ask("two", mutation(rt, cylinder(2, "Two")));
+    const all = [ask("shown", { kind: "snapshot" }), ask("three", { kind: "mutate", mutation: { call: cylinder(3, "Three", 20), intent: "test", expectedRevision: 1 } }), ask("log", { kind: "log" })];
+    expect(await two).toMatchObject({ kind: "mutated", ok: true });
+    const [shown, three, log] = await Promise.all(all);
+    expect(order).toEqual(["two", "shown", "three", "log"]);
+    expect(shown?.kind === "snapshot" && names(shown.snapshot)).toEqual(["Two"]);
+    expect(three).toMatchObject({ kind: "mutated", ok: true });
+    expect(log).toMatchObject({ kind: "log", revision: 2 });
+    // Afterwards an answer is there at once again.
+    expect(rt.request({ kind: "state" })).not.toBeInstanceOf(Promise);
+  });
+});
+
+describe("a design", () => {
+  const logOf = async (...calls: OpCall[]): Promise<string> => {
+    const rt = new CadRuntime(await initKernel(), solver);
+    for (const c of calls) await landed(rt, c);
+    const r = rt.handle({ kind: "log" });
+    return r.kind === "log" ? r.log : never();
+  };
+
+  it("opens without the steps that crash the kernel, which are not run again until they change", async () => {
+    const log = await logOf(cylinder(1, "One"), cylinder(2, "Two", 20), cylinder(3, "Three", 40), cylinder(4, "Four", 60));
+    const trap = await crashing("primitive", Infinity, (s) => radius(2)(s) || radius(4)(s)), rt = new CadRuntime(trap.kernel, solver);
+    const r = await rt.request({ kind: "open", log });
+    if (r.kind !== "opened" || !r.ok) throw new Error(JSON.stringify(r));
+    expect(names(r.snapshot)).toEqual(["One", "Three"]);
+    expect(r.warnings).toEqual([expect.stringContaining("crashed on it and was started again")]);
+    const steps = r.snapshot.state.steps;
+    expect(steps.map((s) => s.status)).toEqual(["ok", "failed", "ok", "failed"]);
+    expect(steps[1]!.error).toContain("OpenCascade crashes on it");
+    expect(trap.trapped).toBe(4);
+    expect(names(await landed(rt, cylinder(5, "Five", 80)))).toEqual(["One", "Three", "Five"]);
+    expect(names(await landed(rt, { op: "amend", stepId: steps[1]!.stepId, params: { radius: 2.5 } }))).toEqual(["One", "Two", "Three", "Five"]);
+    expect(trap.trapped).toBe(4);
+    sound(rt, trap.kernel);
+  });
+
+  it("draws a body that cannot be meshed as nothing, and the others as they are", async () => {
+    const trap = await crashing("tessellate", Infinity, (body) => trap.kernel.measure(body).volume_mm3! > 1000), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    const s = await landed(rt, cylinder(20, "Large", 60));
+    expect(trap.trapped).toBe(2);
+    const drawn = triangles(s);
+    expect(drawn["Large"]).toBe(0);
+    expect(drawn["One"]).toBeGreaterThan(0);
+    await landed(rt, cylinder(3, "Three", 100));
+    expect(trap.trapped).toBe(2);
+  });
+
+  it("answers a read that crashes with a refusal, and a preview without a second try", async () => {
+    const reads = await crashing("distance", Infinity), rt = new CadRuntime(reads.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    await landed(rt, cylinder(1, "Two", 20));
+    expect(await rt.request({ kind: "read", id: "inspect.clearance", params: { clearance: 100 } })).toMatchObject({ kind: "read", ok: false, error: { code: "KernelFailed" } });
+    expect(reads.trapped).toBe(2);
+    const previews = await crashing("primitive", Infinity, radius(2)), other = new CadRuntime(previews.kernel, solver);
+    expect(await other.request({ kind: "preview", call: cylinder(2, "Two") })).toMatchObject({ kind: "preview", ok: false, error: { code: "KernelFailed" } });
+    expect(previews.trapped).toBe(1);
+    expect(await other.request({ kind: "preview", call: cylinder(3, "Three") })).toMatchObject({ kind: "preview", ok: true });
+    expect(other.ops.revision).toBe(0);
+  });
+
+  it("keeps its requirements, of which one that crashes is unknown", async () => {
+    const trap = await crashing("distance", 0), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    await landed(rt, cylinder(1, "Two", 20));
+    await landed(rt, { op: "execute", id: "requirement.clearance", params: { a: "One", b: "Two", min_mm: 1, prose: "apart" } });
+    expect(rt.ops.getState().requirements).toMatchObject({ pass: 1, unknown: 0 });
+    const log = rt.handle({ kind: "log" });
+    trap.left = Infinity;
+    const r = await rt.request({ kind: "open", log: log.kind === "log" ? log.log : "" });
+    expect(r).toMatchObject({ kind: "opened", ok: true, snapshot: { state: { requirements: { pass: 0, unknown: 1 } } } });
+    expect(names(rt.snapshot())).toEqual(["One", "Two"]);
+  });
+
+  it("goes on in a runtime whose neighbour crashed the instance both are on", async () => {
+    const trap = await crashing("primitive", 1, radius(2)), a = new CadRuntime(trap.kernel, solver), b = new CadRuntime(await initKernel(), solver), c = new CadRuntime(trap.kernel, solver);
+    await landed(b, cylinder(1, "One"));
+    await landed(c, cylinder(1, "One"));
+    await landed(a, cylinder(2, "Two"));
+    expect(names(await landed(b, cylinder(3, "Three", 20)))).toEqual(["One", "Three"]);
+    // On the very same kernel, which runs again already: handle() can do that much too.
+    expect(names(c.snapshot())).toEqual(["One"]);
+    const r = c.handle(mutation(c, cylinder(3, "Three", 20)));
+    expect(r.kind === "mutated" && r.ok && names(r.snapshot)).toEqual(["One", "Three"]);
+    sound(c, trap.kernel);
+  });
+
+  it("is shown in a replay as before the crash", async () => {
+    const trap = await crashing("primitive", 0, radius(3)), rt = new CadRuntime(trap.kernel, solver);
+    for (const [n, r] of [["One", 1], ["Two", 2], ["Three", 3]] as const) await landed(rt, cylinder(r, n, 20 * r));
+    const log = rt.handle({ kind: "log" });
+    await rt.request({ kind: "replay.begin", log: log.kind === "log" ? log.log : "" });
+    await rt.request({ kind: "replay.show", history: "path", upTo: 2 });
+    trap.left = Infinity;
+    const r = await rt.request({ kind: "replay.show", history: "path", upTo: 3 });
+    expect(r.kind === "replay.shown" && r.ok && [names(r.snapshot), r.snapshot.state.steps.map((s) => s.status)]).toEqual([["One", "Two"], ["ok", "ok", "failed"]]);
+    expect(await rt.request({ kind: "replay.end" })).toMatchObject({ kind: "snapshot" });
+  });
+
+  it("can still be read and saved when the kernel does not start again, and stops trying on one that always crashes it", async () => {
+    const trap = await crashing("primitive", Infinity, radius(2)), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    const restart = trap.kernel.restart.bind(trap.kernel);
+    let asked = 0;
+    trap.kernel.restart = () => (asked++, Promise.reject(new Error("no memory")));
+    expect(await change(rt, cylinder(2, "Two"))).toMatchObject({ ok: false, error: { code: "KernelFailed" } });
+    expect(await rt.request({ kind: "log" })).toMatchObject({ kind: "log", revision: 1 });
+    trap.kernel.restart = restart;
+    expect(names(await landed(rt, cylinder(3, "Three", 20)))).toEqual(["One", "Three"]);
+    // A crash that is nobody's: as the bodies are looked at after every replay.
+    trap.kernel.restart = async () => (asked++, await restart(), void trap.kernel.request({ op: "fail", how: "trap" }));
+    trap.kernel.request({ op: "fail", how: "trap" });
+    asked = 0;
+    expect(await rt.request({ kind: "log" })).toMatchObject({ kind: "log", revision: 2 });
+    expect(await rt.request({ kind: "log" })).toMatchObject({ kind: "log", revision: 2 });
+    expect(asked).toBe(3);
+  });
+});
+
+describe("whoever asks the runtime", () => {
+  /** A runtime on `kernel`, served as a worker serves it. */
+  const served = (kernel: ModuleKernel): Transport => {
+    const listeners: ((e: MessageEvent) => void)[] = [];
+    const transport: Transport = { postMessage: (data) => queueMicrotask(() => listeners.forEach((l) => l({ data } as MessageEvent))), onmessage: null };
+    const scope: WorkerScope = { postMessage: (data) => queueMicrotask(() => transport.onmessage?.({ data })), addEventListener: (_t, l) => void listeners.push(l) };
+    queueMicrotask(() => void serveLoading({ kernel: Promise.resolve(kernel), solver: Promise.resolve(solver) }, {}, scope));
+    return transport;
+  };
+
+  it("in the app sees the design as it was, and why the change is not there", async () => {
+    const trap = await crashing("primitive", Infinity, radius(2)), store = useStore;
+    await store.getState().connect(served(trap.kernel));
+    await store.getState().mutate(cylinder(1, "One"), "test");
+    await store.getState().mutate(cylinder(2, "Two", 20), "test");
+    expect(store.getState().snapshot?.bodies.map((b) => b.name)).toEqual(["One"]);
+    const said = store.getState().messages.map((m) => m.text);
+    expect(said).toContainEqual(expect.stringContaining("crashed and was started again"));
+    expect(store.getState().status).toMatchObject({ error: true, text: expect.stringContaining("OpenCascade crashed on it") });
+    await store.getState().mutate(cylinder(3, "Three", 20), "test");
+    expect(store.getState().snapshot?.bodies.map((b) => b.name)).toEqual(["One", "Three"]);
+  });
+
+  it("over a worker gets the answers in their order", async () => {
+    const trap = await crashing("primitive", 1, radius(2));
+    const client = new RuntimeClient(served(trap.kernel)), told: Pushed["kind"][] = [];
+    client.onPush((p) => told.push(p.kind));
+    await client.kernel;
+    const [a, b] = await Promise.all([cylinder(2, "Two"), cylinder(3, "Three", 20)].map((call, i) => client.request({ kind: "mutate", mutation: { call, intent: "test", expectedRevision: i } })));
+    expect([a, b]).toMatchObject([{ kind: "mutated", ok: true }, { kind: "mutated", ok: true }]);
+    expect(told).toEqual(["kernel.restarted"]);
+  });
+
+  it("as an agent does is refused with what to do", async () => {
+    const trap = await crashing("primitive", Infinity, radius(2)), context = toolContext(new CadRuntime(trap.kernel, solver));
+    const run = (call: OpCall) => context.mutate(call, context.meta("test"));
+    expect(await run(cylinder(1, "One"))).toMatchObject({ ok: true });
+    expect(await run(cylinder(2, "Two", 20))).toMatchObject({ ok: false, error: { code: "KernelFailed", fix: expect.any(String), recovery: expect.stringContaining("nothing was changed") } });
+    expect(await run(cylinder(3, "Three", 20))).toMatchObject({ ok: true });
+  });
+
+  it("to convert a solidcraft file gets it without the feature that crashes", async () => {
+    const depth = (d: number) => (_p: unknown, _f: unknown, extent: { type?: string }) => JSON.stringify(extent).includes(String(d));
+    const trap = await crashing("extrude", Infinity, depth(7) as never), ops = new PilotCadOps(trap.kernel, solver);
+    const features = [5, 7, 9].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]);
+    const read = readSolidcraftFile(documentOf(features));
+    if (!read.ok) throw new Error(read.what);
+    const report = await convertSolidcraft(read.file, ops, trap.kernel);
+    expect(trap.trapped).toBe(2);
+    expect(report.left_out).toEqual([expect.objectContaining({ why: "OpenCascade crashed on it" })]);
+    expect(ops.displayBodies().map((b) => b.name)).toEqual(["Body5", "Body9"]);
+    expect(ops.displayBodies().map((b) => trap.kernel.measure(b.body).volume_mm3)).toEqual([expect.closeTo(500, 6), expect.closeTo(900, 6)]);
+  });
+});
+
+function never(): never {
+  throw new Error("not that");
+}

@@ -410,7 +410,10 @@ export type Pushed =
   /** A command was registered (extensions, step E2): `registry` is the new count. */
   | { readonly kind: "commands.changed"; readonly registry: number }
   /** How far this client's `design.convert` request has come: `done` of the solidcraft file's `features`. */
-  | { readonly kind: "design.converting"; readonly done: number; readonly features: number };
+  | { readonly kind: "design.converting"; readonly done: number; readonly features: number }
+  /** The kernel crashed (`crash`: how, in the engine's words) and started again, and the design was built anew: it is the
+   *  one the revision names, and only its bodies' meshes are others. Every client is told, the one that asked too. */
+  | { readonly kind: "kernel.restarted"; readonly crash: string };
 
 export interface Push {
   readonly nuocad: typeof PROTOCOL;

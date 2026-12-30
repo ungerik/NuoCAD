@@ -190,23 +190,23 @@ describe("updates in the page", () => {
 });
 
 describe("the update setting", () => {
-  // Value: protects=the desktop app leads Preferences with General and its Check for updates automatically, on by
-  // default, while the web edition's pages stay as they were; fails_when=the page shows in the browser, or the row
+  // Value: protects=the desktop app's General page has Check for updates automatically, on by default, and the web
+  // edition's does not; fails_when=the row shows in the browser, or the row
   // names another setting; why_new=EL5's way to turn the checks off (the privacy policy names it); seam=prefsPages.ts.
   it("is on the General page in the desktop app only", async () => {
     const { DEFAULT_PREFS } = await import("../src/ui/prefs.js");
     expect(DEFAULT_PREFS.check_for_updates).toBe(true);
     vi.resetModules();
     const web = (await import("../src/ui/dialogs/prefsPages.js")).PAGES;
-    expect(web.some((p) => p.id === "General")).toBe(false);
+    expect(web[0]).toMatchObject({ id: "General", sections: [{ title: "Unsaved changes" }] });
     vi.resetModules();
     // The compute settings follow the desktop app at import (src/ui/compute.ts): a stand-in that answers nothing.
     const none = async () => ({ hasToken: false, encrypted: true });
     vi.stubGlobal("nuocadDesktop", { edition: "desktop", compute: { configure: () => undefined, setToken: none, tokenState: none } });
     try {
       const pages = (await import("../src/ui/dialogs/prefsPages.js")).PAGES;
-      expect(pages[0]).toMatchObject({ id: "General", sections: [{ title: "Updates", rows: [{ kind: "check", setting: "check_for_updates" }] }] });
-      expect(pages.slice(1).map((p) => p.id)).toEqual(web.map((p) => p.id));
+      expect(pages[0]).toMatchObject({ id: "General", sections: [{ title: "Unsaved changes" }, { title: "Updates", rows: [{ kind: "check", setting: "check_for_updates" }] }] });
+      expect(pages.map((p) => p.id)).toEqual(web.map((p) => p.id));
     } finally {
       vi.unstubAllGlobals();
       vi.resetModules();

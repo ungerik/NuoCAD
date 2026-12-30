@@ -79,6 +79,9 @@ export async function askUser(text: string): Promise<string | null> {
   return (await fileIO().ask?.(text)) ?? null;
 }
 
+/** Asks the person a yes or no question. */
+export const confirmUser = (text: string): boolean => fileIO().confirm(text);
+
 /** Asks the person whether to export although requirements are not met (the plan's Q3): true to go ahead. */
 export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): boolean {
   const lines = unmet.slice(0, 8).map((r) => `• ${r.prose}: ${r.status}${r.why ? ` (${r.why})` : ""}`);
