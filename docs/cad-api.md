@@ -196,7 +196,7 @@ never thrown across the interface or the MCP boundary:
 | `BadParams` | params fail the schema or a rule | none | `id`, `pointer` (JSON pointer), `expected`, `got`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
 | `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, optional `omitted` (when > 0) |
 | `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
-| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23) | none | `id`, optional `cause` (`src/ops/errors.ts`; draft `spec/cad-api.ts` planned `operation`, `inputSummary`, `detail`, `traceId`) |
+| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23), or the kernel crashed on the call twice: it was started again and the design is as it was (2026-12-30) | none | `id`, optional `cause`, `crash` for how it crashed (`src/ops/errors.ts`; draft `spec/cad-api.ts` planned `operation`, `inputSummary`, `detail`, `traceId`) |
 | `EvaluationFailed` | the step is unbuildable on replay (committed for a single op; rolled back inside a `batch`) | committed (none in a rolled-back `batch`) | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown (or `none` for read/pre-commit MCP failures) | usually `detail` plus top-level `traceId` (`src/ops/errors.ts`; some MCP-layer failures omit them); reconcile by `operationId` |
 | `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20), `view.highlight` timed out waiting for the tab or was superseded, or `user.ask`/`user.withdraw` hit another open request, a replay, a starting runtime, another design opening, or a Done already landing (2026-12-27) | none | recovery: call again in a moment; `pending` for the call still running |
@@ -549,6 +549,11 @@ upstream at `b01cd951`):
   and lists what was left out and what came out different, at most 100 entries of each (with `not_shown` when more
   remain). It returns `Conflict` when the open design changed during the conversion. Only `nuocad-mcp` serves it: in
   the app a person picks the file.
+- `doc.recovery_list`, `doc.recover` and `doc.recovery_discard` (built 2026-12-30) reach the designs the app kept because
+  it closed before they were saved ([autosave](plans/2026-12-21-file-storage.md), 2.7), through the `file` tool of the app's
+  tab or window. `nuocad-mcp` keeps none and does not list them. `doc.recover` takes an `id` of the list and leaves the
+  design unsaved. `doc.recovery_discard` takes an `id` or `all: true`. The app asks the user before unsaved changes are
+  replaced or kept ones deleted, and a no returns `Conflict`.
 - `doc.link` and `doc.open_link` (built 2026-12-27) make and open [design links](design-links.md) through the `file` tool.
   `doc.link` takes the open design without the user's session, or a demo name, and the link options. It returns
   `characters` and `left_out` (what the file omits). It returns short links as `link`. For design links over 500
@@ -736,8 +741,8 @@ with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind t
 (a deferred step waits for its producers and, if it reads or changes bodies, for earlier steps still waiting to
 change bodies or place another copy of a component, with the exceptions in [Replay](design.md#replay)),
 dependents of an unbuilt step skipped rather than orphaned, committed evaluation failures (a fillet reference
-to an edge an earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that refuses
-every build after a WebAssembly trap, undo as a head entry over every entry kind, and a symmetric extrude's
+to an edge an earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that starts
+again after a WebAssembly trap (the change that crashed it is tried once more, then refused with nothing changed), undo as a head entry over every entry kind, and a symmetric extrude's
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
@@ -856,8 +861,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 337 of 582 commands in the overlay;
-245 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 327 of 582 commands in the overlay;
+255 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

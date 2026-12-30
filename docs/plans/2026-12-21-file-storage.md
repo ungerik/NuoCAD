@@ -2,8 +2,8 @@
 
 **Status:** built 2026-12-27. File › Open… and Save As… cover local files and folders, Browser Workspace,
 GitHub, Dropbox, Google Drive, OneDrive and S3. Local Git is a library API. The desktop edition is built.
-[What remains](../../TODOS.md#p2--file-storage) includes Git history in the app, cloud thumbnails, autosave,
-more hosts, agent tools, native thumbnails and a user guide. Part 4 (implementation slices) records the original scope.
+Unsaved changes are kept in case of a crash since 2026-12-30 (2.7, autosave and recovery).
+[What remains](../../TODOS.md#p2--file-storage) includes Git history in the app, cloud thumbnails, more hosts, agent tools, native thumbnails and a user guide. Part 4 (implementation slices) records the original scope.
 
 Written from the codebase at `72d2051b`. Builds on:
 - `docs/design.md` *"The Document Specification"* (`*(Storage clarification 2026-10-15)*`: the entry stream is independent of storage) and *"Local MCP in browser and Electron"*.
@@ -120,7 +120,7 @@ section 2.5a (signing in).
 | **WebDAV** (Nextcloud, ownCloud, Synology, Hetzner Storage Box, Koofr) | **Usually blocked by CORS** (custom verbs `PROPFIND`/`MKCOL` require server CORS config) | **Yes** | Basic / App Password / OAuth2 | No (single-file `PUT` + `MOVE` atomic for ZIP) | **`.nuocad` ZIP** (or directory in Electron) | High value for European / privacy-focused / self-hosted users; best served via Electron / `nuocad-bridge` (or CORS-configured Nextcloud). |
 | **S3-compatible** | Yes with [bucket CORS](../deploy.md#s3-bucket-settings) | Desktop limited to [listed hosts](../desktop/reference.md#storage-hosts) | Access keys and SigV4 | Conditional writes with ETag checks where supported | ZIP | One object per design |
 | **Apple iCloud Drive** | **No public Drive API** | **Local folder on macOS** (`~/Library/Mobile Documents/com~apple~CloudDocs/`) | OS / CloudKit | Local FS semantics | Local FS backend (`.nuocad` ZIP) | Apple exposes no REST API for arbitrary iCloud Drive folders. CloudKit JS only writes to an app-private structured DB (`CKAsset`), requires a paid Apple Developer account, and doesn't show as normal files in Finder. **Use local FS on macOS instead of CloudKit JS.** |
-| **Browser OPFS** (Origin Private File System) | Yes where available | Yes | Local origin | Explicit saves | Directory or ZIP | Browser Workspace is the default in the web app. Autosave remains open. |
+| **Browser OPFS** (Origin Private File System) | Yes where available | Yes | Local origin | Explicit saves | Directory or ZIP | Browser Workspace is the default in the web app. Autosave keeps its copies in IndexedDB instead (2.7). |
 
 ---
 
@@ -481,6 +481,44 @@ in `src/storage/signIn.ts`; no secret is in the code. Only Google's desktop clie
   See [deployment](../deploy.md) for callbacks and the [desktop host list](../desktop/reference.md#storage-hosts).
 - Before shipping any remote backend on `nuocad.com`, update `site/privacy/index.html` in the same PR.
 
+### 2.7 Autosave and recovery *(built 2026-12-30)*
+
+While a design has unsaved changes, the app keeps a copy of it, so that a crash, a closed tab or a power cut costs a few
+seconds of work at most. Autosave never writes the design's own file: only Save does. Ported from solidcraft `0b976da3`: the timing
+and the page's lock from the web app (`apps/solidcraft-web/src/keep.rs`), the window from
+`crates/ui-egui/src/recovery_ui.rs`, and the three commands.
+
+- **When** (`src/ui/autosave.ts`): once the design has been still for 0.8 s, 4 s after the first change at the latest, and at
+  once when the page is hidden. A write or a deletion that fails is reported once and tried again 30 s later.
+- **Where** (`src/ui/keptCopies.ts`): the IndexedDB database `nuocad-unsaved`, in the browser and in the desktop app. A copy
+  is written in one transaction, so a crash in the middle leaves the copy before it. A file inside the design (an inserted
+  STEP file) is written once, not at each change. The Browser Workspace (OPFS) stays for the designs the user saved.
+- **When it goes:** when the design is saved, when another one takes its place, or when the setting is turned off.
+- **What is offered:** the copies of pages that are gone. Each page holds a Web Lock, so the design of another open tab is
+  never offered. Without IndexedDB or Web Locks the app keeps no copies.
+- **Recovering:** the window "Recover unsaved design?" opens at the start, and File › Recover Unsaved Designs… opens it later.
+  Recovering reads the copy again, so the last one written is opened. The old copy stays until the recovered design has a copy
+  of its own, is saved or is replaced; where autosave is off or the browser's storage fails, it stays until the design is
+  saved or replaced. A recovered design is still unsaved. Save writes it back to its place, but asks where when the browser no
+  longer allows writing to the local file, or when that file was written after the copy. Folders and storage services check
+  for newer work themselves when they save. A page opened with a design link shows the link's design, not the window.
+- **Leaving:** the browser and the desktop app still ask about unsaved changes. In the desktop app, Discard Changes with the
+  window forgets this page's copies, including those it had recovered from (if the app is killed within moments of its window
+  closing, the copy is offered once more). Where the runtime stopped or has not answered for 10 seconds, the copy is kept, as
+  nothing could be saved. A browser does not tell the page what the user answered, so there the copy stays and is offered again.
+- **The setting:** Preferences › General › Keep unsaved changes in case of a crash (`keep_unsaved_in_browser`, upstream's
+  name). It is on by default. Upstream's is off, as it has a second autosave, by the minute, which NuoCAD does not have.
+- **Agents:** `doc.recovery_list`, `doc.recover` and `doc.recovery_discard` through the app's `file` tool. The app asks the user
+  before it replaces unsaved changes or deletes a copy. Upstream's list is a read; here the host answers all three, as the
+  CAD runtime does not hold the copies.
+- **Left out:** the record of the current sitting (view, picks and dialogs) is not in the copy. `nuocad-mcp` on its own and
+  apps that embed NuoCAD keep no copies ([TODOS.md](../../TODOS.md#p2--file-storage)).
+- **Upstream since:** its recovery was read again on 2026-12-30 at `ca999a7d371d`. The web app's timing and lock are unchanged.
+  Taken over: a copy that can't be deleted is tried again, so that a saved design is not offered (#42591). Not needed
+  here: waiting for a quiet second before the offer (#41277), as Discard asks first and the window's focus is on Later;
+  a batch that takes a discard back (#43682), as these commands run in no batch; and keeping commands from writing over the copy
+  (#37486), as no command can write to the database.
+
 ---
 
 ## Part 3: Resolved owner decisions *(Decided 2026-12-21 — see D1–D7 above)*
@@ -531,7 +569,7 @@ the API in section 2.1 (storage interfaces) and section 2.5 (agent access). Each
 | **S3 — Local Git backend** | `LocalGitBackend` (Node / Electron / `nuocad-bridge`): detect repo root vs subdirectory, default `directory` (optional `zip`), stage only managed project paths, commit with message (auto-summary from new log intents), branch list/create, commit history + open past commit (or Watch Replay), push/pull via system `git` (optional `isomorphic-git` fallback); MCP handlers + UI Git bar/dialogs. | L | S2 |
 | **S4 — GitHub backend (direct API)** | `GitHubBackend` via GitHub REST Git Data API (direct `fetch`, zero heavy SDK): atomic multi-file commits with blob-SHA deduplication, repo-root and subdirectory discovery, lazy `preview.png` loading in repo browser, optimistic concurrency (`force: false` + conflict UX), 50/100 MB blob guards, PAT auth in browser SPA + Device Flow in Electron/`nuocad-bridge` (+ GitHub App OAuth hook for future `server/`); update `site/privacy/index.html`. | L | S2 (and shares Git UI with S3) |
 | **S5 — Dropbox backend** | `DropboxBackend` via direct HTTP API + OAuth 2.0 PKCE (`App folder` `/Apps/NuoCAD/`): works directly in static browser SPA and Electron; `upload_session/finish_batch` for directory saves + single upload for ZIP, `content_hash` deduplication, `rev` conflict detection, fast `preview.png` fetch in Open dialog; update `site/privacy/index.html`. | M | S2 |
-| **S6 — Additional backends & OS thumbnails (as prioritized)** | Independent follow-up slices behind the same `StorageBackend` interface: **S6a** Browser OPFS workspace/autosave; **S6b** WebDAV (Nextcloud/ownCloud/NAS for Electron & CORS servers); **S6c** Google Drive (`drive.file` + Google Picker, ZIP default); **S6d** OneDrive (Graph API + PKCE, ZIP default); **S6e** S3/R2 (`aws4fetch`, prefix directory or ZIP); **S6f** GitLab / Forgejo backends; **S6g** Electron OS thumbnail providers (`QLThumbnailProvider` macOS, `IThumbnailProvider` Windows, `.thumbnailer` Linux) and opt-in Git-safe folder icons. | S–M each | S2 (S6g waits on Electron edition) |
+| **S6 — Additional backends & OS thumbnails (as prioritized)** | Independent follow-up slices behind the same `StorageBackend` interface: **S6a** Browser OPFS workspace, and autosave (built 2026-12-30, 2.7); **S6b** WebDAV (Nextcloud/ownCloud/NAS for Electron & CORS servers); **S6c** Google Drive (`drive.file` + Google Picker, ZIP default); **S6d** OneDrive (Graph API + PKCE, ZIP default); **S6e** S3/R2 (`aws4fetch`, prefix directory or ZIP); **S6f** GitLab / Forgejo backends; **S6g** Electron OS thumbnail providers (`QLThumbnailProvider` macOS, `IThumbnailProvider` Windows, `.thumbnailer` Linux) and opt-in Git-safe folder icons. | S–M each | S2 (S6g waits on Electron edition) |
 
 ## Done when (core milestone: S1–S4)
 

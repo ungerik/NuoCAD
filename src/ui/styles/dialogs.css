@@ -1385,6 +1385,29 @@
     list-style: disc;
   }
 
+  /* "Recover unsaved design?" (dialogs/RecoveryWindow.tsx): a design per line, its two buttons at the right. */
+  .recovery ul {
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .recovery li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .recovery li > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .recovery .recovery-error {
+    color: var(--color-error-foreground);
+  }
+
   /* Design links (dialogs/LinkWindow.tsx, dialogs/CopyLinkWindow.tsx). */
   .prefs.link {
     width: min(480px, calc(100vw - 32px));

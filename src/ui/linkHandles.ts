@@ -41,12 +41,20 @@ export interface LinkHandles {
  *     entries that were never written to a file.
  *  4. When a design opens, a handle no save marked, written by a page that is gone (Web Locks: each page holds a lock
  *     named after its tab id while it lives) and that the opened design's log does not name goes too: that page closed
- *     before rule 3 could run. Where the browser cannot tell which pages live, nothing of another page's goes.
+ *     before rule 3 could run. Where the browser cannot tell which pages live, nothing of another page's goes, and
+ *     nothing a kept copy of an unsaved design names does (setNamedByCopies).
  *  A value kept before records were (a bare handle) is never pruned. */
 export interface HandleRecord {
   readonly handle: unknown;
   readonly tab: string;
   readonly saved: boolean;
+}
+
+/** The handle ids the copies kept of unsaved designs name (src/ui/autosave.ts): rule 4 leaves them, as a design that
+ *  is recovered still links those files. */
+let namedByCopies: () => Promise<ReadonlySet<string>> = async () => new Set();
+export function setNamedByCopies(named: () => Promise<ReadonlySet<string>>): void {
+  namedByCopies = named;
 }
 
 function isRecordValue(v: unknown): v is HandleRecord {
@@ -82,7 +90,7 @@ const locks = (): Locks | undefined => (globalThis as { navigator?: { locks?: Lo
 let holding = false;
 
 /** The pages open now (each holds its tab's lock), or null when the browser cannot tell. */
-async function liveByLocks(): Promise<ReadonlySet<string> | null> {
+export async function liveByLocks(): Promise<ReadonlySet<string> | null> {
   const l = locks();
   if (!l) return null;
   try {
@@ -94,8 +102,8 @@ async function liveByLocks(): Promise<ReadonlySet<string> | null> {
   }
 }
 
-/** This page holds its tab's lock while it lives, from the first handle it keeps. */
-function holdTabLock(): void {
+/** This page holds its tab's lock while it lives, from the first handle or design copy it keeps. */
+export function holdTabLock(): void {
   const l = locks();
   if (holding || !l) return;
   holding = true;
@@ -199,8 +207,9 @@ export async function pruneLinkHandles(log = ""): Promise<void> {
     const live = (await store.liveTabs?.()) ?? null;
     if (!live) return;
     const named = handlesNamed(log);
+    const copies = await namedByCopies();
     for (const [id, v] of await store.entries()) {
-      if (!isRecordValue(v) || v.saved || v.tab === TAB || live.has(v.tab) || named.has(id)) continue;
+      if (!isRecordValue(v) || v.saved || v.tab === TAB || live.has(v.tab) || named.has(id) || copies.has(id)) continue;
       await store.delete(id);
     }
   } catch {

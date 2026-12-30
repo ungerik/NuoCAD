@@ -16519,12 +16519,63 @@
       "namespace": "doc",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the design goes from doc.recovery_list once it is open"
+      ],
+      "rejectedModes": [
+        "dir",
+        "discard (always: the app keeps a new copy of the open design)",
+        "linked_bodies"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "x-kind": "text",
+            "description": "from doc.recovery_list"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the revision of the design opened"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "name",
+          "revision",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "doc.recovery_discard": {
       "canonicalId": "doc.recovery_discard",
@@ -16533,26 +16584,134 @@
       "namespace": "doc",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "id",
+        "all: true"
+      ],
+      "rejectedModes": [
+        "dir"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "x-kind": "text",
+            "description": "from doc.recovery_list"
+          },
+          "all": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: every design of doc.recovery_list, instead of `id`"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "discarded": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many designs"
+          }
+        },
+        "required": [
+          "discarded"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "doc.recovery_list": {
       "canonicalId": "doc.recovery_list",
       "toolName": "doc_recovery_list",
       "method": "ops.doc.recoveryList",
       "namespace": "doc",
-      "effects": "read-only",
+      "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the designs kept by tabs and windows that are gone"
+      ],
+      "rejectedModes": [
+        "dir (the app keeps them in the browser's storage)",
+        "the design of a tab that is open"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "designs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its id, for doc.recover and doc.recovery_discard"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "where it was last saved; null when it never was"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "saved_at": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "when its last changes were kept, in seconds since 1970"
+                },
+                "features": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "how many steps it has"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "path",
+                "saved_at",
+                "features"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "designs"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "document.certify_geometry": {
       "canonicalId": "document.certify_geometry",

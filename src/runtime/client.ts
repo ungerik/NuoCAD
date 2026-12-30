@@ -108,6 +108,11 @@ export class RuntimeClient {
     this.transport.close?.();
   }
 
+  /** The runtime is gone, or this client closed: every request answers `failed`. */
+  get stopped(): boolean {
+    return this.dead !== null;
+  }
+
   /** When the oldest request still waiting for its answer was sent (Date.now()), or null when none waits. */
   waitingSince(): number | null {
     return this.sent.values().next().value ?? null;

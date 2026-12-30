@@ -8,6 +8,7 @@
 // (meshbody.ts), and the refusals of what JSON cannot carry: a number that is not finite, a word the types do not have.
 
 import type { BodyLedger, KeepsBodies } from "./keeps.js";
+import type { Restarts } from "./restarts.js";
 import { applyPoint, determinant } from "../geom/placement.js";
 import { mapMesh, measureMesh, type TriMesh } from "../mesh/trimesh.js";
 import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, type StartModule } from "./client/instance.js";
@@ -75,23 +76,70 @@ interface Asked<M extends Method> { readonly method: M; readonly request: Reques
  *  it, and so did its own registry (`gone`), which then frees none of them; this one outlives every kernel. */
 const dropped = new FinalizationRegistry<KernelSession>((session) => session.close());
 
-export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes">, KeepsBodies {
-  private readonly session: KernelSession;
+/** How a kernel is made. */
+export interface ModuleKernelOptions {
+  /** As KernelInstance.open has it. */
+  readonly trace?: boolean;
+  /** False: only letGo and close free a body, and only close the session. */
+  readonly finalizers?: boolean;
+  /** Gives an instance that runs, to start again on after a crash; without it a crash is the end of the kernel. */
+  readonly reload?: () => Promise<KernelInstance>;
+}
+
+export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes">, KeepsBodies, Restarts {
+  private running!: KernelInstance;
+  private session!: KernelSession;
   /** What the module calls each body. The body itself says nothing of it. */
-  private readonly ids = new WeakMap<Body, BodyId>();
+  private ids = new WeakMap<Body, BodyId>();
+  /** The bodies of the instance that runs: a ledger from before a restart lists numbers that others have now. */
+  private own = new WeakSet<BodyId>();
   /** The net below letGo, for bodies that no holder was named for. Null where a test has it switched off. */
-  private readonly gone: FinalizationRegistry<{ readonly id: BodyId; readonly ledger: BodyLedger | null }> | null;
+  private gone: FinalizationRegistry<{ readonly id: BodyId; readonly ledger: BodyLedger | null }> | null = null;
   /** Whose bodies are being made. */
   private maker: BodyLedger | null = null;
+  private starts = 0;
+  private starting: Promise<void> | null = null;
 
-  /** `trace` as KernelInstance.open has it. `finalizers: false`: only letGo and close free a body, and only close the session. */
-  constructor(readonly instance: KernelInstance, options: { readonly trace?: boolean; readonly finalizers?: boolean } = {}) {
-    const session = (this.session = instance.open(options));
-    this.gone = options.finalizers === false ? null : new FinalizationRegistry(({ id, ledger }) => {
+  constructor(instance: KernelInstance, private readonly options: ModuleKernelOptions = {}) {
+    this.begin(instance);
+  }
+
+  /** Starts on `instance`, without bodies. What an instance before it had is left with it: its session, its numbers, and the
+   *  finalizers of its bodies, all of which would keep its memory. */
+  private begin(instance: KernelInstance): void {
+    if (this.session) dropped.unregister(this.session);
+    const session = instance.open(this.options);
+    this.running = instance;
+    this.session = session;
+    this.ids = new WeakMap();
+    this.own = new WeakSet();
+    this.gone = this.options.finalizers === false ? null : new FinalizationRegistry(({ id, ledger }) => {
       ledger?.live.delete(id.serial);
       session.release(id);
     });
-    if (this.gone) dropped.register(this, session);
+    if (this.gone) dropped.register(this, session, session);
+  }
+
+  get instance(): KernelInstance {
+    return this.running;
+  }
+
+  get crashed(): string | null {
+    return this.running.crash?.message ?? null;
+  }
+
+  get restarted(): number {
+    return this.starts;
+  }
+
+  restart(): Promise<void> {
+    if (this.crashed === null) return Promise.resolve();
+    const { reload } = this.options;
+    if (!reload) return Promise.reject(new Error("this kernel has no way to start again"));
+    return (this.starting ??= reload().then((instance) => {
+      this.begin(instance);
+      this.starts++;
+    }).finally(() => (this.starting = null)));
   }
 
   ledger(): BodyLedger {
@@ -125,7 +173,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     for (const [serial, id] of ledger.live) {
       if (kept.has(serial)) continue;
       ledger.live.delete(serial);
-      this.session.release(id);
+      if (this.own.has(id)) this.session.release(id);
     }
     return before - ledger.live.size;
   }
@@ -733,6 +781,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   private body(id: BodyId): Body {
     const body: Body = Object.freeze({ __brand: "Body" as const });
     this.ids.set(body, id);
+    this.own.add(id);
     this.maker?.live.set(id.serial, id);
     this.gone?.register(body, { id, ledger: this.maker });
     return body;
@@ -797,5 +846,6 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
 }
 
 export async function initModuleKernel(start: StartModule, source?: ModuleSource, options?: { readonly trace?: boolean }): Promise<ModuleKernel> {
-  return new ModuleKernel(await KernelInstance.load(start, source), options);
+  const reload = () => KernelInstance.load(start, source);
+  return new ModuleKernel(await reload(), { reload, ...options });
 }

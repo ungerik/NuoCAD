@@ -28,7 +28,7 @@ import { isMaterialStep } from "./materials.js";
 import { isMetadataCommand } from "./metadata.js";
 import { isParameterCommand } from "./parameters.js";
 import type { Replayer, ReplayState } from "./replay.js";
-import { sameCopy, worldBodies, worldState } from "./worldBodies.js";
+import { sameCopy, worldBodies, worldState, type WorldBody } from "./worldBodies.js";
 import { isSectionStep } from "./section.js";
 import { isContactCommand, type FaceRef, type RequirementCommand } from "./requirement-params.js";
 import { entityRefsIn, recordedPicked, recordedSources, refKey, sourceText, staleSource } from "./sources.js";
@@ -222,8 +222,23 @@ export const LIMIT_EPS_MM = 1e-6;
 
 const EMPTY = { min_mm: null, max_mm: null, allowances_mm: 0, measured: null, along: null, nominal_mm: null, worst_mm: null, margin_mm: null, shortest_mm: null, overlap_mm3: null, from: null, to: null, a_side: null, b_side: null } as const;
 
+/** What tells a body and its place from others, also after the kernel started again: read without the kernel, as a body is
+ *  measured when it is built. */
+const standing = (rp: Pick<GapReads, "measure">, w: Pick<WorldBody, "own" | "world">) => [rp.measure(w.own), w.world];
+
+/** The bodies as the world shows them, for the requirements; null when the kernel fails on placing one. */
+function placedFor(state: Omit<ReplayState, "requirements">, folded: Folded, rp: Pick<Replayer, "placedBody">): ReturnType<typeof worldBodies> | null {
+  if (!folded.requirements?.length) return new Map();
+  try {
+    return worldBodies(state, rp);
+  } catch (e) {
+    if (!(e instanceof KernelFailure)) throw e;
+    return null;
+  }
+}
+
 /** Each requirement step on the path, evaluated against the design `state` leaves. */
-export function evaluateRequirements(state: Omit<ReplayState, "requirements">, folded: Folded, rp: GapReads & Pick<Replayer, "placedBody">): RequirementVerdict[] {
+export function evaluateRequirements(state: Omit<ReplayState, "requirements">, folded: Folded, rp: GapReads & Pick<Replayer, "placedBody" | "crashes">): RequirementVerdict[] {
   const out: RequirementVerdict[] = [];
   const status = new Map(state.steps.map((s) => [s.stepId, s]));
   // A step that did not build leaves the design other than the log says: nothing measured on it is evidence.
@@ -232,8 +247,8 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
   const onPath = new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
   const steps = new Map(folded.steps.map((s) => [s.stepId, s]));
   // The bodies where the world shows them: a moved part is measured where it stands.
-  const placed = worldBodies(state, rp);
-  const world = worldState(state, rp, placed);
+  const placed = placedFor(state, folded, rp);
+  const world = placed ? worldState(state, rp, placed) : state;
   for (const req of folded.requirements ?? []) {
     if (folded.retracted.has(req.stepId)) continue;
     const step = { stepId: req.stepId, command: commandOf(req.check), params: req.params, decided: req.decided };
@@ -277,10 +292,19 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
       out.push(verdict({ status: "conflict", why: `${side}: face ${stale.ref.role ?? stale.ref.index} of step ${stale.ref.step} was picked on ${sourceText(stale.was)}, and the import now reads ${sourceText(stale.now)}: amend the requirement to pick the face again` }));
       continue;
     }
+    if (!placed) {
+      out.push(verdict({ status: "unknown", why: "OpenCascade could not put the bodies where their components stand" }));
+      continue;
+    }
     // Between every place of a and every place of b (step A1: a component placed twice holds its bodies twice), within
     // one copy of a component that holds both (sameCopy): the requirement holds when it holds for each pair, and the
     // verdict is the worst pair's.
     const measure = (an: string, bn: string): RequirementVerdict => {
+      // Of these two bodies where they stand: with others, or elsewhere, it is measured again.
+      const own = () => `requirement ${JSON.stringify([step.stepId, step.command, p, ...[an, bn].map((n) => standing(rp, placed.get(n)!))])}`;
+      return rp.crashes.knows(own) ? verdict({ status: "unknown", why: "OpenCascade crashes on measuring it, so NuoCAD no longer does: change the bodies or amend the requirement to have it measured again" }) : rp.crashes.during(own, () => measured(an, bn));
+    };
+    const measured = (an: string, bn: string): RequirementVerdict => {
       let v: RequirementVerdict;
       if (step.command === "requirement.no_overlap") {
         let pair;

@@ -67,6 +67,7 @@ import { followSplits } from "../sketch/modify.js";
 import { collinearRefusal } from "../sketch/refusal.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { wireById } from "../sketch/wire.js";
+import { crashesOf, type Crashes } from "../kernel/restarts.js";
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCommand, type Evaluated, type ParamTable } from "./parameters.js";
@@ -704,6 +705,20 @@ export class Replayer {
     return f;
   }
 
+  /** A replayer that has built nothing, in place of this one: for after the kernel started again, when every body this one
+   *  holds is gone and what it noted of its last calls may be the crash's doing. */
+  afresh(): Replayer {
+    const r = new Replayer(this.kernel, this.solver, this.memoLimit);
+    r.assetBytes = this.assetBytes;
+    r.valueCheck = this.valueCheck;
+    return r;
+  }
+
+  /** What crashed the kernel, so that it is not run a third time. */
+  get crashes(): Crashes {
+    return crashesOf(this.kernel);
+  }
+
   /** A STEP import's component takes the part number, description and revision of the file's top product (owner,
    *  2026-12-20; step.ts stepPartProperties), as the import's step lands, so a component.metadata.set after it changes
    *  them and an amend to another file reads them again. A value too long (MAX_IMPORTED_TEXT_BYTES) is left out. */
@@ -923,6 +938,17 @@ export class Replayer {
         paramResults.set(step.stepId, { stepId: step.stepId, command: step.command, status: "ok", memoHit: false });
       }
     }
+    // A key of what the first `n` steps, the parameters and the resolutions of conflicts are, which is what a step can read:
+    // made only after a crash.
+    const befores: string[] = [];
+    const before = (n: number): string => {
+      if (!befores.length) befores.push(hash([folded.steps.filter((s) => isParameterCommand(s.command) && !folded.retracted.has(s.stepId)).map((s) => s.params), [...folded.resolutions]]));
+      for (let i = befores.length; i <= n; i++) {
+        const s = folded.steps[i - 1]!;
+        befores.push(hash([befores[i - 1], s.stepId, s.command, s.params, folded.retracted.has(s.stepId)]));
+      }
+      return befores[n]!;
+    };
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
       if (waiting.length && stepRefs(step.command, step.params) && !isFrozenLink(step)) {
@@ -939,7 +965,9 @@ export class Replayer {
           // runStep before it reads a value: an expression that no longer evaluates there does not fail it.
           const given = "step" in evaluated && featureIds(step.command, step.params) && !outOfScope(step, folded, ctx) ? this.withFeatureBodies(evaluated.step, folded, ctx, results) : null;
           const now = given ?? evaluated;
-          r = !("result" in now) ? this.runStep(now.step, folded, ctx) : outOfScope(step, folded, ctx) ? this.runStep(step, folded, ctx) : now;
+          const one = "result" in now ? step : now.step;
+          const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
+          r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
           const unseen = r.result.status === "ok" ? this.touchNote("step" in evaluated ? evaluated.step : step, ctx) : null;
           const notes = r.result.status === "ok" && given && "step" in given ? given.warnings : [];
           if (unseen || notes.length) r = { ...r, result: { ...r.result, warning: [...notes, r.result.warning, unseen].filter(Boolean).join("; ") } };
@@ -6191,6 +6219,9 @@ export class Replayer {
     // A build that failed fails again on the same inputs: it is cached too, so a failing step (a kernel trap
     // among them) does not run again on every later replay. Its message names the bodies, so a rename builds it again.
     if (hit?.result.status === "failed" && canonical(hit.names ?? []) === canonical(names)) return { result: { ...hit.result, memoHit: true } };
+    const crashing = `build ${memoKey}`;
+    if (this.crashes.knows(() => crashing)) return stepFailed(step, CRASHES);
+    this.crashes.blame(crashing);
     try {
       const outcome = build();
       // Measured as part of the build, so reads never call the kernel: a body the kernel cannot measure is a
@@ -8824,7 +8855,11 @@ export class Replayer {
     let b = byPlace.get(key);
     if (b) byPlace.delete(key);
     else {
-      b = this.kernel.transform(body, world);
+      // A body that is only in the making (a hole's tool) has no measures to know it by: its crash is the step's.
+      const measures = this.measures.get(body), own = () => `place ${key} ${JSON.stringify(measures)}`;
+      if (measures && this.crashes.knows(own)) throw new KernelFailure("transform", "OpenCascade crashes on putting the body there", key);
+      const place = () => this.kernel.transform(body, world);
+      b = measures ? this.crashes.during(own, place) : place();
       while (byPlace.size >= live + 16) byPlace.delete(byPlace.keys().next().value!);
     }
     byPlace.set(key, b);
@@ -10747,6 +10782,9 @@ function takesAnother(m: SketchModel, id: string, solve: Solve): boolean {
     }
   });
 }
+
+/** The error of a step that crashed the kernel twice. */
+const CRASHES = "OpenCascade crashes on it, so NuoCAD no longer runs it with these inputs: change the step or what it builds on";
 
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,
  *  so a large input it names (a long {curves} pick) is never sent back in full. */

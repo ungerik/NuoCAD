@@ -4,6 +4,34 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.20.0 (2026-12-30): unsaved work and open designs survive a crash
+
+Ported from solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: how its web app keeps an unsaved design, its recovery
+window, and the commands `doc.recovery_list`, `doc.recover` and `doc.recovery_discard`.
+
+- **NuoCAD keeps a copy of a design with unsaved changes** on your computer, in the storage of the browser or the desktop app.
+  It is written about a second after a change, at the latest after four. Your file is never touched: only Save writes it,
+  and saving removes the copy.
+- **After a crash, a closed tab or a power cut, the next start asks "Recover unsaved design?"** It lists each design with
+  its place, its number of steps and its age. Recover opens it with its changes still unsaved, Discard deletes the copy
+  after asking, and Later keeps it. A page opened from a design link does not show the window by itself; File › Recover
+  Unsaved Designs… opens the list at any time.
+- **Save writes a recovered design back to its place.** It asks where instead when the local file was changed after the
+  copy was made, or when the browser no longer allows writing to it.
+- **Preferences › General › Keep unsaved changes in case of a crash** turns it off. The General page is now in the browser
+  app too, as the first page of Preferences.
+- **An agent linked to the app** can list, open and discard these designs. The app asks you before it replaces unsaved
+  changes or deletes a copy.
+- Leaving the page with unsaved changes still asks first. In the desktop app, Discard Changes deletes the copy as well.
+- **A crash of OpenCascade no longer needs a reload.** Some shapes make it crash, such as a shell whose walls run into each
+  other. NuoCAD then starts it again, builds the open design anew and tries the change once more. If it crashes again, the
+  change is refused and the design is as it was before, with its undo. Before, no solid could be built until the page or
+  program was started again, in any open design. This is NuoCAD's own work, not ported.
+- **A file with a step that crashes OpenCascade opens:** that step fails, the rest of the design is
+  there, and the line that says the file is open says so.
+- **For programs that embed NuoCAD:** call `runtime.request(…)`, which gets over a crash, in place of `runtime.handle(…)`. It
+  answers at once, or with a promise after a crash (`docs/library.md`). A `RuntimeClient` needs no change.
+
 ## v0.19.1 (2026-12-30): right volumes of trimmed sweeps
 
 This is no port iteration, so it names no solidcraft commit.

@@ -153,7 +153,8 @@ Any other build (`bun run build:distribution`, the dev server) and an embedding 
 none; whoever hosts such a build links legal pages of their own.
 
 The privacy policy says what the site and the app do: the host keeps no access log and the site sets no cookies;
-designs stay on the visitor's computer unless saved to an external provider,
+designs stay on the visitor's computer unless saved to an external provider, copies of designs with unsaved changes are
+kept in the browser's IndexedDB until saved, replaced or discarded (and can be turned off in Preferences › General),
 preferences are in the browser's localStorage, voice notes are saved in the design, nuocad-bridge on `127.0.0.1` is
 reached only when the visitor turns it on, a Vectorize service or external storage provider (GitHub, Dropbox, Google
 Drive, OneDrive, S3) receives data only when the visitor chooses one (with sign-ins and API tokens kept in memory unless
@@ -162,7 +163,7 @@ explicitly remembered in browser storage), and another site is reached only for 
 can ask before retrying a link that made the tab stop responding. It clears the checksum when the design opens
 for editing or the visitor leaves the view or playback.
 
-The desktop app keeps preferences in its own data folder. The main process keeps the compute token and any
+The desktop app keeps preferences and its kept copies of unsaved designs in its own data folder. The main process keeps the compute token and any
 remembered storage credentials. It uses the system keychain for encryption when available and otherwise
 an owner-only file (`src/electron/secrets.ts`). The page reads storage credentials back to call the providers.
 This computer runs nuocad-bridge's programs, and automatic updates check GitHub Releases without sending an install id. A change to

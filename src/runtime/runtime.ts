@@ -5,9 +5,10 @@
 import type { Body, DisplayTessellation, FaceInfo, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.js";
+import { crashesOf, crashOf, restartsOf } from "../kernel/restarts.js";
 import { heldBodies } from "../ops/held.js";
 import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
-import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
+import { badParams, designNotBuilt, disabled, internal, kernelCrashed, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
@@ -38,6 +39,17 @@ const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.co
  *  this much more memory taken. A look at a demo takes less than half a millisecond, and grows with the design. */
 const SPARE_BODIES = 32;
 const SPARE_BYTES = 64 * 2 ** 20;
+
+/** How often in a row the kernel may crash where nothing can be blamed for it, before it is no longer started again. */
+const BLAMELESS_CRASHES = 3;
+/** Requests that only show the design, which can be built however many of its steps crash (CadRuntime.request). */
+const SHOWS_DESIGN: ReadonlySet<unknown> = new Set(["snapshot", "state", "history", "log", "open", "new", "replay.show", "replay.end"] satisfies Request["kind"][]);
+/** Requests that change the design. */
+const CHANGES: ReadonlySet<unknown> = new Set(["mutate", "apply"] satisfies Request["kind"][]);
+/** Requests that put another design in place of the open one. */
+const REPLACES: ReadonlySet<unknown> = new Set(["open", "new"] satisfies Request["kind"][]);
+/** Requests for something passing, asked again with every move of the mouse: no second try. */
+const PASSING: ReadonlySet<unknown> = new Set(["preview", "replay.grow"] satisfies Request["kind"][]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -84,14 +96,24 @@ export class CadRuntime {
   private readonly opPrefix: string;
   /** The replay running, if any: the session that began it (the only one shown its prefix), its histories, the player
    *  whose memo serves every prefix, the prefix shown, and which file it plays (null: the open document's own log). */
-  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps; file: number | null } | null = null;
+  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps; at: { readonly history: History; readonly upTo: number }; file: number | null; readonly nth: number } | null = null;
   /** The design last converted (design.convert), its log and its assets: opening that log with those takes the design as it
    *  was built. */
   private converted: { readonly log: string; readonly assets: Readonly<Record<string, Uint8Array>>; readonly ops: PilotCadOps } | null = null;
   /** Counts the files watched in replays. */
   private watched = 0;
+  /** Counts the replays, so that one can be told from another. */
+  private replays = 0;
   /** The kernel's bodies made for this runtime, once it has loaded, and what the last look at them left (tidy). */
   private bodies: { readonly ledger: BodyLedger; left: number; memory: number; document: number } | null = null;
+  /** The requests that wait for the kernel to start again, or were sent after one that does (request); null while none. */
+  private queue: Promise<unknown> | null = null;
+  /** The kernel starting again (recover), for everyone who needs it. */
+  private recovering: Promise<boolean> | null = null;
+  /** The design that crashes the kernel whenever it is built, with nothing to blame for it: it is not tried again. */
+  private hopeless: string | null = null;
+  /** The crash that the clients are told of once the design is built again. */
+  private untold: string | null = null;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -155,11 +177,11 @@ export class CadRuntime {
     return { revision: this._ops.revision, document: this.documents, ...(section ? { section } : {}) };
   }
 
-  /** Changes with what a snapshot draws, so that a view which asks every second need not have one built to learn that
+  /** Changes with what a snapshot draws (also when the kernel started again: a step that crashes it may be left out), so that a view which asks every second need not have one built to learn that
    *  nothing changed. Null while a replay runs, whose steps are no revisions. Of every session's active component, as the
    *  document has that of the session it answered last, which need not be the view's. */
   get drawnKey(): string | null {
-    return this.replay ? null : JSON.stringify([this.changeKey, this._ops.chosenPath, [this.primary, ...this.sessions].map((s) => s.activeComponent)]);
+    return this.replay ? null : JSON.stringify([this.changeKey, restartsOf(this.kernel)?.restarted ?? 0, this._ops.chosenPath, [this.primary, ...this.sessions].map((s) => s.activeComponent)]);
   }
 
   /** The answer to a request that leaves the open design alone and waits for something (a decompressor that loads, a foreign
@@ -170,29 +192,248 @@ export class CadRuntime {
     return req?.kind === "file.convert" ? convertFile(req, registeredImporters()).then((c) => ({ kind: "file.converted", ...c })) : null;
   }
 
+  /**
+   * Answers a request as handle() does, and gets over a crash of the kernel, which handle() cannot: a new instance of the
+   * module takes a moment to start. The answer is there at once unless the kernel crashed, and then a promise; whatever is
+   * asked meanwhile is answered after it, in order.
+   *
+   * After a crash the kernel starts again and the design is built anew from its log, which the crash did not touch. The
+   * request is then run once more, since what ran before it can have been at fault. If the kernel crashes again, the
+   * request is refused, and the design is as it was before it. A design whose steps crash the kernel still opens: each of
+   * those steps fails, as one does that the kernel refuses (restarts.ts Crashes).
+   */
+  request(req: Request, session: RuntimeSession = this.primary): Response | Promise<Response> {
+    const given = this.withOperation(req), before = this.changeKey;
+    if (this.queue || !this.sound) return this.inTurn(session, async () => ((await this.recoverFor(given, session)), this.answered(given, session)));
+    const res = this.handle(given, session);
+    return this.crash === null ? res : this.inTurn(session, () => this.afterCrash(given, session, before, res));
+  }
+
+  private inTurn(session: RuntimeSession, answer: () => Response | Promise<Response>): Promise<Response> {
+    const turn = (this.queue ?? Promise.resolve())
+      .then(answer)
+      .catch((e: unknown): Response => {
+        this.forgetHeld(session);
+        return { kind: "failed", error: internal(errorText(e)) };
+      })
+      // Its client left while it waited: what the request started for it (a replay, an added asset) ends as it did then.
+      .finally(() => {
+        if (session !== this.primary && !this.sessions.has(session)) this.disconnect(session);
+      });
+    this.queue = turn;
+    void turn.then(() => {
+      if (this.queue === turn) this.queue = null;
+    });
+    return turn;
+  }
+
+  private answered(req: Request, session: RuntimeSession): Response | Promise<Response> {
+    // What could not be put right before the request is no fault of the request's.
+    const broken = this.crash !== null, before = this.changeKey, res = this.handle(req, session);
+    return broken || this.crash === null ? res : this.afterCrash(req, session, before, res);
+  }
+
+  /** `req` with the operationId its change would get, so that asking for it again never makes it twice. */
+  private withOperation(req: Request): Request {
+    if ((req?.kind !== "mutate" && req?.kind !== "apply") || !req.mutation || req.mutation.operationId) return req;
+    return { ...req, mutation: { ...req.mutation, operationId: this.operationId() } };
+  }
+
+  /** How the kernel crashed; null while it runs, or when it is one that cannot start again. */
+  private get crash(): string | null {
+    return crashOf(this.kernel);
+  }
+
+  /** Whether the bodies of what is open are another kernel start's. */
+  private get outdated(): boolean {
+    return this._ops.outdated || this.replay?.shown.outdated === true;
+  }
+
+  private get sound(): boolean {
+    return this.crash === null && !this.outdated;
+  }
+
+  /** The answer to `req`, after the kernel crashed on it and `res` came of that. `before`: the design it found. */
+  private async afterCrash(req: Request, session: RuntimeSession, before: CadRuntime["changeKey"], res: Response): Promise<Response> {
+    const nothingToBlame = this.blameless();
+    for (let tried = 1; ; tried++) {
+      const crash = this.crash!;
+      if (!(await this.recover())) return res;
+      // A change lands only when nothing crashed as it was made (PilotCadOps.mutate), and a file is opened with whatever it
+      // builds: the crash came as the design was drawn. So did that of a change which was refused for another reason.
+      const now = this.changeKey, landed = now.document !== before.document || now.revision !== before.revision;
+      const refused = res.kind === "mutated" && !res.ok && res.error.code !== "KernelFailed";
+      if ((landed || refused) && res.kind !== "failed") return sayingCrashed(await this.redrawn(res, session));
+      if (!landed && (PASSING.has(req.kind) || (tried > 1 && !SHOWS_DESIGN.has(req.kind)))) return this.crashRefusal(req, kernelCrashed(nameOfRequest(req), crash), session);
+      // Of a file that is open already, what it was to replace is no longer there to compare.
+      if (landed && req.kind === "open") req = { kind: "open", log: req.log, ...(req.assets ? { assets: req.assets } : {}) };
+      res = this.handle(req, session);
+      if (this.crash === null) return sayingCrashed(res);
+      nothingToBlame();
+    }
+  }
+
+  /** `req` refused as its caller expects a refusal. */
+  private async crashRefusal(req: Request, error: ErrorBase, session: RuntimeSession): Promise<Response> {
+    switch (req.kind) {
+      case "mutate": return { kind: "mutated", ok: false, error, snapshot: await this.drawn(session) };
+      case "apply": return { kind: "applied", ok: false, error, revision: this._ops.revision };
+      case "preview": return { kind: "preview", ok: false, error };
+      case "replay.grow": return { kind: "replay.grown", ok: false, error };
+      case "read": return { kind: "read", ok: false, error };
+      case "measure": return { kind: "measured", ok: false, error };
+      case "sketch.inspect": return { kind: "sketch.inspected", ok: false, error };
+      default: return { kind: "failed", error };
+    }
+  }
+
+  private async redrawn(res: Response, session: RuntimeSession): Promise<Response> {
+    return "snapshot" in res ? { ...res, snapshot: await this.drawn(session) } : res;
+  }
+
+  /** The design as `session` is shown it, with every mesh: what the client holds of an answer it never got is not known. A
+   *  body that crashes the kernel is drawn as nothing in the end (meshOf). */
+  private async drawn(session: RuntimeSession): Promise<Snapshot> {
+    const nothingToBlame = this.blameless();
+    for (;;) {
+      this.forgetHeld(session);
+      const snapshot = this.forDesign(() => this.snapshot(session));
+      if (this.crash === null) return snapshot;
+      nothingToBlame();
+      if (!(await this.recover())) return snapshot;
+    }
+  }
+
+  /** Counts the crashes in a row for which nothing can be left out the next time (Crashes): the one that makes too many
+   *  marks the design as hopeless, so whoever tries again and again comes to an end. Call it after each crash. */
+  private blameless(): () => void {
+    const crashes = crashesOf(this.kernel);
+    let { blamed } = crashes, inARow = 0;
+    return () => {
+      inARow = crashes.blamed === blamed ? inARow + 1 : 0;
+      ({ blamed } = crashes);
+      if (inARow === BLAMELESS_CRASHES) this.hopeless = this.shownKey;
+    };
+  }
+
+  /** Runs `f`; the bodies it makes are this runtime's. */
+  private forDesign<T>(f: () => T): T {
+    const keeper = keepsBodies(this.kernel);
+    return keeper ? keeper.madeFor(this.ledgerOf(keeper), f) : f();
+  }
+
+  /** recover() before `req`. A design that was given up is tried anew for each change, or it could only be opened again;
+   *  and one that takes its place needs only the kernel. */
+  private async recoverFor(req: Request, session: RuntimeSession): Promise<void> {
+    if (CHANGES.has(req?.kind)) this.hopeless = null;
+    // Its steps may be what crashes the kernel.
+    if (req?.kind === "replay.end" && this.replay?.session === session) this.replay = null;
+    if ((await this.recover()) || !REPLACES.has(req?.kind) || this.replay) return;
+    await restartsOf(this.kernel)?.restart().catch(() => undefined); // it then refuses, and the answer says so
+  }
+
+  /** Tells the clients once of a crash, when what is open is built on the kernel that started after it. */
+  private tellRestarted(): void {
+    const crash = this.untold;
+    if (!this.sound) return;
+    this.untold = null;
+    if (crash !== null) for (const s of this.sessions) this.tell(s, { kind: "kernel.restarted", crash });
+  }
+
+  /** Starts the kernel again if it crashed, and builds what is open anew; false when that cannot be done. Then the kernel
+   *  goes on refusing, and the design can still be read and saved. */
+  private recover(): Promise<boolean> {
+    return (this.recovering ??= this.startAgain().finally(() => (this.recovering = null)));
+  }
+
+  private async startAgain(): Promise<boolean> {
+    const kernel = restartsOf(this.kernel), nothingToBlame = this.blameless();
+    while (!this.sound) {
+      this.untold ??= this.crash;
+      if (this.isHopeless) return false;
+      try {
+        await kernel?.restart();
+      } catch {
+        return false;
+      }
+      try {
+        this.rebuild();
+      } catch {
+        // Still the bodies of before (PilotCadOps.outdated): tried again, up to the limit.
+      }
+      // Each step that crashes it is laid to that step, and left out when it did so twice.
+      if (!this.sound) nothingToBlame();
+    }
+    this.tellRestarted();
+    return true;
+  }
+
+  private get isHopeless(): boolean {
+    return this.hopeless === this.shownKey;
+  }
+
+  /** The open design and, while one runs, how far its replay is: either can be what crashes the kernel. */
+  private get shownKey(): string {
+    return JSON.stringify([this.changeKey, this.replay && [this.replay.nth, this.replay.at]]);
+  }
+
+  /** Builds what is open anew where the kernel has started again since. The clients keep their meshes: a body that is
+   *  built again gets a new number, so it is sent again. */
+  private rebuild(): void {
+    if (!this.outdated) return;
+    this.untold ??= "in another design";
+    this.bodies = null;
+    this.converted = null;
+    this.forDesign(() => {
+      if (this._ops.outdated) this._ops.rebuild();
+      const { replay } = this;
+      if (!replay?.shown.outdated) return;
+      replay.player.rebuild();
+      replay.shown = replay.player.at(replay.histories[replay.at.history], replay.at.upTo);
+    });
+  }
+
   /** Answers a request of `session` (the primary one when absent); a defect anywhere (the ops, a snapshot, a malformed
    *  request) comes back as `failed`. When the request changed or replaced the document, every other connected session
-   *  is pushed the new revision. */
+   *  is pushed the new revision. After a crash of the kernel it answers `failed` or a refusal for whatever needs a solid;
+   *  request() gets over one. */
   handle(req: Request, session: RuntimeSession = this.primary): Response {
     const before = this.changeKey;
     // The session's clipboard on the documents that answer it, and what a copy left there kept as its own.
     const given = session.lookClipboard;
+    try {
+      // Started again by another runtime on the same kernel, or given up before: each change tries that anew.
+      if (this.crash === null && this.outdated && (CHANGES.has(req?.kind) || !this.isHopeless)) {
+        this.rebuild();
+        if (this.sound) this.hopeless = null;
+      }
+    } catch (e) {
+      // A change is still answered: one that landed before is told so, and any other is refused (PilotCadOps.mutate). So
+      // is what opens another design, and a replay ends.
+      if (!CHANGES.has(req?.kind) && !REPLACES.has(req?.kind) && req?.kind !== "replay.end") return this.defect(req, session, e);
+    }
     const views = [this._ops, this.viewFor(session)];
     for (const o of views) o.lookClipboard = given;
     let res: Response;
-    const keeper = keepsBodies(this.kernel);
     try {
-      res = keeper ? keeper.madeFor(this.ledgerOf(keeper), () => this.answer(req, session)) : this.answer(req, session);
+      res = this.forDesign(() => this.answer(req, session));
     } catch (e) {
-      this.forgetHeld(session); // what the client holds is unknown now
-      res = { kind: "failed", error: internal(errorText(e)) };
+      res = this.defect(req, session, e);
     }
     const copied = views.find((o) => o.lookClipboard !== given);
     if (copied) session.lookClipboard = copied.lookClipboard;
+    // After the answer: whoever is told may ask for something at once.
+    this.tellRestarted();
     const after = this.changeKey;
     if (after.revision !== before.revision || after.document !== before.document || after.section !== before.section) this.pushExcept(session, { kind: "revision", ...after });
     this.tidy();
     return res;
+  }
+
+  /** The answer to `req`, which threw `e`: a defect, or a design whose bodies are gone and could not be built anew. */
+  private defect(req: Request, session: RuntimeSession, e: unknown): Response {
+    this.forgetHeld(session); // what the client holds is unknown now
+    return { kind: "failed", error: this._ops.outdated ? designNotBuilt(nameOfRequest(req), errorText(e)) : internal(errorText(e)) };
   }
 
   private ledgerOf(keeper: KeepsBodies): BodyLedger {
@@ -245,13 +486,14 @@ export class CadRuntime {
   }
 
   private pushExcept(from: RuntimeSession, p: Pushed): void {
-    for (const s of this.sessions) {
-      if (s === from || !s.push) continue;
-      try {
-        s.push(p);
-      } catch {
-        // A client gone (a closed port) must not fail the request that changed the document.
-      }
+    for (const s of this.sessions) if (s !== from) this.tell(s, p);
+  }
+
+  private tell(s: RuntimeSession, p: Pushed): void {
+    try {
+      s.push?.(p);
+    } catch {
+      // A client gone (a closed port) must not fail the request that changed the document.
     }
   }
 
@@ -357,7 +599,7 @@ export class CadRuntime {
         if (req.over && (req.over.document !== this.documents || req.over.revision !== this._ops.revision)) return { kind: "opened", ok: false, error: { code: "Conflict", what: "the open design changed meanwhile; it was not replaced", recovery: "read the design (get_state), save it if it is to be kept, and open the file again", sideEffects: "none", context: {} } };
         const converted = this.converted;
         this.converted = null;
-        if (converted?.log === req.log && sameFiles(converted.assets, req.assets)) {
+        if (converted?.log === req.log && !converted.ops.outdated && sameFiles(converted.assets, req.assets)) {
           this.replaceWith(converted.ops, session);
           return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings: [] };
         }
@@ -384,7 +626,7 @@ export class CadRuntime {
         }
         const player = new LogPlayer(this.kernel, this.solver, assets);
         const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
-        this.replay = { session, histories, player, shown: player.at(histories.everything, 0), file: req.log !== undefined ? ++this.watched : null };
+        this.replay = { session, histories, player, shown: player.at(histories.everything, 0), at: { history: "everything", upTo: 0 }, file: req.log !== undefined ? ++this.watched : null, nth: ++this.replays };
         const index = new Map(entries.map((r) => [r.entry, r.index]));
         const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
         return { kind: "replay.begun", ok: true, histories: { everything: list(histories.everything), path: list(histories.path) }, warnings };
@@ -394,6 +636,7 @@ export class CadRuntime {
         const list = isHistory(req.history) ? this.replay.histories[req.history] : undefined;
         if (!list || !Number.isInteger(req.upTo) || req.upTo < 0 || req.upTo > list.length) return { kind: "replay.shown", ok: false, error: badParams("replay.show", "/upTo", `an entry count from 0 to ${list?.length ?? 0} of history everything or path`, [req.history, req.upTo]) };
         this.replay.shown = this.replay.player.at(list, req.upTo);
+        this.replay.at = { history: req.history, upTo: req.upTo };
         return { kind: "replay.shown", ok: true, history: req.history, upTo: req.upTo, snapshot: this.snapshot(session) };
       }
       case "replay.grow": {
@@ -587,7 +830,7 @@ export class CadRuntime {
   /** The surface of each face of `body` (cylinder walls for the Emboss handles, planes a basic solid is placed on); none when the kernel cannot read them. */
   private surfacesOf(body: Body): FaceSurface[] {
     try {
-      return this.kernel.faceSurfaces(body);
+      return this.unlessItCrashes("faces", body, () => this.kernel.faceSurfaces(body));
     } catch {
       return [];
     }
@@ -612,13 +855,22 @@ export class CadRuntime {
     return m;
   }
 
+  /** `read`s `body` to draw it, but throws where the kernel crashed on that twice (Crashes). The body is known by its
+   *  measures: built anew after a crash it is another object. */
+  private unlessItCrashes<T>(what: string, body: Body, read: () => T): T {
+    const measures = JSON.stringify(this._ops.measuresOf(body));
+    const crashes = crashesOf(this.kernel), own = () => `${what} ${measures}`;
+    if (crashes.knows(own)) throw new Error("the kernel crashes on it");
+    return crashes.during(own, read);
+  }
+
   private meshOf(body: Body): BodyMesh {
     let m = this.meshes.get(body);
     if (!m) {
       const tolerance = this._ops.displayTolerance(body);
       let mesh: DisplayTessellation;
       try {
-        mesh = this.kernel.tessellate(body, "display", tolerance);
+        mesh = this.unlessItCrashes(`mesh ${tolerance}`, body, () => this.kernel.tessellate(body, "display", tolerance));
       } catch {
         // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
         mesh = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
@@ -628,6 +880,18 @@ export class CadRuntime {
     }
     return m;
   }
+}
+
+/** `res` with a warning when it opened a file: what the client says of the file takes the place of its word of the restart. */
+const sayingCrashed = (res: Response): Response =>
+  res.kind === "opened" && res.ok ? { ...res, warnings: [...res.warnings, "OpenCascade, which builds the solids, crashed on it and was started again; a step that crashes it each time is marked as failed"] } : res;
+
+/** What an error calls a request: the command it runs, else its kind. */
+function nameOfRequest(req: Request): string {
+  if (req.kind === "read") return String(req.id);
+  const call = req.kind === "mutate" || req.kind === "apply" ? req.mutation.call : req.kind === "preview" ? req.call : null;
+  if (!call) return req.kind;
+  return call.op === "execute" ? String(call.id) : call.op === "sketch.edit" ? String(call.command) : call.op;
 }
 
 /** An extrude, fillet or chamfer entry's call at `fraction` of its size (how it grows in a replay), or null: a chamfer's

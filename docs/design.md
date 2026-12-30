@@ -1423,10 +1423,9 @@ Consequences, stated rather than glossed:
 
 ### Whether the kernel needs its own process at all
 
-*Note 2026-12-27:* `plans/2026-12-27-occt-kernel-module.md` ("Crashes and recovery", step KM6) proposes an answer:
-bodies kept as records outside the kernel, and a fresh instance inside the same worker after a trap. It is not
-built, and it does not end an operation that hangs. The owner decided the same day not to build it for now (the
-plan's decision 8); `TODOS.md` keeps it to observe.
+*Note 2026-12-30:* a trap no longer asks for a process of its own. A new instance starts inside the same worker, and the
+design is built anew from its log (`plans/2026-12-27-occt-kernel-module.md`, "Crashes and recovery", "As built"). An
+operation that hangs is not ended by it; `TODOS.md` keeps that to observe.
 
 **Open, and cheaper to settle than to argue.** An earlier draft asserted that
 replicad-opencascadejs aborts fatally on degenerate input and therefore *must* be isolated.

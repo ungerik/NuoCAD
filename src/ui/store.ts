@@ -607,10 +607,14 @@ export interface Replay {
   readonly follow: boolean;
   /** The open design's revision when the replay began: what Save and leaving the page compare while it runs. */
   readonly docRevision: number;
+  /** The runtime was asked to end it. The next snapshot is the open design's and ends it here too (adopt); until then the
+   *  prefix stays on show and the design locked, as what is seen is not what an edit would change. */
+  readonly ended?: true;
 }
 
 /** Why a change to the construction is refused while a replay runs. */
 export const REPLAYING = "a replay is running (Esc or End Replay ends it)";
+const REPLAY_RUNS: ErrorBase = { code: "Disabled", what: `the design cannot change: ${REPLAYING}`, recovery: "end the replay, then retry", sideEffects: "none", context: {} };
 
 /** Settles once OCCT loaded or failed to (`startError` then says why): at once when the app waits for none. */
 let kernelEnd: Promise<void> = Promise.resolve();
@@ -704,6 +708,8 @@ export interface AppState {
   settled(): Promise<void>;
   /** When the oldest request the runtime has not answered yet was sent (Date.now()), or null. */
   waitingSince(): number | null;
+  /** Whether the runtime is there and has left no request unanswered for longer than `ms`. */
+  answers(ms: number): boolean;
   requestPreview(call: OpCall | null): void;
   /** A mutation tried on a copy of the design, for a tool that needs to know what it would do (never committed). */
   dryRun(call: OpCall): Promise<Response | null>;
@@ -777,6 +783,10 @@ export interface AppState {
   inspectSketch(sketch: string): Promise<Result<SketchInspected>>;
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
   fetchLog(): Promise<{ ok: true; log: string; revision: number; assets: Readonly<Record<string, Uint8Array>> } | { ok: false; error: ErrorBase }>;
+  /** The log as it is now, for the copy kept of unsaved changes (src/ui/autosave.ts): it waits for no change that is
+   *  queued and does not count as busy, so nothing the person does meanwhile is held up. null while it can't be read, and
+   *  when another design took the place of the one shown. */
+  readLog(assets: boolean): Promise<{ readonly log: string; readonly revision: number; readonly assets: Readonly<Record<string, Uint8Array>> } | null>;
   setDoc(doc: DocFile): void;
   /** Starts a replay of the open design's log, or of a log file (`log`, from file `source`), showing the empty design. */
   beginReplay(log?: { text: string; source: string; assets?: Readonly<Record<string, Uint8Array>> }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
@@ -927,6 +937,8 @@ export const useStore = create<AppState>()((set, get) => {
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
       selection: stillSelected(s.selection, from, snap),
+      // In one update with the design: the prefix taken for it could count as saved, and its kept copy would go.
+      ...(s.replay?.ended ? { replay: null, dialog: null, selection: [], hover: null, preview: null, previewError: null, previewFor: null } : {}),
       ...also?.(s),
     }));
     if (orphaned) get().cancelDialog();
@@ -1041,10 +1053,13 @@ export const useStore = create<AppState>()((set, get) => {
           if (client !== fresh) return;
           // A status only, not a line of the message log each time.
           if (p.kind === "design.converting") set({ status: { text: `Converting from solidcraft: ${p.done} of ${p.features} features…`, error: false, at: Date.now() } });
-          if (p.kind !== "revision") return;
+          if (p.kind === "kernel.restarted") get().say("OpenCascade, which builds the solids, crashed and was started again. A step that crashes it each time is marked as failed");
+          // Started again, the kernel can have left out a step that crashes it.
+          if (p.kind !== "revision" && p.kind !== "kernel.restarted") return;
           pushed = enqueue(async () => {
             const r = await fresh.request({ kind: "snapshot", refresh: true });
-            if (client === fresh && r.kind === "snapshot") adopt(r.snapshot);
+            const { replay } = get(), shown = replay && !replay.ended ? replay : null;
+            if (client === fresh && r.kind === "snapshot") adopt(shown ? withReplayedSection(r.snapshot, shown, shown.history, shown.at) : r.snapshot);
           }).catch(() => undefined);
         });
         c = fresh;
@@ -1078,7 +1093,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (!c) return Promise.resolve({ ok: false, error: internalError("the CAD runtime is not connected") });
       if (get().replay) {
         get().say(REPLAYING, true);
-        return Promise.resolve({ ok: false, error: { code: "Disabled", what: `the design cannot change: ${REPLAYING}`, recovery: "end the replay, then retry", sideEffects: "none", context: {} } });
+        return Promise.resolve({ ok: false, error: REPLAY_RUNS });
       }
       const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
@@ -1122,6 +1137,11 @@ export const useStore = create<AppState>()((set, get) => {
 
     waitingSince() {
       return client?.waitingSince() ?? null;
+    },
+
+    answers(ms) {
+      const since = client?.waitingSince() ?? null;
+      return client !== null && !client.stopped && (since === null || Date.now() - since <= ms);
     },
 
     async dryRun(call) {
@@ -1428,6 +1448,11 @@ export const useStore = create<AppState>()((set, get) => {
       });
     },
 
+    async readLog(assets) {
+      const r = await client?.request({ kind: "log", assets });
+      return r?.kind === "log" && !isAnother(r.document) ? { log: r.log, revision: r.revision, assets: r.assets ?? {} } : null;
+    },
+
     setDoc(doc) {
       set({ doc });
     },
@@ -1436,6 +1461,7 @@ export const useStore = create<AppState>()((set, get) => {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
+        if (get().replay) return { ok: false as const, error: REPLAY_RUNS };
         const r = await c.request(log ? { kind: "replay.begin", log: log.text, ...(log.assets ? { assets: log.assets } : {}) } : { kind: "replay.begin" });
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
@@ -1519,15 +1545,13 @@ export const useStore = create<AppState>()((set, get) => {
       replayGrowths.cancel();
       set((s) => ({ replay: s.replay && { ...s.replay, playing: false } }));
       return enqueue(async () => {
-        const r = await c.request({ kind: "replay.end" });
+        let r = await c.request({ kind: "replay.end" });
+        if (r.kind !== "snapshot") r = await c.request({ kind: "snapshot" });
         // A Measure dialog and a growth preview belong to the prefix shown, not the open design.
         get().openDialog(null);
-        set({ replay: null, selection: [], hover: null, meshes: new Map(), preview: null, previewError: null, previewFor: null });
+        set((s) => ({ replay: s.replay && { ...s.replay, ended: true } }));
         if (r.kind === "snapshot") adopt(r.snapshot);
-        else {
-          const fresh = await c.request({ kind: "snapshot" });
-          if (fresh.kind === "snapshot") adopt(fresh.snapshot);
-        }
+        else get().say(`Replay: ${r.kind === "failed" ? r.error.what : `unexpected runtime answer ${r.kind}`}`, true);
       });
     },
   };

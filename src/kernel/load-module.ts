@@ -16,10 +16,12 @@ export interface KernelSource {
 
 /** Instances by where their file came from. */
 const instances = new Map<string, Promise<KernelInstance>>();
+/** The compiled files by the same, so that starting again after a crash neither fetches nor compiles one. */
+const modules = new Map<string, Promise<WebAssembly.Module>>();
 
 /** The instance of the kernel module that everything in this process or worker shares. A load that fails is forgotten, so
  *  the next call tries again; so is an instance that a trap ended, so what is made after one works, while the sessions of the
- *  old instance keep refusing. */
+ *  old instance keep refusing until their kernels start again. */
 export async function loadKernel({ wasm = KERNEL_FILE, compiled }: KernelSource = {}): Promise<KernelInstance> {
   const from = String(wasm);
   // Where an instance is there already, nobody waits for the caller's own: its failure must not end the process.
@@ -28,9 +30,14 @@ export async function loadKernel({ wasm = KERNEL_FILE, compiled }: KernelSource 
     for (;;) {
       let loading = instances.get(from);
       if (!loading) {
-        const started = (loading = KernelInstance.load(startModule, { module: compiled ?? compileWasm(wasm) }));
+        const module = modules.get(from) ?? compiled ?? compileWasm(wasm);
+        modules.set(from, module);
+        const started = (loading = KernelInstance.load(startModule, { module }));
         instances.set(from, started);
-        started.catch(() => void (instances.get(from) === started && instances.delete(from)));
+        started.catch(() => {
+          if (instances.get(from) === started) instances.delete(from);
+          if (modules.get(from) === module) modules.delete(from);
+        });
       }
       const instance = await loading;
       if (!instance.crash) return instance;
@@ -41,5 +48,9 @@ export async function loadKernel({ wasm = KERNEL_FILE, compiled }: KernelSource 
   }
 }
 
-/** A kernel with no bodies, for a CadRuntime or a PilotCadOps: a session of its own. */
-export const initKernel = async (source?: KernelSource): Promise<ModuleKernel> => new ModuleKernel(await loadKernel(source));
+/** A kernel with no bodies, for a CadRuntime or a PilotCadOps: a session of its own. After a crash it can start again
+ *  (restarts.ts), on the instance that everything here shares then. */
+export async function initKernel(source: KernelSource = {}): Promise<ModuleKernel> {
+  const { wasm } = source;
+  return new ModuleKernel(await loadKernel(source), { reload: () => loadKernel(wasm === undefined ? {} : { wasm }) });
+}

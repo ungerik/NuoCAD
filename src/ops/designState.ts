@@ -95,6 +95,11 @@ export class DesignStates {
     };
   }
 
+  /** Lets go of every state: the kernel started again, so their bodies are gone. */
+  clear(): void {
+    this.kept.clear();
+  }
+
   /** Lets go of the states of a design file whose asset goes (PilotCadOps.dropAsset). */
   forget(file: string): void {
     for (const key of [...this.kept.keys()]) if (key.startsWith(`${file}@`)) this.kept.delete(key);

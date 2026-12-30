@@ -109,8 +109,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   plain file, not a zip.
 
   **Runtime and replay (`src/runtime/**`, `src/ops/replay.ts`), one after the other:** "Incremental replay",
-  "Sketch edits replay twice and clone the model per step", "get_state payload", "One document's WebAssembly trap
-  stops every document", "One operationId per user action".
+  "Sketch edits replay twice and clone the model per step", "get_state payload", ~~"One document's WebAssembly trap
+  stops every document"~~ (**Done** 2026-12-30), "One operationId per user action".
 
   **Extensions (`src/ops/registry.ts`, `src/log/**`, `src/lib/sdk.ts`):** ~~C1 first (components, decision 24)~~ **Done**
   2026-12-18 (`CHANGELOG.md`; unblocks A1–A3, E3's rest, E4–E5, L1–L6); next: what E2 and E3 left (`requires`,
@@ -199,7 +199,21 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
      - Show local Git and GitHub history so a user can inspect or recover an earlier design without writing code.
      - Show previews for Dropbox, Drive, OneDrive and S3 in Open. Fetching every zip for a thumbnail would
        download whole designs just to tell them apart.
-     - Add autosave to recover work after a crash. Browser Workspace currently keeps only explicit saves.
+     - Autosave (built 2026-12-30, the plan's 2.7) keeps no copy in two places. `nuocad-mcp` without the app holds its
+       design in memory only, so what an agent did not save with `file.save` is lost when the process ends. An app that
+       embeds NuoCAD gets no copies either: `startAutosave` runs in `src/ui/main.tsx` only, and a mount option would
+       need to say where the host wants them.
+     - The copy autosave keeps leaves out the record of the current sitting (view, picks and dialogs), so a design recovered after a
+       crash has no session track of the time before it.
+     - A browser download counts as saved even when the user cancels it, and autosave then removes the copy (Save in
+       browsers without `showSaveFilePicker` behaved so before).
+     - Save does not check whether a local file changed on disk since it was opened (from before; recovering does check).
+     - Opening a design from a link (`openLinked` in `src/ui/file.ts`) does not refuse when an agent changed the open
+       design meanwhile, as Open and Recover do (from before).
+     - The recovery window can show a wrong number of steps for a copy written during a replay, because `writeCopy`
+       reads the replayed prefix's step count while writing the open design's full log.
+     - With autosave off or failing, another tab can offer the old copy of a design that this tab recovered and has not
+       saved.
      - Add WebDAV for self-hosted storage and network drives. Add GitLab and Forgejo so users of those hosts can
        commit directly from the app. Each needs its own connection and conflict handling.
      - Write a user guide for saving and opening. Walk through choosing a destination, connecting, recovering from
@@ -1010,7 +1024,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   as types, and the changes to today's interface), KM2 (the operations in six families, each checked against replicad's
   adapter call by call), KM3 (the switch), KM4 (remove replicad), KM5 (the procedure for a new OCCT release), KM7 (the
   app's own code on the new API), KR0 (solidcore, upstream's Rust kernel, measured on NuoCAD's own parts after the
-  gate's go). KM6 (a fresh kernel after a crash, and the same change retried) is not planned: see "To observe" below.
+  gate's go). Recovery from a crash (a fresh kernel, and the same change retried) is built, in a lighter way than step KM6.
   The sketch solver comes under the same API (decided 2026-12-27).
 - **Sketch solver:** KS0 (the sketch solver's gate) ran solidcraft's Rust solver beside PlaneGCS on NuoCAD's tests
   and all 230 recordings. The [report](docs/kernel-gate-ks0.md#what-the-owner-decided) recommended a go with
@@ -1062,7 +1076,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - 3, how embedding apps change over from the replicad peer dependencies: no app embeds NuoCAD today, so nothing
     changes over.
   - 6, whether to ask OCCT's vendor about CascadeGeometryLight: no; its repository is watched (below).
-  - 8, whether the kernel recovers from crashes by itself: no; the ways to do it stay in view (below).
+  - 8, whether the kernel recovers from crashes by itself: no, then yes on 2026-12-30, and built.
   - 10, the sketch solver: upstream solidcraft's Rust solver, used directly.
   - 11, what happens to saved designs when the sketch solver changes (their sketches are solved again on opening,
     and one that is not fully constrained can come out differently): accepted, because nobody has used NuoCAD for
@@ -1087,10 +1101,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   plan, "The geometry that follows solidcore"). A yes makes `kernel/geom-solidcore` smaller; no step waits for
   it.
 - **To observe (owner, 2026-12-27: not built, kept in view):**
-  - Recovery from a kernel crash by itself (the plan's step KM6, "Crashes and recovery"): a record of every body
-    outside the kernel, a fresh kernel after a WebAssembly trap, and the same change retried once. Worth taking up
-    if crashes become frequent enough that a reload hurts. Today's state is the entry "One document's WebAssembly
-    trap stops every document".
+  - A record of every body outside the kernel (the plan's step KM6, "Crashes and recovery"), so that a design need not be
+    built anew after a crash, as it is since 2026-12-30. Worth taking up if crashes are frequent in designs that take
+    long to build.
   - Trying another way after a crash (another tolerance or algorithm). Safe only if the step records which way
     built it, so that reopening the design builds the same body; a plan of its own.
   - Ending an operation that hangs. It needs the kernel in a worker of its own under the runtime, and kernel calls
@@ -1379,13 +1392,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **How a wrong result is found:** `checkedShell` tries points all over the walls (`src/kernel/shellSamples.ts`, up to 3000),
   since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
   farther apart, so a room smaller than that could be missed.
-- **OCCT can trap on an offset that has no answer,** and the process then builds nothing more until it is restarted: "One
-  document's WebAssembly trap stops every document" below, whose decision is the real fix. `shellWays` leaves out the
+- **OCCT can trap on an offset that has no answer.** The shell is then refused and the kernel starts again by itself
+  (2026-12-30; before, the process built nothing more until it was restarted). `shellWays` leaves out the
   offsets known to trap: with no room for a cavity, without intersections where walls meet, and the cavity between three
   or more blind holes whose walls run together (`crowdedHoles`; it trapped on one plate in eight there and built one shell
   in a hundred). About 1600 random plates with holes then ran without a trap. **Still open:** blind or through holes and
   round bosses packed closer than two walls trapped on 6 of 1,102 plates. *(Decided by the owner, 2026-12-24)*: a known
-  limit until the kernel is isolated; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
+  limit; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
   bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
 - **A check that is never made:** `facesApart` measures between points when OCCT finds no nearest points between two faces
   about one axis or centre, but `shapeDistance` answers "infinitely far" there instead of failing. A wall that came out too
@@ -1579,7 +1592,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 342 units once each: 313 commands and 29 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 339 units once each: 310 commands and 29 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1657,7 +1670,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Saving | `file.save_as`, `file.save_all`, `file.revert_saved`, `file.package` | 4 | — | — |
 | Send to other apps | `file.apps`, `file.send_to_app` | 2 | — | — |
 | Import cache | `file.import_cache_clear` | 1 | — | — |
-| Open and recover documents | `doc.open`, `doc.info`, `doc.recover`, `doc.recovery_list`, `doc.recovery_discard` | 5 | — | — |
+| Open documents | `doc.open`, `doc.info` | 2 | — (`doc.recover`, `doc.recovery_list` and `doc.recovery_discard` ported 2026-12-30) | — |
 | Document units, revision, certification | `document.units`, `document.revision`, `document.inspect`, `document.certify_geometry` | 4 | — | — |
 | Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
 
@@ -2356,7 +2369,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** A zip is opaque to `git diff`, and it cannot be appended to cheaply: autosave writes entries to working storage (OPFS or IndexedDB in the browser) and the zip is written on save and export. The reader takes hostile input: it needs bounds on entry count and expanded size, and must refuse path traversal, duplicate names and a hash that does not match.
 - **Context:** Owner decision, 2026-11-18 (zip confirmed for recordings, then widened to the whole project); built in step 1 of `docs/plans/2026-11-18-construction-replay.md`, which has the layout. `docs/design.md` "The Document Specification" already separates the entry stream from its storage, and "Log schema versioning" proposes the header entry. Upstream made the same choice: `docs/design-container.md` at `122f1135` (`.sc`: `container.json`, `document.json`, `blobs/<sha256>.<step|mesh|png|jpeg>`, at most 10,000 entries, 256 MiB per part, 512 MiB in total, ZIP64 and path traversal refused, nothing extracted to disk, plain JSON still read and written). Take its bounds and refusals; the layout differs because NuoCAD's document is a log. `src/util/sha256.ts` already hashes.
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** "A log loader that checks what it loads" (the zip reader hands it the entry stream).
-- **Landed:** `src/project/container.ts` reads and writes the zip with upstream's bounds and refusals (`E_PROJECT_*` codes), keeps files it does not know, checks asset hashes; File › New, Open, Save and Save As in the app (`src/ui/file.ts`), extension `.nuocad`. Still open: entries that reference assets (the canvases item below is the first), autosave to OPFS or IndexedDB.
+- **Landed:** `src/project/container.ts` reads and writes the zip with upstream's bounds and refusals (`E_PROJECT_*` codes), keeps files it does not know, checks asset hashes; File › New, Open, Save and Save As in the app (`src/ui/file.ts`), extension `.nuocad`. Still open: entries that reference assets (the canvases item below is the first). Autosave landed 2026-12-30, in IndexedDB.
 
 
 ## P1 — Reference image behind a sketch (upstream's canvases): steps P3 to P5 of the plan-scans plan, landed
@@ -2504,21 +2517,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — One document's WebAssembly trap stops every document
 
-- **What:** In NuoCAD's kernel module (`src/kernel/load-module.ts`), a WebAssembly trap ends the shared instance: every
-  session already open on that instance keeps refusing, so all open documents sharing it are stopped, while `loadKernel()`
-  makes a fresh instance for runtimes that load later (unlike the replicad adapter, which latches on the first
-  `WebAssembly.RuntimeError` and refuses every later build in the process until a restart). Decide between a process (or
-  worker) per document and a supervisor that restarts the kernel worker and replays the logs.
-- **Why:** Containment is right (a corrupt heap must not build), but the blast radius is the whole process.
-- **Pros:** The decision shapes the runtime's process model, so it is cheap to make before the MCP server exists.
-- **Cons:** A worker per document costs ~25 MB of WASM each.
-- **Context:** /ship adversarial review 2026-10-19 (Step 11, item 14). On the kernel module the crash handling is in
-  `src/kernel/load-module.ts` and `src/kernel/client/instance.ts`; the earlier replicad latch is `src/kernel/replicad.ts`
-  `refuseIfTrapped` (`tests/replicad.test.ts`).
-- **Seen since:** `solid.shell` on plates with holes and bosses packed closer than two walls (2026-12-23; "Shell: what the 2026-12-23 port left"
-  has a plate that traps). The failed shell lands nothing, but every open document needs a restart. The owner accepted
-  that for the shell on 2026-12-24.
-- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing (runtime and MCP server are built).
+- **Completed:** 2026-12-30. After a trap the kernel starts again inside the same worker or process, and every open document is
+  built anew from its log at its next request (the kernel plan, "Crashes and recovery", "As built"). Still open, and kept under
+  "To observe" of the kernel plan's entry: an operation that hangs.
+- **Known limit:** after a crash while a converted solidcraft design's bodies are put into their components (`moveBodies` in
+  `src/solidcraft/convert.ts`), later groups of that step can be left out, and are named in the report.
 
 ## P2 — Incremental replay
 

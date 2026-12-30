@@ -7,6 +7,7 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
+import { useRecovery } from "../autosave";
 import { computeSettings, resetComputeSettings, restoreComputeSettings, type ComputeSettings } from "../compute";
 import { desktop } from "../desktop";
 import { sameThemeFile } from "../theme/importers";
@@ -17,9 +18,9 @@ import { ARCBALL_SENSITIVITY, chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_
 
 type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
 
-/** One setting on a page. `help` is the hover text, which every setting has (upstream #32503); `enabledBy` a setting that must be on for this one to apply. */
+/** One setting on a page. `help` is the hover text, which every setting has (upstream #32503); `enabledBy` a setting that must be on for this one to apply, `available` whether it can apply in this app at all. */
 export type Row =
-  | { readonly kind: "check"; readonly setting: BoolKey; readonly label: string; readonly help: string; readonly enabledBy?: BoolKey }
+  | { readonly kind: "check"; readonly setting: BoolKey; readonly label: string; readonly help: string; readonly enabledBy?: BoolKey; readonly available?: () => boolean }
   | { readonly kind: "whole"; readonly setting: "length_decimals" | "angle_decimals"; readonly label: string; readonly help: string; readonly min: number; readonly max: number; readonly sample: (p: Prefs) => string }
   | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view" | "pick_mode" | "free_orbit_key" | "browser_scroll_wheel"; readonly label: string; readonly help: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
   /** A setting that is on or off, shown as two segments (prefs/navigation.rs Turntable | Free). */
@@ -56,15 +57,28 @@ function openVoiceNotes(): void {
 /** The pages in upstream's order (prefs.rs PAGES: General, Appearance, Layout, Graphics, Design, Security, Sketch, Tools,
  *  Navigation, 3D mouse, Shortcuts, Assistant, Plugins), the ones NuoCAD has settings for. */
 export const PAGES: readonly Page[] = [
-  // The desktop app's own (EL5): upstream's General page leads the list there.
-  ...(desktop()
-    ? [
-        {
-          id: "General",
-          label: "General",
-          group: "App",
-          subtitle: "Updates of the desktop app.",
-          sections: [
+  {
+    id: "General",
+    label: "General",
+    group: "App",
+    subtitle: desktop() ? "Unsaved changes, and updates of the desktop app." : "Unsaved changes.",
+    sections: [
+      {
+        title: "Unsaved changes",
+        rows: [
+          {
+            kind: "check",
+            setting: "keep_unsaved_in_browser",
+            label: "Keep unsaved changes in case of a crash",
+            help: "A copy of a design with unsaved changes is kept on this computer, in the storage of this browser or app, until you save the design. After a crash NuoCAD offers it at the next start. Off: what was not saved is lost.",
+            // Not in an app that embeds NuoCAD, nor where the browser can't.
+            available: () => useRecovery.getState().on,
+          },
+        ],
+      },
+      // The desktop app's own (EL5).
+      ...(desktop()
+        ? ([
             {
               title: "Updates",
               rows: [
@@ -76,10 +90,10 @@ export const PAGES: readonly Page[] = [
                 },
               ],
             },
-          ],
-        } satisfies Page,
-      ]
-    : []),
+          ] satisfies Section[])
+        : []),
+    ],
+  },
   {
     id: "Appearance",
     label: "Appearance",
@@ -353,6 +367,7 @@ export function wholeTyped(text: string, min: number, max: number): number | nul
 
 /** Whether a row's setting applies now (a row under a setting that is off is dimmed). */
 export function rowEnabled(row: Row, p: Prefs): boolean {
+  if ("available" in row && row.available?.() === false) return false;
   return !("enabledBy" in row && row.enabledBy) || p[row.enabledBy];
 }
 

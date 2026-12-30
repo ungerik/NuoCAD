@@ -104,7 +104,8 @@ export function createServer(options: ServerOptions): Server {
   // initialised, or after it left, is dropped (the SDK throws then).
   const stop = ctx.onPush((p) => {
     if (p.kind === "commands.changed") void server.sendToolListChanged().catch(() => undefined);
-    const changed = p.kind === "revision" ? "revision" : "commands";
+    // Built anew after a crash, the design can lack what a step that crashes the kernel made, at the revision it had.
+    const changed = p.kind === "commands.changed" ? "commands" : "revision";
     for (const uri of subscribed) {
       const r = resources.find((x) => x.uri === uri || (x.uriTemplate !== undefined && matchTemplate(x.uriTemplate, uri)));
       if (r?.changesWith?.includes(changed)) void server.sendResourceUpdated({ uri }).catch(() => undefined);

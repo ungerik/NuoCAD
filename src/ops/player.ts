@@ -35,7 +35,7 @@ export function historyOf(entries: readonly LogEntry[], history: History): Entry
 
 /** Replays prefixes of one log on a shared replayer. */
 export class LogPlayer {
-  private readonly replayer: Replayer;
+  private replayer: Replayer;
 
   /** `assets`: the images the log's canvases name, which every prefix shares (the open document's for its own replay, a
    *  watched file's for that file's); none by default. */
@@ -45,6 +45,11 @@ export class LogPlayer {
     private readonly assets?: AssetStore,
   ) {
     this.replayer = new Replayer(kernel, solver);
+  }
+
+  /** Starts anew after the kernel started again, which took every body this has built. */
+  rebuild(): void {
+    this.replayer = this.replayer.afresh();
   }
 
   /** The design after the first `upTo` entries, as a document of its own (the open document is never touched). */

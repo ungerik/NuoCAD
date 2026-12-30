@@ -27,6 +27,8 @@ import { tabViewEndpoint } from "./view.js";
 import { uiTools } from "../../mcp/ui.js";
 import { tabUiEndpoint } from "./input.js";
 import { appDesignLinkHandlers } from "./designLinks";
+import { appRecoveryHandlers } from "./recovery";
+import { useRecovery } from "../autosave";
 import { startAsking, tabUserEndpoint } from "./ask.js";
 import { agentActs, startUserFeed } from "./events.js";
 import { APP_FILE_TOOL, appLinkHandlers, withAppLinkStates } from "./links.js";
@@ -123,7 +125,7 @@ function start(s: ComputeSettings, takeover: boolean): void {
   }
   const endpoint = tabViewEndpoint({ onShow: sayShowing });
   const user = tabUserEndpoint();
-  const files = { ...appLinkHandlers(), ...appDesignLinkHandlers() };
+  const files = { ...appLinkHandlers(), ...appDesignLinkHandlers(), ...(useRecovery.getState().on ? appRecoveryHandlers() : {}) };
   // The view tools look through this tab's viewport, a camera per MCP session (V2); every reply carries the user's
   // selection while something is selected, and every change's reply whether the user can see what it made (V3).
   // The ui tool sends a person's input, when the user allows it (V8). The user tool asks the user on a card over the

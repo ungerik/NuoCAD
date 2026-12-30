@@ -24,6 +24,9 @@ describe("the command definitions", () => {
       "doc.open",
       "doc.link",
       "doc.open_link",
+      "doc.recovery_list",
+      "doc.recover",
+      "doc.recovery_discard",
       "file.save_mesh",
       "file.export_step",
       "file.insert_step",
@@ -80,7 +83,7 @@ describe("the command definitions", () => {
       // The reads, the file-io commands the host runs (src/ops/commands/file.ts, component.links.ts), file.insert_step and
       // file.insert_mesh, steps that make their own (src/ops/commands/file.insert_step.ts, file.insert_mesh.ts), and the
       // steps that amend a linked import (component.links.ts).
-      const io = ["file.save", "doc.open", "doc.link", "doc.open_link", "component.update_links", "component.relink"];
+      const io = ["file.save", "doc.open", "doc.link", "doc.open_link", "component.update_links", "component.relink", "doc.recovery_list", "doc.recover", "doc.recovery_discard"];
       const steps = ["file.insert_step", "file.insert_mesh", "component.apply_link_update", "component.break_link"];
       expect(d.effects).toBe(io.includes(d.id) ? "file-io" : steps.includes(d.id) ? "mutating" : "read-only");
       expect(d.summary.length).toBeGreaterThan(20);

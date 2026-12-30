@@ -197,7 +197,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   construction replay bar.
 - **[Saving and opening designs](docs/plans/2026-12-21-file-storage.md)**. Use File › Save As… (Ctrl+Shift+S)
   to choose a destination and frame the preview. File › Open… (Ctrl+O) offers the same places. Save (Ctrl+S)
-  returns to the last one and asks where to save a new design.
+  returns to the last one and asks where to save a new design. After a crash or a closed tab, NuoCAD offers the changes
+  you had not saved.
   - **Browser Workspace** keeps designs in this browser by default. For a portable copy choose Local ZIP
     (`.nuocad`). Local Folder needs a Chromium-based browser or the desktop app. A folder lets Git compare
     individual files. To commit locally, use Git yourself or the [library](docs/library.md).

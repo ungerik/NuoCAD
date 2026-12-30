@@ -1521,31 +1521,31 @@
       "id": "doc.recover",
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:242",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/recovery.ts#doc.recover",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-30: opens a kept design with its changes unsaved and its place to save to (src/ui/autosave.ts recoverDesign); a local file written since, or one the browser does not let the page write, is left out and Save asks. Adapt: asks about the open design's unsaved changes where upstream refuses; the old copy always goes once a new one is written. Refused: dir, discard, linked_bodies. Tests: tests/ui-autosave.test.ts"
     },
     {
       "id": "doc.recovery_discard",
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:247",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/recovery.ts#doc.recovery_discard",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-30: deletes one kept design or all (src/ui/autosave.ts discardCopies). Adapt: the app asks the user first. Refused: dir. Tests: tests/ui-autosave.test.ts"
     },
     {
       "id": "doc.recovery_list",
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:237",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/recovery.ts#doc.recovery_list",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-30: the designs the app kept in the browser's storage (IndexedDB, src/ui/autosave.ts) when it crashed or was closed; answered by the app's tab only (src/ui/agent/recovery.ts), so file-io and not a read. Adapt: written 0.8 s after a change, 4 s at the latest (solidcraft-web keep.rs), not every 5 minutes. Refused: dir. Tests: tests/ui-autosave.test.ts"
     },
     {
       "id": "document.certify_geometry",

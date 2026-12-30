@@ -81,9 +81,10 @@ The numbers are those of "Open decisions", where each question stands with its o
 - **3, how embedding apps change over: nothing changes over.** "No app embeds nuocad today." Confirmed again
   on the day the work started.
 - **6, asking OCCT's vendor about CascadeGeometryLight: no.** Its repository is watched (`TODOS.md`).
-- **8, recovery from a crash by itself: no.** A crash keeps needing a reload, as today. Step KM6 is not planned.
-  It and the two additions (trying another way after a crash, ending an operation that hangs) are kept in
-  `TODOS.md` as things to observe.
+- **8, recovery from a crash by itself: no** (2026-12-27), **then yes** (2026-12-30: "we should be able to recover
+  from kernel crashes"). It is built in a lighter way than step KM6: the design is built anew from its log, with no
+  record of each body outside the kernel ("Crashes and recovery", "As built"). The two additions (trying another way
+  after a crash, ending an operation that hangs) stay in `TODOS.md` as things to observe.
 - **11, saved designs when the sketch solver changes: accepted,** because "nobody used the product for real work
   yet", so there are no designs to protect. Confirmed again on the day the work started.
 - **5, upstream solidcraft's Rust where the kernel fills a gap: not taken.** NuoCAD's own TypeScript is
@@ -155,8 +156,8 @@ Publishing the kernel module, the first ever, and merging the switch needed a fu
   OCCT call failed, what was tried and which build ran. Operations that OCCT lets a caller stop can be given a time
   limit. The same crates also build natively.
 - **What it does not fix.** The download does not shrink much, a crash inside the C++ still ends the instance it
-  happens in, and results are not guaranteed to be the same bits on every platform. Those need a Rust kernel. A
-  crash keeps needing a reload, as today: the owner decided against recovery by itself (decision 8). An operation
+  happens in, and results are not guaranteed to be the same bits on every platform. Those need a Rust kernel. After a
+  crash the kernel starts again by itself and the design is built anew ("Crashes and recovery", "As built"). An operation
   that hangs is not ended by this plan either; that needs the kernel in a worker of its own.
 - **How a Rust kernel stays possible.** Every use of OCCT sits in one crate, behind Rust functions that carry no
   OCCT type. A Rust implementation can later replace one family of those functions at a time and be checked against
@@ -170,7 +171,8 @@ Publishing the kernel module, the first ever, and merging the switch needed a fu
   is a gate: one slice end to end, measured, with a go or no-go by
   the owner. KM1 writes the API and the changes to today's interface. KM2 moves the operations in six families,
   each checked against today's adapter call by call. KM3 switches. KM4 removes replicad. KM5 follows OCCT's
-  releases. KM7 moves the app's own code onto the new API. KM6, recovery from a crash, is described and not
+  releases. KM7 moves the app's own code onto the new API. KM6, a heavier recovery
+  from a crash than the one built, is described and not
   planned (decision 8). KR0 measures a Rust kernel, solidcore first, on NuoCAD's own parts (decision 9). KS0, KS1
   and KS3 bring the sketch solver under the same API. What the module makes possible afterwards is listed and not
   planned.
@@ -192,8 +194,8 @@ Publishing the kernel module, the first ever, and merging the switch needed a fu
 | The reading of upstream solidcraft of 2026-10-19 (kept outside this repository), "Kernel boundary" | Upstream's kernel crate offers functions over an opaque body, with no kernel type in its API and panics caught into a typed error; "the seam NuoCAD's `GeometryKernel` interface mirrors" | the same shape, one level down: bodies as ids, no OCCT type in the API, a typed failure. Upstream's later contract crate (`crates/kernel-api`) is read in KM1 |
 | The same reading, "Build versus wrap" | NuoCAD ports upstream's vocabulary; it does not wrap upstream's engine | unchanged: this plan wraps a kernel under NuoCAD's own operations, log and replay |
 | `solidcraft-porting-guide.md` §1 and `README.md`, "Tracking SolidCraft's CAD Vocabulary" | "Port behaviour and data, not Rust" | followed for the kernel: NuoCAD's TypeScript is translated and upstream's Rust is not taken (decision 5, answered 2026-12-27). The sketch solver is the one exception, which the owner decided the same day |
-| `design.md`, "Where the memo lives" | The replay memo lives with the kernel, volatile: "A kernel crash empties the memo. Replay after a crash is a full rebuild" | followed: step KM6, which would keep each body's bytes outside the kernel, is not planned (decision 8, answered 2026-12-27) |
-| `design.md`, "Whether the kernel needs its own process at all" (open; measured 2026-10-14) | An OCCT exception is catchable and the next build works; a trap ends the instance | KM0 repeats the measurement on the new module. A trap keeps needing a reload, because step KM6 is not planned (decision 8); an operation that hangs stays open |
+| `design.md`, "Where the memo lives" | The replay memo lives with the kernel, volatile: "A kernel crash empties the memo. Replay after a crash is a full rebuild" | followed: after a crash the design is built anew ("Crashes and recovery"); step KM6, which would keep each body's bytes outside the kernel, is not built |
+| `design.md`, "Whether the kernel needs its own process at all" (open; measured 2026-10-14) | An OCCT exception is catchable and the next build works; a trap ends the instance | KM0 repeats the measurement on the new module. After a trap a new instance starts in the same worker ("Crashes and recovery"); an operation that hangs stays open |
 | `design.md`, "Assertion failure, and kernel failure, during replay" (proposed) | A step that throws is marked unbuildable; the entry lands | unchanged: a typed failure still marks the step unbuildable |
 | `2026-11-21-remote-runtime-findings.md`, "A native kernel" | Two adapters "must then replay every log identically"; "The recorded sessions are the gate"; a native adapter is "written again in C++ against OCCT" | the same gate for KM2 and KM3. The adapter is written once more, in Rust, in a form that serves WebAssembly now and a native build later |
 | `2026-11-21-remote-runtime-findings.md`, "Why the kernel seam is not the boundary" | `GeometryKernel` is synchronous and a body is a pointer | the seam stays synchronous inside the worker. Bodies become ids and requests become data, which removes the two obstacles named there; moving the boundary is not part of this plan |
@@ -213,7 +215,7 @@ Two steps depart from an earlier section. Replicad goes (premise 1): the owner's
 plan takes the departure as accepted with the word to start ("Asked on the day the work started"). And a host
 no longer shares one OCCT load with NuoCAD through the replicad peers (the extensions plan); no app embeds
 NuoCAD today, so nothing has to change over (decision 3). A third departure fell away: bodies stay inside the
-kernel, because recovery from a crash is not planned (decision 8).
+kernel, because recovery from a crash builds the design anew ("Crashes and recovery").
 
 ## Architecture
 
@@ -314,7 +316,7 @@ today, one operation at a time, inside the adapter.
    BenchCAD pairs gave wrong booleans because one input crossed itself; the check NuoCAD runs on a body
    (`BRepCheck_Analyzer`) does not look for that.
 6. **Time limits where OCCT can be stopped.** An operation OCCT will not stop stays without a limit. Recovery
-   from a crash (step KM6) is described and not planned ("Crashes and recovery"; decision 8).
+   from a crash is built ("Crashes and recovery"; decision 8).
 7. **One accuracy policy:** one tolerance for a design, and one fixed ladder of fuzzy values for booleans, where
    the adapter chooses per call today.
 8. **Exact surfaces recognised.** A result that is exactly a plane or a cone and comes back as a free-form surface
@@ -444,15 +446,15 @@ The rules behind it:
 - **A failure or a caught panic leaves the session as it was.** An operation computes first and publishes its
   bodies last. OCCT's objects are freed as Rust unwinds. `catch_unwind` catches a panic; it does not undo a
   half-finished change, so this order is what makes "the next call works" true.
-- **A trap ends the instance, and the client says so.** This is the contract as built, without recovery
-  (decision 8). An instance that trapped runs no code any more, so it cannot write its own failure. The
+- **A trap ends the instance, and the client says so.** This is the contract of the instance; what
+  starts a new one stands above it ("Crashes and recovery", "As built"). An instance that trapped runs no code any more, so it cannot write its own failure. The
   TypeScript client catches the trap, marks the instance dead and builds the failure itself: `Crashed` with
   `retried: false`, the request, and what it can read of the debug record. From then on it answers every call for
   that instance without entering it: a request gets the same `Crashed`, and a release, the closing of a session
   and a finalizer do nothing. A panic while bodies are published is caught, but the session is then half changed:
   the instance answers `Internal` with a mark that it is unusable, and the client treats it as dead in the same
-  way. The app needs a reload, as today (`refuseIfTrapped`). A notice that something was built after a restart,
-  and ids that survive one, belong to step KM6 and are not in the API as built. The sketch file has a rule of its
+  way. A new instance has none of its ids. Ids that survive a restart belong to step KM6 and are not in the API as
+  built. The sketch file has a rule of its
   own, because a solve keeps nothing ("The sketch solver").
 - **Out of memory has two forms.** Where the C++ reports it, the shim catches it and the failure is `OutOfMemory`.
   An allocation that fails inside Rust ends the instance, which is a `Crashed` with the memory size in its debug
@@ -584,18 +586,55 @@ session.close();                                     // frees every body of the 
 ## Crashes and recovery
 
 The owner asked on 2026-12-27 whether crashes of the C++ are handled gracefully, and whether a change can be
-retried. Nothing below is verified by a build.
+retried. The answer was no that day and yes on 2026-12-30 (decision 8).
 
-**Answered the same day (decision 8): recovery is not built.** A trap keeps needing a reload, as today. What
-follows is the design that was considered, step KM6. It is kept for the day crashes show that it is needed, and
-`TODOS.md` lists it with its two additions as things to observe. The gate still measures how a body crosses as
+### As built (2026-12-30)
+
+A trap takes the instance and its bodies. The document, its log and its files are in the worker's JavaScript, which a
+trap leaves alone, and the log says how each body is made. So nothing has to be kept twice:
+
+- **The kernel starts again.** `ModuleKernel.restart()` opens a session on a new instance (`src/kernel/restarts.ts`).
+  The compiled file is kept, so nothing is fetched or compiled again: it takes about 3 ms.
+- **The design is built anew from its log** (`PilotCadOps.rebuild`), with a replayer that has built nothing, as when a
+  file is opened. That costs what opening it costs: 40 cylinders 0.35 s with drawing them, a large design seconds. A
+  record of each body (KM6 below) would save that time and hold every body twice, for a thing that happens seldom.
+- **A change whose build crashed never lands** (`PilotCadOps.mutate`). The code above the kernel answers some failures
+  with another way or an empty result, so whatever came out of a call the kernel crashed in is thrown away.
+- **The request is run once more** (`CadRuntime.request`), as what ran before it can have been at fault. When it crashes
+  again it is refused (`KernelFailed`), and the design is what it was. A preview, asked for again with every move of the
+  mouse, gets no second try. A change that landed and crashed only as it was drawn is not run again, only drawn again.
+- **What is asked meanwhile waits,** in order. Without a crash an answer is there at once, as before.
+- **A design with a step that crashes still opens.** A step, a requirement or the drawing of a body that crashed the
+  kernel twice with the same inputs is not run a third time: the step fails, the requirement is unknown, the body is
+  drawn as nothing (`Crashes` in `restarts.ts`). It is counted while the page or process lives and is not saved, as a
+  later version may build it.
+- **Everyone else on the instance goes on.** Other designs, and other kernels of the same process, notice that the
+  instance is gone at their next request and do the same.
+- **The clients are told** (`kernel.restarted`): the app says "OpenCascade, which builds the solids, crashed and was
+  started again. A step that crashes it each time is marked as failed" in its status line and refreshes the view;
+  agents are told of the restart too (subscribed agents hear that the design changed, and a change that crashes twice
+  returns a refusal). Whoever opens a file hears of it in the warnings of the answer.
+- **When the kernel does not start again,** or after three crashes in a row that can be laid to no step, body or
+  requirement, the design as it is then is given up: the kernel is not started again for merely showing it. Each
+  further change, and opening or starting another design, tries once more. Until it works, changes are refused with
+  "the design could not be built again after OpenCascade crashed", a retry of a change that landed still gets its
+  answer, and the log can be read and saved.
+- **Converting a solidcraft file** (`src/solidcraft/convert.ts`): a feature that crashes the kernel is tried once more
+  on a fresh instance, and left out if it crashes again. If the conversion loses the kernel for good, the report names
+  every feature, placement, look, material, property and canvas that is not in the result.
+- **Not covered:** an operation that hangs, and the end of the whole worker. For the latter the unsaved copy is offered at
+  the next start (`2026-12-21-file-storage.md`, 2.7).
+
+`tests/kernel-recovery.test.ts` runs into real traps: one the module takes on request, and a shell that OCCT crashes on by
+itself.
+
+### Step KM6, the heavier design that was considered
+
+What follows was written before, and is not built. It is kept because its records of the bodies would make a restart of a
+large design faster, and because of its reasons. The gate still measures how a body crosses as
 bytes, because KM2's harness carries bodies between the two adapters that way ("KM2 in more detail").
 
-**What a crash does as built** is a rule of the API ("The Rust API", "A trap ends the instance, and the client
-says so"): the client reports `Crashed` with `retried: false`, keeps every later call out of the dead instance,
-and the app needs a reload. Everything from "The recovery record" on describes step KM6, which is not built.
-
-**Today.** A C++ exception is caught and the next build works. A WebAssembly trap makes the adapter refuse every
+**Before 2026-12-30.** A C++ exception is caught and the next build works. A WebAssembly trap makes the adapter refuse every
 later build until the app is reloaded (`refuseIfTrapped`). Nothing ends an operation that hangs. In the browser the
 worker owns the whole runtime: the document, the log, the files it holds, the replay state, the solver and the
 clients connected to it (`CadRuntime`, `src/runtime/answer.ts`). A client whose worker dies answers every waiting
@@ -606,7 +645,7 @@ same process as everything else.
 
 | Failure | What is lost | What this plan does |
 |---|---|---|
-| A trap inside the kernel | The WebAssembly instance: its memory can no longer be trusted. The worker's JavaScript is intact, with the runtime, the document and the log | Nothing new: a reload, as today. Step KM6, which is not planned, would let a fresh instance replace the dead one inside the same worker, or the same process |
+| A trap inside the kernel | The WebAssembly instance: its memory can no longer be trusted. The worker's JavaScript is intact, with the runtime, the document and the log | A fresh instance replaces the dead one inside the same worker, or the same process ("As built") |
 | An operation that hangs | Nothing, until someone ends the worker. Ending it ends the runtime with it | Not in KM6. It needs the kernel in a worker of its own under the runtime, and kernel calls that can wait across that boundary, which `GeometryKernel`'s synchronous calls cannot (the remote-runtime findings, "Why the kernel seam is not the boundary"). Decision 8 names it as an addition with a plan of its own |
 
 **The recovery record.** For a fresh instance to carry on, every body is written once, when it is made, as a
@@ -658,9 +697,8 @@ that failed with `Crashed` is kept the same way.
 **A copy of the whole WebAssembly memory,** put back after a trap, is not part of this plan. It returns to exactly
 the state that crashed, and it costs time and memory on every change.
 
-**It would answer part of two open items:** `design.md`, "Whether the kernel needs its own process at all", and
-`TODOS.md`, "One document's WebAssembly trap stops every document". Both stay open while step KM6 is not built,
-and hangs stay open in both either way.
+**What it means for `design.md`,** "Whether the kernel needs its own process at all": a trap no longer asks for one.
+An operation that hangs still does.
 
 ## Debug information
 
@@ -951,7 +989,7 @@ sketch solver separated is ok".
 | The interface NuoCAD's code calls | `GeometryKernel`, 74 methods | `SketchSolver`, three methods (`src/sketch/solver.ts`) |
 | What crosses | Objects that live in the kernel's memory and must be freed | Plain data: a sketch model in, a report out |
 | State kept between calls | Every body | None: each solve builds its system and destroys it |
-| After a crash | Every later build is refused until a reload | The solve that aborted fails, the module is replaced, and a later solve works; nothing is asked again by itself (`tests/planegcs-restart.test.ts`) |
+| After a crash | Every later build is refused until a reload (until 2026-12-30) | The solve that aborted fails, the module is replaced, and a later solve works; nothing is asked again by itself (`tests/planegcs-restart.test.ts`) |
 | Size | 22.9 MB | 0.48 MB (0.14 MB with brotli) |
 | When it loads | Late; solids wait for it | First; a design without bodies starts on it alone (`src/runtime/lateKernel.ts`) |
 | The code that talks to it | One file of 14,436 lines | One file of 1,084 lines and six helpers of 961 |
@@ -1019,7 +1057,7 @@ The envelope is one, and what its parts mean differs between the two files:
 |---|---|---|
 | A session | One design's bodies | None: a solve keeps nothing |
 | `Internal`, a panic that was caught | Yes, and the session stays usable | Never: a panic is a trap |
-| `Crashed`, which the client writes | The instance is dead and the app needs a reload | The file is loaded again and a later solve works |
+| `Crashed`, which the client writes | The instance is dead; a new one starts and the design is built anew ("Crashes and recovery") | The file is loaded again and a later solve works |
 | `OutOfMemory` | Where the C++ reports it | Never: an allocation that fails is a trap. A sketch that is too large is refused by name before the solve |
 | `Stopped` and the budget | A deadline in time, for the operations OCCT lets a caller stop | A budget of work only, until KS0 shows more ("Stopping a solve"). KS1 gives `Budget` its field for work |
 
@@ -1136,7 +1174,7 @@ took) turns them into hours.
 | **KM3 The switch** (built 2026-12-29, [report](../kernel-km3-switch.md)) | First, every test and recorded session runs on the module alone; the old adapter's own tests keep running on it until KM4. Then the new adapter is the default. The old one stays selectable until KM4. The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages or starts the old kernel: `src/runtime/worker.ts`, `src/runtime/load.ts`, `src/lib/index.ts`, which exports `initReplicadKernel` to embedding apps, the scripts that start a kernel themselves (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), the release fixtures in `scripts/tests/run.sh`, which look for a file named `replicad_single-*.wasm` and its compressed copy, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2 | M |
 | **KM4 Remove replicad** | The old adapter, the tests of its inside, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The TypeScript copies of geometry that nothing outside the kernel uses go; their tests moved to Rust in KM2 | KM3 | S |
 | **KM5 Following OCCT** | `scripts/occt-bump.sh` and its report; the first move of the pin | KM3 | S |
-| **KM6 Crash recovery,** not planned (decision 8) | Kept as a design, and in `TODOS.md` to observe. After a trap: recovery records outside the instance, a fresh instance inside the same worker or process, the same change retried once, a notice in the command's result for the UI and for MCP alike, and a reproduction file that holds the bodies' bytes ("Crashes and recovery"). Hangs are not part of it | the owner's yes, asked again; all of KM2; KM0's ninth measurement | L |
+| **KM6 Crash recovery,** built in a lighter way on 2026-12-30 ("Crashes and recovery", "As built") | The heavier design, not built. After a trap: recovery records outside the instance, a fresh instance inside the same worker or process, the same change retried once, a notice in the command's result for the UI and for MCP alike, and a reproduction file that holds the bodies' bytes ("Crashes and recovery"). Hangs are not part of it | the owner's yes, asked again; all of KM2; KM0's ninth measurement | L |
 | **KM7 The app on the new API** | `src/ops` and `src/runtime` call sessions and requests. Failures as data, time limits, debug records and reproduction files reach commands, the UI and MCP tools; crash notices too where KM6 is built. The geometry kept twice ends for callers that run beside the kernel | KM4 | L |
 | **KR0 A Rust kernel measured** (decision 9) | The gate's slice of the API served by solidcore, upstream solidcraft's Rust kernel at the pin, in OCCT's place, as a test-only module. It replays by itself every recorded session that uses only the slice and reads a named list of NuoCAD's STEP files; no body crosses between the two kernels ("KR0 in more detail"). A report: what passes, what differs and by how much, each kind of difference apart, the size raw and compressed, the speed beside OCCT on one machine, and what it took. Nothing of it ships and no other step waits for it. Each further kernel (OCCT-Rust, springrep) is asked for again. Its last detail is written on the day it starts | KM0 go; beside KM1 | L |
 
@@ -1452,7 +1490,7 @@ Each needs its own decision, and most need a plan of their own.
 | Threads | OCCT's parallel booleans and meshing. Needs cross-origin isolation; unconfirmed with Rust on this target | KM3 |
 | A native build | The same crates for `nuocad-mcp` and a server, with threads. Results may differ from WebAssembly in the last bits | KM3 |
 | Further gaps filled in Rust | The new geometry listed under "What the Rust layer adds over OCCT", in its order | KM4 |
-| Recovery from a crash by itself (step KM6) | A fresh instance after a trap, the bodies read back from records kept outside it, and the same change retried once ("Crashes and recovery"). The owner decided against it on 2026-12-27 (decision 8); `TODOS.md` keeps it to observe | all of KM2; the owner's yes |
+| A faster recovery from a crash (step KM6) | The bodies read back from records kept outside the instance, in place of building the design anew as today ("Crashes and recovery") | crashes in designs that take long to build |
 | Trying another way after a crash | Another tolerance or algorithm for a step whose build crashed, recorded in the step so that every replay takes the same way | KM6; a plan of its own |
 | Ending an operation that hangs | The kernel in a worker of its own under the runtime, and kernel calls that can wait for it. The recovery records of KM6 let another instance carry on | KM6; decision 8's second addition |
 | A Rust implementation of a family | The C++ replaced, one family at a time, by a port of OCCT's code (OCCT-Rust is one), by solidcore or by another Rust kernel. Departs from `design.md`, "Do not write a kernel" or "usd-brep: researched, not used for now", and its source decides its licence (the research, "What the LGPL 2.1 allows") | its own plan; step KR0 gives it numbers |
@@ -1634,6 +1672,10 @@ work started".
    **Answered 2026-12-27: (b), no,** "but keep the other options as to observe in the todos". A crash keeps
    needing a reload. `TODOS.md` keeps three things in view: recovery by itself (step KM6), trying another way
    after a crash, and ending an operation that hangs.
+
+   **Changed 2026-12-30: yes,** "we should be able to recover from kernel crashes". Built the same day, from the
+   design's log in place of a record of each body ("Crashes and recovery", "As built"). The two additions stay to
+   observe.
 9. **Should a Rust kernel be measured on NuoCAD's own parts?** Three exist beside OCCT: solidcore (upstream
    solidcraft's kernel, a Rust port of NVIDIA's SMLib, Apache-2.0), springrep (written from scratch, MIT or
    Apache-2.0) and OCCT-Rust (a direct port of OCCT 8.0.2, LGPL). Others have measured them: of upstream's corpus of
@@ -1716,9 +1758,8 @@ work started".
   is building a new kernel and a product over it (decision 6; the research, "Earlier research on OCCT itself"). If
   fixes stop reaching the open-source OCCT, the reason for keeping the C++ weakens and a Rust kernel's turn comes
   sooner.
-- **A crash still ends its instance, and needs a reload.** Recovery by itself (step KM6) is not planned
-  (decision 8), so one design's trap stops every open design, as today (`TODOS.md`, "One document's WebAssembly
-  trap stops every document").
+- **A crash still ends its instance.** Each design on it is then built anew, which takes as long as opening it. A design
+  that crashes the kernel often, and takes long to build, would be slow to work on ("Crashes and recovery").
 - **The plan ages while the gates run.** `GeometryKernel` grew from 67 to 74 methods on the day this plan was
   written. KM0's measuring reads the counts, the family table and the gate's slice again at the commit it starts
   from. The two answers that rest on a fact of that day, that no app embeds NuoCAD and that no designs made for
@@ -1817,7 +1858,6 @@ the command registry. Saving a failure's reproduction file is offered to agents 
 - A kernel for meshes.
 - A runtime on a server, a move of the process boundary, and with it ending an operation that hangs.
 - A third-party wrapper, and CascadeGeometryLight.
-- Recovery from a crash by itself (step KM6) and trying another way after a crash (decided against on 2026-12-27;
-  `TODOS.md` keeps both to observe).
+- Trying another way after a crash (decided against on 2026-12-27; `TODOS.md` keeps it to observe).
 - Reports and fixes sent to OCCT's maintainers.
 - Sending failure reports to anyone automatically.

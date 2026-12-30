@@ -5,6 +5,7 @@
 import { framePoint } from "../geom/frame.js";
 import type { Frame, Vec3 } from "../geom/types.js";
 import { dot, sub } from "../geom/vec3.js";
+import { crashOf, restartsOf } from "../kernel/restarts.js";
 import type { GeometryKernel, Vec2 } from "../kernel/types.js";
 import { builtDesign, type PilotCadOps } from "../ops/cadops.js";
 import { unitInfo } from "../ops/expr.js";
@@ -47,6 +48,11 @@ const DEG = 180 / Math.PI;
 /** How long to wait for a sketch solver that crashed to be there again (ms), and how often to look. */
 const SOLVER_WAIT = 25, SOLVER_LOOKS = 200;
 
+/** How often in a row the kernel may crash on what is converted already before the conversion goes on without it. */
+const KERNEL_LOOKS = 20;
+/** Why what comes after a crash that the kernel did not get over is not in the design. */
+const KERNEL_GONE = "OpenCascade crashed before it, and the design could not be built again";
+
 /** How often a long conversion says how far it is (ms). */
 const TELL_EVERY = 500;
 
@@ -59,19 +65,55 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
 
   const reasonOf = (e: unknown): string => (e instanceof LeftOut || e instanceof SolverGone ? e.message : `it could not be read (${errorText(e)})`);
 
-  /** Converts a feature. Where the solver does not take its sketch, once more without what would have to be solved; and as
+  const kernelGone = (): boolean => crashOf(kernel) !== null || ops.outdated;
+  /** It did not come back: what is left is not converted, as it would be built on a design that is not there. */
+  let givenUp = false;
+  /** Starts the kernel again where it crashed, and builds what is converted so far on it anew; false when that fails. */
+  const kernelBack = async (): Promise<boolean> => {
+    for (let look = 0; kernelGone(); look++) {
+      if (givenUp || look === KERNEL_LOOKS) return !(givenUp = true);
+      try {
+        await restartsOf(kernel)?.restart();
+      } catch {
+        return !(givenUp = true);
+      }
+      try {
+        if (ops.outdated) ops.rebuild();
+      } catch {
+        // Still the bodies of before (PilotCadOps.outdated): tried again, up to the limit.
+      }
+    }
+    return true;
+  };
+
+  /** Converts a feature. One that crashes the kernel is tried once more on a new one. Where the solver does not take its sketch, once more without what would have to be solved; and as
    *  often as it takes while the solver only starts again after a crash. */
   const feature = async (x: Json, type: string, convert: (c: Context, x: Json) => void): Promise<boolean> => {
     const mark = c.mark;
+    let kernelCrashed = false;
     for (let look = 0; look < SOLVER_LOOKS; look++) {
+      if (!(await kernelBack())) {
+        leave(nameOf(x), type, KERNEL_GONE);
+        return false;
+      }
       const crashes = ops.solverCrashes;
       let took: string | null;
       try {
         convert(c, x);
         separatePieces(c, x);
+        if (kernelGone()) throw new LeftOut("OpenCascade crashed on it");
         for (const u of c.reads.unread(x)) c.note(unreadNote(u));
         return true;
       } catch (e) {
+        if (kernelGone()) {
+          if (await kernelBack()) c.backTo(mark);
+          if (!kernelGone() && !kernelCrashed) {
+            kernelCrashed = true;
+            continue;
+          }
+          leave(nameOf(x), type, "OpenCascade crashed on it");
+          return false;
+        }
         if (!(e instanceof SolverGone)) {
           leave(nameOf(x), type, reasonOf(e));
           return false;
@@ -144,10 +186,12 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
   }
 
   c.current = {};
-  moveBodies(c, part);
-  addPlacements(c, part);
-  addLooks(c, part);
-  addCanvases(c, part);
+  const notMade: Part = (feature, type) => (leave(feature, type, KERNEL_GONE), false);
+  for (const add of [moveBodies, addPlacements, addLooks, addCanvases]) {
+    const how = (await kernelBack()) ? part : notMade;
+    part("Where the bodies stand and how they look", "unknown", () => add(c, how));
+  }
+  await kernelBack();
   leaveTheRest(c, leave);
   if (file.format > SOLIDCRAFT_FORMAT) c.note(`the file is of format ${file.format}, newer than the ${SOLIDCRAFT_FORMAT} NuoCAD was written for: check the design against solidcraft`, { name: "The file" });
   checkBodies(c);
@@ -230,7 +274,7 @@ function moveBodies(c: Context, part: Part): void {
 /** Every placement of a component after its first. */
 function addPlacements(c: Context, part: Part): void {
   for (const k of objects(c.document["components"])) {
-    const component = c.components.get(Number(k["id"]));
+    const component = typeof k["id"] === "number" ? c.components.get(k["id"]) : undefined;
     if (component === undefined) continue;
     for (const o of occurrencesOf(c, k["id"]).slice(1)) {
       part(text(o["name"]) ?? "Component", "occurrence", () => {

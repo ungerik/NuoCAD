@@ -559,7 +559,8 @@ Also measured in the pilot, worth stating as rules:
   corrupted it with ~400 repeated traps until a plain box failed in another document. The adapter
   latches on the first trap and refuses every later build with a `KernelFailure` that says to restart
   the process (`tests/replicad.test.ts`), and replay caches failed builds so a trapping step does not
-  run again on every append. Re-instantiating the module instead is open.
+  run again on every append. NuoCAD's own kernel module, which took the adapter's place, starts a new instance after
+  a trap, and the design is built anew from its log (`src/kernel/restarts.ts`, 2026-12-30).
 - **OCCT does not return on some in-range inputs.** An extrusion of about 1e-162 mm or of 2 × 1e308 mm
   spins forever. Lengths, radii and rectangle sides below 1e-6 mm are refused at the API, in replay
   and in the adapter (`MIN_LENGTH_MM`), and non-finite lengths in the adapter.

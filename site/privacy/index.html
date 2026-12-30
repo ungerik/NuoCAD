@@ -48,6 +48,11 @@ external storage service or open a link to a design on another site (all below).
 <p><strong>Your designs stay on your computer.</strong> By default you load and save them in your browser's private
 storage (Origin Private File System) or as local files and folders on your own computer. They are never sent to our
 server.</p>
+<p><strong>Unsaved changes.</strong> While a design has changes you have not saved, NuoCAD keeps a copy of it in your
+browser's storage (IndexedDB), so that it can offer the design again after a crash or a closed tab. The copy is deleted
+when you save the design, open another one or discard the copy; a copy left behind stays until you recover or discard it.
+You can turn this off in Preferences › General, which deletes the copy of the open design. The copy is never sent to our
+server. In the desktop app it is in the app's own folder on your computer.</p>
 <p><strong>Design links.</strong> A link made with File › Copy Link holds the design itself, after the # in the address. Your
 browser does not send that part to our server, but it keeps the address in its history, and whoever gets the link has
 the design. The link holds the record of your view, clicks and voice notes only if you include it.

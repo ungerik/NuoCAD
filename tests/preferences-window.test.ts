@@ -93,7 +93,7 @@ describe("Preferences in the mounted app", () => {
     await m.ready;
     await until(() => document.querySelector(".appbar") !== null);
     await openWithCtrlComma();
-    expect(document.querySelector(".prefs-head h2")?.textContent).toBe("Appearance");
+    expect(document.querySelector(".prefs-head h2")?.textContent).toBe("General");
     const sketchPage = [...document.querySelectorAll<HTMLButtonElement>(".prefs-page")].find((b) => b.textContent === "Sketch")!;
     sketchPage.click();
     await until(() => document.querySelector(".prefs-head h2")?.textContent === "Sketch");
@@ -165,7 +165,7 @@ describe("Preferences in the mounted app", () => {
     await until(() => document.querySelector(".prefs-head h2")?.textContent === "Sketch");
     page("Sketch").focus();
     page("Sketch").dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
-    expect(PAGES[usePrefsWindow.getState().page]!.id).toBe("Sketch"); // not started over at Appearance
+    expect(PAGES[usePrefsWindow.getState().page]!.id).toBe("Sketch"); // not started over at General
     page("Sketch").dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", bubbles: true }));
     expect(useVoice.getState().recording).toBeNull();
     expect(usePrefsWindow.getState().filter).toBe("v");

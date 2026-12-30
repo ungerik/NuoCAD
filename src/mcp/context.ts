@@ -19,9 +19,11 @@ interface OwnedEndpoint extends RuntimeEndpoint {
   close(): void;
 }
 
-/** A runtime called in process: CadRuntime's handle, connect and disconnect. */
+/** A runtime called in process: CadRuntime's request, connect and disconnect. */
 export interface InProcessRuntime {
   handle(req: Request, session?: RuntimeSession): Response;
+  /** handle(), which gets over a crash of the kernel (CadRuntime.request). Without it a crash is the end of every solid. */
+  request?(req: Request, session?: RuntimeSession): Response | Promise<Response>;
   /** Answers what takes no turn among the design's requests (CadRuntime.aside), else null. Without it no file is
    *  converted: Blender files, zips and glTF in several files are not read, nor are solidcraft designs. */
   aside?(req: Request, session?: RuntimeSession): Promise<Response> | null;
@@ -182,7 +184,7 @@ function inProcess(runtime: InProcessRuntime): OwnedEndpoint {
     request: async (req) => {
       // An adapter made before `aside` was: it converts nothing, and a mesh file goes in as it is.
       if (req.kind === "file.convert" && !runtime.aside) return { kind: "file.converted", ok: true, kept: true };
-      return (await runtime.aside?.(req, session)) ?? runtime.handle(req, session);
+      return (await runtime.aside?.(req, session)) ?? runtime.request?.(req, session) ?? runtime.handle(req, session);
     },
     onPush(listen) {
       listeners.add(listen);

@@ -280,7 +280,7 @@ function createWindow(): BrowserWindow {
         defaultId: 0,
         cancelId: 1,
         message: "NuoCAD's page stopped.",
-        detail: `It ended (${d.reason}). Changes that were not saved are lost. Reload starts it again.`,
+        detail: `It ended (${d.reason}). Reload starts it again, and then offers the unsaved changes it kept.`,
       })
       .then(({ response }) => {
         if (w.isDestroyed()) return;

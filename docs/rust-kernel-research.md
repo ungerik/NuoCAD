@@ -109,7 +109,8 @@ What hurts today, each from the adapter or `TODOS.md`:
 
 - **A trap condemns the kernel.** After a WebAssembly trap (an out-of-bounds access, a bad indirect call) the
   adapter refuses every later build (`refuseIfTrapped`), because the heap may be corrupt. `TODOS.md`: "One
-  document's WebAssembly trap stops every document".
+  document's WebAssembly trap stops every document". *(Since 2026-12-30, NuoCAD's own kernel module starts a fresh
+  instance after a trap and rebuilds the design from its log; this holds only for the old replicad adapter.)*
 - **Some inputs never return.** OCCT does not return on a prism of 1e-162 mm, on 1e308 mm, on an infinite extrusion
   or a zero direction; the adapter refuses them up front. A boolean of two bodies twisted against each other hung for
   minutes in 5 of 33 pairs. The only way to stop a running call is to end the worker.
@@ -231,7 +232,9 @@ column is corrected with what the research below found.
 The owner asked on 2026-12-27 whether crashes of the C++ are handled gracefully, and whether the state can be saved
 before a change so that the change can be retried.
 
-- **Today.** A C++ exception is caught and the next build works (`design.md`, "Whether the kernel needs its own
+- **Today.** *(Since 2026-12-30, NuoCAD's own kernel module starts a fresh instance after a trap, rebuilds the design
+  from its log and retries the request once; see `plans/2026-12-27-occt-kernel-module.md`, "Crashes and recovery".)*
+  A C++ exception is caught and the next build works (`design.md`, "Whether the kernel needs its own
   process at all"). A WebAssembly trap is contained and not recovered from: the adapter refuses every later build
   ("restart the process before building again"), and nothing restarts the kernel. The design is not lost, because it
   is the log. What a failed step leaves follows the command rules (`cad-api.md`): a single command's step is
