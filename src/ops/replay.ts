@@ -27,6 +27,7 @@
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
 import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { isKeptPick, keptPicks, pickedOutlines, regionPieces, type KeptPick } from "../sketch/profileFallback.js";
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
@@ -945,7 +946,7 @@ export class Replayer {
       if (!befores.length) befores.push(hash([folded.steps.filter((s) => isParameterCommand(s.command) && !folded.retracted.has(s.stepId)).map((s) => s.params), [...folded.resolutions]]));
       for (let i = befores.length; i <= n; i++) {
         const s = folded.steps[i - 1]!;
-        befores.push(hash([befores[i - 1], s.stepId, s.command, s.params, folded.retracted.has(s.stepId)]));
+        befores.push(hash([befores[i - 1], s.stepId, s.command, s.params, s.decided ?? null, folded.retracted.has(s.stepId)]));
       }
       return befores[n]!;
     };
@@ -968,7 +969,8 @@ export class Replayer {
           const one = "result" in now ? step : now.step;
           const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
           r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
-          const unseen = r.result.status === "ok" ? this.touchNote("step" in evaluated ? evaluated.step : step, ctx) : null;
+          const noted = "step" in evaluated ? evaluated.step : step;
+          const unseen = r.result.status === "ok" ? [this.touchNote(noted, ctx), ...this.pieceNotes(noted, folded, ctx)].filter(Boolean).join("; ") : null;
           const notes = r.result.status === "ok" && given && "step" in given ? given.warnings : [];
           if (unseen || notes.length) r = { ...r, result: { ...r.result, warning: [...notes, r.result.warning, unseen].filter(Boolean).join("; ") } };
           if (given && "step" in given && given.taken.length) r = { ...r, result: { ...r.result, taken: given.taken } };
@@ -6098,11 +6100,10 @@ export class Replayer {
    *  while its sketch has others now: null for one the difference does not reach. */
   private touchNote(step: FoldedStep, ctx: Ctx): string | null {
     if (!PROFILE_COMMANDS.has(step.command) || !foundApart(step)) return null;
-    const sections = step.decided?.["section_profiles"];
     for (const [i, id] of profileSketches(step.command, step.params).entries()) {
       const sk = ctx.sketches.get(id);
       if (!sk || !this.profiles(sk).touches) continue;
-      const given = step.command.endsWith(".loft") ? ((Array.isArray(sections) ? sections[i] : undefined) ?? (step.params["sections"] as { profiles?: unknown }[])[i]?.profiles ?? NESTED) : (step.decided?.["profiles"] ?? step.params["profiles"]);
+      const given = givenProfiles(step, i);
       // A surface tool given curves and no profiles sweeps the curves alone.
       if (given === undefined && Array.isArray(step.params["curves"]) && step.params["curves"].length) continue;
       const areas = (apart: boolean) => {
@@ -6117,6 +6118,25 @@ export class Replayer {
       return `the sketch has a region where a circle touches a line that another line runs along, which this step was made without and leaves out; amend its ${step.command.endsWith(".loft") ? "sections" : "profiles"} to choose the regions again`;
     }
     return null;
+  }
+
+  /** What a step says of the picked regions it builds from pieces, their outlines being cut now (upstream
+   *  profile_fallback_notes). Read from the sketch as it stands on every replay, outside the memo. */
+  private pieceNotes(step: FoldedStep, folded: Folded, ctx: Ctx): string[] {
+    return profileSketches(step.command, step.params).flatMap((id, i) => {
+      const sk = ctx.sketches.get(id);
+      const given = givenProfiles(step, i);
+      if (!sk || !Array.isArray(given) || !given.some(isKeptPick)) return [];
+      const outers = this.profiles(sk).profiles.map(outerCurves);
+      if (!given.some((x) => isKeptPick(x) && "missing" in profileByCurves(outers, x.curves))) return [];
+      const notes: ((sketch: string) => string)[] = [];
+      try {
+        selectProfiles(sk.model, given, foundApart(step), notes);
+      } catch {
+        return [];
+      }
+      return notes.map((n) => n(sketchNameOf(ctx, folded, sk.stepId)));
+    });
   }
 
   /** What the constraints of a sketch determine (for display), cached by content. A sketch of more than DETERMINED_MAX points
@@ -10406,10 +10426,11 @@ function sheetProfiles(model: SketchModel, sel: unknown, apart: boolean, listsCu
  * drawn geometry only (profiles.ts takenProfiles: a projected outline counts when nothing drawn closes), or `profiles` as indices into
  * the sketch's profile list, `{curves: [ids]}` picks (the profile whose outer loop is made of these curves or pieces of
  * them: profiles.ts profileByCurves) or `{point: [x, y]}` picks (the innermost profile whose material holds the point).
- * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile. `apart`: the
+ * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile. A recorded pick
+ * whose outline is cut now takes the pieces of its region (sketch/profileFallback.ts), each once; `notes` gets what to say of it. `apart`: the
  * profiles as they were found before touching pieces could be one (findProfiles), for a step that records none (foundApart).
  */
-export function selectProfiles(model: SketchModel, sel: unknown, apart = false): Profile[] {
+export function selectProfiles(model: SketchModel, sel: unknown, apart = false, notes?: ((sketch: string) => string)[]): Profile[] {
   const found = findProfiles(model, { apart });
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
   // "All" means what was drawn (upstream select_profiles, default_extrude_profiles): projected reference geometry counts
@@ -10422,7 +10443,8 @@ export function selectProfiles(model: SketchModel, sel: unknown, apart = false):
   if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices, {curves: [ids]} or {point: [x, y]} picks");
   const outers = found.profiles.map(outerCurves);
   let shapes: RegionOutline[] | undefined;
-  const picked = sel.map((x) => {
+  const inPieces: Profile[] = [];
+  const picked = sel.flatMap((x) => {
     if (Number.isInteger(x)) {
       const p = found.profiles[x as number];
       if (!p) throw new RangeError(`profile ${x as number} of ${found.profiles.length}`);
@@ -10441,12 +10463,18 @@ export function selectProfiles(model: SketchModel, sel: unknown, apart = false):
     const hit = profileByCurves(outers, ids);
     const key = [...new Set(ids)].sort().join(",");
     if ("several" in hit) throw new RangeError(`${hit.several} profiles are bounded by ${key}: pick one by a point inside it`);
-    if ("missing" in hit) throw new RangeError(`no profile is bounded by exactly ${key}`);
+    if ("missing" in hit) {
+      const region = isKeptPick(x) ? regionPieces(model, found.profiles, x, pickedOutlines(sel)) : null;
+      if (!region) throw new RangeError(`no profile is bounded by exactly ${key}`);
+      inPieces.push(...region.pieces.map((i) => found.profiles[i]!));
+      notes?.push(region.note);
+      return [];
+    }
     return found.profiles[hit.index]!;
   });
   const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
   if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
-  return picked;
+  return inPieces.length ? [...new Set([...picked, ...inPieces])] : picked;
 }
 
 const FLAT_PROFILE_NOTE = "A profile of the sketch has next to no area (its sides lie almost on a line), so the extrude makes only a sliver of it. Check the sketch's dimensions: the two shorter sides of a triangle must add up to more than the longest side.";
@@ -10611,6 +10639,13 @@ export function profileSketches(command: string, params: Readonly<Record<string,
   return [params["sketch"], ...sections].filter((x): x is string => typeof x === "string");
 }
 
+/** The profiles a step takes of its `i`th sketch (profileSketches): what it recorded, else what its call named. */
+function givenProfiles(step: FoldedStep, i: number): unknown {
+  if (!step.command.endsWith(".loft")) return step.decided?.["profiles"] ?? step.params["profiles"];
+  const sections = step.decided?.["section_profiles"];
+  return (Array.isArray(sections) ? sections[i] : undefined) ?? (step.params["sections"] as { profiles?: unknown }[])[i]?.profiles ?? NESTED;
+}
+
 /** Whether a step builds from the profiles as they were found before a line and an arc that touch along a stretch could be
  *  one there (upstream #38069): every step but one whose `decided` says `touches`, which records that it landed, or last
  *  chose its profiles, on a sketch with such a touch (cadops withTouches). A region found only since is not taken by a
@@ -10622,15 +10657,31 @@ export const foundApart = (step: Pick<FoldedStep, "decided">): boolean => step.d
 export const NESTED = "nested";
 
 /**
- * The regions an extrude's index and point picks name now, as `{curves}` picks, for the step to record (upstream stores
- * them by their curves when that finds the same profile): profiles are numbered by area, so a replay after an earlier
- * amend could hand an index another region. Undefined when nothing is picked by index or point, or when the picks or
- * their curves do not name one region each (both halves of a disc cut by a line): the step then decides on every replay.
+ * The regions a step's picks name now, for it to record: the curves of each outline (upstream stores them by their curves
+ * when that finds the same profile: profiles are numbered by area, so a replay after an earlier amend could hand an index
+ * another region), with the holes it has and the closed outlines beside it, so that the region is found when a curve comes
+ * to cut that outline (sketch/profileFallback.ts keptPicks). `was`: what the step recorded before an amend. Undefined when nothing is picked, or when the picks or their
+ * curves do not name one region each (both halves of a disc cut by a line): the step then decides on every replay.
  */
-export function profileDecision(model: SketchModel, sel: unknown): { curves: string[] }[] | undefined {
-  if (!Array.isArray(sel) || !sel.some((x) => Number.isInteger(x) || pointPick(x))) return undefined;
+export function profileDecision(model: SketchModel, sel: unknown, was?: unknown): KeptPick[] | undefined {
+  if (!Array.isArray(sel) || !sel.length) return undefined;
   try {
-    const picks = selectProfiles(model, sel).map((p) => ({ curves: outerCurves(p) }));
+    const found = findProfiles(model).profiles;
+    const outers = found.map(outerCurves);
+    // A pick the step had already, sent back while its outline is cut (Edit Extrude's OK), stays what the step recorded.
+    const held = sel.map((x) => {
+      const curves = (x as { curves?: unknown } | null)?.curves;
+      if (!Array.isArray(curves) || !Array.isArray(was) || !("missing" in profileByCurves(outers, curves.map(String)))) return undefined;
+      return was.find((w): w is KeptPick => isKeptPick(w) && canonical(w.curves) === canonical(curves));
+    });
+    const anew = sel.filter((_, i) => !held[i]);
+    // selectProfiles traces the sketch again: its regions are found among these by their curves and area.
+    const key = (p: Profile) => `${outerCurves(p).join(",")}|${p.area.toFixed(9)}`;
+    const at = new Map(found.map((p) => [key(p), p]));
+    const picked = anew.length ? selectProfiles(model, anew).map((p) => at.get(key(p))) : [];
+    if (!picked.every((p) => p !== undefined)) return undefined;
+    const kept = keptPicks(model, found, picked);
+    const picks = held.map((h) => h ?? kept.shift()!);
     selectProfiles(model, picks);
     return picks;
   } catch {

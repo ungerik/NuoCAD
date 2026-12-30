@@ -1032,7 +1032,7 @@ export function nestedMaterial(profiles: readonly Profile[]): Profile[] | null {
 
 /** A point of a region's material (inside `outer`, outside every hole): the middle of the widest stretch a scanline
  *  across it finds, the scanline placed off any vertex a sketch is likely to have. Null for a region too thin to find. */
-function interiorPoint(outer: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2 | null {
+export function interiorPoint(outer: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2 | null {
   const lo = Math.min(...outer.map((p) => p[1])), hi = Math.max(...outer.map((p) => p[1]));
   for (const f of [0.5 + 1e-3 * Math.SQRT2, 0.25 + 1e-3 * Math.SQRT1_2, 0.75 - 1e-3 * Math.SQRT2]) {
     const y = lo + (hi - lo) * f;
@@ -1095,7 +1095,8 @@ export function signedArea(poly: readonly Vec2[]): number {
   return a / 2;
 }
 
-function inside(p: Vec2, poly: readonly Vec2[]): boolean {
+/** Whether `p` lies inside the polygon `poly`. */
+export function inside(p: Vec2, poly: readonly Vec2[]): boolean {
   let hit = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i]!, b = poly[j]!;

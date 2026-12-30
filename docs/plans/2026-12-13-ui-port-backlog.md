@@ -1637,12 +1637,14 @@ is to be changed in `kernel/`. What was ported since is in `CHANGELOG.md`.
 - **#41105 (314bcf654d)** | high value | M | bug | src/sketch/profiles.ts:1292 (profileByCurves) and src/ops/replay.ts:10573 (profileDecision)
   - Now: NuoCAD finds a saved profile only by its exact set of curves, so a hole moved over the edge of the plate makes the extrude fail ("no profile is bounded by exactly ..."); upstream now cuts a notch there.
   - Change: Record with each picked profile the curves of its holes, loop by loop. When no profile has exactly the recorded curves any more, take the regions that lie inside the recorded outline and outside every recorded hole, joined into one profile. A 20 mm hole moved over a plate edge then leaves a notch. Only a step that fails today changes, so no saved shape moves.
+  - **Ported 2026-12-30.**
 - **#35798 (7cac75bb23)** | medium value | M | bug | changes replay | src/kernel/replicad.ts:1237-1275 (extrudeTopology), used after the merge at :1206
   - Now: A side merged from several almost straight curves is named after the curve nearest the middle of the face, so a small dimension change hands the name to another curve and later features lose it.
   - Change: When the profiles of one extrude are fused and a wall lies over more than one curve, name it after the first of those curves in sketch order and note the others (FaceInfo.also); accept the old nearest-to-middle name for steps saved before. A wall over one curve keeps its name. In PR #160 the same rule belongs in the kernel module's extrude naming.
 - **#41529 (54f15b5440)** | medium value | M | bug | src/sketch/profiles.ts:1292 (profileByCurves) and src/ops/replay.ts:10573 (profileDecision)
   - Now: Same place as #41105, the other direction: a circle beside the picked area that grows into it.
   - Change: Record also the outlines that lay beside the picked profile and shared no area with it. When the recorded outline is found only in pieces, leave out the pieces inside those outlines: a circle that grows into the area leaves a notch. Build together with #41105 (one record: holes and beside).
+  - **Ported 2026-12-30.**
 - **#42605 (6362075cbf)** | medium value | S | bug | src/ops/replay.ts:6564-6570 (applyTool)
   - Now: applyTool warns only when no target changes; a named target that the cut misses is passed over in silence when another is cut.
   - Change: solid.extrude and every step that cuts with `targets` given: when at least one target is cut and another named one is not met or keeps its volume, the reply warning names it: "the cut removes no material from `X`". Default scope (no `targets`) says nothing.

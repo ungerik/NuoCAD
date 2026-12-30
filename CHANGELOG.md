@@ -21,6 +21,14 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   designs keep their pieces. Reading and writing solidcraft files keeps which piece has the name, old files' rule
   included.
 - **A body can be given its own mass** (#39806). `body.mass` takes `mass` in kg for one body, and the Physical Material dialog has a field for it: a bought part drawn as a block then weighs what its data sheet says in the properties, the bill of materials, Center of Mass and Measure. Copies made by a pattern, a move or a mirror take it. A mirrored copy of a body left out of the mass now stays out too; mirrors in saved designs keep counting. Opening a solidcraft design takes over given masses and bodies left out.
+- **A picked region keeps its shape when a curve comes to cut its outline** (#41105, #41529). A step that picks a region
+  now also records the holes the region had and the closed outlines beside it. When a hole is moved over a plate's edge, or
+  a circle beside the plate grows into it, the plate is built with a notch there; a line drawn across it keeps both halves.
+  The step's warning says what was left out. It failed before with "no profile is bounded by exactly". This is so for
+  every command that takes `profiles`. Steps in saved designs recorded no holes and fail as before; picking the region
+  again records them. Unlike upstream, NuoCAD never takes the profile that shares most of the curves instead: that can be
+  another region.
+
 ### Pin moved to ca999a7d (2026-12-30)
 
 **solidcraft commit:** `ca999a7d371d45aae4e5380d6d927442a1d949fd` (2026-12-30, Cargo version 0.77.0), the new

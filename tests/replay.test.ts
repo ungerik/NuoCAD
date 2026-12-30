@@ -741,9 +741,10 @@ describe("recorded decisions", () => {
     expect(ops.sketches().at(-1)!.constraints.find((c) => c.id === k)!.kind).toMatchObject({ kind: "length", curve: "l2", value: 30 });
     must(ops.sketch.finish({}, meta(ops, "done")));
     const e = must(ops.solid.extrude({ distance: 5, profiles: [1], name: "Disc" }, meta(ops, "the smaller region: the disc")));
-    expect(decidedOf(ops, e.feature)).toEqual({ profiles: [{ curves: ["c1"] }] });
+    const disc = { profiles: [{ curves: ["c1"], holes: [], beside: [["l1", "l2", "l3", "l4"]] }] }; // and the plate beside it
+    expect(decidedOf(ops, e.feature)).toEqual(disc);
     must(ops.amend(e.feature, { distance: 6 }, meta(ops, "thicker")));
-    expect(decidedOf(ops, e.feature)).toEqual({ profiles: [{ curves: ["c1"] }] });
+    expect(decidedOf(ops, e.feature)).toEqual(disc);
     const plate = must(ops.amend(e.feature, { profiles: [0] }, meta(ops, "the plate instead")));
     expect((decidedOf(ops, e.feature)!["profiles"] as { curves: string[] }[])[0]!.curves.slice().sort()).toEqual(["l1", "l2", "l3", "l4"]);
     const corner = plate.edges!.find((x) => x.role === "side:l1|side:l2")!.index;
@@ -1709,17 +1710,18 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
       expect(view(ops).curves.find((c) => c.id === "l2")).toMatchObject({ start: "l1.end" });
       expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
     }],
-    ["an extrude by curves records nothing and builds the region its amended curves bound", () => {
+    ["an extrude by curves records what lies beside them and builds the region its amended curves bound", () => {
       const ops = sketchOps();
       must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "A")));
       must(ops.sketch.rectangleTwoPoint({ p0: [100, 0], p1: [110, 10] }, meta(ops, "B")));
       must(ops.sketch.finish({}, meta(ops, "done")));
       const e = must(ops.solid.extrude({ distance: 5, profiles: [{ curves: ["l1", "l2", "l3", "l4"] }], name: "X" }, meta(ops, "A by its curves")));
-      expect(decidedOf(ops, e.feature)).toBeUndefined();
+      const a = ["l1", "l2", "l3", "l4"], b = ["l5", "l6", "l7", "l8"];
+      expect(decidedOf(ops, e.feature)).toEqual({ profiles: [{ curves: a, holes: [], beside: [b] }] });
       must(ops.amend(e.feature, { distance: 6 }, meta(ops, "thicker")));
       expectClose(ops.getState().bodies[0]!.measures.volume_mm3, 40 * 30 * 6, 1e-6);
       must(ops.amend(e.feature, { profiles: [{ curves: ["l5", "l6", "l7", "l8"] }] }, meta(ops, "B instead")));
-      expect(decidedOf(ops, e.feature)).toBeUndefined();
+      expect(decidedOf(ops, e.feature)).toEqual({ profiles: [{ curves: b, holes: [], beside: [a] }] });
       expectClose(ops.getState().bodies[0]!.measures.volume_mm3, 10 * 10 * 6, 1e-6);
     }],
     ["an if_redundant dimension takes a value edit while it drives, is refused one as a reference, and fails without its entity", () => {

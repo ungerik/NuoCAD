@@ -782,6 +782,10 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   `aligned` as `type` or `orientation` is the distance wherever the text lies. Replay reruns the step, so a saved
   design with such a dimension now holds the distance along the axis.
 
+- 2026-12-30, solidcraft `ca999a7d` (following upstream #41105 and #41529): a step that picks `profiles` records each
+  region's holes and the closed outlines beside it. When another curve comes to cut the region's outline, the step is
+  built from the pieces inside it without those, and its warning says so, where it failed. A step saved before has no
+  such record and fails as it did, until its `profiles` are picked again.
 - 2026-12-18, solidcraft `b01cd951` (following upstream `select_profiles` and `default_extrude_profiles`; the owner's
   decision to follow upstream): an extrude, emboss or surface extrude that names no profiles, or names `"all"`, takes
   the profiles of what was drawn: curves a Project or an Include made are left out (an Intersect's count as drawn), and

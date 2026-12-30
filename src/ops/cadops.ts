@@ -8866,7 +8866,7 @@ export class PilotCadOps implements CadOps {
         // While it keeps its sketch line, a plane keeps the way it turns about it.
         return changed("axis") ? undefined : !changed("base") ? step.decided : step.decided?.["along_line"] === undefined ? undefined : { along_line: step.decided["along_line"] };
       case "solid.extrude": {
-        const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the
         // face a join's sketch is on).
         const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
@@ -8874,10 +8874,10 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.loft": {
         const targets = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
-        return withSectionProfiles(targets, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
+        return withSectionProfiles(targets, changed("sections") ? this.loftDecision(merged, step) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
       }
       case "solid.revolve": {
-        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         const targets = changed("targets") || changed("operation") || changed("sketch") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
@@ -8893,7 +8893,7 @@ export class PilotCadOps implements CadOps {
         if (changed("bodies") || changed("features")) return this.patternDecision(step.command, merged, this.stepComponentOf(step.stepId), step);
         return renamesCopies(step.command, step, merged) ? withNamedGrid(step.command, merged, step.decided) : step.decided;
       case "solid.emboss": {
-        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         const targets = changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
@@ -8904,13 +8904,13 @@ export class PilotCadOps implements CadOps {
         return composeDecided(undefined, changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"]);
       }
       case "surface.loft":
-        return withSectionProfiles(undefined, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
+        return withSectionProfiles(undefined, changed("sections") ? this.loftDecision(merged, step) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
       case "surface.extrude":
       case "surface.revolve":
       case "surface.sweep": {
         const { splits_seen: _s, ...decided } = step.decided ?? {};
         void _s;
-        return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
+        return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged, step) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
       }
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
@@ -8925,7 +8925,7 @@ export class PilotCadOps implements CadOps {
         return withSplitsSeen(mitres(decided), this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "solid.coil": {
-        const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
       }
       case "solid.rib":
@@ -8945,7 +8945,7 @@ export class PilotCadOps implements CadOps {
         return turn === undefined ? decided : { ...decided, turn };
       }
       case "solid.sweep": {
-        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         const decided = composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         return withSplitsSeen(mitres(decided), this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
@@ -9007,7 +9007,7 @@ export class PilotCadOps implements CadOps {
         return changed("path") ? meshReadingDecision(String(merged["path"]), MESH_READING) : step.decided;
       case "surface.patch":
         if (merged["edges"] !== undefined) return ["edges", "continuity", "points", "crown"].some(changed) ? patchDecision(merged) : step.decided;
-        return changed("profiles") || changed("sketch") || changed("edges") ? this.sheetDecision(merged) : step.decided;
+        return changed("profiles") || changed("sketch") || changed("edges") ? this.sheetDecision(merged, step) : step.decided;
       case "sketch.dimension": {
         const d = sketchDecision(step), k = primaryOf(d), value = params["value"];
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || dimensionChanges(step, params).length) return undefined;
@@ -9059,24 +9059,26 @@ export class PilotCadOps implements CadOps {
   /** What an extrude's index picks mean now (replay.ts profileDecision), for its entry; an extrude that names none records
    *  NESTED, the default rule (profiles.ts nestedMaterial over takenProfiles: nested loops of the drawn curves are holes), which replay runs again on the sketch as it
    *  then stands: an outline Edit Sketch rounds keeps its body, and a loop drawn inside a region becomes its hole. */
-  private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
+  private extrudeDecision(params: Record<string, unknown>, step?: FoldedStep): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
-    const profiles = sketch ? (params["profiles"] === undefined ? NESTED : (acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]))) : undefined;
+    const profiles = sketch ? (params["profiles"] === undefined ? NESTED : regionsDecision(sketch.model, params["profiles"], recordedOn(step, params))) : undefined;
     return profiles ? { profiles } : undefined;
   }
 
   /** What each loft section's index and point picks mean now (as an extrude's, profileDecision), for its entry: one per
    *  section, null where a section picks by curves, by a sketch point or not at all (its one profile, read on replay).
    *  Profiles are numbered by area, so after an earlier amend the same index could name another region. */
-  private loftDecision(params: Record<string, unknown>): (ProfilePick[] | null)[] | undefined {
+  private loftDecision(params: Record<string, unknown>, step?: FoldedStep): (ProfilePick[] | null)[] | undefined {
     const sections = params["sections"];
     if (!Array.isArray(sections)) return undefined;
-    const picks = sections.map((raw): ProfilePick[] | null => {
+    const had = step?.params["sections"], were = step?.decided?.["section_profiles"];
+    const picks = sections.map((raw, i): ProfilePick[] | null => {
       const section = raw as { sketch?: unknown; profiles?: unknown } | null;
       if (section === null || typeof section !== "object" || section.profiles === undefined) return null;
       const sketch = this.state.sketches.get(String(section.sketch));
       if (!sketch) return null;
-      return acrossReferences(sketch.model, section.profiles) ?? profileDecision(sketch.model, section.profiles) ?? null;
+      const same = Array.isArray(had) && Array.isArray(were) && (had[i] as { sketch?: unknown } | null | undefined)?.sketch === section.sketch;
+      return regionsDecision(sketch.model, section.profiles, same ? were[i] : undefined) ?? null;
     });
     return picks.some((x) => x !== null) ? picks : undefined;
   }
@@ -9129,10 +9131,10 @@ export class PilotCadOps implements CadOps {
 
   /** What a surface extrude's index and point picks mean now (as an extrude's), for its entry; nothing for its default,
    *  every profile, which replay reads from the sketch as it then stands (upstream's default is all, not nested). */
-  private sheetDecision(params: Record<string, unknown>): Decided | undefined {
+  private sheetDecision(params: Record<string, unknown>, step?: FoldedStep): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
     if (!sketch || params["profiles"] === undefined) return undefined;
-    const profiles = acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]);
+    const profiles = regionsDecision(sketch.model, params["profiles"], recordedOn(step, params));
     return profiles ? { profiles } : undefined;
   }
 
@@ -13113,7 +13115,17 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
   return v === undefined || values.includes(v as string) ? null : badParams(id, `/${key}`, `one of ${values.join(", ")}`, v);
 }
 
-/** The regions an extrude recorded (for its index picks or its default) or the edges a fillet's index picks recorded,
+/** What a step recorded for its regions, while `params` keep its sketch: an amend's picks are matched against it. */
+const recordedOn = (step: FoldedStep | undefined, params: Record<string, unknown>): unknown => (step && step.params["sketch"] === params["sketch"] ? step.decided?.["profiles"] : undefined);
+
+/** The regions picks name now, for the step to record: across reference geometry where projected curves cut them, each
+ *  with its holes and what lies beside it where its curves name it (replay.ts profileDecision). */
+function regionsDecision(model: SketchModel, sel: unknown, was?: unknown): ProfilePick[] | undefined {
+  const wide = acrossReferences(model, sel);
+  return wide ? (profileDecision(model, wide) ?? wide) : profileDecision(model, sel, was);
+}
+
+/** The regions an extrude recorded (for its picks or its default) or the edges a fillet's index picks recorded,
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
  *  pick a rebind answers stands for the rebound edge. A shell records none: its faces, where a rebind answers one. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
@@ -13121,7 +13133,9 @@ export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]
   const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command);
   const picks = regions ? s.decided?.["profiles"] : EDGE_BLENDS.has(s.command) ? s.decided?.["edges"] : undefined;
   const refs = EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null;
-  const recorded = Array.isArray(picks) && (regions ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
+  // A region's holes and what lay beside it are the step's own record: a pick is its curves.
+  if (regions) return Array.isArray(picks) && picks.every(isCurvesPick) ? picks.map((x: { curves: string[] }) => ({ curves: x.curves })) : undefined;
+  const recorded = Array.isArray(picks) && picks.every(isEdgeRef) && picks.length === refs?.refs.length ? picks : undefined;
   if (!refs || refs.all || !resolutions) return recorded;
   return reboundRefs(s.stepId, refs.refs, resolutions, recorded as EntityRef[] | undefined) ?? recorded;
 }
