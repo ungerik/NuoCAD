@@ -1,0 +1,22 @@
+{
+  "description": "A sweep round a tight bend, trimmed: a disc of radius 4.99 mm along a bend whose tightest radius is 5 mm, cut out of a block's top, amended to a join and to an intersection, each measured (a fixed-order integration was up to 23 % off); the whole tube as a body of its own, split along the bend into two equal halves, which Split Body refused",
+  "calls": [
+    {"intent": "a block, its top at z 0", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [-20, -40, -10], "length": 60, "width": 60, "height": 10, "name": "Block"}}},
+    {"intent": "a sketch across the start of the bend", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [0.8944271909999159, 0.4472135954999579, 0], "y_dir": [0, 0, 1]}, "name": "Round"}}},
+    {"intent": "a disc just under the bend's tightest radius, 5 mm", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 4.99}}},
+    {"intent": "done with the disc", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a sketch for the bend", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Bend"}}},
+    {"intent": "the bend", "call": {"op": "sketch.edit", "command": "sketch.spline.control_point", "params": {"points": [[0, 0], [10, -20], [20, 0]]}}},
+    {"intent": "done with the bend", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the tube cut out of the block's top", "call": {"op": "execute", "id": "solid.sweep", "params": {"sketch": "$1", "path_sketch": "$4", "path": ["$5.created.curves.0"], "operation": "cut"}}},
+    {"intent": "the block without half the tube", "read": "inspect.measure", "params": {"body": "Block"}, "tolerance": 0.002, "expect": {"bodies": [{"name": "Block", "measures": {"volume_mm3": 34843.0826, "area_mm2": 9846.7233}}]}},
+    {"intent": "joined instead", "call": {"op": "amend", "stepId": "$7", "params": {"operation": "join"}}},
+    {"intent": "the block with half the tube", "read": "inspect.measure", "params": {"body": "Block"}, "tolerance": 0.002, "expect": {"bodies": [{"name": "Block", "measures": {"volume_mm3": 37156.9174, "area_mm2": 9846.7233}}]}},
+    {"intent": "only what the two share", "call": {"op": "amend", "stepId": "$7", "params": {"operation": "intersect"}}},
+    {"intent": "half the tube", "read": "inspect.measure", "params": {"body": "Block"}, "tolerance": 0.002, "expect": {"bodies": [{"name": "Block", "measures": {"volume_mm3": 1156.9174, "area_mm2": 837.1173}}]}},
+    {"intent": "the whole tube as a body of its own", "call": {"op": "execute", "id": "solid.sweep", "params": {"sketch": "$1", "path_sketch": "$4", "path": ["$5.created.curves.0"], "operation": "new", "name": "Tube"}}},
+    {"intent": "split along the bend", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Tube", "plane": "XY", "body_name": "Other"}}},
+    {"intent": "one half", "read": "inspect.measure", "params": {"body": "Tube"}, "tolerance": 0.002, "expect": {"bodies": [{"name": "Tube", "measures": {"volume_mm3": 1156.9174, "area_mm2": 837.1173}}]}},
+    {"intent": "the other half", "read": "inspect.measure", "params": {"body": "Other"}, "tolerance": 0.002, "expect": {"bodies": [{"name": "Other", "measures": {"volume_mm3": 1156.9174, "area_mm2": 837.1173}}]}}
+  ]
+}

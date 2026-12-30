@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.19.1 (2026-12-30): right volumes of trimmed sweeps
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **The volume, surface area and centre of mass of a body with a trimmed sweep are right,** except that a twisted sweep
+  cut lengthwise can still be off by about 0.01 % of its volume, as before. When a cut, a join or an intersection
+  trimmed a sweep or a pipe round a tight bend, `inspect.measure` gave a wrong volume (by up to 23 % in the worst case
+  found), a wrong surface area (by up to 9 %) and a centre of mass off by up to about 0.8 mm. The body itself was right.
+  Both the new kernel and the old replicad one did it.
+- **Split Body takes such a sweep apart.** It holds the pieces' volumes against the body's, and refused right pieces
+  with "the kernel lost part of the body in the cut".
+- **Cylinders and other round walls that a STEP file stores as splines** are measured right too: a plain cylinder of
+  this kind had 0.9 % too much volume. So are fillets along curved edges, which were off by about 0.001 %.
+- Measuring takes about as long as before: 4 % longer over the final bodies of all recorded sessions and demos.
+- For work on NuoCAD: this change makes a new kernel module; it can be published only from `main`, after the merge,
+  and the deployment stops until then (`docs/kernel-api.md`, "Publishing a module").
+
 ## v0.19.0 (2026-12-30): NuoCAD runs on its own kernel module
 
 This is no port iteration, so it names no solidcraft commit.

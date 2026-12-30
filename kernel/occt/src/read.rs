@@ -80,7 +80,7 @@ impl Surface {
         }
     }
 
-    /// Whether OCCT's fixed-order integration measures it exactly.
+    /// Whether OCCT's fixed-order integration measures it exactly, unless a spline's edge trims it.
     pub fn is_analytic(self) -> bool {
         matches!(self, Self::Plane | Self::Cylinder | Self::Cone | Self::Sphere | Self::Torus)
     }

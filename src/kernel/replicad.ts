@@ -425,57 +425,61 @@ interface OcSpline {
   BRepBuilderAPI_MakeEdge: new (c: unknown) => { Edge(): unknown; delete(): void };
 }
 
-/** Relative error OCCT's adaptive integration is run to on a body with a free-form face. */
+/** Relative error OCCT's Gauss–Kronrod integration is run to on a body with a free-form face. */
 const MEASURE_EPS = 1e-9;
 
 /** Volume and centre of mass. OCCT's fixed-order Gauss integration is off by about 1e-5 of the volume over a spline's
  *  wall; a body with a free-form face is integrated by Gauss–Kronrod span by span instead (VolumePropertiesGK, exact to
- *  rounding on a spline's extrusion, measured 2026-11-18). Its surface area (surfaceArea) keeps the fixed-order integration: OCCT's
- *  adaptive SurfaceProperties wanders by 1e-3 over the same wall, and it has no Gauss–Kronrod surface variant.
- *  The wall a sweep leaves along a curve (BRepOffsetAPI_MakePipeShell) is a rational B-spline of degree 6 to 11 with
- *  its natural bounds: Gauss–Kronrod takes about 10 s a face to integrate it, and fixed order matches it to 1e-7 of the
- *  volume (measured 2026-12-20), so a body with a rational B-spline face is integrated by fixed order. A wrapped
- *  emboss's faces are non-rational B-splines trimmed by their outline, where fixed order is off by 1e-2 of the face's
- *  share: they keep Gauss–Kronrod. A smooth loft's walls are non-rational B-splines of one knot span each way with
- *  their natural bounds: Gauss–Kronrod takes one to several seconds for such a body, and fixed order matches it to
- *  rounding (untrimmedPatch), so such patches are integrated by fixed order, and beside other free-form faces (a smooth
- *  loft with a hole cut in one wall) only those by Gauss–Kronrod: 1e-15 of the volume off Gauss–Kronrod over the whole of
- *  the sweeping-and-lofting demo's loft with a rounded hole, in 80 ms instead of 2.3 s (measured 2026-12-22). A
- *  helical sweep's walls (screwSweep) of a round section are rational over many knot spans, where fixed order is off by
- *  1e-3; OCCT's adaptive integration gets them, and the analytic faces they trim, right to the walls' own error (4e-7
- *  of the volume) in hundredths of a second (measured 2026-12-22). It is off by up to 13 % over an extruded spline, so a
- *  body with helical walls has its other free-form faces integrated apart, as in a body without them. */
+ *  rounding on a spline's extrusion, measured 2026-11-18). A wrapped emboss's faces are non-rational B-splines trimmed by
+ *  their outline, where fixed order is off by 1e-2 of the face's share: they take Gauss–Kronrod.
+ *  A smooth loft's walls are non-rational B-splines of one knot span each way with their natural bounds: Gauss–Kronrod
+ *  takes one to several seconds for such a body, and fixed order matches it to rounding (untrimmedPatch), so such patches
+ *  are integrated by fixed order, and beside other free-form faces (a smooth loft with a hole cut in one wall) only those
+ *  by Gauss–Kronrod: 1e-15 of the volume off Gauss–Kronrod over the whole of the sweeping-and-lofting demo's loft with a
+ *  rounded hole, in 80 ms instead of 2.3 s (measured 2026-12-22).
+ *  Rational B-splines are the walls that a sweep leaves along a curve (BRepOffsetAPI_MakePipeShell, degree 6 by up to 11),
+ *  a fillet's along a curved edge, the round ones of STEP files that write every surface as a spline, and those of a helical
+ *  sweep (screwSweep) of a round section. Fixed order spreads one rule of at most 61 points over all the knot spans of such
+ *  a wall and of the line that trims it: 1e-7 of the volume off over a sweep's whole wall, but 23 % over half a tube round a
+ *  tight bend, 1e-3 over a helical wall and 9e-3 over a cylinder from a STEP file. Gauss–Kronrod is right, and takes up to
+ *  10 s a face. OCCT's adaptive integration takes knot span by knot span and gets them, and the analytic faces they trim,
+ *  right to 1e-7 in about the time of fixed order (measured 2026-12-30: closed forms, and Gauss–Kronrod on 80 sweeps, pipes
+ *  and fillets, whole and trimmed), but for a helical wall cut along its length (1e-4, TODOS.md). It is off by up to 13 %
+ *  over an extruded spline, so a body with such walls has its other free-form faces integrated apart, as in a body without
+ *  them. */
 function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
-  const faces = shape.faces;
   return withTemps((own) => {
+    // Each as often as the shape holds it.
+    const held = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+    own.push(...held);
+    const faces = held.map((f) => cast(f as never) as unknown as ReplicadFace);
     own.push(...(faces as unknown as Occ[]));
-    const screw = faces.map(screwSurface);
-    const freeForm = faces.filter((f, i) => !screw[i] && !ANALYTIC_SURFACES.includes(f.geomType));
+    const { walls, within } = splineWalls(faces);
+    const freeForm = faces.filter((f) => !walls.has(f) && !ANALYTIC_SURFACES.includes(f.geomType));
     const patches = freeForm.filter(untrimmedPatch);
-    const rest = patches.length === freeForm.length || freeForm.some(rationalSpline) ? "fixed" : "gauss-kronrod";
-    const helical = screw.includes(true);
-    if (!helical && rest === "fixed") return volumeBy(rest, shape);
-    if (!helical && (!patches.length || holdsFaceTwice(shape, faces.length))) return wholeByGaussKronrod(shape);
-    if (!freeForm.length) return volumeBy("adaptive", shape);
+    const rest = patches.length === freeForm.length ? "fixed" : "gauss-kronrod";
+    if (!walls.size) {
+      if (rest === "fixed") return volumeBy(rest, shape);
+      if (!patches.length) return wholeByGaussKronrod(shape);
+    } else if (!freeForm.length) return volumeBy("adaptive", shape, within);
     // What some of the faces add is the signed volume between them and a point, and both parts must take it from the same
     // one: OCCT takes it from the mean of a shape's vertices, so each part also holds those of the faces it leaves out.
     const apart = (of: readonly ReplicadFace[], method: "fixed" | "gauss-kronrod" | "adaptive") => withTemps((temps) => {
       const corners = faces.filter((f) => !of.includes(f)).flatMap((f) => explore(f.wrapped as unknown as Occ, "TopAbs_VERTEX"));
       temps.push(...corners);
-      return volumeBy(method, { wrapped: compoundOf([...of.map((f) => f.wrapped as unknown as Occ), ...corners], temps) });
+      return volumeBy(method, { wrapped: compoundOf([...of.map((f) => f.wrapped as unknown as Occ), ...corners], temps) }, within);
     });
-    const first = helical ? freeForm : patches, others = faces.filter((f) => !first.includes(f));
-    const p = apart(first, helical ? rest : "fixed"), q = apart(others, helical ? "adaptive" : "gauss-kronrod"), volume = p.volume + q.volume;
+    const first = walls.size ? freeForm : patches, others = faces.filter((f) => !first.includes(f));
+    const p = apart(first, walls.size ? rest : "fixed"), q = apart(others, walls.size ? "adaptive" : "gauss-kronrod"), volume = p.volume + q.volume;
     const mean = (k: 0 | 1 | 2) => (volume === 0 ? 0 : (p.centerOfMass[k] * p.volume + q.centerOfMass[k] * q.volume) / volume);
     return { volume, centerOfMass: [mean(0), mean(1), mean(2)] };
   });
 }
 
-/** Whether a shape holds one of its `distinct` faces a second time, which its list of faces does not show. */
-function holdsFaceTwice(shape: Shape3D, distinct: number): boolean {
-  const all = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
-  freeAll(all);
-  return all.length !== distinct;
+/** The faces on helical and rational spline walls, and the relative error the adaptive integration takes for them. */
+function splineWalls(faces: readonly ReplicadFace[]): { walls: ReadonlySet<ReplicadFace>; rational: boolean; within: number } {
+  const screws = faces.filter(screwSurface), others = faces.filter((f) => !screws.includes(f) && rationalSpline(f)), rational = others.length > 0;
+  return { walls: new Set([...screws, ...others]), rational, within: rational ? RATIONAL_MEASURE_EPS : SCREW_MEASURE_EPS };
 }
 
 /** The volume and centre of mass of a whole body by Gauss–Kronrod, the two integrated apart. OCCT refines a face until its
@@ -503,13 +507,13 @@ function wholeByGaussKronrod(shape: Shape3D): { volume: number; centerOfMass: Ve
 }
 
 /** The volume and centre of mass of a shape, or what the faces of a compound add to them, by one of OCCT's integrations. */
-function volumeBy(method: "fixed" | "gauss-kronrod" | "adaptive", shape: { readonly wrapped: unknown }): { volume: number; centerOfMass: Vec3 } {
+function volumeBy(method: "fixed" | "gauss-kronrod" | "adaptive", shape: { readonly wrapped: unknown }, within = SCREW_MEASURE_EPS): { volume: number; centerOfMass: Vec3 } {
   const o = getOC() as unknown as OcProps;
   const props = new o.GProp_GProps();
   return withTemps((temps) => {
     temps.push(props as unknown as Occ);
     if (method === "fixed") o.BRepGProp.VolumeProperties(shape.wrapped, props, false, false, false);
-    else if (method === "adaptive") o.BRepGProp.VolumeProperties(shape.wrapped, props, SCREW_MEASURE_EPS, false, false);
+    else if (method === "adaptive") o.BRepGProp.VolumeProperties(shape.wrapped, props, within, false, false);
     else o.BRepGProp.VolumePropertiesGK(shape.wrapped, props, MEASURE_EPS, false, true, true, false, false);
     const c = props.CentreOfMass();
     temps.push(c as unknown as Occ);
@@ -517,19 +521,22 @@ function volumeBy(method: "fixed" | "gauss-kronrod" | "adaptive", shape: { reado
   });
 }
 
-/** Surface area. OCCT's fixed order is off by 1.6e-4 over a round section's helical wall (rational over many knot spans),
- *  so such walls are integrated adaptively and the other faces by fixed order. */
+/** Surface area. OCCT's adaptive integration wanders by 1e-3 over a spline's extrusion, and it has no Gauss–Kronrod one for
+ *  areas, so the faces are integrated by fixed order. That is off by 1.6e-4 over a round section's helical wall and by 9 %
+ *  over half a tube round a tight bend, so helical and rational walls are integrated adaptively, and beside a rational one
+ *  the analytic faces too: over a cylinder that a tube trims fixed order is off by 2e-4. */
 function surfaceArea(shape: Shape3D): number {
-  const faces = shape.faces;
+  // Each as often as the shape holds it, as measureArea of the whole counts it.
+  const held = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE"), faces = held.map((f) => cast(f as never) as unknown as ReplicadFace);
   try {
-    const screw = faces.map(screwSurface);
-    if (!screw.includes(true)) return measureArea(shape);
+    const { walls, rational, within } = splineWalls(faces);
+    if (!walls.size) return measureArea(shape);
     const o = getOC() as unknown as OcProps;
-    return faces.reduce((sum, f, i) => {
-      if (!screw[i]) return sum + measureArea(f);
+    return faces.reduce((sum, f) => {
+      if (!walls.has(f) && !(rational && ANALYTIC_SURFACES.includes(f.geomType))) return sum + measureArea(f);
       const props = new o.GProp_GProps();
       try {
-        o.BRepGProp.SurfaceProperties(f.wrapped, props, SCREW_MEASURE_EPS, false);
+        o.BRepGProp.SurfaceProperties(f.wrapped, props, within, false);
         return sum + props.Mass();
       } finally {
         props.delete();
@@ -537,11 +544,15 @@ function surfaceArea(shape: Shape3D): number {
     }, 0);
   } finally {
     free(...faces);
+    freeAll(held);
   }
 }
 
 /** Relative error of the adaptive integration over the walls of a helical sweep. */
 const SCREW_MEASURE_EPS = 1e-7;
+/** The same in a body with other rational walls. It also sets how many points OCCT takes across a knot span, where it refines
+ *  no further: at 1e-7 too few for an arc of 120 degrees of degree 2, which left a STEP file's cylinder 2e-6 off. */
+const RATIONAL_MEASURE_EPS = 1e-9;
 
 /** Whether a face lies on a wall of screwSweep: a B-spline whose second direction is the screw motion's own (degree 5,
  *  every inner knot three times). OCCT's own sweeps, lofts and fits make none such. */
@@ -990,10 +1001,11 @@ function insideAny(solids: Occ[], p: Vec3): boolean {
   });
 }
 
-/** The surfaces OCCT's fixed-order integration measures exactly. */
+/** The surfaces OCCT's fixed-order integration measures exactly, unless a spline's edge trims them. */
 const ANALYTIC_SURFACES: readonly string[] = ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"];
 
-/** Whether a face lies on a rational B-spline surface (a sweep's wall along a curve). */
+/** Whether a face lies on a rational B-spline surface (a sweep's wall along a curve, a fillet's along
+ *  a curved edge, a round one of a STEP file that writes it as a spline). */
 function rationalSpline(f: ReplicadFace): boolean {
   if (f.geomType !== "BSPLINE_SURFACE") return false;
   const o = getOC() as unknown as OcRational;
@@ -9712,6 +9724,7 @@ interface ShellSource {
   readonly open: readonly number[];
   readonly walls: readonly number[];
   readonly wallShape: Occ;
+  /** By fixed order, as a shell made of it is measured: what that gets wrong of the walls both have. */
   readonly volume: number;
   /** Its bounding box's diagonal. */
   readonly size: number;
@@ -10499,7 +10512,7 @@ function shelledShape(shape: Shape3D, open: readonly number[], options: ShellOpt
         },
         solid: asShape, faces, index, open: openHere, walls,
         wallShape: compoundOf(walls.map((k) => faces[k]!), temps),
-        volume: volumeProperties(asShape).volume,
+        volume: volumeBy("fixed", asShape).volume,
         size,
         areas: faces.map((f) => measureArea(cast(f as never) as never)),
         samples: (k) => {
@@ -12245,8 +12258,8 @@ function offsetImages(mk: Occ, shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE"):
 }
 
 /** The wall from an open edge to its offset. A plane where the two lie in one, as every wall of an extruded sheet does
- *  (an exact plane keeps the body's measures on OCCT's exact integration: a B-spline wall would send them to the slow
- *  adaptive one, seconds for a circle's wall); else a ruled loft between them. OCCT objects made are pushed on `temps`. */
+ *  (an exact plane keeps the body's measures on OCCT's exact integration: a B-spline wall would send them to a slower
+ *  one); else a ruled loft between them. OCCT objects made are pushed on `temps`. */
 function wallBetween(edge: Occ, img: Occ, temps: Occ[]): Occ {
   const o = occ();
   const a = cast(edge as never) as unknown as ReplicadEdge, b = cast(img as never) as unknown as ReplicadEdge;
@@ -13635,7 +13648,16 @@ function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[]
   return withTemps((temps) => {
     const keep = (x: Occ): Occ => (temps.push(x), x);
     const facesOf = (s: Occ) => explore(s, "TopAbs_FACE").map(keep);
-    const sizeOf = (s: Occ) => (solid ? measureShapeVolumeProperties({ wrapped: s } as never).volume : surfaceArea(cast(s as never) as unknown as Shape3D));
+    // Of each piece once: measuring a free-form one can take seconds.
+    const sizes = new Map<Occ, { size: number; center: Vec3 }>();
+    const sizeOf = (s: Occ) => {
+      const known = sizes.get(s);
+      if (known) return known;
+      const piece = keep(cast(s as never) as unknown as Occ) as unknown as Shape3D, m = solid ? volumeProperties(piece) : null;
+      const found = m ? { size: m.volume, center: m.centerOfMass } : { size: surfaceArea(piece), center: centreOf(piece) };
+      sizes.set(s, found);
+      return found;
+    };
     const helical = hasScrewWall(shape);
     const roleOf = new Map(source.topology.faces.map((f) => [f.index, f.role]));
     // The body's own pieces: its solids, or the sheets of a surface body.
@@ -13736,7 +13758,7 @@ function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[]
             (side ?? farSide(faces, cutter, cut) ? first : second).push({ shape: s, roles });
           }
         }
-        const [was, now] = [cell.pieces, [...first, ...second]].map((ps) => ps.reduce((sum, p) => sum + sizeOf(p.shape), 0)) as [number, number];
+        const [was, now] = [cell.pieces, [...first, ...second]].map((ps) => ps.reduce((sum, p) => sum + sizeOf(p.shape).size, 0)) as [number, number];
         if (!(Math.abs(was - now) <= SPLIT_SIZE * was)) throw new KernelFailure("split", "the kernel lost part of the body in the cut", `${summary}: ${was} before, ${now} after`);
         if (first.length) next.push({ key: `${cell.key}+`, pieces: first });
         if (second.length) next.push({ key: `${cell.key}-`, pieces: second });
@@ -13752,8 +13774,7 @@ function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[]
         const s = cast(p.shape as never) as unknown as Shape3D;
         const lump = { body: { __brand: "Body", shape: s } as ReplicadBody as Body, faceRoles: p.roles, key: p.key };
         lumps.push({ ...lump, size: 0, center: [0, 0, 0] });
-        const m = solid ? measureShapeVolumeProperties(s as never) : null;
-        lumps[lumps.length - 1] = { ...lump, size: m ? m.volume : surfaceArea(s), center: m ? tuple(m.centerOfMass as never) : centreOf(s) };
+        lumps[lumps.length - 1] = { ...lump, ...sizeOf(p.shape) };
       }
     } catch (e) {
       for (const l of lumps) freeAfterFailure((l.body as ReplicadBody).shape);

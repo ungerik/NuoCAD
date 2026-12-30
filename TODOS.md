@@ -702,20 +702,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
-- **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
-  a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
-  non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
-  integrate face by face, each by its own rule. (Sweeps and pipes in a placed, non-root component, and across
-  components, are tested since step A2's frame mapping: `tests/cross-component-frames.test.ts`.)
-- **The volume of a body that trims a sweep round a tight bend is wrong** (found 2026-12-30, older than the kernel module, and
-  the same in both kernels): a sweep's walls are rational splines, so `volumeProperties` (`src/kernel/replicad.ts`) and
-  its copy in the module integrate the whole body at a fixed order, which is exact for a whole wall and not for a trimmed
-  one. The solid is right. To see it, sweep a disc along the spline with the control points (0, 0), (10, −20) and (20, 0),
-  whose tightest radius is 5 mm, and intersect a 60 × 60 × 10 mm block under z 0 with it: the volume that
-  `inspect.measure` gives is 0.6 % too large for a radius of 4 mm, 5 % for 4.5 and 23 % for 4.99, against OCCT's
-  Gauss–Kronrod integration, which matches half the tube to 1e-7. Cut from the block instead, the body is off by nearly as
-  many mm³. Integrate trimmed rational walls by a rule that holds for them, in both kernels or after step KM4 (removing
-  replicad), together with the point before this one.
+- **The volume of a helical wall cut along its length is off by up to 1e-4** (found 2026-12-30, the same in both the new
+  kernel and the old replicad one): on the YZ plane, sweep a disc of radius 2 mm with its centre at (2, 0) and a twist
+  of 200 degrees along the fit spline through (0, 0), (20, 0.5), (35, 12), (55, 14) and (70, 0) on XY, and cut from it a
+  box with corner (-50, -60, -40), length 150, width 120 and height 40.4. `inspect.measure` gives 680.125 mm³ instead of
+  680.052; Split Body of the same sweep at that height gives 680.052 mm³ and is not refused. The wall is closed round
+  its section, and a face that is left across the line where it closes runs past the wall's last knot, where OCCT's
+  adaptive integration (`volume_of` in `kernel/ops/src/measure.rs`) no longer splits at the knots. Gauss–Kronrod is
+  right there and takes 0.1 to 1.5 s a body. Plain sweeps, pipes and cylinders of STEP files are right across that line.
+  The surface area of a body with helical walls is off by up to 3e-5 besides, since its flat and round faces are
+  integrated by fixed order; adaptively they are right, as beside other rational walls, but recorded sessions move.
+- **Shell checks a shell's fixed-order volume against its triangles to 1e-4** (found by reading 2026-12-30,
+  not reproduced; `checked` in `kernel/ops/src/shell/check.rs`, `checkedShell` in `src/kernel/replicad.ts`): it could
+  therefore refuse a right shell of a sweep trimmed round a tight bend, where fixed-order integration is off. Half tubes
+  of radius 4.5 and 4.99 mm with eight wall thicknesses were tried and are refused both before and after this change.
 - **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
   the kernel's memory (`replay.ts` sweep `tool`, as the engrave tool's pieces are left): the `Kernel` interface has no
   way to free a body, so freeing them needs one, S–M. A world-form `sketch.move` (`spatial`) in a placed component is
@@ -1214,7 +1214,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       when the hole is made after the round): OCCT's fixed-order integration, which `volumeProperties` uses for a body
       without a free-form face, is right to 1e-8 for a 6 mm hole through a 12 mm round, but off by 1e-3 on a 12.1 mm cube
       with an 11.6 mm hole and a 12 mm round (354.57 to 355.97 mm³ instead of 355.07). OCCT's adaptive integration gets that
-      one right, in 30 ms.
+      one right, in 30 ms. The same applies to any body of flat and round faces only whose edges are curved, which is
+      still integrated by fixed order (checked 2026-12-30): a cylinder of radius 10 mm and height 60 mm with a cross
+      hole of radius 9.9 mm measures 13597.156 mm³ against 13597.053 mm³ by Gauss–Kronrod.
   - **P2 `solid.move`: ported, with its BenchCAD cases** (2026-12-22, `about` with it; what is left of it is in "Moving
     and mirroring bodies"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,

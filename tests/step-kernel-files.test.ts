@@ -2,9 +2,11 @@
 // and back. Everything here goes through GeometryKernel or the commands, so it runs on any kernel: it takes the place of
 // the tests of tests/step-import.test.ts and tests/mesh-step.test.ts that reach into replicad (tests/kernel-gate/test-kinds.ts).
 //
-// The two files are what those tests wrote on 2026-12-29 (tests/fixtures/step/):
+// Two of the files are what those tests wrote on 2026-12-29 (tests/fixtures/step/):
 //   two_parts_placed.step   an assembly "Rig" of two parts, Short and Tall, each placed by a translation
 //   mesh_beside_solid.step  a cube of 10 mm as a solid, and beside it the same cube as triangles alone
+// and the third is a cylinder as NuoCAD writes it, its round wall rewritten by a script:
+//   spline_cylinder.step    radius 10 mm, 60 mm high, the wall a rational B-spline of degree 2 in three arcs of 120 degrees
 
 import fs from "node:fs";
 import path from "node:path";
@@ -48,6 +50,16 @@ describe("files of other systems", () => {
   it("reads where an assembly places its parts", () => {
     const placed = kernel.readStep(fixture("two_parts_placed.step"), "z", "part").shapes.map((s) => s.location?.filter((_, k) => k % 4 === 3));
     expect(placed).toEqual([[30, 0, 0], [60, 15, 0]]);
+  });
+
+  // Many programs write every surface of a STEP file as a spline. Integrated by OCCT's fixed order this one had 0.9 % more
+  // volume and 0.2 % more area.
+  it("measures a cylinder whose wall is a rational spline", () => {
+    const { shapes: [cylinder] } = kernel.readStep(fixture("spline_cylinder.step"), "z"), m = kernel.measure(cylinder!.body);
+    expect(cylinder!.topology.faces).toHaveLength(3);
+    expect(Math.abs(m.volume_mm3! / (6000 * Math.PI) - 1)).toBeLessThan(1e-6);
+    expect(Math.abs(m.area_mm2 / (1400 * Math.PI) - 1)).toBeLessThan(1e-6);
+    expect(Math.hypot(m.center_of_mass![0], m.center_of_mass![1], m.center_of_mass![2] - 30)).toBeLessThan(1e-4);
   });
 
   it("reads triangles without surfaces as a mesh body, beside a solid", () => {

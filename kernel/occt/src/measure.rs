@@ -11,7 +11,7 @@ pub enum Integration {
     GaussKronrod(f64),
     /// The same for the volume alone; the centre is left at zero.
     GaussKronrodVolume(f64),
-    /// OCCT's adaptive integration to a relative error, for the walls of a helical sweep.
+    /// OCCT's adaptive integration to a relative error, for helical and rational walls.
     Adaptive(f64),
 }
 
