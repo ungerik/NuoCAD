@@ -343,6 +343,6 @@ export const inspectClearance = defineCommand({
     "a_side and b_side on each near pair and overlap (NuoCAD's): the maker step and the faces at the closest point",
     "evidence (NuoCAD's): the shared volume's triangles on each overlap, for a view to draw",
   ],
-  rejected: ["mesh bodies (none exist in NuoCAD yet)"],
+  rejected: ["mesh bodies (none exist in NuoCAD yet)", "review (a saved clash check to compare with, upstream #40765 at ca999a7d371d)"],
   read: (p, doc) => clearance(p, doc),
 });

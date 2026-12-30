@@ -948,8 +948,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What to watch:** upstream meets a Tangent that touches a spline away from its ends only to about 0.0001 mm (the gate's
   report, "Free-form curves"), and NuoCAD refuses a solution that misses a Tangent by more than 0.000001 mm
   (`src/sketch/constraint-error.ts`). So that one needs a tolerance of its own, which is the owner's to accept, a fix
-  upstream, or a second solve with the touching point named, as a line tangent to an ellipse gets (`Upstream::touching` in
-  `kernel/sketch/src/upstream.rs`).
+  upstream, or a second solve with the touching point named, as a line tangent to an ellipse gets (`SolidcraftSketch::touching` in
+  `kernel/sketch/src/solidcraft_adapter.rs`).
 - **Also:** a Smooth, or a spline's Tangent, whose curves no longer share an end (their Coincident was deleted) holds nothing,
   as it did with PlaneGCS, and nothing says so: the sketch solves and still lists the constraint. Its glyph and the solve's
   report could show it as inactive (`isApart` in `src/sketch/spline.ts`).
@@ -1026,10 +1026,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   Rust for a file near 0.38 MB; and two fully constrained test sketches up to 0.00017 mm elsewhere.
   **Two faults of the solver are reported and fixed here** (2026-12-28, at the owner's word): a smooth join to a cubic
   spline that was a little off ([#43035](https://github.com/tangency-labs/solidcraft/issues/43035)) and the slow dimension on
-  an offset's copy ([#43036](https://github.com/tangency-labs/solidcraft/issues/43036)). The fixes are patch files in
-  `kernel/sketch/patches/`, applied when the solver is built. Delete each when the ledger's pin has its fix;
-  `scripts/kernel/solver-source.sh` says so when that commit has the same change, and otherwise that the patch no
-  longer applies.
+  an offset's copy ([#43036](https://github.com/tangency-labs/solidcraft/issues/43036)). Solidcraft has fixed
+  both itself, so the patches went with the pin move to `ca999a7d` (2026-12-30).
   **KS1 (sketches in the API) is built (2026-12-28):** a solve is a request of `kernel/api`, with the last solved state
   and the spot grabbed in a drag, without the pattern copies nothing refers to, and `src/sketch/kernel-solver.ts` is
   `SketchSolver` over it.
@@ -2082,6 +2080,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet.
   **Priority:** P2. **Depends on:** the owner decisions for the bullets they name.
+
+## P2 — Upstream changes found at ca999a7d, not ported yet
+
+- **What:** The `ca999a7d` pin move (CHANGELOG "pin moved to ca999a7d") compared 1,109 merged pull requests and recorded a
+  decision for every ported unit (`notes` in the ledger). The 180 worth porting, with the NuoCAD file, the exact change,
+  size and value, are in [`docs/plans/2026-12-13-ui-port-backlog.md`](docs/plans/2026-12-13-ui-port-backlog.md), "PORT at
+  ca999a7d"; those that wait for a feature NuoCAD lacks are in its "WAITS at ca999a7d". They were read, not reproduced.
+  - **Reading newer solidcraft files:** upstream's design format went from 102 to 108. `SOLIDCRAFT_FORMAT` in
+    `src/solidcraft/file.ts` still names the old one, so files saved by 0.77.0 need the reader extended first.
+  - **`measurement.*`** (measurements kept in the design, new upstream) is in scope since this pin move and needs a
+    Measure between items, which NuoCAD does not have.
+  - **`surface.convert_to_nurbs`** is in scope with the other surface commands and not mapped yet.
 
 ## P2 — Upstream changes found at 0b976da3, not ported yet
 

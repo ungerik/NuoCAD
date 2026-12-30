@@ -1,9 +1,9 @@
 //! What the constraints of a solved sketch leave free.
 
 use crate::fault::Fault;
+use crate::solidcraft_adapter::{SolidcraftSketch, own_radius, shape_radius_mut};
 use crate::solve::solve;
 use crate::trace;
-use crate::upstream::{Upstream, own_radius, shape_radius_mut};
 use nuocad_kernel_api::{Determined, FreePoint, Sketch, SketchFreedoms, SketchShape, SolveSketch, Vec2};
 use solidcraft_sketch as up;
 use std::collections::HashSet;
@@ -13,7 +13,7 @@ use up::{Analysis, ConstraintKind, Hold};
 const NEARBY_STEP: f64 = 1e-4;
 
 pub fn determined(sketch: &Sketch) -> Result<Determined, Fault> {
-    let mut of = trace::stage("read", || Upstream::of(sketch))?;
+    let mut of = trace::stage("read", || SolidcraftSketch::of(sketch))?;
     let report = trace::stage("solve", || {
         trace::solve("the freedoms where it stands", || up::solve_with(&mut of.sketch, &Hold::default(), None, Analysis::Freedom, None))
     });
@@ -124,14 +124,14 @@ fn nearby(sketch: &Sketch) -> Option<Sketch> {
 
 /// A sketch where it stands, and how many degrees of freedom its constraints leave there.
 struct Pose<'a> {
-    of: Upstream<'a>,
+    of: SolidcraftSketch<'a>,
     dof: usize,
 }
 
 impl<'a> Pose<'a> {
     /// None where the sketch does not solve; a fault where it is more than the solver takes.
     fn of(sketch: &'a Sketch) -> Result<Option<Self>, Fault> {
-        let of = Upstream::of(sketch)?;
+        let of = SolidcraftSketch::of(sketch)?;
         Ok(degrees("the degrees of freedom", of.sketch.clone())?.map(|dof| Self { of, dof }))
     }
 
@@ -152,7 +152,7 @@ impl<'a> Pose<'a> {
 
     /// Whether the constraint takes a degree of freedom away.
     fn freer(&self, what: &str, mut sketch: up::Sketch, kind: ConstraintKind) -> Result<bool, Fault> {
-        sketch.constraints.push(Upstream::probe(kind)?);
+        sketch.constraints.push(SolidcraftSketch::probe(kind)?);
         Ok(degrees(what, sketch)?.is_some_and(|with| with < self.dof))
     }
 }

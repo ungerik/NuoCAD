@@ -47,7 +47,7 @@ export const componentLinks = defineCommand({
   params: object({}),
   result: object({ links: array(linkEntry) }),
   supported: ["linked STEP files (file.insert_step with link)", "found, changed, state (missing, unreadable, not_allowed, ambiguous, needs_permission) and reason, added by the host (the MCP server, the app)"],
-  rejected: ["linked designs, configuration, structure, flexible (step A3b)", "host: NuoCAD does not look on network locations"],
+  rejected: ["linked designs, configuration, structure, flexible (step A3b)", "host: NuoCAD does not look on network locations", "component (upstream #43477 at ca999a7d371d)"],
   read: (_p, doc) => {
     const links: Infer<typeof linkEntry>[] = [];
     for (const s of doc.folded.steps) {
@@ -106,7 +106,7 @@ export const componentUpdateLinks = defineCommand({
   }),
   result: updateResult,
   supported: ["component, components, every link", "a file whose SHA-256 is its copy's is unchanged without being read by the kernel", "the matching of decision 55 (NuoCAD's own: upstream binds a linked face by its place in the file)", "report (NuoCAD's own)"],
-  rejected: ["linked_bodies, allow_failing_features (linked designs, step A3b)"],
+  rejected: ["linked_bodies, allow_failing_features (linked designs, step A3b)", "keep_units (upstream #40672 at ca999a7d371d)"],
 });
 
 export const componentRelink = defineCommand({

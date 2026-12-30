@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1247 commands at the pin)
-filtered by the ledger's `scope` block (582 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1289 commands at the pin)
+filtered by the ledger's `scope` block (601 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: twenty-seven in-scope namespaces in the catalogue (`sketch`,
@@ -420,11 +420,12 @@ tools rather than one tool per catalogue entry:
 - *(Legacy note: the overlay still keeps a unique `toolName` such as `sketch_rectangle_two_point` per entry from the
   earlier d1a design, used by `scripts/count-tool-tokens.ts` below to measure the counterfactual per-command token floor.)*
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-27 with `--dry-run`
-at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 245 params schemas (authored, code or registry), 337 of 582 fell
-back to a draft from the params doc (592 params were opaque and carry only a description; every draft
-validates as JSON Schema), 940,183 bytes of serialised tool definitions (853,671 on 2026-12-25 with 211 params
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-30 with `--dry-run`
+at the `ca999a7d` pin (no API key was available in the implementation session): 607 tools (601 catalogue
++ 6 non-catalogue), 252 params schemas (authored, code or registry), 349 of 601 fell
+back to a draft from the params doc (610 params were opaque and carry only a description; every draft
+validates as JSON Schema), 967,293 bytes of serialised tool definitions (940,183 on 2026-12-27 with 245
+params schemas, before the pin moved; 853,671 on 2026-12-25 with 211 params
 schemas, before `material.*` and the rest of `construct.*`; 849,999 earlier that day with 209 params
 schemas, before `solid.rib` and `solid.web`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
 `tool_features` and `body_features`; 828,167 before that with 203 params
@@ -868,7 +869,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 327 of 582 commands in the overlay;
+Draft until their units are ported: every `paramsSchema: null` entry (currently 346 of 601 commands in the overlay;
 255 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role

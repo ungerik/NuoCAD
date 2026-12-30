@@ -94,6 +94,7 @@ export const componentProperties = defineCommand({
   ],
   rejected: [
     "about and inertia_g_mm2: the kernel gives no inertia",
+    "about: {point} or {axis} (upstream #40227 at ca999a7d371d)",
     "pending moves (every move is captured: Capture Position is not ported)",
   ],
   check: (p) => {

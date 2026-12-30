@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
+  "pin": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
   "entries": {
     "appearance.assign": {
       "canonicalId": "appearance.assign",
@@ -18,7 +18,8 @@
       "rejectedModes": [
         "name without color, or with appearance",
         "PBR values (NuoCAD's looks are a colour, an opacity and a name)",
-        "entry (a material library's look, upstream #25386 at 0b976da3bc24)"
+        "entry (a material library's look, upstream #25386 at 0b976da3bc24)",
+        "emissive (a glow, upstream #40816 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -794,6 +795,20 @@
       },
       "authored": false,
       "registry": true
+    },
+    "appearance.identification_color": {
+      "canonicalId": "appearance.identification_color",
+      "toolName": "appearance_identification_color",
+      "method": "ops.appearance.identificationColor",
+      "namespace": "appearance",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
     },
     "appearance.library": {
       "canonicalId": "appearance.library",
@@ -2581,7 +2596,9 @@
         "include false: weighs nothing in component.properties, inspect.center_of_mass and assembly.bom; include true: counts again",
         "one of body, bodies or component (its own bodies)"
       ],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "mass (a mass given by hand, upstream #39806 at ca999a7d371d)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -2734,6 +2751,20 @@
       "canonicalId": "body.triangle_edges",
       "toolName": "body_triangle_edges",
       "method": "ops.body.triangleEdges",
+      "namespace": "body",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "body.visual_style": {
+      "canonicalId": "body.visual_style",
+      "toolName": "body_visual_style",
+      "method": "ops.body.visualStyle",
       "namespace": "body",
       "effects": "mutating",
       "batchable": true,
@@ -2940,6 +2971,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "browser.toggle_bodies": {
+      "canonicalId": "browser.toggle_bodies",
+      "toolName": "browser_toggle_bodies",
+      "method": "ops.browser.toggleBodies",
+      "namespace": "browser",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "browser.toggle_planes": {
       "canonicalId": "browser.toggle_planes",
       "toolName": "browser_toggle_planes",
@@ -3121,6 +3166,20 @@
       },
       "resultSchema": null,
       "authored": true
+    },
+    "canvas.check_dimensions": {
+      "canonicalId": "canvas.check_dimensions",
+      "toolName": "canvas_check_dimensions",
+      "method": "ops.canvas.checkDimensions",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
     },
     "canvas.decal": {
       "canonicalId": "canvas.decal",
@@ -4868,7 +4927,8 @@
       ],
       "rejectedModes": [
         "deleting the root component",
-        "deleting a component that holds some, but not all, of the steps an owner step outside it generated"
+        "deleting a component that holds some, but not all, of the steps an owner step outside it generated",
+        "components (several at once, upstream #39843 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -4949,7 +5009,9 @@
       "supportedVariants": [
         "creates one child component per body and moves each body into it as one undo unit"
       ],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "history (moving the steps that built the bodies, upstream #43582 at ca999a7d371d)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -5029,7 +5091,8 @@
       ],
       "rejectedModes": [
         "linked designs, configuration, structure, flexible (step A3b)",
-        "host: NuoCAD does not look on network locations"
+        "host: NuoCAD does not look on network locations",
+        "component (upstream #43477 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -6360,6 +6423,7 @@
       ],
       "rejectedModes": [
         "about and inertia_g_mm2: the kernel gives no inertia",
+        "about: {point} or {axis} (upstream #40227 at ca999a7d371d)",
         "pending moves (every move is captured: Capture Position is not ported)"
       ],
       "dependencies": [],
@@ -7390,7 +7454,8 @@
         "report (NuoCAD's own)"
       ],
       "rejectedModes": [
-        "linked_bodies, allow_failing_features (linked designs, step A3b)"
+        "linked_bodies, allow_failing_features (linked designs, step A3b)",
+        "keep_units (upstream #40672 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -10073,7 +10138,8 @@
       "rejectedModes": [
         "a face, edge or corner by a world point ({face: [x, y, z]}, upstream's pick; NuoCAD names it by its step and role)",
         "a component's origin plane, axis or point, or a snapped point (upstream's datum and snap references)",
-        "geometry of another component (make the plane in that component)"
+        "geometry of another component (make the plane in that component)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -10233,7 +10299,8 @@
         "base: {face: [x, y, z], body, index, fixed} (upstream's pick by a world point, and its frozen pick; NuoCAD names the face by its step and role)",
         "base: a sketch, a datum, a flipped plane or a component's origin plane",
         "axis: a component's origin axis",
-        "a plane, face, edge, sketch or corner of another component (make the plane in that component; a sketch of any component may use it)"
+        "a plane, face, edge, sketch or corner of another component (make the plane in that component; a sketch of any component may use it)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -10784,7 +10851,8 @@
       "rejectedModes": [
         "a face, edge or corner by a world point ({face: [x, y, z]}, upstream's pick; NuoCAD names it by its step and role)",
         "a component's origin plane, axis or point, or a snapped point (upstream's datum and snap references)",
-        "geometry of another component (make the plane in that component)"
+        "geometry of another component (make the plane in that component)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -11190,7 +11258,9 @@
       "rejectedModes": [
         "a face, edge or corner by a world point ({face: [x, y, z]}, upstream's pick; NuoCAD names it by its step and role)",
         "a component's origin plane, axis or point, or a snapped point (upstream's datum and snap references)",
-        "geometry of another component (make the plane in that component)"
+        "geometry of another component (make the plane in that component)",
+        "attachment (upstream #36624 at ca999a7d371d)",
+        "other_bisector (upstream #38725 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -11472,7 +11542,8 @@
       "rejectedModes": [
         "base: {face: [x, y, z], body, index, fixed} (upstream's pick by a world point, and its frozen pick; NuoCAD names the face by its step and role)",
         "base: a datum, a flipped plane or a component's origin plane",
-        "a plane, face, sketch or corner of another component (make the plane in that component; a sketch of any component may use it)"
+        "a plane, face, sketch or corner of another component (make the plane in that component; a sketch of any component may use it)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -11867,7 +11938,8 @@
       "rejectedModes": [
         "a face, edge or corner by a world point ({face: [x, y, z]}, upstream's pick; NuoCAD names it by its step and role)",
         "a component's origin plane, axis or point, or a snapped point (upstream's datum and snap references)",
-        "geometry of another component (make the plane in that component)"
+        "geometry of another component (make the plane in that component)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -12168,7 +12240,8 @@
       "rejectedModes": [
         "a face, edge or corner by a world point ({face: [x, y, z]}, upstream's pick; NuoCAD names it by its step and role)",
         "a component's origin plane, axis or point, or a snapped point (upstream's datum and snap references)",
-        "geometry of another component (make the plane in that component)"
+        "geometry of another component (make the plane in that component)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -12577,7 +12650,8 @@
       "rejectedModes": [
         "a face, edge or corner by a world point ({face: [x, y, z]}, upstream's pick; NuoCAD names it by its step and role)",
         "a component's origin plane, axis or point, or a snapped point (upstream's datum and snap references)",
-        "geometry of another component (make the plane in that component)"
+        "geometry of another component (make the plane in that component)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -13118,7 +13192,8 @@
       "rejectedModes": [
         "a face, edge or corner by a world point ({face: [x, y, z]}, upstream's pick; NuoCAD names it by its step and role)",
         "a component's origin plane, axis or point, or a snapped point (upstream's datum and snap references)",
-        "geometry of another component (make the plane in that component)"
+        "geometry of another component (make the plane in that component)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -13824,7 +13899,8 @@
       "rejectedModes": [
         "a face, edge or corner by a world point ({face: [x, y, z]}, upstream's pick; NuoCAD names it by its step and role)",
         "a component's origin plane, axis or point, or a snapped point (upstream's datum and snap references)",
-        "geometry of another component (make the plane in that component)"
+        "geometry of another component (make the plane in that component)",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -17379,6 +17455,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "file.export_parts": {
+      "canonicalId": "file.export_parts",
+      "toolName": "file_export_parts",
+      "method": "ops.file.exportParts",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "file.export_step": {
       "canonicalId": "file.export_step",
       "toolName": "file_export_step",
@@ -17402,7 +17492,9 @@
         "face_names, persistent_face_names (named faces)",
         "stamp (the provenance stamp waits for file.verify_export)",
         "writer: cadmpeg",
-        "pmi"
+        "pmi",
+        "sketch_curves (upstream #40233 at ca999a7d371d)",
+        "check_uncertainty (upstream #42967 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -19872,6 +19964,20 @@
       "authored": false,
       "registry": true
     },
+    "inspect.check_body": {
+      "canonicalId": "inspect.check_body",
+      "toolName": "inspect_check_body",
+      "method": "ops.inspect.checkBody",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.classify_points": {
       "canonicalId": "inspect.classify_points",
       "toolName": "inspect_classify_points",
@@ -19902,7 +20008,8 @@
         "evidence (NuoCAD's): the shared volume's triangles on each overlap, for a view to draw"
       ],
       "rejectedModes": [
-        "mesh bodies (none exist in NuoCAD yet)"
+        "mesh bodies (none exist in NuoCAD yet)",
+        "review (a saved clash check to compare with, upstream #40765 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -23680,7 +23787,8 @@
       ],
       "rejectedModes": [
         "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)",
-        "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)"
+        "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)",
+        "summary (upstream #41471 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -24392,7 +24500,8 @@
       "rejectedModes": [
         "mass_g (not worked out for a candidate yet; inspect.center_of_mass weighs the design as it is)",
         "joints_lost, joints_flipped (joints not ported)",
-        "folded (the solver does not report it)"
+        "folded (the solver does not report it)",
+        "suppress in a variant (upstream #43841 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -24767,7 +24876,8 @@
         "save: a name"
       ],
       "rejectedModes": [
-        "null for a key left out"
+        "null for a key left out",
+        "follow, x_direction and pivot (upstream #37892 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -26097,6 +26207,34 @@
       "resultSchema": null,
       "authored": false
     },
+    "inspect.undercuts": {
+      "canonicalId": "inspect.undercuts",
+      "toolName": "inspect_undercuts",
+      "method": "ops.inspect.undercuts",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.value_at": {
+      "canonicalId": "inspect.value_at",
+      "toolName": "inspect_value_at",
+      "method": "ops.inspect.valueAt",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.where_used": {
       "canonicalId": "inspect.where_used",
       "toolName": "inspect_where_used",
@@ -26205,6 +26343,20 @@
       },
       "resultSchema": null,
       "authored": true
+    },
+    "material.contact": {
+      "canonicalId": "material.contact",
+      "toolName": "material_contact",
+      "method": "ops.material.contact",
+      "namespace": "material",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
     },
     "material.create": {
       "canonicalId": "material.create",
@@ -27403,6 +27555,62 @@
       "authored": false,
       "registry": true
     },
+    "measurement.add": {
+      "canonicalId": "measurement.add",
+      "toolName": "measurement_add",
+      "method": "ops.measurement.add",
+      "namespace": "measurement",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "measurement.delete": {
+      "canonicalId": "measurement.delete",
+      "toolName": "measurement_delete",
+      "method": "ops.measurement.delete",
+      "namespace": "measurement",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "measurement.edit": {
+      "canonicalId": "measurement.edit",
+      "toolName": "measurement_edit",
+      "method": "ops.measurement.edit",
+      "namespace": "measurement",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "measurement.list": {
+      "canonicalId": "measurement.list",
+      "toolName": "measurement_list",
+      "method": "ops.measurement.list",
+      "namespace": "measurement",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "mesh.convert": {
       "canonicalId": "mesh.convert",
       "toolName": "mesh_convert",
@@ -27417,7 +27625,8 @@
       "rejectedModes": [
         "method: reconstruct (fits planes, cylinders, cones, spheres and tori)",
         "repair: true (import the mesh again with a larger gap to close it)",
-        "an open mesh"
+        "an open mesh",
+        "replace_source (upstream #35562 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -28994,6 +29203,20 @@
       },
       "authored": false,
       "registry": true
+    },
+    "occurrence.rename": {
+      "canonicalId": "occurrence.rename",
+      "toolName": "occurrence_rename",
+      "method": "ops.occurrence.rename",
+      "namespace": "occurrence",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
     },
     "occurrence.reparent": {
       "canonicalId": "occurrence.reparent",
@@ -31263,7 +31486,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "direction (upstream #41608 at ca999a7d371d)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -31419,7 +31644,8 @@
       "batchable": true,
       "supportedVariants": [],
       "rejectedModes": [
-        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (numbers only)"
+        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (numbers only)",
+        "id (NuoCAD names its curves itself, upstream #41412 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -33232,7 +33458,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a line with an arc (upstream #42745 at ca999a7d371d)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -34204,7 +34432,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a plane or planar face as `line` (upstream #39146 at ca999a7d371d)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -34769,7 +34999,8 @@
         "offset",
         "frame: world|component (an explicit plane is in the active component's coordinates)",
         "activate_part (component.activate first, to sketch in another component)",
-        "plane: a datum, through-point, axis-and-point or turned tangent plane written out in place (PlaneRef variants added at 22aa00d00726): make it with construct.plane.* and name that"
+        "plane: a datum, through-point, axis-and-point or turned tangent plane written out in place (PlaneRef variants added at 22aa00d00726): make it with construct.plane.* and name that",
+        "attachment (upstream #36624 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -37901,7 +38132,8 @@
       "rejectedModes": [
         "path (NuoCAD's core reads no files: the app reads the file and sends its text as `text`)",
         "text elements (sketch text is not ported: left out with a warning, `texts` is 0)",
-        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)"
+        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)",
+        "flip_x and flip_y (upstream #42617 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -40610,6 +40842,20 @@
       "resultSchema": null,
       "authored": true
     },
+    "sketch.line.segment_kind": {
+      "canonicalId": "sketch.line.segment_kind",
+      "toolName": "sketch_line_segment_kind",
+      "method": "ops.sketch.lineSegmentKind",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.line3d": {
       "canonicalId": "sketch.line3d",
       "toolName": "sketch_line3d",
@@ -40620,7 +40866,8 @@
       "batchable": true,
       "supportedVariants": [],
       "rejectedModes": [
-        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (numbers only)"
+        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (numbers only)",
+        "ids (NuoCAD names its curves itself, upstream #41412 at ca999a7d371d)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -42628,7 +42875,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "attachment (upstream #36624 at ca999a7d371d)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -43119,6 +43368,34 @@
       "canonicalId": "sketch.snap",
       "toolName": "sketch_snap",
       "method": "ops.sketch.snap",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.snap.next": {
+      "canonicalId": "sketch.snap.next",
+      "toolName": "sketch_snap_next",
+      "method": "ops.sketch.snapNext",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.snap.previous": {
+      "canonicalId": "sketch.snap.previous",
+      "toolName": "sketch_snap_previous",
+      "method": "ops.sketch.snapPrevious",
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
@@ -44317,7 +44594,8 @@
         "body (a pick's body; picks are references here)",
         "name (a feature has no name of its own in NuoCAD)",
         "a size that does not fit, a seam and an edge its faces meet smoothly along are a committed EvaluationFailed that names the edge",
-        "overflow: keep_edges|roll_past (a chamfer larger than a face beside its edge; upstream #36506 at 0b976da3bc24)"
+        "overflow: keep_edges|roll_past (a chamfer larger than a face beside its edge; upstream #36506 at 0b976da3bc24)",
+        "after and allow_errors (inserting earlier in the timeline, upstream #43380 at ca999a7d371d)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -45834,7 +46112,8 @@
         "distance with through_all or to (upstream keeps a distance whose sign picks the side; NuoCAD refuses it)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
         "a taper that closes the profile before the far end, whole or a narrow part of it (upstream builds the tip of one that closes whole, #37645); the refusal names where it closes and what builds",
-        "target_features by a feature's name or number: give step ids, which no rename changes"
+        "target_features by a feature's name or number: give step ids, which no rename changes",
+        "profile_offset (upstream #36952 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -46522,7 +46801,8 @@
         "overflow: keep_edges|roll_past (upstream #30567: new fillets keep the edge past a short face; OCCT fails there, so NuoCAD refuses what upstream builds)",
         "between_faces (the edges two faces share; upstream #36398 at 0b976da3bc24)",
         "full_round with sides that are not flat and parallel, with an end that is not flat, does not lie between them or is too short for the half round, and with faces as points or {body, index} picks",
-        "full_round together with edges or radius (upstream refuses them too)"
+        "full_round together with edges or radius (upstream refuses them too)",
+        "after and allow_errors (inserting earlier in the timeline, upstream #43380 at ca999a7d371d)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -46751,7 +47031,8 @@
         "off-face `position` snapping along `direction` onto the first face hit (use a point on the face, or `from_position: true`)",
         "ease_out, far (far-side counterbore/countersink), bridge (3D-print bridge layers), references (edge/vertex offset placement), measure_from",
         "participants, body, name, body_name, body_names, old_surface_start, mirror_outward",
-        "body (targets says which bodies are drilled; upstream #37429 at 0b976da3bc24)"
+        "body (targets says which bodies are drilled; upstream #37429 at 0b976da3bc24)",
+        "allowance (upstream #40648 at ca999a7d371d)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -47603,7 +47884,8 @@
         "profiles_3d (a section from a loop of a 3D sketch; upstream #33026 at 0b976da3bc24)",
         "align_circle_seams (upstream #34818 at 0b976da3bc24)",
         "all_bodies_touched (a join without `targets` reads every body it meets already)",
-        "target_features by a feature's name or number: give step ids, which no rename changes"
+        "target_features by a feature's name or number: give step ids, which no rename changes",
+        "keep_circle_starts (upstream #34857 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -50241,7 +50523,10 @@
         "curves that face no body, without a depth",
         "a new wall that lies entirely inside the part",
         "operation cut or intersect (upstream has join and new only)",
-        "body_name (name is the body's), touching, copies_keep_side"
+        "body_name (name is the body's), touching, copies_keep_side",
+        "fillet (upstream #36500 at ca999a7d371d)",
+        "direction as an axis or an edge, with growth (upstream #36697 at ca999a7d371d)",
+        "start_mode, end_mode, start_offset and end_offset (upstream #36693 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -52536,7 +52821,10 @@
         "a curve that faces no body, without a depth: one such curve refuses the whole web",
         "with operation new, a wall that lies entirely inside the part",
         "operation cut or intersect (upstream has join and new only)",
-        "body_name (name is the body's), touching, copies_keep_side"
+        "body_name (name is the body's), touching, copies_keep_side",
+        "fillet (upstream #36500 at ca999a7d371d)",
+        "growth (upstream #36697 at ca999a7d371d)",
+        "start_mode, end_mode, start_offset and end_offset (upstream #36693 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -53007,7 +53295,8 @@
         "a crown on three or four curves (not supported yet)",
         "g3 with a crown (not supported yet)",
         "network entries on a body's edges, with continuity or strength (not supported yet)",
-        "operation join (not supported yet)"
+        "operation join (not supported yet)",
+        "omit_construction (construction curves are refused, upstream #30569 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.line",
@@ -53255,7 +53544,8 @@
         "extend (not supported yet)",
         "distance2 with angle",
         "a reference that changes along a seam across several faces (give distance alone)",
-        "distances as expression strings"
+        "distances as expression strings",
+        "reference (upstream #38648 at ca999a7d371d)"
       ],
       "dependencies": [
         "surface.patch",
@@ -53438,6 +53728,20 @@
       },
       "authored": true,
       "note": "T4 of docs/plans/2026-12-07-surfaces.md. As surface.fillet, bevelled by BRepFilletAPI_MakeChamfer; face chamfer(<a's face>|<b's face>)."
+    },
+    "surface.convert_to_nurbs": {
+      "canonicalId": "surface.convert_to_nurbs",
+      "toolName": "surface_convert_to_nurbs",
+      "method": "ops.surface.convertToNurbs",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
     },
     "surface.edit_face": {
       "canonicalId": "surface.edit_face",
@@ -53808,7 +54112,9 @@
         "distance2 (a second side)",
         "start_offset",
         "taper / corner (a leaning wall; closed profiles only upstream)",
-        "body_name"
+        "body_name",
+        "from (upstream #37648 at ca999a7d371d)",
+        "omit_construction (construction curves are refused, upstream #30569 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -54179,7 +54485,8 @@
         "extend (not supported yet: extend the surface with surface.extend first)",
         "radius as an expression string",
         "a surface that ends inside the other without cutting it through",
-        "type: chord|curvature (upstream #36217 at 0b976da3bc24)"
+        "type: chord|curvature (upstream #36217 at 0b976da3bc24)",
+        "hold (upstream #36126 at ca999a7d371d)"
       ],
       "dependencies": [
         "surface.patch",
@@ -54393,7 +54700,9 @@
         "sampled_ends",
         "body_name (name is the body's)",
         "centerline (upstream #36041 at 0b976da3bc24)",
-        "sampled_sections (upstream #32997 at 0b976da3bc24)"
+        "sampled_sections (upstream #32997 at 0b976da3bc24)",
+        "keep_between (upstream #36124 at ca999a7d371d)",
+        "omit_construction (construction curves are refused, upstream #30569 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -54601,7 +54910,8 @@
         "a target no side of the face runs along, or as close to two sides (which one moves cannot be told)",
         "a hole or a cut into a side that has no place on the rebuilt face (it crosses its boundary, or the side has moved)",
         "a body matched to itself",
-        "name (the body keeps its own)"
+        "name (the body keeps its own)",
+        "keep_other_faces (upstream #36298 at ca999a7d371d)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -55514,7 +55824,8 @@
       "rejectedModes": [
         "angle as an expression string (numbers only)",
         "whole_curves: false (a face per span)",
-        "body_name (name is the body's)"
+        "body_name (name is the body's)",
+        "omit_construction (construction curves are refused, upstream #30569 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -56203,7 +56514,8 @@
         "tolerance as an expression string (numbers only)",
         "body_name (name does it)",
         "form_seam (Forms are not ported)",
-        "body_features by a feature's name or number: give step ids, which no rename changes"
+        "body_features by a feature's name or number: give step ids, which no rename changes",
+        "faces_one_way (upstream #41760 at ca999a7d371d)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -56344,7 +56656,8 @@
         "path entries {sketch, curve}",
         "scale as an expression string",
         "whole_curves: false (a wall per span)",
-        "body_name (name is the body's)"
+        "body_name (name is the body's)",
+        "omit_construction (construction curves are refused, upstream #30569 at ca999a7d371d)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -56570,7 +56883,8 @@
         "keep_removed (a cut that also keeps the material it removes as bodies, upstream #29393)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
         "body_features (every surface a step has, #35016: a thicken grows one surface for now)",
-        "target_features by a feature's name or number: give step ids, which no rename changes"
+        "target_features by a feature's name or number: give step ids, which no rename changes",
+        "thickness: {sizes} (upstream #36280 at ca999a7d371d)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -57858,6 +58172,20 @@
       "canonicalId": "view.back",
       "toolName": "view_back",
       "method": "ops.view.back",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.body_styles": {
+      "canonicalId": "view.body_styles",
+      "toolName": "view_body_styles",
+      "method": "ops.view.bodyStyles",
       "namespace": "view",
       "effects": "mutating",
       "batchable": false,

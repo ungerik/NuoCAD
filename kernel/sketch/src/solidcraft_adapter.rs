@@ -10,7 +10,7 @@
 //!   read as the source's.
 //! - Upstream holds the radii of circles and ellipses only; an arc's is held by a radius of its own.
 //! - Upstream measures where a line touches an ellipse on a polyline of the ellipse, which leaves up to some 0.0001 mm
-//!   between them. [`Upstream::touching`] gives such a place a point of its own, for which it takes the ellipse itself.
+//!   between them. [`SolidcraftSketch::touching`] gives such a place a point of its own, for which it takes the ellipse itself.
 
 use crate::fault::Fault;
 use nuocad_kernel_api::{Sketch, SketchAxis, SketchConstraintKind as Kind, SketchCurve, SketchShape as Shape, SolvedState, TwoCircles, Vec2};
@@ -39,7 +39,7 @@ enum Behind {
 
 /// A sketch in upstream's form. Its constraints are numbered, and only `behind` knows what each number stands for: no
 /// report can name anything else than a constraint of the API's sketch.
-pub struct Upstream<'a> {
+pub struct SolidcraftSketch<'a> {
     pub sketch: up::Sketch,
     of: &'a Sketch,
     points: HashMap<&'a str, usize>,
@@ -87,7 +87,7 @@ fn axis(a: Option<SketchAxis>) -> up::LinearAxis {
     }
 }
 
-impl<'a> Upstream<'a> {
+impl<'a> SolidcraftSketch<'a> {
     /// `sketch` as it stands.
     pub fn of(sketch: &'a Sketch) -> Result<Self, Fault> {
         let points: HashMap<_, _> = sketch.points.iter().enumerate().map(|(i, p)| (p.id.as_str(), i)).collect();
@@ -394,6 +394,7 @@ impl<'a> Upstream<'a> {
                 closed: o.closed,
                 free_ends: false,
                 topology,
+                left_out: Vec::new(),
             });
         }
         Ok(())
@@ -611,7 +612,7 @@ impl<'a> Upstream<'a> {
         Ok(apart.then_some(out))
     }
 
-    /// Takes the places and radii of a sketch that [`Upstream::touching`] gave.
+    /// Takes the places and radii of a sketch that [`SolidcraftSketch::touching`] gave.
     pub fn take(&mut self, touching: &up::Sketch) {
         for (p, q) in self.sketch.points.iter_mut().zip(touching.points.iter()) {
             p.pos = q.pos;

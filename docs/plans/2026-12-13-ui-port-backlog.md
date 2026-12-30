@@ -1394,3 +1394,1190 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - WAITS: 357
 - IRRELEVANT: 136
 - Sum: 537
+
+## Triaged at ca999a7d (2026-12-30)
+
+The pin move from `0b976da3` to `ca999a7d371d45aae4e5380d6d927442a1d949fd` (0.72.0 to 0.77.0). This time one triage covers
+the commands and the UI together: the 1,109 merged pull requests that touch the source of a ported unit or the ledger's `ui`
+paths in an area NuoCAD has. 180 PORT, 154 HAVE (NuoCAD does so already), 9 SOLVER (they arrive with the sketch solver's
+crate), 498 WAITS, 268 IRRELEVANT. `ui.baseline` moved to `ca999a7d`: of its 2,657 commits since `0b976da3`, 2,111 are
+inside these pull requests, and the other 546 are inside 102 pull requests on drawings, forms, plugins, the assistant,
+welds, joints, rendering, PMI and tests, which NuoCAD lacks or does not need.
+
+The lines were written from reading upstream's change and NuoCAD's code. No fault was reproduced in NuoCAD, so reproduce
+one before mending it. Sizes S, M and L compare the items with each other; "value" is how much an ordinary user or agent
+notices. "Changes replay" means that the port moves the result of steps saved before, so it needs a marker. NuoCAD paths
+are as of `99b01fec5`. What was ported since is in `CHANGELOG.md`.
+
+| Area | PORT | HAVE | SOLVER | WAITS | IRRELEVANT |
+|---|---|---|---|---|---|
+| Sketch | 67 | 18 | 9 | 71 | 19 |
+| Solids | 40 | 57 | 0 | 99 | 92 |
+| Surfaces | 20 | 27 | 0 | 30 | 21 |
+| Files, meshes, components, parameters and history | 26 | 31 | 0 | 199 | 58 |
+| View, inspect, agents and the app | 27 | 21 | 0 | 99 | 78 |
+
+### PORT at ca999a7d (180)
+
+#### Sketch at ca999a7d (67)
+
+- **#43338 (ef851d31f8)** | high value | M | bug | changes replay | src/sketch/offset.ts:1645 planConvex, src/sketch/offset.ts:1535 buildConvex
+  - Now: An offset around a rounded outline fails the sketch as soon as the outline gets a sharp corner.
+  - Change: When the source outline is no longer convex and tangent at every corner, the copy is built as an ordinary offset, keeping its curve ids where it can, instead of failing with "the offset's rounded outline is no longer convex and tangent at every corner".
+- **#41863 (7483efe35b)** | high value | M | feature | src/sketch/offset.ts:958 offsetSide ("the offset collapses an arc"), src/sketch/offset.ts:525, kernel/sketch/src/solidcraft_adapter.rs:397 (left_out), kernel/api sketch request, src/sketch/kernel-solver.ts
+  - Now: An offset inward by more than a small fillet's radius is refused.
+  - Change: An inside fillet with a radius up to the distance is left out of the copy and its neighbours meet in a sharp corner that lies on both copies. The offset records the left-out arcs and passes them to the solver as OffsetChain.left_out (empty today). Once such an arc has room again: "an arc this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline". Only new or edited offsets that were refused before change.
+- **#36624 (af581eaf13)** | medium value | L | feature | src/ops/cadops.ts:1615 sketch.redefine and sketch.create, src/ops/constructplane.ts
+  - Now: A sketch's or construction plane's origin and direction follow its support only.
+  - Change: New parameter `attachment` on sketch.create, sketch.redefine and the construction planes: a local origin, an axis to align with, offsets and rotations on the support. With `attachment`, sketch.redefine no longer needs `plane`, and `offset`, `flip` and `frame` are refused beside it.
+- **#43795 (df4a13133a)** | medium value | S | bug | changes replay | src/sketch/modify.ts:1190-1232 filletCorner, src/sketch/modify.ts:1260 chamferCorner
+  - Now: A fillet or chamfer between two construction lines draws a normal curve, which can close a profile.
+  - Change: When both curves of the corner are construction, the new arc or line is construction. Old steps keep a normal curve (marker), as a profile may depend on it.
+- **#36952 (07801ba870)** | medium value | L | feature | src/ops/cadops.ts:1088 solid.extrude keys, src/ops/replay.ts extrude, src/ui/dialogs/Dialogs.tsx extrude
+  - Now: One sketch cannot give a pin and its hole with clearance.
+  - Change: New parameter `profile_offset` on solid.extrude: a signed length per side, positive outward (holes shrink accordingly). A plain 0 is refused, and so is its use with a thin wall or a surface.
+- **#43364 (b30a93b42f)** | medium value | M | feature | src/sketch/autoConstrain.ts:14 MAX_AUTO_TRIALS, sketch.auto_constrain reply, src/ui
+  - Now: Auto Constrain stops at its limit of solves silently and cannot be cancelled.
+  - Change: Reply field `stopped`: true when the limit ended the search with freedom left and candidates untried (run it again to go on). The window shows progress and has Cancel. Upstream's limit counts solves.
+- **#42745 (4120edeac7)** | medium value | M | feature | src/ops/sketchops.ts:1309, src/ops/sketchops.ts:1963 equalCurves, src/sketch/model.ts, src/sketch/constraint-error.ts, kernel/api, kernel/sketch/src/solidcraft_adapter.rs
+  - Now: Equal between a line and an arc is refused (Kind::Equal in the solver adapter).
+  - Change: sketch.constraint.equal takes a 2D line and a circular arc in either order (also a pair in `curves`): the line's length equals the length along the arc. Needs its own constraint kind on the way to the solver (upstream EqualLineArc {a: line, b: arc}); a full circle is refused.
+- **#43289 (031c718b4a)** | medium value | S | feature | src/ops/sketchops.ts:1788 inTheWay
+  - Now: The same refusal is silent about points joined to the origin or to projected geometry. Goes with #34371.
+  - Change: The refusal names the constraint that joins a measured point to the sketch origin or to a projected corner or edge.
+- **#42617 (922830fe41)** | medium value | S | feature | src/ops/svgops.ts, src/sketch/drawing.ts planSvgInsert, src/ui/dialogs/InsertSvgDialog.tsx
+  - Now: Insert SVG cannot mirror the drawing.
+  - Change: New parameters `flip_x` (left to right) and `flip_y` (top to bottom) on sketch.insert_svg, booleans, default false: mirror about the anchor before `angle` turns it; both together turn it by 180 degrees. Refused on sketch.insert_dxf: "`flip_x` is for SVG drawings; a DXF is not mirrored on insert".
+- **#43115 (b3366ce7ef)** | medium value | S | feature | src/ui/viewport/Viewport.tsx:404 freePick and its hover under tools
+  - Now: Faces, edges and profiles light up under sketch tools that take none of them.
+  - Change: While a drawing tool runs, model edges and profiles are not highlighted.
+- **#39607 (22bb9b706b)** | medium value | M | feature | src/sketch/modify.ts extendCurve, src/sketch/offset.ts:1300 releaseForTrim, src/sketch/offset.ts:1321 refuseOffsetEnds
+  - Now: Extend on a curve made by Offset is refused; Trim already releases the offset first.
+  - Change: sketch.extend on an offset's copy releases that offset as Trim does (each copy keeps its distance by a dimension with the offset's parameter), then extends. New reply field `offset_released`: the curve ids of the released offsets, left out when none.
+- **#39703 (b1145df470)** | medium value | S | bug | changes replay | src/sketch/model.ts:1080 refreshDriven, src/sketch/model.ts:1052 (angle)
+  - Now: A driven angle flips to 360 degrees less its value when an edit turns its two lines past each other. NuoCAD has the same fault: kernel-solver.ts leaves driven constraints out, so the solver's fix does not reach it, and refreshDriven measures the turn from line a to line b anew.
+  - Change: A driven angle that read at most 180 degrees before the edit and would now read more has its lines a and b swapped, so it goes on reading the angle between them (20 degrees tilting to -20 reads 20, not 340). One that already read more than 180 stays as it is. Compare with the reading before the whole edit, never with one of an intermediate or discarded solve.
+- **#42558 (c27443762a)** | medium value | M | bug | src/sketch/svg.ts:650 (visibility), src/sketch/svgFilter.ts
+  - Now: An SVG's <style> sheet is ignored, so layers hidden by it come into the sketch.
+  - Change: `display` and `visibility` from <style> rules (class, id, element selectors) apply beside attributes and `style`. The text size from a sheet waits for sketch text. Saved inserts keep their geometry, which is recorded in the step.
+- **#42567 (82eb7f795e)** | medium value | S | feature | src/ui/sketch/tools.ts:925
+  - Now: Snapping a line to existing points always adds constraints unless inference is off everywhere.
+  - Change: The Line tool gets an option "Infer constraints": off, points still snap and join, but no horizontal, vertical, perpendicular or tangent constraint is added.
+- **#40988 (a0fa29b5cf)** | medium value | M | feature | src/ops/sketchops.ts:2202 straightSlot, src/ops/sketchops.ts:2185 slotOverallCentres
+  - Now: Overall Slot keeps no points at its outer ends.
+  - Change: sketch.slot.overall always adds the two outer end points, held at the midpoint of each round end, and a construction centre line between them, so the overall length can be dimensioned. An end typed as an expression fixes its point. Slots in saved designs keep the form recorded in their step.
+- **#42984 (d77ed0d539)** | medium value | M | bug | changes replay | src/sketch/profiles.ts:633 withoutOverlaps
+  - Now: Areas on both sides of a curve drawn twice are run together. Goes with #38346.
+  - Change: The two areas beside a curve drawn twice stay two profiles, each bounded by that curve once.
+- **#34371 (2242ece5b2)** | medium value | S | feature | src/ops/sketchops.ts:1788 inTheWay, src/ops/sketchops.ts:1822 conflictsWith, src/ops/sketchops.ts:2536 dimension
+  - Now: A dimension change refused as conflicting does not name what stands in the way.
+  - Change: The refusal names the other driving dimension that already sets the size, with its value and the parameter that drives it, and suggests setting one dimension to the other only when both measure the same kind of size and were equal.
+- **#34843 (b7a4bc430c)** | medium value | L | feature | src/sketch/corners.ts:12 prunePatterns, src/sketch/modify.ts filletCorner and chamferCorner, src/ops/sketchpattern.ts
+  - Now: A fillet or chamfer at a corner of a pattern copy ends the pattern in NuoCAD.
+  - Change: The copy keeps its place in the pattern with its own round; the round keeps its size when the original is scaled, is placed anew when the original moves, and is refused when it has no room. New copies are sharp.
+- **#42488 (c4ba374cb4)** | medium value | S | bug | src/ui/sketch/tools.ts:1300
+  - Now: Equal takes a selection only when it holds nothing but curves; a box also takes the lines' points.
+  - Change: With a box selection Equal uses the lines (or the round curves) and passes over the points and constraints in it.
+- **#40076 (afc58473c5)** | medium value | M | speed | src/sketch/autoConstrain.ts:14 and its trial loop
+  - Now: Auto Constrain solves once for every candidate dimension.
+  - Change: Dimensions are added and judged in groups, splitting a group only when it fails, so a sketch with many lines takes few solves (upstream: seconds in place of minutes). Saved steps keep their constraints, which are recorded in the step.
+- **#41355 (f04b10b0d5)** | medium value | M | feature | src/ops/changed.ts
+  - Now: An edit that leaves a later step with a new warning (a wall left floating) does not say so; only status changes are reported.
+  - Change: The replies of an edit, delete, move and sketch.finish gain `warnings`: [{feature, warning}] for each later step whose warning the edit gave, changed or ended (null when it ended). Left out when empty.
+- **#41588 (4d2acd8f9b)** | medium value | S | bug | changes replay | src/ops/sketchops.ts:1198 sketch.constraint.horizontal_vertical
+  - Now: Horizontal or Vertical can turn the line about the wrong end and move a line that is held.
+  - Change: When the line is turned level or upright before the solve, an end that lies on a fixed or fully held curve counts as held: the other end moves.
+- **#41023 (b8bc106fd8)** | medium value | S | feature | src/sketch/modify.ts trimCurve, trimPath, breakCurve; reply types in src/ops
+  - Now: Trim, Trim Path and Break end a sketch pattern without saying so.
+  - Change: New reply field `released_patterns`: ids of the patterns the cut released, left out when none (sketch.break releases one only when it breaks a circle; a dry run lists what it would release). The app's status line says it.
+- **#41699 (a3638ce8e6)** | medium value | S | feature | src/sketch/modify.ts:1198, src/sketch/modify.ts:1205
+  - Now: A radius that does not fit is refused without the limit.
+  - Change: The refusal names the largest radius that fits that corner, also when an existing corner's radius dimension is raised. No limit is named when the edit also moves projected geometry.
+- **#41654 (43e71aab7d)** | medium value | M | feature | src/ops/commands/sketch.inspect.ts:49 profileSchema, src/sketch/inspect.ts
+  - Now: sketch.inspect lists a profile's curves without order or trimmed ranges.
+  - Change: Each profile gains `outer_pieces` and `hole_pieces`: pieces in order round the loop as {curve, start, end, params}, trimmed to what bounds the area.
+- **#38849 (656b8f6116)** | medium value | M | feature | src/sketch/drawing.ts:198 (notes), src/ops/dxfops.ts, src/ops/svgops.ts
+  - Now: A DXF or SVG whose outline comes in open by a small gap gives no hint; the user only sees that there is no profile.
+  - Change: sketch.insert_dxf and insert_svg warn: "an outline in the drawing may be open: N ends touch no other curve, and two of them are G mm apart, at (x, y); a `tolerance` above that joins them". Only for a gap up to 10 mm and under 1/100 of the shorter piece, with no third end within three gaps; centre marks, dashes and hatching are passed over.
+- **#40105 (648754a4d5)** | medium value | S | feature | src/ui/viewport/boxSelect.ts:52, src/ui/sketch/tools.ts:1267
+  - Now: No box can be dragged while the Fix tool runs.
+  - Change: A box or lasso drawn while Fix/UnFix runs fixes or releases all it takes in one step.
+- **#38346 (19a14e0073)** | medium value | L | bug | changes replay | src/sketch/profiles.ts:633 withoutOverlaps, src/sketch/profiles.ts:699 settledOverlaps
+  - Now: An outline drawn twice with nearly the same curve loses its large area. NuoCAD drops only twins equal within 1e-6.
+  - Change: Two curves between the same ends that differ by less than the profile tolerance count as one for the areas, so the outline keeps its area and no sliver takes its place.
+- **#41418 (069d5361f8)** | medium value | S | bug | changes replay | as #41091
+  - Now: The exception to #41091: changing the radius of a tab's round end must not slide it along the tab.
+  - Change: An arc between two parallel lines keeps its centre along the tab when its radius changes. Port with #41091.
+- **#41091 (d9b4cbf5f5)** | medium value | M | feature | changes replay | src/ops/replay.ts:5995, kernel/sketch/src/solve.rs
+  - Now: Changing a rounded corner's radius can move the lines beside it. Same basis as #41092.
+  - Change: Before the solve the corner's arc is scaled about the corner, so the two lines beside it stay where they are. Marker needed.
+- **#38030 (b37c0ebf35)** | medium value | M | bug | changes replay | src/sketch/modify.ts:280-300 recordSplit, src/ops/replay.ts callers of followSplits
+  - Now: After a fillet or chamfer, a path or curve list that ran through the corner has a gap.
+  - Change: Every later list of curves (path of a pipe or sweep, curves of surface.extrude) that holds both curves of the corner takes in the new arc or line between them. Fillets in saved designs keep their old meaning (marker).
+- **#41092 (c4c02e623c)** | medium value | M | feature | changes replay | src/ops/replay.ts:5995 (holds of a value edit), kernel/sketch/src/solve.rs
+  - Now: Changing an angle dimension may turn the first line instead of the second. Upstream builds this on an older rule NuoCAD lacks (keep_dimension_start, #6070).
+  - Change: On a value edit the first line of an angle keeps its place where the constraints allow it, and the second turns. Changes what every free value edit solves to, so it needs the owner's yes and a marker.
+- **#38827 (21219632d9)** | medium value | S | feature | src/ops/sketchops.ts:177, src/ops/sketchops.ts:1051 sketch.arc.center_point
+  - Now: A centre-point arc keeps the radius of its start, but the reply does not say where it ends.
+  - Change: Reply gains `end` ([x, y] in mm where the arc really ends; left out when `end` was a point of the sketch) and `warnings` when the given end is off the radius.
+- **#39306 (dc1ca74135)** | medium value | M | feature | src/ui/sketch/tools.ts (fillet and chamfer), src/ui/viewport/Grab.tsx
+  - Now: The size of a sketch fillet or chamfer can only be typed.
+  - Change: An arrow at the picked corner drags the radius or distance, with a live preview.
+- **#38451 (062e2389e6)** | medium value | S | feature | src/ui/viewport/Viewport.tsx:404 freePick and its hover under tools
+  - Now: As #43115, for faces. Port together.
+  - Change: A face under a tool that takes no face is not highlighted; its snap points still show.
+- **#37690 (6d0e27cd6d)** | medium value | S | bug | src/sketch/dxfRead.ts:504, src/sketch/dxf3d.ts
+  - Now: Entities a DXF hides (group 60 = 1, such as a dynamic block's unused states) are drawn into the sketch.
+  - Change: Entities with group 60 = 1 are left out, inside blocks too. Sketches already inserted keep what they recorded.
+- **#35901 (e180a578b5)** | medium value | S | bug | src/sketch/svg.ts (element walk)
+  - Now: Every child of an SVG <switch> is drawn.
+  - Change: Of a <switch>, only the first child whose conditions (requiredExtensions, requiredFeatures, systemLanguage) hold is drawn. Saved inserts keep their recorded geometry.
+- **#39722 (b4ec8da73b)** | medium value | S | feature | src/ops/sketchops.ts sketch.delete, src/ops/sketchpattern.ts
+  - Now: Deleting a copy ends its pattern, and fewer copies drop constraints, both without a word.
+  - Change: sketch.delete replies `released_patterns` (ids). Editing sketch.pattern.circular or .rectangular replies `lost_with_copies`: [{constraint, type, sketch?}], the constraints and dimensions that were on copies no longer made. Left out when empty; the app says both.
+- **#42129 (41e3d112dd)** | low value | S | feature | src/ui/sketch/reference.ts:63, src/ui/viewport/Viewport.tsx:226
+  - Now: Intersect's Geometry field takes only edges, faces, sketch curves and bodies.
+  - Change: The field also takes a construction plane or an axis, where sketch.intersect accepts them already; check the command for an axis (a point where it crosses the sketch plane).
+- **#40649 (18cf19f484)** | low value | S | feature | src/sketch/offset.ts:1081 (pool by construction === first.construction)
+  - Now: A picked construction line and the drawn curve it meets are offset as two chains.
+  - Change: Picked curves that meet end to end form one chain also when one is construction and the other is not; the result does not depend on which is picked first. Curves that only `chain` finds keep today's rule.
+- **#43583 (2e95c0c154)** | low value | S | feature | src/ui/viewport/scene.tsx:700-703
+  - Now: A selected profile's fill does not show whether a body stands in front of it.
+  - Change: Where a body covers it, the fill of a selected profile is drawn faint; elsewhere as now.
+- **#43581 (759d8c5654)** | low value | S | feature | src/ui/viewport/Viewport.tsx:1369 onDoubleClick, src/ui/shell/Browser.tsx:310
+  - Now: A double-click on an origin plane does nothing in NuoCAD.
+  - Change: In a design without steps, components or canvases, with no tool or dialog open, a double-click on an origin plane in the view or in the Browser starts the first sketch on it.
+- **#34842 (0ec012bd75)** | low value | M | feature | src/ops/cadops.ts:2097 solid.hole, src/ops/replay.ts hole
+  - Now: A single hole needs its sketch point on the picked face.
+  - Change: `single` holes go on a sketch point above or below the picked face: the point is projected along the hole's axis onto the face.
+- **#43270 (15c02023cf)** | low value | S | bug | src/ui/viewport/boxSelect.ts:128 modelItems
+  - Now: With the Sketch selection mode on and no dialog, a box still takes whole bodies. The other half (no regions when sketches are filtered off) is there (src/ui/viewport/boxSelect.ts:252).
+  - Change: With no dialog and selection mode "sketch", the box takes no body, as a click takes none.
+- **#40577 (ae6a4a0984)** | low value | M | feature | src/ops/links.ts readLink, src/sketch/link.ts
+  - Now: Project and Intersect cannot follow all bodies of a feature.
+  - Change: A reference `{feature: step}` stands for every live body of that feature and is resolved anew at each rebuild, so bodies the feature gains later are included.
+- **#38002 (d1833fb91f)** | low value | S | bug | src/sketch/offset.ts:1535 buildConvex
+  - Now: A rounded outline whose corner arc is slightly inexact cannot be offset.
+  - Change: When the check of the rounded outline ("offset tangent junction no longer meets", the whole-boundary support check) fails, build the ordinary offset instead of refusing.
+- **#43339 (52d5032293)** | low value | S | feature | retract in src/ops/cadops.ts, src/ui/shell/itemMenus.ts:46 deleteFeature
+  - Now: Deleting a sketch that a canvas follows does not say so.
+  - Change: The app asks first and names the image; the reply lists it (upstream `lost_canvases`).
+- **#42837 (42493ebf9f)** | low value | M | feature | src/ops/sketchops.ts:2536 dimension, src/ui/sketch/annotate.ts:310
+  - Now: A taper between two lines can only be typed as an angle.
+  - Change: The value of a two-line angle also takes a diametral ratio such as `1:10` or `-1:10`: the angle is atan(1 / (2 * 10)) per side, the sign chooses the side. It stays an ordinary angle for the solver, shown as a ratio. No new solver kind.
+- **#41542 (651b6376a4)** | low value | S | feature | src/sketch/modify.ts:647
+  - Now: NuoCAD already works with the length the model measures now; the refusal text lacks upstream's ids.
+  - Change: "solve the existing sketch constraints before extending" and its counterparts add "(conflicting: k3, k4)" with the constraint ids.
+- **#41166 (1ab5383070)** | low value | S | bug | as #39306
+  - Now: Placement rule of the arrow of #39306. Port together.
+  - Change: The arrow stands clear of the corner on the screen, also when the view looks at the sketch at a slant.
+- **#41453 (c6687f934b)** | low value | M | feature | src/view/section.ts:575 designSection
+  - Now: Slice always hides the side the sketch's normal points to, so from behind the cut hides nothing useful.
+  - Change: The hidden side is the one towards the viewer: it switches when the view crosses the sketch plane, and the last side is kept while the plane is seen edge-on. The state then depends on the camera, for the agent's views too.
+- **#41608 (26ad7b11bb)** | low value | S | feature | src/ops/sketchops.ts:2296 tangentArc
+  - Now: The tangent arc can only leave its curve straight on. The Line tool's arc mode waits (NuoCAD's Line tool draws no arcs), the command's new parameter does not.
+  - Change: New parameter `direction` on sketch.arc.tangent: tangent (default), left or right. Left and right leave a line square to it, held by a Perpendicular constraint; from any other curve: "only an arc from the end of a line can leave square to it: use the tangent `direction`".
+- **#41413 (d1f95e0dce)** | low value | S | bug | src/ui/sketch/annotate.ts:636 rayReach, src/ui/sketch/annotate.ts:526
+  - Now: An angle dimension's extension line starts from the segment's point nearest the vertex, and a line's own angle has none.
+  - Change: Each extension line starts with its gap at the end of the measured line nearest to the dimension's arc, is left out when the arc meets the line itself, and a line_angle dimension gets one for its line too.
+- **#40233 (572debb8e3)** | low value | L | feature | the STEP export in src/ops/cadops.ts and src/ui/stepFile.ts:42, a new request in kernel/api
+  - Now: STEP files hold no sketch curves. NuoCAD has STEP export of bodies only and no IGES.
+  - Change: New parameters `sketch_curves` (true or a list of sketches) and `sketch_curves_only`: each sketch becomes one named GEOMETRIC_CURVE_SET with exact lines, arcs, circles, ellipses and splines; construction curves are left out.
+- **#37649 (e7db978d85)** | low value | S | bug | src/sketch/dxfRead.ts and src/sketch/dxf3d.ts (start of the text)
+  - Now: A DXF given as text with a UTF-8 byte order mark is not read whole; OBJ files and the app's file picker already strip it.
+  - Change: One leading U+FEFF is dropped before the DXF is read.
+- **#35513 (0b59e280ab)** | low value | S | feature | src/sketch/transform.ts:141
+  - Now: Move names Break Link when it refuses projected geometry (src/ops/sketchops.ts:957); the refusal for a point does not.
+  - Change: For a projected point: change the source, or use Break Link first. Today: "point p is fixed and cannot move".
+- **#29316 (a4d1a22aee)** | low value | S | feature | src/ui/sketch/tools.ts:116, src/ui/sketch/tools.ts:305, src/ui/dialogs/prefsPages.ts
+  - Now: The hints of sketch tools cannot be turned off.
+  - Change: New preference (default on): show the hint of the running sketch tool.
+- **#41041 (6a8044aeda)** | low value | S | feature | src/sketch/offset.ts:66 MAX_OFFSET_CURVES
+  - Now: Offset takes at most 500 curves.
+  - Change: Up to 2,000 curves in at most 500 separate chains; more is refused with both limits named.
+- **#38371 (4915624251)** | low value | S | feature | src/ui/viewport/Viewport.tsx:229 (primitive pickPoint: vertex, face), src/ui/dialogs/PrimitiveDialogs.tsx
+  - Now: A primitive cannot be placed on a sketch line by a click.
+  - Change: Box, Sphere, Torus and Wedge take the point clicked along a shown sketch line as their place.
+- **#37258 (a0a9f88f08)** | low value | S | bug | changes replay | src/ops/replay.ts:4771
+  - Now: A revolve axis a hair off the sketch plane is refused.
+  - Change: An axis within 1e-5 mm of the sketch plane counts as lying in it and is moved into it; today the limits are 1e-9 (direction) and 1e-6 (distance). Only steps that failed change.
+- **#38540 (c76841826c)** | low value | S | feature | src/ui/sketch/tools.ts, src/ui/viewport context menu
+  - Now: The right-click menu during a half-drawn circle or arc has no Cancel.
+  - Change: The menu offers to cancel the shape; the tool stays on.
+- **#38461 (938ea50ed0)** | low value | M | feature | src/ui/dialogs/sketchMove.ts:263
+  - Now: Sketch Move/Copy takes one To point.
+  - Change: With Copy on, several To points put a copy at each (one sketch.move call for each, in one undo step).
+- **#37822 (3e51f1ccb6)** | low value | M | feature | src/ui/sketch/snap.ts, src/ui/keys.ts
+  - Now: The snap cannot be moved to another nearby element.
+  - Change: While a tool places a point, ] and [ move the snap to the next or previous curve, crossing, midpoint or point near the pointer, outward and round to the nearest again.
+- **#37780 (6c3a80d3a2)** | low value | S | feature | src/sketch/offset.ts:1074, src/sketch/offset.ts:961
+  - Now: The refusal of a circle or arc too small for the distance does not say how to go on.
+  - Change: The refusal adds that the other side fits: turn on Flip (`side`), or use a smaller distance than the radius.
+- **#38077 (a56a2b8aa4)** | low value | S | feature | src/sketch/modify.ts:513, src/sketch/modify.ts:521
+  - Now: Break's refusal on a curve that nothing crosses does not say what to do.
+  - Change: "nothing crosses this curve and no point is on it. Draw a curve across it or put a point on it, then break it (or give `points` to split it anywhere)", with a variant for closed curves, which need two places.
+- **#38012 (e927bcba8c)** | low value | S | bug | src/sketch/dxf3d.ts
+  - Now: The 3D reading of a DXF includes paper space. In NuoCAD it only decides the warning that a drawing leaves one plane.
+  - Change: Entities with group 67 = 1 (paper space: border, title block) do not count in the 3D reading.
+- **#37761 (48680b1b61)** | low value | S | bug | src/ui/viewport/scene.tsx:700-703
+  - Now: The fill of a very small profile floats a fixed 0.01 mm above the plane and shows outside its outline.
+  - Change: The lift is the smaller of 0.01 mm and 0.002 times half the height the view shows.
+
+#### Solids at ca999a7d (40)
+
+- **#37729 (c1399971e0)** | high value | L | bug | changes replay | src/ops/replay.ts:3942 (edge looked up by exact role); numbering src/kernel/replicad.ts:5495-5530; the record to reuse is PickedPlaces, src/ops/sources.ts:206 and src/ops/replay.ts:9470-9550
+  - Now: A fillet, chamfer or other reference to a face piece or edge numbered #2, #3 by position moves to another piece when an edit adds, removes or reorders pieces; NuoCAD numbers them in numberDuplicateRoles/numberFaces and looks the edge up by the exact role.
+  - Change: When a step lands with a reference whose role has a number (#n, or an edge with such a face), record where the picked piece lies (PickedPlaces, as looks, links and requirements already do). At replay take the piece at that place among the pieces of the same base role; a side of an edge that is split by a later cut keeps the half on the recorded side. If no piece or more than one fits, raise the normal conflict (rebind or retract) and never take another piece silently. Upstream instead names the piece by the neighbouring faces; that would rename every saved piece in NuoCAD. New steps only: saved steps without a record keep the number.
+- **#40156 (5928646419)** | high value | S | bug | changes replay | src/ops/splitbody.ts:252 (splitGroups) and src/ops/replay.ts:7239-7417 (splitBody)
+  - Now: With no keep_name_at NuoCAD gives the body name to the first group, which is the piece on the + side of the cut, however small.
+  - Change: solid.split_body without `keep_name_at`: the piece of the largest volume keeps the body name, and with it its material, looks and maker; where a whole solid is the cutter, the piece inside it keeps the name as now. Ties keep the present order. Steps saved before have their pieces recorded (decided.pieces) and keep their names; a step saved without that record needs the old order.
+- **#41105 (314bcf654d)** | high value | M | bug | src/sketch/profiles.ts:1292 (profileByCurves) and src/ops/replay.ts:10573 (profileDecision)
+  - Now: NuoCAD finds a saved profile only by its exact set of curves, so a hole moved over the edge of the plate makes the extrude fail ("no profile is bounded by exactly ..."); upstream now cuts a notch there.
+  - Change: Record with each picked profile the curves of its holes, loop by loop. When no profile has exactly the recorded curves any more, take the regions that lie inside the recorded outline and outside every recorded hole, joined into one profile. A 20 mm hole moved over a plate edge then leaves a notch. Only a step that fails today changes, so no saved shape moves.
+- **#35798 (7cac75bb23)** | medium value | M | bug | changes replay | src/kernel/replicad.ts:1237-1275 (extrudeTopology), used after the merge at :1206
+  - Now: A side merged from several almost straight curves is named after the curve nearest the middle of the face, so a small dimension change hands the name to another curve and later features lose it.
+  - Change: When the profiles of one extrude are fused and a wall lies over more than one curve, name it after the first of those curves in sketch order and note the others (FaceInfo.also); accept the old nearest-to-middle name for steps saved before. A wall over one curve keeps its name. In PR #160 the same rule belongs in the kernel module's extrude naming.
+- **#41529 (54f15b5440)** | medium value | M | bug | src/sketch/profiles.ts:1292 (profileByCurves) and src/ops/replay.ts:10573 (profileDecision)
+  - Now: Same place as #41105, the other direction: a circle beside the picked area that grows into it.
+  - Change: Record also the outlines that lay beside the picked profile and shared no area with it. When the recorded outline is found only in pieces, leave out the pieces inside those outlines: a circle that grows into the area leaves a notch. Build together with #41105 (one record: holes and beside).
+- **#42605 (6362075cbf)** | medium value | S | bug | src/ops/replay.ts:6564-6570 (applyTool)
+  - Now: applyTool warns only when no target changes; a named target that the cut misses is passed over in silence when another is cut.
+  - Change: solid.extrude and every step that cuts with `targets` given: when at least one target is cut and another named one is not met or keeps its volume, the reply warning names it: "the cut removes no material from `X`". Default scope (no `targets`) says nothing.
+- **#40289 (44ac314dd7)** | medium value | S | bug | src/ops/threadcut.ts:350 (planThread) and src/ops/replay.ts:7036-7095 (thread)
+  - Now: planThread cuts a length longer than the wall to the whole wall in silence.
+  - Change: solid.thread with `length` + `offset` longer than the round face: warning with both numbers, for example "the thread is 12 mm long, not the 20 mm asked for: the face ends there". Threads that a hole cuts have this already (thread_depth exceeds the cylindrical wall).
+- **#40214 (0a2ac3a0c2)** | medium value | S | bug | src/ops/bodyPattern.ts:272-306 (the circular step)
+  - Now: solid.pattern.circular lets an angle put every copy on the original and says nothing.
+  - Change: Refuse at landing an `angle` that leaves 0 or whole turns between neighbours, with the words that 360 spaces the copies evenly and that a negative angle runs the other way. Where only some copies coincide, warn "N of M copies land on the original or on another copy". Saved designs still build.
+- **#40648 (e49017a7ce)** | medium value | M | feature | src/ops/hole.ts:300-470 (parseHoleSpec), exprFields.ts for the expression, src/ui/dialogs/HoleDialog.tsx
+  - Now: NuoCAD's hole has no print allowance and takes the bolt size only as a written size.
+  - Change: New solid.hole parameter `allowance` (length or expression, may be negative, default none): added to the diameter the hole would have (given diameter, ISO 273 clearance or tap drill) and to a counterbore or countersink diameter that `head` gave; a recess diameter typed by the user stays. Refused with `modeled`. `clearance` also takes the name of a text parameter such as M4 and follows it as long as the diameter is the table's; NuoCAD has no text parameters in this place yet, so that half can follow later.
+- **#37641 (baf3119962)** | medium value | M | bug | changes replay | src/sketch/profiles.ts:1023 (nestedMaterial)
+  - Now: The default pick (nested material) drops the piece enclosed by holes that touch or cross in a ring.
+  - Change: Extrude without `profiles`: a region inside a plate that is enclosed only between touching or crossing holes, not by any single hole, is material again. Example: four overlapping circles in a ring in a plate leave the plate's centre standing. Steps saved before keep their pick.
+- **#29841 (e50c0d6f4e)** | medium value | M | feature | src/sketch/profiles.ts:177 (findProfiles)
+  - Now: findProfiles leaves construction curves out, so a half section closed only by its centre line gives no profile to revolve.
+  - Change: When a sketch has no closed profile, look again with each construction line whose two ends meet loose ends of the drawn curves as a closing side; projected (linked) lines never close one. A sketch that has a profile today is read as before, so no saved design changes.
+- **#36500 (cbd87c794c)** | medium value | M | feature | src/ops/rib.ts, src/ops/ribWalls.ts (after the join), src/ui/dialogs/RibDialog.tsx
+  - Now: Rib and Web have no root rounds.
+  - Change: New parameter `fillet` on solid.rib and solid.web (length or expression, default 0, only with operation join): each edge where the sides of a wall meet the part gets a round of that radius; crossings between the ribs' own walls stay sharp; blank or 0 is no round; one that does not fit fails the step with the edge named.
+- **#38957 (a6a61610f7)** | medium value | S | bug | src/ops/replay.ts:3570-3625 (solid.combine)
+  - Now: solid.combine says nothing about one of several tools that lies clear of the target.
+  - Change: solid.combine with operation cut or intersect and two or more tools, some but not all clear of the target: warning "1 of the 2 tools lies clear of `Base` and cuts nothing from it: `B`" (names all of them).
+- **#36800 (381fabeb0a)** | medium value | S | feature | src/ops/replay.ts:3944 (conflictOf text of fillet and chamfer) and the conflict's row in the UI
+  - Now: A lost edge is told by its role ("edge s1:side:l7|s3:side:c2 does not exist on step s1").
+  - Change: Say the lost edge by the names of the features that made its two faces, for example "the edge where `Plate` meets `Slot 2`", and keep the role in the machine-readable part of the conflict.
+- **#40524 (2dd4bc2f60)** | medium value | S | bug | src/ops/replay.ts:1883-1904 (runMirrorBody) with src/ops/replay.ts:2910 (copyCarries)
+  - Now: An opposite-hand copy made by component.mirror gets the material of its source but not its look, its face looks, the colours of an imported file or its cosmetic threads: runMirrorBody never calls copyCarries, which solid.mirror and the patterns do.
+  - Change: component.mirror with as: opposite_hand: every mirrored body takes the look, see-through setting, face looks, imported face colours and threads (other hand) of its source as they stand at the step, as solid.mirror does. Shapes do not change; colours of saved mirrored parts do.
+- **#36368 (0118eff8e5)** | medium value | S | bug | changes replay | src/ops/replay.ts:8012-8018 (exit) with src/ops/replay.ts:11343 (holeRunOn); the entry side already works out the rise at src/ops/replay.ts:8021-8060
+  - Now: The bore is run on only holeRunOn(gap) = 0.1 to 0.5 mm past an exit face, also when that face is slanted or curved, so a wedge stays across the exit.
+  - Change: When a finite depth or a To Object ends on a slanted or curved exit face, run the bore on by the rise of that face across the radius (r x tan of the angle to the axis; 1.1 r on a curved face) plus the present run-on. If material of a target comes back inside that longer run, keep the present short run. Holes through square faces do not change.
+- **#34798 (bf3f5423a8)** | medium value | S | bug | src/ops/replay.ts:8628-8640 (embossPieces) and :6564 (applyTool, a deboss without a face)
+  - Now: embossPieces warns of separate pieces and of no change, but not of a deboss that opens the far side.
+  - Change: solid.emboss with mode deboss: when the finished cut keeps no floor face of a profile (the tool's end cap is not in the result), warn "the deboss cuts right through `X`". Read it off the roles of the boolean result; no second boolean.
+- **#35431 (154790c89a)** | medium value | M | bug | src/ops/replay.ts:10573 (profileDecision) and src/sketch/profiles.ts (region selection by point)
+  - Now: Two regions with the same set of curves (known in TODOS.md as twin-region picks) can only be saved by a point, and profileDecision returns undefined, so a curve moved past the point hands the step the other region.
+  - Change: For a point pick whose region shares its curves with another region, record on which side of each of its curves the region lies and find it again by those sides. A curve moved past the saved point keeps the picked region. Steps saved by point only are read as now.
+- **#35107 (fa5c36efae)** | medium value | S | bug | src/ops/replay.ts:8010-8019 and :7914-7935 (warnings of the hole)
+  - Now: A blind hole deeper than the part becomes a through hole without a word.
+  - Change: solid.hole with a finite depth: when the bore leaves the last target body, the reply warning says that it goes right through, with how deep the body is there and for how many of the points. The geometry does not change. Same note in the Hole dialog.
+- **#43649 (1d63b40089)** | low value | M | feature | src/ui/dialogs/HelixDialogs.tsx and src/ui/viewport/ExtrudeArrow.tsx
+  - Now: The thread's length can only be typed.
+  - Change: Thread dialog with a length: an arrow at the thread's end in the view, along the axis, drags `length` (as Extrude's arrow does).
+- **#44250 (84172fdce6)** | low value | M | feature | changes replay | src/ops/emboss.ts:385-395 (planWrap) and src/ops/replay.ts:8518 (inferWrapTarget)
+  - Now: planWrap skips a round wall whose edge the sketch plane only touches, so text over a flat face and the round beside it is raised flat in the air.
+  - Change: solid.emboss (mode emboss) without `face`: profiles on both sides of the line where a flat face runs smoothly into a cylinder wall follow the wall beyond it. Where no single wall takes them, raise them flat as now and warn that a part stands off the body. A deboss does not change.
+- **#42104 (3fd5996721)** | low value | M | feature | src/ui/dialogs/bodyMotion.ts:75-110 (moveBodiesCall) and BodyMotionDialogs.tsx
+  - Now: Move/Copy has X, Y, Z only; the direction must be worked out by hand.
+  - Change: Move/Copy dialog: a Direction row (World XYZ, or a picked straight edge, sketch line, axis, round edge or face, or flat face) with one signed distance; sent as `translate`, so solid.move does not change.
+- **#42955 (2667e31537)** | low value | S | feature | src/ops/cadops.ts:6919 (mirrorMeets) and src/ui/dialogs/BodyMotionDialogs.tsx:88-127
+  - Now: Mirror sets Join when an image meets its body but does not tell that a plane through the body fills a cut that is on one side.
+  - Change: Tell touching from crossing: the preview answers apart, touching or crossing (the plane runs through the body). On crossing with Join, the dialog says that Join can fill a notch and offers to mirror the last cut instead (solid.mirror cannot take features in NuoCAD, so the offer waits; the note does not).
+- **#39692 (228e66bdd2)** | low value | S | feature | src/ops/constructplane.ts:127 (parsePlanePoint), src/ui/dialogs/PlaneDialogs.tsx:100 and planePicks.ts
+  - Now: Offset Plane's Through point and Plane at Angle's Pivot take corners, round edges, construction points, sketch points and the origin, but not the middle of a straight edge.
+  - Change: Let `through` and `pivot` name the middle of a straight edge by reference, so that it follows the edge, and pick it in the view.
+- **#40835 (47f7f0b92c)** | low value | S | feature | src/kernel/replicad.ts:9586 (chamfer refusal) and :8891 (fillet refusal)
+  - Now: A chamfer refusal names the edge but no size that would fit.
+  - Change: When a chamfer (also distance and angle) or a fillet does not fit, try about six smaller sizes by halving and name the largest that built: "largest that fits: 1.8 mm". Not for more than one failing chain, and within a time limit.
+- **#43359 (be643c5b18)** | low value | M | bug | changes replay | src/ops/replay.ts:2236 (patternOfFaces)
+  - Now: A circular pattern of faces made in the root about a typed axis follows the root, not the part the faces are on.
+  - Change: solid.pattern.circular with `faces` of a body in another component and a typed axis: keep the axis in the component of the faces when the step lands, so the copies stay on the part when it moves. New steps only.
+- **#41591 (8dfae44cc9)** | low value | S | bug | src/ops/emboss.ts:629 (layOnWall, NOT_FITTING)
+  - Now: On a cylinder wall the refusal does not say which profile is off the wall; on a flat face NuoCAD names them.
+  - Change: solid.emboss on a cylinder wall: check every profile, then refuse once with the numbers of those that lie off, as embossOnFace does ("profiles 2 and 5 of 6 lie off it").
+- **#41425 (f20e869302)** | low value | S | feature | src/ui/dialogs/Dialogs.tsx:226-400 (ExtrudeDialog)
+  - Now: The Extrude dialog explains only some of its fields.
+  - Change: Tooltips on Extent Type, Direction or Reverse Direction, Taper Angle, Operation and Target Bodies that say what each does.
+- **#41407 (6a217be6fe)** | low value | S | feature | src/ui/dialogs/Dialogs.tsx:226-400 (ExtrudeDialog)
+  - Now: NuoCAD ported the old title-case labels.
+  - Change: Extrude field labels in sentence case ("Extent type", "Taper angle", "Target bodies"), the only dialog upstream changed. UI tests that look labels up need the new text.
+- **#34857 (723b2e1a0c)** | low value | S | feature | src/ops/sweeploft.ts (solid.loft params) and src/kernel/replicad.ts:3663, :3745
+  - Now: NuoCAD's lofts always line circles up (CheckCompatibility(true)); the choice to keep the drawn start points is missing.
+  - Change: New boolean `keep_circle_starts` on solid.loft (default false = as now): true starts each full circle where it was drawn from, so a ruled loft between circles a quarter turn apart is a hyperboloid.
+- **#42293 (701e2d6749)** | low value | S | feature | src/ui/dialogs/BodyMotionDialogs.tsx (MIRROR)
+  - Now: The Mirror dialog does not say that whole components can be mirrored.
+  - Change: When the picked bodies are all the bodies of one or more components, show a note with a button that opens Mirror Component (component.mirror) with them. Not when a mirror is edited.
+- **#41834 (af53de1e5e)** | low value | S | speed | src/ops/replay.ts:8672 (sameVolume)
+  - Now: Same check as #37902, for a slot or boss in line with earlier ones, whose new faces merge into old ones.
+  - Change: Do it with #37902: a tool's face noted as merged (FaceInfo.also) or a changed face area also proves the change without a volume.
+- **#38261 (174166d118)** | low value | M | bug | changes replay | src/ops/replay.ts:2473 (repeated)
+  - Now: Copies of a separate (operation new) rib or web are not trimmed against each other.
+  - Change: Pattern of a rib or web with operation new: a copy gives up the material that the original or an earlier copy already fills, so crossing copies share no volume. A joined rib does not change.
+- **#38389 (bbced2c601)** | low value | S | bug | changes replay | src/ops/replay.ts:4781 (revolveAxisIn, case "world")
+  - Now: A revolve axis named X, Y or Z is read in the coordinates of the step's component, not of the world.
+  - Change: solid.revolve with a world axis in a moved or turned component: turn about the world's axis as the placement stands when the step lands, recorded as {origin, dir} in the component. Steps without the record keep the component's axis.
+- **#39011 (c3eeec9b37)** | low value | S | bug | src/ops/bodyPattern.ts:387-396 (featureRefusal)
+  - Now: featureRefusal answers "cannot be patterned yet" for an imported body.
+  - Change: solid.pattern.* with an import step in `features`: refuse with what to do instead, "`X` is an imported body: give it in `bodies`".
+- **#37902 (18dc498563)** | low value | S | speed | src/ops/replay.ts:8672 (sameVolume), used at :6534, :6564, :7914, :8636
+  - Now: After each cut or join NuoCAD measures the volume of the whole body before and after to see whether anything changed.
+  - Change: Take a boolean whose result has a face from the tool, or lost one of the target, as changed without measuring; measure only when no such face is found. Same warnings.
+- **#38725 (68d1f38f95)** | low value | S | feature | src/ops/construct.ts:719 (midplaneOf), src/ui/dialogs/PlaneDialogs.tsx
+  - Now: construct.plane.midplane has no choice between the two bisectors of planes that meet.
+  - Change: New boolean `other_bisector` on construct.plane.midplane (default false: halve the smaller angle, as now): true halves the larger angle. Refused with parallel planes, which have one midplane.
+- **#36740 (599ebcce87)** | low value | M | bug | changes replay | src/ops/ribOutline.ts:548-580 (extended) and :349 (wallInPlane)
+  - Now: A rib end drawn exactly on a round wall is in the material at the sketch plane only; extended() leaves such an end alone and without `extend` nothing is done, so a sliver of air stays at each side of the thickness.
+  - Change: An open end that lies on the wall at the sketch plane but not at both faces of the rib runs on, by at most the thickness, until both faces are in the wall, inside the body the end is on and not past a gap; also with `extend` false.
+- **#36814 (e42fd9c733)** | low value | S | feature | src/ops/construct.ts:487 (centreOf)
+  - Now: centreOf refuses a flat face ("the face is not a sphere or torus").
+  - Change: construct.point.center with a flat `face` whose outer edge is one full circle (also when it is split in arcs, also with holes) gives the centre of that circle. Other flat faces are refused with "pick the round edge instead". Points for planes and axes still refuse a flat face.
+- **#36348 (6825656a52)** | low value | S | feature | src/ui/dialogs/HoleDialog.tsx:284-345
+  - Now: The Hole dialog has three tooltips.
+  - Change: Tooltips on Thread Type, Series, Size, Designation, Class, Depth of thread and Extents.
+
+#### Surfaces at ca999a7d (20)
+
+- **#36298 (eafdafa657)** | high value | M | feature | changes replay | src/ops/replay.ts:4369 (warning near 4405), src/kernel/replicad.ts:6496 matchSurfaceShapes
+  - Now: surface.match gives only the rebuilt face and warns that the sheet's other faces are lost.
+  - Change: New parameter keep_other_faces (boolean, default true) on surface.match. True: the sheet's other faces stay in the result and are sewn to the rebuilt face wherever it still runs along the shared edge; a warning names the faces it no longer joins or now crosses; joined faces are turned to the target's sense, with a warning; a result that closes stays a surface body. False, or a step saved before: the rebuilt face alone, as now.
+- **#40388 (c865c893a1)** | medium value | M | bug | changes replay | src/kernel/replicad.ts:11843 sheetTopology, src/kernel/replicad.ts:11888 numberRepeats, src/ops/replay.ts:4902 edgeOnBody
+  - Now: An extruded sheet's two end edges are named side:<curve>|end and side:<curve>|end#2 by the order of their midpoints in space, so resizing or turning the sketch can swap them, and Extend, Patch and Ruled then use the other end.
+  - Change: Name the two end edges by the curve's own start and end point, not by position. After a resize or turn of the sketch, surface.extend of a picked end must lengthen the same end. Designs saved before keep the old names (marker on the extrude step).
+- **#42666 (e83358f9ee)** | medium value | M | bug | src/ops/replay.ts:4902 edgeOnBody, src/ops/replay.ts:4105 surface.patch, src/ops/replay.ts:4278 surface.extend
+  - Now: No warning when a picked edge with a numbered role (open:f1#2) may be a different edge after a change; faces already have such a check (replay.ts:8989).
+  - Change: When a step lands, record each numbered edge's place (direction, and midpoint relative to the body's box). At replay, if the edge of that name is not the one nearest that place, warn that the picked edge may be another one and name it. The edge used does not change. NuoCAD's surface.boundary takes no body edges, so only patch and extend need it.
+- **#39039 (4da94d43c4)** | medium value | S | bug | src/kernel/replicad.ts:2353 (reach in extend), src/kernel/replicad.ts:13310 reachPast
+  - Now: Extend up to a face or body builds only four diagonals of the extended body plus 10 mm (reachPast from its own centre), so a farther target is reported as never met.
+  - Change: The length built must cover the distance from the extended edge to the target along the direction of the extension, so a target far beyond four body diagonals, or one met at a shallow angle, is reached. 'never meets' only when the strip, built that far, really does not cross the target.
+- **#41196 (68c8701d5b)** | medium value | M | bug | src/kernel/replicad.ts:6036 ruledSurface, src/ops/replay.ts:4336
+  - Now: surface.ruled only checks that the shape is valid; a strip that folds over itself or runs into itself is given without a word.
+  - Change: Two warnings, the strip is still built: (1) 'the strip folds over itself, so it is not 6 mm wide all along: its edge bends too tightly for that at [x, y, z]. Up to 4.166 mm fits there'; (2) the strip along an edge runs into itself, so it may not be that wide all along: try a shorter distance.
+- **#40256 (3f43dec0cb)** | medium value | S | bug | src/kernel/replicad.ts:1875 offsetFaces, src/ops/replay.ts:4076; facesCross (src/kernel/replicad.ts:14060) can be reused
+  - Now: surface.offset says nothing when the offsets of two faces of the picked set cross each other.
+  - Change: Warning naming the two faces by position in the pick list and the point: 'the offsets of faces 1, 3 (indices 0, 2) of `P` cross each other at [x, y, z] and are not trimmed there: a shorter distance keeps them apart'. The shape does not change.
+- **#42661 (db5d59bf1c)** | medium value | M | bug | changes replay | src/kernel/replicad.ts:3888 readStep (closed shells near 3950-3968)
+  - Now: STEP import makes every closed shell of a SHELL_BASED_SURFACE_MODEL a solid of its own turned outward, so a hollow is counted as material.
+  - Change: A closed shell that faces inward and lies inside an odd number of the same model's other closed shells becomes the hollow of the innermost one that faces outward and does not touch it: one solid, volume = outer minus hollow. The numbers of faces keep file order and the outside keeps the body's name. Imports saved before keep two solids.
+- **#36280 (dc01c49820)** | medium value | M | feature | src/ops/cadops.ts:2445, src/ops/replay.ts:3822, src/kernel/replicad.ts:1690 thicken
+  - Now: surface.thicken takes one number only.
+  - Change: thickness may also be {sizes: [{at: [x,y,z], size}, {at: [x,y,z], size}]}: the thickness changes at a constant rate between the two points. Flat sheets only; refused when it would reach zero anywhere on the sheet.
+- **#39045 (814c337a47)** | medium value | S | bug | src/ops/replay.ts:3994 surface.stitch, src/kernel/replicad.ts:1748 stitch, src/kernel/replicad.ts:12010 overlapError
+  - Now: surface.stitch accepts solids and never checks whether they overlap, so the result can run through itself.
+  - Change: Refuse a stitch of two solids whose common volume is more than touching: '`A` and `B` are solids that overlap, so stitching them would make a body that runs through itself: use Combine with Join instead'. Also when stitched surfaces close into overlapping solids. Solids that only touch stay allowed; a closed body kept as a surface is not a solid here. New steps are refused, saved ones keep their body with a warning (refusedAsItLands), so no shape changes.
+- **#36211 (a20bb44790)** | medium value | M | bug | changes replay | src/kernel/replicad.ts:6749 faceCuts, src/kernel/replicad.ts:6800 cutAgain
+  - Now: faceCuts drops, without a word, cuts that touch the kept (far) side, so a corner cut or a notch there is filled by surface.match.
+  - Change: A corner cut off or a notch open to the kept side of a matched face is cut again from the rebuilt face; one that cannot be kept is named in a warning. Saved matches keep the filled shape.
+- **#38648 (6f0a3642a7)** | medium value | S | feature | src/kernel/replicad.ts:10711 surfaceCornerShapes (choice near 10790), src/ops/cadops.ts:1153, src/ops/surfaceshape.ts:198, src/ops/replay.ts:4536
+  - Now: surface.chamfer cannot say which of the two surfaces the first distance is measured on; the kernel chooses.
+  - Change: New parameter reference: 'upward' | 'first' | 'second', default 'upward' (today's choice). 'first' measures distance on surface a, 'second' on b; flip then takes the other one; no effect when only distance is given.
+- **#42575 (bde1633efa)** | low value | S | feature | src/kernel/replicad.ts:1690-1737 thicken, src/kernel/replicad.ts:12372
+  - Now: The refusal of a stitched sheet whose thickened walls do not close gives no way on.
+  - Change: The refusal adds: unstitch the sheet and thicken its pieces one by one. Only said when each face tried alone does thicken (upstream limits the trial to 2 s, 0.3 s in the browser).
+- **#43238 (094f5e6934)** | low value | S | bug | changes replay | src/kernel/replicad.ts:1748 stitch
+  - Now: Completes #41760: the same rule must hold when a separate solid is among the stitched bodies.
+  - Change: With faces_one_way, adding a separate solid to the picked bodies does not change which way the sheets face. Build and test together with #41760.
+- **#37048 (0214465222)** | low value | S | feature | src/ops/replay.ts:4025 surface.stitch, src/ops/replay.ts:4170-4200 mutual trim
+  - Now: The warnings of surface.stitch and of surface.trim with stitch only say that edges stay open or do not meet, not that an edge already joins two other faces.
+  - Change: Warning: 'N edges each lie along an edge that two other faces already share, the first near [x, y, z]: an edge joins only two faces, so the faces there are not all joined.' Same reason given by surface.trim with stitch.
+- **#40389 (8339dedaa5)** | low value | S | bug | src/kernel/replicad.ts:3725 loftSheet (edge names at the end)
+  - Now: Closed sections in one plane are not refused, but both rims are named ...|start and crossing or non-nested outlines are not checked. Not run: that OpenCascade makes the flat ring is an assumption.
+  - Change: surface.loft through two closed sections in one plane gives the flat ring between them (area = outer minus inner), its rims named start and end after their own section; outlines that cross or are not one inside the other are refused.
+- **#41760 (27dd4ad1a8)** | low value | M | bug | changes replay | src/kernel/replicad.ts:1748 stitch, src/ops/cadops.ts:2481
+  - Now: Two sheets that run on into each other across a seam where a third sheet ends may be joined facing opposite ways.
+  - Change: New parameter faces_one_way (boolean, default true) on surface.stitch: sheets that continue each other smoothly across such a seam are joined first and face the same way. False, or a step saved before: as now. The Midsurface half waits, NuoCAD has no Midsurface.
+- **#40320 (5267d1f7c2)** | low value | M | feature | src/ops/replay.ts:4278 surface.extend
+  - Now: surface.extend does not say when a side it made leaves another sheet that the side lay on before.
+  - Change: Warning: '`S` no longer meets `B` along its extended side: at [x, y, z] it is N mm away. To keep them together, extend `S` before it is trimmed to `B`'. The shape does not change.
+- **#36126 (9c0afec161)** | low value | L | feature | src/kernel/replicad.ts:10711 surfaceCornerShapes, src/ops/surfaceshape.ts:198, src/ops/replay.ts:4517
+  - Now: surface.fillet takes only a radius.
+  - Change: New parameter hold: {sketch, curves} on surface.fillet, instead of radius (radius is required unless hold is given): the round ends on the line drawn, so its radius varies. The dialog's pick field waits, NuoCAD has no window for this command.
+- **#38435 (118f20a13e)** | low value | S | feature | src/kernel/replicad.ts:13949 extendFace
+  - Now: The refusal exists ('the surface would run round onto itself'), without the distance that fits.
+  - Change: The refusal of surface.extend on a periodic surface names the largest distance that still fits before a full turn.
+- **#36124 (59915977e0)** | low value | M | feature | src/ops/cadops.ts:2422, src/ops/replay.ts:4703, src/kernel/replicad.ts:3725 loftSheet
+  - Now: surface.loft cannot keep only part of its length.
+  - Change: New parameter keep_between: [first, last] (section indices) on surface.loft: only the part between those two sections is kept, with the shape that all sections give it.
+
+#### Files, meshes, components, parameters and history at ca999a7d (26)
+
+- **#40672 (9db86e6cfd)** | high value | M | bug | changes replay | src/ops/step.ts:909 (text before the reader), src/ops/stepAssembly.ts:407 and src/ops/commands/file.insert_step.ts
+  - Now: OCCT 8.0.1 does not know the complex instance LENGTH_MEASURE_WITH_UNIT + MEASURE_WITH_UNIT (RWStepAP214_ReadWriteModule::CaseStep has no such pair; STEPConstruct_UnitContext then returns "unrecognized"), so by reading the code an inch file written that way comes in at 1 mm per inch; not run with a file
+  - Change: A length unit whose conversion factor is a complex instance is read with its factor (25.4 for the inch), for shapes and for placements. The insert step records that it was read so (upstream saves complex_unit_factors: true); steps without the mark keep their old size. component.update_links gets keep_units?: bool (default false: the real size; true: the size the import was saved with). Placements today go by the unit's name, so shapes and placements can disagree. Confirm with a test file first.
+- **#43249 (9e16aab0ee)** | high value | M | bug | src/ops/step.ts:909
+  - Now: NuoCAD keeps a SolidWorks feature name such as "Chamfer8" as the name of an imported body
+  - Change: In a file whose header (originating system, preprocessor or description) contains "solidworks" and does not start with "SolidCraft", a solid named by one SolidWorks feature word and a number (Boss-Extrude1, Cut-Extrude12, Chamfer8, Fillet3, LPattern2; the 28 words of upstream's list in its #43249; hyphens, spaces and case ignored; optional [n]) or "Sharp Edges" counts as a placeholder, so the body takes the product's name. A word without a number or with more words is kept. Only new inserts: existing imports and links keep their names, and Update Links goes on matching by the old ones. Same rule on the assembly path (src/ops/stepAssembly.ts).
+- **#39806 (6f4363d348)** | high value | M | feature | src/ops/material-params.ts:54, src/ops/materials.ts
+  - Now: body.mass only takes include (counted or not); a bought part cannot be given its weight
+  - Change: body.mass gets mass?: kg (number above 0, one body only; null clears it), beside or instead of include; include: false drops it. The given mass replaces volume times density in component.properties, occurrence.properties, assembly.bom, inspect.center_of_mass and inspect.measure; the centre of mass stays the shape's. It follows the body through rename, copy and paste. The inertia part waits, as NuoCAD's kernel gives no inertia. The solidcraft reader then takes body_masses.
+- **#42226 (d1c847ff24)** | medium value | S | feature | src/mesh/read/threemf.ts:161
+  - Now: same gap as #37656: per-triangle properties are not read
+  - Change: A body takes the colour its triangles show (pid/p1 of the triangle before the object's default); where triangles differ the design either keeps them per triangle, as glTF paint does, or takes the one covering most of the surface with a warning, as upstream words it.
+- **#41296 (64634e8514)** | medium value | S | bug | src/runtime/runtime.ts:590
+  - Now: a body the kernel cannot mesh is drawn as nothing, silently, and the empty mesh is cached
+  - Change: When the display mesh of a body fails, the view says so once by the body's name with the kernel's reason, instead of drawing nothing without a word.
+- **#41825 (612fe0d76f)** | medium value | S | bug | src/ui/file.ts:578
+  - Now: the browser's save picker refusing with NotAllowedError or SecurityError is thrown on, and nothing is saved
+  - Change: When showSaveFilePicker is refused with NotAllowedError or SecurityError, Save, Save As and exports write the bytes as a download instead; AbortError stays a cancel, other errors are still reported.
+- **#40762 (1242ccc6b0)** | medium value | M | bug | changes replay | src/ops/step.ts:445, kernel/occt/shim/exchange.cpp:156
+  - Now: NuoCAD reads with OCCT's default of taking exact and tessellated shapes (kernel/occt/shim/exchange.cpp:135) and counts TESSELLATED_SOLID as a body (src/ops/step.ts:445), so by reading the code a part given both ways comes in twice; not run with a file
+  - Change: A part the file gives several shapes of, all but one named as alternatives, comes in once: the exact shape before a mesh. The reply gets representations?: [{part, name?, kind: exact|tessellated, status: used|left_out}]. An exact solid and a mesh the file does not tie together both come in, with a warning that both count in the mass. Saved imports keep their bodies.
+- **#40568 (8eba1e7366)** | medium value | M | bug | changes replay | src/ops/replay.ts:3570
+  - Now: Split Body already hands face colours on (pieceCarries, src/ops/replay.ts:7465); a join does not: solid.combine and a joining feature leave the used-up body's face looks behind
+  - Change: After solid.combine with operation join, faces of the target that came from a tool body keep that tool's own face colours (appearance.assign on faces, and colours from an imported file). The target's own looks win on faces both had. Undoing or deleting the join gives them back to the tool.
+- **#42093 (16d29e554c)** | medium value | M | bug | src/mcp/files.ts:361
+  - Now: nuocad-mcp file.save writes without looking whether the file changed on disk since it was opened or saved; the browser save does not look either. Only saveDirectory has the check, and file.save gives it no version
+  - Change: file.save onto the open design's own file remembers its size and time (or hash) from open or last save and compares right before the rename; when they differ it refuses with Conflict and writes nothing, naming another path as the way out. The app does the same through the file handle's lastModified and asks. This is more than upstream's fix, whose base check NuoCAD lacks.
+- **#35562 (3243e01fb0)** | medium value | S | feature | src/ops/cadops.ts:1140 and 2821
+  - Now: mesh.convert always replaces the mesh
+  - Change: mesh.convert gets replace_source?: bool (default true: the solid takes the mesh body's place and name). false keeps the mesh and adds the solid beside it as "<mesh> Solid". The Reduce Mesh half waits, as NuoCAD has no mesh.reduce.
+- **#39843 (d09ef45bbc)** | medium value | S | feature | src/ops/cadops.ts:5036
+  - Now: component.delete takes one component; deleting several replays the design for each
+  - Change: component.delete takes either component or components: [ids or names], deleted as one undo step with one replay; a name given twice counts once; a parent and its child together are allowed.
+- **#39704 (78c458f652)** | medium value | S | feature | src/ops/commands/file.insert_step.ts, src/ui/stepFile.ts, src/mcp/tools.ts:74
+  - Now: packed STEP files are not read
+  - Change: file.insert_step and the app's picker take .stpZ and .step.gz/.stp.gz: gzip or a zip holding exactly one STEP file, unpacked under the size limit STEP files have now; a packed file always comes in as a copy, link: true is refused.
+- **#37656 (3e93beb0da)** | medium value | M | feature | src/mesh/read/threemf.ts:161
+  - Now: src/mesh/read/threemf.ts reads no colours at all: base materials and colour groups are both ignored
+  - Change: A 3MF object's colour comes in as the body's look: from basematerials displaycolor and from colorgroup colours (#RRGGBB or #RRGGBBAA, alpha as opacity), by the object's pid and pindex. Together with #42226.
+- **#37682 (485d3473fa)** | medium value | M | feature | src/mesh/read/obj.ts
+  - Now: src/mesh/read/obj.ts ignores mtllib, usemtl and Kd
+  - Change: Bodies of an OBJ file take the diffuse colour (Kd, with d or Tr as opacity) of the .mtl file beside it. The file-tool and the app must hand over the .mtl as glTF's companion files are; a missing or unreadable .mtl gives one warning and no colour.
+- **#38760 (6432e594a1)** | medium value | S | bug | src/ui/stepFile.ts:104, src/ui/meshImport.ts:205, src/ui/meshPick.ts:21
+  - Now: the app shows only the first warning of an inserted STEP or mesh file
+  - Change: Every warning of an inserted file, a converted mesh and an updated link goes into the message list (store messages), the status line keeping the first with the number of the others.
+- **#33886 (42a90e97eb)** | medium value | M | feature | src/ops/commands/file.export_step.ts:119
+  - Now: file.export_step writes a flat file as soon as bodies are given
+  - Change: With bodies given in a design that has components, the file is an assembly: one product for each placement, at any depth, that holds a given body, under its component's name; given bodies of the design itself go into the top product. A design without components is written flat as now.
+- **#36703 (2cbdcc4f32)** | medium value | S | bug | src/ops/parameters.ts:975
+  - Now: a parameter list in JSON that starts with a UTF-8 byte order mark takes the JSON branch and then fails in JSON.parse
+  - Change: parameters.import strips one leading U+FEFF before it chooses JSON or CSV (CSV already does). Theme files are read with Blob.text(), which drops the mark; NuoCAD has no plugin or material library files.
+- **#36525 (840dcb08fc)** | medium value | S | bug | src/ops/parameters.ts:1000
+  - Now: splitCsv splits rows at line feed only, so a CSV saved with carriage returns alone is one header line and imports nothing
+  - Change: A carriage return outside quotes that no line feed follows ends a row; CR LF and characters inside quotes stay as they are.
+- **#43365 (bea7cb233c)** | low value | S | feature | src/ui/meshPick.ts:11, src/ui/store.ts:525
+  - Now: the refusal names Convert Mesh in words only
+  - Change: A tool's refusal of a mesh body carries a Convert Mesh button, in its window and in the status message, which closes the tool and starts Convert Mesh on that body. Status needs an optional action.
+- **#44424 (02723bb6f3)** | low value | S | bug | src/solidcraft/context.ts:383
+  - Now: the reader of solidcraft files freezes some formulas with bare numbers to a number when the design's unit is not mm
+  - Change: Reader only: a formula with up to six bare numbers in a design in cm, m, in or ft is kept as a formula with the unit written after the fewest bare numbers that give the same value (upstream with_unit_on_bare_lengths), instead of its number. The rest of the pull request waits for design units, which NuoCAD does not have.
+- **#43623 (e1ad6e733f)** | low value | S | feature | src/ops/replay.ts:10415
+  - Now: solid.move with copy: true is named Move in the timeline
+  - Change: A new solid.move step with copy: true is named "Copy/Move" (then numbered as others are). Names given by hand stay. As NuoCAD works names out at replay, decide whether old designs change too; upstream names new steps only.
+- **#40816 (5c9c13078f)** | low value | M | feature | src/ops/appearance.ts:16
+  - Now: a look has name, colour and opacity only
+  - Change: appearance.assign gets emissive?: {color, strength 0 (off) to 10000}, which needs color or appearance; copied, pasted, replaced, listed and chained with the look and written to exported files that hold it. The picture may draw it or not (upstream's does not yet). The solidcraft reader drops it silently today (src/solidcraft/convert.ts:245).
+- **#36346 (263397928f)** | low value | L | bug | src/ops/compareBodies.ts, src/mesh/compare.ts
+  - Now: inspect.compare measures on display meshes (src/ops/compareBodies.ts:167), as upstream did before; whether the thin turned rod of upstream's test fails in NuoCAD was not run
+  - Change: A rod 5 m long and 1 mm across and its copy turned 7.5 degrees about its axis compare identical at tolerance 0.001 mm: distances are taken to the exact faces. Run that case first; if NuoCAD's finer meshing passes it, no port.
+- **#37726 (9aeddd3d04)** | low value | S | feature | src/ops/commands/file.export_step.ts:221
+  - Now: no warning about very short edges
+  - Change: file.export_step warns by name of each written body with edges shorter than 0.001 mm, with their number and the shortest length; bodies of components placed nowhere are not counted.
+- **#39708 (1d800c22e1)** | low value | S | bug | src/ui/keys.ts:300
+  - Now: the page asks before it closes only for unsaved changes and voice notes, not while an export is being computed or written
+  - Change: While an export or save is running, closing the page or quitting the desktop app asks first (beforeunload), and the desktop app closes once the file is written.
+- **#36342 (7e719e7db8)** | low value | M | feature | src/ops/materialCard.ts:433, src/ops/material-params.ts
+  - Now: NuoCAD's material cards stop at schema 3
+  - Change: material.create, material.edit, material.inspect, material.properties.validate and .directional take schema_version 4: a value's diameter, section area, temperature range, casting area and class, transverse and diagonal direction, reduction of area, Poisson's ratio alone, clad secondary moduli and repeats per thickness and method. Cards of schema 1 to 3 read as before.
+
+#### View, inspect, agents and the app at ca999a7d (27)
+
+- **#39831 (0d5a019f21)** | high value | S | bug | src/view/headless.ts:70, src/ui/agent/view.ts:87 (both pass the whole design's bounds to `turned`); params in src/mcp/view.ts
+  - Now: A picture's fitted view frames the whole design even when `isolate` or `hide` leaves a small part of it in the picture, so the asked-for body can be tiny or off to one side.
+  - Change: screenshot with a `view` (standard view or "fit") and `isolate`/`hide` frames the bounds of the bodies the picture shows, not the whole design. Upstream also takes `fit: true` beside `camera` or a standard view; NuoCAD has only view: "fit". An empty selection of bodies falls back to the design's bounds.
+- **#43612 (372c489277)** | medium value | S | feature | src/ui/viewport/menus.ts:19 (empty-space menu), src/ui/store.ts (hiddenBodies)
+  - Now: Bodies are hidden and shown one at a time; no command hides all of them or brings them back.
+  - Change: Show/Hide All Bodies in the empty view's menu: hides every shown body; run again it shows exactly those. A body hidden before stays hidden, one made since stays shown, a renamed one is followed. Agents need the same through a view tool. Upstream has no default key for it.
+- **#43296 (34cc6e5ada)** | medium value | M | feature | src/ops/commands/inspect.section.ts:51 (result) and :97 (regions)
+  - Now: inspect.section.measure returns area, perimeter and centroid only; upstream now also gives the second moments, which an agent needs for bending stiffness.
+  - Change: Reply gains `x_axis` and `y_axis` (the cut plane's directions the numbers use), per body `centroid` and `second_moments` {ixx_mm4, iyy_mm4, ixy_mm4}, and per region `second_moments` about that region's own centroid. No parameter changes.
+- **#36693 (185a0a73a3)** | medium value | M | feature | src/ops/rib.ts:20 (RibParams, RIB_KEYS), src/ops/ribWalls.ts, src/ui/dialogs/RibDialog.tsx
+  - Now: solid.rib and solid.web have one `extend` flag for both ends; upstream sets each end by itself.
+  - Change: New parameters `start_mode`, `end_mode`: auto (default, follows `extend`), sketch (stop at the sketch end), distance, support (run to the nearest support along the tangent); `start_offset`, `end_offset`: a length, required with distance (positive trims, negative extends along the tangent), optional clearance with support, refused with the other modes. Saved designs without them rebuild as before.
+- **#41471 (fe0e3fc277)** | medium value | S | feature | src/ops/commands/inspect.measure.ts:14 (params, result)
+  - Now: inspect.measure has neither a short reply for many bodies nor a box round all of them.
+  - Change: New parameter `summary: true`: per body only name, volume_mm3, bbox, faces and closed (or name and error), plus `total` {volume_mm3, bbox}. The full reply also gets `total` with `bbox`, the box round the bodies of the page (NuoCAD's reply has no `total` today).
+- **#36697 (0ebb9645fa)** | medium value | L | feature | src/ops/rib.ts:28 and :69 (direction), src/ops/ribWalls.ts, src/ui/dialogs/RibDialog.tsx
+  - Now: solid.rib and solid.web grow only in the sketch plane or along its normal; upstream takes any direction.
+  - Change: `direction` also takes `custom`, which requires the new parameter `growth`: [x,y,z], {axis}, {edge: point} or {sketch, curve}. Straight curves only (one straight run for a rib); `extend` and `symmetric` are refused with it; `growth` without custom is refused. Saved designs rebuild as before.
+- **#41171 (f85a53cb10)** | medium value | S | feature | src/ui/boot.ts:15
+  - Now: When the app's code fails to download the page only says to reload; there is no button and no second try.
+  - Change: A download that breaks off is tried again before giving up; the message then says why the last try failed and a "Try again" button reloads the page.
+- **#40760 (5619deaaa9)** | medium value | M | bug | src/ui/viewport/materials.ts:94 and src/ui/viewport/scene.tsx:320 (visible edges)
+  - Now: Faces are pushed back in depth by the same amount as upstream did (factor 1, 8 units), so from far away an edge behind a thin wall is drawn through it. Seen in the code, not reproduced on screen.
+  - Change: A closed, opaque body does not draw an edge whose adjoining faces are both flat and both turned away from the eye. Edges of open or see-through bodies and edges beside curved faces are drawn as before.
+- **#39773 (73f14c1df7)** | medium value | S | feature | src/ui/dialogs/Dialogs.tsx:172 (Chip)
+  - Now: Pick fields of the dialogs are plain div elements: Tab skips them and only the mouse can activate or clear one.
+  - Change: A pick field takes the focus with Tab/Shift+Tab and shows the focus ring; Enter or Space makes it the active field without pressing OK; its clear button works from the keyboard and leaves the focus on the emptied field. The dialog's first focus stays where it is.
+- **#40173 (f1bceff9f5)** | medium value | S | bug | src/ops/cadops.ts:5450 (canvasCall) and :5311 (the canvas list of a delete)
+  - Now: Two canvases can get the same name through canvas.edit, and a command naming it silently takes the first one.
+  - Change: A canvas name that two or more canvases share is refused, and the refusal lists their ids; a step id still finds its canvas. Recorded steps hold the id, so replay does not change.
+- **#37782 (7bd4516720)** | medium value | S | bug | src/ui/viewport/view.ts:69 (clipPlanes)
+  - Now: With the eye close to or inside the model's box NuoCAD's perspective near plane goes down to 1e-3 mm or less, and WebGL's 24-bit depth then resolves only coarse steps, so hidden faces can show through. Seen in the code, not reproduced on screen.
+  - Change: In perspective the near plane is never closer than about 1/1024 of the distance between eye and target; the floor is min(1e-3, distance/1000) mm today. Orthographic views do not change.
+- **#38153 (baadbedd09)** | medium value | S | bug | src/mcp/tools.ts:179 (lookUp)
+  - Now: An agent that sends a tool's name (screenshot, batch, get_state) as a command id is told only "no command" and perhaps an unrelated nearest id.
+  - Change: An id that is the name of one of the server's own tools is refused with "<name> is a tool, not a command: call the tool <name>", in place of the nearest command id.
+- **#34980 (44db67e7ea)** | medium value | M | feature | src/ops/featureBodies.ts:26 (commands with target_features), src/ops/cadops.ts:1111 (solid.hole's keys), src/ops/primitives.ts:57 (OPERATION_KEYS), their dialogs
+  - Now: solid.hole, solid.box, solid.cylinder, solid.sphere and solid.torus take their target bodies by name only; the other solid commands also take the steps that made them.
+  - Change: New parameter `target_features` (step ids) on these five commands: the cut or join goes to every body those steps have at each rebuild, together with `targets`. For a primitive it is refused with operation new. Upstream refuses a hole's `body` that is not among the named bodies; NuoCAD's hole has no `body`. Saved designs rebuild as before.
+- **#43769 (4fcbce5b11)** | low value | S | bug | src/ui/section/SectionDialog.tsx:74 (cancelLabel)
+  - Now: The Section Analysis dialog's button says Done while a new cut is being made, though it discards the unsaved cut.
+  - Change: The button is labelled Cancel for a new cut as it is for an edited one.
+- **#43646 (7e0056af10)** | low value | S | feature | src/ui/section/SectionDialog.tsx, src/ui/section/dialog.ts:65, src/ui/prefs.ts
+  - Now: A cut always keeps the side it had; NuoCAD has no option to turn it towards the viewer.
+  - Change: Option "Face the View" in Section Analysis, off by default and remembered (preference `section_faces_view`): each newly picked plane is flipped once, if needed, so that its cut face looks at the viewer.
+- **#36696 (0d8ef547a7)** | low value | M | feature | src/ui/dialogs/RibDialog.tsx, src/ui/viewport/ExtrudeArrow.tsx (the arrow to reuse)
+  - Now: Rib and Web have no handles in the view.
+  - Change: While the Rib or Web dialog is open, arrows in the view drag thickness, depth and each end's distance; the end handles need #36693's end modes. In-plane and normal walls only, not a custom direction.
+- **#43484 (7ccea04f78)** | low value | S | feature | src/ui/dialogs/extrudeArrow.ts:39 (ARROW_TIP, ARROW_STEM_REACH), src/ui/viewport/featureDims.ts:41, src/ui/prefs.ts
+  - Now: The size of the drag arrows in the view is fixed.
+  - Change: Preference `drag_arrow_scale`, 100 to 200 percent, default 100, typed in percent: arrows are drawn and can be grabbed that much larger. Between two handles in reach the nearer one takes the press.
+- **#42073 (82bb117b33)** | low value | M | feature | src/ops/commands (new read-only command), src/ops/canvasops.ts
+  - Now: NuoCAD traces canvases into dimensioned sketches but cannot check a chain of read lengths against the overall one.
+  - Change: New read-only command `canvas.check_dimensions`: canvas, sketch, `chain` (2 to 256 consecutive lengths) and `overall`, each {from, to, pixel, mm, confirmed: true}. Returns the readings, `sum_mm` and `mismatch`. Changes nothing.
+- **#43161 (167ad16271)** | low value | S | bug | src/view/datums.ts:33 (axisDashes), src/ui/viewport/ConstructionLines.tsx
+  - Now: A construction axis across a large model gets dashes of 1/400 of its length, so in a close view it looks like a solid line.
+  - Change: The axis is first cut to the view, grown by a twentieth on each side, and only that part is dashed at the usual dash size, so dashes stay visible at every zoom and few are drawn.
+- **#41473 (bad5b328fb)** | low value | S | feature | src/mcp/tools.ts:486 (list_commands)
+  - Now: list_commands always returns id, effects, signature and summary for each match.
+  - Change: New optional parameter `fields`: the fields each entry keeps (the id always). Upstream's lower default match counts do not apply, as NuoCAD's tool filters by pattern and does not search.
+- **#42080 (aea2c51c92)** | low value | S | bug | src/ops/commands/inspect.silhouette.ts:133
+  - Now: inspect.silhouette rounds mm_per_px to 4 decimals, so the size computed for a part of a few micrometres to a millimetre is wrong.
+  - Change: `mm_per_px` rounded to 9 decimals; box_mm stays at 4. The text reply rounds every number to 6 decimals (src/mcp/render.ts:52), so check that the value reaches the agent.
+- **#42364 (bb314bc079)** | low value | S | bug | src/ui/viewport/sectionCap.ts:52 (capMesh), src/view/render.ts:428
+  - Now: The cut faces of two overlapping bodies lie in one plane with the same depth offset, so their colours can flicker into patches. Seen in the code, not reproduced on screen.
+  - Change: Where the cut faces of two bodies overlap, one body (the earlier) covers the whole overlap in one colour, in the view and in the headless picture. Areas and hatching do not change.
+- **#39596 (b86d349819)** | low value | S | bug | src/ui/shell/Timeline.tsx:42 (tip), names in src/ui/shell/features.ts:31
+  - Now: A timeline step's tooltip shows the command id, for example "Fillet1 (solid.fillet)".
+  - Change: The tooltip names the feature's type in plain words, for example "Fillet1 (Fillet)", in the timeline and the Browser.
+- **#40181 (fa152787e5)** | low value | M | feature | src/ui/store.ts (selection kinds), src/ui/viewport/pick.ts, src/mcp/view.ts (selection.get)
+  - Now: A cut face cannot be selected in NuoCAD; view.pick reports it as section_cap only.
+  - Change: A click on a cut face selects it: new selection kind `cut_face` {body, plane, point}, shown in the selection line, taken by select.set and reported by selection.get. selection.delete leaves it alone and says that it belongs to the section. The readout gives its area.
+- **#40340 (74f4feaf32)** | low value | S | bug | src/ui/canvasActions.ts:250 and :252
+  - Now: Two canvas menu entries are typed with three dots, where the other menus use the ellipsis sign.
+  - Change: "Trace Region…" and "Vectorize with Unlimited-SVG…" with the sign …. Upstream's check that refuses typed stand-ins in texts is optional.
+- **#38995 (c65e4fc6d0)** | low value | S | bug | src/ui/dialogs/canvas.ts:462 (traceTolerance), src/ui/dialogs/insertSvg.ts:178 (dpiOf)
+  - Now: Trace Region's tolerance and Insert SVG's resolution in dpi read their number with Number(), so a decimal comma is refused, though length fields take it.
+  - Change: Both fields take a decimal comma (0,5 reads as 0.5). A comma beside a point (1.234,5) stays refused.
+- **#37712 (345ab0aadf)** | low value | L | feature | src/ui/section/picks.ts:16 (SECTION_PICKS), src/ui/section/dialog.ts
+  - Now: The Section dialog takes one plane or flat face; upstream places a cut through axes and points too.
+  - Change: One cut from up to three references among planes, flat faces, axes, straight edges and points, for example three points, or an axis and a point. The latest pick replaces a single plane; an invalid set keeps the previous cut in view and reports the error.
+
+### SOLVER at ca999a7d (9)
+
+- #43085: Exact end tangent for a spline's curvature constraint (issue #43035); replaces NuoCAD's own patch 43035. Nothing to pass or read.
+- #41964: solve_after_value_edit keeps the side of a dimensioned corner (keep_corners). It measures missing old driving values on the drawn geometry itself, so NuoCAD passes nothing new. A saved value edit can solve to another (the kept) side on replay.
+- #43082: Large offsets solve in one block per offset piece (issue #43036); replaces NuoCAD's own patch 43036. Nothing to pass or read.
+- #39759: The solver reports smooth joints that a value edit doubled back in `folded`, which answer() in kernel/sketch/src/solve.rs already reads and refuses. The engine-side addition (a line under 0.001 mm that no longer lies level or upright counts as shrunk) has no NuoCAD counterpart: NuoCAD checks shrinking only while dragging (src/sketch/drag.ts:38).
+- #40107: A line or circle tangent to a spline, conic or ellipse is exact in the solver now. Nothing to pass (the flag for designs saved before is upstream's document). To check: touch_ellipses in kernel/sketch/src/solve.rs may be unnecessary, and the TODOS.md entry on the tangent of a spline and a circle away from the ends (refused over a 1e-4 mm error) loses its obstacle.
+- #42612: The walk after a link move stops after a set amount of work in large sketches. Nothing to pass.
+- #41572: Tangent holds when a line already ends on two equal circles. Inside the solver, nothing to pass.
+- #42397: flips_from_stored now also reports level and upright lines, so a link move that turns one over is walked instead of jumped. NuoCAD's from_solved (kernel/sketch/src/solve.rs) hands solve_after_link_move the sketch from before the jump; upstream hands the one the jump left. As it is, NuoCAD always walks and may replace a good jump: pass the jump's result, with the points held by a Fix marked fixed.
+- #40464: An arc saved with an arc length of 0 can be given a normal length again. Inside the solver, nothing to pass.
+
+### HAVE at ca999a7d (154)
+
+- #43371: A projected cylinder side or hole wall is found by its role again at each rebuild (src/sketch/link.ts:445 followLink).
+- #43076: Edit Sketch with a hole selected opens the hole's sketch (src/ui/actions.ts:431 reads the step's `sketch`). NuoCAD has no Edit Profile Sketch entry in any feature's menu.
+- #43847: A spline that crosses itself is split into carriers at its exact parameters (src/sketch/profiles.ts:74).
+- #39145: A pattern's copies are known by their place in it (src/ops/bodyPattern.ts).
+- #42983: Every changing command reports the steps whose status it changed (src/ops/changed.ts).
+- #39755: The construction dialogs, the only ones that take sketch lines and points as axis or point, take them from the selection too (src/ui/dialogs/planePicks.ts:190 datumPreselection). Move, Mirror and Pattern take no sketch line as axis even by a click.
+- #41940: Both regions of a spline that crosses itself are found (src/sketch/profiles.ts:104).
+- #43252: Offsets of a section's lines and arcs keep their curves when a round changes size (src/sketch/link.ts:528 rebuildLink). Free-form links, which NuoCAD lacks, wait.
+- #43009: A path trim records {curve, pieces: []} for a curve taken away whole (src/sketch/modify.ts:386-392), so its features miss it.
+- #40540: A stitched body keeps the roles of its faces, so a sketch follows them (src/ops/replay.ts:4009).
+- #41497: A button's tooltip shows the shortcut of the command it runs (src/ui/shell/Toolbar.tsx:25); NuoCAD has no split buttons.
+- #38393: The offset's walk is made anew when a rebuilt link reads the other way round (src/sketch/offset.ts:1200, src/sketch/link.ts:528).
+- #36822: A mirrored piece that merges into its source stays known by step and role.
+- #36682: The coordinates have an opaque background (src/ui/styles/viewport.css:473).
+- #38931: More than 1000 references are refused, not ignored (src/ops/links.ts:25, src/ops/cadops.ts:12890).
+- #39466: A refused call leaves the log untouched; the checks of sketch.redefine run before anything is written (src/ops/cadops.ts:1615).
+- #40326: A saved region that later falls into pieces keeps all of them (src/ops/replay.ts:6064 foundApart, touchNote).
+- #37104: Resources of the templates can be subscribed to (src/mcp/server.ts:73).
+- #43266: Shell openings are references to faces, not points on them.
+- #41341: runMotion (src/ops/replay.ts:1983) and runPattern refuse a body listed twice. Scale is not in NuoCAD.
+- #43019: Copies keep the material of their source by its maker (patternCopyCarries, addSeed in src/ops/replay.ts:2188, 2425, 2910).
+- #40223: `features` of a pattern takes step ids and names.
+- #42778: A renamed body keeps its maker, on which material, hiding and selection hang.
+- #43596: A lost `about` edge is a conflict to rebind; NuoCAD never falls back to the old place in silence.
+- #37339: inspect.compare_designs (src/ops/compareDesigns.ts).
+- #43372: What stands on a plane that did not build is skipped or a conflict; it never falls back to the old frame.
+- #43227: Copies take the source's looks at replay, whatever is retracted.
+- #36815: The edges of all copies are rounded or chamfered in one kernel call (repeatedBlend).
+- #40735: As #37855.
+- #41605: A copy's name avoids bodies used up or taken back too (uniqueBodyName with ctx.consumed), and bodies are bound by maker, not by name.
+- #41801: An edited move opens with its axis and angle (keptAxisName, src/ui/dialogs/bodyMotion.ts:71).
+- #42538: Material and looks hang on the maker step, so a new body of an old name starts without them.
+- #43172: As #37855; meshes and holes are keyed by the bodies they read.
+- #39788: firstClosing (src/kernel/taperclose.ts:42) finds the first closing also of holes and slots, and the refusal gives a distance and an angle that build. To Object on slanted faces is not in NuoCAD.
+- #42677: Steps keep their component's frame, and moves between components are recorded per step (feature_frames).
+- #42522: A placement that would leave a Combine with a part placed twice is refused with the step named (src/ops/cadops.ts:11485-11502); component.paste_new gives the independent copy that upstream now makes by itself.
+- #40272: A round edge given as `through` is its centre (src/ops/constructplane.ts:134).
+- #34809: The kernel's fillet and chamfer follow tangent chains on copies too (repeatedBlend, src/ops/replay.ts:2718).
+- #43080: Patterns read live relative frames (relativeFrame) for bodies of other components.
+- #43362: Face looks on a copy hang on the copied face's place on that face, not on a corner (carry, src/ops/replay.ts:1960).
+- #40305: Sweep and pipe paths are references, as #39724.
+- #40176: The threads of bodies used up by a join go to the body left (absorbed, giveThreads in src/ops/replay.ts).
+- #43340: embossCall returns "No shown body to change: show one" (src/ui/dialogs/calls.ts:135), which the dialog gives as the reason.
+- #42723: Pasted steps bring their recorded pieces along (`decided`, src/ops/pastenew.ts:264), so the name stays on the same piece. Read in the code, not tried.
+- #40817: A join that leaves bodies apart keeps them as separate targets with their own maker and name.
+- #36819: Ribs run on into the material past the hit (ribOutline.ts:383) and `extend` is settled on the exact body; separate ribs are cut off at the exact faces (ribWalls.ts).
+- #40546: As #38535; a copy's name comes from its place in the pattern (patternMaker).
+- #34755: The refusal names the edge and what is in the way (src/kernel/replicad.ts:8835-8900).
+- #41600: Copies by solid.move keep the body's threads (copyCarries in src/ops/replay.ts).
+- #41429: layOnWall reads each wall face's own angles (wallAngles, src/ops/emboss.ts:204, 608), and planWrap refuses a wall that is not a rectangle. Not run on upstream's notched wall.
+- #42964: Upstream took #37937 back; NuoCAD keeps its conflict.
+- #41666: An amend is one entry of the log; undo takes back that entry only.
+- #37937: A corner whose edges are gone is a conflict to rebind, not the nearest other corner.
+- #41636: Editing a hole fills the dialog from the step, not from the selection.
+- #40745: A piece apart is part of the same body and is copied with it.
+- #40569: A piece that first appears on an edit gets the source's material and looks (pieceCarries, splitPieceBody in src/ops/replay.ts:7429-7500).
+- #40064: parseHoleSpec checks that `clearance`, `thread` and the others are text that is not blank before any rule between them (src/ops/hole.ts:320).
+- #40757: withCopies cuts with all copies in one boolean.
+- #37855: Steps are memoised by the hash of what they read.
+- #39676: As #36815: one kernel call for all copies.
+- #39724: Fillet and chamfer edges are references {step, role}; an amend that sends them again changes nothing.
+- #38830: On a flat face the refusal numbers the profiles that lie off it (src/ops/replay.ts:8480); sketch text, whose words upstream names, is not in NuoCAD. The cylinder wall is under #41591.
+- #35806: A join of separate targets needs a contact that kernel.meets proves; an undecided one merges nothing (src/ops/replay.ts, applyTool).
+- #40581: As #40757.
+- #38535: Pieces of a joined copy stay in one body in NuoCAD, named by the step.
+- #40972: edgeThrough (src/ops/replay.ts:2773) takes only an edge within 1e-6 of the copied place and refuses otherwise.
+- #40251: To and From faces are references; a lost one is a conflict.
+- #35239: Each coil refusal names its own parameter and its limit (src/ops/coil.ts:105-172).
+- #38175: NuoCAD names picked edges by step and role, so a nearer edge of another body is never taken.
+- #31068: Skipped copies leave the list before any tool is placed (src/ops/bodyPattern.ts:311), and a Combine's tools are kept with the step (`applied`), so they are not looked up by name.
+- #40091: A primitive's point and its sizes are both in the step's component (src/ops/primitives.ts:195), so nothing is read in two frames.
+- #37768: The pieces to choose from come with the preview from the core, whatever is placed (src/ui/dialogs/SplitBodyDialog.tsx:17).
+- #40920: The hole's thread tool is planned from the bore's own wall, whichever recess stands over it (threadWall, planThread).
+- #40603: As #40972; the case upstream broke and repaired in between.
+- #34393: As #40757: one boolean takes all tools.
+- #37545: surfaceCornerShapes (replicad.ts:10711) works on the sewn sheet; a hole beside the seam is no ground for refusal.
+- #38430: extend trims only the grown face and refuses a target that already meets the extended face (replicad.ts:2296), so a sheet never gets shorter.
+- #41796: keptPieceWith (replicad.ts:14179) keeps only the piece that holds the original face.
+- #37550: A keep point keeps the connected piece it lies on (replicad.ts:2118 trim).
+- #42886: patchEdges (replicad.ts:1981) refuses a fill that runs far outside its loop and says how far.
+- #39037: OpenCascade's sewing joins smooth neighbours at the default tolerance, and thicken refuses a result that is open or has no volume (replicad.ts:1690, 1748).
+- #42473: The rebuilt face takes the target's oriented normal at the seam, so a reversed target is followed (matchSurfaceShapes, replicad.ts:6496).
+- #43430: extend cuts only the grown face, never the sheet's other faces (replicad.ts:2296, extendFace 13949).
+- #41449: A closed surface stays a surface unless stays_surface is false (solidCount, reverseFaces replicad.ts:1849).
+- #42619: A free-form tool face is taken only to its own surface's bounds (replicad.ts:13322 trimCutter).
+- #42771: keptPieceWith (replicad.ts:14179) checks how far the kept piece reaches and refuses otherwise.
+- #41785: A change of the reference surface along the seam is refused whatever the sheet's size (surfaceCornerShapes; tests/surface-shape.test.ts:828).
+- #40241: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): a moved part does not change what they name.
+- #38498: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): no point can land on an edge's corner.
+- #42069: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): a patch follows a moved part.
+- #42045: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): timeline.edit sends no saved points.
+- #39786: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): a point on a seam's end cannot pick the wrong edge.
+- #41601: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): offset, untrim and ruled keep their picks when the part moves.
+- #40356: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): faces are not found by display triangles.
+- #40788: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): a rim is named, not picked by a point.
+- #38562: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): trim and extend up to a face keep to that face.
+- #38991: An edge reference that cannot be read is refused by the parameter check (surfaceRefs, cadops.ts:9744), never skipped.
+- #30569: Construction curves are refused by every surface command (cadops.ts:8674 curvesError, tests/surfaces.test.ts:205). Upstream leaves them out instead, with omit_construction.
+- #40623: extensionMeets (replicad.ts:14033) finds it and EXTENSION_MEETS (replay.ts:10267) warns or refuses; only the place is not named.
+- #38691: A body that encloses no solid has no mass (measure().closed and the bill of materials).
+- #40311: References are {step, role} and bodies are named by the step that made them, resolved at replay (replay.ts:4902 edgeOnBody, 9744 surfaceRefs in cadops.ts): loft and boundary sections are sketch curves by id; NuoCAD has no window for them.
+- #37428: Trim takes its pieces from the splitter's own history, so a corner face is not dropped (replicad.ts:2118).
+- #43715: src/ui/actions.ts:302-305 disables both exports while there is no body
+- #43631: an agent cannot start a new design in the app, and opening one in the app asks about unsaved changes first (src/ui/file.ts dropChanges); nuocad-mcp holds one design, as upstream's command line does
+- #43482: exports with a path never write over the open design (src/mcp/files.ts exportTo); the other writers do not exist
+- #43267: src/ops/section.ts:294 matches planes whatever point of them is named (sameCut) when a saved section is shown beside another
+- #44029: src/mcp/files.ts resolves links to their real path before it checks the folder
+- #43038: src/ops/commands/file.save_mesh.ts reads ascii whenever the format is STL, also from the extension
+- #43138: the kernel measures exact face areas (OCCT)
+- #42729: src/mcp/files.ts:227 looks at the read-only flag anew at each save
+- #41851: hidden state and material follow the step that made the body (src/ui/store.ts hiddenMakers), not its name
+- #42598: an agent cannot start a new design in the app, and opening one in the app asks about unsaved changes first (src/ui/file.ts dropChanges); nuocad-mcp holds one design, as upstream's command line does
+- #42622: src/ui/meshExport.ts:142 and src/ui/dxfExport.ts:32 replace characters a file name cannot have; a design is named after its file
+- #41687: src/mesh/read/gltf.ts reads sparse accessors, with and without a base buffer view
+- #41660: src/mesh/read/stl.ts lower-cases the keywords and counts facets it cannot use
+- #40170: bodies belong to their component and every occurrence shows them (src/ops/replay.ts worldBodies)
+- #42497: inspect.parameter_sweep works in a copy (ReadContext.withParameters) and never touches the design
+- #41947: src/mesh/read/stl.ts splits lines at CR LF, LF and CR
+- #39785: a face look is found by face role and by what lies on that face (src/ops/replay.ts:8949), not by a joined name, so it stays on its piece
+- #35812: bodies belong to their component and every occurrence shows them (src/ops/replay.ts worldBodies)
+- #40321: F2 renames the picked saved section (src/ui/section/actions.ts:182); named selections do not exist
+- #38992: src/ops/exportPath.ts:29 takes .step and .stp only, so a .stpx path is refused
+- #34819: a face look is found by face role and by what lies on that face (src/ops/replay.ts:8949), not by a joined name, so it stays on its piece
+- #38117: linked STEP files are read by content (asset) and frame, not by path spelling or an earlier read (src/ops/linkUpdate.ts, src/ui/linkHandles.ts)
+- #38011: mass is worked out only for closed bodies (src/ops/commands/assembly.bom.ts:96), so an open mesh gives null
+- #37680: component.paste_new rewrites every step id of the copied steps, the mirror source included (src/ops/cadops.ts remap)
+- #38828: NuoCAD refuses pbr looks altogether (src/ops/appearance.ts:139), so nothing misleads
+- #38018: linked STEP files are read by content (asset) and frame, not by path spelling or an earlier read (src/ops/linkUpdate.ts, src/ui/linkHandles.ts)
+- #37658: src/mesh/read/ply.ts reads numbers with Number() and checks only positions, so nan(ind) in a normal does no harm
+- #37000: src/ui/boot.ts:22 says so when the app's code does not load
+- #35198: src/ops/commands/file.insert_step.ts refuses unknown keys
+- #36113: roundReported (src/ops/expr.ts:455) goes through toExponential, which writes -0 as 0
+- #36405: file.save names a design by its resolved path (src/mcp/files.ts), so another spelling is the same file
+- #43689: A change made on an old state is refused: every change carries expected_revision and a stale one is a Conflict (src/mcp/tools.ts metaOf).
+- #43634: openZip and readProject check the zip's central directory before reading any part (src/project/container.ts:208); .sc files go through the same check.
+- #43672: Toolbar rows and buttons show the command's help under its name (src/ui/shell/Toolbar.tsx:23, tooltip).
+- #43575: Search lists only commands the UI can start and leaves the agent-only ones out (src/ui/commands.ts:397 AGENT_ONLY, :400).
+- #39311: The window says "nothing was checked: there is no pair of bodies to compare" (src/ui/dialogs/InterferenceDialog.tsx, result note).
+- #40561: inspect.measure already takes `body` (src/ops/commands/inspect.measure.ts:46).
+- #42471: Browser rows do not take the arrow keys, so no key acts twice; fields and menus keep theirs (src/ui/keys.ts keysElsewhere).
+- #42516: The headless renderer draws the grid before everything else (src/view/render.ts:359).
+- #42515: Cut faces are real geometry with depth in the headless renderer (src/view/render.ts:428).
+- #42028: A refused parameter is named by its path in every BadParams refusal, amend included (src/ops/errors.ts).
+- #42037: Double-clicks come from the browser's own event, which follows the system's speed.
+- #41618: A batch runs inside the runtime and lands whole or not at all, so nothing of anybody else's is rolled back (src/mcp/tools.ts batch).
+- #41374: Buttons keep the browser's focus outline or have a focus-visible rule (src/ui/styles/dialogs.css:25, viewport.css:763).
+- #39847: view.state and the pictures' replies tell which bodies the user hid (src/mcp/view.ts:122, :261); get_state holds no view state by design.
+- #40291: The scroll wheel setting and the smooth-wheel question work in the browser and in the desktop app alike (src/ui/viewport/gestures.ts, wheelHint.ts).
+- #35487: The file handlers put no second copy of the path before a refusal (src/mcp/files.ts, searched).
+- #39173: Every generated theme solves its error text for a contrast of 4.6:1 on the error surface (src/ui/theme/colors.ts:475).
+- #39528: NuoCAD clips only the text it was given, never its own list of accepted values (src/ops/errors.ts:55).
+- #22770: Swipes and wheel notches are told apart for each event, so no preset has to change (src/ui/viewport/gestures.ts:27).
+- #37869: The scrollbar's whole 8 px takes the press; only its drawn part is thinner (src/ui/styles/index.css:396).
+- #35194: A coordinate beyond the model range or not a number is refused (src/ops/section-params.ts, src/ops/schema.ts:140).
+
+### WAITS at ca999a7d (498)
+
+**Sketch**
+
+- #34249 #43353 #36828 #40950 #37351 #40252 #37687 #37074 #39567 #40527: NuoCAD lacks sketch text and fonts
+- #44430 #42874 #42588 #41289 #40268: NuoCAD lacks offsets of free-form curves
+- #39734 #41850 #40183 #39146 #39305: NuoCAD lacks constraints of 3D sketches other than Coincident
+- #43699 #43139 #39632 #39359: NuoCAD lacks equation curves
+- #35035 #43342 #40723: NuoCAD lacks Project to Surface
+- #43292 #42067 #38937: NuoCAD lacks drawings (sheets)
+- #41780 #40365 #37546: NuoCAD lacks Intersection Curve
+- #43755 #36917: NuoCAD lacks sheet metal
+- #41442 #41854: NuoCAD lacks projected free-form curves
+- #35151 #40051: NuoCAD lacks a Patch of a 3D sketch loop
+- #39179 #40342: NuoCAD lacks dimension tolerances and PMI
+- #43582: NuoCAD lacks Create Components from Bodies with their sketches
+- #43269: NuoCAD lacks frames, edge flanges and hems
+- #43465: NuoCAD lacks rounding the Line tool's last corner
+- #43454: NuoCAD lacks selection.delete of sketch geometry from outside the sketch
+- #39684: NuoCAD lacks body edges in a path (NuoCAD's paths take sketch curves only)
+- #43268: NuoCAD lacks open offsets with free ends (`free_ends` is always false)
+- #41589: NuoCAD lacks Measure of sketch curves
+- #42699: NuoCAD lacks the Endplate command and its sketch
+- #42553: NuoCAD lacks SVG export of a sketch
+- #42501: NuoCAD lacks moving several dimension texts together
+- #43541: NuoCAD lacks bodies of their own for a cut's pieces
+- #43393: NuoCAD lacks a loft centerline
+- #42827: NuoCAD lacks Boundary Surface
+- #43427: NuoCAD lacks Finish with AutoConstrain
+- #43018: NuoCAD lacks conics
+- #33300: NuoCAD lacks custom frame members
+- #41394: NuoCAD lacks the grid preference for visible crossings
+- #41412: NuoCAD lacks names given by the caller for sketch curves
+- #41181: NuoCAD lacks sketch groups
+- #41658: NuoCAD lacks snaps to other sketches
+- #41820: NuoCAD lacks a window for Blend Surface (NuoCAD's is a command only)
+- #40690: NuoCAD lacks a window for Loft (NuoCAD's loft is a command only)
+- #39962: NuoCAD lacks points of a 3D sketch placed by parameters, and Paste
+- #38907: NuoCAD lacks Look At along edges and curves (view.normal_to)
+- #40232: NuoCAD lacks Curvature Comb and Minimum Radius
+- #39007: NuoCAD lacks Cut in a sketch (Copy, Cut, Paste)
+- #38556: NuoCAD lacks Sketch Scale
+- #37931: NuoCAD lacks Export Current View as DXF
+- #36981: NuoCAD lacks timeline Copy and Paste (Paste New copies a whole component and rebinds every reference, src/ops/pastenew.ts)
+- #37560: NuoCAD lacks hidden placements and browser folders (NuoCAD hides bodies only)
+
+**Solids**
+
+- #36701 #42993 #42776 #37776 #41610 #41160 #37143 #40989 #40946 #37865: Offset Face
+- #43487 #39764 #41712 #40216 #40263 #41576 #38774 #40323 #37608: Joints
+- #37329 #39916 #38010 #41392 #38960 #41130: Variable fillets
+- #43520 #41168 #38349: Gusset
+- #40449 #42937 #39204: Pattern on Path
+- #43521 #42891: Scale
+- #42217 #37748: Align
+- #43556 #41345: Delete Face
+- #41323 #36014: Guide rails of lofts
+- #41695 #33860: Press Pull
+- #41467 #41466: Free Move
+- #42211 #41177: Offset Face and Draft
+- #43901: Sheet metal and perforated bodies
+- #37751: Move by position and orientation in a chosen frame; NuoCAD's Move has translate and one turn
+- #44634: Move's drag arrows on bodies
+- #44658: A design's own units (document.units); NuoCAD is in millimetres only
+- #43380: `after` (a fillet put in at an earlier place) and edges as of an earlier step need steps inserted into the timeline, which NuoCAD has not
+- #44605: Several designs in the tabs of one window; NuoCAD has one design per page (src/ui/viewTurns.ts keeps one view)
+- #44484: To Object on curved faces, and revolve to an object
+- #43439: To Object on a face that is not parallel to the sketch
+- #43804: Transform Face
+- #43190: Designs in other units, and timeline.add
+- #39772: Offset of a whole solid; surface.offset works on sheets. Rule to keep: refuse a solid shrunk past its middle
+- #39431: Replace Face
+- #43064: Emboss on spheres, cones and tori; NuoCAD refuses these faces
+- #42698: Corners of mesh bodies as picks
+- #43017: Remembered dialog values
+- #42835: Welded parts
+- #42455: Split Face
+- #39765: Split Face as a member of a pattern
+- #36955: The warning of a sealed cavity after a cut; NuoCAD has no such warning at all. Upstream's rule: name the cavity, let the user accept it, drop the warning when a later step opens it
+- #42584: Captured positions
+- #42571: Fillet with fit: reduce
+- #42495: Extrude To Next
+- #42914: Offset, Transform and Replace Face. Rule to keep for that port: refuse a face move that leaves a fillet behind
+- #39331: Joints and captured positions
+- #42884: Copies of components by Move; occurrence.copy and component.paste_new are commands of their own
+- #42265: Delete Face and picks on imports without a mesh
+- #42865: As #42914, for copies in a pattern or mirror
+- #41945: Fillet and chamfer that keep the edges beside them (keep_edges)
+- #41586: Reference edges of a cylinder, and Cone (src/ui/dialogs/PrimitiveDialogs.tsx, "Not ported")
+- #42682: As #42914
+- #41025: A ground shadow that follows the bodies of a preview; NuoCAD's scene has no such shadow
+- #41479: Free Move's assisted turns
+- #39534: Sheet metal: splitting a bent sheet
+- #42076: Print faces of a body
+- #35968: Guide rails of lofts and sweeps
+- #41896: Patterns of components
+- #41379: Copies of picked features by Move
+- #40708: Drawing cosmetic threads in the view
+- #34784: Curvature fillets
+- #39777: Reference edges of holes
+- #37763: Move's drag handles and their steps
+- #39056: Text in sketches (sketch.text)
+- #39754: As #36955
+- #40375: Pattern To Object
+- #40165: Reference edges of holes and cylinders
+- #36441: Fillet of two faces
+- #38993: Designs in other units
+- #39518: Several designs in tabs
+- #37407: keep_edges on chamfers
+- #37390: Growing a solid by an offset
+- #36394: Parting Draft
+- #34360: Move's gizmo
+- #40736: Draft
+- #37745: Corner setbacks of fillets
+
+**Surfaces**
+
+- #34709 #39454: Midsurface is not ported
+- #41889 #37870: Edit Face is not ported
+- #37648: NuoCAD's extrudes, solid and surface, have no start offset (cadops.ts:11736 'is not ported'): start_offset and from (point, plane, construction point or sketch point)
+- #43481: Inset Surface is not ported
+- #41773: Offset of a curve along a surface (surface.offset_curve) is not ported
+- #38234: Patches with continuity g2 against a face are refused (this OpenCascade build's filling fails on G2); upstream's reply field tangent_corners goes with them
+- #42688: Surface Morph is not ported
+- #40629: NuoCAD has no window for the surface commands (src/ui has none): only options in windows were added
+- #39219: extend: true on surface.fillet and surface.chamfer is refused as not supported yet (surfaceshape.ts:227)
+- #36537: Matching a target in another component: cross-component references wait for step A2
+- #42049: Extending a trimmed edge of a curved face is refused as not supported yet (replicad.ts extendFace); mode law builds a strip off any edge
+- #40628: NuoCAD has no window for the surface commands (src/ui has none): Back to Bounds and Extend the target too
+- #42033: surface.boundary takes sketch curves, not body edges with continuity
+- #42954: mutual trim's extend, and trim with a list of sheets, are not ported: the end that stops short
+- #36233: mutual trim's extend, and trim with a list of sheets, are not ported: growing both surfaces
+- #41718: A loft that starts from a body's edge chain is not ported
+- #41838: Rebuild Surface and Edit Face are not ported
+- #42100: mutual trim's extend, and trim with a list of sheets, are not ported: parts the next sheet passes by
+- #37365: Edit Face and Rebuild Surface are not ported
+- #40657: mutual trim's extend, and trim with a list of sheets, are not ported: warning when an extended sheet ends on nothing
+- #37918: A loft that starts from a body's edge is not ported
+- #34892: New command surface.convert_to_nurbs; NuoCAD has no Convert to NURBS
+- #37839: mutual trim's extend, and trim with a list of sheets, are not ported: every end of a folded sheet
+- #38978: Shortening a tangent strength of 1 where the surface would fold needs surface.boundary through body edges with continuity and strength
+- #40631: NuoCAD has no window for the surface commands (src/ui has none): the Fullness field
+- #37867: The message belongs to upstream's Copy with a face selected, which NuoCAD does not offer
+- #38160: Check Machinability is not ported
+- #40496: Patch from 3D sketch loops (profiles_3d) is not ported: no such parameter in src/
+
+**Files, meshes, components, parameters and history**
+
+- #43735 #44281 #44285 #37923 #43122 #41131 #42496 #42832 #41581 #41580 #38271 #39791 #41477 #39828 #37795 #38854 #36744 #40424 #40077 #40408: saved results of a design and the comparison with an older version's (NuoCAD replays every design)
+- #43749 #40337 #43367 #42956 #43205 #38152 #40378 #41848 #42175 #40259 #42026 #42157 #39825 #37980 #39685 #39174 #39168 #39177 #35947: joints, motion studies and dragging of assemblies
+- #43477 #40104 #42460 #37342 #41331 #38706 #38612 #38971 #38912 #38246 #39748 #39465: linked designs (NuoCAD links STEP files only)
+- #42901 #42171 #42556 #40798 #42680 #43262 #42949 #42881 #42646 #42743 #42167 #42018: fasteners, standard parts and gears
+- #43020 #40191 #43020 #42631 #42798 #40015 #36660 #38467: drawings
+- #40298 #40099 #41390 #38781 #40319 #39592: several designs open in tabs of one window
+- #43729 #43301 #43396 #42653 #38939: PMI: tolerances, datums and annotations
+- #43171 #42838 #43536 #43357 #39020: Extract to File
+- #42294 #34086 #40602 #34083 #35433: OpenUSD import and export
+- #41853 #41225 #40660 #41136 #39745: mesh.convert with method reconstruct
+- #43386 #42966 #42970 #39705: STEP XML (.stpx) and the work instructions of AP242 edition 4
+- #43392 #42009 #41116 #39680: sheet metal
+- #43828 #43652 #43237: end plates
+- #40278 #41026 #40505: FreeCAD import
+- #41844 #40489 #39763: reading a newer version's design with fields it does not know
+- #44043 #43077 #43358: copying and pasting features
+- #42591 #41277 #37486: autosave branch (recovery of unsaved work)
+- #38342 #40544 #36219: Repair Part and healing of imported parts
+- #40696 #41472 #40095: run_script
+- #38263 #39303 #38110: a bill of materials window (NuoCAD has the command assembly.bom only)
+- #42246 #42274 #40215: Revert to Saved and checkpoints
+- #42224 #37490 #37876: configurations
+- #43940 #41648: saved selection of a STEP assembly's parts and links to STEP assemblies read lazily
+- #43647 #40945: units of a design (NuoCAD designs are in mm)
+- #40538 #39623: renaming a body
+- #40575 #36532: wall thickness check
+- #41779 #37659: VRML import
+- #42272 #39521: IGES export
+- #41350 #38938: Paste Bodies and named selections
+- #41280 #39574: point clouds
+- #38084 #36109: sending to a slicer
+- #38670 #37654: Package
+- #38220 #36978: a list of recent designs
+- #43753: GLB export
+- #43841: switching a step off (suppress), which inspect.parameter_variants would then set per variant as suppress?: {feature: bool}
+- #36894: a second 3D view for picked parts
+- #43722: import of .tif elevation maps
+- #42448: export as OpenSCAD code
+- #40089: contact sets
+- #42967: a check of uncertainty names in STEP files
+- #43658: URDF and SDF export
+- #43593: marking the step of a picked face or edge in the timeline
+- #43366: names of single instances (an occurrence is always <component>:<n>)
+- #43615: folders in the timeline
+- #43498: keys for fine steps in value fields
+- #43506: an own list of finishes
+- #42741: one STEP file per part of an assembly
+- #39471: parameters behind a feature's sizes (parameters.change reaches named parameters and sketch dimensions)
+- #41646: a choice of the AP242 edition (NuoCAD writes one)
+- #39659: a window for a component's part properties (component.metadata.set is for agents only today)
+- #42676: hiding a whole component in the browser (NuoCAD has eyes on bodies only)
+- #43189: counting pattern and mirror copies of a part in the bill of materials (src/ops/bom.ts header)
+- #42982: frame members
+- #31874: tool panels described to agents
+- #41664: using a file's own normals: NuoCAD works out the shading itself
+- #40087: the greatest distance from a point to a body (inspect.distance_to_body gives the nearest only)
+- #40227: moment of inertia: the kernel gives none, and about is refused (src/ops/commands/component.properties.ts:101); port axis and vertex with it
+- #36949: a remembered Flat faces choice for the files saved beside the design (NuoCAD writes them with the defaults)
+- #34085: friction and restitution of materials, used only by the OpenUSD physics export
+- #38219: Reduce Mesh
+- #37892: section planes that follow a face, edge or part (NuoCAD's saved planes are fixed)
+- #38958: Paste from Another Design
+- #38198: a file size limit set in Preferences
+- #36379: Component Colors view
+- #38727: notices of what a paste left out: only joints and motion links are left out, which NuoCAD has not
+- #38681: several theme files at once: the picker takes one
+- #38312: Save All
+- #37790: Show in folder
+- #40864: mesh.convert with repair
+- #39660: circuit board import
+- #37655: OBJ export
+- #40488: material library files
+- #36853: picking a parameter into a value field
+- #36799: generators reading tables
+- #36581: body groups
+
+**View, inspect, agents and the app**
+
+- #42628 #38424 #41752 #37397 #36389 #39538 #38952 #39702: Sheet metal
+- #42953 #42210 #42302 #39205: Inspect Holes
+- #42031 #43121 #39852: Joints
+- #40300 #38832 #39206: Sheet metal recognition
+- #42186 #42695 #40834: Frames
+- #43854 #41216: Point clouds
+- #43412 #39631: 3D annotations
+- #43557 #33353: Drawings
+- #43103 #36972: Mouse gestures
+- #43127 #42022: Machinability check
+- #43278 #36463: Contact sets
+- #42086 #42021: Overhang analysis
+- #42161 #38151: Joints in the Browser
+- #40948: Kept measurements: NuoCAD's Measure measures whole bodies; it has no measuring between items and no results panel to keep them in
+- #43794: Look At with a second pick: NuoCAD has no view.normal_to; it only looks at the open sketch
+- #42927: Welds
+- #36402: A visual style per body
+- #43842: Measuring the distance between two items (inspect.measure refuses `items`)
+- #43624: Standard parts
+- #42159: Design tabs and the assistant's document commands
+- #40433: Frames and endplate connectors
+- #43181: Joint animation
+- #44000: Motion studies
+- #44237: Drawings and motion traces
+- #43474: Timeline folders and range selection
+- #36893: Swapping shown and hidden items
+- #43155: Measuring between two faces (`part_offsets` needs inspect.measure with items)
+- #42702: Checkpoints and several open designs in one server
+- #40558: New command inspect.value_at (draft and curvature of a face at a point): NuoCAD has no draft or curvature reading. A candidate of its own, see the report
+- #43253: Joints and Capture Position
+- #39743: 3D annotations (tolerance frames)
+- #40870: The Tab and Slot command
+- #42890: The start page
+- #40706: Zebra analysis
+- #42297: Sections that follow a reference (#37892, in the data area's list)
+- #41922: 2D history of drawings
+- #41000: Undercut analysis
+- #43682: Recover Design
+- #40211: Personal libraries
+- #43390: The number pad for touch and pen
+- #43178: Assembly constraints between work axes and planes
+- #41167: The analyses that take a direction (draft, overhang, accessibility)
+- #43206: Reordering features by dragging in the timeline
+- #41689: run_script and script trials
+- #40285: Notes on the model
+- #40194: Measuring between items, and selectable cut edges and corners (after #40181, selecting a cut face)
+- #42889: Groups in the Browser
+- #42562: A Measure panel for two items and Quick Measurement
+- #41451: A FreeCAD navigation preset
+- #41250: Joints and motion plots
+- #40765: Saved clash checks (new commands assembly.clash_review.*): NuoCAD keeps intended contacts with a reason but no earlier check to compare with. See the report
+- #42120: Thickness analysis
+- #40379: Checkpoints
+- #39110: run_script
+- #40157: Look At a section: needs view.normal_to, which NuoCAD does not have
+- #30082: Custom view navigators
+- #41941: Timeline folders
+- #41332: inspect.measure in NuoCAD has no "not built" answer that names a failed feature; this only widens upstream's
+- #40559: New command inspect.check_body: NuoCAD has no command that checks a body's soundness. A candidate of its own, see the report
+- #40549: A timeline docked at the side
+- #38056: Cosmetic threads in pictures
+- #34084: OpenUSD physics and joints
+- #40410: The material and appearance dialogs take bodies only; steps as bodies there belong to docs/plans/2026-12-25-step-bodies.md
+- #38365: Measuring selected edges (`enclosed` needs inspect.measure with items)
+- #37936: A CATIA navigation preset
+- #40467: Welds; labels in NuoCAD's pictures count only bodies
+- #40253: Library picks
+- #38946: 3D annotations (tolerances)
+- #38982: Section Stack
+- #39022: Draft, accessibility and overhang analyses
+- #38580: Measuring one selected face (`area_moments` needs inspect.measure with items)
+- #39175: Analysis cards
+- #38411: NuoCAD takes no files dropped on the window
+- #37934: Attachments that a face cannot keep: canvas.decal in NuoCAD has no such refusal and no fixed-plane choice
+- #34729: solid.pattern.path is not ported (TODOS.md:1269); when it is, take the new parameter `even_spacing` with it
+
+### IRRELEVANT at ca999a7d (268)
+
+**Sketch**
+
+- #42594 #42486 #38154: Translations
+- #44012 #43714: Upstream's repair of face names on Update Links; NuoCAD's faces are named by step and role
+- #37319 #40423: Convert Mesh in designs saved by older upstream versions
+- #42146: Exactness of upstream's own surface intersection
+- #43594: Upstream's own kernel (a narrow spline loop); NuoCAD extrudes with OCCT
+- #43416: Upstream's saved section records
+- #43230: A warning about upstream's face history; NuoCAD names faces by step and role and has no such history to lose
+- #41340: Upstream finds a projected edge by a saved point; NuoCAD by step and role
+- #42179: Ids with a colon in upstream's window
+- #41998: Upstream's demo
+- #39590: Upstream's own loft surface
+- #41080: Upstream's own kernel cutting along a spline
+- #37804: Speed of upstream's linked designs
+- #40664: A test of upstream's
+- #37991: Upstream's icon check on Windows
+
+**Solids**
+
+- #43441 #34239 #36533 #35206 #44200 #43937 #40600 #38963 #43192 #34935 #42328 #39449 #39006 #34310 #41077 #40927 #41096 #41035 #35641 #39866 #40587 #40667: Geometry of solidcore (fillet and chamfer code only, no change of a command or a rule); NuoCAD builds with OCCT
+- #43251 #41957 #41042 #40528 #40700 #38170 #35858 #41145 #41701 #36781 #34151 #39351 #40851 #41047 #40730 #37596 #40533 #40072: Geometry of solidcore (shell code only, no change of a command or a rule); NuoCAD builds with OCCT
+- #42474 #37838 #40662 #42693 #38744 #40383 #37266 #39428 #36376 #38819 #41039 #40517 #40852 #39227 #40853: Geometry of solidcore (boolean code only, no change of a command or a rule); NuoCAD builds with OCCT
+- #44255 #42924 #41716 #42801 #41003 #40169: Names or files of older upstream versions, or upstream's numbering of pieces on a mesh; NuoCAD numbers by exact positions and has no such files
+- #37440 #37245 #38783 #33226 #41565: Geometry of solidcore (solid code only, no change of a command or a rule); NuoCAD builds with OCCT
+- #44456 #37323 #40093: Picks saved as points; NuoCAD saves a step and a role
+- #43571 #42481 #42097: Shape of outward shell walls in solidcore; OCCT builds these walls itself
+- #44217 #44089: Reads holes from another kernel's body; upstream's own kernel interface
+- #41663 #37030: Streams previews while a size slider is dragged; NuoCAD's size fields have no sliders
+- #42140 #39889: Upstream's own tab menu and folding ribbon on touch
+- #38837 #34097: A refusal inside solidcore for a result it got wrong; NuoCAD checks OCCT's results in its own way
+- #43727: The app's own Chinese fonts
+- #43920: solidcore's join refused the rib; the outline NuoCAD makes is joined by OCCT
+- #33688: Outward shells of bodies with a sealed void in solidcore; the rule (a sealed void stays hollow) is OCCT's offset's business in NuoCAD
+- #42804: Speed of solidcore's shell
+- #41675: Slivers solidcore leaves for a spline outline drawn twice; NuoCAD's profile search drops doubled curves before the kernel
+- #41036: Upstream's stitching of walls that touch; prisms are OCCT's in NuoCAD
+- #41782: A test corpus of upstream's names
+- #34474: A known failing test of the SMLib import
+- #40043: A test only
+- #39073: Speed and early refusal in solidcore's chamfer
+- #40582: solidcore's chamfers on unfolded sheets
+- #35484: Upstream's worker counts and result checks
+
+**Surfaces**
+
+- #42929 #37569: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: its mitre at sweep corners; NuoCAD sweeps with OpenCascade's corner modes
+- #42813: Keeps files saved with an older version of upstream's own match geometry
+- #39116: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: reading back STEP files that SolidCraft itself wrote
+- #40138: An example script of Convert Mesh
+- #43518: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: flatness test of a bent tube's end ring
+- #43072: Speed of upstream's own extension of spline walls
+- #41607: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: patch filling near a round rim
+- #40286: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: trim of a fillet's blend
+- #38191: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: STEP cylinders and cones with a bent seam; OpenCascade reads the exact surface
+- #36277: Speed of upstream's own STEP reader
+- #42142: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: untrim of flat sheets with notches
+- #41869: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: extending a cone that runs to its point. Not run in NuoCAD: its extend has no check for growing a cone past its point
+- #39348: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: cutters that barely cross an edge
+- #35005: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: thickening trimmed discs at large scales
+- #40699: Refactoring and a test, no change of behaviour
+- #38980: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: filling holes of five or more sides
+- #40047: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: thickening patches of five or six sides
+- #40923: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: a regression with crowned patches
+- #40414: Geometry fix in upstream's own kernel; states no rule NuoCAD lacks: stitching a blend whose edges weave
+- #38886: Speed: copies of a body while checking points; NuoCAD has no such copy
+
+**Files, meshes, components, parameters and history**
+
+- #43578 #43526 #44015 #43926 #42177 #41127 #42024 #43204 #43322 #41320 #36445 #38347 #39585 #38062 #37772 #37805 #36865 #39600: threads, caches or memory of upstream's engine and its egui window
+- #43613 #39517 #43135 #42860 #42595 #42493 #42152 #42803 #42674 #40685 #39344 #37801 #40647 #37627: upstream's desktop window, file dialogs, updater or language files
+- #42160 #43707 #43726 #43118 #43352 #41615 #41956 #35900 #40240 #38256 #37168 #39353 #39240: solidcore reading or healing of STEP geometry; NuoCAD reads STEP with OCCT
+- #43433 #43431 #41508 #41029 #40118: upstream's command line and picture server
+- #39794 #43045 #42132 #42162 #40407: upstream's own tests
+- #37327: Windows folders without the right to delete: NuoCAD's app saves through the browser's file handle; only nuocad-mcp renames (src/mcp/files.ts:621)
+- #35568: NuoCAD's log has no limit of 1e9 on reading, so no saved design fails to open for it
+- #36176: upstream's OpenUSD library
+
+**View, inspect, agents and the app**
+
+- #42596 #42850 #42180 #42064 #35355 #39273 #40350 #39034 #39264: Translations
+- #41377 #41103 #41373 #41661 #42092 #41719: Upstream's renderer
+- #37466 #42572 #42626 #41942: Upstream's build
+- #43229 #42013 #42079: Upstream's command-line recipes
+- #43857 #43925 #43125: Upstream's own kernel interface
+- #28860 #39658 #39504: Speed of upstream's file format
+- #44366 #42325: Dependency audit
+- #29013 #28969: Speed of upstream's kernel
+- #43850: NuoCAD's screenshot returns the picture and writes no file, so it cannot overwrite a design
+- #43681: Upstream's command line
+- #43700: Upstream's command line (eval)
+- #43314: Speed of upstream's own document code
+- #43356: Upstream's text drawing on the GPU
+- #43941: NuoCAD's right-click menus of a face, an edge and a body have at most about ten entries (src/ui/viewport/Viewport.tsx:1271)
+- #39578: Speed of saving upstream's own solid format
+- #42094: Upstream's schema code
+- #43247: Flatpak installation
+- #42859: egui's fixed-width labels; NuoCAD's are HTML and wrap
+- #37864: Display meshes of upstream's own kernel
+- #22674: egui's font metrics for Japanese
+- #42449: Windows and network folders of upstream's file scope
+- #40931: OCCT gives the exact distance between two faces (inspect.clearance)
+- #42391: Memory of upstream's own web build
+- #39620: Upstream's OpenGL ES drawing
+- #40689: Upstream's picture files on Windows; NuoCAD returns the picture itself
+- #42131: Upstream's build size
+- #40980: Speed of upstream's edge names; NuoCAD names edges by step and role
+- #42689: Exact area of conic faces in upstream's kernel; OCCT integrates them
+- #42164: NuoCAD's Browser never opens or scrolls its rows to a picked body, so there is nothing to turn off
+- #42332: Upstream's kernel; OCCT integrates conic faces
+- #42521: Upstream's own search for nearest points; NuoCAD takes OCCT's distance, which has no unfinished search to report
+- #42440: One more assistant for upstream's automatic setup; NuoCAD documents the connection for any MCP client
+- #39717: Upstream's Windows updater
+- #36829: Processor use of upstream's start page pictures
+- #37223: Upstream's shader start in Safari
+- #41491: Links to sections in designs saved by upstream before 0.69.0
+- #34608: Speed of upstream's display blocks
+- #40526: Preferences of upstream's built-in assistant
+- #32072: Two more themes of upstream's; NuoCAD has its own set and imports themes (docs/themes.md). See the report
+- #39716: egui's cut-off labels; NuoCAD's dialogs are laid out by the browser
+- #39117: Recognising a torus in upstream's own spline faces; NuoCAD reports the surface type OCCT gives
+- #41447: Upstream's quitting on the desktop
+- #19540: Upstream's UI kit
+- #39683: Refactoring without a change in behaviour
+- #39508: Upstream's Python package
+- #34443: Upstream's own checks
+- #40712: Upstream's tests
+- #41069: Upstream's build and window features
+- #29026: Speed of upstream's kernel calls
+- #28404: Speed of upstream's clearance index; NuoCAD measures with OCCT
+- #41076: Upstream's updater
+- #40537: Upstream's scripts
+- #37553: Upstream's Mac App Store build
+- #37177: Upstream's GPU memory handling

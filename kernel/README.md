@@ -30,7 +30,7 @@ cannot take the solids with it.
 | `wasm` | What JavaScript calls; the other side is `src/kernel/client/` |
 | `xtask` | The build tool |
 | `sketch` | Answers the sketch requests with upstream's solver, which is fetched by commit |
-| `sketch/patches` | NuoCAD's fixes to upstream's solver, one file per issue ("Fixes to upstream's solver" below) |
+| `sketch/patches` | NuoCAD's fixes to upstream's solver, one file per issue; not there while there are none ("Fixes to upstream's solver" below) |
 | `sketch-curves` | The few curve functions the sketch solver needs of upstream's geometry kernel, in front of upstream's crate without that kernel |
 | `wasm-sketch` | The WebAssembly file of the sketch solver, and its clock; the other side is `src/kernel/client/sketch.ts` |
 | `build` | What is fetched and built, not in git: the module, and upstream's source with those fixes |
@@ -126,12 +126,14 @@ kept.
 
 ## Fixes to upstream's solver
 
-| Patch | What it changes | Goes when |
-|---|---|---|
-| `43035-curvature-at-a-splines-end` | Smooth between a line and a cubic spline is met to about 1e-9 mm instead of 5e-6 mm | the pin has the fix of [#43035](https://github.com/tangency-labs/solidcraft/issues/43035) |
-| `43036-one-block-per-offset-piece` | A dimension on the copy of an offset whose distance is held no longer takes eight times as long for twice the lines (where the offset's own distance is only measured, it stays one block) | the pin has the fix of [#43036](https://github.com/tangency-labs/solidcraft/issues/43036) |
+There are none at this pin. The two there were, a smooth join to a cubic spline and the time a dimension on an offset's copy
+takes, came with solidcraft's own fixes ([#43035](https://github.com/tangency-labs/solidcraft/issues/43035),
+[#43036](https://github.com/tangency-labs/solidcraft/issues/43036)); `scripts/kernel/sketch/requests.ts` still checks both.
 
-`solver-source.sh` applies them in the order of their names to the commit that `sketch/Cargo.toml` names. A patch that
+A fix that cannot wait for a pin move goes into `sketch/patches`, one file per issue, with a row here that says what it changes
+and when it goes.
+
+`solver-source.sh` applies the patches in the order of their names to the commit that `sketch/Cargo.toml` names. A patch that
 upstream has taken, or that does not apply any more, ends the build with its name. The file's name ends up in the debug
 record's build (`SketchBuildInfo.solver`).
 
@@ -150,7 +152,7 @@ Write that into the file in `sketch/patches`, under a head that says why it is t
 NuoCAD's own code here is under the MIT licence ([LICENSE-MIT](LICENSE-MIT)) or the Apache License 2.0
 ([LICENSE-APACHE](LICENSE-APACHE)), at your choice, and so are `src/kernel/generated/` and `src/kernel/client/`.
 `geom-solidcore` is under the Apache License 2.0 alone. The files in `occt/patches` change OCCT and are under its licence
-([README](occt/patches/README.md)). Those in `sketch/patches` change solidcraft's code and hold lines of it, which are under
+([README](occt/patches/README.md)). Any in `sketch/patches` change solidcraft's code and hold lines of it, which are under
 the same two licences as NuoCAD's. What follows other projects is listed in [ATTRIBUTION.md](../ATTRIBUTION.md); their notices are in [NOTICE](NOTICE).
 
 A module built from this contains OCCT (LGPL 2.1 with Open CASCADE's exception), and its folder has the list of all that is

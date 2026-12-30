@@ -4,6 +4,28 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the pin at solidcraft 0.77.0
+
+### Pin moved to ca999a7d (2026-12-30)
+
+**solidcraft commit:** `ca999a7d371d45aae4e5380d6d927442a1d949fd` (2026-12-30, Cargo version 0.77.0), the new
+ledger pin, up from `0b976da3` (0.72.0). Nothing is ported in this step; every ported unit was compared and its decision
+is in its ledger row. The ports that follow from it come in their own commits.
+
+- **The sketch solver** is upstream's at the new pin, without patches: upstream has taken both fixes NuoCAD carried
+  (#43035, the curvature at a spline's end, and #43036, one block per offset piece). The module that translates between
+  NuoCAD's requests and upstream's types is called `solidcraft_adapter.rs` now (`upstream.rs` before).
+- **The catalogue:** 1,289 commands, 42 added and none removed; one feature kind was added (116, Convert to NURBS); the
+  design format went from 102 to 108. Of the new ids, 19 come into scope, among them Check Body, Undercuts, Value at a
+  Point, Export Parts and the measurements kept in the design (`measurement.*`, a new namespace).
+- **Ported units:** 320 rows were reconciled with a note and 21 advanced; the 130 compatibility events are decided and
+  cleared. New keys NuoCAD refuses are listed in the overlay's `rejectedModes`.
+- **The triage:** 1,109 merged pull requests in the areas NuoCAD has: 180 to port, 154 NuoCAD does already, 9 that come
+  with the solver, 498 waiting for a feature NuoCAD lacks, 268 irrelevant, listed in
+  `docs/plans/2026-12-13-ui-port-backlog.md` "Triaged at ca999a7d".
+- **Regenerated at the pin:** the command snapshot and catalogue, the command icons, and the pin facts in the porting
+  guide, `docs/cad-api.md` and `ATTRIBUTION.md`. The theme tokens did not change.
+
 ## v0.20.1 (2026-12-30): saves that no longer lose or damage work
 
 Ported from solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: the `overwrite` parameter of `file.save`. The rest is
