@@ -28,6 +28,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   every command that takes `profiles`. Steps in saved designs recorded no holes and fail as before; picking the region
   again records them. Unlike upstream, NuoCAD never takes the profile that shares most of the curves instead: that can be
   another region.
+- **Surface Match keeps the sheet's other faces** (#36298). Matching one face of a surface body left that face alone; the
+  others now stay, joined to the rebuilt one wherever it still runs along the edge they shared. A warning says where a
+  face came apart, where the rebuilt one crosses another, and where faces were turned over with it.
+  `keep_other_faces: false` leaves the rebuilt face alone. Matches in saved designs keep their result until an edit sets
+  it to true.
+- **Inch STEP files with a compound unit come in at their real size** (#40672). A file whose conversion factor is written
+  as a complex instance came in 25.4 times too small, and so did a foot converted from an inch. Imports in saved designs
+  keep their size until Update Links, which gives them the real one; `keep_units`, or Keep Saved Size in its dialog, leaves
+  it as it was. `component.links` marks such imports `older_units`.
 
 ### Pin moved to ca999a7d (2026-12-30)
 
