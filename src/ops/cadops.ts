@@ -6194,9 +6194,10 @@ export class PilotCadOps implements CadOps {
       return now && this.replayer.edgePlaceOf(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${now.role ?? now.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : [];
     });
     const told = (r: Result<OpResult>): Result<OpResult> => (r.ok && said.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...said] }) : r);
-    // The picks that keep their edge by the name it has now, once where two of them, or one and the edge asked for, are one.
+    // The picks that keep their edge by the name it has now, once where two of the step's picks are one edge; a new pick of
+    // an edge it has is refused as a repeat.
     const now = keys.map((k) => (byNow ? undefined : other.get(k)?.now)), means = keys.map((k, i) => (now[i] ? canonical(now[i]) : k));
-    const kept = new Set(means.filter((_, i) => now[i])), again = means.map((k, i) => kept.has(k) && means.indexOf(k) !== i);
+    const kept = new Set(means.filter((_, i) => now[i])), again = means.map((k, i) => kept.has(k) && means.indexOf(k) !== i && recorded.has(keys[i]!) && recorded.has(keys[means.indexOf(k)]!));
     if (!byNow && !asked.size && (!again.includes(true) || canonical(sent.refs) === canonical(held.refs))) return told(run(params));
     // All read as they are now.
     const edges = (params["edges"] as unknown[]).flatMap((e, i) => (again[i] ? [] : [now[i] ?? e]));
