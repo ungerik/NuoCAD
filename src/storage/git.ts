@@ -566,9 +566,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
       warnings = savedDir.warnings;
     }
 
-    // Tracks of a save before that are still there, left out of this one, are in no commit yet either.
-    const tracks = [...(this.uncommitted.get(target) ?? [])].filter(([name]) => name.startsWith("sessions/") && locator.encoding === "directory" && fs.existsSync(path.join(target, name)));
-    this.uncommitted.set(target, new Map([...tracks, ...digests]));
+    // Tracks and ignored records of a save before that are still there, left out of this one, are in no commit yet either.
+    const left = [...(this.uncommitted.get(target) ?? [])].filter(([name]) => (name.startsWith("sessions/") || REVISION_FILES.includes(name)) && locator.encoding === "directory" && fs.existsSync(path.join(target, name)));
+    this.uncommitted.set(target, new Map([...left, ...digests]));
 
     for (const [rel, bytes] of beside) {
       const abs = assertRepoRelPath(repoReal, rel);

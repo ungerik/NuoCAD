@@ -134,6 +134,9 @@ export function readConfined(rootReal: string, given: string, max: number): { by
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
+/** Ahead of the digest of a file that the folder's ignore rules name (designContents). */
+const IGNORED = "ignored ";
+
 /** What the design at `target` holds, to tell later whether another program changed it: a file's digest, or those of the
  *  records of a project folder (REVISION_FILES), as local Git compares them, and those of its session tracks, as a save
  *  deletes those that are not the design's and writes the others again (the app's save after a mere camera move changes
@@ -163,16 +166,20 @@ function contentsBeside(target: string, written: ReadonlyMap<string, string>): s
     const sessions = path.join(target, "sessions");
     const names = new Set([...written.keys(), ...(fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`) : [])]);
     const rules = ignoreRulesOf(target);
-    const tracks = [...names].filter((name) => name.startsWith("sessions/") && isManagedProjectPath(name)).sort().flatMap((name) => {
-      if (!rules.ignores(name)) return written.size === 0 || written.has(name) ? [`${name}:${digest(name)}`] : []; // came after the save
-      // Opening leaves it out, readable or not. Marked, as a save would delete it once the rule is gone.
+    // Opening leaves out a file the rules name, readable or not. Marked, as a save would delete it once the rule is gone.
+    const marked = (name: string): string => {
+      if (!rules.ignores(name)) return digest(name);
       try {
-        return [`${name}:ignored ${digest(name)}`];
+        return `${IGNORED}${digest(name)}`;
       } catch {
-        return [`${name}:ignored`];
+        return IGNORED;
       }
-    });
-    return [...REVISION_FILES.map(digest), ...tracks].join("|");
+    };
+    const tracks = [...names]
+      .filter((name) => name.startsWith("sessions/") && isManagedProjectPath(name))
+      .filter((name) => written.size === 0 || written.has(name) || rules.ignores(name)) // another came after the save
+      .sort();
+    return [...REVISION_FILES.map(marked), ...tracks.map((name) => `${name}:${marked(name)}`)].join("|");
   } catch {
     return "unreadable";
   }
@@ -187,9 +194,9 @@ function isOwnWork(now: string, before: string | null, project: Project): boolea
   if (was.slice(REVISION_FILES.length).some((part) => own.has(part.split(":")[0]!) && !tracks.has(part.split(":")[0]!))) return false;
   return now.split("|").every((part, i) => {
     const record = REVISION_FILES[i];
-    if (record !== undefined) return part === (own.get(record) ?? "-") || part === (was[i] ?? "-");
+    if (record !== undefined) return part.replace(IGNORED, "") === (own.get(record) ?? "-") || part === (was[i] ?? "-");
     const [name, digest] = part.split(":");
-    return was.includes(part) || own.get(name!) === digest;
+    return was.includes(part) || own.get(name!) === digest!.replace(IGNORED, "");
   });
 }
 

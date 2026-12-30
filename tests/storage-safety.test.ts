@@ -309,6 +309,8 @@ describe("an agent's file.save", () => {
     box(rt.ops);
     const [save, ctx] = [nodeFileHandlers({ root })["file.save"]!, toolContext(rt)];
     await save({ path: "part", format: "directory" }, ctx);
+    fs.writeFileSync(path.join(root, "part/.nuocad-ignore"), "log.jsonl\n"); // its own work also where a rule names it
+    expect((await save({ overwrite: true }, ctx)).error).toBeUndefined();
     box(rt.ops, { name: "Box2" });
     const rename = fs.renameSync;
     const spy = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
@@ -339,18 +341,18 @@ describe("an agent's file.save", () => {
     expect((await save({}, ctx)).error).toMatchObject({ code: "Conflict" });
   });
 
-  it("refuses to delete a track that the folder ignored when the design was opened", async () => {
+  it.each(["sessions/s123.jsonl", "audio.jsonl"])("refuses to delete a file that the folder ignored when the design was opened (%s)", async (name) => {
     const root = folder();
     const { save, open } = agent(root);
     await save({ path: "part", format: "directory" });
     fs.mkdirSync(path.join(root, "part/sessions"));
-    fs.writeFileSync(path.join(root, "part/sessions/s123.jsonl"), "theirs");
-    fs.writeFileSync(path.join(root, "part/.nuocad-ignore"), "sessions/\n");
+    fs.writeFileSync(path.join(root, "part", name), "theirs");
+    fs.writeFileSync(path.join(root, "part/.nuocad-ignore"), "sessions/\naudio.jsonl\n");
     expect((await open("part")).error).toBeUndefined();
     expect((await save({})).error).toBeUndefined();
     fs.rmSync(path.join(root, "part/.nuocad-ignore"));
     expect((await save({})).error).toMatchObject({ code: "Conflict" });
-    expect(read(root, "part/sessions/s123.jsonl")).toBe("theirs");
+    expect(read(root, `part/${name}`)).toBe("theirs");
   });
 
   it.skipIf(process.platform === "win32")("does not wait for a pipe at the path, or in the folder", async () => {
@@ -718,6 +720,9 @@ describe("local Git, beside the user's own work", () => {
     fs.mkdirSync(path.join(repo, "part"));
     fs.writeFileSync(path.join(repo, "part/.nuocad-ignore"), "evidence.jsonl\n");
     await expect(backend.save(loc, project({ "evidence.jsonl": text('{"id":"e1"}\n') }))).rejects.toMatchObject({ code: "IO" });
+    // Nor is it in a commit after another try that leaves it out.
+    const previous = await backend.load(loc);
+    await expect(backend.save(loc, previous.project, { previous })).rejects.toMatchObject({ code: "IO" });
     fs.rmSync(hook);
     // One that doesn't know what is there would delete the record's assets.
     await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict" });
