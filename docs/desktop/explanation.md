@@ -73,7 +73,8 @@ The desktop app remembers storage credentials by default. It reads them back int
 the renderer calls the storage services. Main encrypts `storage-secrets.json` with the system keychain when available.
 Otherwise the app warns that the file is unencrypted and readable only by the user's account. If decryption fails
 and new credentials need saving, main sets the old ones aside in `storage-secrets-unread.json`. On recovery it
-keeps newer sign-ins and skips services disconnected since. Turning off Remember clears both files.
+keeps newer sign-ins and skips services disconnected since. A file that can't even be opened is renamed
+(`storage-secrets-unopened-<id>.json`) and restored the same way. Turning off Remember clears all of them.
 
 ### Why Electron Fuses Are Locked Down
 

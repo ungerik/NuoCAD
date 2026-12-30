@@ -208,6 +208,12 @@ export interface FolderSave {
   readonly digests: ReadonlyMap<string, string>;
 }
 
+/** The assets a save would leave as they are for their name and size (of a link, not known), whose bytes its caller compares
+ *  first (planFolderSave's `damaged`): one changed in place would make the whole project unreadable. */
+export function assetsToCompare(entries: ReadonlyMap<string, Uint8Array>, there: ReadonlyMap<string, number | null>): string[] {
+  return [...entries].filter(([name, bytes]) => ASSET_PATTERN.test(name) && (there.get(name) === null || there.get(name) === bytes.length)).map(([name]) => name);
+}
+
 /** What a save of `entries` into an unpacked folder (or a repository's) writes and deletes. A file NuoCAD doesn't know,
  *  which came with the design, is written only once, where there is none and the folder doesn't ignore its name: it never
  *  replaces a file of the user's, and a design from a stranger can't bring in a `.github/workflows/` file. */
@@ -215,6 +221,8 @@ export function planFolderSave(o: {
   readonly entries: ReadonlyMap<string, Uint8Array>;
   /** The files there now, in the folders of `foldersOf`, and their sizes where known. */
   readonly there: ReadonlyMap<string, number | null>;
+  /** Those of assetsToCompare whose bytes are not the design's. */
+  readonly damaged?: ReadonlySet<string> | undefined;
   /** Whether the folder is a NuoCAD project: only there are stale files deleted. */
   readonly project: boolean;
   readonly ignores: (rel: string) => boolean;
@@ -230,7 +238,7 @@ export function planFolderSave(o: {
   const diff = diffEntries(o.previous, kept);
   // The project's own are written with `force` whatever the digests say, and when someone else deleted them there or
   // changed an asset, whose name says what is in it, so what a save leaves is always a whole project.
-  const damaged = (name: string): boolean => ASSET_PATTERN.test(name) && (o.there.get(name) ?? kept.get(name)!.length) !== kept.get(name)!.length;
+  const damaged = (name: string): boolean => o.damaged?.has(name) === true || (ASSET_PATTERN.test(name) && (o.there.get(name) ?? kept.get(name)!.length) !== kept.get(name)!.length);
   const again = diff.unchanged.filter((name) => isManagedProjectPath(name) && (o.force === true || !o.there.has(name) || damaged(name)));
   const write = orderEntriesForWrite([...diff.added, ...diff.modified, ...again]);
   const stale = (name: string): boolean =>

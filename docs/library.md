@@ -57,7 +57,7 @@ which take `kernel` now, only for a file served from elsewhere. `initReplicadKer
 | `nuocad/replicad` | `initReplicadKernel`, the kernel before NuoCAD's own ("The kernel before"); needs the optional peers `replicad` and `replicad-opencascadejs` | no |
 | `nuocad/kernel.wasm`, `nuocad/sketch-solver.wasm` | The two WebAssembly files, for a host that serves them itself | — |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
-| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
+| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `designContents`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp [design.nuocad \| project-dir \| log.jsonl \| design.sc]`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute & MCP; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/viewer` | `DesignViewer`, an independent read-only React viewport for a snapshot, with camera and display settings and PNG capture | on mount |
@@ -328,8 +328,10 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   analyse}})`. A handler gets the params the runtime checked against the command's schema and the context, and answers
   `{structured, text?, revision?}` (the revision of the design it read or wrote) or `{error}`. The `file` and `external`
   tools are listed only with handlers, and a file-io or external command without one is hidden from `list_commands`
-  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile, onUnsavedRecord, fetch})` from
-  `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root` (`onFile(file, revision)` reports each
+  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, contents, onFile, onUnsavedRecord, fetch})` from
+  `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root` (`contents` takes
+  `designContents(file)` read before opening `file`, so a change made while reading it is caught at the first save;
+  default: what `file` holds when the handlers are created; `onFile(file, revision)` reports each
   `doc.open` and `file.save`: the path, so `nodeStepReader` and `nodeLinkFiles` can take a dynamic `projectDir` getter, and
   the revision the file holds, for `unsaved` below; after `doc.open` of a solidcraft design, which becomes a new design
   without a file, the path is `null`; `onUnsavedRecord()` reports each export evidence record added
@@ -553,8 +555,10 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   conversion is.
   Use `format: "directory"` to create a folder or save into a nonempty folder without a project. Empty folders
   and existing project folders are recognized automatically. A file such as another program's `manifest.json`
-  blocks the save even with that option. **An existing design at the path can be replaced without a prompt,
-  even if it changed on disk.** Choose a fresh path to keep both. The server can write sibling exports
+  blocks the save even with that option. A save never replaces another
+  design, or one that another program changed since it was opened or saved here: it answers `Conflict` and writes nothing,
+  until the call says `overwrite: true`. A host that reads the design file itself passes `nodeFileHandlers` what the file
+  held then (`contents: designContents(file)`, taken ahead of reading it). The server can write sibling exports
   (`also_export`) alongside the design. `doc.open` opens another design.
   The commands `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
   (else the working directory). A `canvas.insert`, `file.insert_step` or `file.insert_mesh` may name an image, a STEP

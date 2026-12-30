@@ -295,8 +295,20 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
   Hidden files and ignored extras are skipped. The default rules cover repository files such as `README.md`.
   `.nuocad-ignore` adds gitignore-style patterns. They cannot hide a design's hashed assets.
 - Write changed assets first, then sidecars and preview, then the log and manifest, then remove stale entries.
-  Node uses temporary files and renames. A missing or differently sized asset is written again. A same-size
-  edit can escape this check and fail hash validation at the next open (see [TODOS.md](../../TODOS.md#p2--file-storage)).
+  Node uses temporary files and renames. An asset that is missing or holds other bytes than the design's is
+  written again, as one left damaged would make the project unreadable. Each save reads the assets in the folder for
+  that, also those of an unchanged size (since 2026-12-30); browser folder saves re-check the folder token afterwards.
+  An asset that is a symbolic link is replaced with a file of its own, unless it points into `.git/` (as git-annex links do).
+- A local Git save asks Git first which files its ignore rules leave out (`git check-ignore`), including a `.gitignore`
+  that the save itself brings along. If one of the save's own
+  files is among them, such as `preview.png` under a rule `*.png`, the save is refused with the rule's name and nothing
+  is written. Files that Git tracks already are saved whatever the rules say, and so are session tracks asked for.
+  Template files never replace the design's own files.
+- When a local Git save wrote its files but the commit failed (a pre-commit hook), the next save there is taken for
+  another try only if it holds every step, note, screenshot, export record and session track of those files (ignored
+  records included). Any other design, also a
+  variant that begins with the same step, is refused with `Conflict`, as the files are in no commit yet. Trying again
+  works only with the same `LocalGitBackend` instance; after a restart, open the files first or pass `force`.
 - The app's **Export on save** writes only beside a local `.nuocad` file. Other destinations report skipped exports.
 
 ---
@@ -427,11 +439,21 @@ need commands for data kept outside the log. Both are tracked in [TODOS.md](../.
 
 | Capability | UI surface | MCP / Agent surface |
 |---|---|---|
-| Save / Open ZIP or directory | File › Save, Save As… and Open… | `file.save` and `doc.open` in `src/mcp/files.ts`. Use `format: "directory"` to create a folder or write into a nonempty one without a project. Another program's manifest blocks the save. An existing design can be replaced without a prompt or revision check. |
+| Save / Open ZIP or directory | File › Save, Save As… and Open… | `file.save` and `doc.open` in `src/mcp/files.ts`. Use `format: "directory"` to create a folder or write into a nonempty one without a project. Another program's manifest blocks the save. A design another program changed since, or another design at the path, is replaced only with `overwrite: true` (see below). |
 | List projects & previews | Open… | Proposed `storage.list` and `storage.preview` |
 | Screenshots & preview | Save As… | Proposed `project.screenshot.*` |
 | Git / GitHub | Open… and Save As… support GitHub. Local Git and history are library features. | Proposed Git commands |
 | Interactive sign-in | Account controls in both dialogs | UI only. A person grants access. |
+
+**An agent's save over a change** *(built 2026-12-30)*. `file.save` remembers what each file or folder held when the open
+design was opened or saved there: a file's SHA-256, or those of a folder's records, as local Git compares them, and of
+its session tracks, noticing files named by `.nuocad-ignore`. A time that changed alone, as a sync service does it, is no
+change. It checks once more right before the first file is written or the target file is replaced. If the contents differ
+now, or the path holds something this design was never opened from or saved to, the save answers `Conflict` and writes
+nothing. A folder save that failed halfway (such as on a full disk) recognizes its own partial writes so it can be tried
+again. `overwrite: true` replaces what is there, which is upstream's parameter and rule for the design's own file. Upstream
+replaces another file without asking and keeps a backup; NuoCAD keeps none, so there it asks as its own dialogs do for a
+taken name. A file read-only on disk is never replaced.
 
 ### 2.5a Signing in *(built 2026-12-27)*
 
@@ -469,7 +491,10 @@ in `src/storage/signIn.ts`; no secret is in the code. Only Google's desktop clie
   system keychain. Without a usable keychain it warns and writes an unencrypted owner-only file. If decryption
   fails, it retries before saving new credentials and can set the old ones aside in `storage-secrets-unread.json`.
   A later successful read restores missing credentials except for services disconnected since. Turning off
-  Remember clears both files. A file that cannot be opened at all is a separate [open case](../../TODOS.md#p2--file-storage).
+  Remember clears all of these files. A file that cannot even be opened (another account's, or without read permission) is
+  renamed to `storage-secrets-unopened-<id>.json` before anything is written in its place, and named in the list of what
+  was set aside. Its sign-ins come back at the first start that can open it
+  (built 2026-12-30). NuoCAD does not change the permission itself.
 - **Disconnect** forgets the sign-in, and ends it at Dropbox, or says that it could not. Microsoft, Google and GitHub end it in the account's settings; Google's
   own way would also cut off NuoCAD on the user's other computers.
 - **UI only**, for want of an agent that could sign in as a person (`TODOS.md`).

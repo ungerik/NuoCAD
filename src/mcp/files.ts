@@ -8,9 +8,10 @@
 // tool: the export read runs without the path, and its file is written there, replacing one already there in one rename
 // (upstream file.export), with an export record (src/project/evidence.ts) kept with the design and written into its file
 // at the next file.save, as the app's exports do. file.save also writes the design's Also save as files beside it
-// (src/project/alsoExport.ts; upstream also_export), their records in the design file it writes.
+// (src/project/alsoExport.ts; upstream also_export), their records in the design file it writes. It never replaces a design
+// that is not as this one was last opened or saved there, unless the call says `overwrite` (upstream file.save).
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import type { LinkFiles, Looked } from "./links.js";
 import path from "node:path";
@@ -20,7 +21,7 @@ import { isSolidcraftFile } from "../solidcraft/file.js";
 import { projectOf, toldOf } from "../solidcraft/report.js";
 import { encodeMaxPng } from "../project/png.js";
 import { applyAutoPreview, PREVIEW_HEIGHT, PREVIEW_WIDTH, screenshotsOf } from "../project/screenshots.js";
-import { directoryUse, loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
+import { directoryUse, ignoreRulesOf, loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
 import { turned } from "../view/cameras.js";
 import { DEFAULT_CAMERA } from "../view/orbit.js";
@@ -28,7 +29,7 @@ import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
 import { imageOf } from "../view/headless.js";
 import { PaintStore } from "../view/paintTextures.js";
-import { LOG_FILE, MANIFEST_FILE } from "../project/tree.js";
+import { entryDigests, isManagedProjectPath, LOG_FILE, MANIFEST_FILE, projectToEntries, REVISION_FILES } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -54,6 +55,9 @@ export interface FileHandlersOptions {
    *  voice notes and assets, a save keeps). Null for a design not saved yet. */
   readonly file?: string | null;
   readonly project?: Project | null;
+  /** What `file` held as its project was read (designContents, taken ahead of reading it), so that a change since then is
+   *  noticed at the first save. Default: what it holds as the handlers are made. */
+  readonly contents?: string | null;
   /** Called whenever file.save wrote the design to a file or doc.open opened one: the design's file from then on, and the
    *  revision it holds. */
   readonly onFile?: (file: string | null, revision: number) => void;
@@ -128,6 +132,78 @@ export function readConfined(rootReal: string, given: string, max: number): { by
   }
 }
 
+const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+/** Ahead of the digest of a file that the folder's ignore rules name (designContents). */
+const IGNORED = "ignored ";
+
+/** What the design at `target` holds, to tell later whether another program changed it: a file's digest, or those of the
+ *  records of a project folder (REVISION_FILES), as local Git compares them, and those of its session tracks, as a save
+ *  deletes those that are not the design's and writes the others again (the app's save after a mere camera move changes
+ *  nothing but the track). Not its time, which a sync service changes alone. Null when a save there replaces no design:
+ *  nothing is there, or a symbolic link, whose file stays as it is. */
+export function designContents(target: string): string | null {
+  return contentsBeside(target, new Map());
+}
+
+/** designContents, with the digests in `written`, by the names in a folder ("" for a file), for what a save just wrote
+ *  there: read again, a change made right after it would count as its own. `rules`: the ignore rules it saved by. */
+function contentsBeside(target: string, written: ReadonlyMap<string, string>, rules = ignoreRulesOf(target)): string | null {
+  const at = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (!at || at.isSymbolicLink()) return null;
+  try {
+    if (!at.isDirectory() && !at.isFile()) return "unreadable"; // a pipe: reading it would wait, or take what is in it
+    if (!at.isDirectory()) return written.get("") ?? digestOf(fs.readFileSync(target));
+    if (!fs.existsSync(path.join(target, LOG_FILE))) return null;
+    const digest = (name: string): string => {
+      const file = path.join(target, name);
+      const own = written.get(name);
+      if (own) return own;
+      const there = fs.statSync(file, { throwIfNoEntry: false });
+      if (there && !there.isFile()) throw new Error(`${name} is no file`);
+      return there ? digestOf(fs.readFileSync(file)) : "-";
+    };
+    const sessions = path.join(target, "sessions");
+    const names = new Set([...written.keys(), ...(fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`) : [])]);
+    // Opening leaves out a file the rules name. Marked, as a save would delete it once the rule is gone.
+    const marked = (name: string): string => {
+      const now = digest(name);
+      return now !== "-" && rules.ignores(name) ? `${IGNORED}${now}` : now;
+    };
+    // An ignored track is in no save's way, so one that can't be read stops none.
+    const markedTrack = (name: string): string => {
+      try {
+        return marked(name);
+      } catch (e) {
+        if (rules.ignores(name)) return IGNORED;
+        throw e;
+      }
+    };
+    const tracks = [...names]
+      .filter((name) => name.startsWith("sessions/") && isManagedProjectPath(name))
+      .filter((name) => written.size === 0 || written.has(name) || rules.ignores(name)) // another came after the save
+      .sort();
+    return [...REVISION_FILES.map(marked), ...tracks.map((name) => `${name}:${markedTrack(name)}`)].join("|");
+  } catch {
+    return "unreadable";
+  }
+}
+
+/** Whether a folder that holds `now` differs from `before` only by files a save of `project` writes (designContents). */
+function isOwnWork(now: string, before: string | null, project: Project): boolean {
+  const was = (before ?? "").split("|");
+  const own = entryDigests(projectToEntries(project));
+  const tracks = new Set(now.split("|").slice(REVISION_FILES.length).map((part) => part.split(":")[0]!));
+  // A track of the design that is gone was deleted by another program.
+  if (was.slice(REVISION_FILES.length).some((part) => own.has(part.split(":")[0]!) && !tracks.has(part.split(":")[0]!))) return false;
+  return now.split("|").every((part, i) => {
+    const record = REVISION_FILES[i];
+    if (record !== undefined) return part.replace(IGNORED, "") === (own.get(record) ?? "-") || part === (was[i] ?? "-");
+    const [name, digest] = part.split(":");
+    return was.includes(part) || own.get(name!) === digest!.replace(IGNORED, "");
+  });
+}
+
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
   const root = fs.realpathSync(options.root);
   /** The design's own file with its directory's links followed, as `inside` resolves a path, so the two compare. */
@@ -142,19 +218,27 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   let current: { file: string | null; project: Project | null } = { file: options.file ? ownFile(options.file) : null, project: options.project ?? null };
   /** Counts the designs doc.open put in place: an export that returns after one must not record into it. */
   let opened = 0;
-  /** Whether a rename to `file` would replace the open design's own file: the same path, or the same file under another
-   *  name (a case variant on a file system that ignores case, as macOS's does). A symbolic link at `file` is replaced,
-   *  not followed, so it is not the design's file. */
-  const isOwnFile = (file: string): boolean => {
-    if (current.file === null) return false;
-    if (file === current.file) return true;
+  /** Whether a rename to `file` would replace `own`: the same path, or the same file under another name (a case variant on
+   *  a file system that ignores case, as macOS's does). A symbolic link at `file` is replaced, not followed, so it is not
+   *  that file. */
+  const isSameFile = (file: string, own: string): boolean => {
+    if (file === own) return true;
     try {
       const at = fs.lstatSync(file);
-      const own = fs.statSync(current.file);
-      return at.dev === own.dev && at.ino === own.ino;
+      const to = fs.statSync(own);
+      return at.dev === to.dev && at.ino === to.ino;
     } catch {
       return false;
     }
+  };
+  const isOwnFile = (file: string): boolean => current.file !== null && isSameFile(file, current.file);
+  /** What each place held (designContents) as the open design was last opened or saved there. */
+  const held = new Map<string, string | null>();
+  if (current.file !== null) held.set(current.file, options.contents === undefined ? designContents(current.file) : options.contents);
+  const hold = (target: string, contents: string | null): void => {
+    // One file can have two names, in another case (isSameFile): the older one's contents are out of date.
+    for (const file of [...held.keys()]) if (isSameFile(target, file)) held.delete(file);
+    held.set(target, contents);
   };
   const refuse = (what: string, pointer: string, got: unknown, recovery = `name a file inside ${root}`): { structured: null; error: ErrorBase } => ({
     structured: null,
@@ -162,6 +246,16 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   });
   const conflict = (what: string, recovery: string): { structured: null; error: ErrorBase } => ({ structured: null, error: { code: "Conflict", what, recovery, sideEffects: "none", context: {} } });
   const refuseReadOnly = (given: string) => refuse(`${given}: the file is read-only on disk, so it is not replaced; name another \`path\``, "/path", given);
+  /** Why a save would lose what is at `target`: another design, or a change made since this one was opened or saved there. */
+  const refuseReplacing = (given: string, target: string) => {
+    const now = designContents(target);
+    if (now === null) return null;
+    const known = [...held].find(([file]) => isSameFile(target, file));
+    if (known?.[1] === now && now !== "unreadable") return null;
+    return known
+      ? conflict(`${given} changed on disk since this design was opened or saved there; nothing was written`, "ask the user which version to keep: save this one under another `path`, or pass overwrite: true to replace the file and lose the other changes")
+      : conflict(`there is already a file or another design at ${given}; nothing was written`, "save under another `path`, or pass overwrite: true to replace what is there, if the user wants that");
+  };
   /** The path resolved inside root, or why not. `exists`: the file itself must exist (its links followed). */
   const inside = (given: string, pointer: string, exists: boolean): string | { structured: null; error: ErrorBase } => {
     const resolved = path.resolve(root, given);
@@ -225,13 +319,13 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
     // A project folder is locked by its log or its manifest, which every save of it replaces.
     const locked = () => (isDirTarget ? [LOG_FILE, MANIFEST_FILE].map((f) => path.join(target, f)) : [target]).some(readOnlyOnDisk);
-    if (locked()) return refuseReadOnly(given);
+    // Once another design is open, `held` is that one's: the check of `opened` below refuses the save.
+    const refusal = () => (locked() ? refuseReadOnly(given) : params["overwrite"] === true || design !== opened ? null : refuseReplacing(given, target));
+    const refused = refusal();
+    if (refused) return refused;
     // The path looked at again after an await: a directory swapped meanwhile (for a link out of the root, say) is
-    // refused, and so is a file made read-only meanwhile.
-    const moved = () => {
-      if (inside(given, "/path", false) !== target) return refuse(`${given}: its directory changed while the design was saved`, "/path", given);
-      return locked() ? refuseReadOnly(given) : null;
-    };
+    // refused, and so is a file made read-only or changed meanwhile.
+    const moved = () => (inside(given, "/path", false) !== target ? refuse(`${given}: its directory changed while the design was saved`, "/path", given) : refusal());
     // The images the canvases show and the STEP and mesh files the imports read go beside the log: a bare log cannot
     // carry them.
     const assets = Object.entries(r.assets ?? {});
@@ -343,6 +437,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       return swapped;
     }
     let writtenBytes: number;
+    let written: ReadonlyMap<string, string>;
+    let savedBy: ReturnType<typeof ignoreRulesOf> | undefined;
     try {
       if (isDirTarget) {
         // Re-verify right before write that `target` was not swapped for a symlink pointing outside `root`.
@@ -355,15 +451,42 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         } catch {
           // Directory does not exist yet; parent dir was verified by `moved()` above.
         }
-        const res = saveDirectory(target, localLocator(target, "directory"), saved);
+        const before = designContents(target);
+        savedBy = ignoreRulesOf(target);
+        let late: ReturnType<typeof moved> = null;
+        let res: ReturnType<typeof saveDirectory>;
+        try {
+          // Packing a large design takes a while: looked at once more, right before the first file is written.
+          res = saveDirectory(target, localLocator(target, "directory"), saved, undefined, undefined, () => {
+            late = moved();
+            if (late) throw new StorageError("Conflict", `${given} changed while the design was saved`);
+          });
+        } catch (e) {
+          if (late) return unstage(), late;
+          // A disk that filled up halfway: what this save did write is no other program's change to the next try.
+          const now = designContents(target);
+          if (now !== null && now !== before && isOwnWork(now, before, saved)) hold(target, now);
+          throw e;
+        }
         writtenBytes = res.totalBytes ?? 0;
+        written = res.entryDigests ?? new Map();
         warnings.push(...(res.warnings ?? []));
       } else {
         const bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
         if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
-        writeAtomic(target, bytes);
+        // Compressing and staging a large design takes a while: looked at once more, right before the file is replaced.
+        const tmp = stage(target, bytes);
+        const late = moved();
+        if (late) {
+          fs.rmSync(tmp, { force: true });
+          unstage();
+          return late;
+        }
+        putInPlace(tmp, target);
         writtenBytes = bytes.length;
+        written = new Map([["", digestOf(bytes)]]);
       }
+      hold(target, contentsBeside(target, written, savedBy));
     } catch (e) {
       unstage();
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
@@ -453,8 +576,10 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     let isContainer: boolean;
     let converted: ReturnType<typeof toldOf> | null = null;
     let over: DesignMark | undefined;
+    let contents: string | null;
     if (fs.statSync(target).isDirectory()) {
       try {
+        contents = designContents(target); // ahead of reading, so a change meanwhile counts
         const loaded = loadDirectory(target, localLocator(target, "directory"));
         project = loaded.project;
         isContainer = true;
@@ -466,6 +591,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       // grown after the check above is refused.
       const file = readConfined(root, path.relative(root, target), MAX_PART_BYTES);
       if ("refused" in file) return refuse(`${given}: ${file.refused === "too large" ? `the file is ${file.size} bytes or more, more than the ${MAX_PART_BYTES} a design file may be` : file.refused}`, "/path", given);
+      contents = digestOf(file.bytes);
       if (isSolidcraftFile(file.bytes)) {
         const c = await ctx.request({ kind: "design.convert", bytes: file.bytes });
         if (c.kind !== "design.converted") return { structured: null, error: c.kind === "failed" ? c.error : unexpected(c.kind) };
@@ -488,6 +614,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // A converted design has no file yet: file.save asks for a path, and the solidcraft file is never written.
     const own = converted ? null : target;
     current = { file: own, project: isContainer ? project : null };
+    held.clear();
+    if (own !== null) held.set(own, contents);
     const revision = r.snapshot.state.revision;
     options.onFile?.(own, revision);
     opened++;
@@ -575,6 +703,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (!r.ok) return { structured: null, error: r.error };
     // A copy without a file: file.save asks for a path.
     current = { file: null, project };
+    held.clear();
     opened++;
     const revision = r.snapshot.state.revision;
     options.onFile?.(null, revision);
@@ -619,7 +748,11 @@ function readOnlyOnDisk(target: string): boolean {
 /** Writes `bytes` beside `target` under a fresh name (created, never followed if something is there) and renames it
  *  over the target, so a failed write never leaves half a file. */
 function writeAtomic(target: string, bytes: Uint8Array): void {
-  const tmp = stage(target, bytes);
+  putInPlace(stage(target, bytes), target);
+}
+
+/** The staged file renamed over `target`, or deleted when that fails. */
+function putInPlace(tmp: string, target: string): void {
   try {
     fs.renameSync(tmp, target);
   } catch (e) {

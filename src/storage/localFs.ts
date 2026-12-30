@@ -13,8 +13,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readDesignFile, readZipPreview, writeProject } from "../project/container.js";
-import { createIgnoreMatcher, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
+import { createIgnoreMatcher, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE, type IgnoreMatcher } from "../project/ignore.js";
 import {
+  assetsToCompare,
   entriesToProject,
   entryDigests,
   foldersOf,
@@ -32,6 +33,7 @@ import {
   PROJECT_EXTENSION,
   ProjectBoundsError,
   projectToEntries,
+  type FolderSave,
   type Project,
 } from "../project/tree.js";
 import { errorText } from "../util/error.js";
@@ -461,15 +463,61 @@ function filesThere(rootReal: string, folders: ReadonlySet<string>): Map<string,
   return out;
 }
 
+/** Whether the asset `rel` in the project at `rootReal` holds `bytes`. One that can't be read doesn't, nor a link, whose file
+ *  may change under its name, unless it leads into .git, as git-annex makes them. */
+function holds(rootReal: string, rel: string, bytes: Uint8Array): boolean {
+  try {
+    const abs = path.join(rootReal, ...rel.split("/"));
+    const target = path.relative(rootReal, fs.realpathSync(abs)).split(path.sep).join("/");
+    if (fs.lstatSync(abs).isSymbolicLink() && !target.startsWith(".git/")) return false;
+    const at = fs.statSync(abs);
+    return at.isFile() && at.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** The ignore rules of the project in a directory, with its own .nuocad-ignore. */
+export function ignoreRulesOf(dirPath: string): IgnoreMatcher {
+  let ignoreFileText: string | null = null;
+  const ignorePath = path.join(dirPath, NUOCAD_IGNORE_FILE);
+  try {
+    const ist = fs.statSync(ignorePath);
+    if (ist.isFile() && ist.size <= MAX_IGNORE_BYTES) ignoreFileText = fs.readFileSync(ignorePath, "utf8");
+  } catch {
+    ignoreFileText = null;
+  }
+  return createIgnoreMatcher({ ignoreFileText });
+}
+
+/** What saveDirectory writes and deletes for `entries` in the directory as it is now, which may not exist yet. */
+export function planDirectorySave(rootReal: string, entries: ReadonlyMap<string, Uint8Array>, options?: SaveOptions): FolderSave {
+  // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
+  const matcher = ignoreRulesOf(rootReal);
+  const there = fs.existsSync(rootReal) ? filesThere(rootReal, foldersOf(entries)) : new Map<string, number | null>();
+  return planFolderSave({
+    entries,
+    there,
+    damaged: new Set(assetsToCompare(entries, there).filter((rel) => !holds(rootReal, rel, entries.get(rel)!))),
+    project: directoryUse(rootReal) === "project",
+    ignores: (rel) => matcher.ignores(rel),
+    previous: options?.previous?.entryDigests,
+    force: options?.force,
+    includeSessions: options?.includeSessions,
+  });
+}
+
 /** Saves an unpacked project directory in write-before-reference order, each file atomically, leaving the user's own files
  *  as they are (planFolderSave). A directory that holds a file of a name NuoCAD would overwrite, but no project, is
- *  refused as a Conflict unless forced. */
+ *  refused as a Conflict unless forced. `beforeWrite` runs once all is ready, right before the first file is written, and
+ *  stops the save by throwing. */
 export function saveDirectory(
   dirPath: string,
   locator: ProjectLocator,
   project: Project,
   options?: SaveOptions,
   confinementRoot?: string,
+  beforeWrite?: () => void,
 ): SavedState & { readonly writtenPaths: readonly string[]; readonly removedPaths: readonly string[] } {
   let entries: Map<string, Uint8Array>;
   try {
@@ -491,50 +539,23 @@ export function saveDirectory(
     throw new StorageError("Forbidden", `${dirPath} escapes ${confinementRoot}`);
   }
 
-  const use = directoryUse(rootReal);
   if (!options?.force) {
     const now = directoryToken(rootReal);
     if (options?.previous?.revisionToken && now !== undefined && now !== options.previous.revisionToken) {
       throw new StorageError("Conflict", `${dirPath} changed on disk since it was loaded`, { remoteRevision: now });
     }
-    if (use === "foreign") throw new StorageError("Conflict", `${dirPath} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
+    if (directoryUse(rootReal) === "foreign") throw new StorageError("Conflict", `${dirPath} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
   }
 
-  // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
-  let ignoreFileText: string | null = null;
-  const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
-  try {
-    const ist = fs.statSync(ignorePath);
-    if (ist.isFile() && ist.size <= MAX_IGNORE_BYTES) ignoreFileText = fs.readFileSync(ignorePath, "utf8");
-  } catch {
-    ignoreFileText = null;
-  }
-  const matcher = createIgnoreMatcher({ ignoreFileText });
-
-  const plan = planFolderSave({
-    entries,
-    there: filesThere(rootReal, foldersOf(entries)),
-    project: use === "project",
-    ignores: (rel) => matcher.ignores(rel),
-    previous: options?.previous?.entryDigests,
-    force: options?.force,
-    includeSessions: options?.includeSessions,
-  });
-
+  const plan = planDirectorySave(rootReal, entries, options);
+  beforeWrite?.();
   for (const rel of plan.write) {
     const abs = path.join(rootReal, ...rel.split("/"));
     // Guard against intermediate symlink directories escaping `rootReal`.
     assertConfinedWritePath(rootReal, rel);
     const bytes = entries.get(rel)!;
     // Content-addressed immutable assets: skip rewrite only if on-disk bytes match identically.
-    if (rel.startsWith("assets/") && fs.existsSync(abs)) {
-      try {
-        const existing = fs.lstatSync(abs);
-        if (existing.isFile() && existing.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0) continue;
-      } catch {
-        // Fall through to write
-      }
-    }
+    if (rel.startsWith("assets/") && holds(rootReal, rel, bytes)) continue;
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     writeFileAtomic(abs, bytes);
   }

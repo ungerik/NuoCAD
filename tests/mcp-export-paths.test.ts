@@ -490,17 +490,18 @@ describe("Also save as from the MCP server's file.save", () => {
   // The same for a design saved as a folder: a rename would replace its locked log just as it would a locked .nuocad.
   it("never replaces a project folder whose log is read-only on disk", async () => {
     const { dir, tools, ctx } = await plate();
-    const save = () => callTool(tools, "file", { id: "file.save", params: { path: "plate", format: "directory" } }, ctx);
+    const save = (more: object = {}) => callTool(tools, "file", { id: "file.save", params: { path: "plate", format: "directory", ...more } }, ctx);
     expect((await save()).isError).toBeFalsy();
     const log = path.join(dir, "plate", "log.jsonl");
     fs.writeFileSync(log, "kept");
     fs.chmodSync(log, 0o444);
-    const r = await save();
+    // Nor when told to replace a changed design, which this one is too.
+    const r = await save({ overwrite: true });
     expect(r.isError).toBe(true);
     expect(JSON.stringify(r.structured)).toContain("read-only on disk");
     expect(fs.readFileSync(log, "utf8")).toBe("kept");
     fs.chmodSync(log, 0o644);
-    expect((await save()).isError).toBeFalsy();
+    expect((await save({ overwrite: true })).isError).toBeFalsy();
   });
 
   // Two saves sent together run one after another: the first makes its Also save as files (held here once its export is

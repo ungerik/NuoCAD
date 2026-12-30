@@ -179,8 +179,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
        saves need a host-controlled list of destinations. The host holds the credentials and should decide where an
        agent can send a design. The library already exposes listing, previews, branches, history and opening a commit.
        MCP storage operations cover local files and folders.
-     - **Check before replacing a design** (`src/mcp/files.ts`). Open a file or project directory, change it on disk
-       and call `file.save` at that path. It replaces the existing design without asking, losing the other edits.
   2. **Signing in and storage hosts**
      - Google Drive shows only the designs NuoCAD saved there. Opening one that got there another way (shared by someone,
        uploaded by hand) needs the Google Picker, whose API the owner's project has on (project number 507501471954); it
@@ -218,20 +216,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
        commit directly from the app. Each needs its own connection and conflict handling.
      - Write a user guide for saving and opening. Walk through choosing a destination, connecting, recovering from
        a conflict and moving to another place. The README gives only a quick start.
-  5. **Folder and local Git saves**
-     - Change an asset by hand without changing its size, then save an edit to the open folder project.
-       `planFolderSave` (`src/project/tree.ts`) skips the asset. Opening then fails because its hash differs
-       from its name. Check the contents before reusing a possibly changed asset.
-     - In the library's `LocalGitBackend` (`src/storage/git.ts`), put `*.png` in the repository's `.gitignore`
-       and save a project with a preview for the first time. `git add` fails after files have been written.
-       Detect the conflict before writing so the working tree is left intact.
-     - Make a pre-commit hook fail while saving one variant. With the same `LocalGitBackend` instance, save a
-       second variant with the same first step and no `previous` at that path. It replaces the uncommitted files.
-       Distinguish a retry from a different variant so the first can still be recovered.
-  6. **Unreadable credentials** (`src/electron/secrets.ts`). With other sign-ins saved, make `storage-secrets.json`
-     unreadable (mode `000`), start the app, connect a service and disconnect it. The file and the other sign-ins
-     can be lost. Rename the file aside when it cannot even be opened so recovery does not require reading it first.
-  7. **Deployment order**. Merge two versions close together and verify that both publish and deploy in order.
+  5. **Local Git folder saves** (`src/storage/git.ts`)
+     - A folder save that stops halfway (for example on a full disk) is refused with `Conflict` on the next try until
+       `force: true` is passed; nothing is lost. Reproduce: fail `saveDirectory` after it writes `log.jsonl` and before
+       `LocalGitBackend.save` records the uncommitted digests, then retry `save` without `force`.
+     - As before, an uncommitted `log.jsonl` ignored and then edited by hand can be replaced by another variant.
+       Reproduce: after a failed pre-commit hook on a folder save, list `log.jsonl` in `.nuocad-ignore`, edit
+       `log.jsonl` by hand, and call `save` with another variant and no `previous`.
+  6. **Deployment order**. Merge two versions close together and verify that both publish and deploy in order.
      The queue in `.github/workflows/deploy.yml` should leave the newest site live even when builds differ in duration.
 - **Priority** P2. **Effort** S–M per item.
 

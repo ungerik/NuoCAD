@@ -6,18 +6,20 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newProject } from "../src/project/container";
+import { assetName, newProject } from "../src/project/container";
+import { writeFolder } from "../src/storage/folder";
 import { nuocadTools } from "../src/mcp/tools";
 import { ago, copyWritten, offerRecovery, recoverDesign, startAutosave, useRecovery } from "../src/ui/autosave";
 import { CadRuntime } from "../src/runtime/runtime";
 import { appRecoveryHandlers } from "../src/ui/agent/recovery";
 import { RecoveryWindow } from "../src/ui/dialogs/RecoveryWindow";
-import { newDesign, saveDesign, setFileIO, type FileIO } from "../src/ui/file";
+import { newDesign, saveCommand, saveDesign, setFileIO, type FileIO } from "../src/ui/file";
 import type { CopyStore, KeptCopy, KeptDesign } from "../src/ui/keptCopies";
 import { pruneLinkHandles, setLinkHandles, TAB } from "../src/ui/linkHandles";
 import { configurePrefsStorage, setPref } from "../src/ui/prefs";
-import { useStorageUI } from "../src/ui/storage";
+import { useStorageUI, type FolderPlace } from "../src/ui/storage";
 import { openRevision, unsaved, useStore } from "../src/ui/store";
+import { memoryFolder } from "./folder-support";
 import { connected, mutated } from "./ui-support";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -375,6 +377,42 @@ describe("recovering", () => {
     useStorageUI.getState().setCurrentSaved(null);
     await recoverDesign(c.id);
     expect(useStorageUI.getState().currentSaved).toEqual(saved);
+  });
+
+  // A folder's place holds what was there, so a change made since the crash is noticed, and a damaged asset mended.
+  it("saves back to its folder, and asks first when that was changed since", async () => {
+    const step = new TextEncoder().encode("ISO-10303-21;");
+    const asset = assetName(step, "step");
+    const picked = memoryFolder();
+    const dir = Object.assign(picked.handle, { queryPermission: async () => "granted", requestPermission: async () => "granted" });
+    const project = { ...newProject('{"schema":1}\n'), files: new Map([[asset, step]]) };
+    const { files: _, ...written } = await writeFolder(dir, "part", project);
+    const place = { kind: "folder", dir, saved: structuredClone(written) } satisfies { kind: "folder" } & FolderPlace;
+    const asked: string[] = [];
+    vi.stubGlobal("confirm", (q: string) => (asked.push(q), false));
+    try {
+      const recovered = async () => {
+        const c = await afterCrash({ project });
+        kept.copies.set(c.id, { ...c, place });
+        await offerRecovery();
+        expect(await recoverDesign(c.id)).toMatchObject({ warnings: [] });
+        setFileIO(null); // the app's own Save
+        const saved = await saveCommand();
+        setFileIO(io);
+        return saved;
+      };
+      picked.files.set(asset, step.map((b, i) => (i === 0 ? b ^ 1 : b)));
+      expect([await recovered(), asked]).toEqual([true, []]);
+      expect(picked.files.get(asset)).toEqual(step);
+      expect(new TextDecoder().decode(picked.files.get("log.jsonl"))).toContain("solid.box");
+      // The place of this copy is the one from before that Save: the folder holds newer work.
+      const newer = picked.files.get("log.jsonl");
+      expect([await recovered(), asked]).toEqual([false, [expect.stringContaining("was changed or saved there meanwhile")]]);
+      expect(picked.files.get("log.jsonl")).toBe(newer);
+    } finally {
+      vi.unstubAllGlobals();
+      useStorageUI.getState().setCurrentSaved(null);
+    }
   });
 
   it("keeps the file handles that a copy's linked files need", async () => {
