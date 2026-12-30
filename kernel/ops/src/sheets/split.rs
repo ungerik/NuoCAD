@@ -8,7 +8,7 @@ use super::{ByPart, Op, Source, distinct};
 use crate::extended::{centre_of, reach_past};
 use crate::fault::{Explain, Result, not_built};
 use crate::limits::incomplete_curve;
-use crate::measure::area_of;
+use crate::measure::{area_of, volume_of};
 use crate::names::{faces_named, named_topology};
 use crate::parts::{faces_of, inside_point, size_of, solid_count, together};
 use crate::screws::{SCREW_FUZZY_MM, has_screws};
@@ -18,7 +18,7 @@ use nuocad_kernel_geom::js::{hypot, number};
 use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::profile;
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, scale, sub, unit_or_zero};
-use nuocad_kernel_occt::{Integration, Kind, Shape, Shapes, Splitter};
+use nuocad_kernel_occt::{Kind, Shape, Shapes, Splitter};
 use std::collections::HashMap;
 
 /// How much smaller or larger all pieces together may be than what they were cut from, as a share of it.
@@ -269,7 +269,7 @@ impl Whole<'_> {
     fn size_of(&self, pieces: &[Piece]) -> Result<f64> {
         let mut sum = 0.0;
         for p in pieces {
-            sum += if self.solid { p.shape.volume_by(Integration::FixedOrder)?.0 } else { area_of(&p.shape)? };
+            sum += if self.solid { volume_of(&p.shape)?.0 } else { area_of(&p.shape)? };
         }
         Ok(sum)
     }
@@ -442,7 +442,7 @@ fn split_shape(source: Source, cuts: &[CutWith], sides: Option<&[String]>, op: O
     let mut lumps = Vec::new();
     for cell in cells {
         for Piece { shape, roles } in cell.pieces {
-            let (size, center) = if whole.solid { shape.volume_by(Integration::FixedOrder)? } else { (area_of(&shape)?, centre_of(&shape)?) };
+            let (size, center) = if whole.solid { volume_of(&shape)? } else { (area_of(&shape)?, centre_of(&shape)?) };
             lumps.push(Lump { shape, roles, key: cell.key.clone(), size, center });
         }
     }

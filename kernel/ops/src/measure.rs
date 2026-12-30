@@ -4,53 +4,93 @@
 use crate::body::Body;
 use crate::fault::{Explain, Result};
 use crate::parts::{edges_of, faces_of, open_edge_count, solid_count};
-use crate::screws::{has_screws, is_screw};
+use crate::screws::is_screw;
 use nuocad_kernel_api::{Bounds, Measures, Vec3};
 use nuocad_kernel_geom::js::hypot;
 use nuocad_kernel_occt::{Integration, Kind, Shape, Surface, compound, vertex};
 
-/// The relative error the adaptive integration runs to on a body with a free-form face.
+/// The relative error Gauss-Kronrod integration runs to.
 const MEASURE_EPS: f64 = 1e-9;
-/// The same over the walls of a helical sweep.
+/// The adaptive integration's over the walls of a helical sweep.
 const SCREW_MEASURE_EPS: f64 = 1e-7;
+/// The same in a body with other rational walls. It also sets how many points OCCT takes across a knot span, where it
+/// refines no further: at 1e-7 too few for an arc of 120 degrees of degree 2.
+const RATIONAL_MEASURE_EPS: f64 = 1e-9;
 
-/// The volume and the centre of mass. OCCT's fixed-order integration is exact on analytic faces and on a loft's untrimmed
-/// patches, close on a rational spline, and off by about 1e-5 over other free-form walls, which Gauss-Kronrod gets right.
-/// The walls of a helical sweep take the adaptive integration, which is off by up to 13 % over an extruded spline: a body
-/// with such walls has its other free-form faces integrated apart, as in a body without them.
-pub fn volume_of(shape: &Shape) -> Result<(f64, Vec3)> {
-    let faces = faces_of(shape)?;
-    // Per face, what it is.
-    let (mut free, mut patch, mut rational, mut helical) = (vec![false; faces.len()], vec![false; faces.len()], false, false);
-    for (k, f) in faces.iter().enumerate() {
-        if is_screw(f)? {
-            helical = true;
-        } else if !f.surface()?.is_analytic() {
-            free[k] = true;
-            patch[k] = is_untrimmed_patch(f)?;
-            rational |= f.surface()? == Surface::Spline && f.spline()?.rational;
+/// How a face is integrated.
+#[derive(Clone, Copy, PartialEq)]
+enum Wall {
+    Analytic,
+    /// A helical or rational spline: OCCT's adaptive integration, which is right over the analytic faces beside it too.
+    Spline,
+    /// One polynomial patch with its own four sides, over which fixed order is right to rounding.
+    Patch,
+    Free,
+}
+
+/// What each face is, whether one is rational and not helical, and the relative error of the adaptive integration.
+struct Walls {
+    of: Vec<Wall>,
+    rational: bool,
+    within: f64,
+}
+
+impl Walls {
+    fn of(faces: &[Shape]) -> Result<Self> {
+        let (mut of, mut rational) = (Vec::with_capacity(faces.len()), false);
+        for f in faces {
+            let surface = f.surface()?;
+            of.push(if surface.is_analytic() {
+                Wall::Analytic
+            } else if is_screw(f)? {
+                Wall::Spline
+            } else if surface == Surface::Spline && f.spline()?.rational {
+                rational = true;
+                Wall::Spline
+            } else if is_untrimmed_patch(f)? {
+                Wall::Patch
+            } else {
+                Wall::Free
+            });
         }
+        Ok(Self { of, rational, within: if rational { RATIONAL_MEASURE_EPS } else { SCREW_MEASURE_EPS } })
     }
-    let rest = if rational || free == patch { Integration::FixedOrder } else { Integration::GaussKronrod(MEASURE_EPS) };
-    if !helical {
-        if rest == Integration::FixedOrder {
-            return Ok(shape.volume_by(rest)?);
+
+    fn has(&self, wall: Wall) -> bool {
+        self.of.contains(&wall)
+    }
+}
+
+/// The volume and the centre of mass. OCCT's fixed-order integration is exact on a loft's untrimmed patches, and off by
+/// about 1e-5 over other free-form walls, which Gauss-Kronrod gets right. Helical and rational walls (a sweep's, a fillet's,
+/// those of a STEP file) take the adaptive integration: over a trimmed one fixed order is off by up to 23 % of the volume,
+/// and Gauss-Kronrod takes seconds a face. The adaptive one is off by up to 13 % over an extruded spline, so a body with such
+/// walls has its other free-form faces integrated apart, as in a body without them.
+pub fn volume_of(shape: &Shape) -> Result<(f64, Vec3)> {
+    // Each as often as the shape holds it.
+    let faces = shape.explore(Kind::Face)?;
+    let walls = Walls::of(&faces)?;
+    let (adaptive, gauss_kronrod) = (Integration::Adaptive(walls.within), Integration::GaussKronrod(MEASURE_EPS));
+    let rest = if walls.has(Wall::Free) { gauss_kronrod } else { Integration::FixedOrder };
+    let by_spline = walls.has(Wall::Spline);
+    if !by_spline {
+        if !walls.has(Wall::Free) {
+            return Ok(shape.volume_by(Integration::FixedOrder)?);
         }
-        // Whether it holds one of its faces a second time, which its list of faces does not show.
-        if !patch.contains(&true) || shape.explore(Kind::Face)?.len() != faces.len() {
+        if !walls.has(Wall::Patch) {
             return whole_by_gauss_kronrod(shape);
         }
-    } else if !free.contains(&true) {
-        return Ok(shape.volume_by(Integration::Adaptive(SCREW_MEASURE_EPS))?);
+    } else if !walls.has(Wall::Free) && !walls.has(Wall::Patch) {
+        return Ok(shape.volume_by(adaptive)?);
     }
     // What some of the faces add is the signed volume between them and a point, and both parts must take it from the same
     // one: OCCT takes it from the mean of a shape's vertices, so each part also holds those of the faces it leaves out.
-    let (first, how, others) =
-        if helical { (free, rest, Integration::Adaptive(SCREW_MEASURE_EPS)) } else { (patch, Integration::FixedOrder, Integration::GaussKronrod(MEASURE_EPS)) };
+    let is_first = |w: &Wall| *w == Wall::Patch || (by_spline && *w == Wall::Free);
+    let (how, others) = if by_spline { (rest, adaptive) } else { (Integration::FixedOrder, gauss_kronrod) };
     let apart = |firsts: bool, how: Integration| -> Result<(f64, Vec3)> {
         let (mut own, mut corners) = (Vec::new(), Vec::new());
-        for (f, is_first) in faces.iter().zip(&first) {
-            if *is_first == firsts { own.push(f.clone()) } else { corners.extend(f.explore(Kind::Vertex)?) }
+        for (f, w) in faces.iter().zip(&walls.of) {
+            if is_first(w) == firsts { own.push(f.clone()) } else { corners.extend(f.explore(Kind::Vertex)?) }
         }
         Ok(compound(own.iter().chain(&corners))?.volume_by(how)?)
     };
@@ -61,15 +101,18 @@ pub fn volume_of(shape: &Shape) -> Result<(f64, Vec3)> {
     Ok((volume, [mean(0), mean(1), mean(2)]))
 }
 
-/// The surface area. OCCT's fixed order is off by 1.6e-4 over a round section's helical wall, so such walls are integrated
-/// adaptively and the other faces by fixed order.
+/// The surface area, by fixed order. Helical and rational walls are integrated adaptively, as fixed order is off by up to 9 %
+/// over them, and beside a rational one the analytic faces too, of which it gets the trimmed ones wrong by 2e-4.
 pub fn area_of(shape: &Shape) -> Result<f64> {
-    if !has_screws(shape)? {
+    let faces = faces_of(shape)?;
+    let walls = Walls::of(&faces)?;
+    if !walls.has(Wall::Spline) {
         return Ok(shape.area()?);
     }
     let mut sum = 0.0;
-    for f in faces_of(shape)? {
-        sum += if is_screw(&f)? { f.area_within(SCREW_MEASURE_EPS)? } else { f.area()? };
+    for (f, w) in faces.iter().zip(&walls.of) {
+        let adaptive = *w == Wall::Spline || (walls.rational && *w == Wall::Analytic);
+        sum += if adaptive { f.area_within(walls.within)? } else { f.area()? };
     }
     Ok(sum)
 }

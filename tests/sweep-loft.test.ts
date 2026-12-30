@@ -7,9 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
-import type { ReplayState } from "../src/ops/replay.js";
 import type { Result } from "../src/ops/errors.js";
-import { measureMesh } from "../src/mesh/trimesh.js";
 import { gaussKronrod } from "./gauss-kronrod.js";
 import { expectClose, kernel, meta, must, onReplicad, solver } from "./support.js";
 
@@ -257,19 +255,45 @@ describe("solid.sweep refuses what crosses itself", () => {
     }
   }));
 
-  // Read off its print mesh, as the measure of a body whose sweep walls are trimmed is off (TODOS.md, "a sweep round a
-  // tight bend").
   it("joins and cuts that profile on the kernel the app runs on, too", () => {
     const half = (π * 4.99 * 4.99 * length) / 2;
     for (const [operation, want] of [["join", half], ["cut", -half]] as const) {
       const { ops, r } = swept(across, disc(4.99), parabola, { operation });
       must(r);
-      const body = (ops as unknown as { state: ReplayState }).state.bodies.get("Base")!.body;
-      const { positions, indices } = kernel.tessellate(body, "print", 0.002);
-      const { volume_mm3, closed } = measureMesh({ positions: Float64Array.from(positions), indices });
-      expect(closed).toBe(true);
-      expect(Math.abs(volume_mm3! - block - want)).toBeLessThan(5e-3 * half);
+      expect(Math.abs(volume(ops, "Base") - block - want)).toBeLessThan(1e-3);
     }
+  });
+
+  // The tube lies evenly about z 0, the top of the block: half of it is a half disc carried along the path. The top has a
+  // strip 2r wide of it, its two ends are half discs, and the half disc's centre lies 4r/3π below. The two halves share the
+  // tube's own closed form, whatever the bend. A fixed order put the largest off by 266 mm³ (23 %) and 77 mm².
+  it.each([3, 4, 4.5, 4.9, 4.99])("measures what a cut, a join and an intersection leave of a tube of radius %d round that bend", (radius) => {
+    const half = (π * radius * radius * length) / 2, skin = π * radius * length + π * radius * radius, strip = 2 * radius * length;
+    for (const [operation, wantVolume, wantArea] of [["cut", 36_000 - half, 9_600 + skin - strip], ["join", 36_000 + half, 9_600 + skin - strip], ["intersect", half, skin + strip]] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.solid.box({ corner: [-20, -40, -10], length: 60, width: 60, height: 10, name: "Base" } as never, meta(ops, "the block")));
+      const p = sketch(ops, "P", { origin: [0, 0, 0], x_dir: [...across, 0], y_dir: [0, 0, 1] }, disc(radius));
+      const w = sketch(ops, "W", "XY", parabola);
+      must(ops.solid.sweep({ sketch: p.id, path_sketch: w.id, path: w.curves, operation } as never, meta(ops, "the sweep")));
+      const m = measures(ops, "Base");
+      expect(Math.abs(m.volume_mm3! - wantVolume)).toBeLessThan(1e-3);
+      expect(Math.abs(m.area_mm2 - wantArea)).toBeLessThan(1e-3);
+      if (operation !== "intersect") continue;
+      expect(Math.abs(m.center_of_mass![0] - 10)).toBeLessThan(1e-4);
+      expect(Math.abs(m.center_of_mass![2] + (4 * radius) / (3 * π))).toBeLessThan(1e-4);
+    }
+  });
+
+  // Split Body holds the pieces against the body by their volumes, and refused these: "the kernel lost part of the body".
+  it.each([3, 4.99])("splits a tube of radius %d along that bend into its two halves", (radius) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const p = sketch(ops, "P", { origin: [0, 0, 0], x_dir: [...across, 0], y_dir: [0, 0, 1] }, disc(radius));
+    const w = sketch(ops, "W", "XY", parabola);
+    must(ops.solid.sweep({ sketch: p.id, path_sketch: w.id, path: w.curves, name: "Tube" } as never, meta(ops, "the sweep")));
+    must(ops.solid.splitBody({ body: "Tube", plane: "XY" }, meta(ops, "in two halves")));
+    const halves = must(ops.inspect.measure({})).bodies.map((b) => b.measures.volume_mm3!);
+    expect(halves).toHaveLength(2);
+    for (const v of halves) expect(Math.abs(v - (π * radius * radius * length) / 2)).toBeLessThan(1e-3);
   });
 
   // Value: protects=upstream a_sweep_too_wide_for_its_path_says_so_whatever_its_operation and ..._gives_its_reason_wherever_

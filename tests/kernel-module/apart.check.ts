@@ -78,7 +78,26 @@ describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integrati
     const disc = circle(ops, { origin: [0, 0, 0], x_dir: [2 / Math.sqrt(5), 1 / Math.sqrt(5), 0], y_dir: [0, 0, 1] }, 4.99);
     const along = sketch(ops, "XY", () => must(ops.sketch.splineControlPoint({ points: [[0, 0], [10, -20], [20, 0]] } as never, meta(ops, "a parabola"))));
     must(ops.solid.sweep({ sketch: disc.sketch, path_sketch: along.sketch, path: along.curves, operation } as never, meta(ops, "the sweep")));
-    expect(Math.abs(both(ops, "Base").gk.volume - 400 * 400 * 300 - sign * half)).toBeLessThan(1e-3 * half);
+    const { m, gk } = both(ops, "Base");
+    expect(Math.abs(gk.volume - 400 * 400 * 300 - sign * half)).toBeLessThan(1e-3 * half);
+    expect(Math.abs(m.volume_mm3! - 400 * 400 * 300 - sign * half)).toBeLessThan(1e-3);
+  });
+
+  // The walls of the tube are rational and take the adaptive integration, which is off by up to 13 % over the plate's
+  // extruded spline: that is integrated apart.
+  it("agrees on a plate with a wavy outline that a bent tube goes through", () => {
+    const ops = new PilotCadOps(today, solver);
+    const outline = sketch(ops, "XY", () => {
+      must(ops.sketch.splineFitPoint({ points: [[-30, -20], [-10, -26], [12, -17], [30, -24]] } as never, meta(ops, "a wavy side")));
+      return must(ops.sketch.line({ points: [[30, -24], [30, 20], [-30, 20], [-30, -20]] } as never, meta(ops, "the straight ones")));
+    });
+    must(ops.solid.extrude({ sketch: outline.sketch, distance: 6, name: "Plate" }, meta(ops, "the plate")));
+    const disc = circle(ops, { origin: [-10, -40, 2], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, 3);
+    const along = sketch(ops, at(2), () => must(ops.sketch.splineControlPoint({ points: [[-10, -40], [-10, -20], [20, -10], [15, 30]] } as never, meta(ops, "a bend"))));
+    must(ops.solid.sweep({ sketch: disc.sketch, path_sketch: along.sketch, path: along.curves, operation: "join" } as never, meta(ops, "the tube")));
+    const { m, gk } = both(ops, "Plate");
+    expectClose(m.volume_mm3!, gk.volume, 1e-8);
+    expectClose(m.center_of_mass!, gk.centre, 1e-6);
   });
 });
 
