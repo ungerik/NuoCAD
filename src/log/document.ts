@@ -93,7 +93,8 @@ export type ResolutionChoice =
        *  with the reference it lost. */ readonly placement?: readonly number[] | null;
        /** In `decided` only: an Offset Plane whose base plane is gone starts at the centre of the flat face it was answered
         *  with, as one made on that face does. Without it, as answers were recorded before, it starts at the world origin
-        *  laid onto the face, so that a saved design stays as it is. */ readonly centred?: true }
+        *  laid onto the face, so that a saved design stays as it is. */ readonly centred?: true;
+       /** In `decided` only: how a fillet's or chamfer's edge lay when it was answered with (src/ops/edgePlaces.ts). */ readonly edge_place?: unknown }
   | { readonly retract: true };
 
 export interface LogEntry {
@@ -415,11 +416,12 @@ function decidesStep(decided: Decided): boolean {
   return Object.keys(decided).some((k) => k !== "sources" && k !== "whole");
 }
 
-/** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`
- *  or `centred` where it has one. */
+/** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`,
+ *  `centred` or `edge_place` where it has one. */
 function isRoleRebind(c: unknown): c is ResolutionChoice {
   if (c === null || typeof c !== "object") return false;
-  const { placement, centred, ...choice } = c as { placement?: unknown; centred?: unknown };
+  const { placement, centred, edge_place: _place, ...choice } = c as { placement?: unknown; centred?: unknown; edge_place?: unknown };
+  void _place;
   return (centred === undefined || centred === true) && (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
 }
 

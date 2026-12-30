@@ -37,6 +37,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   as a complex instance came in 25.4 times too small, and so did a foot converted from an inch. Imports in saved designs
   keep their size until Update Links, which gives them the real one; `keep_units`, or Keep Saved Size in its dialog, leaves
   it as it was. `component.links` marks such imports `older_units`.
+- **A fillet or chamfer stays on its edge when an edit cuts that edge in pieces** (#37729). A second slot across a plate
+  could move a round from the 18 mm piece that was picked to another one, without a word, because the pieces are numbered
+  anew. New fillets and chamfers record where each picked edge lies and which faces it ends at, and stay on that piece.
+  Where that can't be told, as when a slot moves over the picked point, the step asks for the edge again. Fillets and
+  chamfers in saved designs keep going by the name until their edges are picked again.
 
 ### Pin moved to ca999a7d (2026-12-30)
 

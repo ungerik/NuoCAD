@@ -82,6 +82,7 @@ import { MATCH_KEEPS_CUTS, MATCH_KEEPS_FACES, namesFaces, patchDecision, recorde
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, MITRED, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
+import { EDGE_PLACES, movedPlaces, recordedPlaces } from "./edgePlaces.js";
 import { FILLET_KEYS, fullRoundError, isFullRound, type SolidFilletParams } from "./fullRound.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
@@ -4433,7 +4434,14 @@ export class PilotCadOps implements CadOps {
         const a = withRebinds(s, this.folded);
         // The edges a blend's index picks meant are recorded beside its params: each rebound one is the answer.
         const edges = a !== s && a.decided?.["edges"] !== undefined ? recordedPicks(s, this.folded.resolutions) : undefined;
-        return [s.stepId, edges ? { ...a, decided: { ...a.decided, edges } } : a] as const;
+        const refs = a !== s && EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null, was = recordedPlaces(s.decided, refs?.refs.length ?? 0);
+        // How each answer's edge lies was recorded with the answer.
+        const places = (refs?.all ? [] : (refs?.refs ?? [])).map((r, i) => {
+          const res = this.folded.resolutions.get(conflictKey(s.stepId, r));
+          return (res && "rebind" in res ? res.edge_place : was[i]) ?? null;
+        });
+        const held = places.some((x) => x !== null);
+        return [s.stepId, edges || held ? { ...a, decided: { ...a.decided, ...(edges ? { edges } : {}), ...(held ? { [EDGE_PLACES]: places } : {}) } } : a] as const;
       }),
     );
     const answered = (sid: string): FoldedStep => answers.get(sid)!;
@@ -4910,6 +4918,7 @@ export class PilotCadOps implements CadOps {
         if (p["position"] !== undefined) p["position"] = moved(p["position"], applyPoint);
         if (p["direction"] !== undefined) p["direction"] = moved(p["direction"], applyDir);
       }
+      if (d?.[EDGE_PLACES] !== undefined) d = { ...d, [EDGE_PLACES]: movedPlaces(d[EDGE_PLACES], m) };
       if (s.command === "solid.coil") {
         const c = movedCoil(p, (v) => applyPoint(m, v), (v) => applyDir(m, v));
         p = { ...p, ...c, base: [...tidyMat(c.base)], axis: [...tidyMat(c.axis)] };
@@ -6608,7 +6617,10 @@ export class PilotCadOps implements CadOps {
         if (refused) return fail(refused);
         // A rebind by index records the edge it means, as a fillet's own index picks do.
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
-        if (role) decided = { rebind: role };
+        // And how that edge lies, as a new fillet's or chamfer's does.
+        const blended = !bodyRef && owner !== undefined && EDGE_BLENDS.has(owner.command) && !isFullRound(owner.command, owner.params);
+        const place = blended ? this.replayer.edgePlaceOf(this.state, role ?? choice.rebind) : null;
+        if (role || place) decided = { rebind: role ?? choice.rebind, ...(place ? { edge_place: place } : {}) };
       }
       // A rebind to an imported body records the files it was picked on, as an op's references do (src/ops/sources.ts).
       const sources = "rebind" in choice ? sourcesFor(decided ?? choice, this.sourceLookup(), []) : [];
@@ -6846,8 +6858,8 @@ export class PilotCadOps implements CadOps {
 
   /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs; `picks`,
    *  what an extrude's or fillet's picks mean: the regions its index picks or its default recorded, the edges a fillet's
-   *  picks recorded or a rebind answering them names (what the step builds, which the current index order may no longer
-   *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile).
+   *  picks recorded or a rebind answering them names, by their names now (what the step builds, which the current index
+   *  order may no longer give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile).
    *  A surface extrude's or engrave's `curves` are the list as later cuts left them (StepResult.followed), as upstream's
    *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). `threaded`, where the
    *  wall of a solid.thread lay when it was threaded: a later step may have moved it; `turned`, a box or torus Paste New
@@ -6855,6 +6867,7 @@ export class PilotCadOps implements CadOps {
    *  body a solid.shell hollows, by its name now and its maker, and the step that names its faces as the shell met them,
    *  `prefixed` as StepResult.shelled says. */
   foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; flatCorners?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
+    const renamed = new Map(this.state.steps.flatMap((s) => (s.edges ? [[s.stepId, structuredClone([...s.edges]) as unknown[]] as const] : [])));
     return this.folded.steps.map((s) => {
       const makers = new Map<string, string>();
       const nameOf = (maker: unknown, fallback: unknown): string => {
@@ -6862,7 +6875,7 @@ export class PilotCadOps implements CadOps {
         if (typeof maker === "string") makers.set(name, maker);
         return name;
       };
-      const picks = recordedPicks(s, this.folded.resolutions);
+      const picks = renamed.get(s.stepId) ?? recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;
       const flatCorners = s.command === "solid.chamfer" && s.params["corner"] === undefined && s.decided?.["corner"] === undefined;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
@@ -8996,8 +9009,9 @@ export class PilotCadOps implements CadOps {
       case "solid.chamfer": {
         // How its corners close by default stays as it landed: an edit of an older chamfer does not change its corners.
         const corner = step.decided?.["corner"];
-        const edges = changed("edges") ? this.filletDecision(merged["edges"], step)?.["edges"] : step.decided?.["edges"];
-        return edges === undefined && corner === undefined ? undefined : { ...(edges === undefined ? {} : { edges }), ...(corner === undefined ? {} : { corner }) };
+        const from = changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
+        const edges = from?.["edges"], places = from?.[EDGE_PLACES];
+        return edges === undefined && corner === undefined && places === undefined ? undefined : { ...(edges === undefined ? {} : { edges }), ...(places === undefined ? {} : { [EDGE_PLACES]: places }), ...(corner === undefined ? {} : { corner }) };
       }
       case "solid.pipe": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
@@ -10006,24 +10020,32 @@ export class PilotCadOps implements CadOps {
     return false;
   }
 
-  /** What a fillet's index picks mean (replay.ts edgeDecision), for its entry: an amended fillet's pick the step already had
-   *  keeps the edge it recorded, and only new index picks are read from the document as it stands. */
+  /** What a fillet's index picks mean (replay.ts edgeDecision) and how each picked edge lies (edgePlaces.ts), for its entry: an
+   *  amended fillet's pick the step already had keeps what it recorded (nothing, in a design saved before places were), and
+   *  only new picks are read from the document as it stands. */
   private filletDecision(edges: unknown, was?: FoldedStep): Decided | undefined {
     const parsed = parseFilletEdges(edges);
-    if (!parsed || parsed.all || !parsed.refs.some((r) => r.index !== undefined)) return undefined;
+    if (!parsed || parsed.all) return undefined;
     const recorded = was ? (recordedPicks(was) as EntityRef[] | undefined) : undefined;
-    const kept = new Map(recorded ? parseFilletEdges(was!.params["edges"])!.refs.map((r, i) => [canonical(r), recorded[i]!] as const) : []);
-    const refs = parsed.refs.map((r) => kept.get(canonical(r)) ?? r);
+    const had = (was && parseFilletEdges(was.params["edges"])?.refs) ?? [], places = recordedPlaces(was?.decided, had.length);
+    const kept = new Map(had.map((r, i) => [canonical(r), { ref: recorded?.[i] ?? r, place: places[i] ?? null }] as const));
+    const refs = parsed.refs.map((r) => kept.get(canonical(r))?.ref ?? r);
     const named = refs.some((r) => r.index !== undefined) ? edgeDecision(refs, (id) => this.edgesOf(id)) : refs;
-    return named ? { edges: named } : undefined;
+    const lie = parsed.refs.map((r, i) => {
+      const held = kept.get(canonical(r));
+      return held ? held.place : this.replayer.edgePlaceOf(this.state, named?.[i] ?? r);
+    });
+    const decided = { ...(named && parsed.refs.some((r) => r.index !== undefined) ? { edges: named } : {}), ...(lie.some((x) => x !== null) ? { [EDGE_PLACES]: lie } : {}) };
+    return Object.keys(decided).length ? decided : undefined;
   }
 
   /** The edges a fillet's picks mean: a pick the step already had stands for the edge a rebind answering it names, or the
-   *  edge it recorded; a new pick for itself. */
+   *  edge it recorded, by the name it has now; a new pick for itself. */
   private meantFilletRefs(step: FoldedStep, refs: readonly EntityRef[]): EntityRef[] {
     const old = parseFilletEdges(step.params["edges"]);
     if (!old || old.all) return [...refs];
-    const meant = recordedPicks(step, this.folded.resolutions) as EntityRef[] | undefined;
+    const now = this.state.steps.find((s) => s.stepId === step.stepId)?.edges;
+    const meant = now ?? (recordedPicks(step, this.folded.resolutions) as EntityRef[] | undefined);
     const byPick = new Map(old.refs.map((o, i) => [canonical(o), meant?.[i] ?? o] as const));
     return refs.map((r) => byPick.get(canonical(r)) ?? r);
   }

@@ -749,11 +749,11 @@ describe("recorded decisions", () => {
     expect((decidedOf(ops, e.feature)!["profiles"] as { curves: string[] }[])[0]!.curves.slice().sort()).toEqual(["l1", "l2", "l3", "l4"]);
     const corner = plate.edges!.find((x) => x.role === "side:l1|side:l2")!.index;
     const f = must(ops.solid.fillet({ edges: [{ step: e.feature, index: corner }], radius: 1 }, meta(ops, "a corner by index")));
-    expect(decidedOf(ops, f.feature)).toEqual({ edges: [{ step: e.feature, role: "side:l1|side:l2" }] });
+    expect(decidedOf(ops, f.feature)).toEqual({ edges: [{ step: e.feature, role: "side:l1|side:l2" }], edge_places: [{ role: "side:l1|side:l2", at: expect.any(Array), of: 1 }] });
     must(ops.amend(f.feature, { radius: 2 }, meta(ops, "rounder")));
-    expect(decidedOf(ops, f.feature)).toEqual({ edges: [{ step: e.feature, role: "side:l1|side:l2" }] });
+    expect(decidedOf(ops, f.feature)).toEqual({ edges: [{ step: e.feature, role: "side:l1|side:l2" }], edge_places: [{ role: "side:l1|side:l2", at: expect.any(Array), of: 1 }] });
     must(ops.amend(f.feature, { edges: [{ step: e.feature, role: "side:l2|side:l3" }] }, meta(ops, "the next corner, by role")));
-    expect(decidedOf(ops, f.feature)).toBeUndefined();
+    expect(decidedOf(ops, f.feature)).toEqual({ edge_places: [{ role: "side:l2|side:l3", at: expect.any(Array), of: 1 }] });
 
     // Moved onto another sketch, an extrude's index pick is decided there (curve ids restart per sketch).
     const o = new PilotCadOps(kernel, solver);

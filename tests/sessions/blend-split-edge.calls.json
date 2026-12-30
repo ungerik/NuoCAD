@@ -1,0 +1,221 @@
+{
+  "description": "An edge a fillet and a chamfer were made on, cut in more pieces by an edit (upstream #37729 at ca999a7d): with a second slot across the plate both stay right of the first one, a third slot through the picked point asks for the edges again, and the answers keep their pieces when the second slot goes.",
+  "calls": [
+    {
+      "intent": "a plate",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 40,
+          "width": 30,
+          "height": 10,
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "name": "Plate"
+        }
+      }
+    },
+    {
+      "intent": "a sketch for the slots, 7 mm up",
+      "call": {
+        "op": "execute",
+        "id": "sketch.create",
+        "params": {
+          "plane": {
+            "origin": [
+              0,
+              0,
+              7
+            ],
+            "x_dir": [
+              1,
+              0,
+              0
+            ],
+            "y_dir": [
+              0,
+              1,
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "a slot across the plate",
+      "call": {
+        "op": "execute",
+        "id": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            18,
+            -5
+          ],
+          "p1": [
+            22,
+            35
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "execute",
+        "id": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the slot",
+      "call": {
+        "op": "execute",
+        "id": "solid.extrude",
+        "params": {
+          "sketch": "$1",
+          "distance": 5,
+          "operation": "cut"
+        }
+      }
+    },
+    {
+      "intent": "the back edge right of the slot rounded",
+      "call": {
+        "op": "execute",
+        "id": "solid.fillet",
+        "params": {
+          "edges": [
+            {
+              "step": "$4",
+              "role": "$0:+y|$0:+z#2"
+            }
+          ],
+          "radius": 2
+        }
+      }
+    },
+    {
+      "intent": "the front edge right of it bevelled",
+      "call": {
+        "op": "execute",
+        "id": "solid.chamfer",
+        "params": {
+          "edges": [
+            {
+              "step": "$4",
+              "role": "$0:+z#2|$0:-y"
+            }
+          ],
+          "distance": 2
+        }
+      }
+    },
+    {
+      "intent": "the sketch again",
+      "call": {
+        "op": "execute",
+        "id": "sketch.edit",
+        "params": {
+          "sketch": "$1"
+        }
+      }
+    },
+    {
+      "intent": "a second slot, on the left",
+      "call": {
+        "op": "execute",
+        "id": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            6,
+            -5
+          ],
+          "p1": [
+            8,
+            35
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done: the pieces are numbered anew, and the round and the bevel stay right of the first slot",
+      "call": {
+        "op": "execute",
+        "id": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the sketch again",
+      "call": {
+        "op": "execute",
+        "id": "sketch.edit",
+        "params": {
+          "sketch": "$1"
+        }
+      }
+    },
+    {
+      "intent": "a third slot, in the piece that is rounded",
+      "call": {
+        "op": "execute",
+        "id": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            30,
+            -5
+          ],
+          "p1": [
+            32,
+            35
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done: the picked point is in the slot, so both ask for their edge",
+      "call": {
+        "op": "execute",
+        "id": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the round goes on the piece between the slots",
+      "call": {
+        "op": "resolve",
+        "conflictKey": "$5:$4:$0:+y|$0:+z#2",
+        "choice": {
+          "rebind": {
+            "step": "$4",
+            "role": "$0:+y|$0:+z#3"
+          }
+        }
+      }
+    },
+    {
+      "intent": "the bevel on the piece at the plate's end",
+      "call": {
+        "op": "resolve",
+        "conflictKey": "$6:$4:$0:+z#2|$0:-y",
+        "choice": {
+          "rebind": {
+            "step": "$4",
+            "role": "$0:+z#4|$0:-y"
+          }
+        }
+      }
+    },
+    {
+      "intent": "the second slot goes, and each keeps its piece",
+      "call": {
+        "op": "retract",
+        "stepId": "$8"
+      }
+    }
+  ]
+}

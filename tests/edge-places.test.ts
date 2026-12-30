@@ -1,0 +1,193 @@
+// A fillet's or chamfer's edge cut in more pieces by an edit (upstream naming_history_tests.rs, #37729 at ca999a7d): the
+// blend stays on the piece that was picked, and where that can't be told the edge is asked for again; it never goes to
+// another piece. Plates, slots and volumes are upstream's; NuoCAD has no roll back, so one sketch holds the slots.
+// Called through PilotCadOps as an agent calls it.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { edgeKey, edgeMeant, edgePlace, movedPlaces, type EdgeMate } from "../src/ops/edgePlaces.js";
+import { rotationMat } from "../src/geom/placement.js";
+import type { Entry } from "../src/log/document.js";
+import type { Vec3 } from "../src/kernel/types.js";
+import { kernel, meta, must, reopened, solver } from "./support.js";
+
+type Ops = PilotCadOps;
+const run = (ops: Ops, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const step = (ops: Ops, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const total = (ops: Ops) => ops.getState().bodies.reduce((v, b) => v + (b.measures.volume_mm3 ?? NaN), 0);
+/** What each blend of size 2 takes off per mm of edge. */
+const BLENDS = [["solid.chamfer", { distance: 2 }, 2], ["solid.fillet", { radius: 2 }, 4 * (1 - Math.PI / 4)]] as const;
+const SHARP = 12_000 - 360;
+
+/** A plate 40 x 30 x 10 with a slot 3 mm deep and 4 wide across it, `at` mm from its end (the parameter `at`). */
+function plate(ops: Ops = new PilotCadOps(kernel, solver), at = 18) {
+  run(ops, "solid.box", { length: 40, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" });
+  run(ops, "parameters.add", { name: "at", expression: `${at} mm` });
+  const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, 7], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
+  const [line] = run(ops, "sketch.rectangle.two_point", { p0: [at, -5], p1: [at + 4, 35] }).created!.curves;
+  run(ops, "sketch.dimension", { entities: ["origin", `${line}.start`], type: "distance_x", value: "at" });
+  run(ops, "sketch.dimension", { entities: ["origin", `${line}.end`], type: "distance_x", value: "at + 4 mm" });
+  run(ops, "sketch.finish", {});
+  return { ops, sketch, cut: run(ops, "solid.extrude", { sketch, distance: 5, operation: "cut" }).feature! };
+}
+/** More slots, 2 mm wide, in the same sketch. */
+function slots(ops: Ops, ...xs: number[]) {
+  run(ops, "sketch.edit", { sketch: ops.getState().steps.find((x) => x.command === "sketch.create")!.stepId });
+  for (const x of xs) run(ops, "sketch.rectangle.two_point", { p0: [x, -5], p1: [x + 2, 35] });
+  run(ops, "sketch.finish", {});
+}
+/** The edge of `on` that has its middle at `mid`. */
+function edgeAt(ops: Ops, on: string, mid: Vec3) {
+  const e = step(ops, on).topology!.edges.find((x) => Math.hypot(...x.midpoint.map((c, i) => c - mid[i]!)) < 1e-3);
+  if (!e) throw new Error(`no edge at ${mid.join()}: ${step(ops, on).topology!.edges.map((x) => `${x.role} ${x.midpoint.join()}`).join("\n")}`);
+  return e;
+}
+const pick = (ops: Ops, on: string, mid: Vec3) => ({ step: on, role: edgeAt(ops, on, mid).role });
+/** The blend is there and the design has the volume, now and when it is opened again. */
+function expectVolume(ops: Ops, blend: string, volume: number) {
+  for (const o of [ops, reopened(ops)]) {
+    expect(step(o, blend).status, step(o, blend).error).toBe("ok");
+    expect(Math.abs(total(o) - volume), `${total(o)}`).toBeLessThan(1e-3);
+  }
+}
+const decidedOf = (ops: Ops, id: string) => ops.entries().map((x) => x.entry).filter((x): x is Extract<Entry, { kind: "op" | "amend" }> => (x.kind === "op" || x.kind === "amend") && x.stepId === id).at(-1)!.decided;
+/** The design as it was saved before blends recorded where their edges lie. */
+const unmarked = (ops: Ops) =>
+  PilotCadOps.fromEntries(kernel, solver, ops.entries().map(({ entry: x }) => {
+    if (x.kind !== "op" || !x.decided) return x;
+    const { edge_places: _places, ...decided } = x.decided;
+    void _places;
+    return { ...x, decided };
+  }) as Entry[]);
+
+describe.each(BLENDS)("%s of an edge an edit cuts in pieces", (command, size, perMm) => {
+  const blend = (ops: Ops, cut: string, mid: Vec3 = [31, 30, 10]) => run(ops, command, { edges: [pick(ops, cut, mid)], ...size }).feature!;
+
+  it("stays right of its slot when a second one comes on the left", () => {
+    const { ops, cut } = plate(), b = blend(ops, cut);
+    expectVolume(ops, b, SHARP - 18 * perMm);
+    slots(ops, 6);
+    expectVolume(ops, b, SHARP - 180 - 18 * perMm);
+    // Its name went to the piece in the middle: the step says which it means, and so does the edit dialog's list.
+    const now = pick(ops, cut, [31, 30, 10]);
+    expect(step(ops, b).edges).toEqual([now]);
+    expect(ops.foldedSteps().find((s) => s.stepId === b)!.picks).toEqual([now]);
+    // An edit of its size keeps the edge.
+    const key = Object.keys(size)[0]!;
+    must(ops.amend(b, { [key]: 1 }, meta(ops, "smaller")));
+    expectVolume(ops, b, SHARP - 180 - (18 * perMm) / 4);
+  });
+
+  it("stays on the piece at the picked point when its side is split, and asks when the slot moves past it", () => {
+    const { ops, cut } = plate(), b = blend(ops, cut);
+    slots(ops, 36);
+    expectVolume(ops, b, SHARP - 180 - 14 * perMm);
+    run(ops, "parameters.change", { name: "at", expression: "30 mm" });
+    for (const o of [ops, reopened(ops)]) {
+      expect(step(o, b)).toMatchObject({ status: "conflict", error: expect.stringContaining("may be another edge than the one picked") });
+      expect(total(o)).toBeCloseTo(SHARP - 180, 6);
+    }
+    // Answered with a piece, it is that piece's, also when another slot numbers the pieces anew.
+    const { conflictKey } = step(ops, b).conflict!;
+    must(ops.resolve(conflictKey, { rebind: pick(ops, cut, [15, 30, 10]) }, meta(ops, "the long one")));
+    expectVolume(ops, b, SHARP - 180 - 30 * perMm);
+    run(ops, "parameters.change", { name: "at", expression: "20 mm" });
+    expectVolume(ops, b, SHARP - 180 - 20 * perMm);
+  });
+
+  it("stays on a middle piece that later slots leave on its side", () => {
+    const { ops, cut } = plate(), b = blend(ops, cut);
+    slots(ops, 25, 35);
+    expectVolume(ops, b, SHARP - 360 - 8 * perMm);
+  });
+
+  it("follows an edge that was whole to the piece at its middle", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { cut } = plate(ops, 1);
+    const b = blend(ops, cut, [22.5, 30, 10]);
+    slots(ops, 10);
+    expectVolume(ops, b, SHARP - 180 - 28 * perMm);
+  });
+
+  it("leaves a design saved without the record as it was", () => {
+    const { ops, cut } = plate(), b = blend(ops, cut), old = unmarked(ops);
+    expect(decidedOf(old, b)?.["edge_places"]).toBeUndefined();
+    slots(old, 6);
+    expectVolume(old, b, SHARP - 180 - 10 * perMm);
+    expect(step(old, b).edges).toBeUndefined();
+  });
+});
+
+describe("the record of a picked edge", () => {
+  it("is kept by an edit that adds an edge, which is recorded as it lies then", () => {
+    const { ops, cut } = plate(), first = pick(ops, cut, [31, 30, 10]);
+    const b = run(ops, "solid.fillet", { edges: [first], radius: 2 }).feature!, was = decidedOf(ops, b)!["edge_places"] as unknown[];
+    must(ops.amend(b, { edges: [first, pick(ops, cut, [31, 0, 10])] }, meta(ops, "the other side too")));
+    const places = decidedOf(ops, b)!["edge_places"] as unknown[];
+    expect(places).toHaveLength(2);
+    expect(places[0]).toEqual(was[0]);
+    slots(ops, 6);
+    expectVolume(ops, b, SHARP - 180 - 2 * 18 * BLENDS[1][2]);
+  });
+
+  it("goes with an index pick, and with the fillet into a pasted copy", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = run(ops, "component.create", { name: "Part" }).component as string;
+    const { cut } = plate(ops);
+    const b = run(ops, "solid.fillet", { edges: [{ step: cut, index: edgeAt(ops, cut, [31, 30, 10]).index }], radius: 2 }).feature!;
+    slots(ops, 6);
+    const one = SHARP - 180 - 18 * BLENDS[1][2];
+    expectVolume(ops, b, one);
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: part });
+    const copy = ops.getState().steps.filter((s) => s.command === "solid.fillet").at(-1)!;
+    expect(copy.stepId).not.toBe(b);
+    expectVolume(ops, copy.stepId, 2 * one);
+  });
+
+  it("tells two edges that end at the same faces by how they lie", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    run(ops, "parameters.add", { name: "r", expression: "10 mm" });
+    run(ops, "solid.cylinder", { base: [0, 0, 0], diameter: "2 * r", height: 20, name: "Rod" });
+    const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, 15], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
+    run(ops, "sketch.rectangle.two_point", { p0: [2, -40], p1: [4, 40] });
+    run(ops, "sketch.finish", {});
+    const cut = run(ops, "solid.extrude", { sketch, distance: 5, operation: "cut" }).feature!;
+    const far = pick(ops, cut, [2, Math.sqrt(96), 17.5]), near = pick(ops, cut, [2, -Math.sqrt(96), 17.5]);
+    expect(edgeKey(far.role)).toBe(edgeKey(near.role));
+    const b = run(ops, "solid.chamfer", { edges: [far], distance: 0.5 }).feature!;
+    expect((decidedOf(ops, b)!["edge_places"] as { way?: number[] }[])[0]!.way).toEqual([0, -1, 0]);
+    run(ops, "parameters.change", { name: "r", expression: "12 mm" });
+    expect(step(ops, b).status, step(ops, b).error).toBe("ok");
+    const left = step(ops, b).topology!.edges.map((e) => e.midpoint).filter((m) => Math.abs(m[0] - 2) < 1e-6 && Math.abs(m[2] - 17.5) < 1e-6 && Math.abs(Math.abs(m[1]) - Math.sqrt(140)) < 1e-6);
+    expect(left.map((m) => Math.sign(m[1]))).toEqual([-1]);
+  });
+});
+
+describe("edgeMeant", () => {
+  const X = [1, 0, 0], Y = [0, 1, 0];
+  const row = (xs: number[], axes: number[][] = [X, Y]): EdgeMate[] => xs.map((x) => ({ mid: [x, 0, 0] as Vec3, ends: new Set(["wall"]), axes: () => axes }));
+  const never = () => false;
+
+  it("finds an edge of a row by its place in it, while the count and the faces stay", () => {
+    const place = edgePlace("a|b#2", row([0, 10, 20]), 1);
+    expect(edgeMeant(place, row([5, 15, 25]), never)).toBe(1);
+    expect(edgeMeant(place, row([5, 15]), never)).toBeNull();
+    expect(edgeMeant(place, row([5, 15, 25], [X, [0, -1, 0]]), never)).toBeNull();
+  });
+
+  it("asks where the point and the place in the row name two edges", () => {
+    const place = edgePlace("a|b#2", row([0, 10, 20]), 1);
+    expect(edgeMeant(place, row([10, 20, 30]), (k) => k === 0)).toBeNull();
+    expect(edgeMeant(place, row([0, 10, 20]), (k) => k === 1)).toBe(1);
+    expect(edgeMeant(place, row([10, 20]), (k) => k === 0)).toBe(0);
+  });
+
+  it("goes with a body placed elsewhere", () => {
+    const place = edgePlace("a|b#2", row([0, 10, 20]), 0);
+    const [moved, none] = movedPlaces([place, null], rotationMat([0, 0, 1], Math.PI / 2)!) as [typeof place, null];
+    expect(none).toBeNull();
+    expect(moved.way).toEqual([0, 1, 0]);
+    expect(moved.axes).toEqual([[0, 1, 0], [-1, 0, 0]]);
+  });
+});

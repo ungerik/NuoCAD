@@ -84,6 +84,7 @@ import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembl
 import { middleAt, standingEdges } from "./standingEdge.js";
 import { stepNotes } from "./stepNotes.js";
 import { stepUnits } from "./stepUnits.js";
+import { edgeKey, edgeMeant, edgePlace, placeFor, recordedPlaces, type EdgeMate, type EdgePlace } from "./edgePlaces.js";
 import { heldRefs, parseSources, type PickedFace, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, framePoint, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
@@ -201,6 +202,9 @@ export interface StepResult {
    *  faces as they stood before it (also of a step that failed); `prefixed`: the roles it names with the maker's id before
    *  them (`<maker>:top` for `top`), as a boolean leaves them. */
   readonly shelled?: { readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
+  /** A fillet or chamfer that found a picked edge under another name than it was picked by (edgePlaces.ts): the names its
+   *  edges have now, in the picks' order. Absent when they are those it recorded. */
+  readonly edges?: readonly EntityRef[];
   /** A step that lists steps whose bodies it takes (featureBodies.ts): the bodies it took from each. */
   readonly taken?: readonly FeatureBodies[];
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
@@ -3963,13 +3967,14 @@ export class Replayer {
         });
         // Resolutions first: a retract drops the fillet (its consumers then see it off the path), a rebind
         // replaces the reference it answers.
-        const effective: EntityRef[] = [];
+        const effective: EntityRef[] = [], places = [...recordedPlaces(step.decided, refs.length)];
         for (const [i, ref] of refs.entries()) {
           const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
           if (resolution && "retract" in resolution) {
             ctx.onPath.delete(step.stepId);
             return stepRetracted(base);
           }
+          if (resolution && "rebind" in resolution) places[i] = resolution.edge_place;
           effective.push(resolution && "rebind" in resolution ? (all ? { step: resolution.rebind.step } : resolution.rebind) : (decided?.[i] ?? ref));
         }
         // A producer that left the path orphans its reference; one on the path that did not build skips the fillet.
@@ -3980,6 +3985,15 @@ export class Replayer {
         const stepIds = [...new Set(effective.map((r) => r.step))];
         for (const id of stepIds) {
           if (!ctx.bodyOfStep.has(id)) return stepSkipped(base, `producer step ${id} did not build`);
+        }
+        // The edges picked, by the names they have now: an edit can cut an edge in more or fewer pieces, numbered anew.
+        let renamed = false;
+        for (let i = 0; !all && i < refs.length; i++) {
+          const eff = effective[i]!, place = placeFor(eff, places[i]);
+          if (!place) continue;
+          const parts = ctx.bodyOfStep.get(eff.step)!.parts, role = this.edgeRoleOf(parts, place);
+          if (role === null) return conflictOf(refs[i]!, parts.flatMap((x) => x.topology.edges.map((e) => e.role)), `edge ${eff.role} of step ${eff.step} may be another edge than the one picked: the step has several edges of that name now, and an edit can number them anew. Pick the edge again`);
+          if (role !== eff.role) (renamed = true), (effective[i] = { step: eff.step, role });
         }
         // Each step's body as its later moves carried it (builtAt), edge and body alike.
         const moved = new Map(stepIds.map((id) => [id, this.builtAt(ctx, id, step.stepId)!]));
@@ -4017,7 +4031,7 @@ export class Replayer {
         const ownResolutions = refs.map((r) => folded.resolutions.get(conflictKey(step.stepId, r)) ?? null);
         // The body too: one step may have changed several, and {all} of another one is the same but for that.
         const key = hash([step.stepId, chamfer ? chamfer.size : radius, all ? "all" : mids, namedBy, current.maker, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
-        return this.buildBody(step, ctx, key, part.name, current.maker, () => {
+        const built = this.buildBody(step, ctx, key, part.name, current.maker, () => {
           // Faces the fillet did not replace keep their roles; a round is `<fillet step>:blend(<edge>)`, qualified by the
           // step so a boolean keeps it as it is (qualified).
           const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
@@ -4027,6 +4041,7 @@ export class Replayer {
             : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
           return { body: made.body, topology: made.topology, ...(made.notices ? { warning: made.notices.map((n) => n.detail).join("; ") } : {}), applied: [{ kind: "blend", label: step.stepId, component: current.component, body: current.maker, size: chamfer ? chamfer.size : (radius as number), mids: all ? "all" : mids }] };
         });
+        return renamed ? { result: { ...built.result, edges: effective } } : built;
       }
       default:
         return stepFailed(base, `no evaluator for ${step.command}`);
@@ -9114,6 +9129,62 @@ export class Replayer {
     if (!pieces.length) return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
     const at = pieces.length > 1 ? this.facesHolding(b.own?.body ?? b.body, info.center) : [];
     return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
+  }
+
+  /** For each named edge of a step's body, the faces it bounds, by the body's own index, and the names without numbers of
+   *  those at its ends. */
+  private readonly edgeFaces = new WeakMap<Topology, readonly { readonly faces: readonly number[]; readonly ends: ReadonlySet<string> }[]>();
+  private edgeFacesOf({ body, topology, faceOffset }: StepPart): readonly { readonly faces: readonly number[]; readonly ends: ReadonlySet<string> }[] {
+    const known = this.edgeFaces.get(topology);
+    if (known) return known;
+    const { edges, faces } = this.reads.edgeTopology(body), nameAt = new Map(topology.faces.map((f) => [f.index - faceOffset, edgeKey(f.role)]));
+    const ends = edges.map(() => new Set<string>());
+    for (const { loops } of faces) {
+      for (const loop of loops) {
+        loop.forEach((k, i) => {
+          for (const next of [loop[(i + 1) % loop.length]!, loop.at(i - 1)!]) {
+            for (const f of edges[next]!.faces) if (!edges[k]!.faces.includes(f)) ends[k]!.add(nameAt.get(f)!);
+          }
+        });
+      }
+    }
+    // Named edges are in the order of their names, the kernel's in the body's: an edge is known by its middle.
+    const mids = this.kernel.topology(body).edges.map((e) => e.midpoint), at = new Map(mids.map((m, k) => [m.join(), k]));
+    const out = topology.edges.map(({ midpoint }) => {
+      const k = at.get(midpoint.join()) ?? mids.reduce((best, m, i) => (dist3(m, midpoint) < dist3(mids[best]!, midpoint) ? i : best), 0);
+      return { faces: [...new Set(edges[k]!.faces)], ends: ends[k]! };
+    });
+    this.edgeFaces.set(topology, out);
+    return out;
+  }
+
+  /** The edges on the bodies a step built that have the name `role`, but for its numbers. */
+  private edgeMates(parts: readonly StepPart[], role: string): { readonly role: string; readonly part: StepPart; readonly mate: EdgeMate }[] {
+    const key = edgeKey(role), found = parts.flatMap((part) => part.topology.edges.flatMap((e, k) => (edgeKey(e.role) === key ? [{ part, e, k }] : [])));
+    // One alone is known by its name: nothing of the body is read.
+    if (found.length === 1) return found.map(({ part, e }) => ({ role: e.role, part, mate: { mid: e.midpoint, ends: new Set<string>(), axes: () => [] } }));
+    return found.map(({ part, e, k }) => {
+      const { faces, ends } = this.edgeFacesOf(part)[k]!;
+      return { role: e.role, part, mate: { mid: e.midpoint, ends, axes: () => this.reads.facesAmong(part.body, faces).flatMap((f) => f.axes) } };
+    });
+  }
+
+  /** How the edge `ref` names lies in the body its step built, for a fillet or chamfer to find it again; null where the step
+   *  has no such edge. */
+  edgePlaceOf(state: ReplayState, ref: EntityRef): EdgePlace | null {
+    if (ref.role === undefined) return null;
+    const mates = this.edgeMates(state.parts.get(ref.step) ?? [], ref.role), at = mates.findIndex((m) => m.role === ref.role);
+    return at < 0 ? null : edgePlace(ref.role, mates.map((m) => m.mate), at);
+  }
+
+  /** The name now of the edge picked at `place` on the bodies its step built: null when that can't be told, and the name it
+   *  had where the step has none of that name any more. */
+  private edgeRoleOf(parts: readonly StepPart[], place: EdgePlace): string | null {
+    const mates = this.edgeMates(parts, place.role);
+    if (!mates.length) return place.role;
+    const near = (a: Vec3, b: Vec3) => dist3(a, b) < 1e-5;
+    const at = edgeMeant(place, mates.map((m) => m.mate), (k) => this.reads.edgesAt(mates[k]!.part.body, place.at).some((e) => near(e.mid, mates[k]!.mate.mid)));
+    return at === null ? null : mates[at]!.role;
   }
 
   /** Which face `ref` names, for a reference that has to find it again (PickedFace): how it lay among the faces it shared a

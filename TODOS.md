@@ -770,6 +770,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** found by the agents that wrote `demos/` (2026-12-14) and the nine of 2026-12-29; 1 to 5 and 7 are open. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
+## P3 — Fillet and chamfer edges cut in pieces: what the port of solidcraft #37729 left (2026-12-30)
+
+- Edit Fillet and Edit Chamfer send a kept edge by the name it was picked by. When an edit has given that name to another
+  piece, adding that other piece is refused ("each edge once"), and picking it instead of the kept one keeps the old one.
+  Until then: give the new piece by `{step, index}`, or make the blend again.
+- The face a fillet makes is named after its edge's name now, so a sketch on that face asks for it again when the edge's
+  number changes.
+- An edge that was whole when it was picked, was cut in pieces since and then moves (a thicker plate) is asked for again:
+  the picked point is on none of the pieces. Upstream does the same.
+
 ## P2 — A cut in a mirrored body fails once its part gets another step (2026-12-27)
 
 - **What:** in a component make a 20 mm cube named `Block`, mirror the component as the opposite hand, cut a 5 × 5 mm hole

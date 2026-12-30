@@ -788,6 +788,11 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   `aligned` as `type` or `orientation` is the distance wherever the text lies. Replay reruns the step, so a saved
   design with such a dimension now holds the distance along the axis.
 
+- 2026-12-30, solidcraft `ca999a7d` (following upstream #37729): `solid.fillet` and `solid.chamfer` record how each picked
+  edge lies (`decided.edge_places`: its midpoint and the faces at its ends), and so does an answer to a conflict of theirs.
+  When an edit cuts that edge in more or fewer pieces, which numbers the pieces anew, the step stays on the piece picked,
+  and where that can't be told it is a conflict that asks for the edge; it used to go to whichever piece had the name.
+  A step saved before has no such record and takes the name, until its `edges` are picked again.
 - 2026-12-30, solidcraft `ca999a7d` (following upstream #41105 and #41529): a step that picks `profiles` records each
   region's holes and the closed outlines beside it. When another curve comes to cut the region's outline, the step is
   built from the pieces inside it without those, and its warning says so, where it failed. A step saved before has no
