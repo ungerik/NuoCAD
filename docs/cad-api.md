@@ -194,7 +194,7 @@ never thrown across the interface or the MCP boundary:
 | `UnknownCommand` | id not in the catalogue | none | `id`, `nearest` (pointer to `list_commands`) |
 | `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it); an export stopped by a requirement not met has `reason: "requirements_not_met"`, the `requirements` and `satisfiedBy: "proceed: true"` (2026-12-18) |
 | `BadParams` | params fail the schema or a rule | none | `id`, `pointer` (JSON pointer), `expected`, `got`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
-| `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, optional `omitted` (when > 0) |
+| `Conflict` | stale `expected_revision`, or `file.save` when another design is at `path` or the design on disk changed since it was opened or saved there without `overwrite: true` (also when an open or recovery call is declined or superseded while loading) | none | `expectedRevision`, `currentRevision`, `changelog`, optional `omitted` (when > 0) for a stale revision; `{}` for `file.save` |
 | `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23), or the kernel crashed on the call twice: it was started again and the design is as it was (2026-12-30) | none | `id`, optional `cause`, `crash` for how it crashed (`src/ops/errors.ts`; draft `spec/cad-api.ts` planned `operation`, `inputSummary`, `detail`, `traceId`) |
 | `EvaluationFailed` | the step is unbuildable on replay (committed for a single op; rolled back inside a `batch`) | committed (none in a rolled-back `batch`) | `stepId`, `command`, `detail`; recovery `amend | retract` |
@@ -544,6 +544,13 @@ upstream at `b01cd951`):
   `stopped` yet; while a call is pending its session's design changes are refused `Busy`. In `src/mcp/longCalls.ts`
   and `src/bridge/relay.ts`. `nuocad-mcp` has no waits: it lists them only in auto mode, where a move to the tab
   must not change the names, and there they answer that nothing is pending (`localLongCallTools`).
+- `file.save` (in `nuocad-mcp` and hosts using `nodeFileHandlers`; `overwrite` built 2026-12-30) compares the design on
+  disk by content, not file times (a file's SHA-256, or the digests of a folder's records and session tracks, noting
+  files named by `.nuocad-ignore`), and checks once more right before the first file is written or replaced. If another
+  design is at `path` or another program changed it since this design was opened or saved there, the save returns
+  `Conflict` and writes nothing unless `overwrite: true` is passed (a file read-only on disk is still refused with
+  `BadParams`). A folder save that fails halfway (for example on a full disk) recognizes its own partial writes on the
+  next try.
 - `doc.open` of a solidcraft design (`.sc`, `.solidcraft` or its bare JSON; built 2026-12-28) converts it into a new
   design without a file, so `file.save` then needs a `path`. The answer's `converted` counts the features taken over
   and lists what was left out and what came out different, at most 100 entries of each (with `not_shown` when more

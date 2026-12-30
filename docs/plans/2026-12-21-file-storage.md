@@ -297,13 +297,18 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
 - Write changed assets first, then sidecars and preview, then the log and manifest, then remove stale entries.
   Node uses temporary files and renames. An asset that is missing or holds other bytes than the design's is
   written again, as one left damaged would make the project unreadable. Each save reads the assets in the folder for
-  that, also those of an unchanged size (since 2026-12-30).
-- A local Git save asks Git first which files its ignore rules leave out (`git check-ignore`). If one of the save's own
+  that, also those of an unchanged size (since 2026-12-30); browser folder saves re-check the folder token afterwards.
+  An asset that is a symbolic link is replaced with a file of its own, unless it points into `.git/` (as git-annex links do).
+- A local Git save asks Git first which files its ignore rules leave out (`git check-ignore`), including a `.gitignore`
+  that the save itself brings along. If one of the save's own
   files is among them, such as `preview.png` under a rule `*.png`, the save is refused with the rule's name and nothing
   is written. Files that Git tracks already are saved whatever the rules say, and so are session tracks asked for.
+  Template files never replace the design's own files.
 - When a local Git save wrote its files but the commit failed (a pre-commit hook), the next save there is taken for
-  another try only if it holds every step, note, screenshot and export record of those files. Any other design, also a
-  variant that begins with the same step, is refused with `Conflict`, as the files are in no commit yet.
+  another try only if it holds every step, note, screenshot, export record and session track of those files (ignored
+  records included). Any other design, also a
+  variant that begins with the same step, is refused with `Conflict`, as the files are in no commit yet. Trying again
+  works only with the same `LocalGitBackend` instance; after a restart, open the files first or pass `force`.
 - The app's **Export on save** writes only beside a local `.nuocad` file. Other destinations report skipped exports.
 
 ---
@@ -442,10 +447,13 @@ need commands for data kept outside the log. Both are tracked in [TODOS.md](../.
 
 **An agent's save over a change** *(built 2026-12-30)*. `file.save` remembers what each file or folder held when the open
 design was opened or saved there: a file's SHA-256, or those of a folder's records, as local Git compares them, and of
-its session tracks. A time that changed alone, as a sync service does it, is no change. If the contents differ now, or the
-path holds something this design was never opened from or saved to, the save answers `Conflict` and writes nothing. `overwrite: true` replaces it, which is
-upstream's parameter and rule for the design's own file. Upstream replaces another file without asking and keeps a backup;
-NuoCAD keeps none, so there it asks as its own dialogs do for a taken name. A file read-only on disk is never replaced.
+its session tracks, noticing files named by `.nuocad-ignore`. A time that changed alone, as a sync service does it, is no
+change. It checks once more right before the first file is written or the target file is replaced. If the contents differ
+now, or the path holds something this design was never opened from or saved to, the save answers `Conflict` and writes
+nothing. A folder save that failed halfway (such as on a full disk) recognizes its own partial writes so it can be tried
+again. `overwrite: true` replaces what is there, which is upstream's parameter and rule for the design's own file. Upstream
+replaces another file without asking and keeps a backup; NuoCAD keeps none, so there it asks as its own dialogs do for a
+taken name. A file read-only on disk is never replaced.
 
 ### 2.5a Signing in *(built 2026-12-27)*
 

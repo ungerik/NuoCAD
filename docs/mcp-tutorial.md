@@ -306,7 +306,7 @@ While the built-in MCP listener is running, click **Open MCP Debug Window** in *
 - **No active window (`Unavailable`):** Keep a design window open in {{appName}}. Closing all windows stops the active CAD executor; reopening a window restores it.
 <!-- /edition -->
 - **Export refused with `Disabled`:** A clearance or overlap requirement in the design is currently failing. Fix the geometry or explicitly instruct the agent to pass `proceed: true`.
-- **Conflict or stale revision:** Every mutation checks `expected_revision` so human edits and agent edits never silently overwrite each other. Ask the agent to re-read `get_state` and retry.
+- **Conflict or stale revision:** Every mutation checks `expected_revision` so human edits and agent edits never silently overwrite each other; ask the agent to re-read `get_state` and retry. When `file.save` returns `Conflict`, another design is already at that path or the design on disk changed since it was opened or saved, and nothing was written: have the agent save to another path, or pass `overwrite: true` once you agree to replace what is there.
 
 ## Further reading
 

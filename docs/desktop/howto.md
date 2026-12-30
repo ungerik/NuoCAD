@@ -17,7 +17,10 @@ For exact flags, IPC APIs, and file paths, see the [Desktop Reference](reference
 4. Save the design or choose one to open. **Save** returns to the same place. To create a GitHub repository
    with desktop sign-in, create it on GitHub first and select **Existing repository** in NuoCAD.
 
-If the keychain could not decrypt saved sign-ins, restart with the keychain available. **Disconnect** forgets
+If the keychain could not decrypt saved sign-ins, restart with the keychain available. If the saved sign-in file
+could not be opened (for example because of file permissions), NuoCAD sets it aside as
+`storage-secrets-unopened-<id>.json` in its [user data folder](reference.md#on-disk-state-and-configuration-files);
+make that file readable for your account again and restart to restore its sign-ins. **Disconnect** forgets
 one service. Turning off **Remember** clears all saved credentials, including any set aside for recovery.
 
 ---

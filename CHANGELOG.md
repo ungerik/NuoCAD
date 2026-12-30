@@ -4,24 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: Saves that no longer lose or damage work
+## Unreleased: Saves that no longer lose or damage work (2026-12-30)
 
-This is no port iteration, so it names no solidcraft commit.
+Ported from solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: the `overwrite` parameter of `file.save`. The rest is
+NuoCAD's own work, not ported.
 
 - **An agent's save keeps what others changed.** `file.save` refuses, with `Conflict`, to replace a design that another
   program changed since it was opened or saved, or another design that is already at the path. Nothing is written then.
   `overwrite: true` replaces it anyway. **Changed for scripts:** a call that saves over an existing file it did not open
   first now needs `overwrite: true`.
 - **A folder project mends a damaged file of its own.** A file in `assets/` that was changed by hand is written again at the
-  next save, also when its size stayed the same. Before, the save skipped it and the project no longer opened.
+  next save, also when its size stayed the same. An asset that is a symbolic link is replaced with a file of its own, unless
+  it points into `.git/`. Before, the save skipped a same-size change and the project no longer opened.
 - **Local Git (library): ignored files are found before anything is written.** Where `.gitignore` leaves out a file of the
-  design, such as `*.png` its preview, the save is refused with the rule's name. Before, it failed after it had written files.
+  design, such as `*.png` its preview, the save is refused with the rule's name. This includes rules in a `.gitignore` that the
+  save itself brings along. Template files never replace the design's own files. Before, the save failed after it had written
+  files.
 - **Local Git (library): a save whose commit failed is not replaced by a variant.** After a failed pre-commit hook the files
-  are on disk but in no commit. Only a save that holds everything in them may replace them; another variant of the same
-  design is refused.
+  are on disk but in no commit. Only a save that holds every step, note, screenshot, export record and session track in them
+  may replace them; another variant of the same design is refused. Trying again after a failed commit works only with the
+  same `LocalGitBackend` instance; after a restart, open the files first or pass `force`.
 - **Desktop app: a sign-in file that can't be opened is kept.** Connecting and disconnecting a storage service while
-  `storage-secrets.json` could not be opened lost the other sign-ins. The file is now renamed and set aside, and its
-  sign-ins come back once it can be opened.
+  `storage-secrets.json` could not be opened lost the other sign-ins. The file is now renamed
+  (`storage-secrets-unopened-<id>.json`) and set aside, and its sign-ins come back at the first start that can open it.
 
 ## v0.20.0 (2026-12-30): unsaved work and open designs survive a crash
 

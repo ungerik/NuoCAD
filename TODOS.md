@@ -216,7 +216,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
        commit directly from the app. Each needs its own connection and conflict handling.
      - Write a user guide for saving and opening. Walk through choosing a destination, connecting, recovering from
        a conflict and moving to another place. The README gives only a quick start.
-  5. **Deployment order**. Merge two versions close together and verify that both publish and deploy in order.
+  5. **Local Git folder saves** (`src/storage/git.ts`)
+     - A folder save that stops halfway (for example on a full disk) is refused with `Conflict` on the next try until
+       `force: true` is passed; nothing is lost. Reproduce: fail `saveDirectory` after it writes `log.jsonl` and before
+       `LocalGitBackend.save` records the uncommitted digests, then retry `save` without `force`.
+     - As before, an uncommitted `log.jsonl` ignored and then edited by hand can be replaced by another variant.
+       Reproduce: after a failed pre-commit hook on a folder save, list `log.jsonl` in `.nuocad-ignore`, edit
+       `log.jsonl` by hand, and call `save` with another variant and no `previous`.
+  6. **Deployment order**. Merge two versions close together and verify that both publish and deploy in order.
      The queue in `.github/workflows/deploy.yml` should leave the newest site live even when builds differ in duration.
 - **Priority** P2. **Effort** S–M per item.
 
