@@ -239,7 +239,7 @@ describe("an amend that names a blend's edges", () => {
       // The list as it is shown: only the edge it asked about is the one that has the name now, and the answer says so.
       run(ops, "edit.undo", {});
       const as = must(ops.amend(b, { edges: shown(ops), radius: 1 }, meta(ops, "as shown"), { current_names: true }));
-      expect(as.warnings).toEqual([expect.stringMatching(/asked which edge .* takes the edge that has that name now/)]);
+      expect(as.warnings).toEqual([expect.stringMatching(/could not tell which edge .* takes the edge that has that name now/)]);
       expect(step(ops, cut).topology!.edges.find((e) => e.role === shown(ops)[1]!.role)!.midpoint).toEqual([31, 0, 10]);
     }
   });
@@ -272,7 +272,7 @@ describe("an amend that names a blend's edges", () => {
       run(ops, "parameters.change", { name: "at", expression: "0 mm" });
       expect(step(ops, b).status).toBe("conflict");
       const sharp = total(ops), r = must(ops.amend(b, { edges: [...picks, pick(ops, cut, [22, 0, 10])] }, meta(ops, "the front too")));
-      expect(r.warnings.join("\n")).toContain("asked which edge");
+      expect(r.warnings.join("\n")).toContain("could not tell which edge");
       expect((ops.foldedSteps().find((s) => s.stepId === b)!.params["edges"] as unknown[]).length).toBe(2);
       expectVolume(ops, b, sharp - (1 - Math.PI / 4) * 72);
     }
@@ -307,8 +307,40 @@ describe("an amend that names a blend's edges", () => {
       expect(step(ops, b).status).toBe("conflict");
       const { picks, params } = ops.foldedSteps().find((s) => s.stepId === b)!;
       const r = must(ops.amend(b, { edges: picks ?? params["edges"], radius: 1 }, meta(ops, "as shown"), { current_names: true }));
-      expect(r.warnings, `${index}`).toEqual([expect.stringContaining("asked which edge")]);
+      expect(r.warnings, `${index}`).toEqual([expect.stringContaining("could not tell which edge")]);
     }
+  });
+
+  it.each(["fillet", "chamfer"])("knows its edges by their names now while a %s of size 0 is not built", (kind) => {
+    const { ops, cut } = plate(), size = kind === "fillet" ? "radius" : "distance", perMm = kind === "fillet" ? 1 - Math.PI / 4 : 0.5;
+    run(ops, "parameters.add", { name: "r", expression: "2 mm" });
+    const b = run(ops, `solid.${kind}`, { edges: [pick(ops, cut, [31, 30, 10])], [size]: "r" }).feature!;
+    slots(ops, 6);
+    run(ops, "parameters.change", { name: "r", expression: "0 mm" });
+    expect(step(ops, b).status).toBe("failed");
+    const right = pick(ops, cut, [31, 30, 10]), middle = pick(ops, cut, [13, 30, 10]), front = pick(ops, cut, [31, 0, 10]), sharp = total(ops);
+    expect(ops.foldedSteps().find((s) => s.stepId === b)!.picks).toEqual([right]);
+    for (const [edges, mm] of [[[middle, front], 28], [[right, middle], 28], [[middle], 10], [[right], 18]] as const) {
+      const r = must(ops.amend(b, { edges, [size]: 1 }, meta(ops, "as they are now"), { current_names: true }));
+      expect(r.warnings).toEqual([]);
+      expectVolume(ops, b, sharp - perMm * mm);
+      run(ops, "edit.undo", {});
+    }
+  });
+
+  it("refuses one pick sent twice, and says of a kept one what it is though the edge asked about is shown by its name", () => {
+    const { ops, cut } = plate(), first = edgeAt(ops, cut, [31, 30, 10]), b = run(ops, "solid.fillet", { edges: [{ step: cut, index: first.index }], radius: 2 }).feature!;
+    const twice = ops.amend(b, { edges: [{ step: cut, index: first.index }, { step: cut, index: first.index }], radius: 1 }, meta(ops, "twice"));
+    expect(twice).toMatchObject({ ok: false, error: { code: "BadParams" } });
+    must(ops.retract(b, meta(ops, "again")));
+    const kept = pick(ops, cut, [31, 30, 10]), c = run(ops, "solid.fillet", { edges: [kept], radius: 1 }).feature!;
+    slots(ops, 6);
+    must(ops.amend(c, { edges: [kept, { step: cut, index: edgeAt(ops, cut, [13, 30, 10]).index }] }, meta(ops, "the middle too")));
+    slots(ops, 12);
+    expect(step(ops, c).status).toBe("conflict");
+    const sharp = total(ops), r = must(ops.amend(c, { edges: [kept] }, meta(ops, "that one alone")));
+    expect(r.warnings).toEqual([expect.stringContaining("recorded, now called")]);
+    expectVolume(ops, c, sharp - (1 - Math.PI / 4) * 18);
   });
 
   it("reads the recorded list sent back as recorded, though one of its names is another pick's now", () => {

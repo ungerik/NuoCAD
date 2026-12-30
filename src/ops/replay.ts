@@ -9204,10 +9204,12 @@ export class Replayer {
     return at === null ? null : mates[at]!.role;
   }
 
-  /** Whether the edge `ref` names, picked at `place` where that is recorded, is found on the bodies its step built. */
-  findsEdge(state: ReplayState, ref: EntityRef, place: EdgePlace | undefined): boolean {
+  /** The name now of the edge `ref` names, picked at `place` where that is recorded, on the bodies its step built; null
+   *  where it is not found there. */
+  edgeNow(state: ReplayState, ref: EntityRef, place: EdgePlace | undefined): string | null {
     const parts = state.parts.get(ref.step) ?? [], role = place ? this.edgeRoleOf(parts, place) : ref.role;
-    return role !== null && parts.some((x) => x.topology.edges.some((e) => (role !== undefined ? e.role === role : e.index === ref.index)));
+    if (role === null) return null;
+    return parts.flatMap((x) => x.topology.edges).find((e) => (role !== undefined ? e.role === role : e.index === ref.index))?.role ?? null;
   }
 
   /** Which face `ref` names, for a reference that has to find it again (PickedFace): how it lay among the faces it shared a

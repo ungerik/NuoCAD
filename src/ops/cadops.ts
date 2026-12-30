@@ -6187,9 +6187,9 @@ export class PilotCadOps implements CadOps {
     const recorded = new Set(held.refs.map((r) => canonical(r)));
     const byNow = current || [...other].some(([was, { ref, now }]) => ref.role !== undefined && names.has(was) && names.has(canonical(now)) && !recorded.has(canonical(now)));
     // An edge asked about is named as it was recorded or as it is shown: an index by its name, one answered before by the answer.
-    const askedBy = new Set([...asked].flatMap((i) => [canonical(held.refs[i]!), canonical(shown[i]!)]));
+    const askedBy = new Set([...asked].flatMap((i) => [canonical(held.refs[i]!), ...(byNow || !recorded.has(canonical(shown[i]!)) ? [canonical(shown[i]!)] : [])]));
     const said = sent.refs.flatMap((ref, i) => {
-      if (askedBy.has(keys[i]!)) return [`/params/edges: step ${stepId} asked which edge ${ref.role ?? ref.index} of step ${ref.step} was; this amend takes the edge that has that name now`];
+      if (askedBy.has(keys[i]!)) return [`/params/edges: step ${stepId} could not tell which edge ${ref.role ?? ref.index} of step ${ref.step} was; this amend takes the edge that has that name now`];
       const now = byNow || ref.role === undefined ? undefined : other.get(keys[i]!)?.now;
       return now && this.replayer.edgePlaceOf(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${now.role ?? now.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : [];
     });
@@ -6197,7 +6197,8 @@ export class PilotCadOps implements CadOps {
     // The picks that keep their edge by the name it has now, once where two of the step's picks are one edge; a new pick of
     // an edge it has is refused as a repeat.
     const now = keys.map((k) => (byNow ? undefined : other.get(k)?.now)), means = keys.map((k, i) => (now[i] ? canonical(now[i]) : k));
-    const kept = new Set(means.filter((_, i) => now[i])), again = means.map((k, i) => kept.has(k) && means.indexOf(k) !== i && recorded.has(keys[i]!) && recorded.has(keys[means.indexOf(k)]!));
+    const kept = new Set(means.filter((_, i) => now[i]));
+    const again = means.map((k, i) => kept.has(k) && means.indexOf(k) !== i && keys.indexOf(keys[i]!) === i && recorded.has(keys[i]!) && recorded.has(keys[means.indexOf(k)]!));
     if (!byNow && !asked.size && (!again.includes(true) || canonical(sent.refs) === canonical(held.refs))) return told(run(params));
     // All read as they are now.
     const edges = (params["edges"] as unknown[]).flatMap((e, i) => (again[i] ? [] : [now[i] ?? e]));
@@ -6221,12 +6222,17 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** Which picks `refs` of a blend in conflict it asks about, by their place in the list: those whose edge it does not find.
-   *  `shown`: what they mean (meantFilletRefs), which for one that is asked about is the pick or the answer it had. */
+  /** Which picks `refs` of a blend that is not built it asks about, or would, by their place in the list: those whose edge it
+   *  does not find. `shown`: what they mean (meantFilletRefs), which for one asked about is the pick or the answer it had.
+   *  A step that failed or was skipped asks about none on bodies that are not there. */
   private askedPicks(step: FoldedStep, refs: readonly EntityRef[], shown: readonly EntityRef[]): ReadonlySet<number> {
-    if (this.state.steps.find((s) => s.stepId === step.stepId)?.status !== "conflict") return new Set();
+    const status = this.state.steps.find((s) => s.stepId === step.stepId)?.status;
+    if (status !== "conflict" && status !== "failed" && status !== "skipped") return new Set();
     const places = this.pickedPlaces(step, refs);
-    return new Set(refs.flatMap((_, i) => (this.replayer.findsEdge(this.state, shown[i]!, places[i]?.role === shown[i]!.role ? places[i] : undefined) ? [] : [i])));
+    return new Set(refs.flatMap((_, i) => {
+      if (status !== "conflict" && !this.state.parts.has(shown[i]!.step)) return [];
+      return this.replayer.edgeNow(this.state, shown[i]!, places[i]?.role === shown[i]!.role ? places[i] : undefined) === null ? [i] : [];
+    }));
   }
 
   /** A fillet's or a chamfer's `step` with its edges under the names they have now. Each keeps how it lay when it was picked,
@@ -6956,7 +6962,6 @@ export class PilotCadOps implements CadOps {
    *  body a solid.shell hollows, by its name now and its maker, and the step that names its faces as the shell met them,
    *  `prefixed` as StepResult.shelled says. */
   foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; flatCorners?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
-    const renamed = new Map(this.state.steps.flatMap((s) => (s.edges ? [[s.stepId, structuredClone([...s.edges]) as unknown[]] as const] : [])));
     return this.folded.steps.map((s) => {
       const makers = new Map<string, string>();
       const nameOf = (maker: unknown, fallback: unknown): string => {
@@ -6964,7 +6969,7 @@ export class PilotCadOps implements CadOps {
         if (typeof maker === "string") makers.set(name, maker);
         return name;
       };
-      const picks = renamed.get(s.stepId) ?? recordedPicks(s, this.folded.resolutions);
+      const picks = EDGE_BLENDS.has(s.command) ? structuredClone(this.meantPicks(s)) : recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;
       const flatCorners = s.command === "solid.chamfer" && s.params["corner"] === undefined && s.decided?.["corner"] === undefined;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
@@ -10152,13 +10157,27 @@ export class PilotCadOps implements CadOps {
     return this.edgesNow === step.stepId ? { [EDGES_NOW]: true } : {};
   }
 
+  /** What a blend's picks mean where that is not what it lists (recordedPicks), by the names their edges have now: as the
+   *  step found them when it was built, and where it was not (a size of 0, say), as it would find them. */
+  private meantPicks(step: FoldedStep): EntityRef[] | undefined {
+    const result = this.state.steps.find((s) => s.stepId === step.stepId), meant = recordedPicks(step, this.folded.resolutions) as EntityRef[] | undefined;
+    if (result?.edges) return [...result.edges];
+    const held = isFullRound(step.command, step.params) ? null : parseFilletEdges(step.params["edges"]);
+    if (!held || held.all || !result || !["failed", "skipped", "conflict"].includes(result.status)) return meant;
+    const places = this.pickedPlaces(step, held.refs);
+    const now = held.refs.map((ref, i) => {
+      const pick = meant?.[i] ?? ref, role = places[i] ? this.replayer.edgeNow(this.state, pick, places[i]) : null;
+      return role === null || role === pick.role ? pick : { step: pick.step, role };
+    });
+    return now.some((r, i) => r !== held.refs[i]) ? now : meant;
+  }
+
   /** The edges a fillet's picks mean: a pick the step already had stands for the edge a rebind answering it names, or the
    *  edge it recorded, by the name it has now; a new pick for itself. */
   private meantFilletRefs(step: FoldedStep, refs: readonly EntityRef[]): EntityRef[] {
     const old = parseFilletEdges(step.params["edges"]);
     if (!old || old.all) return [...refs];
-    const now = this.state.steps.find((s) => s.stepId === step.stepId)?.edges;
-    const meant = now ?? (recordedPicks(step, this.folded.resolutions) as EntityRef[] | undefined);
+    const meant = this.meantPicks(step);
     const byPick = new Map(old.refs.map((o, i) => [canonical(o), meant?.[i] ?? o] as const));
     return refs.map((r) => byPick.get(canonical(r)) ?? r);
   }
