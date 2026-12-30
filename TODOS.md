@@ -216,14 +216,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
        commit directly from the app. Each needs its own connection and conflict handling.
      - Write a user guide for saving and opening. Walk through choosing a destination, connecting, recovering from
        a conflict and moving to another place. The README gives only a quick start.
-  5. **Folder and local Git saves**
-     - Make a pre-commit hook fail while saving one variant. With the same `LocalGitBackend` instance, save a
-       second variant with the same first step and no `previous` at that path. It replaces the uncommitted files.
-       Distinguish a retry from a different variant so the first can still be recovered.
-  6. **Unreadable credentials** (`src/electron/secrets.ts`). With other sign-ins saved, make `storage-secrets.json`
+  5. **Unreadable credentials** (`src/electron/secrets.ts`). With other sign-ins saved, make `storage-secrets.json`
      unreadable (mode `000`), start the app, connect a service and disconnect it. The file and the other sign-ins
      can be lost. Rename the file aside when it cannot even be opened so recovery does not require reading it first.
-  7. **Deployment order**. Merge two versions close together and verify that both publish and deploy in order.
+  6. **Deployment order**. Merge two versions close together and verify that both publish and deploy in order.
      The queue in `.github/workflows/deploy.yml` should leave the newest site live even when builds differ in duration.
 - **Priority** P2. **Effort** S–M per item.
 

@@ -34,8 +34,8 @@ import {
   withoutNewSessions,
   type Project,
 } from "../project/tree.js";
-import { logIdOf } from "../project/track-file.js";
 import { errorText } from "../util/error.js";
+import { isRecord } from "../util/json.js";
 import { sha256Bytes } from "../util/sha256.js";
 import { loadDirectory, planDirectorySave, saveDirectory } from "./localFs.js";
 import { defaultRepoTemplate } from "./templates.js";
@@ -161,29 +161,39 @@ function parseParams(locator: ProjectLocator): LocalGitParams {
   return { repoPath: path.resolve(repoPath), subpath: clean, ...(typeof branch === "string" && branch ? { branch } : {}) };
 }
 
-/** The digests of the records of the design at `target` now, or null when there is none. The preview's and the assets' are
- *  left out, and so are records its ignore rules name (`ignored`), which opening it doesn't read. */
-function recordsAt(target: string): { readonly digests: ReadonlyMap<string, string>; readonly ignored: (name: string) => boolean } | "unreadable" | null {
+/** The records of the design at `target` now, by name with their bytes, or null when there is none. The preview and the
+ *  assets are left out, and so are records its ignore rules name (`ignored`), which opening it doesn't read. */
+function recordsAt(target: string): { readonly records: ReadonlyMap<string, Uint8Array>; readonly ignored: (name: string) => boolean } | "unreadable" | null {
   if (!fs.existsSync(target)) return null;
   if (fs.statSync(target).isDirectory()) {
     const rules = path.join(target, NUOCAD_IGNORE_FILE);
     const matcher = createIgnoreMatcher({ ignoreFileText: fs.existsSync(rules) && fs.statSync(rules).size <= MAX_IGNORE_BYTES ? fs.readFileSync(rules, "utf8") : null });
     const files = REVISION_FILES.map((name) => [name, path.join(target, name)] as const).filter(([, file]) => fs.existsSync(file));
     if (files.length === 0) return null;
-    return { digests: new Map(files.map(([name, file]) => [name, sha256Bytes(new Uint8Array(fs.readFileSync(file)))])), ignored: (name) => matcher.ignores(name) };
+    return { records: new Map(files.map(([name, file]) => [name, new Uint8Array(fs.readFileSync(file))])), ignored: (name) => matcher.ignores(name) };
   }
   const read = readProject(new Uint8Array(fs.readFileSync(target)));
-  return read.ok ? { digests: entryDigests(projectToEntries(read.project)), ignored: () => false } : "unreadable";
+  return read.ok ? { records: new Map([...projectToEntries(read.project)].filter(([name]) => REVISION_FILES.includes(name))), ignored: () => false } : "unreadable";
 }
 
-/** The design a project is of, whatever was changed in it since: its first step. Undefined for an empty one. */
-const designOf = (project: Project): string | undefined => logIdOf(project.log).first;
+/** The lines of a record but its header, whose time is another one at each save. */
+function linesOf(record: Uint8Array | undefined): string[] {
+  const isHeader = (line: string): boolean => {
+    try {
+      const v: unknown = JSON.parse(line);
+      return isRecord(v) && "schema" in v;
+    } catch {
+      return false;
+    }
+  };
+  return new TextDecoder().decode(record).split("\n").filter((line) => line.trim() !== "" && !isHeader(line));
+}
 
 export class LocalGitBackend implements VersionedStorageBackend {
   readonly id = LOCAL_GIT_BACKEND_ID;
   readonly label = "Local Git Repository";
-  /** What a save wrote whose commit then failed, by its place: another try is no conflict with it. */
-  private readonly uncommitted = new Map<string, { readonly design: string | undefined; readonly digests: ReadonlyMap<string, string> }>();
+  /** The digests of what a save wrote whose commit then failed, by its place: another try is no conflict with it. */
+  private readonly uncommitted = new Map<string, ReadonlyMap<string, string>>();
   readonly capabilities: StorageCapabilities = {
     encodings: ["directory", "zip"],
     defaultEncoding: "directory",
@@ -409,10 +419,24 @@ export class LocalGitBackend implements VersionedStorageBackend {
       if (options?.force) return;
       // An edit nobody committed doesn't move HEAD.
       const now = recordsAt(target);
-      const left = this.uncommitted.get(target);
-      const ours = [options?.previous?.entryDigests, left && left.design === designOf(project) ? left.digests : undefined].filter((d) => d !== undefined);
-      if (now === "unreadable" || (now && (options?.previous?.entryDigests || now.digests.has(LOG_FILE)) && !ours.some((d) => REVISION_FILES.every((name) => now.ignored(name) || now.digests.get(name) === d.get(name))))) {
-        throw new StorageError("Conflict", options?.previous ? `${target} changed on disk since it was opened or saved here` : `There is already a design at ${target}`, { remoteRevision: currentHead ?? undefined });
+      if (now === null) return;
+      const conflict = (what: string) => new StorageError("Conflict", what, { remoteRevision: currentHead ?? undefined });
+      const changed = options?.previous ? `${target} changed on disk since it was opened or saved here` : `There is already a design at ${target}`;
+      if (now === "unreadable") throw conflict(changed);
+      if (!options?.previous?.entryDigests && !now.records.has(LOG_FILE)) return;
+      const there = new Map([...now.records].map(([name, bytes]) => [name, sha256Bytes(bytes)]));
+      const isAsIn = (digests: ReadonlyMap<string, string> | undefined): boolean =>
+        digests !== undefined && REVISION_FILES.every((name) => now.ignored(name) || there.get(name) === digests.get(name));
+      if (isAsIn(options?.previous?.entryDigests)) return;
+      if (!isAsIn(this.uncommitted.get(target))) throw conflict(changed);
+      // Another try of a save whose commit failed has every step and note of it, and maybe more since. A variant of the
+      // same design lacks some, which are nowhere else.
+      const mine = projectToEntries(project);
+      for (const [name, bytes] of now.records) {
+        const has = new Set(linesOf(mine.get(name)));
+        if (!now.ignored(name) && !linesOf(bytes).every((line) => has.has(line))) {
+          throw conflict(`The design saved to ${target} before was never committed, and this one lacks a part of it (${name})`);
+        }
       }
     };
     refuseReplacing();
@@ -481,7 +505,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
       warnings = savedDir.warnings;
     }
 
-    this.uncommitted.set(target, { design: designOf(project), digests });
+    this.uncommitted.set(target, digests);
 
     for (const [rel, bytes] of beside) {
       const abs = assertRepoRelPath(repoReal, rel);

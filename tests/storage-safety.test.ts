@@ -446,6 +446,27 @@ describe("local Git, beside the user's own work", () => {
     expect(git("ls-files")).toContain("other/preview.png");
   });
 
+  // Both variants begin with the same step, so that alone doesn't tell a retry from another variant.
+  it.each([["directory", "part"], ["zip", "part.nuocad"]] as const)("keeps a variant whose commit failed when another one is saved there (%s)", async (encoding, subpath) => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath }, encoding);
+    const log = (time: string, ...steps: string[]) => [`{"kind":"header","schema":1,"saved":"${time}"}`, ...steps.map((id) => `{"entry":{"operationId":"${id}"}}`), ""].join("\n");
+    const note = (id: string) => ({ "audio.jsonl": text(`{"kind":"audio","schema":1}\n{"id":"${id}"}\n`) });
+    const hook = path.join(repo, ".git/hooks/pre-commit");
+    fs.writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const first = changed(project(note("n1")), log("1", "a", "b"));
+    await expect(backend.save(loc, first)).rejects.toMatchObject({ code: "IO" });
+    for (const other of [changed(first, log("2", "a", "c")), changed(first, log("2", "a")), changed(project(note("n2")), log("2", "a", "b"))]) {
+      await expect(backend.save(loc, other)).rejects.toMatchObject({ code: "Conflict" });
+    }
+    expect((await backend.load(loc)).project.log).toBe(first.log);
+    // A retry, also of the design worked on further: all that is there is in it.
+    await expect(backend.save(loc, changed(first, log("3", "a", "b")))).rejects.toMatchObject({ code: "IO" });
+    fs.rmSync(hook);
+    await backend.save(loc, changed(first, log("4", "a", "b", "d")));
+    expect((await backend.load(loc)).project.log).toBe(log("4", "a", "b", "d"));
+  });
+
   it("leaves session tracks it is not asked for out of the commit, ignored by Git or not", async () => {
     const { repo, git, backend } = start();
     const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");

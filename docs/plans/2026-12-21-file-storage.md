@@ -301,6 +301,9 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
 - A local Git save asks Git first which files its ignore rules leave out (`git check-ignore`). If one of the save's own
   files is among them, such as `preview.png` under a rule `*.png`, the save is refused with the rule's name and nothing
   is written. Files that Git tracks already are saved whatever the rules say, and so are session tracks asked for.
+- When a local Git save wrote its files but the commit failed (a pre-commit hook), the next save there is taken for
+  another try only if it holds every step, note, screenshot and export record of those files. Any other design, also a
+  variant that begins with the same step, is refused with `Conflict`, as the files are in no commit yet.
 - The app's **Export on save** writes only beside a local `.nuocad` file. Other destinations report skipped exports.
 
 ---

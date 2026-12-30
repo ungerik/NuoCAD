@@ -16,6 +16,9 @@ This is no port iteration, so it names no solidcraft commit.
   next save, also when its size stayed the same. Before, the save skipped it and the project no longer opened.
 - **Local Git (library): ignored files are found before anything is written.** Where `.gitignore` leaves out a file of the
   design, such as `*.png` its preview, the save is refused with the rule's name. Before, it failed after it had written files.
+- **Local Git (library): a save whose commit failed is not replaced by a variant.** After a failed pre-commit hook the files
+  are on disk but in no commit. Only a save that holds everything in them may replace them; another variant of the same
+  design is refused.
 
 ## v0.20.0 (2026-12-30): unsaved work and open designs survive a crash
 
