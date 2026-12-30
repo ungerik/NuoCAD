@@ -6166,24 +6166,26 @@ export class PilotCadOps implements CadOps {
    *  name the step recorded keeps its edge, and the result says where another edge has that name now; but they are named as
    *  they are now too where nothing else can be meant: the step asks which edge it was (a conflict), or the list holds a
    *  recorded name beside the one its edge has now. */
-  private withEdgeNames(stepId: string, params: Record<string, unknown>, current: boolean, run: () => Result<OpResult>): Result<OpResult> {
+  private withEdgeNames(stepId: string, params: Record<string, unknown>, current: boolean, run: (params: Record<string, unknown>) => Result<OpResult>): Result<OpResult> {
     const step = this.folded.steps.find((s) => s.stepId === stepId), sent = params !== null && typeof params === "object" ? parseFilletEdges(params["edges"]) : null;
     const held = step && EDGE_BLENDS.has(step.command) && !isFullRound(step.command, step.params) ? parseFilletEdges(step.params["edges"]) : null;
-    if (!step || !sent || sent.all || !held || held.all || sent.refs.length > MAX_FILLET_REFS) return run();
+    if (!step || !sent || sent.all || !held || held.all || sent.refs.length > MAX_FILLET_REFS) return run(params);
     const names = new Set(sent.refs.map((r) => canonical(r)));
     const shown = this.meantFilletRefs(step, held.refs);
     const other = held.refs.flatMap((ref, i) => (ref.role !== undefined && names.has(canonical(ref)) && canonical(ref) !== canonical(shown[i]!) ? [{ ref, now: shown[i]! }] : []));
     const asked = this.state.steps.find((s) => s.stepId === stepId)?.status === "conflict";
+    // The list as it is shown, which Edit Fillet sends with a new size: what the step recorded of its picks stays.
+    if (current && !asked && canonical(sent.refs) === canonical(shown)) return run({ ...params, edges: step.params["edges"] });
     if (!current && !asked && !other.some(({ now }) => names.has(canonical(now)))) {
       const kept = other.flatMap(({ ref, now }) => (this.replayer.edgePlaceOf(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${now.role ?? now.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : []));
-      const r = run();
+      const r = run(params);
       return r.ok && kept.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...kept] }) : r;
     }
     const outer = this.edgesNow;
     this.edgesNow = stepId;
     this.folded = this.evaluatedView(this.folded);
     try {
-      return run();
+      return run(params);
     } finally {
       this.edgesNow = outer;
       if (this.rawFolded !== null) this.folded = this.evaluatedView(this.rawFolded);
@@ -6275,7 +6277,7 @@ export class PilotCadOps implements CadOps {
 
   amend(stepId: string, params: Record<string, unknown>, meta: Meta, options: AmendOptions = {}): Result<OpResult> {
     const current = options.current_names === true;
-    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withEdgeNames(stepId, params, current, () => this.withBodyNames(stepId, params, current, (params) => {
+    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withEdgeNames(stepId, params, current, (params) => this.withBodyNames(stepId, params, current, (params) => {
       const requirement = this.liveRequirement(stepId);
       if (requirement) return this.amendRequirement(commandOf(requirement.check), stepId, params, meta);
       const target = this.liveStep("amend", stepId);
