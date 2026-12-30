@@ -419,7 +419,7 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
 }
 
 /** The revision token of the project in a directory now. */
-function directoryToken(rootReal: string): string | undefined {
+export function directoryToken(rootReal: string): string | undefined {
   return folderToken((name) => {
     try {
       const st = fs.statSync(path.join(rootReal, name));

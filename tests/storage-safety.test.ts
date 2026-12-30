@@ -268,6 +268,64 @@ describe("an agent's file.save", () => {
     expect((await save({})).error).toMatchObject({ code: "Conflict" });
     expect(read(root, "part/sessions/s123.jsonl")).toBe("{}\n");
   });
+
+  // The app's save after a camera move changes only the track.
+  it("replaces no session track that another program went on with", async () => {
+    const root = folder();
+    const { save, open } = agent(root);
+    await save({ path: "part", format: "directory" });
+    fs.mkdirSync(path.join(root, "part/sessions"));
+    const track = path.join(root, "part/sessions/s123.jsonl");
+    fs.writeFileSync(track, "{}\n");
+    expect((await open("part")).error).toBeUndefined();
+    expect((await save({})).error).toBeUndefined();
+    expect((await save({})).error).toBeUndefined();
+    fs.appendFileSync(track, "{}\n");
+    expect((await save({})).error).toMatchObject({ code: "Conflict" });
+    expect(fs.readFileSync(track, "utf8")).toBe("{}\n{}\n");
+  });
+
+  it("notices a change made to a folder while it packs the design", async () => {
+    const root = folder();
+    const { save } = agent(root);
+    await save({ path: "part", format: "directory" });
+    const log = path.join(root, "part/log.jsonl");
+    // saveDirectory makes the folder once the design is packed, right before it looks at what is there.
+    const mkdir = fs.mkdirSync;
+    const spy = vi.spyOn(fs, "mkdirSync").mockImplementation(((...args: Parameters<typeof fs.mkdirSync>) => {
+      spy.mockRestore();
+      fs.appendFileSync(log, "theirs");
+      return mkdir(...args);
+    }) as typeof fs.mkdirSync);
+    expect((await save({})).error).toMatchObject({ code: "Conflict", what: expect.stringContaining("changed on disk") });
+    expect(fs.readFileSync(log, "utf8").endsWith("theirs")).toBe(true);
+  });
+
+  it("takes the files of its own save that failed halfway for no change of others", async () => {
+    const root = folder();
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    const [save, ctx] = [nodeFileHandlers({ root })["file.save"]!, toolContext(rt)];
+    await save({ path: "part", format: "directory" }, ctx);
+    box(rt.ops, { name: "Box2" });
+    const rename = fs.renameSync;
+    const spy = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (String(to).endsWith("manifest.json")) throw new Error("ENOSPC");
+      rename(from, to);
+    });
+    try {
+      await expect(save({}, ctx)).rejects.toThrow("ENOSPC");
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await save({}, ctx)).error).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === "win32")("does not wait for a pipe at the path", async () => {
+    const root = folder();
+    execFileSync("mkfifo", [path.join(root, "part.nuocad")]);
+    expect((await agent(root).save({ path: "part.nuocad" })).error).toMatchObject({ code: "Conflict" });
+  });
 });
 
 describe("a save into a project folder", () => {

@@ -21,7 +21,7 @@ import { isSolidcraftFile } from "../solidcraft/file.js";
 import { projectOf, toldOf } from "../solidcraft/report.js";
 import { encodeMaxPng } from "../project/png.js";
 import { applyAutoPreview, PREVIEW_HEIGHT, PREVIEW_WIDTH, screenshotsOf } from "../project/screenshots.js";
-import { directoryUse, loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
+import { directoryToken, directoryUse, loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
 import { turned } from "../view/cameras.js";
 import { DEFAULT_CAMERA } from "../view/orbit.js";
@@ -135,9 +135,10 @@ export function readConfined(rootReal: string, given: string, max: number): { by
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 /** What the design at `target` holds, to tell later whether another program changed it: a file's digest, or those of the
- *  records of a project folder (REVISION_FILES), as local Git compares them, and the names of its session tracks, as a
- *  save deletes those that are not the design's. Not its time, which a sync service changes alone. Null when a save there
- *  replaces no design: nothing is there, or a symbolic link, whose file stays as it is. */
+ *  records of a project folder (REVISION_FILES), as local Git compares them, and those of its session tracks, as a save
+ *  deletes those that are not the design's and writes the others again (the app's save after a mere camera move changes
+ *  nothing but the track). Not its time, which a sync service changes alone. Null when a save there replaces no design:
+ *  nothing is there, or a symbolic link, whose file stays as it is. */
 export function designContents(target: string): string | null {
   return contentsBeside(target, new Map());
 }
@@ -148,6 +149,7 @@ function contentsBeside(target: string, written: ReadonlyMap<string, string>): s
   const at = fs.lstatSync(target, { throwIfNoEntry: false });
   if (!at || at.isSymbolicLink()) return null;
   try {
+    if (!at.isDirectory() && !at.isFile()) return "unreadable"; // a pipe: reading it would wait, or take what is in it
     if (!at.isDirectory()) return written.get("") ?? digestOf(fs.readFileSync(target));
     if (!fs.existsSync(path.join(target, LOG_FILE))) return null;
     const digest = (name: string): string => {
@@ -156,7 +158,7 @@ function contentsBeside(target: string, written: ReadonlyMap<string, string>): s
     };
     const sessions = path.join(target, "sessions");
     const tracks = fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`).filter(isManagedProjectPath).sort() : [];
-    return [...REVISION_FILES.map(digest), ...tracks].join("|");
+    return [...REVISION_FILES.map(digest), ...tracks.map((name) => `${name}:${digest(name)}`)].join("|");
   } catch {
     return "unreadable";
   }
@@ -384,6 +386,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     }
     if (!isDirTarget && ext === ".jsonl" && saved.files.has(EVIDENCE_INDEX)) warnings.push(`${given}: a bare log holds no export records (evidence.jsonl): they stay with the design until it is saved as a project (.nuocad)`);
     // Resolved again after the awaits, right before the write, so the directory is the one written in.
+    const token = isDirTarget && params["overwrite"] !== true ? directoryToken(target) : undefined; // ahead of the check
     const swapped = moved();
     if (swapped) {
       unstage();
@@ -403,7 +406,21 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         } catch {
           // Directory does not exist yet; parent dir was verified by `moved()` above.
         }
-        const res = saveDirectory(target, localLocator(target, "directory"), saved);
+        const before = designContents(target);
+        let res: ReturnType<typeof saveDirectory>;
+        try {
+          // With the token it looks once more after compressing, before it writes anything.
+          res = saveDirectory(target, localLocator(target, "directory"), saved, token === undefined ? undefined : { previous: { revisionToken: token } });
+        } catch (e) {
+          if (token !== undefined && directoryToken(target) !== token && e instanceof StorageError && e.code === "Conflict") return unstage(), refuseReplacing(given, target) ?? conflict(`${given} changed on disk while the design was saved; nothing was written`, "save again");
+          // A disk that filled up halfway: what this save did write is no other program's change to the next try.
+          const now = designContents(target);
+          if (now !== before && !(e instanceof StorageError)) {
+            for (const file of [...held.keys()]) if (isSameFile(target, file)) held.delete(file);
+            held.set(target, now);
+          }
+          throw e;
+        }
         writtenBytes = res.totalBytes ?? 0;
         written = res.entryDigests ?? new Map();
         warnings.push(...(res.warnings ?? []));
