@@ -337,11 +337,11 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` built and measured against the adapter it has replaced since |
 | [docs/kernel-overview.md](docs/kernel-overview.md) | Two pictures: which kernels and which solver NuoCAD computes with and how they are layered, and what their API looks like |
 | [docs/kernel-api.md](docs/kernel-api.md) | The API of that module: requests, bodies, failures, what JSON cannot carry, and how a module is named, fetched and published |
-| [docs/kernel-km2-rounds.md](docs/kernel-km2-rounds.md) | Step KM2 (rounds and walls) report: fillet, full round, chamfer, shell, draft, offset of faces and thicken in the kernel module, compared with today's adapter |
+| [docs/kernel-km2-rounds.md](docs/kernel-km2-rounds.md) | Step KM2 (rounds and walls) report: fillet, full round, chamfer, shell, draft, offset of faces and thicken in the kernel module, compared with replicad's adapter |
 | [docs/kernel-km2-solids.md](docs/kernel-km2-solids.md) | Step KM2's (moving the operations) first family, solids and reads, moved into the module: what was compared, differences, projected size and the build for tests |
-| [docs/kernel-km2-sweeps.md](docs/kernel-km2-sweeps.md) | The sweeps of step KM2 (moving the operations) moved into the module: sweeps, coils, revolves, lofts and wraps, differences and two questions for the owner |
+| [docs/kernel-km2-sweeps.md](docs/kernel-km2-sweeps.md) | The sweeps of step KM2 (moving the operations) moved into the module: sweeps, coils, revolves, lofts and wraps, differences and the owner's two decisions (2026-12-29) |
 | [docs/kernel-km2-exchange-sections.md](docs/kernel-km2-exchange-sections.md) | Two more families of step KM2 (moving the operations): STEP files with solids from meshes, and sections with outlines; what was compared, what differs and why |
-| [docs/kernel-km2-surfaces.md](docs/kernel-km2-surfaces.md) | The surfaces of step KM2 (moving the operations): the 21 operations that make, cut, join and reshape surface bodies in the kernel module, compared with today's adapter |
+| [docs/kernel-km2-surfaces.md](docs/kernel-km2-surfaces.md) | The surfaces of step KM2 (moving the operations): the 21 operations that make, cut, join and reshape surface bodies in the kernel module, compared with replicad's adapter |
 | [docs/kernel-km3-switch.md](docs/kernel-km3-switch.md) | Step KM3 (the switch) report: the app, the tests and the package on NuoCAD's own kernel module; what was compared, speed, download size and memory beside the old kernel, how bodies are freed |
 | [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver and the OpenCascade module, both of which the app runs |
 | [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compared with PlaneGCS on NuoCAD's tests and recordings before it replaced it, which designs moved and what was decided |
@@ -423,12 +423,16 @@ licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains 
 
 For browser distribution, run `bun run build:distribution` (requires network access) and publish
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
-is for local testing and omits the source archives. nuocad.com itself offers them as a GitHub release
-that its `licences.txt` links, together with a written offer of the same source, valid for at least three years
-([docs/deploy.md](docs/deploy.md)). The desktop app, whose downloads sit on the same repository's releases, links the
-same archives; its `licences.txt` adds Electron's licence and a written offer of the source of Electron's own LGPL
-libraries. Hosts that bundle the library's peers must
-provide notices and sources for the versions they ship.
+is for local testing and omits the source archives. nuocad.com itself offers them in two GitHub
+releases that its `licences.txt` links — `lgpl-sources-<hash>` (OCCT as replicad has it, with
+replicad and opencascade.js, pinned in `licenses/sources.txt`) and `kernel-<name>` (NuoCAD's kernel
+module and its OCCT source archive) — together with a written offer of the same source, valid for at
+least three years ([docs/deploy.md](docs/deploy.md)). The desktop app, whose downloads sit on the
+same repository's releases, links the same two releases; its `licences.txt` adds Electron's licence
+and a written offer of the source of Electron's own LGPL libraries. A host that ships the `nuocad`
+package's kernel module must provide its notices (`dist/lib/nuocad-kernel.LICENCES.txt`) and its
+source (and `dist/lib/sketch-solver.LICENCES.txt` for the sketch solver); one that also bundles the
+optional replicad peers must provide notices and sources for the versions it ships.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)
 - Files adapted from SolidCraft, T3 Code and other upstream sources: [ATTRIBUTION.md](ATTRIBUTION.md)

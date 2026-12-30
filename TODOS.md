@@ -953,14 +953,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
-  families). Publishing the first module needs the owner's yes. **2026-12-29:** all six families of KM2 are moved: solids and reads, with the size measured
-  again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
+  families). Each module that is published needs the owner's yes. **2026-12-29:** all six families of KM2 are moved: solids and
+  reads, with the size measured again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
   (`docs/kernel-km2-rounds.md`), STEP files with solids from meshes and sections with outlines
   (`docs/kernel-km2-exchange-sections.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the
   owner, both answered), and surfaces (`docs/kernel-km2-surfaces.md`). The module still refuses a STEP body that mixes faces with
   surfaces and faces of triangles alone, which no test has.
   **KM3 (the switch) is built (2026-12-29, `docs/kernel-km3-switch.md`):** the app, the tests and the package run on the
-  module. Next is KM4 (removing replicad).
+  module. The first module was published on 2026-12-30. Next is KM4 (removing replicad).
   - **The joins of `demos/construction-planes` take 70 ms in the module and 49 in replicad's adapter** (the comparison of a
     join's result with what went in, `docs/kernel-km3-switch.md`). Look at it with the next change to the kernel's sources.
   - **After step KM3 (the switch), a fixed order for the colours of an assembly's STEP file** (owner, 2026-12-29): OCCT takes
@@ -972,17 +972,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     exactly, and for an upright bore rounding decides (`docs/kernel-km2-sweeps.md`). Count an x or y that is equal to within
     a tolerance as equal; replay the recorded sessions and look at every name that moves. A saved design may once find
     another ring.
-  - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in today's adapter, so a construction axis on the seam
+  - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in replicad's adapter, so a construction axis on the seam
     says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
   - **A wrap that reaches more than 180° from the line where its sketch touches the wall** can name a side wall after
-    the wrong curve, in today's adapter as in the module (`wrapTopology` in `src/kernel/replicad.ts`, `topology_of` in
+    the wrong curve, in replicad's adapter as in the module (`wrapTopology` in `src/kernel/replicad.ts`, `topology_of` in
     `kernel/ops/src/sweeps/wrap.rs`): the angle read back from the wall lies between -180° and 180°, that of the sketch
     goes on past it. To see it, wrap a rectangle from 0° to 200°: both its end walls get the name of the one at 0°
     (`side:l3` and `side:l3#2`). One from -150° to 150° is named right. Fix both after step KM3 (the switch).
   - **A reproduction file loses the sign of a zero** because it is written with `JSON.stringify` (`docs/kernel-api.md`,
     "Reproduction files"), so a failure that hangs on `-0` may not repeat when it is run again.
   - **Offset naming of two cylinders with one centre:** when two faces about one axis with one centre (a cylinder inside
-    another) are offset together, the second is named and attributed after the first (`side#2`) in both today's adapter
+    another) are offset together, the second is named and attributed after the first (`side#2`) in both replicad's adapter
     and the module, because `carriedTopology` matches by centre; to change after step KM3 (the switch), when the module is
     the only one left to change.
   - **OOM handle leak in `nk_shapes::add` (`kernel/occt/shim/guard.hxx`):** when a list of shapes is handed out and memory
@@ -990,7 +990,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A helical wall cannot be thickened:** both kernels read a radius of curvature of next to nothing (1e-14 mm) off it and
     refuse, since the check looks between the knots of its spline (`curvatureRadii` in `src/kernel/replicad.ts`,
     `kernel/geom/src/curvature.rs`). Kept as today until after step KM3 (the switch).
-- **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with today's
+- **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with replicad's
   adapter (`docs/kernel-km2-surfaces.md`, 2026-12-29). Left for after step KM3 (the switch): a history of which face came
   from which for the 14 operations on given bodies, what they refuse as not supported yet, and a smooth patch over the rim
   of a round tube drawn as four or more arcs, which both kernels refuse for a cut that is not needed (`in_pieces` in
@@ -1006,8 +1006,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   pieces of work, and every later step waits for its gate's go, which is the owner's. How step KM0 (the kernel gate) is
   measured is fixed in `docs/kernel-gate-km0-measuring.md` (the slice's 13 methods, the frozen set of tests and
   recorded sessions, the side-by-side harness, the timing script, and the OCCT class list with its C++ file). The steps: KM0 (a gate: a
-  slice of about ten methods end to end, measured against today's adapter, with the owner's go or no-go), KM1 (the API
-  as types, and the changes to today's interface), KM2 (the operations in six families, each checked against today's
+  slice of about ten methods end to end, measured against replicad's adapter, with the owner's go or no-go), KM1 (the API
+  as types, and the changes to today's interface), KM2 (the operations in six families, each checked against replicad's
   adapter call by call), KM3 (the switch), KM4 (remove replicad), KM5 (the procedure for a new OCCT release), KM7 (the
   app's own code on the new API), KR0 (solidcore, upstream's Rust kernel, measured on NuoCAD's own parts after the
   gate's go). KM6 (a fresh kernel after a crash, and the same change retried) is not planned: see "To observe" below.
@@ -2502,11 +2502,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — One document's WebAssembly trap stops every document
 
-- **What:** The replicad adapter latches on the first `WebAssembly.RuntimeError` and refuses every later build in the process, because the OCCT heap is shared. With several documents (or agents) in one process, one trap stops them all until a restart. Decide between a process (or worker) per document and a supervisor that restarts the kernel worker and replays the logs.
+- **What:** In NuoCAD's kernel module (`src/kernel/load-module.ts`), a WebAssembly trap ends the shared instance: every
+  session already open on that instance keeps refusing, so all open documents sharing it are stopped, while `loadKernel()`
+  makes a fresh instance for runtimes that load later (unlike the replicad adapter, which latches on the first
+  `WebAssembly.RuntimeError` and refuses every later build in the process until a restart). Decide between a process (or
+  worker) per document and a supervisor that restarts the kernel worker and replays the logs.
 - **Why:** Containment is right (a corrupt heap must not build), but the blast radius is the whole process.
 - **Pros:** The decision shapes the runtime's process model, so it is cheap to make before the MCP server exists.
 - **Cons:** A worker per document costs ~25 MB of WASM each.
-- **Context:** /ship adversarial review 2026-10-19 (Step 11, item 14). The latch is `src/kernel/replicad.ts` `refuseIfTrapped`; `tests/replicad.test.ts` covers it.
+- **Context:** /ship adversarial review 2026-10-19 (Step 11, item 14). On the kernel module the crash handling is in
+  `src/kernel/load-module.ts` and `src/kernel/client/instance.ts`; the earlier replicad latch is `src/kernel/replicad.ts`
+  `refuseIfTrapped` (`tests/replicad.test.ts`).
 - **Seen since:** `solid.shell` on plates with holes and bosses packed closer than two walls (2026-12-23; "Shell: what the 2026-12-23 port left"
   has a plate that traps). The failed shell lands nothing, but every open document needs a restart. The owner accepted
   that for the shell on 2026-12-24.

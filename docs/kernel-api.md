@@ -7,13 +7,15 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 
 [kernel-overview.md](kernel-overview.md) shows the layers and the API in two pictures.
 
-It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
-types cover every operation, and since step KM2 (moving the operations) the module has all 75 methods (`MODULE_METHODS` in
-[`src/kernel/module.ts`](../src/kernel/module.ts)) and the session's three. They were moved family by family, each with a
-report: [solids and reads](kernel-km2-solids.md), [rounds and walls](kernel-km2-rounds.md),
-[exchange and sections](kernel-km2-exchange-sections.md), [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md).
-Where "built" and "planned" differ below, "planned" is not in the module yet. Sessions, deadlines, reproduction files and
-the debug area described here are the solids module's; the sketch solver's are in [kernel/README.md](../kernel/README.md).
+It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). Since step KM3 (the switch,
+[kernel-km3-switch.md](kernel-km3-switch.md)), the app, the desktop app, the MCP server, the package and the tests run on the
+module; replicad can still be chosen until step KM4 (removing replicad). The types cover every operation, and since step KM2
+(moving the operations) the module has all 75 methods (`MODULE_METHODS` in [`src/kernel/module.ts`](../src/kernel/module.ts))
+and the session's three. They were moved family by family, each with a report: [solids and reads](kernel-km2-solids.md),
+[rounds and walls](kernel-km2-rounds.md), [exchange and sections](kernel-km2-exchange-sections.md),
+[sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). Where "built" and "planned" differ below, "planned" is
+not in the module yet. Sessions, deadlines, reproduction files and the debug area described here are the solids module's; the
+sketch solver's are in [kernel/README.md](../kernel/README.md).
 
 Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-goes) ·
 [Mesh bodies](#exact-bodies-and-mesh-bodies) · [JSON](#what-json-cannot-carry) · [Failures](#failures) ·
@@ -134,10 +136,13 @@ The recorded sessions free after every step (`tests/sessions-recorded.ts`), so a
 A solidcraft design is converted between the requests; its runtime takes over the bodies of the finished design (`takeOver`).
 
 **The net below.** Bodies made outside a runtime's requests, by a test or a script, or on the way of such a conversion, are
-freed by a `FinalizationRegistry` once JavaScript has cleaned up the object `Body`. That is right in what it frees and late in
-when, because the engine does not see how much of the module's memory a small object stands for. `ModuleKernel.close()` frees
-everything at once. `KernelSession.release` frees only bodies of its own session; `release` is final in the module, and one
-for a body that is gone does nothing.
+freed by a `FinalizationRegistry` once JavaScript has cleaned up the object `Body`. Another registry closes the session (and
+frees all of its bodies) when a `ModuleKernel` itself is collected, such as that of a runtime its host dropped without
+closing; both registries are switched off with `finalizers: false`. A session opened directly with `loadKernel().open()` has
+no such net and still needs its own `close()`. Finalizers are right in what they free and late in when, because the engine
+does not see how much of the module's memory a small object stands for. `ModuleKernel.close()` frees everything at once.
+`KernelSession.release` frees only bodies of its own session; `release` is final in the module, and one for a body that is
+gone does nothing.
 
 **After a crash.** A trap (WebAssembly's word for an illegal access or a stack that ran over) ends the instance and with it
 every session and id. Releasing and closing then do nothing. No body survives; the app needs a reload, as today.
@@ -219,7 +224,7 @@ A file holds the user's geometry. Nothing sends it anywhere.
 
 ## What changed in `GeometryKernel`, and what did not
 
-The owner allowed changes to the interface on 2026-12-27. These were made over today's adapter too, so both have one interface:
+The owner allowed changes to the interface on 2026-12-27. These were made over replicad's adapter too, so both have one interface:
 
 | Was | Is | Why |
 |---|---|---|
@@ -272,7 +277,7 @@ Five points of [the kernel plan](plans/2026-12-27-occt-kernel-module.md) were bu
 - **`SavedCall` holds no C++ shim calls and no times for a failed call.** Not added in step KM2 (moving the operations);
   a later step can add them.
 - **Interface changes came with the API in one pull request.** The plan wanted each change to `GeometryKernel` in a pull
-  request of its own first; KM1's five changes were made in pull request #150 over today's adapter with their tests.
+  request of its own first; KM1's five changes were made in pull request #150 over replicad's adapter with their tests.
 
 ## One name for a module
 
@@ -297,9 +302,9 @@ No build links OCCT libraries that were built with a patch left out unless `NUOC
 
 ## Publishing a module
 
-No module is published. The first one needs the owner's explicit yes, because it gives OpenCascade, linked with NuoCAD's
-kernel, to others. No workflow publishes with the publishing script (the kernel lane runs it without `--publish` to pack and
-check the release files, uploading nothing, `scripts/kernel/lane-occt.sh`), and a test holds that. What is ready:
+The first module, `kernel-e4d82b63d0ca0ea5`, was published on 2026-12-30, on the owner's yes. Each new one needs it again,
+because it gives OpenCascade, linked with NuoCAD's kernel, to others. No workflow publishes with the publishing script (the kernel lane runs it without `--publish` to pack and
+check the release files, uploading nothing, `scripts/kernel/lane-occt.sh`), and a test holds that.
 
 - **Where:** a GitHub release `kernel-<name>` of this repository, never marked as the latest (the plan's decision 2). It holds
   the module with `LICENCES.txt`, the symbols, the source archive, and `SHA256SUMS`.
@@ -342,12 +347,12 @@ skip them.
 ## OCCT's newest release
 
 `scripts/kernel/newest.sh` builds the module at OCCT's newest release, runs the module's own tests and the comparison with
-today's adapter, and writes `kernel/build/newest.md`. The pin does not move, and a patch that does not fit the newer source is
+replicad's adapter, and writes `kernel/build/newest.md`. The pin does not move, and a patch that does not fit the newer source is
 left out and named. `.github/workflows/kernel-newest.yml` runs it every Monday and by hand; differences are the report's
 content and fail nothing.
 
 On 2026-12-28 the newest release was 8.0.2 (`83f9abe9`). Every patch fits, the module has 17,626,614 bytes, and its own tests
-pass. Beside today's adapter on 8.0.1, 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
+pass. Beside replicad's adapter on 8.0.1, 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
 liner to the sleeve round it" (`tests/primitives.test.ts`), the joined body has the same faces in the same places, but like
 faces are numbered in another order: their names (`side`, `side#2` and so on) follow positions that differ by about 10⁻⁹ mm and
 that OCCT's rounding decides. A saved design that refers to one of these faces by its number could then mean its neighbour, so

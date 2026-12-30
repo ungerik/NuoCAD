@@ -11,10 +11,10 @@ and what a user notices.
 - **The module is the default everywhere.** `src/kernel/load-module.ts` finds and starts its file under Node, in a worker and
   from a built package; `src/runtime/load.ts` uses it.
 - **The old kernel can still be chosen until step KM4 (removing replicad),** to tell whether a fault is the new kernel's:
-  `?kernel=replicad` in the app's address, `NUOCAD_KERNEL=replicad` for the commands, the measuring scripts and the desktop
-  app, and `nuocad/replicad` for a program that embeds NuoCAD. The package no longer asks for `replicad` and
-  `replicad-opencascadejs`; whoever chooses the old kernel installs them.
-- **The package exports the kernel as `nuocad/kernel`** ([library.md](library.md), "The kernel").
+  `?kernel=replicad` in the app's address, `NUOCAD_KERNEL=replicad` for the commands, `scripts/project.ts`, the measuring
+  scripts and the desktop app, and `nuocad/replicad` for a program that embeds NuoCAD. The package no longer asks for
+  `replicad` and `replicad-opencascadejs`; whoever chooses the old kernel installs them.
+- **The package exports the kernel as `nuocad/kernel`** ([library.md](library.md), "The kernel by itself").
 - **Tests run on the module.** `KERNEL=today` runs them on the old kernel, and `KERNEL=both` compares the two as before
   ([kernel-gate-km0-measuring.md](kernel-gate-km0-measuring.md)). The tests of the old adapter's inside keep running on it.
 - **Bodies are freed when nothing of a design reaches them any more** ("Freeing bodies", below).

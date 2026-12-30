@@ -68,9 +68,9 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   switch can still load them.
 - `/assets/nuocad-kernel-*.wasm.br`: the kernel module's 22.9 MB as Brotli at its highest level, 5.2 MB. A host that sends
   the `.br` file beside a file (Caddy's `file_server` with `precompressed br`) answers the `.wasm` address with it. A
-  host that compresses for each visitor has time for a low level only: 7.3 MB. At 20 Mbit/s the first solid can be built
-  a second earlier (`scripts/bench-startup.ts`: 3.0 instead of 4.0 s). Without that setting the file is only unused, and
-  a browser that does not take Brotli gets what it got before.
+  host that compresses for each visitor has time for a low level only: 7.3 MB. Measured with the kernel before, at 20 Mbit/s
+  the first solid could be built a second earlier (`scripts/bench-startup.ts`: 3.0 instead of 4.0 s). Without that setting
+  the file is only unused, and a browser that does not take Brotli gets what it got before.
 - `/oauth-callback.html`: where Dropbox, OneDrive and Google Drive send a visitor back who signed in
   (`src/ui/cloudSignIn.ts`). The address `https://nuocad.com/oauth-callback.html` is registered at all three, so the page
   stays at that path. It hands the answer to the open app and sends nothing to the server beyond the request for the page
@@ -102,7 +102,8 @@ The app ships OCCT under the LGPL 2.1, which asks for its source beside the prog
   `nuocad-kernel-<name>-source.tar.gz` ([kernel-api.md](kernel-api.md#publishing-a-module)). `licences.txt` links both.
 - **`replicad-opencascadejs`,** the kernel before it, until step KM4 of the kernel plan (removing replicad). The rest of this
   section is about its archives.
- The three archives `licenses/sources.txt` pins come to about 66 MB, most of the host's 100 MB per
+
+The three archives `licenses/sources.txt` pins come to about 66 MB, most of the host's 100 MB per
 upload, so nuocad.com does not carry them in each release: they are the assets of one GitHub release of
 ungerik/NuoCAD per version of `licenses/sources.txt`, tagged `lgpl-sources-<first 12 hex of its SHA-256>`
 (`scripts/lgpl-sources.sh tag`), and the app's `licences.txt` (Help › Licences and source) links that release and
@@ -124,13 +125,19 @@ too: deleting an old `lgpl-sources-*` or `kernel-*` release leaves the offer to 
 A host other than nuocad.com builds with `bun run build:distribution` (README, "Notices"), which puts the archives,
 the kernel module's among them, beside `licences.txt` in `sources/` and carries no offer: that host distributes the source itself.
 
-The desktop app links the same release. Its download sits on the same repository's releases, LGPL 2.1 §6(d)'s
-"same place". On a push to `main`, `deploy.yml` publishes any missing source archives before calling
-`release.yml`. That workflow checks that the release named in `licences.txt` is public and complete before
-[publishing the version](release.md). Every desktop version still
-downloadable keeps that release in use, not only the latest one. Electron's own LGPL libraries (FFmpeg, Blink's parts
-from WebKit and KHTML) are not in these archives: the desktop app's `licences.txt` makes a written offer for them
-instead (`electronNotice` in `vite.config.ts`).
+The desktop app links both releases (`kernel-<name>` and `lgpl-sources-<hash>`). Its download sits on the same
+repository's releases, LGPL 2.1 §6(d)'s "same place". The two source releases are published and checked separately:
+
+- `kernel-<name>` is published by hand from `main` with `scripts/kernel/publish.sh --publish` (with the owner's yes; no
+  workflow publishes it), and checked before every deploy and release by `kernel-module.yml` (`published: true`), which
+  verifies that both the module and its source archive are public and match `SHA256SUMS`.
+- `lgpl-sources-<hash>` is published automatically on a push to `main` by `deploy.yml`'s `sources` job before it calls
+  `release.yml`, and `release.yml`'s `publish` job checks that it is public with every pinned file before
+  [publishing the version](release.md).
+
+Every desktop version still downloadable keeps both releases in use, not only the latest one. Electron's own LGPL libraries
+(FFmpeg, Blink's parts from WebKit and KHTML) are not in these archives: the desktop app's `licences.txt` makes a written
+offer for them instead (`electronNotice` in `vite.config.ts`).
 
 ## Legal pages
 

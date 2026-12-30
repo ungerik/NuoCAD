@@ -37,7 +37,8 @@ same number, and adds its section at the top of `CHANGELOG.md`, headed `## Unrel
 3. Head the changelog's new sections: above the first, `## v0.2.0 (<date>): <what it brings>`. When there are several
    (pull requests merged without a version), each goes from `##` to `###`, as under `v0.1.0`.
 4. Wait for the checks, then merge. A change to the desktop app's build is worth a run of the release workflow on the
-   branch before: `gh workflow run release.yml --ref <branch>` builds and checks everything and never publishes.
+   branch before: `gh workflow run release.yml --ref <branch>` builds and checks everything and never publishes (it
+   requires a published kernel module for the branch's sources).
 
 The `merge-pr` skill does this by the settings in `.ship-request.json`: a version per pull request, no tag and no release
 of its own, as the merge makes both, and the merged branch deleted.

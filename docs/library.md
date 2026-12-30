@@ -26,8 +26,10 @@ first was `v0.1.0` (2026-12-20):
 npm install https://github.com/ungerik/NuoCAD/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
 ```
 
-A host that needs a version between releases installs a tarball packed from a checkout: `npm pack` in the repository
-(it builds first), then `npm install ./nuocad-X.Y.Z.tgz` in the host.
+A host that needs a version between releases installs a tarball packed from a checkout: run `bun install --frozen-lockfile`,
+`scripts/kernel/sketch-file.sh`, and `scripts/kernel/fetch.sh` (or `scripts/kernel/dev.sh release`, which needs Docker,
+where no module is published for the checkout's sources), then `npm pack` in the repository (it builds first) and
+`npm install ./nuocad-X.Y.Z.tgz` in the host.
 
 The geometry kernel is part of `nuocad`: NuoCAD's own WebAssembly module with OpenCascade inside (23 MB, 5.2 MB as Brotli),
 beside the sketch solver's file (1.6 MB). The host's bundler emits both. A host that only runs the core (a server, a script)
@@ -35,19 +37,20 @@ installs nothing else.
 
 React and three are **peer dependencies**: the host installs them, and NuoCAD uses the host's copy. Keep each shared package
 at the same range in both `package.json` files. React and react-dom are optional peers for `nuocad/viewer` and `nuocad/ui`.
-
-**Coming from 0.18 or earlier:** OCCT was a peer then. Remove `replicad` and `replicad-opencascadejs` unless you use them
-yourself, the `replicad-opencascadejs/wasm?url` import, and `occt` from `serveRuntime({ occt })` and `loadCadRuntime({ occt })`,
-which take `kernel` now, only for a file served from elsewhere. The earlier kernel can still be chosen ("The kernel before").
 Only the full editor needs `@react-three/fiber` and `three`, except that reading OpenEXR, TIFF and TGA images in
 Blender files also needs `three` (without it those images are left out with a warning and their surfaces keep a plain
 colour). For TypeScript install the matching React types.
+
+**Coming from 0.18 or earlier:** OCCT was a peer then. Remove `replicad` and `replicad-opencascadejs` unless you use them
+yourself, the `replicad-opencascadejs/wasm?url` import, and `occt` from `serveRuntime({ occt })` and `loadCadRuntime({ occt })`,
+which take `kernel` now, only for a file served from elsewhere. `initReplicadKernel` moved from `nuocad` to
+`nuocad/replicad`, and `nuocad` exports `initKernel` in its place. The earlier kernel can still be chosen ("The kernel before").
 
 ## Entries
 
 | Entry | What | Loads a DOM? |
 |---|---|---|
-| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included), the project container/tree/ignore/screenshots/PNG helpers (`readProject`, `writeProject`, `readDesignFile`, `readZipPreview`, `projectToEntries`, `entriesToProject`, `diffEntries`, `createIgnoreMatcher`, `screenshotsOf`, `addScreenshot`, `applyAutoPreview`, `encodeMaxPng`, `recompressPngMax`), and the platform-agnostic storage backends (`StorageRegistry`, `OpfsBackend`, `GitHubBackend`, `DropboxBackend`, `GoogleDriveBackend`, `OneDriveBackend`, `S3Backend`) | no |
+| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `initKernel` and `initSketchSolver` (to create a kernel or solver directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included), the project container/tree/ignore/screenshots/PNG helpers (`readProject`, `writeProject`, `readDesignFile`, `readZipPreview`, `projectToEntries`, `entriesToProject`, `diffEntries`, `createIgnoreMatcher`, `screenshotsOf`, `addScreenshot`, `applyAutoPreview`, `encodeMaxPng`, `recompressPngMax`), and the platform-agnostic storage backends (`StorageRegistry`, `OpfsBackend`, `GitHubBackend`, `DropboxBackend`, `GoogleDriveBackend`, `OneDriveBackend`, `S3Backend`) | no |
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); how an extension defines commands (`ExtensionDef`, `defineCommand` and the schema builder: `object`, `length`, `point2`, `optional`, …) and file-format importers (`FileImporter`, `ImportInput`, `ImportOutput`, `ImportError`, `GlbScene`, `GlbMesh`, `GlbNode`, `MeshMaterial`, `MeshTexture`, `TextureWrap`, `linearHex`, `linearOf`, `srgbByte`, `texturesOf`, `imageMime`, `beyondAFan`, `decodeImage`, `decodeModelImage`, `resizeImage`, `Rgba8`, `encodePng`, `errorText`) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/kernel` | OpenCascade through NuoCAD's kernel module, for shapes of the host's own: `loadKernel` and the types of its requests and answers ("The kernel by itself") | no |
@@ -603,7 +606,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   It renders `DesignViewer` to static HTML without three, React Three Fiber, the CAD kernel or the sketch solver,
   then bundles a host page with the viewer and editor in Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
-  package of a branch without publishing; `scripts/test.sh` does not run it, since it needs the network.
+  package of a branch without publishing (as long as the branch's kernel module is already published);
+  `scripts/test.sh` does not run it, since it needs the network.
   `tests/library.test.ts` type-checks the script's host offline in the normal check lane and lists the packages the
   declarations may read. replicad is not one of them: its declarations need the `esnext.disposable` lib and
   `manifold-3d`, which a host does not have, so no exported signature in a file the entries' declarations reach names a

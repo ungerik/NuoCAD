@@ -12,7 +12,7 @@ name: release
 # releases/latest/download/<name>. The release stays a draft until every file is on it, so that link never answers a
 # missing file, and it is published only once the source archives' release its licences.txt links is public.
 # A manual run (workflow_dispatch) checks the package and builds the desktop app of the branch or tag it is started on,
-# unsigned, and never publishes.
+# unsigned, and never publishes. It still needs a published kernel module for that commit's sources.
 on:
   push:
     tags: ["v*.*.*"]

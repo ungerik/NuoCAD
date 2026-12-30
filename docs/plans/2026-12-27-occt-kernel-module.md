@@ -138,7 +138,8 @@ the sketch solver had left open:
   (`kernel/sketch-curves`).
 - **The module's size is no question below 10 MB compressed.** The owner is told when a projection reaches that.
 
-Two things need a further yes: publishing the kernel module, the first ever, and merging the switch.
+Publishing the kernel module, the first ever, and merging the switch needed a further yes, which the owner gave on
+2026-12-30. Each later module needs one of its own.
 
 ## Summary
 

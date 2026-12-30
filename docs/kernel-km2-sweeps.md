@@ -14,7 +14,8 @@ drawn shape along or round something:
 | `loftProfiles` | a body between two or more profiles |
 | `wrap` | a profile laid round a cylinder |
 
-The app still runs on today's adapter, `src/kernel/replicad.ts`. Three words used throughout: **today's adapter** is that
+At the time of this report the app still ran on replicad's adapter, `src/kernel/replicad.ts` (it switched to the module in
+step KM3 (the switch), [kernel-km3-switch.md](kernel-km3-switch.md)). Three words used throughout: **today's adapter** is that
 file; **the module** is the new kernel; **a call agrees** when both give the same faces, edges and corners in the same order
 with the same names, measures within the tolerances of `tests/kernel-gate/compare.ts`, or the same refusal word for word.
 

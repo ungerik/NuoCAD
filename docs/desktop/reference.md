@@ -290,6 +290,8 @@ Listens on `127.0.0.1:<port>` only (default `8765`, port probe range `BRIDGE_POR
 
 ```bash
 bun install --frozen-lockfile
+scripts/kernel/sketch-file.sh
+scripts/kernel/fetch.sh   # or scripts/kernel/dev.sh release (needs Docker) if unpublished
 bun run electron
 ```
 
