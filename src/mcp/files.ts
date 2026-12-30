@@ -8,9 +8,10 @@
 // tool: the export read runs without the path, and its file is written there, replacing one already there in one rename
 // (upstream file.export), with an export record (src/project/evidence.ts) kept with the design and written into its file
 // at the next file.save, as the app's exports do. file.save also writes the design's Also save as files beside it
-// (src/project/alsoExport.ts; upstream also_export), their records in the design file it writes.
+// (src/project/alsoExport.ts; upstream also_export), their records in the design file it writes. It never replaces a design
+// that is not as this one was last opened or saved there, unless the call says `overwrite` (upstream file.save).
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import type { LinkFiles, Looked } from "./links.js";
 import path from "node:path";
@@ -28,7 +29,7 @@ import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
 import { imageOf } from "../view/headless.js";
 import { PaintStore } from "../view/paintTextures.js";
-import { LOG_FILE, MANIFEST_FILE } from "../project/tree.js";
+import { LOG_FILE, MANIFEST_FILE, REVISION_FILES } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -54,6 +55,9 @@ export interface FileHandlersOptions {
    *  voice notes and assets, a save keeps). Null for a design not saved yet. */
   readonly file?: string | null;
   readonly project?: Project | null;
+  /** What `file` held as its project was read (designContents, taken ahead of reading it), so that a change since then is
+   *  noticed at the first save. Default: what it holds as the handlers are made. */
+  readonly contents?: string | null;
   /** Called whenever file.save wrote the design to a file or doc.open opened one: the design's file from then on, and the
    *  revision it holds. */
   readonly onFile?: (file: string | null, revision: number) => void;
@@ -128,6 +132,23 @@ export function readConfined(rootReal: string, given: string, max: number): { by
   }
 }
 
+const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+/** What the design at `target` holds, to tell later whether another program changed it: a file's digest, or those of the
+ *  records of a project folder (REVISION_FILES), as local Git compares them. Not its time, which a sync service changes
+ *  alone. Null when a save there replaces no design: nothing is there, or a symbolic link, whose file stays as it is. */
+export function designContents(target: string): string | null {
+  const at = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (!at || at.isSymbolicLink()) return null;
+  try {
+    if (!at.isDirectory()) return digestOf(fs.readFileSync(target));
+    if (!fs.existsSync(path.join(target, LOG_FILE))) return null;
+    return REVISION_FILES.map((name) => path.join(target, name)).map((file) => (fs.existsSync(file) ? digestOf(fs.readFileSync(file)) : "-")).join("|");
+  } catch {
+    return "unreadable";
+  }
+}
+
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
   const root = fs.realpathSync(options.root);
   /** The design's own file with its directory's links followed, as `inside` resolves a path, so the two compare. */
@@ -142,26 +163,39 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   let current: { file: string | null; project: Project | null } = { file: options.file ? ownFile(options.file) : null, project: options.project ?? null };
   /** Counts the designs doc.open put in place: an export that returns after one must not record into it. */
   let opened = 0;
-  /** Whether a rename to `file` would replace the open design's own file: the same path, or the same file under another
-   *  name (a case variant on a file system that ignores case, as macOS's does). A symbolic link at `file` is replaced,
-   *  not followed, so it is not the design's file. */
-  const isOwnFile = (file: string): boolean => {
-    if (current.file === null) return false;
-    if (file === current.file) return true;
+  /** Whether a rename to `file` would replace `own`: the same path, or the same file under another name (a case variant on
+   *  a file system that ignores case, as macOS's does). A symbolic link at `file` is replaced, not followed, so it is not
+   *  that file. */
+  const isSameFile = (file: string, own: string): boolean => {
+    if (file === own) return true;
     try {
       const at = fs.lstatSync(file);
-      const own = fs.statSync(current.file);
-      return at.dev === own.dev && at.ino === own.ino;
+      const to = fs.statSync(own);
+      return at.dev === to.dev && at.ino === to.ino;
     } catch {
       return false;
     }
   };
+  const isOwnFile = (file: string): boolean => current.file !== null && isSameFile(file, current.file);
+  /** What each place held (designContents) as the open design was last opened or saved there. */
+  const held = new Map<string, string | null>();
+  if (current.file !== null) held.set(current.file, options.contents === undefined ? designContents(current.file) : options.contents);
   const refuse = (what: string, pointer: string, got: unknown, recovery = `name a file inside ${root}`): { structured: null; error: ErrorBase } => ({
     structured: null,
     error: { code: "BadParams", what, recovery, sideEffects: "none", context: { pointer, got } },
   });
   const conflict = (what: string, recovery: string): { structured: null; error: ErrorBase } => ({ structured: null, error: { code: "Conflict", what, recovery, sideEffects: "none", context: {} } });
   const refuseReadOnly = (given: string) => refuse(`${given}: the file is read-only on disk, so it is not replaced; name another \`path\``, "/path", given);
+  /** Why a save would lose what is at `target`: another design, or a change made since this one was opened or saved there. */
+  const refuseReplacing = (given: string, target: string) => {
+    const now = designContents(target);
+    if (now === null) return null;
+    const known = [...held].find(([file]) => isSameFile(target, file));
+    if (known?.[1] === now && now !== "unreadable") return null;
+    return known
+      ? conflict(`${given} changed on disk since this design was opened or saved there; nothing was written`, "ask the user which version to keep: save this one under another `path`, or pass overwrite: true to replace the file and lose the other changes")
+      : conflict(`there is already a file or another design at ${given}; nothing was written`, "save under another `path`, or pass overwrite: true to replace what is there, if the user wants that");
+  };
   /** The path resolved inside root, or why not. `exists`: the file itself must exist (its links followed). */
   const inside = (given: string, pointer: string, exists: boolean): string | { structured: null; error: ErrorBase } => {
     const resolved = path.resolve(root, given);
@@ -225,13 +259,13 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
     // A project folder is locked by its log or its manifest, which every save of it replaces.
     const locked = () => (isDirTarget ? [LOG_FILE, MANIFEST_FILE].map((f) => path.join(target, f)) : [target]).some(readOnlyOnDisk);
-    if (locked()) return refuseReadOnly(given);
+    // Once another design is open, `held` is that one's: the check of `opened` below refuses the save.
+    const kept = () => (locked() ? refuseReadOnly(given) : params["overwrite"] === true || design !== opened ? null : refuseReplacing(given, target));
+    const keeps = kept();
+    if (keeps) return keeps;
     // The path looked at again after an await: a directory swapped meanwhile (for a link out of the root, say) is
-    // refused, and so is a file made read-only meanwhile.
-    const moved = () => {
-      if (inside(given, "/path", false) !== target) return refuse(`${given}: its directory changed while the design was saved`, "/path", given);
-      return locked() ? refuseReadOnly(given) : null;
-    };
+    // refused, and so is a file made read-only or changed meanwhile.
+    const moved = () => (inside(given, "/path", false) !== target ? refuse(`${given}: its directory changed while the design was saved`, "/path", given) : kept());
     // The images the canvases show and the STEP and mesh files the imports read go beside the log: a bare log cannot
     // carry them.
     const assets = Object.entries(r.assets ?? {});
@@ -364,6 +398,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         writeAtomic(target, bytes);
         writtenBytes = bytes.length;
       }
+      held.set(target, designContents(target));
     } catch (e) {
       unstage();
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
@@ -453,8 +488,10 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     let isContainer: boolean;
     let converted: ReturnType<typeof toldOf> | null = null;
     let over: DesignMark | undefined;
+    let contents: string | null;
     if (fs.statSync(target).isDirectory()) {
       try {
+        contents = designContents(target); // ahead of reading, so a change meanwhile counts
         const loaded = loadDirectory(target, localLocator(target, "directory"));
         project = loaded.project;
         isContainer = true;
@@ -466,6 +503,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       // grown after the check above is refused.
       const file = readConfined(root, path.relative(root, target), MAX_PART_BYTES);
       if ("refused" in file) return refuse(`${given}: ${file.refused === "too large" ? `the file is ${file.size} bytes or more, more than the ${MAX_PART_BYTES} a design file may be` : file.refused}`, "/path", given);
+      contents = digestOf(file.bytes);
       if (isSolidcraftFile(file.bytes)) {
         const c = await ctx.request({ kind: "design.convert", bytes: file.bytes });
         if (c.kind !== "design.converted") return { structured: null, error: c.kind === "failed" ? c.error : unexpected(c.kind) };
@@ -488,6 +526,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // A converted design has no file yet: file.save asks for a path, and the solidcraft file is never written.
     const own = converted ? null : target;
     current = { file: own, project: isContainer ? project : null };
+    held.clear();
+    if (own !== null) held.set(own, contents);
     const revision = r.snapshot.state.revision;
     options.onFile?.(own, revision);
     opened++;
@@ -575,6 +615,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (!r.ok) return { structured: null, error: r.error };
     // A copy without a file: file.save asks for a path.
     current = { file: null, project };
+    held.clear();
     opened++;
     const revision = r.snapshot.state.revision;
     options.onFile?.(null, revision);

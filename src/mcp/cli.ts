@@ -28,7 +28,7 @@ import { isSolidcraftFile } from "../solidcraft/file.js";
 import { projectOf, summaryOf } from "../solidcraft/report.js";
 import { loadDirectory, localLocator } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
-import { FILE_INSTRUCTIONS, nodeDesignReader, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
+import { designContents, FILE_INSTRUCTIONS, nodeDesignReader, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
 import { linkHandlers } from "./links.js";
 import { loadChosenRuntime } from "../runtime/chosen.js";
 import { toolContext } from "./context.js";
@@ -120,6 +120,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   const { file, commands, tools, headless, noFetch } = parsed.args;
   let log: string | null = null;
   let project: Project | null = null;
+  let contents: string | null = null;
   let solidcraft: Uint8Array | null = null;
   if (file !== null) {
     let isDir = false;
@@ -129,6 +130,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       process.stderr.write(`cannot read ${file}: ${errorText(e)}\n`);
       return 1;
     }
+    contents = designContents(path.resolve(file)); // ahead of reading, so a change meanwhile counts
     if (isDir) {
       try {
         const loaded = loadDirectory(file, localLocator(file, "directory"));
@@ -202,7 +204,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const stepFiles = nodeStepReader({ root, projectDir });
     // Linked STEP files (step A3a) are looked for below root too: `relative` against the open design file's folder.
     const linkFiles = nodeLinkFiles({ root, projectDir });
-    const files = { ...nodeFileHandlers({ root, file: own, project, ...(noFetch ? { fetch: null } : {}), onFile: (f, revision) => { currentFile = f; savedRevision = revision; unsavedRecord = false; }, onUnsavedRecord: () => { unsavedRecord = true; } }), ...linkHandlers(linkFiles, stepFiles) };
+    const files = { ...nodeFileHandlers({ root, file: own, project, contents, ...(noFetch ? { fetch: null } : {}), onFile: (f, revision) => { currentFile = f; savedRevision = revision; unsavedRecord = false; }, onUnsavedRecord: () => { unsavedRecord = true; } }), ...linkHandlers(linkFiles, stepFiles) };
     /** Whether an agent can save here: the file tool is served, and takes file.save. */
     const saves = !exclude.includes("file") && commandServed({ ...(commands ? { commands } : {}), files }, "file.save", "file-io");
     // A canvas.insert names an image file by its path, read there too.

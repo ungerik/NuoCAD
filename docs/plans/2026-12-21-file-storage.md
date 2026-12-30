@@ -427,11 +427,18 @@ need commands for data kept outside the log. Both are tracked in [TODOS.md](../.
 
 | Capability | UI surface | MCP / Agent surface |
 |---|---|---|
-| Save / Open ZIP or directory | File › Save, Save As… and Open… | `file.save` and `doc.open` in `src/mcp/files.ts`. Use `format: "directory"` to create a folder or write into a nonempty one without a project. Another program's manifest blocks the save. An existing design can be replaced without a prompt or revision check. |
+| Save / Open ZIP or directory | File › Save, Save As… and Open… | `file.save` and `doc.open` in `src/mcp/files.ts`. Use `format: "directory"` to create a folder or write into a nonempty one without a project. Another program's manifest blocks the save. A design another program changed since, or another design at the path, is replaced only with `overwrite: true` (see below). |
 | List projects & previews | Open… | Proposed `storage.list` and `storage.preview` |
 | Screenshots & preview | Save As… | Proposed `project.screenshot.*` |
 | Git / GitHub | Open… and Save As… support GitHub. Local Git and history are library features. | Proposed Git commands |
 | Interactive sign-in | Account controls in both dialogs | UI only. A person grants access. |
+
+**An agent's save over a change** *(built 2026-12-30)*. `file.save` remembers what each file or folder held when the open
+design was opened or saved there: a file's SHA-256, or those of a folder's records, as local Git compares them. A time that
+changed alone, as a sync service does it, is no change. If the contents differ now, or the path holds something this design
+was never opened from or saved to, the save answers `Conflict` and writes nothing. `overwrite: true` replaces it, which is
+upstream's parameter and rule for the design's own file. Upstream replaces another file without asking and keeps a backup;
+NuoCAD keeps none, so there it asks as its own dialogs do for a taken name. A file read-only on disk is never replaced.
 
 ### 2.5a Signing in *(built 2026-12-27)*
 

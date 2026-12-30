@@ -179,8 +179,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
        saves need a host-controlled list of destinations. The host holds the credentials and should decide where an
        agent can send a design. The library already exposes listing, previews, branches, history and opening a commit.
        MCP storage operations cover local files and folders.
-     - **Check before replacing a design** (`src/mcp/files.ts`). Open a file or project directory, change it on disk
-       and call `file.save` at that path. It replaces the existing design without asking, losing the other edits.
   2. **Signing in and storage hosts**
      - Google Drive shows only the designs NuoCAD saved there. Opening one that got there another way (shared by someone,
        uploaded by hand) needs the Google Picker, whose API the owner's project has on (project number 507501471954); it

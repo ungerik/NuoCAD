@@ -49,7 +49,9 @@ user's own NuoCAD when they let agents in there. Its instructions explain the to
    for that one picture: `"opacity": [{"percent": 25, "bodies": ["Shell"]}]`, `"hide": ["Lid"]` or `"isolate": ["Pin"]`.
 6. **Measure what matters** with `read` and `inspect.measure` (volume, area, bounding box) rather than estimating.
 7. **Save** with the `file` tool: `file.save` with a `path` ending in `.nuocad`, relative to the server's working
-   folder. `doc.open` opens one from there. In the user's open NuoCAD neither is available: the user saves there.
+   folder. `doc.open` opens one from there. A save refused with `Conflict` would have replaced another
+   design or someone's changes: ask the user before you pass `overwrite: true`. In the user's open NuoCAD neither is
+   available: the user saves there.
 
 ## Asking the user
 

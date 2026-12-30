@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toolContext } from "../src/mcp/context.js";
-import { nodeFileHandlers } from "../src/mcp/files.js";
+import { designContents, nodeFileHandlers } from "../src/mcp/files.js";
 import { assetName, writeProject, type Project } from "../src/project/container.js";
 import { logIdOf } from "../src/project/track-file.js";
 import { createIgnoreMatcher } from "../src/project/ignore.js";
@@ -91,6 +91,98 @@ describe("a folder's own files", () => {
     expect((await save({ path: "docs", format: "directory" }, ctx)).error).toBeUndefined();
     expect((await save({ path: "docs" }, ctx)).error).toBeUndefined(); // a project's by now
     expect(read(root, "docs/readme.txt")).toBe("x");
+  });
+});
+
+describe("an agent's file.save", () => {
+  /** A design of one box, and the file handlers over `root`. */
+  const agent = (root: string) => {
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    const [handlers, ctx] = [nodeFileHandlers({ root }), toolContext(rt)];
+    return { save: (params: Record<string, unknown>) => handlers["file.save"]!(params, ctx), open: (p: string) => handlers["doc.open"]!({ path: p }, ctx) };
+  };
+  const places = [["a file", { path: "part.nuocad" }, "part.nuocad"], ["a bare log", { path: "part.jsonl" }, "part.jsonl"], ["a folder", { path: "part", format: "directory" }, "part/log.jsonl"]] as const;
+
+  it.each(places)("refuses to replace %s changed on disk since it was opened or saved, until told to", async (_, params, changes) => {
+    const root = folder();
+    const { save, open } = agent(root);
+    const at = path.join(root, changes);
+    const theirs = (byte: number) => {
+      // Of the same size, and with the time it had: only the contents tell.
+      const { atime, mtime } = fs.statSync(at);
+      const bytes = fs.readFileSync(at);
+      bytes[bytes.length - 1]! ^= byte;
+      fs.writeFileSync(at, bytes);
+      fs.utimesSync(at, atime, mtime);
+      return bytes;
+    };
+    expect((await save(params)).error).toBeUndefined();
+    expect((await save(params)).error).toBeUndefined();
+    let kept = theirs(1);
+    expect((await save(params)).error).toMatchObject({ code: "Conflict", what: expect.stringContaining("changed on disk"), recovery: expect.stringContaining("overwrite") });
+    expect(fs.readFileSync(at).equals(kept)).toBe(true);
+    expect((await save({ ...params, overwrite: true })).error).toBeUndefined();
+    expect(fs.readFileSync(at).equals(kept)).toBe(false);
+    // Opened, not saved here.
+    expect((await open(params.path)).error).toBeUndefined();
+    kept = theirs(1);
+    expect((await save({})).error).toMatchObject({ code: "Conflict" });
+    expect(fs.readFileSync(at).equals(kept)).toBe(true);
+  });
+
+  it.each(places)("writes %s again that was only touched, or deleted", async (_, params, changes) => {
+    const root = folder();
+    const { save } = agent(root);
+    await save(params);
+    fs.utimesSync(path.join(root, changes), new Date(0), new Date(0)); // as a sync service does
+    expect((await save(params)).error).toBeUndefined();
+    fs.rmSync(path.join(root, params.path), { recursive: true });
+    expect((await save(params)).error).toBeUndefined();
+    expect(fs.existsSync(path.join(root, changes))).toBe(true);
+  });
+
+  it.each(places)("refuses another design's place (%s), also one it had open before, until told to", async (_, params, changes) => {
+    const root = folder();
+    await agent(root).save(params);
+    const { save, open } = agent(root);
+    await save({ path: "other.nuocad" });
+    const before = fs.readFileSync(path.join(root, changes));
+    const taken = { code: "Conflict", what: expect.stringContaining("already") };
+    expect((await save(params)).error).toMatchObject(taken);
+    await open(params.path);
+    await open("other.nuocad");
+    expect((await save(params)).error).toMatchObject(taken);
+    expect(fs.readFileSync(path.join(root, changes)).equals(before)).toBe(true);
+    expect((await save({ ...params, overwrite: true })).error).toBeUndefined();
+    // Two places of one design: back to the first is no conflict.
+    expect((await save({ path: "other.nuocad" })).error).toBeUndefined();
+  });
+
+  it("notices a change made while the design of the server's start was read", async () => {
+    const root = folder();
+    await agent(root).save({ path: "part.nuocad" });
+    const file = path.join(root, "part.nuocad");
+    const contents = designContents(file);
+    fs.appendFileSync(file, "x");
+    const rt = new CadRuntime(kernel, solver);
+    const save = (options: object) => nodeFileHandlers({ root, file, ...options })["file.save"]!({}, toolContext(rt));
+    expect((await save({ contents })).error).toMatchObject({ code: "Conflict" });
+    expect((await save({})).error).toBeUndefined();
+  });
+
+  it("notices a change made while it makes the files saved beside the design", async () => {
+    const root = folder();
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    const ctx = toolContext(rt);
+    const save = nodeFileHandlers({ root })["file.save"]!;
+    await save({ path: "part.nuocad" }, ctx);
+    const file = path.join(root, "part.nuocad");
+    const meanwhile = { ...ctx, state: async () => (fs.appendFileSync(file, "theirs"), ctx.state()) };
+    expect((await save({ also_export: ["stl"] }, meanwhile)).error).toMatchObject({ code: "Conflict" });
+    expect(fs.readFileSync(file, "utf8").endsWith("theirs")).toBe(true);
+    expect(fs.readdirSync(root)).toEqual(["part.nuocad"]);
   });
 });
 

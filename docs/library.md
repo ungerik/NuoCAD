@@ -553,8 +553,10 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   conversion is.
   Use `format: "directory"` to create a folder or save into a nonempty folder without a project. Empty folders
   and existing project folders are recognized automatically. A file such as another program's `manifest.json`
-  blocks the save even with that option. **An existing design at the path can be replaced without a prompt,
-  even if it changed on disk.** Choose a fresh path to keep both. The server can write sibling exports
+  blocks the save even with that option. A save never replaces another
+  design, or one that another program changed since it was opened or saved here: it answers `Conflict` and writes nothing,
+  until the call says `overwrite: true`. A host that reads the design file itself passes `nodeFileHandlers` what the file
+  held then (`contents: designContents(file)`, taken ahead of reading it). The server can write sibling exports
   (`also_export`) alongside the design. `doc.open` opens another design.
   The commands `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
   (else the working directory). A `canvas.insert`, `file.insert_step` or `file.insert_mesh` may name an image, a STEP

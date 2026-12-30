@@ -5,7 +5,7 @@
 
 import { ALSO_EXPORT_FORMATS, alsoExportFormats } from "../metadata.js";
 import { defineCommand } from "../registry.js";
-import { array, integer, nullable, object, oneOf, optional, string, text, type Schema } from "../schema.js";
+import { array, flag, integer, nullable, object, oneOf, optional, string, text, type Schema } from "../schema.js";
 
 /** `also_export`: a list of stl, 3mf and step in any ASCII case (upstream also_export::formats). */
 const alsoExportList = (description: string): Schema<string[]> => {
@@ -21,6 +21,7 @@ export const fileSave = defineCommand({
   params: object({
     path: optional(text(1000, "where to save; default the design's own file or directory. The host decides which paths it writes")),
     format: optional(oneOf(["zip", "directory"] as const, "project encoding: zip (.nuocad archive, max compression with uncompressed preview.png) or directory (unpacked project folder); default inferred from path")),
+    overwrite: optional(flag("replace what is at path even though it is another design, or another program changed it since this one was opened or saved there; without it that save is refused with Conflict and nothing is written (default false)")),
     also_export: optional(
       nullable(
         alsoExportList(
@@ -37,8 +38,8 @@ export const fileSave = defineCommand({
     also_exported: optional(array(object({ format: oneOf(ALSO_EXPORT_FORMATS), path: text(1000, "the file beside the design"), error: optional(string("why it was not written; a file already at path is as it was")), evidence: optional(string("its export record's id in the saved design (evidence.jsonl)")) }), {}, "each file export on save wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)")),
     warnings: optional(array(string("something the file left out"))),
   }),
-  supported: ["path (default the design's own file or directory)", "format: zip|directory", "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"],
-  rejected: ["compression", "cache", "preview", "overwrite", "sign, signing_key", "cache_level (upstream #25968: NuoCAD keeps no model cache)"],
+  supported: ["path (default the design's own file or directory)", "format: zip|directory", "overwrite (upstream #5467; here it is also needed to replace another design)", "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"],
+  rejected: ["compression", "cache", "preview", "sign, signing_key", "cache_level (upstream #25968: NuoCAD keeps no model cache)"],
 });
 
 const converted = object(

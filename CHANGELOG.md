@@ -4,6 +4,15 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Saves that no longer lose or damage work
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **An agent's save keeps what others changed.** `file.save` refuses, with `Conflict`, to replace a design that another
+  program changed since it was opened or saved, or another design that is already at the path. Nothing is written then.
+  `overwrite: true` replaces it anyway. **Changed for scripts:** a call that saves over an existing file it did not open
+  first now needs `overwrite: true`.
+
 ## v0.20.0 (2026-12-30): unsaved work and open designs survive a crash
 
 Ported from solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: how its web app keeps an unsaved design, its recovery

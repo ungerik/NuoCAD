@@ -18904,13 +18904,13 @@
       "supportedVariants": [
         "path (default the design's own file or directory)",
         "format: zip|directory",
+        "overwrite (upstream #5467; here it is also needed to replace another design)",
         "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"
       ],
       "rejectedModes": [
         "compression",
         "cache",
         "preview",
-        "overwrite",
         "sign, signing_key",
         "cache_level (upstream #25968: NuoCAD keeps no model cache)"
       ],
@@ -18933,6 +18933,11 @@
             ],
             "x-kind": "one-of",
             "description": "project encoding: zip (.nuocad archive, max compression with uncompressed preview.png) or directory (unpacked project folder); default inferred from path"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "replace what is at path even though it is another design, or another program changed it since this one was opened or saved there; without it that save is refused with Conflict and nothing is written (default false)"
           },
           "also_export": {
             "anyOf": [
