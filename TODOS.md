@@ -702,14 +702,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
-- **The volume of a helical wall cut along its length is off by up to 1e-4** (found 2026-12-30, the same in both kernels):
-  sweep a disc of radius 2 mm, drawn 2 mm beside the path, along a spline with a twist of 200 degrees, and cut a block off it
-  lengthwise: `inspect.measure` gives 680.125 mm³ instead of 680.052. The wall is closed round its section, and a face that is
-  left across the line where it closes runs past the wall's last knot, where OCCT's adaptive integration (`volume_of` in
-  `kernel/ops/src/measure.rs`) no longer splits at the knots. Gauss–Kronrod is right there and takes 0.1 to 1.5 s a body.
-  Plain sweeps, pipes and cylinders of STEP files are right across that line. The surface area of a body with helical walls
-  is off by up to 3e-5 besides, since its flat and round faces are integrated by fixed order; adaptively they are right, as
-  beside other rational walls, but recorded sessions move.
+- **The volume of a helical wall cut along its length is off by up to 1e-4** (found 2026-12-30, the same in both the new
+  kernel and the old replicad one): on the YZ plane, sweep a disc of radius 2 mm with its centre at (2, 0) and a twist
+  of 200 degrees along the fit spline through (0, 0), (20, 0.5), (35, 12), (55, 14) and (70, 0) on XY, and cut from it a
+  box with corner (-50, -60, -40), length 150, width 120 and height 40.4. `inspect.measure` gives 680.125 mm³ instead of
+  680.052; Split Body of the same sweep at that height gives 680.052 mm³ and is not refused. The wall is closed round
+  its section, and a face that is left across the line where it closes runs past the wall's last knot, where OCCT's
+  adaptive integration (`volume_of` in `kernel/ops/src/measure.rs`) no longer splits at the knots. Gauss–Kronrod is
+  right there and takes 0.1 to 1.5 s a body. Plain sweeps, pipes and cylinders of STEP files are right across that line.
+  The surface area of a body with helical walls is off by up to 3e-5 besides, since its flat and round faces are
+  integrated by fixed order; adaptively they are right, as beside other rational walls, but recorded sessions move.
+- **Shell checks a shell's fixed-order volume against its triangles to 1e-4** (found by reading 2026-12-30,
+  not reproduced; `checked` in `kernel/ops/src/shell/check.rs`, `checkedShell` in `src/kernel/replicad.ts`): it could
+  therefore refuse a right shell of a sweep trimmed round a tight bend, where fixed-order integration is off. Half tubes
+  of radius 4.5 and 4.99 mm with eight wall thicknesses were tried and are refused both before and after this change.
 - **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
   the kernel's memory (`replay.ts` sweep `tool`, as the engrave tool's pieces are left): the `Kernel` interface has no
   way to free a body, so freeing them needs one, S–M. A world-form `sketch.move` (`spatial`) in a placed component is
@@ -1208,7 +1214,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       when the hole is made after the round): OCCT's fixed-order integration, which `volumeProperties` uses for a body
       without a free-form face, is right to 1e-8 for a 6 mm hole through a 12 mm round, but off by 1e-3 on a 12.1 mm cube
       with an 11.6 mm hole and a 12 mm round (354.57 to 355.97 mm³ instead of 355.07). OCCT's adaptive integration gets that
-      one right, in 30 ms.
+      one right, in 30 ms. The same applies to any body of flat and round faces only whose edges are curved, which is
+      still integrated by fixed order (checked 2026-12-30): a cylinder of radius 10 mm and height 60 mm with a cross
+      hole of radius 9.9 mm measures 13597.156 mm³ against 13597.053 mm³ by Gauss–Kronrod.
   - **P2 `solid.move`: ported, with its BenchCAD cases** (2026-12-22, `about` with it; what is left of it is in "Moving
     and mirroring bodies"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
