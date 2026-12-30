@@ -21,7 +21,7 @@ filtered by the ledger's `scope` block (601 ids), with the overlay on top. From 
   guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
   `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1; `material` is
   implemented since 2026-12-27; `measurement`, new upstream at `ca999a7d`, has no command here yet; draft
-  `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly` and `appearance`), method name = upstream id
+  `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly`, `appearance` and `measurement`), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the legacy per-command `toolName` per entry (`sketch_rectangle_two_point`) kept in the overlay for token-floor
@@ -485,7 +485,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 860 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 970 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows

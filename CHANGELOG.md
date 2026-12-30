@@ -13,14 +13,19 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **An agent's picture of some bodies is framed on them** (#39831): `screenshot` and `view.render` with a `view` and with
   `isolate` or `hide` frame the bodies the picture shows. They framed the whole design, so a small part came out tiny or
   off to one side. A picture taken with a camera of its own is as before.
-- **Hidden entities of a DXF stay out of the sketch** (#37690): entities the drawing marks as not visible (group 60 = 1), such as
-  the unused states of a dynamic block, are left out, inside blocks too. Sketches already inserted keep what they have.
+- **Hidden entities of a DXF stay out of the sketch** (#37690): entities the drawing marks as not visible (group 60 = 1),
+  such as the unused states of a dynamic block, are left out, inside blocks too. Sketches already inserted keep what they
+  have.
 - **Split Body leaves the name on the largest piece** (#40156): a new split of a solid without `keep_name_at` gave the
-  body's name, and everything that refers to the body, to the piece on the plane's front side, however thin. Where a whole
-  solid cuts, the part inside it keeps the name as before; pieces of a surface body go by order. Splits in saved
+  body's name, and everything that refers to the body, to the piece on the plane's front side, however thin. Where a
+  whole solid cuts, the part inside it keeps the name as before; pieces of a surface body go by order. Splits in saved
   designs keep their pieces. A solidcraft file opens with the name on the piece that has it there, by the rule of the
   version that saved it.
-- **A body can be given its own mass** (#39806). `body.mass` takes `mass` in kg for one body, and the Physical Material dialog has a field for it: a bought part drawn as a block then weighs what its data sheet says in the properties, the bill of materials, Center of Mass and Measure. Copies made by a pattern, a move or a mirror take it. A mirrored copy of a body left out of the mass now stays out too, also in a component mirrored to the other hand; mirrors in saved designs keep counting. Opening a solidcraft design takes over given masses and bodies left out.
+- **A body can be given its own mass** (#39806). `body.mass` takes `mass` in kg for one body, and the Physical Material
+  dialog has a field for it: a bought part drawn as a block then weighs what its data sheet says in the properties, the
+  bill of materials, Center of Mass and Measure. Copies made by a pattern, a move or a mirror take it. A mirrored copy
+  of a body left out of the mass now stays out too, also in a component mirrored to the other hand; mirrors in saved
+  designs keep counting. Opening a solidcraft design takes over given masses and bodies left out.
 - **A picked region keeps its shape when a curve comes to cut its outline** (#41105, #41529). A step that picks a region
   now also records the holes the region had and the closed outlines beside it. When a hole is moved over a plate's edge, or
   a circle beside the plate grows into it, the plate is built with a notch there; a line drawn across it keeps both halves.
@@ -43,7 +48,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   could move a round from the 18 mm piece that was picked to another one, without a word, because the pieces are numbered
   anew. New fillets and chamfers record where each picked edge lies and which faces it ends at, and stay on that piece.
   Where that can't be told, as when a slot moves over the picked point or the piece is cut away, the step asks for the
-  edge again; the step's other edges stay where they are. An `amend` reads edge names as the edges are called now with `current_names: true`, as it does body names;
+  edge again; the step's other edges stay where they are. When you edit a fillet or chamfer that is waiting for a lost
+  edge, the dialog says why it is not built, and changing only the size leaves its edges alone until you change the
+  selection. An `amend` reads edge names as the edges are called now with `current_names: true`, as it does body names;
   without it a name the step recorded keeps its edge, and a warning says so. Fillets and chamfers in saved designs keep
   going by the name until their edges are changed.
 - **An offset follows a rounded outline that gets a corner** (#43338). When a drag or a dimension gives a rounded outline a

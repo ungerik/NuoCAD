@@ -467,7 +467,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Materials and mass: what the 2026-12-27 port left
 
-- **What:** NuoCAD calculates mass from volume and material density. See "Materials and mass" in `CHANGELOG.md` and
+- **What:** NuoCAD calculates mass from volume and material density, unless a body is given its own mass with
+  `body.mass` (`mass` in kg, since 2026-12-30). See "Materials and mass" in `CHANGELOG.md` and
   [Materials of bodies](docs/plans/2026-11-18-extensions-mesh-assemblies.md#materials-of-bodies). Left:
   - Moments of inertia (`about` and `inertia_g_mm2` of `component.properties` and `occurrence.properties`): the kernel's
     WebAssembly build gives volume and centre alone. They could be worked out from the mesh. M.

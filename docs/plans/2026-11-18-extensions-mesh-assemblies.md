@@ -1294,9 +1294,9 @@ its bytes in the assets, which are content-addressed. So a link is two things th
 |---|---|---|
 | `file.insert_step` `link` | the core, with the host filling the record | as above |
 | `component.links` | a core read, the host adding the file's state | each linked import: `component`, `name`, `step`, `path` (`assets/<sha256>.step`), `file` as stored, optional `relative`, `handle`, and `read_at`, `importer: {format: "step"}`; the host adds `found`, `changed` (the file's SHA-256 against the asset's name), `state` (`missing`, `unreadable`, `not_allowed`, `ambiguous` with both paths, or `needs_permission` in a browser) and `reason`, as upstream's; since 2026-12-30 `older_units` marks an import whose file's units an older version read too small |
-| `component.update_links` | the host (a file-io handler in the MCP server, an action in the app) | for `component`, `components` (at most 1,000) or every link: reads the file; one not found or unreadable is in `failed` and keeps its bodies; one whose SHA-256 is its asset's is `unchanged` without being parsed (the asset's name is its hash; upstream parses again); each changed one is added as an asset. Then one call of `component.apply_link_update` with every changed import. Answers upstream's fields and the `report` below |
-| `component.apply_link_update` | the core | `updates: [{step, path, link?, body_index?}]` (1 to 1,000 entries, nullable `link`), assets the host already added: `asset.add` checks pending additions too (so an oversized file can fail individually while other updates proceed), and `apply_link_update` checks the assets the log keeps plus every new one together against the project's limits and refuses the whole update, naming the size it would reach, before writing anything; then matches each import's bodies and faces, old file against new ("Matching bodies and faces"), and writes every amend, resolution and requirement amend it decides in one unit, so one undo restores every import. The batch mutation of today takes registered commands and cannot group `amend` and `resolve` (`src/ops/cadops.ts` batch, `src/runtime/protocol.ts`); this command is the one unit. An agent with assets of its own may call it directly |
-| `component.relink` | the host | another file for a STEP link (decision 57; upstream refuses): `link` changes and, when the bytes differ, `path` with it, through `component.apply_link_update`, so it is matched as an update is |
+| `component.update_links` | the host (a file-io handler in the MCP server, an action in the app) | for `component`, `components` (at most 1,000) or every link: reads the file; one not found or unreadable is in `failed` and keeps its bodies; one whose SHA-256 is its asset's is `unchanged` without being parsed (the asset's name is its hash; upstream parses again), unless it is marked `older_units` and `keep_units` is not `true` (since 2026-12-30, upstream #40672: it is updated to `complex_unit_factors: true` for its real size); each changed one is added as an asset. Then one call of `component.apply_link_update` with every updated import (forwarding `keep_units`). Answers upstream's fields and the `report` below |
+| `component.apply_link_update` | the core | `updates: [{step, path, link?, body_index?}]` (1 to 1,000 entries, nullable `link`) and optional `keep_units` (default `false`: an `older_units` import gets `complex_unit_factors: true` even when `path` is unchanged; `true` keeps its saved unit reading), assets the host already added: `asset.add` checks pending additions too (so an oversized file can fail individually while other updates proceed), and `apply_link_update` checks the assets the log keeps plus every new one together against the project's limits and refuses the whole update, naming the size it would reach, before writing anything; then matches each import's bodies and faces, old file against new ("Matching bodies and faces"), and writes every amend, resolution and requirement amend it decides in one unit, so one undo restores every import. The batch mutation of today takes registered commands and cannot group `amend` and `resolve` (`src/ops/cadops.ts` batch, `src/runtime/protocol.ts`); this command is the one unit. An agent with assets of its own may call it directly |
+| `component.relink` | the host | another file for a STEP link (decision 57; upstream refuses): `link` changes and, when the bytes differ, `path` with it, through `component.apply_link_update`, so it is matched as an update is; an `older_units` import keeps its saved unit reading on relink |
 | `component.break_link` | the core | an amend that removes `link`; the bodies, their faces and every reference stay, with upstream's notice that a STEP file has no history |
 
 The rest of upstream's link vocabulary (`insert_design`, `set_link_parameters`, `link_mode`, `extract`, `copies`,
@@ -1444,7 +1444,9 @@ and answers most of those conflicts itself:
   them ("3 linked files not checked"), as no state can be known without reading the file.
 - **The Update Links dialog** (File › Update Links…, and the context menu of a Changed or Missing component) lists
   every link with its file, its state and when it was read; the Changed ones are ticked; each row has Relink… and
-  Break Link.
+  Break Link. When any link is marked `older_units` (saved by a version that read a compound inch unit as 1 mm), the
+  dialog also shows a **Keep Saved Size** checkbox (off by default, so Update gives the ticked ones their real size
+  even when the file did not change; on keeps their saved size).
 - **After the update, a report per file:** parts and placements kept, new and gone, and the placements kept where the
   user moved them; bodies kept, new and gone; faces kept, moved, new and gone; part properties the file changed; the steps that
   now conflict, each opening its conflict to pick; and each reference rebound to a moved face, selecting its step. One
@@ -2134,7 +2136,7 @@ version. The block walk, the mesh layouts and Mirror are ported from upstream (`
 *Built 2026-12-27 from upstream at `0b976da3bc24`.* Use `material.assign` on bodies or on a component's own bodies.
 Choose one of thirteen built-in materials or define one in the design (`material.create`, `material.edit`,
 `material.delete`). A material needs a density. Its colour and engineering card are optional. A solid's mass is its
-volume times the density.
+volume times the density, unless the body is given its own mass (`body.mass` with `mass`, since 2026-12-30).
 
 - **The log** records each change as a property step. It creates no geometry or timeline row and cannot be amended.
   An assignment refers to the steps that created the body and the custom material, so renaming either is safe.
@@ -2149,10 +2151,15 @@ volume times the density.
 - **Properties** (`component.properties`) measures a component at its first placement, or the whole design at all
   placements. Use `occurrence.properties` for one specific placement. Both omit reference parts within the assembly
   being measured, but include a reference part when you ask for it directly.
-- **Include in Mass** (`body.mass`) excludes a body with `include: false` and restores it with `include: true`.
-  Moves, body patterns and, since 2026-12-30 (upstream #39806), mirrors copy the exclusion at the time they run; mirrors
-  saved before that count. As in solidcraft, additional pieces of a split, feature patterns and copies of several bodies
-  joined together count by default. If you increase
+- **Include in Mass and Own Mass** (`body.mass`) excludes a body with `include: false` and restores it with
+  `include: true`. Since 2026-12-30 (upstream #39806), `body.mass` also takes `mass` in kg for one body (`mass: null`
+  clears it, for any bodies), and the Physical Material dialog has a field for it: the body keeps its material, look
+  and geometric centre of mass, and weighs the given mass in `inspect.measure`, `inspect.center_of_mass`,
+  `component.properties`, `occurrence.properties` and `assembly.bom`.
+  Moves, body patterns, Paste New and, since 2026-12-30, mirrors copy the exclusion and given mass at the time they
+  run; mirrors saved before that keep counting. Opening a solidcraft design brings given masses and exclusions over. As
+  in solidcraft, additional pieces of a split, feature patterns and copies of several bodies joined together count by
+  default. If you increase
   a pattern's count after excluding its bodies, NuoCAD replays the pattern before the exclusions and can count
   the new copy. Upstream excludes it.
 - **The look** of a material is the last step of `appearance.chain`, after face, body and component.
