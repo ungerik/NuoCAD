@@ -6171,9 +6171,11 @@ export class PilotCadOps implements CadOps {
     let sent = params !== null && typeof params === "object" ? parseFilletEdges(params["edges"]) : null;
     const held = step && EDGE_BLENDS.has(step.command) && !isFullRound(step.command, step.params) ? parseFilletEdges(step.params["edges"]) : null;
     if (!step || !sent || sent.all || !Array.isArray(params["edges"]) || !held || held.all || sent.refs.length > MAX_FILLET_REFS) return run(params);
-    const shown = this.meantFilletRefs(step, held.refs), lost = this.lostPicks(step, held.refs, shown), asked = this.askedPicks(step, held.refs, shown);
-    // The list as it is shown: what the step recorded of its picks stays.
-    if (current && !asked.size && canonical(sent.refs) === canonical(shown)) return run({ ...params, edges: step.params["edges"] });
+    const shown = this.meantFilletRefs(step, held.refs), lost = this.lostPicks(step), asked = this.askedPicks(step);
+    const recorded = new Set(held.refs.map((r) => canonical(r))), unrecorded = (i: number) => !recorded.has(canonical(shown[i]!));
+    // The list as it is shown: what the step recorded of its picks stays. Without `current` it is that list where no name in
+    // it is one the step recorded for another pick.
+    if (!asked.size && canonical(sent.refs) === canonical(shown) && (current || held.refs.every((r, i) => canonical(r) === canonical(shown[i]!) || unrecorded(i)))) return run({ ...params, edges: step.params["edges"] });
     // Picks an edit has merged into one edge are shown as that edge each: sent back among others, it is meant once.
     const merged = new Set(shown.map((r) => canonical(r)).filter((k, i, all) => all.indexOf(k) !== i));
     if (merged.size) {
@@ -6184,7 +6186,6 @@ export class PilotCadOps implements CadOps {
     const keys = sent.refs.map((r) => canonical(r)), names = new Set(keys);
     /** Each pick whose edge has another name now, by the name it recorded. */
     const other = new Map(held.refs.flatMap((ref, i) => (!asked.has(i) && canonical(ref) !== canonical(shown[i]!) ? [[canonical(ref), { ref, now: shown[i]! }] as const] : [])));
-    const recorded = new Set(held.refs.map((r) => canonical(r)));
     const byNow = current || [...other].some(([was, { ref, now }]) => ref.role !== undefined && names.has(was) && names.has(canonical(now)) && !recorded.has(canonical(now)));
     // The picks that keep their edge by the name it has now, once where two of the step's picks are one edge; a new pick of
     // an edge it has is refused as a repeat.
@@ -6196,12 +6197,12 @@ export class PilotCadOps implements CadOps {
     // A pick whose edge is not found is taken anew where the step asked about it, and where another of its edges has the name
     // now, which can't be told from it. It is named as it was recorded or as it is shown: an index by its name, one answered
     // before by the answer.
-    const found = new Set(shown.flatMap((r, i) => (lost.has(i) ? [] : [canonical(r)]))), unrecorded = (i: number) => !recorded.has(canonical(shown[i]!));
-    const anew = new Set([...lost].filter((i) => asked.has(i) || (afresh && found.has(canonical(shown[i]!)))).flatMap((i) => [canonical(held.refs[i]!), ...(byNow || unrecorded(i) ? [canonical(shown[i]!)] : [])]));
+    const found = new Set(shown.flatMap((r, i) => (lost.has(i) ? [] : [canonical(r)])));
+    const anew = new Set([...lost].filter((i) => asked.has(i) || found.has(canonical(shown[i]!))).flatMap((i) => [...(afresh ? [canonical(held.refs[i]!)] : []), ...(byNow || unrecorded(i) ? [canonical(shown[i]!)] : [])]));
     const said = sent.refs.flatMap((ref, i) => {
-      if (anew.has(keys[i]!)) return !this.replayer.findsEdge(this.state, ref, undefined) ? [] : [`/params/edges: step ${stepId} could not tell which edge ${ref.role ?? ref.index} of step ${ref.step} was; this amend takes the edge that has that name now`];
-      const now = byNow || ref.role === undefined ? undefined : other.get(keys[i]!)?.now;
-      return now && this.replayer.edgePlaceOf(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${now.role ?? now.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : [];
+      const takes = now[i] ?? ref;
+      if (anew.has(keys[i]!)) return !this.replayer.findsEdge(this.state, takes) ? [] : [`/params/edges: step ${stepId} could not tell which edge ${ref.role ?? ref.index} of step ${ref.step} was; this amend takes the edge that has ${takes === ref ? "that name" : `the name ${takes.role ?? takes.index}`} now`];
+      return takes !== ref && ref.role !== undefined && this.replayer.findsEdge(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${takes.role ?? takes.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : [];
     });
     const told = (r: Result<OpResult>): Result<OpResult> => (r.ok && said.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...said] }) : r);
     if (!afresh) {
@@ -6230,18 +6231,16 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** Which picks `refs` of a blend in conflict it asks about (lostPicks). One that is not built for another reason has asked
+  /** Which picks of a blend in conflict it asks about (lostPicks). One that is not built for another reason has asked
    *  nothing yet: its picks stay as recorded, and it asks once it is repaired. */
-  private askedPicks(step: FoldedStep, refs: readonly EntityRef[], shown: readonly EntityRef[]): ReadonlySet<number> {
-    return this.state.steps.find((s) => s.stepId === step.stepId)?.status === "conflict" ? this.lostPicks(step, refs, shown) : new Set();
+  private askedPicks(step: FoldedStep): ReadonlySet<number> {
+    return this.state.steps.find((s) => s.stepId === step.stepId)?.status === "conflict" ? this.lostPicks(step) : new Set();
   }
 
-  /** Which picks `refs` of a blend that is not built, by their place in the list, name no edge that is found. `shown`: what
-   *  they mean (meantFilletRefs), which for one of these is the pick or the answer it had. */
-  private lostPicks(step: FoldedStep, refs: readonly EntityRef[], shown: readonly EntityRef[]): ReadonlySet<number> {
-    if (!["failed", "skipped", "conflict"].includes(this.state.steps.find((s) => s.stepId === step.stepId)?.status ?? "")) return new Set();
-    const places = this.pickedPlaces(step, refs);
-    return new Set(refs.flatMap((_, i) => (this.replayer.findsEdge(this.state, shown[i]!, places[i]?.role === shown[i]!.role ? places[i] : undefined) ? [] : [i])));
+  /** Which picks of a blend that is not built, by their place in the list, name no edge that is found: the replay worked it
+   *  out, so an edit that repairs the blend reads nothing of a body the kernel fails on. */
+  private lostPicks(step: FoldedStep): ReadonlySet<number> {
+    return new Set(this.state.steps.find((s) => s.stepId === step.stepId)?.edgesLost);
   }
 
   /** A fillet's or a chamfer's `step` with its edges under the names they have now. Each keeps how it lay when it was picked,
@@ -6250,7 +6249,7 @@ export class PilotCadOps implements CadOps {
   private withEdgesNow(step: FoldedStep): FoldedStep {
     const held = parseFilletEdges(step.params["edges"]);
     if (!held || held.all) return step;
-    const edges = this.meantFilletRefs(step, held.refs), asked = this.askedPicks(step, held.refs, edges), was = this.pickedPlaces(step, held.refs);
+    const edges = this.meantFilletRefs(step, held.refs), asked = this.askedPicks(step), was = this.pickedPlaces(step, held.refs);
     const keys = edges.map((r) => canonical(r));
     const places = edges.map((r, i) => {
       const place = was[i], alone = keys.indexOf(keys[i]!) === keys.lastIndexOf(keys[i]!);

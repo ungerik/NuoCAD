@@ -206,6 +206,8 @@ export interface StepResult {
   /** A fillet or chamfer that found a picked edge under another name than it was picked by (edgePlaces.ts): the names its
    *  edges have now, in the picks' order. Absent when they are those it recorded. */
   readonly edges?: readonly EntityRef[];
+  /** A fillet or chamfer that is not built: which of its picks, by their place in the list, name no edge that is found. */
+  readonly edgesLost?: readonly number[];
   /** A step that lists steps whose bodies it takes (featureBodies.ts): the bodies it took from each. */
   readonly taken?: readonly FeatureBodies[];
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
@@ -1020,8 +1022,8 @@ export class Replayer {
         // Whatever kept it from being built: an edit that repairs it shows and reads its edges by the names they have now.
         const own = () => `edges of step ${hash([step.stepId, step.command, step.params, step.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
         try {
-          const edges = this.crashes.knows(own) ? null : this.crashes.during(own, () => this.presentEdges(step, folded, ctx));
-          if (edges) r = { ...r, result: { ...r.result, edges } };
+          const now = this.crashes.knows(own) ? null : this.crashes.during(own, () => this.presentEdges(step, folded, ctx));
+          if (now) r = { ...r, result: { ...r.result, ...now } };
         } catch {
           // They stay as they were picked; the step says already why it is not built.
         }
@@ -3995,9 +3997,9 @@ export class Replayer {
         for (const id of stepIds) {
           if (!ctx.bodyOfStep.has(id)) return stepSkipped(base, `producer step ${id} did not build`);
         }
-        if (untold >= 0) {
-          const eff = effective[untold]!;
-          return conflictOf(refs[untold]!, ctx.bodyOfStep.get(eff.step)!.parts.flatMap((x) => x.topology.edges.map((e) => e.role)), `edge ${eff.role} of step ${eff.step} may be another edge than the one picked: the step has several edges of that name now, and an edit can number them anew. Pick the edge again`);
+        if (untold.length) {
+          const eff = effective[untold[0]!]!;
+          return conflictOf(refs[untold[0]!]!, ctx.bodyOfStep.get(eff.step)!.parts.flatMap((x) => x.topology.edges.map((e) => e.role)), `edge ${eff.role} of step ${eff.step} may be another edge than the one picked: the step has several edges of that name now, and an edit can number them anew. Pick the edge again`);
         }
         // Each step's body as its later moves carried it (builtAt), edge and body alike.
         const moved = new Map(stepIds.map((id) => [id, this.builtAt(ctx, id, step.stepId)!]));
@@ -4054,11 +4056,12 @@ export class Replayer {
 
   /** What the picks `refs` of a blend mean: a rebind that answers one, an index pick by the edge it named when the step landed
    *  (edgeDecision), and each edge by the name it has now (`renamed`: another than it was picked by), as an edit can cut an
-   *  edge in more or fewer pieces, numbered anew. `untold`: the first pick of which that can't be told, else -1. */
-  private blendPicks(step: FoldedStep, folded: Folded, ctx: Ctx, refs: readonly EntityRef[], all: boolean): { readonly effective: EntityRef[]; readonly renamed: boolean; readonly untold: number } {
+   *  edge in more or fewer pieces, numbered anew. `untold`: the picks of which that can't be told. */
+  private blendPicks(step: FoldedStep, folded: Folded, ctx: Ctx, refs: readonly EntityRef[], all: boolean): { readonly effective: EntityRef[]; readonly renamed: boolean; readonly untold: readonly number[] } {
     const named = step.decided?.["edges"], decided = Array.isArray(named) && named.length === refs.length && named.every(isEdgeRef) ? named : null;
     const recorded = recordedPlaces(step.decided, refs.length);
-    let renamed = false, untold = -1;
+    const untold: number[] = [];
+    let renamed = false;
     const effective = refs.map((ref, i): EntityRef => {
       const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
       const rebound = resolution && "rebind" in resolution ? resolution : null;
@@ -4067,7 +4070,7 @@ export class Replayer {
       const built = ctx.onPath.has(eff.step) ? ctx.bodyOfStep.get(eff.step) : undefined;
       if (!place || !built) return eff;
       const role = this.edgeRoleOf(built.parts, place);
-      if (role === null) untold = untold < 0 ? i : untold;
+      if (role === null) untold.push(i);
       if (role === null || role === eff.role) return eff;
       renamed = true;
       return { step: eff.step, role };
@@ -4075,12 +4078,14 @@ export class Replayer {
     return { effective, renamed, untold };
   }
 
-  /** The edges of a blend by the names they have now, where another than one was picked by; else null. */
-  private presentEdges(step: FoldedStep, folded: Folded, ctx: Ctx): EntityRef[] | null {
+  /** The edges of a blend that is not built by the names they have now, where another than one was picked by, and which of
+   *  them are not found; null where it names none. */
+  private presentEdges(step: FoldedStep, folded: Folded, ctx: Ctx): Pick<StepResult, "edges" | "edgesLost"> | null {
     const parsed = isFullRound(step.command, step.params) ? null : parseFilletEdges(step.params["edges"]);
     if (!parsed || parsed.all) return null;
-    const { effective, renamed } = this.blendPicks(step, folded, ctx, parsed.refs, false);
-    return renamed ? effective : null;
+    const { effective, renamed, untold } = this.blendPicks(step, folded, ctx, parsed.refs, false);
+    const edgesLost = effective.flatMap((ref, i) => (untold.includes(i) || !hasEdge(ctx.bodyOfStep.get(ref.step)?.parts ?? [], ref) ? [i] : []));
+    return { ...(renamed ? { edges: effective } : {}), ...(edgesLost.length ? { edgesLost } : {}) };
   }
 
   /**
@@ -9224,10 +9229,9 @@ export class Replayer {
     return at === null ? null : mates[at]!.role;
   }
 
-  /** Whether the edge `ref` names, picked at `place` where that is recorded, is found on the bodies its step built. */
-  findsEdge(state: ReplayState, ref: EntityRef, place: EdgePlace | undefined): boolean {
-    const parts = state.parts.get(ref.step) ?? [], role = place ? this.edgeRoleOf(parts, place) : ref.role;
-    return role !== null && parts.some((x) => x.topology.edges.some((e) => (role !== undefined ? e.role === role : e.index === ref.index)));
+  /** Whether the bodies its step built have an edge that `ref` names. */
+  findsEdge(state: ReplayState, ref: EntityRef): boolean {
+    return hasEdge(state.parts.get(ref.step) ?? [], ref);
   }
 
   /** Which face `ref` names, for a reference that has to find it again (PickedFace): how it lay among the faces it shared a
@@ -9864,6 +9868,8 @@ export interface StepPart {
 }
 
 /** The topology a step's references name, and each body's part of it (StepPart), from the bodies it changed in order. */
+const hasEdge = (parts: readonly StepPart[], ref: EntityRef): boolean => parts.some((x) => x.topology.edges.some((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index)));
+
 function stepParts(changes: readonly StepChange[], moves: (maker: string) => number): { topology: Topology; parts: StepPart[] } {
   if (changes.length === 1) {
     const c = changes[0]!;

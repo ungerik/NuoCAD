@@ -365,6 +365,26 @@ describe("an amend that names a blend's edges", () => {
     }
   });
 
+  it("keeps index picks that are shown as one edge while the blend is not built, sent back as they are shown", () => {
+    const { ops, cut } = plate(), at = (mid: Vec3) => ({ step: cut, index: edgeAt(ops, cut, mid).index });
+    run(ops, "parameters.add", { name: "r", expression: "1 mm" });
+    const refs = [at([9, 0, 10]), at([31, 0, 10])], b = run(ops, "solid.fillet", { edges: refs, radius: "r" }).feature!;
+    run(ops, "parameters.change", { name: "r", expression: "0 mm" });
+    run(ops, "parameters.change", { name: "at", expression: "0 mm" });
+    const shown = ops.foldedSteps().find((s) => s.stepId === b)!.picks as { step: string; role: string }[], front = edgeAt(ops, cut, [22, 0, 10]).role;
+    expect(shown.map((r) => r.role)).toEqual([front, front]);
+    // With another edge the lost one can't be kept apart: the result names the edge that is taken.
+    for (const edges of [refs, shown]) {
+      const r = must(ops.amend(b, { edges: [...edges, pick(ops, cut, [22, 30, 10])], radius: 1 }, meta(ops, "and the back")));
+      expect(r.warnings).toEqual([expect.stringContaining("could not tell which edge")]);
+      if (edges === refs) expect(r.warnings[0]).toContain(`takes the edge that has the name ${front} now`);
+      run(ops, "edit.undo", {});
+    }
+    must(ops.amend(b, { edges: shown, radius: 1 }, meta(ops, "a size")));
+    run(ops, "parameters.change", { name: "at", expression: "18 mm" });
+    expectVolume(ops, b, SHARP - (1 - Math.PI / 4) * 36);
+  });
+
   it("says so where a lost pick can't be told from another by its name, while the blend is not built", () => {
     const { ops, cut } = plate(), picks = [pick(ops, cut, [9, 30, 10]), pick(ops, cut, [31, 30, 10])];
     run(ops, "parameters.add", { name: "r", expression: "1 mm" });
