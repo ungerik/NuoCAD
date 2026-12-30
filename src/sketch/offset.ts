@@ -1,8 +1,8 @@
 // Offsets of sketch curves that follow their sources, ported from solidcraft's crates/sketch/src/offset.rs (OffsetChain,
 // owns_output, offset_distance, follows_its_source, refresh_offsets, refresh_analytic_offsets, cut_to_joints,
 // crosses_itself, offset_dimension_points) and the offset command of crates/engine/src/cmd/sketch_modify.rs (chain,
-// offset_piece, Walked, chain_side, offset_runs, offset_side, offset_group, offset). Lines, arcs and circles; offsets of
-// splines and ellipses (freeform_offset.rs) are refused.
+// offset_piece, Walked, chain_side, offset_runs, without_used_up_arcs, without_overrun_lines, offset_side, offset_group,
+// offset). Lines, arcs and circles; offsets of splines and ellipses (freeform_offset.rs) are refused.
 //
 // An offset is an association: the source curves in the order its chain walks them, the copies made from them, and the
 // signed distance (positive: to the left of the walk; a circle's, toward its centre). The copies' points are fixed while
@@ -39,6 +39,9 @@ export interface OffsetChain {
   readonly roles?: readonly OffsetRole[];
   /** The copies were made as construction geometry (`construction: true`): a corner arc that comes back is too. */
   readonly construction?: true;
+  /** The outline's arcs that had no room for a copy when the offset was made (upstream left_out, #41863); absent when there
+   *  were none. An arc drawn between two sources later, a fillet of the corner they made, is not one of them. */
+  readonly leftOut?: readonly string[];
 }
 
 /** One curve of a rounded convex outline's copy (upstream OffsetRole): its id, kind, the points it runs between (a
@@ -277,9 +280,9 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
       const r = constraintRefs(c.kind);
       return r.curves.some((v) => outputs.has(v)) || r.points.some((v) => pts.has(v));
     }) || m.curves.some((c) => !outputs.has(c.id) && curvePoints(c).some((p) => pts.has(p)));
-  const failed = (solver: string): SolveReport => {
+  const failed = (solver: string, reason?: string): SolveReport => {
     restoreSolveState(m, saved);
-    return { status: "failed", dof: -1, redundant: [], conflicting: m.constraints.filter((c) => c.kind.kind === "offset_distance").map((c) => c.id), solver };
+    return { status: "failed", dof: -1, redundant: [], conflicting: m.constraints.filter((c) => c.kind.kind === "offset_distance").map((c) => c.id), solver, ...(reason ? { reason } : {}) };
   };
   let report = once(m, options);
   // Every round ends with the copies rebuilt from where the solve left their sources; geometry attached to a copy is
@@ -292,8 +295,8 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
       moved = refresh();
       // An offset of another offset's copy follows that copy only once the copy has moved: refresh until nothing moves.
       for (let k = 0; moved && k < m.offsets!.length && refresh(); k++);
-    } catch {
-      return failed(report.solver);
+    } catch (e) {
+      return failed(report.solver, e instanceof LeftOutHasRoom ? e.message : undefined);
     }
     if (!moved || !attached) return report;
     if (round === MAX_FOLLOW_ROUNDS) return failed(report.solver);
@@ -388,6 +391,14 @@ const fail = (why: string): never => {
   throw new RangeError(why);
 };
 
+/** A curve the offset left out when it was made has room for a copy now: the offset has to be made again. The one refusal
+ *  of a refresh that says what to do about it, so a solve that fails on it hands its text on (solveFollowingSources). */
+class LeftOutHasRoom extends RangeError {
+  constructor(what: "a short line" | "an arc") {
+    super(`${what} this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline`);
+  }
+}
+
 /** The sketch's curves and point positions by id, read once per refresh or offset (a chain plans every source and copy). */
 interface Lookup {
   readonly curves: ReadonlyMap<string, SketchCurve>;
@@ -454,9 +465,7 @@ export function refreshOffsets(m: SketchModel, only?: OffsetChain, keepRounded?:
 }
 
 /** An offset as its refresh reads it: the sources it copies now, their copies, and the arcs of the outline it left out. */
-interface Followed extends Pick<OffsetChain, "sources" | "outputs" | "closed"> {
-  readonly leftOut?: readonly string[];
-}
+type Followed = Pick<OffsetChain, "sources" | "outputs" | "closed" | "leftOut">;
 
 /**
  * An offset as an ordinary one of the curves it draws now (upstream of_its_curves, #43338, #29482): a rounded outline's
@@ -573,7 +582,7 @@ function refuseRoomForLeftOut(lk: Lookup, o: Followed, outline: readonly Outline
       const c = lk.curves.get(id);
       if (c?.type !== "arc") continue;
       const ccw = near(c.start, e) && near(c.end, s), ctr = lk.points.get(c.center);
-      if (ctr && (ccw || (near(c.start, s) && near(c.end, e))) && arcCopyRadius(dist(ctr, e), ccw, d) !== null) fail("an arc this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline");
+      if (ctr && (ccw || (near(c.start, s) && near(c.end, e))) && arcCopyRadius(dist(ctr, e), ccw, d) !== null) throw new LeftOutHasRoom("an arc");
     }
     let drawn = false;
     for (const c of lk.curves.values()) {
@@ -588,7 +597,7 @@ function refuseRoomForLeftOut(lk: Lookup, o: Followed, outline: readonly Outline
     const nearest = (shape: AnalyticShape, guess: Vec2): Vec2 | undefined => intersections(shape, copy).sort((p, q) => dist(p, guess) - dist(q, guess))[0];
     const x = pieces[i]!, y = pieces[j]!;
     const ja = nearest(x.shape, scale(add(x.b, ca), 0.5)), jb = nearest(y.shape, scale(add(y.a, cb), 0.5));
-    if (ja && jb && dot(sub(jb, ja), u) > 1e-7) fail("a short line this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline");
+    if (ja && jb && dot(sub(jb, ja), u) > 1e-7) throw new LeftOutHasRoom("a short line");
   }
 }
 
@@ -940,16 +949,65 @@ function newPieceShape(p: NewPiece): AnalyticShape {
 /** Upstream TOL in sketch_modify.rs. */
 const OVERRUN_TOL = 1e-7;
 
+/** How far along a copy the point `at` of its carrier lies: 0 where the copy starts, 1 where it ends, outside those beyond
+ *  its ends (upstream along_segment and along_arc: past an arc's end is above 1, whichever end is nearer); null for a copy
+ *  without a length. */
+function shareAlong(p: NewPiece, at: Vec2): number | null {
+  if (p.kind === "line") {
+    const run = sub(p.b, p.a), len2 = dot(run, run);
+    return len2 > 0 ? dot(sub(at, p.a), run) / len2 : null;
+  }
+  const from = angle(sub(p.a, p.c));
+  const swept = (q: Vec2) => remTau((p.ccw ? 1 : -1) * (angle(sub(q, p.c)) - from));
+  const sweep = swept(p.b);
+  return sweep > 0 ? swept(at) / sweep : null;
+}
+
+/**
+ * The walked chain without the arcs its offset at `d` uses up, and the curves beside them (upstream without_used_up_arcs,
+ * 7483efe35b, #11251). A fillet whose radius is no larger than the distance has no copy; the copies of the two curves it
+ * joins cross before either gets to it, so they meet there in a corner. An arc stays, and the offset is refused as before,
+ * where a curve beside it has no copy either, where the two copies don't cross between their own ends, and where too little
+ * of the chain would be left.
+ */
+function withoutUsedUpArcs(m: SketchModel, order: readonly Walk[], closed: boolean, d: number): { kept: Walk[]; beside: ReadonlySet<string> } {
+  const whole = { kept: [...order], beside: new Set<string>() };
+  const n = order.length;
+  const pieces = order.map((w) => newPiece(m, w, d));
+  if (pieces.every((p) => p !== null)) return whole;
+  /** For an arc without a copy, the pieces before and after it and how far along each they cross. */
+  const usedUp = (k: number): { before: number; last: number; after: number; first: number } | null => {
+    if (pieces[k] || curveById(m, order[k]!.curve).type !== "arc" || (!closed && (k === 0 || k + 1 === n))) return null;
+    const i = (k + n - 1) % n, j = (k + 1) % n, x = pieces[i], y = pieces[j];
+    if (i === j || !x || !y) return null;
+    // A distance of just the radius: the two copies end where the round had its centre.
+    if (dist(x.b, y.a) < OVERRUN_TOL * 10) return { before: i, last: 1, after: j, first: 0 };
+    const guess = scale(add(x.b, y.a), 0.5);
+    const at = intersections(newPieceShape(x), newPieceShape(y)).sort((p, q) => dist(p, guess) - dist(q, guess))[0];
+    const last = at ? shareAlong(x, at) : null, first = at ? shareAlong(y, at) : null;
+    const within = (t: number | null): t is number => t !== null && t >= 0 && t <= 1;
+    return within(last) && within(first) ? { before: i, last, after: j, first } : null;
+  };
+  const gone = order.map((_, k) => usedUp(k)), cuts = gone.filter((g) => g !== null);
+  // A piece cut at both ends has to have something left between the cuts.
+  const eaten = cuts.some((c) => cuts.some((g) => g.before === c.after && c.first >= g.last));
+  const kept = order.filter((_, k) => !gone[k]);
+  // A closed outline keeps three pieces, an open chain two.
+  if (!cuts.length || eaten || kept.length < (closed ? 3 : 2)) return whole;
+  return { kept, beside: new Set(cuts.flatMap((g) => [order[g.before]!.curve, order[g.after]!.curve])) };
+}
+
 /**
  * The walked chain without the straight pieces its offset at `d` has no room for (upstream without_overrun_lines,
  * 6c157cd66c, #32535). A line whose two neighbours' copies meet before its own copy starts is overrun: a short line across
  * a corner, offset inward by more than it reaches. Its neighbours then meet at their own crossing and the line has no copy,
  * as a corner is trimmed back to the crossing. A line is left out only when both neighbours keep a copy of their own and
  * those copies cross, so an outline too small for the distance as a whole keeps all its pieces and is refused as before.
- * One line goes at a time, and what is left is looked at again.
+ * One line goes at a time, and what is left is looked at again. The arcs the distance uses up go before any line
+ * (withoutUsedUpArcs), and a line beside one stays: the refresh looks for one curve where the offset left something out.
  */
 function withoutOverrunLines(m: SketchModel, walked: readonly Walk[], closed: boolean, d: number): Walk[] {
-  const order = [...walked];
+  const { kept: order, beside } = withoutUsedUpArcs(m, walked, closed, d);
   for (;;) {
     const n = order.length;
     // A closed outline keeps three pieces, an open chain two.
@@ -977,7 +1035,7 @@ function withoutOverrunLines(m: SketchModel, walked: readonly Walk[], closed: bo
     for (let k = 0; k < n && gone < 0; k++) {
       const i = before(k), j = after(k);
       if (i === null || j === null || i === j) continue;
-      if (overrun(k) && !overrun(i) && !overrun(j) && intersections(newPieceShape(pieces[i]!), newPieceShape(pieces[j]!)).length > 0) gone = k;
+      if (overrun(k) && !beside.has(order[k]!.curve) && !overrun(i) && !overrun(j) && intersections(newPieceShape(pieces[i]!), newPieceShape(pieces[j]!)).length > 0) gone = k;
     }
     if (gone < 0) break;
     order.splice(gone, 1);
@@ -990,8 +1048,9 @@ function withoutOverrunLines(m: SketchModel, walked: readonly Walk[], closed: bo
  *  refresh of this offset alone then puts them where the pieces meet, by the same rules as every later refresh, and
  *  refuses a shape it cannot take. Returns the copies. */
 function offsetSide(m: SketchModel, walked: readonly Walk[], closed: boolean, d: number): string[] {
-  // The lines the offset has no room for go first: the offset is of what is left (#32535).
+  // The arcs and lines the offset has no room for go first: the offset is of what is left (#11251, #32535).
   const order = withoutOverrunLines(m, walked, closed, d);
+  const leftOut = walked.filter((w) => !order.some((k) => k.curve === w.curve) && curveById(m, w.curve).type === "arc").map((w) => w.curve);
   const pieces = order.map((w) => newPiece(m, w, d) ?? fail("the offset collapses an arc"));
   const n = pieces.length;
   const corners = closed ? pieces.map((pc) => pc.a) : [...pieces.map((pc) => pc.a), pieces[n - 1]!.b];
@@ -1013,7 +1072,7 @@ function offsetSide(m: SketchModel, walked: readonly Walk[], closed: boolean, d:
       made.push(a.id);
     }
   });
-  const o: OffsetChain = { sources: order.map((w) => ({ ...w })), outputs: made, distance: d, closed };
+  const o: OffsetChain = { sources: order.map((w) => ({ ...w })), outputs: made, distance: d, closed, ...(leftOut.length ? { leftOut } : {}) };
   (m.offsets ??= []).push(o);
   refreshOffsets(m, o);
   return made;
@@ -1198,7 +1257,11 @@ export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[], o
       if (live.some((r, i) => r.output !== outputs[i] || curveById(m, r.output).type !== r.kind)) fail("the recorded offset's roles do not match its copies");
       if (rs.some((r) => r.retired && m.curves.some((c) => c.id === r.output))) fail("the recorded offset's retired corner is in the sketch");
     }
-    const placed: OffsetChain = { sources, outputs, distance: o.distance, closed: o.closed, ...(roles ? { roles: structuredClone(roles as OffsetRole[]) } : {}), ...(o.construction === true ? { construction: true } : {}) };
+    const left: unknown = o.leftOut;
+    if (left !== undefined && !(Array.isArray(left) && left.length <= MAX_OFFSET_CURVES && left.every((id) => typeof id === "string"))) fail("the recorded offset's left out arcs are no curve ids");
+    // One deleted by an earlier step since has no room to ask for.
+    const leftOut = ((left ?? []) as string[]).filter((id) => m.curves.some((c) => c.id === id));
+    const placed: OffsetChain = { sources, outputs, distance: o.distance, closed: o.closed, ...(roles ? { roles: structuredClone(roles as OffsetRole[]) } : {}), ...(o.construction === true ? { construction: true } : {}), ...(leftOut.length ? { leftOut } : {}) };
     (m.offsets ??= []).push(placed);
     if (placed.closed) keepSide(m, placed);
   }
@@ -1393,7 +1456,8 @@ export function releaseOffsetsFollowing(m: SketchModel, removed: ReadonlySet<str
  * After a delete or a Trim (upstream prune_offsets_for_removed_curves): an offset whose copy lost a curve goes, its
  * surviving copies becoming ordinary curves with the points it held let go and its dimension removed. An offset whose
  * source is gone cannot follow it: a delete released it before (releaseOffsetsFollowing), so this refuses only a Trim
- * that takes a whole source away, naming the copies to delete with it.
+ * that takes a whole source away, naming the copies to delete with it. An arc the offset left out may go: the offset then
+ * has none to make room for.
  */
 export function pruneOffsets(m: SketchModel): void {
   if (!m.offsets?.length) return;
@@ -1406,7 +1470,12 @@ export function pruneOffsets(m: SketchModel): void {
   }
   const orphan = m.offsets!.find((o) => o.sources.some((s) => !have.has(s.curve)));
   if (orphan) fail(`${orphan.outputs.join(", ")} ${orphan.outputs.length === 1 ? "is an offset" : "are an offset"} of curves this would remove: delete ${orphan.outputs.length === 1 ? "it" : "them"} too`);
-  if (!m.offsets!.length) delete m.offsets;
+  m.offsets = m.offsets!.map((o) => {
+    if (!o.leftOut?.some((id) => !have.has(id))) return o;
+    const { leftOut, ...rest } = o, left = leftOut.filter((id) => have.has(id));
+    return left.length ? { ...rest, leftOut: left } : rest;
+  });
+  if (!m.offsets.length) delete m.offsets;
 }
 
 /** Move refuses a copy's points unless all its sources move too (upstream transform_in_place: a fixed point cannot move;

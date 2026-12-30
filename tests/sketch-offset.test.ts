@@ -1734,10 +1734,10 @@ describe("an offset leaves out a short line its neighbours run over (offset_leav
     const o = must(ops.sketch.offset({ curves: ["l1"], distance: 4.5, side: [47, 6], chain: true }, meta(ops, "4.5 in")));
     const made = o.created!.curves;
     const corner = () => corners(ops, made).some((p) => dist(p, [57.5, 43.5]) < 1e-9);
-    // At 0.3 mm the cut's copy has room, and the sides' copies would meet at (61.7, 47.7), past the cut. The refresh refuses
-    // (the next test reads its reason); an amend reports any refresh it fails as a sketch it cannot solve.
+    // At 0.3 mm the cut's copy has room, and the sides' copies would meet at (61.7, 47.7), past the cut.
     const r = ops.amend(o.feature!, { distance: 0.3 }, meta(ops, "0.3 in"));
     expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).toContain("a short line this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline");
     expect(corner()).toBe(true);
     // 4 mm still runs the cut over: its copy would be 1.131 - 2 · 4 · tan 22.5° = -2.18 mm long.
     must(ops.amend(o.feature!, { distance: 4 }, meta(ops, "4 in")));
@@ -1778,6 +1778,186 @@ describe("an offset leaves out a short line its neighbours run over (offset_leav
 // copy is held and the dimension refused as over-constraining) or reads every dimension on a copy (the point's dimension
 // moves the rectangle); why_new=NuoCAD refused this dimension at b01cd951; seam=PilotCadOps sketch.dimension, amend,
 // toggle_driven, delete; no_claim=two arcs meeting tangent (those copies stay held, see solvedOffset).
+describe("an offset turns a fillet it uses up into a corner (offset_turns_a_fillet_it_uses_up_into_a_corner)", () => {
+  const NO_ROOM = "an arc this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline";
+  /** Upstream's L, 60 × 40 with 20 mm legs, its inside corner rounded by the arc a1 of radius 3. */
+  function outline(): PilotCadOps {
+    const ops = open();
+    must(ops.sketch.line({ points: [[20, 23], [20, 40], [0, 40], [0, 0], [60, 0], [60, 20], [23, 20]], connect: false }, meta(ops, "the L")));
+    must(ops.sketch.arcCenterPoint({ center: [23, 23], start: [20, 23], end: [23, 20] }, meta(ops, "its round")));
+    return ops;
+  }
+  const offset = (ops: PilotCadOps, distance: number, side: Vec2 = [50, 35], pick = "l1") => ops.sketch.offset({ curves: [pick], distance, side: [side[0], side[1]], chain: true }, meta(ops, "the offset"));
+  /** How many of the copies end at `q`. */
+  const meetAt = (ops: PilotCadOps, made: readonly string[], q: Vec2): number => {
+    const v = view(ops);
+    return made.filter((id) => {
+      const c = curveOf(v, id);
+      return (c.type === "line" || c.type === "arc") && [c.start, c.end].some((p) => dist(at(v, p), q) < 1e-9);
+    }).length;
+  };
+  const reopened = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(ops.entries().map(({ entry }) => entry))) as Parameters<typeof PilotCadOps.fromEntries>[2]);
+
+  // The last pick is the round itself, the curve that is left out.
+  for (const [d, pick] of [[3, "l1"], [4, "l1"], [6, "l1"], [6, "a1"]] as const) {
+    it(`leaves the R3 round out of the copy ${d} mm outside, picked by ${pick}`, () => {
+      const ops = outline(), made = must(offset(ops, d, [50, 35], pick)).created!.curves;
+      expect(made).toHaveLength(6);
+      expectClosedLoop(view(ops), made);
+      for (const q of [[20 + d, 20 + d], [20 + d, 40 + d], [-d, 40 + d], [-d, -d], [60 + d, -d], [60 + d, 20 + d]] as Vec2[]) expect(meetAt(ops, made, q)).toBe(2);
+      expect(view(ops).offsets![0]!.leftOut).toEqual(["a1"]);
+    });
+  }
+
+  it("keeps the round's copy below its radius, and says nothing of arcs left out", () => {
+    const ops = outline();
+    expect(must(offset(ops, 2)).created!.curves).toHaveLength(7);
+    expect(view(ops).offsets![0]!).not.toHaveProperty("leftOut");
+  });
+
+  it("follows a new distance with the corner, and refuses one that gives the round room, also from a saved log", () => {
+    const ops = outline(), o = must(offset(ops, 6)), made = o.created!.curves;
+    must(ops.amend(o.feature, { distance: 4 }, meta(ops, "4 out")));
+    expect(meetAt(ops, made, [24, 24])).toBe(2);
+    for (const design of [ops, reopened(ops)]) {
+      expect(view(design).offsets![0]!.leftOut).toEqual(["a1"]);
+      const r = design.amend(o.feature, { distance: 2 }, meta(design, "2 out"));
+      expect(r.ok).toBe(false);
+      expect(JSON.stringify(r)).toContain(NO_ROOM);
+      // The offset is still the one made at 4 mm.
+      expect(meetAt(design, made, [24, 24])).toBe(2);
+      expect(view(design).report.status).toBe("ok");
+    }
+    must(ops.undo(meta(ops, "6 out again")));
+    expect(meetAt(ops, made, [26, 26])).toBe(2);
+  });
+
+  it("follows the outline when an earlier step moves it, and no longer builds once the round is larger than the distance", () => {
+    const ops = outline();
+    const radius = must(ops.sketch.dimension({ entities: ["a1"], type: "radius", value: 3 }, meta(ops, "R3")));
+    const made = must(offset(ops, 6)).created!.curves;
+    must(ops.amend(radius.feature, { value: 5 }, meta(ops, "R5")));
+    expect(view(ops).report.status).toBe("ok");
+    expect(view(ops).offsets![0]!.outputs).toEqual(made);
+    expectClosedLoop(view(ops), made);
+    const r = must(ops.amend(radius.feature, { value: 7 }, meta(ops, "R7")));
+    expect(r.warnings.join()).toContain(`(sketch.offset) is unbuildable: ${NO_ROOM}`);
+    expect(view(ops).report.status).toBe("ok");
+    // It builds again, under its ids, once the round is used up again.
+    must(ops.amend(radius.feature, { value: 3 }, meta(ops, "R3 again")));
+    expect(view(ops).offsets![0]!.outputs).toEqual(made);
+    expectClosedLoop(view(ops), made);
+  });
+
+  it("does so on an open chain, and at an outside corner offset inward", () => {
+    const open1 = open();
+    must(open1.sketch.line({ points: [[60, 20], [23, 20]] }, meta(open1, "one side")));
+    must(open1.sketch.arcCenterPoint({ center: [23, 23], start: [20, 23], end: [23, 20] }, meta(open1, "the round")));
+    must(open1.sketch.line({ points: [[20, 23], [20, 40]] }, meta(open1, "the other")));
+    const two = must(offset(open1, 5)).created!.curves;
+    expect(two).toHaveLength(2);
+    expect(meetAt(open1, two, [25, 25])).toBe(2);
+
+    const ops = open();
+    must(ops.sketch.line({ points: [[2, 0], [60, 0], [60, 20], [20, 20], [20, 40], [0, 40], [0, 2]], connect: false }, meta(ops, "the L")));
+    must(ops.sketch.arcCenterPoint({ center: [2, 2], start: [0, 2], end: [2, 0] }, meta(ops, "an outside round")));
+    const made = must(offset(ops, 5, [10, 10])).created!.curves;
+    expect(made).toHaveLength(6);
+    expect(meetAt(ops, made, [5, 5])).toBe(2);
+    // A distance the outline has no room for stays refused, and the sketch keeps what it had.
+    const before = view(ops).curves.length;
+    expect(offset(ops, 12, [10, 10]).ok).toBe(false);
+    expect(view(ops).curves).toHaveLength(before);
+  });
+
+  it("joins an arc beside a used up fillet only within its sweep (offset_joins_an_arc_beside_a_used_up_fillet_only_within_its_sweep)", () => {
+    // An arc about (6, 0) of radius 5 to (1, 0), a fillet of 1 mm on to (0, 1), a line on to (-10, 1). At 2 mm the copies'
+    // carriers cross at (6 - √48, -1), 0.1436 rad before the arc's end.
+    const chain = (sweep: number) => {
+      const ops = open();
+      must(ops.sketch.arcCenterPoint({ center: [6, 0], start: [1, 0], end: [6 - 5 * Math.cos(sweep), -5 * Math.sin(sweep)] }, meta(ops, "the arc")));
+      must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [1, 0], end: [0, 1] }, meta(ops, "the fillet")));
+      must(ops.sketch.line({ points: [[0, 1], [-10, 1]] }, meta(ops, "the line")));
+      return ops;
+    };
+    const short = chain(0.05), r = offset(short, 2, [-5, 0.5]);
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).toContain("collapses an arc");
+    expect(view(short).curves).toHaveLength(3);
+
+    const ops = chain(0.3), made = must(offset(ops, 2, [-5, 0.5])).created!.curves;
+    expect(made).toHaveLength(2);
+    expect(meetAt(ops, made, [6 - Math.sqrt(48), -1])).toBe(2);
+    // The arc's far end stays 7 mm from its centre on the same ray.
+    expect(meetAt(ops, made, [6 - 7 * Math.cos(0.3), -7 * Math.sin(0.3)])).toBe(1);
+  });
+
+  for (const [start, end] of [[[61.2, 48], [62, 47.2]], [[62, 47.2], [61.2, 48]]] as [Vec2, Vec2][]) {
+    it(`minds no construction arc from (${start}) across a line it left out (offset_minds_no_construction_arc_across_a_line_it_left_out)`, () => {
+      const ops = open();
+      must(ops.sketch.line({ points: [[62, 0], [62, 47.2], [61.2, 48], [0, 48]] }, meta(ops, "a cut corner")));
+      expect(must(offset(ops, 4.5, [30, 20])).created!.curves).toHaveLength(2);
+      must(ops.sketch.arcCenterPoint({ center: [70, 56], start: [...start], end: [...end], construction: true }, meta(ops, "an arc across the cut")));
+      expect(view(ops).report.status).toBe("ok");
+    });
+  }
+
+  for (const [side, sign] of [[[20, -10], 1], [[20, 15], -1]] as [Vec2, number][]) {
+    it(`keeps its corner over a fillet made after it, ${sign > 0 ? "outside" : "inside"} (offset_keeps_its_corner_over_a_fillet_made_after_it)`, () => {
+      const ops = open();
+      must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+      const width = must(ops.sketch.dimension({ entities: ["l1"], value: 40 }, meta(ops, "40 wide")));
+      must(ops.sketch.dimension({ entities: ["l2"], value: 30 }, meta(ops, "30 high")));
+      const o = must(offset(ops, 2, side)), made = o.created!.curves;
+      must(ops.sketch.fillet({ a: "l2", b: "l3", radius: 5 }, meta(ops, "a round corner")));
+      const reaches = (w: number, out: number) => {
+        const v = view(ops);
+        expect(v.report.status).toBe("ok");
+        expect(v.offsets![0]!).not.toHaveProperty("leftOut");
+        const lengths = made.map((id) => {
+          const c = curveOf(v, id) as { start: string; end: string };
+          return dist(at(v, c.start), at(v, c.end));
+        });
+        expectClose(lengths.sort((a, b) => a - b), [30 + 2 * out, 30 + 2 * out, w + 2 * out, w + 2 * out], 1e-6);
+      };
+      reaches(40, 2 * sign);
+      must(ops.amend(width.feature, { value: 50 }, meta(ops, "50 wide")));
+      reaches(50, 2 * sign);
+      must(ops.amend(o.feature, { distance: 3 }, meta(ops, "3 away")));
+      reaches(50, 3 * sign);
+    });
+  }
+
+  it("forgets a left out arc that is deleted, and reads a record with ids that are none as damaged", () => {
+    const ops = outline(), o = must(offset(ops, 6));
+    must(ops.sketch.delete({ entities: ["a1"] }, meta(ops, "the round away")));
+    const v = view(ops);
+    expect(v.report.status).toBe("ok");
+    expect(v.offsets![0]!.outputs).toEqual(o.created!.curves);
+    expect(v.offsets![0]!).not.toHaveProperty("leftOut");
+
+    const entries = JSON.parse(JSON.stringify(outlineWithOffset().entries().map(({ entry }) => entry))) as { command?: string; decided?: { sketch?: { offsets?: { leftOut?: unknown }[] } } }[];
+    entries.find((e) => e.command === "sketch.offset")!.decided!.sketch!.offsets![0]!.leftOut = [7];
+    const damaged = PilotCadOps.fromEntries(kernel, solver, entries as unknown as Parameters<typeof PilotCadOps.fromEntries>[2]);
+    expect(view(damaged).offsets ?? []).toHaveLength(0);
+  });
+  const outlineWithOffset = () => {
+    const ops = outline();
+    must(offset(ops, 6));
+    return ops;
+  };
+
+  it("replays an offset recorded without left out arcs as it was, following any distance its round has room for", () => {
+    const ops = outline(), o = must(offset(ops, 2));
+    const old = reopened(ops);
+    expect(view(old)).toEqual(view(ops));
+    must(old.amend(o.feature, { distance: 1 }, meta(old, "1 out")));
+    // The round keeps its copy for good: a distance that uses it up is refused as before.
+    expect(old.amend(o.feature, { distance: 4 }, meta(old, "4 out")).ok).toBe(false);
+    expect(view(old).offsets![0]!.outputs).toHaveLength(7);
+  });
+});
+
 describe("a driving dimension on an offset's copy moves its source (an_offset_side_takes_a_driving_dimension_and_its_source_follows)", () => {
   const len = (v: SketchView, id: string): number => {
     const c = curveOf(v, id);
