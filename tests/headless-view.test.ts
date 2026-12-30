@@ -269,7 +269,8 @@ describe("the view tools without a browser", () => {
     const { call } = served();
     // Seen along X, the plate lies behind the pin, whose cut face at x 60 covers it.
     const shoot = async (more: object) => (await call("screenshot", { labels: "faces", section: { plane: "YZ", at: 60 }, ...more })).structured as { labelled: { body: string; pixel: [number, number] }[] };
-    const alone = await shoot({ view: "right", hide: ["Pin"] }), pixels = [alone.labelled.find((l) => l.body === "Plate")!.pixel];
+    await shoot({ view: "right" });
+    const alone = await shoot({ hide: ["Pin"] }), pixels = [alone.labelled.find((l) => l.body === "Plate")!.pixel];
     const under = async () => {
       const r = (await call("view", { id: "view.pick", params: { pixels, through: true } })).structured as { hits: { body: string }[]; under: { body: string }[][] };
       return { hit: r.hits[0]!.body, under: [...new Set(r.under[0]!.map((x) => x.body))] };

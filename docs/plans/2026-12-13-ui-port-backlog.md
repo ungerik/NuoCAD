@@ -1895,6 +1895,7 @@ are as of `99b01fec5`. What was ported since is in `CHANGELOG.md`.
 - **#39831 (0d5a019f21)** | high value | S | bug | src/view/headless.ts:70, src/ui/agent/view.ts:87 (both pass the whole design's bounds to `turned`); params in src/mcp/view.ts
   - Now: A picture's fitted view frames the whole design even when `isolate` or `hide` leaves a small part of it in the picture, so the asked-for body can be tiny or off to one side.
   - Change: screenshot with a `view` (standard view or "fit") and `isolate`/`hide` frames the bounds of the bodies the picture shows, not the whole design. Upstream also takes `fit: true` beside `camera` or a standard view; NuoCAD has only view: "fit". An empty selection of bodies falls back to the design's bounds.
+  - **Ported 2026-12-30.**
 - **#43612 (372c489277)** | medium value | S | feature | src/ui/viewport/menus.ts:19 (empty-space menu), src/ui/store.ts (hiddenBodies)
   - Now: Bodies are hidden and shown one at a time; no command hides all of them or brings them back.
   - Change: Show/Hide All Bodies in the empty view's menu: hides every shown body; run again it shows exactly those. A body hidden before stays hidden, one made since stays shown, a renamed one is followed. Agents need the same through a view tool. Upstream has no default key for it.

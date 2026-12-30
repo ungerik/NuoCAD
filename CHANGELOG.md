@@ -6,6 +6,14 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: the pin at solidcraft 0.77.0
 
+### Ports from ca999a7d (2026-12-30)
+
+**solidcraft commit:** `ca999a7d371d45aae4e5380d6d927442a1d949fd`. Each names the upstream pull request it follows.
+
+- **An agent's picture of some bodies is framed on them** (#39831): `screenshot` and `view.render` with a `view` and with
+  `isolate` or `hide` frame the bodies the picture shows. They framed the whole design, so a small part came out tiny or
+  off to one side. A picture taken with a camera of its own is as before.
+
 ### Pin moved to ca999a7d (2026-12-30)
 
 **solidcraft commit:** `ca999a7d371d45aae4e5380d6d927442a1d949fd` (2026-12-30, Cargo version 0.77.0), the new

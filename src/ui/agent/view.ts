@@ -13,7 +13,7 @@ import { AgentCameras, destination, orbitCamera, turned, viewCamera, type Shot }
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays, underPicks } from "../../view/answers.js";
 import { marksIn, resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
-import { pictureScene } from "../../view/shown.js";
+import { pictureBounds, pictureScene } from "../../view/shown.js";
 import { sectionedScene } from "../../view/section.js";
 import type { PictureShown } from "../../mcp/view.js";
 import type { ViewScene } from "../../view/scene.js";
@@ -84,7 +84,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       const s = shownScene(r.shown);
       let c = cameras.get(r.session);
       if (r.camera) c = orbitCamera(r.camera);
-      else if (r.view) c = turned(c, r.view, r.width / r.height, view.bounds);
+      else if (r.view) c = turned(c, r.view, r.width / r.height, pictureBounds(s, r.shown, useStore.getState().meshes, view.bounds));
       cameras.set(r.session, c);
       cameras.sized(r.session, r.width, r.height);
       cameras.shoot(r.session, c, r.width, r.height, r.shown);

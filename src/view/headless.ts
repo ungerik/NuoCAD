@@ -18,7 +18,7 @@ import { renderScene, renderTransparent } from "./render.js";
 import { colorMaps, PaintStore, type PaintImages } from "./paintTextures.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
 import { marksIn, type Marks } from "./refs.js";
-import { pictureScene } from "./shown.js";
+import { pictureBounds, pictureScene } from "./shown.js";
 import { sceneAnswer } from "./scenePayload.js";
 import { SELECT_RULES, type SelectRule } from "./selectNames.js";
 import { runSelect, type SelectContext } from "./selectRules.js";
@@ -67,7 +67,7 @@ export class HeadlessView {
     const design = this.scene(snapshot, images), s = pictureScene(design, r.shown);
     let c = this.cameras.get(r.session);
     if (r.camera) c = orbitCamera(r.camera);
-    else if (r.view) c = turned(c, r.view, r.width / r.height, this.bounds);
+    else if (r.view) c = turned(c, r.view, r.width / r.height, pictureBounds(s, r.shown, design.meshes, this.bounds));
     this.cameras.set(r.session, c);
     this.cameras.sized(r.session, r.width, r.height);
     this.cameras.shoot(r.session, c, r.width, r.height, r.shown);
