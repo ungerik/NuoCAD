@@ -22,6 +22,7 @@ import {
   foldName,
   folderToken,
   folderUse,
+  isManagedProjectPath,
   LOG_FILE,
   MANIFEST_FILE,
   MAX_ENTRIES,
@@ -463,10 +464,14 @@ function filesThere(rootReal: string, folders: ReadonlySet<string>): Map<string,
   return out;
 }
 
-/** Whether the file at `abs`, no link, holds `bytes`. One that can't be read doesn't. */
-function holds(abs: string, bytes: Uint8Array): boolean {
+/** Whether the asset `rel` in the project at `rootReal` holds `bytes`. One that can't be read doesn't, nor a link to another
+ *  file of the project, which a save may change. */
+function holds(rootReal: string, rel: string, bytes: Uint8Array): boolean {
   try {
-    const at = fs.lstatSync(abs);
+    const abs = path.join(rootReal, ...rel.split("/"));
+    const target = path.relative(rootReal, fs.realpathSync(abs)).split(path.sep).join("/");
+    if (fs.lstatSync(abs).isSymbolicLink() && isManagedProjectPath(target)) return false;
+    const at = fs.statSync(abs);
     return at.isFile() && at.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0;
   } catch {
     return false;
@@ -494,7 +499,7 @@ export function planDirectorySave(rootReal: string, entries: ReadonlyMap<string,
   return planFolderSave({
     entries,
     there,
-    damaged: new Set(assetsToCompare(entries, there).filter((rel) => !holds(path.join(rootReal, ...rel.split("/")), entries.get(rel)!))),
+    damaged: new Set(assetsToCompare(entries, there).filter((rel) => !holds(rootReal, rel, entries.get(rel)!))),
     project: directoryUse(rootReal) === "project",
     ignores: (rel) => matcher.ignores(rel),
     previous: options?.previous?.entryDigests,
@@ -551,7 +556,7 @@ export function saveDirectory(
     assertConfinedWritePath(rootReal, rel);
     const bytes = entries.get(rel)!;
     // Content-addressed immutable assets: skip rewrite only if on-disk bytes match identically.
-    if (rel.startsWith("assets/") && holds(abs, bytes)) continue;
+    if (rel.startsWith("assets/") && holds(rootReal, rel, bytes)) continue;
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     writeFileAtomic(abs, bytes);
   }

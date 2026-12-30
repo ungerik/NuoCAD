@@ -173,7 +173,7 @@ function recordsAt(target: string): { readonly records: ReadonlyMap<string, Uint
     const matcher = createIgnoreMatcher({ ignoreFileText: fs.existsSync(rules) && fs.statSync(rules).size <= MAX_IGNORE_BYTES ? fs.readFileSync(rules, "utf8") : null });
     const files = REVISION_FILES.map((name) => [name, path.join(target, name)] as const).filter(([, file]) => fs.existsSync(file));
     if (files.length === 0) return null;
-    return { records: new Map(files.map(([name, file]) => [name, new Uint8Array(fs.readFileSync(file))])), ignored: (name) => matcher.ignores(name), track: (name) => (fs.existsSync(path.join(target, name)) ? new Uint8Array(fs.readFileSync(path.join(target, name))) : undefined) };
+    return { records: new Map(files.map(([name, file]) => [name, new Uint8Array(fs.readFileSync(file))])), ignored: (name) => matcher.ignores(name), track: (name) => (fs.statSync(path.join(target, name), { throwIfNoEntry: false })?.isFile() ? new Uint8Array(fs.readFileSync(path.join(target, name))) : undefined) };
   }
   const read = readProject(new Uint8Array(fs.readFileSync(target)));
   if (!read.ok) return "unreadable";
@@ -459,15 +459,15 @@ export class LocalGitBackend implements VersionedStorageBackend {
       if (!options?.previous?.entryDigests && !now.records.has(LOG_FILE)) return;
       const there = new Map([...now.records].map(([name, bytes]) => [name, sha256Bytes(bytes)]));
       const before = this.uncommitted.get(target);
-      // A record the ignore rules name counts only while it is the one a save here wrote and could not commit.
-      const counts = (name: string): boolean => !now.ignored(name) || (before?.has(name) === true && there.get(name) === before.get(name));
+      const mine = projectToEntries(includeSessions ? project : withoutNewSessions(project, options?.previous?.entryDigests));
+      // A record the ignore rules name counts only where this save would replace one that a save here could not commit.
+      const counts = (name: string): boolean => !now.ignored(name) || (mine.has(name) && before?.has(name) === true && there.get(name) === before.get(name));
       const isAsIn = (digests: ReadonlyMap<string, string> | undefined): boolean =>
         digests !== undefined && REVISION_FILES.every((name) => !counts(name) || there.get(name) === digests.get(name));
       if (isAsIn(options?.previous?.entryDigests)) return;
       if (!before || !isAsIn(before)) throw conflict(changed);
       // Another try of a save whose commit failed has every step and note of it, and maybe more since. A variant of the
       // same design lacks some, which are nowhere else.
-      const mine = projectToEntries(includeSessions ? project : withoutNewSessions(project, options?.previous?.entryDigests));
       const lacks = (name: string, bytes: Uint8Array): boolean => {
         const has = new Set(linesOf(mine.get(name)));
         return !linesOf(bytes).every((line) => has.has(line));
@@ -555,7 +555,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
       warnings = savedDir.warnings;
     }
 
-    this.uncommitted.set(target, digests);
+    // Tracks of a save before that are still there, left out of this one, are in no commit yet either.
+    const tracks = [...(this.uncommitted.get(target) ?? [])].filter(([name]) => name.startsWith("sessions/") && locator.encoding === "directory" && fs.existsSync(path.join(target, name)));
+    this.uncommitted.set(target, new Map([...tracks, ...digests]));
 
     for (const [rel, bytes] of beside) {
       const abs = assertRepoRelPath(repoReal, rel);

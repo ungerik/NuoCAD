@@ -269,7 +269,11 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
               try {
                 keepAside(text, others);
               } catch {
-                fs.rmSync(unreadFile, { force: true });
+                try {
+                  keepAside(text, false); // the longer list may not fit where the one there does
+                } catch {
+                  fs.rmSync(unreadFile, { force: true });
+                }
               }
             }
             fs.rmSync(file, { force: true });

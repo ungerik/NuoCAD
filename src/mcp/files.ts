@@ -161,10 +161,10 @@ function contentsBeside(target: string, written: ReadonlyMap<string, string>): s
       return there ? digestOf(fs.readFileSync(file)) : "-";
     };
     const sessions = path.join(target, "sessions");
-    const names = written.size ? [...written.keys()] : fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`) : [];
-    // Tracks the folder's ignore rules name are neither opened nor deleted.
+    const names = fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`) : [];
+    // A save leaves only the design's own tracks, and those the folder's ignore rules name: another came after it.
     const ignores = ignoreRulesOf(target);
-    const tracks = names.filter((name) => name.startsWith("sessions/") && isManagedProjectPath(name) && !ignores.ignores(name)).sort();
+    const tracks = names.filter((name) => isManagedProjectPath(name) && (written.size === 0 || written.has(name) || ignores.ignores(name))).sort();
     return [...REVISION_FILES.map(digest), ...tracks.map((name) => `${name}:${digest(name)}`)].join("|");
   } catch {
     return "unreadable";
@@ -175,6 +175,9 @@ function contentsBeside(target: string, written: ReadonlyMap<string, string>): s
 function isOwnWork(now: string, before: string | null, project: Project): boolean {
   const was = (before ?? "").split("|");
   const own = entryDigests(projectToEntries(project));
+  const tracks = new Set(now.split("|").slice(REVISION_FILES.length).map((part) => part.split(":")[0]!));
+  // A track of the design that is gone was deleted by another program.
+  if (was.slice(REVISION_FILES.length).some((part) => own.has(part.split(":")[0]!) && !tracks.has(part.split(":")[0]!))) return false;
   return now.split("|").every((part, i) => {
     const record = REVISION_FILES[i];
     if (record !== undefined) return part === (own.get(record) ?? "-") || part === (was[i] ?? "-");
