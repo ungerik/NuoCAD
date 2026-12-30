@@ -61,9 +61,9 @@ NuoCAD is built around three pillars:
   embed and extend with domain-specific commands (`defineCommand`, `registerExtension`). Aviation —
   with Wingwright Studio as the first embedding app and extension suite — is the exemplar
   customization and dogfood domain, not the scope of the core.
-- **Browser-native stack.** TypeScript over `replicad` / OpenCascade WASM
-  (`replicad-opencascadejs`), solidcraft's sketch solver compiled from Rust to WebAssembly (`kernel/`), React, and
-  Three.js. The LGPL peer package `replicad-opencascadejs` retains its own terms under both the BSL and commercial licences.
+- **Browser-native stack.** TypeScript over NuoCAD's own kernel module, OpenCascade behind a Rust interface compiled to
+  WebAssembly (`kernel/`), solidcraft's sketch solver compiled the same way, React, and Three.js. OpenCascade in the module
+  is LGPL 2.1 and retains its own terms under both the BSL and commercial licences.
   See [Notices](#notices) for distribution instructions.
 
 ## Tracking SolidCraft's CAD Vocabulary
@@ -112,7 +112,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   ([docs/plans/2026-12-18-3d-sketches.md](docs/plans/2026-12-18-3d-sketches.md)): 3D points, lines, arcs and fit and
   control point splines off the sketch plane (`sketch.create3d`, `sketch.options` `sketch_3d`), and Move/Copy off the
   plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog).
-- **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
+- **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade in NuoCAD's own WebAssembly module (`kernel/`) with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), body lists that follow a step (`target_features`,
   `tool_features`, `body_features`: every body a step makes, also after an edit adds one), basic solids in one step (`solid.box`, `solid.cylinder`,
@@ -280,8 +280,9 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 ## Quick Start
 
 ```sh
-bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, React, three, replicad, fflate, MCP SDK)
+bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, React, three, fflate, MCP SDK)
 scripts/kernel/sketch-file.sh   # get the sketch solver's WebAssembly file; builds it with cargo where no release has it
+scripts/kernel/fetch.sh         # get the kernel module (OpenCascade); where these sources have no release: scripts/kernel/dev.sh release (Docker)
 bun run dev                     # launch the browser CAD app at http://localhost:5173
 bun run build:lib               # build the embeddable `nuocad` package and the `nuocad-mcp` and `nuocad-bridge` CLIs into dist/lib and dist/types
 bun run electron                # build and open the desktop app (Electron); electron:dev opens it on the dev server
@@ -313,11 +314,13 @@ plugin's listing suite, which `bun run test` runs, and `scripts/test.sh --affect
 `cargo` and `rustup` are needed by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
-screenshots and, with `ffmpeg`, crops and clips). `scripts/kernel/sketch-file.sh`, which the app and the tests need once
-for each change of the sketch solver, downloads the solver's built file from this repository's releases, or, where there is
+screenshots and, with `ffmpeg`, crops and clips). The app and the tests need two built files, once for each change of their
+sources: the kernel module and the sketch solver. `scripts/kernel/fetch.sh` downloads the kernel module from this
+repository's releases; where there is none for the checkout's sources, `scripts/kernel/dev.sh release` builds it in Docker,
+which takes about half an hour the first time. `scripts/kernel/sketch-file.sh` downloads the solver's built file from this repository's releases, or, where there is
 none for the checkout's sources, builds it: that takes `cargo` with `rustup`, about 200 MB of solidcraft's source and 1 to
 2 minutes. The optional `scripts/test.sh --kernel` builds it too, and needs Docker for the lane of the kernel module in
-`kernel/`, whose Rust and Emscripten run inside the container and which the app does not use yet. `uv` is needed only by `scripts/benchcad-lift.py`, which adds
+`kernel/`, whose Rust and Emscripten run inside the container. `uv` is needed only by `scripts/benchcad-lift.py`, which adds
 BenchCAD test cases.
 TypeScript 7.1.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts`, `tests/browser-input.test.ts` and
@@ -331,14 +334,16 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS (NuoCAD's until 2026-12-28) and upstream's Rust solver, the LGPL, the toolchain |
-| [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` (not used by the app yet) built and measured against today's adapter |
+| [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` built and measured against the adapter it has replaced since |
+| [docs/kernel-overview.md](docs/kernel-overview.md) | Two pictures: which kernels and which solver NuoCAD computes with and how they are layered, and what their API looks like |
 | [docs/kernel-api.md](docs/kernel-api.md) | The API of that module: requests, bodies, failures, what JSON cannot carry, and how a module is named, fetched and published |
-| [docs/kernel-km2-rounds.md](docs/kernel-km2-rounds.md) | Step KM2 (rounds and walls) report: fillet, full round, chamfer, shell, draft, offset of faces and thicken in the kernel module, compared with today's adapter |
+| [docs/kernel-km2-rounds.md](docs/kernel-km2-rounds.md) | Step KM2 (rounds and walls) report: fillet, full round, chamfer, shell, draft, offset of faces and thicken in the kernel module, compared with replicad's adapter |
 | [docs/kernel-km2-solids.md](docs/kernel-km2-solids.md) | Step KM2's (moving the operations) first family, solids and reads, moved into the module: what was compared, differences, projected size and the build for tests |
-| [docs/kernel-km2-sweeps.md](docs/kernel-km2-sweeps.md) | The sweeps of step KM2 (moving the operations) moved into the module: sweeps, coils, revolves, lofts and wraps, differences and two questions for the owner |
+| [docs/kernel-km2-sweeps.md](docs/kernel-km2-sweeps.md) | The sweeps of step KM2 (moving the operations) moved into the module: sweeps, coils, revolves, lofts and wraps, differences and the owner's two decisions (2026-12-29) |
 | [docs/kernel-km2-exchange-sections.md](docs/kernel-km2-exchange-sections.md) | Two more families of step KM2 (moving the operations): STEP files with solids from meshes, and sections with outlines; what was compared, what differs and why |
-| [docs/kernel-km2-surfaces.md](docs/kernel-km2-surfaces.md) | The surfaces of step KM2 (moving the operations): the 21 operations that make, cut, join and reshape surface bodies in the kernel module, compared with today's adapter |
-| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver, which the app runs, and the OpenCascade module, which now has all operations and which the app does not use yet |
+| [docs/kernel-km2-surfaces.md](docs/kernel-km2-surfaces.md) | The surfaces of step KM2 (moving the operations): the 21 operations that make, cut, join and reshape surface bodies in the kernel module, compared with replicad's adapter |
+| [docs/kernel-km3-switch.md](docs/kernel-km3-switch.md) | Step KM3 (the switch) report: the app, the tests and the package on NuoCAD's own kernel module; what was compared, speed, download size and memory beside the old kernel, how bodies are freed |
+| [kernel/README.md](kernel/README.md) | Layout, build commands, checked builds, solver patches and licence notes of NuoCAD's own kernel in Rust (`kernel/`): the sketch solver and the OpenCascade module, both of which the app runs |
 | [docs/kernel-gate-ks0.md](docs/kernel-gate-ks0.md) | How solidcraft's Rust sketch solver compared with PlaneGCS on NuoCAD's tests and recordings before it replaced it, which designs moved and what was decided |
 | [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
@@ -365,9 +370,8 @@ the software renderer for agent pictures), and the shared helpers in `geom` and 
 generated catalogue, examples),
 `scripts/` (port extraction/sync, reference captures of upstream's app, generators, test and packaging checks),
 `tests/` (unit, oracle, UI, and recorded sessions), `demos/` (the feature demos the app bundles), `plugins/` (the agent
-plugin), `listings/` (its prepared directory listings), `kernel/` (NuoCAD's own kernel in Rust: its OpenCascade module,
-which now has all operations and which the app does not use yet, and the API for sketches with solidcraft's
-sketch solver behind it, which the app runs), `site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence
+plugin), `listings/` (its prepared directory listings), `kernel/` (NuoCAD's own kernel in Rust: its OpenCascade module
+and the API for sketches with solidcraft's sketch solver behind it), `site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence
 texts and the source pin), and `parts/`
 (home of upcoming engineering knowledge units).
 
@@ -419,12 +423,16 @@ licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains 
 
 For browser distribution, run `bun run build:distribution` (requires network access) and publish
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
-is for local testing and omits the source archives. nuocad.com itself offers them as a GitHub release
-that its `licences.txt` links, together with a written offer of the same source, valid for at least three years
-([docs/deploy.md](docs/deploy.md)). The desktop app, whose downloads sit on the same repository's releases, links the
-same archives; its `licences.txt` adds Electron's licence and a written offer of the source of Electron's own LGPL
-libraries. Hosts that bundle the library's peers must
-provide notices and sources for the versions they ship.
+is for local testing and omits the source archives. nuocad.com itself offers them in two GitHub
+releases that its `licences.txt` links — `lgpl-sources-<hash>` (OCCT as replicad has it, with
+replicad and opencascade.js, pinned in `licenses/sources.txt`) and `kernel-<name>` (NuoCAD's kernel
+module and its OCCT source archive) — together with a written offer of the same source, valid for at
+least three years ([docs/deploy.md](docs/deploy.md)). The desktop app, whose downloads sit on the
+same repository's releases, links the same two releases; its `licences.txt` adds Electron's licence
+and a written offer of the source of Electron's own LGPL libraries. A host that ships the `nuocad`
+package's kernel module must provide its notices (`dist/lib/nuocad-kernel.LICENCES.txt`) and its
+source (and `dist/lib/sketch-solver.LICENCES.txt` for the sketch solver); one that also bundles the
+optional replicad peers must provide notices and sources for the versions it ships.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)
 - Files adapted from SolidCraft, T3 Code and other upstream sources: [ATTRIBUTION.md](ATTRIBUTION.md)

@@ -1,11 +1,12 @@
 // The comparison's rules for every method (tests/kernel-gate/families/) and the bodies one adapter hands to the other
-// (tests/kernel-gate/carried.ts), with today's adapter as both. tests/kernel-gate.test.ts has the harness itself and the
+// (tests/kernel-gate/carried.ts), with replicad's adapter as both. tests/kernel-gate.test.ts has the harness itself and the
 // slice's methods, one fault at a time.
 
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FAMILIES } from "../src/kernel/generated/api.js";
+import { initReplicadKernel } from "../src/kernel/replicad.js";
 import type { Method } from "../src/kernel/requests.js";
 import type { Body, Frame, GeometryKernel, NamedBody, RoledBody } from "../src/kernel/types.js";
 import type { SecondAdapter } from "./kernel-gate/adapter.js";
@@ -22,15 +23,17 @@ import { SWEEPS } from "./kernel-gate/families/sweeps.js";
 import { METHODS } from "./kernel-gate/methods.js";
 import { pair, Watch } from "./kernel-gate/pair.js";
 import { handled } from "./kernel-gate/today.js";
-import { kernel } from "./support.js";
 
 const STEP = path.resolve(import.meta.dirname, "fixtures/step/cylinder_twice.step");
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
 const roled = (x: NamedBody): RoledBody => ({ body: x.body, faceRoles: x.topology.faces.map((f) => f.role) });
 
 const stepFile = () => new Uint8Array(fs.readFileSync(STEP));
-let steps: Call[] = [];
-beforeAll(() => void (steps = everyCall(kernel, stepFile())));
+let kernel: GeometryKernel, steps: Call[] = [];
+beforeAll(async () => {
+  kernel = await initReplicadKernel();
+  steps = everyCall(kernel, stepFile());
+});
 
 const compared = ({ method, args }: Call, a: unknown, b: unknown): readonly string[] => {
   const c = new Comparison();
@@ -96,6 +99,75 @@ describe("the rules", () => {
       }
     }
     expect([...missed].sort()).toEqual([]);
+  });
+});
+
+describe("the colours of an assembly's STEP file", () => {
+  /** An assembly of three coloured parts, one with a face of its own colour, as today's adapter writes it. */
+  const file = (() => {
+    let text = "";
+    return () =>
+      (text ||= (() => {
+        const part = (at: number) => kernel.primitive({ kind: "box", size: [10, 10 + at, 10] }, { ...XY, origin: [40 * at, 0, 0] }).body;
+        const look = (color: string, opacity = 1) => ({ color, opacity }), here = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+        const products = [["#ff0000", "#123456"], ["#00ff00"], ["#abcdef"]].map(([own, face], i) => ({ name: `P${i}`, children: [], bodies: [{ name: `b${i}`, body: part(i), look: look(own!, i ? 1 : 0.5), ...(face ? { faces: [[1, look(face)] as const] } : {}) }] }));
+        return kernel.writeStepAssembly([{ name: "A; #1 'x'", bodies: [], children: products.map((p, i) => ({ product: i + 1, placement: here, name: p.name })) }, ...products], 0);
+      })());
+  })();
+  const differs = (a: string, b: string) => compared({ method: "writeStepAssembly", args: [] } as unknown as Call, a, b);
+  const START = /^#(\d+) = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION/gm;
+  /** The file with its blocks of colours in the order of `order`, and numbered anew as OCCT would. */
+  function reordered(text: string, order: readonly number[]): string {
+    const at = [...text.matchAll(START)].map((m) => m.index), end = text.indexOf("ENDSEC;", at[0]);
+    const blocks = at.map((from, i) => text.slice(from, at[i + 1] ?? end)), first = Number(/\d+/.exec(blocks[0]!)![0]);
+    const moved = order.map((i) => blocks[i]!).join(""), ids = [...moved.matchAll(/^#(\d+) = /gm)].map((m) => m[1]!);
+    return text.slice(0, at[0]) + moved.replace(/#(\d+)/g, (s, id: string) => (ids.includes(id) ? `#${first + ids.indexOf(id)}` : s)) + text.slice(end);
+  }
+  /** `text` with `change` made to its blocks of colours. */
+  const recoloured = (text: string, change: (blocks: string) => string) => {
+    const at = text.search(new RegExp(START.source, "m")), changed = change(text.slice(at));
+    expect(changed).not.toBe(text.slice(at));
+    return text.slice(0, at) + changed;
+  };
+
+  it("may come in any order", () => {
+    expect([...file().matchAll(START)]).toHaveLength(3);
+    for (const order of [[0, 1, 2], [2, 0, 1], [1, 0, 2], [2, 1, 0]]) expect(differs(file(), reordered(file(), order)), order.join()).toEqual([]);
+    expect(reordered(file(), [2, 0, 1])).not.toBe(file());
+  });
+
+  it("are still compared: one that is missing, there twice, another one, or on another part", () => {
+    const text = file(), other = reordered(text, [2, 0, 1]);
+    expect(differs(text, reordered(text, [0, 1])).join()).toMatch(/colours that the other file has not/);
+    expect(differs(reordered(text, [0, 1]), text).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, recoloured(other, (s) => s.replace(/COLOUR_RGB\('',[\d.E-]+/, "COLOUR_RGB('',0.5"))).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, recoloured(other, (s) => s.replace("'green'", "'blue'"))).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, recoloured(other, (s) => s.replace("SURFACE_STYLE_TRANSPARENT(0.5)", "SURFACE_STYLE_TRANSPARENT(0.25)"))).join()).toMatch(/colours that the other file has not/);
+    // The face that has a colour of its own: the solid's instead.
+    const solid = /STYLED_ITEM\('color',\(#\d+\),(#\d+)\)/.exec(text)![1]!;
+    expect(differs(text, recoloured(text, (s) => s.replace(/(OVER_RIDING_STYLED_ITEM\('overriding color',\(#\d+\)),#\d+/, `$1,${solid}`))).join()).toMatch(/colours that the other file has not/);
+    // A second colour for one part, and an entity that belongs to none.
+    const last = Number([...text.matchAll(/^#(\d+) = /gm)].at(-1)![1]);
+    expect(differs(text, text.replace(/ENDSEC;\s*END-ISO/, `#${last + 1} = DRAUGHTING_PRE_DEFINED_COLOUR('blue');\n$&`)).join()).toMatch(/what stands behind the colours/);
+  });
+
+  it("are not taken for well-formed where a number stands twice in the file, or its last word has no semicolon", () => {
+    const text = file(), block = new RegExp(START.source, "m").exec(text)![0];
+    expect(differs(text, text.replace(block, block.replace(/^#\d+/, "#1"))).join()).toMatch(/colours that the other file has not|what stands behind the colours/);
+    expect(differs(text, text.replace("END-ISO-10303-21;", "END-ISO-10303-21")).join()).toMatch(/what stands behind the colours/);
+  });
+
+  it("are not taken for well-formed where a word is broken, a number has a zero before it, or the data ends too early", () => {
+    const text = file(), [, second] = [...text.matchAll(START)], green = /^#(\d+) = DRAUGHTING_PRE_DEFINED_COLOUR\('green'\)/m.exec(text)![1]!;
+    expect(differs(text, text.replace("PRE_DEFINED_COLOUR('green')", "PRE_DEFINED_COL OUR('green')")).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, text.replace(new RegExp(`#${green}\\b`, "g"), `#0${green}`)).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, text.slice(0, second!.index) + "ENDSEC;\n" + text.slice(second!.index).replace("ENDSEC;\n", "")).join()).toMatch(/colours that the other file has not/);
+  });
+
+  it("leave the rest of the file, and a file of one part, to be the same line by line", () => {
+    const text = file();
+    expect(differs(text, text.replace("'P1'", "'P9'")).join()).toMatch(/line \d+ of the file's data/);
+    expect(compared({ method: "writeStep", args: [] } as unknown as Call, text, reordered(text, [2, 0, 1])).join()).toMatch(/line \d+ of the file's data/);
   });
 });
 

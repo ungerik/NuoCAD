@@ -9,7 +9,7 @@
     "rootDir": "src",
     "outDir": "dist/types"
   },
-  "include": ["src/lib/*.ts"],
+  "include": ["src/lib/*.ts", "src/kernel/module-start.d.ts"],
   // The nuocad-mcp and nuocad-bridge commands: bins, not imports.
   "exclude": ["src/lib/nuocad-mcp.ts", "src/lib/nuocad-bridge.ts"]
 }

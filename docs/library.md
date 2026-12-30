@@ -11,9 +11,10 @@ extension SDK (E2, E3) widen the surface below.
 `nuocad` is licensed under the [Business Source License 1.1](../LICENSE) (`BUSL-1.1`). Embedding it in an internal
 tool, or using it for evaluation, testing or development, is free. Embedding it in any product, software, hardware or
 service made available to third parties outside your organization — free or paid — requires a commercial licence
-(`erik@erikunger.com`, [unger.software](https://unger.software/)). Hosts that bundle the LGPL peer package
-`replicad-opencascadejs` must ship its notices and corresponding source (`NOTICE`, `licenses/`). The sketch solver inside
-`nuocad` is under permissive licences; ship the list of them, `dist/lib/sketch-solver.LICENCES.txt`, with it.
+(`erik@erikunger.com`, [unger.software](https://unger.software/)). `nuocad-kernel.wasm` inside `nuocad` contains
+OpenCascade, which is under the LGPL 2.1: a host that hands it out ships `dist/lib/nuocad-kernel.LICENCES.txt` with it and
+offers its source, the archive of the release that file and `NOTICE` name. The sketch solver is under permissive licences;
+ship the list of them, `dist/lib/sketch-solver.LICENCES.txt`, with it.
 The types of NuoCAD's geometry kernel that the package holds are licensed apart, under "MIT OR Apache-2.0" (`kernel/NOTICE`).
 
 ## Install
@@ -25,26 +26,36 @@ first was `v0.1.0` (2026-12-20):
 npm install https://github.com/ungerik/NuoCAD/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
 ```
 
-A host that needs a version between releases installs a tarball packed from a checkout: `npm pack` in the repository
-(it builds first), then `npm install ./nuocad-X.Y.Z.tgz` in the host.
+A host that needs a version between releases installs a tarball packed from a checkout: run `bun install --frozen-lockfile`,
+`scripts/kernel/sketch-file.sh`, and `scripts/kernel/fetch.sh` (or `scripts/kernel/dev.sh release`, which needs Docker,
+where no module is published for the checkout's sources), then `npm pack` in the repository (it builds first) and
+`npm install ./nuocad-X.Y.Z.tgz` in the host.
 
-OCCT, React and three are **peer dependencies**: the host installs them, and NuoCAD uses the host's copy, so the 23 MB
-OCCT WebAssembly loads once. OCCT's `.wasm` file comes with its peer, the sketch solver's (1.6 MB) with `nuocad` itself,
-and the host's bundler emits both.
-Keep each shared package at the same range in both `package.json` files. A host that only runs the core (a server, a
-script) installs `replicad` and `replicad-opencascadejs`; React and react-dom are optional peers for `nuocad/viewer` and
-`nuocad/ui`.
+The geometry kernel is part of `nuocad`: NuoCAD's own WebAssembly module with OpenCascade inside (23 MB, 5.2 MB as Brotli),
+beside the sketch solver's file (1.6 MB). The host's bundler emits both. A host that only runs the core (a server, a script)
+installs nothing else.
+
+React and three are **peer dependencies**: the host installs them, and NuoCAD uses the host's copy. Keep each shared package
+at the same range in both `package.json` files. React and react-dom are optional peers for `nuocad/viewer` and `nuocad/ui`.
 Only the full editor needs `@react-three/fiber` and `three`, except that reading OpenEXR, TIFF and TGA images in
 Blender files also needs `three` (without it those images are left out with a warning and their surfaces keep a plain
 colour). For TypeScript install the matching React types.
+
+**Coming from 0.18 or earlier:** OCCT was a peer then. Remove `replicad` and `replicad-opencascadejs` unless you use them
+yourself, the `replicad-opencascadejs/wasm?url` import, and `occt` from `serveRuntime({ occt })` and `loadCadRuntime({ occt })`,
+which take `kernel` now, only for a file served from elsewhere. `initReplicadKernel` moved from `nuocad` to
+`nuocad/replicad`, and `nuocad` exports `initKernel` in its place. The earlier kernel can still be chosen ("The kernel before").
 
 ## Entries
 
 | Entry | What | Loads a DOM? |
 |---|---|---|
-| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included), the project container/tree/ignore/screenshots/PNG helpers (`readProject`, `writeProject`, `readDesignFile`, `readZipPreview`, `projectToEntries`, `entriesToProject`, `diffEntries`, `createIgnoreMatcher`, `screenshotsOf`, `addScreenshot`, `applyAutoPreview`, `encodeMaxPng`, `recompressPngMax`), and the platform-agnostic storage backends (`StorageRegistry`, `OpfsBackend`, `GitHubBackend`, `DropboxBackend`, `GoogleDriveBackend`, `OneDriveBackend`, `S3Backend`) | no |
+| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `initKernel` and `initSketchSolver` (to create a kernel or solver directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included), the project container/tree/ignore/screenshots/PNG helpers (`readProject`, `writeProject`, `readDesignFile`, `readZipPreview`, `projectToEntries`, `entriesToProject`, `diffEntries`, `createIgnoreMatcher`, `screenshotsOf`, `addScreenshot`, `applyAutoPreview`, `encodeMaxPng`, `recompressPngMax`), and the platform-agnostic storage backends (`StorageRegistry`, `OpfsBackend`, `GitHubBackend`, `DropboxBackend`, `GoogleDriveBackend`, `OneDriveBackend`, `S3Backend`) | no |
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); how an extension defines commands (`ExtensionDef`, `defineCommand` and the schema builder: `object`, `length`, `point2`, `optional`, …) and file-format importers (`FileImporter`, `ImportInput`, `ImportOutput`, `ImportError`, `GlbScene`, `GlbMesh`, `GlbNode`, `MeshMaterial`, `MeshTexture`, `TextureWrap`, `linearHex`, `linearOf`, `srgbByte`, `texturesOf`, `imageMime`, `beyondAFan`, `decodeImage`, `decodeModelImage`, `resizeImage`, `Rgba8`, `encodePng`, `errorText`) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
+| `nuocad/kernel` | OpenCascade through NuoCAD's kernel module, for shapes of the host's own: `loadKernel` and the types of its requests and answers ("The kernel by itself") | no |
+| `nuocad/replicad` | `initReplicadKernel`, the kernel before NuoCAD's own ("The kernel before"); needs the optional peers `replicad` and `replicad-opencascadejs` | no |
+| `nuocad/kernel.wasm`, `nuocad/sketch-solver.wasm` | The two WebAssembly files, for a host that serves them itself | — |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp [design.nuocad \| project-dir \| log.jsonl \| design.sc]`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
@@ -64,7 +75,7 @@ import { loadCadRuntime, readProject } from "nuocad";
 
 const read = readProject(new Uint8Array(fs.readFileSync("plate.nuocad")));
 if (!read.ok) throw new Error(read.error.what);
-const runtime = await loadCadRuntime(); // under Node each package finds its own .wasm
+const runtime = await loadCadRuntime(); // under Node both .wasm files are found by themselves
 runtime.handle({ kind: "open", log: read.project.log });
 const measured = runtime.handle({ kind: "measure" });
 ```
@@ -75,8 +86,42 @@ solidcraft design), which are asynchronous, `handle` answers a `failed` value po
 in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `aside`, in which case it converts
 nothing, mesh files pass through unchanged and solidcraft designs are refused. `runtime.ops` is the open document's
 `PilotCadOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
-revision, operation id). OCCT loads once per process, and several runtimes share it and keep their documents apart. Each
-runtime has a sketch solver of its own, made from one compiled file.
+revision, operation id). The kernel module loads once per process, and several runtimes share it and keep their documents apart.
+Each runtime has a sketch solver of its own, made from one compiled file.
+
+A runtime frees the bodies its designs no longer reach, between two requests. So a `Body` read from `runtime.ops` is good
+until the runtime's next request ([kernel-api.md](kernel-api.md), "Who holds a body").
+
+## The kernel by itself
+
+```ts
+import { loadKernel } from "nuocad/kernel";
+
+const session = (await loadKernel()).open();
+const frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
+const box = session.run({ op: "primitive", solid: { kind: "box", size: [10, 20, 30] }, frame });
+if (box.ok) console.log(session.run({ op: "measure", body: box.value.body }));
+session.close(); // frees its bodies
+```
+
+It is the instance the runtime of the same process or worker runs on, so the file loads once, and a session apart, so nothing
+a host builds touches a design. Requests, answers, failures and who frees a body are in [kernel-api.md](kernel-api.md). The
+API can still change between versions, until the kernel plan's step KM7 (`nuocad/kernel` as the interface of NuoCAD itself).
+
+## The kernel before
+
+Until step KM4 of the kernel plan (removing replicad), a host can run a design on the kernel NuoCAD had up to 0.18, to
+compare a result: install `replicad` and `replicad-opencascadejs`, then
+
+```ts
+import { initReplicadKernel } from "nuocad/replicad";
+
+const runtime = await loadCadRuntime({}, { kernel: initReplicadKernel() });
+```
+
+In a worker: `serveRuntime({}, { kernel: initReplicadKernel({ locateFile: () => occt }) })`, with `occt` the address of
+`replicad-opencascadejs/wasm`. `nuocad-mcp` and `nuocad-bridge` take `NUOCAD_KERNEL=replicad`, and NuoCAD's own app the
+address `?kernel=replicad`. NuoCAD's agent plugin can't: it installs no replicad.
 
 ## Read-only React viewer
 
@@ -127,14 +172,13 @@ display settings. There are no editing tools, design commands or global keyboard
 
 ## In a browser host
 
-The host writes a worker module, so its own bundler emits OCCT's `.wasm` file and passes its URL (Vite shown):
+The host writes a worker module, so its own bundler emits it and the two `.wasm` files (Vite shown):
 
 ```ts
 // cad.worker.ts
-import occt from "replicad-opencascadejs/wasm?url";
 import { serveRuntime } from "nuocad/worker";
 
-void serveRuntime({ occt });
+void serveRuntime();
 ```
 
 ```ts
@@ -147,9 +191,9 @@ const app = mountNuoCAD(document.getElementById("root")!, { runtime });
 await app.ready; // the runtime answered its first snapshot, or the app shows why it did not start
 ```
 
-The sketch solver's file needs no line: `nuocad/worker` names it with `new URL(…, import.meta.url)`, which the bundler
-follows. A host whose bundler does not do that serves the file itself (`nuocad/sketch-solver.wasm`) and passes its
-address: `serveRuntime({ occt, sketch })`.
+`nuocad/worker` names both files with `new URL(…, import.meta.url)`, which the bundler follows. A host whose bundler does
+not do that serves the files itself (`nuocad/kernel.wasm`, `nuocad/sketch-solver.wasm`) and passes their addresses:
+`serveRuntime({ kernel, sketch })`.
 
 `app.ready` comes with the sketch solver. OpenCascade (23 MB) may still load then: sketches, parameters and construction geometry that
 needs no body work already, a call that needs a solid is answered once it is there, with every later call of any client behind it, and the
@@ -157,8 +201,8 @@ app says so. A client of your own sees it as `RuntimeClient.kernelLoading`, and 
 loaded or did not. Create the worker as early as you can, before the code that mounts NuoCAD has loaded: the client asks a
 runtime that was ready first for its hello.
 
-Vite: set `worker.format: "es"` and add `nuocad` and `replicad-opencascadejs` to
-`optimizeDeps.exclude`; pre-bundling moves the files their `new URL(…, import.meta.url)` points at. (The app's
+Vite: set `worker.format: "es"` and add `nuocad` to `optimizeDeps.exclude`; pre-bundling moves the files its
+`new URL(…, import.meta.url)` points at. (The app's
 project worker, which reads the file Open picks and writes the file Save writes, does that work on the page when its
 file is not found, so Open and Save still work, only on the main thread.)
 
@@ -411,7 +455,7 @@ const area = defineCommand({ id: "my.parts/area", effects: "read-only", summary:
 const analyse = defineCommand({ id: "my.parts/analyse", effects: "external", summary: "An analysis the host runs.", params: object({ step: text() }), result: object({}) });
 
 registerExtension({ id: "my.parts", version: "1.0.0", commands: [plate, area, analyse] });
-void serveRuntime({ occt });
+void serveRuntime();
 ```
 
 - **A step** (`mutating`, with `build`): `execute` lands each generated step as an ordinary step owned by it, then the
@@ -551,17 +595,19 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   inside) and `nuocad-mcp` (which bundles `@modelcontextprotocol/server`, SDK v2, a devDependency aliased to its Node
   shims, for MCP Events); `tsconfig.lib.json` emits the declarations into `dist/types`. `npm pack` runs it (`prepack`).
   The app builds into `dist/app`.
-- `scripts/package-check.sh` (network): packs the tarball and refuses one that carries sources, tests, `.wasm` files
-  or a source map embedding its sources, installs it into a fresh npm project with only Node, builds the plate of
+- `scripts/package-check.sh` (network): packs the tarball and refuses one that carries sources, tests, other `.wasm` files
+  than its two or a source map embedding its sources, installs it into a fresh npm project with only Node, builds the plate of
   `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, checks that
   `nuocad-mcp --version` and `nuocad-bridge --version` say the `VERSION` file's version, measures the plate,
   takes a labelled screenshot of it (drawn in software) and reads the live 3D view's page through `nuocad-mcp` with an
   MCP client, checks that `nuocad-mcp` answers `events/list` over protocol revision 2026-07-28 (verifying the bundled
   SDK v2), and type-checks the host and viewer examples under `moduleResolution` bundler and nodenext.
+  All of that runs without replicad installed; then it installs replicad and chooses the kernel before in each way there is.
   It renders `DesignViewer` to static HTML without three, React Three Fiber, the CAD kernel or the sketch solver,
   then bundles a host page with the viewer and editor in Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
-  package of a branch without publishing; `scripts/test.sh` does not run it, since it needs the network.
+  package of a branch without publishing (as long as the branch's kernel module is already published);
+  `scripts/test.sh` does not run it, since it needs the network.
   `tests/library.test.ts` type-checks the script's host offline in the normal check lane and lists the packages the
   declarations may read. replicad is not one of them: its declarations need the `esnext.disposable` lib and
   `manifold-3d`, which a host does not have, so no exported signature in a file the entries' declarations reach names a

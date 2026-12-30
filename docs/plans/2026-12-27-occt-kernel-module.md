@@ -30,8 +30,9 @@ is published. **State on 2026-12-29:** step KM2 (the operations) is built, all s
 ([`../kernel-km2-rounds.md`](../kernel-km2-rounds.md)), sweeps
 ([`../kernel-km2-sweeps.md`](../kernel-km2-sweeps.md)), surfaces
 ([`../kernel-km2-surfaces.md`](../kernel-km2-surfaces.md)), and exchange (STEP files and solids from meshes) with sections
-and outlines ([`../kernel-km2-exchange-sections.md`](../kernel-km2-exchange-sections.md)). The app still runs on today's
-adapter until step KM3 (the switch).
+and outlines ([`../kernel-km2-exchange-sections.md`](../kernel-km2-exchange-sections.md)). Step KM3 (the switch) is built too:
+the app, the tests and the package run on the module, and replicad can still be chosen until step KM4 (removing replicad)
+([`../kernel-km3-switch.md`](../kernel-km3-switch.md)).
 
 The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research.md).
 
@@ -119,6 +120,26 @@ the owner's call in any case, and the third before step KM4.
   this plan removes replicad. The owner's request asks for exactly that ("no third part wrapper"), and the plan
   takes the departure as accepted with the word to start. Nothing is removed before step KM4, so an objection
   costs nothing until then.
+
+### Answered with the start of step KM3 (2026-12-29)
+
+The owner approved starting step KM3 (the switch) and answered what the reports of step KM2 (moving the operations) and of
+the sketch solver had left open:
+
+- **The order of colours in an assembly's STEP file:** the comparison of the two kernels ignores it, and nothing else of
+  the colours. That the module writes a fixed order is a change of its own after step KM3 (`TODOS.md`;
+  [`../kernel-km2-exchange-sections.md`](../kernel-km2-exchange-sections.md)).
+- **The rings a modelled thread cuts out of a round wall** get their numbers from bottom to top, whatever rounding does. It
+  is a change of its own after step KM3 (`TODOS.md`). Until then the 27 tests that differ for this reason count as explained
+  ([`../kernel-km2-sweeps.md`](../kernel-km2-sweeps.md)).
+- **Two identical bars twisted in opposite directions by more than 270° together** stay refused at once.
+- **A sketch keeps refusing a dimension that would flip a rounded corner into its mirror image.**
+- **The sketch solver keeps its small file:** 0.34 MB compressed, with NuoCAD's own curve functions
+  (`kernel/sketch-curves`).
+- **The module's size is no question below 10 MB compressed.** The owner is told when a projection reaches that.
+
+Publishing the kernel module, the first ever, and merging the switch needed a further yes, which the owner gave on
+2026-12-30. Each later module needs one of its own.
 
 ## Summary
 
@@ -413,7 +434,9 @@ The rules behind it:
   is released when the last one lets it go. Closing a design releases its session. While `GeometryKernel` is the
   seam, the thin adapter also registers each `Body` object with a `FinalizationRegistry`, as replicad does for
   its wrappers today; that catches what the model misses and is not relied on, because a finalizer may run late
-  or never. A long editing session is the test ("Tests").
+  or never. A long editing session is the test ("Tests"). **Built otherwise at step KM3 (the switch):** nothing is counted;
+  the runtime walks what the design still reaches and frees the rest
+  ([report](../kernel-km3-switch.md#freeing-bodies)).
 - **A stop is not a result.** A step that was stopped has not failed. Replay does not record a stop as the step's
   result and does not keep it as a failed build, and replaying a saved design sets no deadline; otherwise what a
   design builds would depend on how fast the machine is. A deadline belongs to an interactive edit, whose step is
@@ -1110,7 +1133,7 @@ took) turns them into hours.
 | **KM0 The gate** | The toolchain, proved in CI by the kernel lane's first job. One slice through every layer, with its names and refusals in Rust, its generated TypeScript types and the first form of the harness that runs both adapters. The measurements below. A report for the owner's go or no-go. How each result is measured is fixed by a piece of work of its own, apart from the slice. Its module is not published and stays inside CI's jobs | the owner's word to start (decision 7), given 2026-12-27 | L |
 | **KM1 The API** (built 2026-12-28) | `kernel/api` complete, as types, the debug record among them. Who holds a body and when it is released, and how exact and mesh bodies sit side by side. What JSON cannot carry, each with its answer. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods, with paired bodies, and every test file sorted into one of three kinds with what it becomes ("KM2 in more detail"). The build and fetch scripts, which give each module one identity and write its symbols file, the checked builds and the source archive. What the repository's licence files say about `kernel/`, before the first module is published. The second build at OCCT's newest release, as a report | KM0 go | L |
 | **KM2 The operations,** in six families (built 2026-12-29) | Per family: the shim's functions with their part of the debug record, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family, and the family's tests that cannot run on another adapter have their replacement or their reason to go | KM1 | XL |
-| **KM3 The switch** | First, every test and recorded session runs on the module alone; the old adapter's own tests keep running on it until KM4. Then the new adapter is the default. The old one stays selectable until KM4. The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages or starts the old kernel: `src/runtime/worker.ts`, `src/runtime/load.ts`, `src/lib/index.ts`, which exports `initReplicadKernel` to embedding apps, the scripts that start a kernel themselves (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), the release fixtures in `scripts/tests/run.sh`, which look for a file named `replicad_single-*.wasm` and its compressed copy, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2 | M |
+| **KM3 The switch** (built 2026-12-29, [report](../kernel-km3-switch.md)) | First, every test and recorded session runs on the module alone; the old adapter's own tests keep running on it until KM4. Then the new adapter is the default. The old one stays selectable until KM4. The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages or starts the old kernel: `src/runtime/worker.ts`, `src/runtime/load.ts`, `src/lib/index.ts`, which exports `initReplicadKernel` to embedding apps, the scripts that start a kernel themselves (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), the release fixtures in `scripts/tests/run.sh`, which look for a file named `replicad_single-*.wasm` and its compressed copy, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2 | M |
 | **KM4 Remove replicad** | The old adapter, the tests of its inside, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The TypeScript copies of geometry that nothing outside the kernel uses go; their tests moved to Rust in KM2 | KM3 | S |
 | **KM5 Following OCCT** | `scripts/occt-bump.sh` and its report; the first move of the pin | KM3 | S |
 | **KM6 Crash recovery,** not planned (decision 8) | Kept as a design, and in `TODOS.md` to observe. After a trap: recovery records outside the instance, a fresh instance inside the same worker or process, the same change retried once, a notice in the command's result for the UI and for MCP alike, and a reproduction file that holds the bodies' bytes ("Crashes and recovery"). Hangs are not part of it | the owner's yes, asked again; all of KM2; KM0's ninth measurement | L |
@@ -1161,8 +1184,9 @@ it. Where the step came out differently from its row, or decided something:
 - **Size guards** are upstream's: 4,000 unknowns in one connected group, for a sketch and for a drawing that is imported.
 - **The side-by-side comparison** of both solvers went with PlaneGCS. Its last results are the gate's report and what the
   recorded sessions' new golden files say.
-- **Open:** a rounded corner that comes out mirrored is refused (`TODOS.md`), and constraints on free-form curves that the
-  solver holds and NuoCAD does not offer yet (`TODOS.md`).
+- **Decided 2026-12-29:** a rounded corner that a dimension would flip into its mirror image stays refused, naming the
+  corner's two tangents. Upstream runs the arc the other way then, which NuoCAD's arcs cannot say. The small file stays too.
+- **Open:** constraints on free-form curves that the solver holds and NuoCAD does not offer yet (`TODOS.md`).
 
 **What runs side by side.** The owner asked on 2026-12-27 for the steps that can run in parallel to be started,
 up to six at a time. From the start that is three pieces of work, because everything else waits for a gate. Six

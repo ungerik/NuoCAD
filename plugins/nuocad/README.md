@@ -99,6 +99,7 @@ To run NuoCAD's development version instead of the release, point the plugin at 
 
 ```sh
 git clone https://github.com/ungerik/NuoCAD && cd NuoCAD && bun install --frozen-lockfile
+scripts/kernel/sketch-file.sh && scripts/kernel/fetch.sh   # or scripts/kernel/dev.sh release (Docker) where no module is published
 export NUOCAD_MCP="$PWD/src/lib/nuocad-mcp.ts"   # runs under bun, no build needed
 ```
 

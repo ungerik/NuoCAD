@@ -29,6 +29,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/command-docs-recorded.test.ts": RECORDINGS,
   "tests/sketch-schema.test.ts": ["src/kernel/generated/sketch.schema.json", "tests/sessions/"],
   "tests/kernel-api.test.ts": ["src/kernel/types.ts", "src/kernel/generated/", "tests/fixtures/step/cylinder_twice.step"],
+  "tests/kernel-overview.test.ts": ["docs/kernel-api.svg", "docs/kernel-layers.svg", "kernel/", "src/kernel/generated/"],
   "tests/kernel-sweep-vectors.test.ts": ["kernel/geom-solidcore/tests/sweep_vectors.json"],
   "tests/kernel-gate-families.test.ts": ["tests/fixtures/step/cylinder_twice.step"],
   "tests/kernel-gate.test.ts": ["tests/sessions/", "tests/kernel-gate/frozen-set.json"],
@@ -53,6 +54,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/blender-import.test.ts": ["tests/fixtures/blender/"],
   "tests/mesh-paint.test.ts": ["tests/fixtures/blender/"],
   "tests/mcp-design-links.test.ts": [PLATE],
+  "tests/held-bodies.test.ts": ["tests/fixtures/solidcraft/"],
   "tests/solidcraft-file.test.ts": ["tests/fixtures/solidcraft/", PLATE],
   "tests/solidcraft-features.test.ts": ["tests/fixtures/images/", "tests/fixtures/solidcraft/", "tests/fixtures/step/"],
   "tests/solidcraft-import.test.ts": ["tests/fixtures/images/", "tests/fixtures/solidcraft/"],
@@ -156,9 +158,11 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** What every test rests on: the dependencies, how vitest and the compiler are set up, and what the setup imports. */
-export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteSolverFile.ts",
-  // What the sketch solver's file is built from (scripts/kernel/sketch-file.sh --files).
-  "kernel/Cargo.toml", "kernel/api/", "kernel/rust-toolchain.toml", "kernel/sketch/", "kernel/sketch-curves/", "kernel/wasm-sketch/", "scripts/kernel/sketch-build.sh", "scripts/kernel/solver-source.sh", "scripts/kernel/sketch/licences.mjs"];
+export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteWasmFiles.ts",
+  // What the kernel module is built from (scripts/kernel/module-id.sh --files, and OCCT's line in licenses/sources.txt).
+  "kernel/Cargo.lock", "kernel/Cargo.toml", "kernel/Dockerfile", "kernel/api/", "kernel/emscripten-version", "kernel/geom/", "kernel/geom-solidcore/", "kernel/occt/", "kernel/ops/", "kernel/rust-toolchain.toml", "kernel/wasm/", "kernel/xtask/", "licenses/sources.txt",
+  // And the sketch solver's file (scripts/kernel/sketch-file.sh --files).
+  "kernel/sketch/", "kernel/sketch-curves/", "kernel/wasm-sketch/", "scripts/kernel/sketch-build.sh", "scripts/kernel/solver-source.sh", "scripts/kernel/sketch/licences.mjs"];
 
 /** What no test reads (what one does read of a folder here is in READS, which goes first, and the module graph is asked
  *  too). The other lanes of scripts/test.sh check much of it. */

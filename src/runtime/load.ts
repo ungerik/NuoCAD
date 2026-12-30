@@ -1,34 +1,42 @@
-// Loads the two WebAssembly files a CadRuntime needs (OCCT through replicad, and the sketch solver) and makes the runtime.
-// Under Node or Bun each is found where its package has it. A browser bundle passes the URL its bundler emitted for OCCT;
-// the solver's file its bundler finds by itself (src/sketch/solver-file.ts).
+// Loads the two WebAssembly files a CadRuntime needs (NuoCAD's kernel module, which holds OpenCascade, and the sketch
+// solver) and makes the runtime. Under Node, Bun or a host's bundler each is found by itself (src/kernel/module-file.ts,
+// src/sketch/solver-file.ts).
 
-import { initReplicadKernel } from "../kernel/replicad.js";
+import { initKernel } from "../kernel/load-module.js";
+import type { GeometryKernel } from "../kernel/types.js";
 import { registerBundledExtensions } from "../extensions/index.js";
 import type { OpsOptions } from "../ops/cadops.js";
 import { initSketchSolver } from "../sketch/load-solver.js";
+import type { RuntimeParts } from "./answer.js";
 import { CadRuntime } from "./runtime.js";
 
-/** Where the two .wasm files are: URLs (a browser) or paths (Node). A location left out is found by the package it is in. */
+/** Where the two .wasm files are, for a host that serves them from somewhere else than its bundler put them: URLs (a
+ *  browser) or paths (Node). */
 export interface WasmLocations {
-  /** replicad-opencascadejs's `replicad_single.wasm` (the package exports it as `replicad-opencascadejs/wasm`). */
-  readonly occt?: string;
-  /** NuoCAD's sketch solver, `nuocad/sketch-solver.wasm`: only for a host that serves it from somewhere else than its
-   *  bundler put it. */
-  readonly sketch?: string;
+  /** NuoCAD's kernel module, `nuocad/kernel.wasm`. */
+  readonly kernel?: string | URL;
+  /** NuoCAD's sketch solver, `nuocad/sketch-solver.wasm`. */
+  readonly sketch?: string | URL;
 }
 
-/** OCCT and the sketch solver, both loading: what a CadRuntime is made of. */
-export function loadParts({ occt, sketch }: WasmLocations = {}): { readonly kernel: ReturnType<typeof initReplicadKernel>; readonly solver: ReturnType<typeof initSketchSolver> } {
+export interface LoadOptions extends OpsOptions {
+  /** Another kernel than NuoCAD's module, whose file then is not loaded: the earlier one, `initReplicadKernel()` of
+   *  `nuocad/replicad`, until it goes. */
+  readonly kernel?: GeometryKernel | Promise<GeometryKernel>;
+}
+
+/** The kernel and the sketch solver, both loading: what a CadRuntime is made of. */
+export function loadParts({ kernel, sketch }: WasmLocations = {}, other?: LoadOptions["kernel"]): RuntimeParts {
   registerBundledExtensions();
   return {
-    kernel: initReplicadKernel(occt === undefined ? undefined : { locateFile: () => occt }),
+    kernel: other ? Promise.resolve(other) : initKernel(kernel === undefined ? {} : { wasm: kernel }),
     solver: initSketchSolver(sketch === undefined ? {} : { wasm: sketch }),
   };
 }
 
-/** A CadRuntime with an empty document. Both files load once per process (or worker); a second call shares them. */
-export async function loadCadRuntime(wasm: WasmLocations = {}, options: OpsOptions = {}): Promise<CadRuntime> {
-  const parts = loadParts(wasm);
+/** A CadRuntime with an empty document. Each file loads once per process (or worker); a second call shares them. */
+export async function loadCadRuntime(wasm: WasmLocations = {}, { kernel: other, ...options }: LoadOptions = {}): Promise<CadRuntime> {
+  const parts = loadParts(wasm, other);
   const [kernel, solver] = await Promise.all([parts.kernel, parts.solver]);
   return new CadRuntime(kernel, solver, options);
 }

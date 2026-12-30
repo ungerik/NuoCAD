@@ -49,9 +49,12 @@ NuoCAD. Third-party material remains subject to its own terms.
 [AGENTS.md](AGENTS.md) holds the project rules that people and coding agents both follow. The most
 important ones:
 
-- Run `bun install --frozen-lockfile` once, then `scripts/test.sh --all`: type check, unit tests,
-  app build, doc checks and script fixtures. All must pass. While working,
-  `scripts/test.sh --affected` runs only the tests a change can affect; it does not replace `--all`.
+- Run `bun install --frozen-lockfile`, `scripts/kernel/sketch-file.sh`, and `scripts/kernel/fetch.sh`
+  (or `scripts/kernel/dev.sh release` with Docker where no module of the checkout's sources is
+  published) once and after any change to the kernel or solver sources, then `scripts/test.sh --all`:
+  type check, unit tests, app and desktop builds, doc checks and script fixtures. All must pass. While
+  working, `scripts/test.sh --affected` runs only the tests a change can affect; it does not replace
+  `--all`.
 - A change lands with its test, and a new or changed command lands with a recorded session that
   uses it ([tests/sessions/README.md](tests/sessions/README.md)).
 - Before planning a feature, read [docs/plans/README.md](docs/plans/README.md). The idea is often

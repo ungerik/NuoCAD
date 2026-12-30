@@ -4,6 +4,35 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.19.0 (2026-12-30): NuoCAD runs on its own kernel module
+
+This is no port iteration, so it names no solidcraft commit.
+
+Step KM3 (the switch) of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`). The app, the desktop app, the MCP
+server, the package and the tests run on NuoCAD's own geometry kernel, OpenCascade behind a kernel in Rust, instead of
+replicad. `docs/kernel-km3-switch.md` is the report. The kernel module is published for the first time, as the release
+`kernel-e4d82b63d0ca0ea5`, with the source archive that the LGPL asks for.
+
+- **Designs stay what they were.** Every test and recorded session gives the same answers as before, but for explained
+  differences, most of them in how the rings that a modelled thread cuts out of a wall are numbered. Where a fillet or another
+  step names such a ring (`bore#2`), it can find another one.
+- **Less memory, and mostly faster.** Bodies that nothing of a design needs any more are freed: after opening all 245 demos
+  and recorded sessions the kernel holds 100 MB instead of 516. Opening them takes 12% less time. The first visit downloads
+  7% more for the kernel (5.2 MB) and shows its first solid about 25 ms later on a 20 Mbit/s line; the demo
+  `construction-planes` opens in 98 ms instead of 80.
+- **The old kernel can still be chosen,** until the next step removes it: `?kernel=replicad` in the app's address,
+  `NUOCAD_KERNEL=replicad` for the commands and the desktop app.
+- **For programs that embed NuoCAD:** the kernel is exported as `nuocad/kernel`, and `replicad` and `replicad-opencascadejs`
+  are no longer needed. `initReplicadKernel` moved to `nuocad/replicad`, for whoever keeps the old kernel for now
+  (`docs/library.md`, "Coming from 0.18 or earlier").
+- **For work on NuoCAD:** a checkout needs the built kernel module, once for each change of its sources:
+  `scripts/kernel/fetch.sh`, or `scripts/kernel/dev.sh release` where none is published. A deploy and a release take a
+  published module only.
+- **Two pictures of the kernels:** `docs/kernel-overview.md` shows which kernels and which solver there are, how they are
+  layered and what their API looks like.
+- **Comparing the two kernels** (`KERNEL=both`) takes the colours in an assembly's STEP file in any order, as OpenCascade
+  writes them in one that changes from run to run.
+
 ## v0.18.3 (2026-12-29): Surfaces in NuoCAD's own kernel module
 
 This is no port iteration, so it names no solidcraft commit. The app still runs on replicad and does what it did.

@@ -145,7 +145,7 @@ Build installable desktop packages or an unpacked app bundle in `dist/desktop/`,
 
 ### Prerequisites
 
-- Node.js ≥ 22, Bun ≥ 1.3, Bash ≥ 3.2, and `bun install --frozen-lockfile` completed.
+- Node.js ≥ 22, Bun ≥ 1.3, Bash ≥ 3.2, `bun install --frozen-lockfile`, and both WebAssembly files in place (`scripts/kernel/sketch-file.sh` and `scripts/kernel/fetch.sh`, or `scripts/kernel/dev.sh release` with Docker where no module is published for the checkout's sources).
 - On macOS, `openssl` (`brew install openssl`) if creating the local signing identity.
 
 ### Steps
@@ -187,7 +187,7 @@ Build installable desktop packages or an unpacked app bundle in `dist/desktop/`,
 
 ### Troubleshooting
 
-- **`electron-package` fails with `package.json` or LGPL check errors:** Run `bash scripts/lgpl-sources.sh installed` to confirm the installed `replicad-opencascadejs` version matches `licenses/sources.txt`.
+- **`electron-package` fails with `package.json`, missing WebAssembly, or LGPL check errors:** Run `bash scripts/lgpl-sources.sh installed` to confirm the installed `replicad-opencascadejs` version matches `licenses/sources.txt`, `scripts/kernel/sketch-file.sh` for the sketch solver, and `scripts/kernel/fetch.sh` (or `scripts/kernel/dev.sh release` with Docker where no module is published) for the kernel module of the checkout.
 - **Removing the macOS local signing identity:** Run `scripts/macos-local-signing.sh --remove` to revert local macOS builds to ad hoc signing.
 - **Why local builds show developer wording and disable auto-updates:** Only `--release` sets `VITE_DESKTOP_RELEASE=github` and writes `"updates": "install"` (or `"notify"`) into `electron/build.json`.
 
@@ -207,12 +207,14 @@ Publish macOS (signed & notarized), Windows, and Linux desktop installers alongs
   - `APPLE_API_ISSUER` — App Store Connect Issuer UUID
 - One more secret for the Google Drive sign-in, on every system (without it the app asks for an access token there, and the workflow warns):
   - `NUOCAD_GOOGLE_DESKTOP_SECRET` — The client secret of the "Desktop app" client in NuoCAD's Google Cloud project
+- The kernel module for the commit's sources published as a `kernel-<name>` GitHub release with its source archive ([kernel-api.md](../kernel-api.md#publishing-a-module)); `release.yml` fetches only a published module.
 
 ### Steps
 
 1. Merge a pull request with its version bumped ([release.md](../release.md)). There is no tag to push: publishing makes it.
 
 2. Monitor the `deploy` workflow on GitHub Actions. After the checks and the `lgpl-sources-<hash>` release it calls `release.yml`, which runs:
+   - `solver` and `kernel` (gets the sketch solver and fetches the published kernel module, checking that its source archive is present)
    - `package` (`scripts/package-check.sh`, `npm pack`)
    - `desktop` matrix (`macos-15`, `windows-latest`, `ubuntu-latest` running `bun run package:desktop --<system> --release`)
    - `publish` (verifies the `lgpl-sources-<hash>` release is public, uploads all assets to a draft release, then publishes it and marks it **Latest** only if it is the highest `vX.Y.Z` tag).
@@ -229,7 +231,7 @@ curl -sI https://github.com/ungerik/NuoCAD/releases/latest/download/NuoCAD-mac-a
 
 - **`publish` fails with "the source archives' release `lgpl-sources-...` is not published":** `deploy.yml` publishes them before it calls `release.yml`, so this happens only for a tag pushed by hand. Let the `deploy` run for the commit on `main` finish, then re-run the `publish` job.
 - **`publish` refuses to upload missing desktop files to an already-published release:** Because desktop installers are not byte-reproducible and `latest*.yml` pins exact hashes, delete the partial desktop assets from the release manually and re-run `publish`.
-- **Testing the build without publishing:** Trigger the `release` workflow manually via **Actions › release › Run workflow** (`workflow_dispatch`); it builds unsigned artifacts and skips `publish`.
+- **Testing the build without publishing:** Trigger the `release` workflow manually via **Actions › release › Run workflow** (`workflow_dispatch`); it builds unsigned artifacts and skips `publish`. It still requires a published kernel module for the branch's sources.
 
 ---
 

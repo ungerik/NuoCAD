@@ -1,5 +1,5 @@
-// The kernel gate's harness (tests/kernel-gate/, docs/kernel-gate-km0-measuring.md), checked with today's adapter as the
-// second one: as it is, and with one thing wrong at a time. Each fault is one the plan names or one that only one of the
+// The kernel gate's harness (tests/kernel-gate/, docs/kernel-gate-km0-measuring.md), checked with replicad's adapter as
+// both: as it is, and with one thing wrong at a time. Each fault is one the plan names or one that only one of the
 // harness's reads can see.
 
 import fs from "node:fs";
@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { KernelFailure, type Body, type BooleanResult, type DisplayTessellation, type FaceSurface, type Frame, type GeometryKernel, type Measures, type Profile, type RoledBody, type Topology, type Vec3 } from "../src/kernel/types.js";
 import { meshBody } from "../src/kernel/meshbody.js";
+import { initReplicadKernel } from "../src/kernel/replicad.js";
 import type { SecondAdapter } from "./kernel-gate/adapter.js";
 import { bodiesIn, exchangeBodies } from "./kernel-gate/bodies.js";
 import { Comparison } from "./kernel-gate/compare.js";
@@ -19,13 +20,16 @@ import { CallRecorder } from "./kernel-gate/recorder.js";
 import { gateFromEnvironment, type GateReport } from "./kernel-gate/switch.js";
 import { behindHandles, disturbance } from "./kernel-gate/today.js";
 import { verdictOf, type VitestResult } from "./kernel-gate/verdict.js";
-import { kernel, meta, must, solver } from "./support.js";
+import { meta, must, solver } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
 const at = (origin: Vec3): Frame => ({ ...XY, origin });
 const roled = (x: { body: Body; topology: Topology }): RoledBody => ({ body: x.body, faceRoles: x.topology.faces.map((f) => f.role) });
 const circle = (r: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as const, r, curveId }] });
 const RING: Profile = { outer: circle(10, "c1"), holes: [circle(4, "c2")], area: Math.PI * 84 };
+
+let kernel: GeometryKernel;
+beforeAll(async () => void (kernel = await initReplicadKernel()));
 
 type Results = { [M in SliceMethod]: ReturnType<GeometryKernel[M]> };
 type Faults = { readonly [M in SliceMethod]?: (result: Results[M], ...args: Parameters<GeometryKernel[M]>) => unknown };

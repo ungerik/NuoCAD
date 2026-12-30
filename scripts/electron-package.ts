@@ -40,6 +40,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { build as vite } from "vite";
 import { DESKTOP_ASSETS } from "../src/ui/desktop.js";
+import { KERNEL_ID } from "./lib/viteWasmFiles.js";
 import { parseVersion, VERSION_FILE } from "./lib/viteVersion.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -129,11 +130,13 @@ const updates = !release ? "off" : system === "--mac" && !signed ? "notify" : "i
 fs.writeFileSync(path.join(STAGE, "electron/build.json"), JSON.stringify({ updates }) + "\n");
 
 // What a user would otherwise find missing: the page, its notices linking the source archives' release (the one
-// deploy.yml publishes for licenses/sources.txt), Electron's notice and the written offer for its LGPL libraries, the
+// deploy.yml publishes for licenses/sources.txt) and the kernel module's, Electron's notice and the written offer for its LGPL libraries, the
 // WASM libraries, Chromium's licences, and the wording the build is for.
 const tag = execFileSync("bash", ["scripts/lgpl-sources.sh", "tag"], { cwd: ROOT, encoding: "utf8" }).trim();
 const licences = fs.readFileSync(path.join(STAGE, "app/licences.txt"), "utf8");
 if (!licences.includes(`/releases/tag/${tag}\n`)) fail(`app/licences.txt does not link the source archives' release ${tag}`);
+const module = fs.readFileSync(path.join(ROOT, KERNEL_ID), "utf8").trim();
+if (!licences.includes(`/releases/tag/kernel-${module}\n`)) fail(`app/licences.txt does not link the kernel module's release kernel-${module}`);
 if (!licences.includes("as this app ships them")) fail("app/licences.txt has the web edition's wording, not the desktop's");
 if (!licences.includes("Copyright (c) Electron contributors")) fail("app/licences.txt lacks Electron's licence");
 if (!licences.replace(/\s+/g, " ").includes(`are in the Electron ${electronVersion} it contains`)) fail(`app/licences.txt lacks the written offer for Electron ${electronVersion}'s LGPL libraries`);
@@ -141,7 +144,7 @@ for (const file of ["app/index.html", "app/LICENSES.chromium.html", "electron/ma
   if (!fs.existsSync(path.join(STAGE, file))) fail(`${file} is missing from the staged app`);
 }
 const wasm = fs.readdirSync(path.join(STAGE, "app/assets")).filter((f) => f.endsWith(".wasm"));
-if (wasm.length < 2) fail(`the staged app holds ${wasm.length} .wasm files, not OCCT's and the sketch solver's`);
+for (const name of ["nuocad-kernel", "nuocad-sketch"]) if (!wasm.some((f) => f.startsWith(`${name}-`))) fail(`the staged app holds no ${name}-*.wasm`);
 // The release words what is not there yet for users (src/ui/unportedVisitor.ts); a local package keeps the developer
 // wording, with its ledger states.
 const visitor = fs

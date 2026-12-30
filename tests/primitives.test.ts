@@ -10,7 +10,7 @@ import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { movedPrimitive, primitiveSolid } from "../src/ops/primitives.js";
 import { MIN_SOLID_MM, type Vec3 } from "../src/kernel/types.js";
-import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, onReplicad, refused, solver } from "./support.js";
 
 const PI = Math.PI;
 const fresh = () => new PilotCadOps(kernel, solver);
@@ -42,7 +42,7 @@ describe("the basic solids", () => {
     }
   });
 
-  it.each(EACH)("%s frees the kernel handle its body was copied from", (id, params) => {
+  it.each(EACH)("%s frees the kernel handle its body was copied from", onReplicad((id, params) => {
     const ops = fresh();
     // The one Shape() returns: replicad's cast makes a handle of its own for the body.
     const shape = vi.spyOn((getOC() as unknown as { BRepBuilderAPI_MakeShape: { prototype: { Shape(): { isDeleted(): boolean } } } }).BRepBuilderAPI_MakeShape.prototype, "Shape");
@@ -54,7 +54,7 @@ describe("the basic solids", () => {
     } finally {
       shape.mockRestore();
     }
-  });
+  }));
 
   it("names every face, edge and corner of the thinnest solids, and refuses thinner ones", () => {
     const thin = 1e-5;

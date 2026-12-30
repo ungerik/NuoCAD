@@ -2,11 +2,12 @@
 
 A Rust interface in front of the libraries NuoCAD computes with, with TypeScript types generated from the Rust ones. The
 plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-occt-kernel-module.md). The app
-solves its sketches with it; its solids are still today's adapter's. What is here:
+builds its solids and solves its sketches with it. What is here:
 
 - **Solids:** OpenCascade (OCCT) as one WebAssembly module. The API is complete as types
   ([docs/kernel-api.md](../docs/kernel-api.md)). `MODULE_METHODS` in `src/kernel/module.ts` lists the operations that are
-  built, each compared with today's adapter, `src/kernel/replicad.ts`: the gate's
+  built, each compared with the adapter before it, `src/kernel/replicad.ts`, which stays selectable until step KM4 (removing
+  replicad): the gate's
   ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), and since step KM2 (moving the operations) those for solids and
   for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), the rounds and walls
   ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)), sweeps, revolves and lofts
@@ -44,7 +45,7 @@ first build needs the network once to fetch the container base and OpenCascade:
 scripts/kernel/container.sh cargo run -p xtask -- occt                 # once, 4.5 to 6.5 min on a fast machine (20 to 26 in CI)
 scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module, and the build for tests
 bunx vitest run --config scripts/kernel/vitest.config.ts               # its own checks
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against today's adapter, on the gate's frozen set
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against replicad's adapter, on the gate's frozen set
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test   # on every test, bodies handed over
 scripts/kernel/lane-occt.sh                                            # the release lane (crates, checks, comparisons)
 scripts/kernel/lane-occt.sh --checked assert|asan|ubsan                # a checked build (also run in CI)
@@ -58,7 +59,7 @@ scripts/kernel/newest.sh                                               # the sam
 the build for tests beside it, is built and checked. The release lane runs the frozen comparison set three times: as it is, with unrelated memory allocated before each
 call (`--disturb`), and with `NUOCAD_KERNEL_INPUTS=1` through `tests/kernel-gate/module-through-bytes.ts` to check that no
 operation changes the bodies it is given (`module-through-bytes.ts` wraps every method in `MODULE_METHODS` and bodies
-carried over from today's adapter, so adding `--every-test` checks all built operations across the suite; direct cases sit
+carried over from replicad's adapter, so adding `--every-test` checks all built operations across the suite; direct cases sit
 in `tests/kernel-module/inputs.check.ts`). The three checked builds (assertions, address sanitizer and undefined behaviour
 sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
 (`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run that unchanged-inputs

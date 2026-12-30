@@ -18,12 +18,15 @@ GitHub redirects that address, so an older checkout still fetches. To switch one
 
 ## 0. First ten minutes
 
-Run these three commands from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7). The upstream extractor and the
+Run these commands from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7). The upstream extractor and the
 sketch solver comparison in §13.4 (`scripts/kernel/lane-sketch.sh`) also need cargo with rustup (and Docker for
-`scripts/test.sh --kernel` only when the toolchain moves).
+`scripts/test.sh --kernel`, or `scripts/kernel/dev.sh release` where no kernel module is published for the checkout's
+sources).
 
 ```sh
 bun install --frozen-lockfile
+scripts/kernel/sketch-file.sh   # get the sketch solver's WebAssembly file (builds with cargo if unpublished)
+scripts/kernel/fetch.sh         # get the kernel module (or scripts/kernel/dev.sh release with Docker if unpublished)
 bun run check      # tsc over src/, spec/, tests/ and scripts/
 bun run test       # vitest: twenty-six upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime, UI and recorded-session tests
 ```
@@ -35,7 +38,8 @@ the move-the-pin runbook (§13.4); the companion feature table (§9); the comman
 
 Where to look first: `src/ops/cadops.ts` (the six pilot methods and the log verbs),
 `tests/pilot.test.ts` (the oracle cases and the acceptance scenario, written as an agent would
-call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sketch/kernel-solver.ts`
+call the ops), `src/kernel/module.ts` and `kernel/` (NuoCAD's own OCCT kernel module; `src/kernel/replicad.ts`
+is the earlier replicad adapter, selectable until step KM4 (removing replicad)), `src/sketch/kernel-solver.ts`
 (what a sketch becomes for the solver, and what NuoCAD does with its answer), `src/log/document.ts` (the append-only log).
 
 **Cheat sheet, pilot subset** (solidcraft term → NuoCAD term):
@@ -58,7 +62,7 @@ call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sk
 
 **Port behaviour and data, not Rust.** solidcraft is the reference for *what* a basic CAD command
 does, what it is called, what it takes and what it answers; NuoCAD re-implements that on its own
-stack (TypeScript, replicad/OCCT, an append-only log) and keeps tracking upstream as it
+stack (TypeScript, its OCCT kernel module in `kernel/`, an append-only log) and keeps tracking upstream as it
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
@@ -172,7 +176,7 @@ solidcraft itself adapted code and assets from sibling projects and vendors thir
   original project's licence and notice apply as well; record the chain (NuoCAD ← solidcraft ←
   origin) in NuoCAD's `ATTRIBUTION.md` row.
 - The vendored `truck-*` and `matext4cgmath` crates (Apache-2.0, RICOS) and the vendored
-  `egui-wgpu` are never taken: NuoCAD's kernel is replicad/OCCT and its UI is React.
+  `egui-wgpu` are never taken: NuoCAD's kernel is OCCT (`kernel/`) and its UI is React.
 - `cadmpeg` (Apache-2.0), which solidcraft links for FreeCAD and Rhino file import, is not taken;
   FreeCAD and Rhino import are out of scope.
 
@@ -255,9 +259,9 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 |---|---|---|---|
 | `geom` (vectors, planes, frames, meshes) | 14k | `@<org>/geom` | re-implemented; TypeScript has no `Vec3` to inherit, so a small module of tuples and frames (`src/geom/` today: types, vectors, frames, polygons) |
 | `sketch` (model, constraints, LM solver, profiles, links, offsets, text) | 21.6k | `@<org>/sketch` | model and vocabulary ported (`src/sketch/model.ts`); the solver is upstream's own crate, compiled to WebAssembly (`kernel/sketch`), behind the `SketchSolver` seam (§8) |
-| `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
+| `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`; `src/kernel/replicad.ts` selectable until step KM4 (removing replicad)) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
-| `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
+| `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through NuoCAD's kernel module + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
 | `engine/cmd/*` (396 command specs at the first pin, 1247 at 0b976da3) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | Generic MCP tools (`src/mcp/`, `nuocad/mcp`, `nuocad/mcp/server`, `nuocad-mcp`; `docs/cad-api.md` §6, `docs/library.md`) | built in stage 4 (`docs/plans/2026-11-22-mcp-library.md`): a small set of generic tools (`read`, `execute`, `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`, `amend`, `retract`, `resolve`, `file`, `external`, plus view/app tools `screenshot`, `view`, `show_design`, `user`, `ui`, `pending`, `cancel`, `running`) rather than one tool per catalogue entry |
@@ -681,7 +685,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `BoundaryFill` | `solid.boundary_fill` (`features_more.rs`) | `boolean` over cells | `op solid.boundary_fill {tools, cells}` |
 | `Remove` | `solid.remove` (`features_more.rs`) | none | `op solid.remove {bodies, body_features}`; the body leaves the state, the step stays on the path |
 | `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, body_features, translate, axis, angle, origin \| about, matrix, tolerance, copy, name}` (2026-12-22); vectors in the world; each copy is a step of its own |
-| `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (`readStep`: OCCT's STEP reader via replicad) | `op file.insert_step {path: "assets/<sha256>.step", name, up, body_index}`, owning one `op file.import_body {path, solid, name, up}` per body (step X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); an assembly comes in as nested components, `component.create` per part, `occurrence.copy` per further placement and `file.import_body` with `frame: part` (that plan's "STEP assemblies (after A1)", 2026-12-20; `flatten: true` brings it in flat); face roles `f1`, `f2`… in the file's order, edges and corners by their faces; the asset is immutable and travels with the log (§3) |
+| `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (`readStep`: OCCT's STEP reader via NuoCAD's kernel module) | `op file.insert_step {path: "assets/<sha256>.step", name, up, body_index}`, owning one `op file.import_body {path, solid, name, up}` per body (step X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); an assembly comes in as nested components, `component.create` per part, `occurrence.copy` per further placement and `file.import_body` with `frame: part` (that plan's "STEP assemblies (after A1)", 2026-12-20; `flatten: true` brings it in flat); face roles `f1`, `f2`… in the file's order, edges and corners by their faces; the asset is immutable and travels with the log (§3) |
 | `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body (`src/kernel/meshbody.ts`; no kernel call: the file is read and welded in `src/mesh/`) | `op file.insert_mesh {path: "assets/<sha256>.<ext>", name, units, gap, up, source?}`, owning one `op file.import_mesh {path, mesh, name, units, gap, up}` per mesh (step M3 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20; `source` added in step E10, 2026-12-28, to record the original file when converted from `.blend`, multi-file or compressed glTF, or `.zip`); the file is read again on every replay (decision 42); a mesh body names no faces; `op mesh.convert {body, tolerance}` (`meshToSolid`, the faceted solid only, decision 44) makes it a solid, bound in its decision to the step that made the mesh |
 | `Cone` | `solid.cone` (`features.rs`, `edit.rs`, `file.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.cone` |
 | `Dome` | `solid.dome` (`features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.dome` |

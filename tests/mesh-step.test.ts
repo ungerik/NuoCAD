@@ -9,7 +9,7 @@ import { meshShape, triangulatedMesh } from "../src/kernel/replicad.js";
 import { meshBody } from "../src/kernel/meshbody.js";
 import { meshStepText, stepReal } from "../src/mesh/step.js";
 import { measureMesh, meshDefects, weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
-import { kernel } from "./support.js";
+import { kernel, onReplicad } from "./support.js";
 
 function cube(s = 10): TriMesh {
   const c = (i: number): number[] => [i & 1 ? s : 0, i & 2 ? s : 0, i & 4 ? s : 0];
@@ -51,7 +51,7 @@ describe("a mesh as tessellated STEP text", () => {
 });
 
 describe("a mesh through OCCT", () => {
-  it("comes back from its surface-less shape as the same mesh", () => {
+  it("comes back from its surface-less shape as the same mesh", onReplicad(() => {
     const shape = meshShape(cube(), true);
     try {
       expect(shape.wrapped.ShapeType()).toBe(getOC().TopAbs_ShapeEnum.TopAbs_SOLID);
@@ -65,9 +65,9 @@ describe("a mesh through OCCT", () => {
     } finally {
       shape.delete();
     }
-  });
+  }));
 
-  it("makes an open mesh a shell, and keeps its winding", () => {
+  it("makes an open mesh a shell, and keeps its winding", onReplicad(() => {
     const shape = meshShape(square, false);
     try {
       expect(shape.wrapped.ShapeType()).toBe(getOC().TopAbs_ShapeEnum.TopAbs_SHELL);
@@ -77,14 +77,14 @@ describe("a mesh through OCCT", () => {
     } finally {
       shape.delete();
     }
-  });
+  }));
 
-  it("reads no mesh from a shape whose faces have surfaces", () => {
+  it("reads no mesh from a shape whose faces have surfaces", onReplicad(() => {
     const { body } = kernel.meshToSolid(meshBody(cube()), 0.05);
     expect(triangulatedMesh((body as unknown as { shape: Shape3D }).shape)).toBeNull();
-  });
+  }));
 
-  it("is written by OCCT's STEP writer as a TESSELLATED_SOLID beside a B-rep solid", () => {
+  it("is written by OCCT's STEP writer as a TESSELLATED_SOLID beside a B-rep solid", onReplicad(() => {
     const o = getOC() as never as Record<string, any>;
     const mesh = meshShape(cube(), true);
     const { body } = kernel.meshToSolid(meshBody(cube()), 0.05);
@@ -103,5 +103,5 @@ describe("a mesh through OCCT", () => {
       writer.delete();
       mesh.delete();
     }
-  });
+  }));
 });

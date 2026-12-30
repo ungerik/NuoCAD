@@ -4,6 +4,11 @@ name: checks
 # docs-check (pull requests) and deploy (every push to main).
 on:
   workflow_call:
+    inputs:
+      kernel-published:
+        description: Whether the checks run on a published kernel module only, as before a release
+        default: false
+        type: boolean
 
 # The jobs only read the repository; dependency code (bun install, tsc, vitest) runs with a read-only token.
 permissions:
@@ -14,10 +19,16 @@ jobs:
   solver:
     uses: ./.github/workflows/sketch-solver.yml
 
+  # NuoCAD's kernel module, OpenCascade in WebAssembly, which they run on too.
+  kernel:
+    uses: ./.github/workflows/kernel-module.yml
+    with:
+      published: ${{ inputs.kernel-published }}
+
   # The vitest suite, a share of it on each runner. Every share takes its part of the recorded sessions, the longest
   # tests by far, and of the other files (tests/shards.ts). All shares together are the suite, so all must pass.
   vitest:
-    needs: solver
+    needs: [solver, kernel]
     name: vitest ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
     # A share takes 2 to 4 minutes; 10 leaves room for the runners' variance and still stops a hung run.
@@ -40,6 +51,12 @@ jobs:
           node-version: "26"
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
+      - name: The kernel module
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: kernel/build/module
+          key: ${{ needs.kernel.outputs.cache-key }}
+          fail-on-cache-miss: true
       - name: The sketch solver's file
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -50,7 +67,7 @@ jobs:
 
   # Everything else.
   rest:
-    needs: solver
+    needs: [solver, kernel]
     name: types, builds, docs, fixtures
     runs-on: ubuntu-latest
     # About 2 minutes; 10 leaves room for the runners' variance and still stops a hung run.
@@ -72,6 +89,12 @@ jobs:
           git --version
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
+      - name: The kernel module
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: kernel/build/module
+          key: ${{ needs.kernel.outputs.cache-key }}
+          fail-on-cache-miss: true
       - name: The sketch solver's file
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

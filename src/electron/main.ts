@@ -288,7 +288,11 @@ function createWindow(): BrowserWindow {
         else w.close();
       });
   });
-  void w.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
+  // NUOCAD_KERNEL=replicad runs designs on the kernel before NuoCAD's own, until that one goes, as ?kernel=replicad does
+  // in the browser (src/ui/boot.ts).
+  const kernel = process.env["NUOCAD_KERNEL"];
+  if (kernel && kernel !== "replicad") console.error(`NUOCAD_KERNEL is replicad or not set, not ${kernel}: NuoCAD runs on its own kernel`);
+  void w.loadURL((devUrl ?? `${APP_ORIGIN}/index.html`) + (kernel === "replicad" ? "?kernel=replicad" : ""));
   return w;
 }
 

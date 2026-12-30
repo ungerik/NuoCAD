@@ -30,8 +30,12 @@ jobs:
   solver:
     uses: ./.github/workflows/sketch-solver.yml
 
+  # And the app's own code, which some of them run, starts the module that ships.
+  kernel:
+    uses: ./.github/workflows/kernel-module.yml
+
   report:
-    needs: solver
+    needs: [solver, kernel]
     name: module at OCCT's newest release
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -47,6 +51,12 @@ jobs:
           node-version: "26"
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
+      - name: The kernel module
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: kernel/build/module
+          key: ${{ needs.kernel.outputs.cache-key }}
+          fail-on-cache-miss: true
       - name: The sketch solver's file
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

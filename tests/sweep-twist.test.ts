@@ -19,8 +19,8 @@ const volume = (ops: PilotCadOps, body: string) => measured(ops, body).volume_mm
 const state = (ops: PilotCadOps) => (ops as unknown as { state: ReplayState }).state;
 const built = (ops: PilotCadOps, body: string): Body => state(ops).bodies.get(body)!.body;
 const topology = (ops: PilotCadOps, body: string): Topology => state(ops).steps.find((s) => s.stepId === state(ops).bodies.get(body)!.step)!.topology!;
-/** The surface kinds of a body's faces, by OCCT's names. */
-const kinds = (ops: PilotCadOps, body: string) => (built(ops, body) as unknown as { shape: { faces: { geomType: string }[] } }).shape.faces.map((f) => f.geomType);
+/** The surface kinds of a body's faces: plane, cylinder, or OCCT's name of another. */
+const kinds = (ops: PilotCadOps, body: string) => kernel.faceSurfaces(built(ops, body)).map((f) => (f.kind === "other" ? f.type : f.kind));
 const roles = (ops: PilotCadOps, body: string) => topology(ops, body).faces.map((f) => f.role).sort();
 const near = (actual: number, wanted: number, within = 1e-6) => expect(Math.abs(actual - wanted) / wanted).toBeLessThan(within);
 /** The XZ plane with its y up world Z. */
@@ -113,7 +113,7 @@ describe("solid.sweep with a twist", () => {
     sketch(ops, "Bored", "XY", square(ops, 5), circle(ops, 1.5));
     must(ops.solid.sweep({ sketch: "Bored", path_sketch: "P", path: [up], twist: 200, name: "Bored" }, meta(ops, "a bored bar")));
     near(volume(ops, "Bored"), 40 * (100 - 2.25 * Math.PI));
-    expect(kinds(ops, "Bored").filter((k) => k === "CYLINDRE")).toHaveLength(1);
+    expect(kinds(ops, "Bored").filter((k) => k === "cylinder")).toHaveLength(1);
     // Holes that turn with the outline: a square one, and a round one beside the axis.
     sketch(ops, "Tube", "XY", square(ops, 5), square(ops, 3));
     must(ops.solid.sweep({ sketch: "Tube", path_sketch: "P", path: [up], twist: 90, name: "Tube" }, meta(ops, "a square tube")));
@@ -150,7 +150,7 @@ describe("solid.sweep with a twist", () => {
     must(ops.amend(r.feature!, { twist: null } as never, meta(ops, "no twist")));
     expect(ops.foldedSteps().find((s) => s.stepId === r.feature)!.params).not.toHaveProperty("twist");
     expect(reach()).toBeCloseTo(5, 9);
-    expect(new Set(kinds(ops, "Twist"))).toEqual(new Set(["PLANE"]));
+    expect(new Set(kinds(ops, "Twist"))).toEqual(new Set(["plane"]));
     // Taking the twist off is tried first too: here the plain bar no longer reaches the pin its corner cut out of.
     const [id] = sketch(ops, "Pin", "XY", circle(ops, 0.5, 6));
     expect(id).toBeDefined();

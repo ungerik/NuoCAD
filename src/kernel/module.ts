@@ -1,12 +1,13 @@
-// NuoCAD's own kernel module behind the GeometryKernel seam (step KM0, the gate, of
-// docs/plans/2026-12-27-occt-kernel-module.md, and step KM2, the operations). The gate compares its methods with today's
-// adapter (replicad.ts). A method it has not yet is not here, so a call of one fails at once.
+// NuoCAD's own kernel module behind the GeometryKernel seam: the kernel the app, the package and the tests run on since step
+// KM3 (the switch) of docs/plans/2026-12-27-occt-kernel-module.md. The gate compares its methods with those of the kernel
+// before it (replicad.ts), until that one goes.
 // Which request a method is, and what it returns of the answer, is in requests.ts.
 //
 // The operations, their names, refusals and checks are in the module (kernel/ops). Here are only what JavaScript has and
 // the module has not: a body as an object that is freed when nothing holds it, mesh bodies, which are JavaScript's own
 // (meshbody.ts), and the refusals of what JSON cannot carry: a number that is not finite, a word the types do not have.
 
+import type { BodyLedger, KeepsBodies } from "./keeps.js";
 import { applyPoint, determinant } from "../geom/placement.js";
 import { mapMesh, measureMesh, type TriMesh } from "../mesh/trimesh.js";
 import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, type StartModule } from "./client/instance.js";
@@ -70,16 +71,68 @@ const place = (face: number): number => (Number.isInteger(face) && face >= 0 && 
 /** A method and its request, which names the bodies already: whatever is wrong with one of them has been said. */
 interface Asked<M extends Method> { readonly method: M; readonly request: Request }
 
-export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes"> {
+/** Closes the session of a kernel that nobody has any more, as that of a runtime a host dropped. The kernel's bodies went with
+ *  it, and so did its own registry (`gone`), which then frees none of them; this one outlives every kernel. */
+const dropped = new FinalizationRegistry<KernelSession>((session) => session.close());
+
+export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes">, KeepsBodies {
   private readonly session: KernelSession;
   /** What the module calls each body. The body itself says nothing of it. */
   private readonly ids = new WeakMap<Body, BodyId>();
-  private readonly gone: FinalizationRegistry<BodyId>;
+  /** The net below letGo, for bodies that no holder was named for. Null where a test has it switched off. */
+  private readonly gone: FinalizationRegistry<{ readonly id: BodyId; readonly ledger: BodyLedger | null }> | null;
+  /** Whose bodies are being made. */
+  private maker: BodyLedger | null = null;
 
-  /** `trace` as KernelInstance.open has it. */
-  constructor(readonly instance: KernelInstance, options: { readonly trace?: boolean } = {}) {
+  /** `trace` as KernelInstance.open has it. `finalizers: false`: only letGo and close free a body, and only close the session. */
+  constructor(readonly instance: KernelInstance, options: { readonly trace?: boolean; readonly finalizers?: boolean } = {}) {
     const session = (this.session = instance.open(options));
-    this.gone = new FinalizationRegistry((id) => session.release(id));
+    this.gone = options.finalizers === false ? null : new FinalizationRegistry(({ id, ledger }) => {
+      ledger?.live.delete(id.serial);
+      session.release(id);
+    });
+    if (this.gone) dropped.register(this, session);
+  }
+
+  ledger(): BodyLedger {
+    return { live: new Map() };
+  }
+
+  madeFor<T>(ledger: BodyLedger, f: () => T): T {
+    const before = this.maker;
+    this.maker = ledger;
+    try {
+      return f();
+    } finally {
+      this.maker = before;
+    }
+  }
+
+  takeOver(ledger: BodyLedger, bodies: ReadonlySet<Body>): void {
+    for (const body of bodies) {
+      const id = this.ids.get(body);
+      if (id) ledger.live.set(id.serial, id);
+    }
+  }
+
+  letGo(ledger: BodyLedger, held: ReadonlySet<Body>): number {
+    const kept = new Set<number>();
+    for (const body of held) {
+      const id = this.ids.get(body);
+      if (id) kept.add(id.serial);
+    }
+    const before = ledger.live.size;
+    for (const [serial, id] of ledger.live) {
+      if (kept.has(serial)) continue;
+      ledger.live.delete(serial);
+      this.session.release(id);
+    }
+    return before - ledger.live.size;
+  }
+
+  /** Ends the kernel: every body of it is freed, whoever has it. */
+  close(): void {
+    this.session.close();
   }
 
   memoryBytes(): number {
@@ -680,7 +733,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   private body(id: BodyId): Body {
     const body: Body = Object.freeze({ __brand: "Body" as const });
     this.ids.set(body, id);
-    this.gone.register(body, id);
+    this.maker?.live.set(id.serial, id);
+    this.gone?.register(body, { id, ledger: this.maker });
     return body;
   }
 

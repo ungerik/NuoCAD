@@ -56,23 +56,25 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 
 ## Testing
 
-- `bun install --frozen-lockfile` once (network) and `scripts/kernel/sketch-file.sh` (network, or cargo with rustup; once,
-  and again after each change of the sketch solver's sources), then `scripts/test.sh --all`: type check, vitest, app and
-  desktop release builds, doc checks, fixtures; no cargo, no network.
+- `bun install --frozen-lockfile` once (network), `scripts/kernel/sketch-file.sh` (network, or cargo with rustup) and
+  `scripts/kernel/fetch.sh` (network; where no module of the sources is published, `scripts/kernel/dev.sh release`, which
+  needs Docker), each once and again after a change of the sketch solver's or the kernel module's sources, then
+  `scripts/test.sh --all`: type check, vitest, app and desktop release builds, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`, and optional `scripts/test.sh --bench` (BenchCAD STEP-comparison cases, run for changes to `src/kernel/` or `src/ops/replay.ts`).
 - While working, `scripts/test.sh --affected` runs only the vitest files that the branch's changes can affect, committed or
   not (`--since HEAD`: only what is not committed yet; `--list`: only names them), and the whole suite when it cannot tell.
   It is no check before a pull request: `scripts/test.sh --all` still is. It cannot see which files a test opens by path:
   `tests/affected.ts` lists those, so a test that comes to open another file gets it added there.
-- The kernel code (`kernel/`, of which the app uses the sketch solver) has lanes of its own: `scripts/test.sh --kernel` runs every executable
-  `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel module's, `lane-occt.sh`, needs Docker and, once, the
-  network. Run it for a change to `kernel/` (but `sketch/`, `sketch-curves/` and `wasm-sketch/`),
-  `src/kernel/client/`, `src/kernel/generated/`, `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/replicad.ts`,
-  `src/kernel/requests.ts`, `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`,
-  `sketch-build.sh`, `sketch-file.sh`, `newest.sh`, `fetch.sh` and `solver-source.sh`), `licenses/sources.txt`, `tests/kernel-gate/` or `tests/kernel-module/`.
-  CI runs it in `.github/workflows/kernel-occt.yml`; `.github/workflows/kernel-newest.yml` reports weekly on OCCT's newest
-  release, and `.github/workflows/kernel-source.yml` builds the module from its source archive. Publish no module: the
-  first needs the owner's yes (`docs/kernel-api.md`).
+- The app and the tests run on the kernel module and the sketch solver, both built from `kernel/`, which has lanes of its
+  own: `scripts/test.sh --kernel` runs every executable `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel
+  module's, `lane-occt.sh`, needs Docker and, once, the network. Run it for a change to `kernel/` (but `sketch/`,
+  `sketch-curves/` and `wasm-sketch/`), `src/kernel/client/`, `src/kernel/generated/`, `src/kernel/keeps.ts`,
+  `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/replicad.ts`, `src/kernel/requests.ts`,
+  `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `sketch-build.sh`,
+  `sketch-file.sh`, `newest.sh`, `fetch.sh` and `solver-source.sh`), `licenses/sources.txt`, `tests/kernel-gate/` or
+  `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`; `.github/workflows/kernel-newest.yml` reports
+  weekly on OCCT's newest release, and `.github/workflows/kernel-source.yml` builds the module from its source archive.
+  Publish no module without the owner's yes, which each one needs (`docs/kernel-api.md`).
 - The sketch solver's lane, `scripts/kernel/lane-sketch.sh`, is for changes to `src/sketch/`, `kernel/sketch/`,
   `kernel/sketch-curves/`, `kernel/wasm-sketch/`, the sketch requests in `kernel/api/`, `kernel/rust-toolchain.toml`, `kernel/Cargo.toml`,
   `kernel/Cargo.lock`, `kernel/xtask/src/types.rs`, `src/kernel/client/sketch.ts`, `src/kernel/generated/sketch.ts` or `sketch.schema.json` there, and
@@ -88,7 +90,10 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   `kernel/geom-solidcore/src/height.rs` and `side.rs`, with Rust tests of the same inputs and no shared vectors.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
-- CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`), after one that gets the sketch solver's file for them (`sketch-solver.yml`). A failing share runs the same way locally.
+- CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest
+  (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`), after two that get the sketch
+  solver's file (`sketch-solver.yml`) and the kernel module (`kernel-module.yml`) for them. A failing share runs the same
+  way locally.
 - Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,
   `scripts/bench-startup.ts` (first paint to first solid). Compare only runs made side by side on one machine; a faster
   way must give the same answers (the golden sessions, and the old code beside the new one on recorded sketches).

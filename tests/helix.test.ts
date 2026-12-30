@@ -5,7 +5,7 @@ import { getOC } from "replicad";
 import { describe, expect, it } from "vitest";
 import type { Frame, ProfileLoop, Vec2 } from "../src/kernel/types.js";
 import { KernelFailure } from "../src/kernel/types.js";
-import { kernel } from "./support.js";
+import { kernel, onReplicad } from "./support.js";
 
 /** The half-plane through the z axis: section x is the radius, y the height. */
 const AXIAL: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
@@ -72,7 +72,7 @@ describe("screwSweep", () => {
 });
 
 describe("meets", () => {
-  it("tells helical bodies apart by their boxes, without a search of their distance", () => {
+  it("tells helical bodies apart by their boxes, without a search of their distance", onReplicad(() => {
     // 60 and 30 turns 100 mm apart: the search takes over three seconds, and grows with the product of the turns.
     const far: Frame = { ...AXIAL, origin: [100, 0, 0] };
     const a = kernel.screwSweep(circle(1, [10, 0]), AXIAL, Z, 3, 60).body, b = kernel.screwSweep(circle(1, [10, 0]), far, { ...Z, origin: [100, 0, 0] }, 3, 30).body;
@@ -84,5 +84,5 @@ describe("meets", () => {
       oc["BRepExtrema_DistShapeShape"] = search;
     }
     expect(kernel.meets(a, a)).toBe(true);
-  });
+  }));
 });

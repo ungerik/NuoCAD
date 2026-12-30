@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
-import { expectClose, gaussKronrod, kernel, meta, must, solver } from "./support.js";
+import { gaussKronrod } from "./gauss-kronrod.js";
+import { expectClose, kernel, meta, must, onReplicad, solver } from "./support.js";
 
 type P2 = [number, number];
 
@@ -113,7 +114,7 @@ describe("surface.fair", () => {
   // plane is refused by its role (upstream: not a B-spline face) and a face whose held rows are its whole net is left as
   // it is (upstream's held_face); fails_when=the seam or the ends lose their edges, or a plane is faired silently;
   // why_new=T5; seam=ReplicadKernel.fairFaces; no_claim=-.
-  it("fairs a solid's wall and refuses its planes", () => {
+  it("fairs a solid's wall and refuses its planes", onReplicad(() => {
     const ops = new PilotCadOps(kernel, solver);
     const vase = waisted(ops);
     const before = measures(ops, "Vase");
@@ -140,7 +141,7 @@ describe("surface.fair", () => {
     expectClose(after.volume_mm3!, gk.volume, 1e-12 * gk.volume);
     expectClose(after.center_of_mass!, gk.centre, 1e-10);
     expect(stepOf(ops, r.feature).topology!.faces.map((f) => f.role)).toEqual(["side:c1", "start", "end"]);
-  });
+  }));
 
   // Value: protects=every parameter is checked before anything is built, faces must be the body's, and the keys upstream
   // has and NuoCAD names otherwise are refused by name; fails_when=a bad value reaches the kernel; why_new=T5;

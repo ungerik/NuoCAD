@@ -37,7 +37,8 @@ same number, and adds its section at the top of `CHANGELOG.md`, headed `## Unrel
 3. Head the changelog's new sections: above the first, `## v0.2.0 (<date>): <what it brings>`. When there are several
    (pull requests merged without a version), each goes from `##` to `###`, as under `v0.1.0`.
 4. Wait for the checks, then merge. A change to the desktop app's build is worth a run of the release workflow on the
-   branch before: `gh workflow run release.yml --ref <branch>` builds and checks everything and never publishes.
+   branch before: `gh workflow run release.yml --ref <branch>` builds and checks everything and never publishes (it
+   requires a published kernel module for the branch's sources).
 
 The `merge-pr` skill does this by the settings in `.ship-request.json`: a version per pull request, no tag and no release
 of its own, as the merge makes both, and the merged branch deleted.
@@ -46,7 +47,9 @@ of its own, as the merge makes both, and the merged branch deleted.
 
 The `deploy` workflow ([deploy.md](deploy.md)) runs once for each push to `main`, one after the other, none left out:
 
-1. the full checks, and the site's build;
+1. the full checks, and the site's build, on the published kernel module. A merge that changed the kernel's sources stops
+   here until their module is published ([kernel-api.md](kernel-api.md#publishing-a-module)): publish it, then re-run the
+   failed jobs;
 2. the LGPL source archives' release, when `licenses/sources.txt` changed;
 3. **the version**, when `VERSION` names one that is not published: `.github/workflows/release.yml` checks the package,
    builds the desktop apps, and publishes the GitHub release once every file is on it, which also makes the tag on the
@@ -79,7 +82,7 @@ Node 20 first on `PATH`, and update the released version named in `README.md`, `
 `plugins/nuocad/PRIVACY.md`. Node 20 is the oldest the plugin supports: under a newer one npm may lock a package that
 no longer runs on it.
 
-When the MCP SDK, `replicad` or `replicad-opencascadejs` changes between versions, rerun the script with
+When the MCP SDK changes between versions, rerun the script with
 the version in `plugins/nuocad/package.json` and Node 20 first on `PATH` (see `tests/agent-plugin.test.ts`), and
 update the SDK version in `plugins/nuocad/README.md`. `@modelcontextprotocol/server` is bundled into `nuocad-mcp`
 inside the release tarball rather than listed in `plugins/nuocad/package.json`, so bumping it needs a `NOTICE` update

@@ -266,6 +266,8 @@ describe("sketch drag snapping", () => {
 });
 
 describe("vite.config.ts", () => {
+  /** The kernel module's name in the texts below. */
+  const MODULE = "0123456789abcdef";
   // Value: protects=vite.config.ts settings the app depends on: the root at src/ui, the CAD runtime as a module worker
   // (OCCT is an ES module), and OCCT's WASM package kept out of dependency pre-bundling, which would
   // move it away from the .wasm URL the worker passes; fails_when=one of them is dropped (the worker fails to load,
@@ -284,19 +286,21 @@ describe("vite.config.ts", () => {
   // Value: protects=licences.txt names one download per archive of licenses/sources.txt at the release whose tag is
   // lgpl-sources-<12 hex of its sha256>, the names CI uploads; fails_when=a name is parsed from the wrong field, a blank
   // line yields a link, or the tag hash changes; why_new=test.sh checks the tag line only; seam=none; no_claim=the release exists.
-  it("links one source archive per line of sources.txt at the release its hash names", () => {
+  it("links one source archive per line of sources.txt at the release its hash names, and the kernel module's at its own", () => {
     const text = "replicad 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
     const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
     const base = "https://github.com/ungerik/NuoCAD/releases";
-    const lines = lgplSources(text).split("\n");
+    const lines = lgplSources(text, MODULE).split("\n");
     expect(lines.filter((l) => l.includes(base))).toEqual([
       `${base}/tag/${tag}`,
       `  ${base}/download/${tag}/replicad.tar.gz`,
       `  ${base}/download/${tag}/occt.tar.gz`,
+      `${base}/tag/kernel-${MODULE}`,
+      `  ${base}/download/kernel-${MODULE}/nuocad-kernel-${MODULE}-source.tar.gz`,
     ]);
     // The real list: every archive it pins gets its link.
     const real = fs.readFileSync(new URL("../licenses/sources.txt", import.meta.url), "utf8");
-    const names = [...lgplSources(real).matchAll(/\/download\/lgpl-sources-[0-9a-f]{12}\/(\S+)\.tar\.gz$/gm)].map((m) => m[1]);
+    const names = [...lgplSources(real, MODULE).matchAll(/\/download\/lgpl-sources-[0-9a-f]{12}\/(\S+)\.tar\.gz$/gm)].map((m) => m[1]);
     expect(names).toEqual(["replicad", "opencascade-js", "occt"]);
   });
 
@@ -308,15 +312,15 @@ describe("vite.config.ts", () => {
   it("adds the written offer of source after the links only when asked", () => {
     const text = "replicad 66aa https://example.invalid/p\n";
     const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
-    expect(lgplSources(text)).not.toContain("Written offer");
-    const withOffer = lgplSources(text, { offer: true });
-    expect(withOffer.startsWith(lgplSources(text))).toBe(true);
-    expect(withOffer.slice(lgplSources(text).length)).toBe(`\n${sourceOffer(tag)}\n`);
-    const offer = sourceOffer(tag).replace(/\s+/g, " ");
+    expect(lgplSources(text, MODULE)).not.toContain("Written offer");
+    const withOffer = lgplSources(text, MODULE, { offer: true });
+    expect(withOffer.startsWith(lgplSources(text, MODULE))).toBe(true);
+    expect(withOffer.slice(lgplSources(text, MODULE).length)).toBe(`\n${sourceOffer(tag, MODULE)}\n`);
+    const offer = sourceOffer(tag, MODULE).replace(/\s+/g, " ");
     expect(offer).toMatch(/^Written offer of source \(LGPL 2\.1, section 6\(c\)\) /);
     for (const term of ["any person who received NuoCAD from nuocad.com", "complete corresponding machine-readable source code",
       "including any changes made to them for NuoCAD", "no more than the cost of performing this distribution",
-      "at least three years", "contact@unger.software", `name the source release ${tag}.`]) expect(offer).toContain(term);
+      "at least three years", "contact@unger.software", "in NuoCAD's kernel module", `name the source releases kernel-${MODULE} and ${tag}.`]) expect(offer).toContain(term);
   });
 });
 

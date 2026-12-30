@@ -30,7 +30,6 @@ import fs from "node:fs";
 import { parseLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { checkGolden, goldenOf, goldenText, LogPlayer, type Golden } from "../src/ops/player.js";
-import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initSketchSolver } from "../src/sketch/load-solver.js";
 import { AssetStore } from "../src/ops/assets.js";
 import { assetsOf, newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
@@ -54,6 +53,10 @@ function refuse(code: string, what: string): never {
   process.stderr.write(`${code}: ${what}\n`);
   process.exit(1);
 }
+
+/** The kernel that the commands which build run on (NUOCAD_KERNEL, src/runtime/chosen.ts). Loaded by those alone: the others
+ *  work in a checkout that has no kernel module yet. */
+const kernelToRun = async () => (await import("../src/runtime/chosen.js")).chosenKernel();
 
 /** A file's or unpacked project directory's project, read as Open reads it. */
 function readFile(file: string): { project: Project; zip: boolean; isDirectory: boolean } {
@@ -98,7 +101,7 @@ if (cmd === "record") {
   } catch (e) {
     usage(`cannot read ${file}: ${errorText(e)}`);
   }
-  const [kernel, solver] = await Promise.all([initReplicadKernel(), initSketchSolver()]);
+  const [kernel, solver] = await Promise.all([kernelToRun(), initSketchSolver()]);
   const r = recordCalls(kernel, solver, calls);
   if (!r.ok) refuse("E_RECORD_CALL", `${file}: ${r.what}`);
   const out = file.replace(/\.calls\.json$/, ".nuocad");
@@ -254,7 +257,7 @@ function goldenPath(file: string): string {
 }
 
 if (cmd === "golden" || cmd === "replay") {
-  const [kernel, solver] = await Promise.all([initReplicadKernel(), initSketchSolver()]);
+  const [kernel, solver] = await Promise.all([kernelToRun(), initSketchSolver()]);
   // The assets its steps name (canvas images, STEP files), as Open loads them.
   const player = new LogPlayer(kernel, solver, storeOf(assetsOf(project)));
   const entries = parsed.log.entries.map((r) => r.entry);

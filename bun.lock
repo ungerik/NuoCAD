@@ -56,6 +56,8 @@
         "@react-three/fiber",
         "react",
         "react-dom",
+        "replicad",
+        "replicad-opencascadejs",
         "three",
       ],
     },

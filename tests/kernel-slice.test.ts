@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { GapResult } from "../src/ops/commands/inspect.gap.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { KernelFailure, type Frame, type RoledBody, type Topology, type Vec3 } from "../src/kernel/types.js";
+import { type Frame, type RoledBody, type Topology, type Vec3 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 const at = (origin: Vec3): Frame => ({ origin, xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
@@ -32,7 +32,7 @@ describe("a face that stays through the steps between", () => {
     expect(kernel.faceStays(joined.body!, boss, plate.body, top!, between)).toBe(false);
     // With no body between, a part in common is enough.
     expect(kernel.faceStays(joined.body!, boss, plate.body, top!, [])).toBe(true);
-    expect(() => kernel.faceStays(joined.body!, 99, plate.body, top!, [])).toThrow(new KernelFailure("faceStays", "no such face", "face 99 of one body on faces of 1 others"));
+    expect(() => kernel.faceStays(joined.body!, 99, plate.body, top!, [])).toThrow(expect.objectContaining({ name: "Error", operation: "faceStays", detail: "no such face", inputSummary: "face 99 of one body on faces of 1 others" }));
     expect(() => kernel.faceStays(joined.body!, half, plate.body, 99, [])).toThrow("faceStays: no such face");
   });
 

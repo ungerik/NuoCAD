@@ -4,6 +4,8 @@
 
 import type { Body, DisplayTessellation, FaceInfo, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
+import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.js";
+import { heldBodies } from "../ops/held.js";
 import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
@@ -31,6 +33,11 @@ import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTes
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
 const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+
+/** When the runtime looks for bodies to free (CadRuntime.tidy): with this many more than twice what the last look left, or
+ *  this much more memory taken. A look at a demo takes less than half a millisecond, and grows with the design. */
+const SPARE_BODIES = 32;
+const SPARE_BYTES = 64 * 2 ** 20;
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -83,6 +90,8 @@ export class CadRuntime {
   private converted: { readonly log: string; readonly assets: Readonly<Record<string, Uint8Array>>; readonly ops: PilotCadOps } | null = null;
   /** Counts the files watched in replays. */
   private watched = 0;
+  /** The kernel's bodies made for this runtime, once it has loaded, and what the last look at them left (tidy). */
+  private bodies: { readonly ledger: BodyLedger; left: number; memory: number; document: number } | null = null;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -171,8 +180,9 @@ export class CadRuntime {
     const views = [this._ops, this.viewFor(session)];
     for (const o of views) o.lookClipboard = given;
     let res: Response;
+    const keeper = keepsBodies(this.kernel);
     try {
-      res = this.answer(req, session);
+      res = keeper ? keeper.madeFor(this.ledgerOf(keeper), () => this.answer(req, session)) : this.answer(req, session);
     } catch (e) {
       this.forgetHeld(session); // what the client holds is unknown now
       res = { kind: "failed", error: internal(errorText(e)) };
@@ -181,7 +191,25 @@ export class CadRuntime {
     if (copied) session.lookClipboard = copied.lookClipboard;
     const after = this.changeKey;
     if (after.revision !== before.revision || after.document !== before.document || after.section !== before.section) this.pushExcept(session, { kind: "revision", ...after });
+    this.tidy();
     return res;
+  }
+
+  private ledgerOf(keeper: KeepsBodies): BodyLedger {
+    return (this.bodies ??= { ledger: keeper.ledger(), left: 0, memory: this.kernel.memoryBytes(), document: this.documents }).ledger;
+  }
+
+  /** Frees the bodies that nothing of this runtime reaches any more: at once after another document took the open one's
+   *  place, else when many came or the kernel's memory grew. A body lies in the module's memory, where the garbage collector
+   *  does not see how much it stands for, so waiting for its finalizer can be far too long. `now`: whatever came. What a
+   *  request answered holds no body, so between two requests everything held is reached from here. */
+  tidy(now = false): void {
+    const keeper = keepsBodies(this.kernel), had = this.bodies;
+    if (!keeper || !had) return;
+    const { live } = had.ledger, memory = this.kernel.memoryBytes();
+    if (!now && had.document === this.documents && live.size <= 2 * had.left + SPARE_BODIES && memory - had.memory < SPARE_BYTES) return;
+    keeper.letGo(had.ledger, heldBodies([this._ops, this.replay, this.converted], [this.kernel, this.solver]));
+    Object.assign(had, { left: live.size, memory, document: this.documents });
   }
 
   /** Puts another document in place of the open one, for `session`. */
@@ -207,6 +235,9 @@ export class CadRuntime {
       const log = serializeLog(ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString());
       const assets = Object.fromEntries(ops.assets.pick(ops.assetNames()));
       this.converted = { log, assets, ops };
+      // Made between other requests, so for none: they go with this design from here on.
+      const keeper = keepsBodies(this.kernel);
+      keeper?.takeOver(this.ledgerOf(keeper), heldBodies([ops], [this.kernel, this.solver]));
       return { kind: "design.converted", ok: true, log, assets, report, over };
     } catch (e) {
       return { kind: "failed", error: internal(errorText(e)) };

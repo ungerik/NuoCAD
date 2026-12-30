@@ -433,7 +433,7 @@ local agent      Claude Code / local Codex / Claude Desktop
        └─ Electron app: built-in MCP listener → narrow main/preload/renderer IPC
             ↓
        shared UI runtime: transport-agnostic op registry, active document,
-         replay, replicad/OCCT worker, evaluations and assertions
+         replay, OCCT kernel and sketch solver in a worker, evaluations and assertions
             └─ authenticated document-entry sync → NuoCAD server
 ```
 

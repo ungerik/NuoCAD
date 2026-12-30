@@ -29,7 +29,7 @@ import { REGISTRY } from "../src/ops/commands/index.js";
 import { object, validate } from "../src/ops/schema.js";
 import { CadRuntime, type RuntimeSession } from "../src/runtime/runtime.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type ProjectBounds } from "../src/project/container.js";
-import { box, kernel, meta, must, refused, solver } from "./support.js";
+import { box, kernel, meta, must, onReplicad, refused, solver } from "./support.js";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -747,7 +747,7 @@ describe("file.insert_step", () => {
   // the reader placed or turned and it loses its name; why_new=the final read-only review of PR #66 (quadratic name
   // matching in stepEntities); seam=ReplicadKernel.readStep's stepEntities and partnerHash, counted on the OCCT
   // prototype; no_claim=the time a read takes (measured, not tested: it depends on the machine).
-  it("pairs each solid with its entity in one IsPartner check per solid", () => {
+  it("pairs each solid with its entity in one IsPartner check per solid", onReplicad(() => {
     const sketch = emptySketch();
     const corners = [[0, 0], [8, 0], [8, 8], [0, 8]].map((p) => addPoint(sketch, p as [number, number]).id);
     corners.forEach((p, k) => addLine(sketch, p, corners[(k + 1) % 4]!));
@@ -772,13 +772,13 @@ describe("file.insert_step", () => {
     const named = readStepText(new TextEncoder().encode(text)).named;
     expect(read.shapes.map((x) => named.get(x.entity!))).toEqual(bodies.map((b) => b.name));
     expect(checks).toBe(count);
-  });
+  }));
 
   // Value: protects=a solid an assembly places by a transform keeps its own name: the reader's placed solid and the
   // entity's bare one hash alike; fails_when=partnerHash hashes the shape with its location, so each placed solid finds
   // no entity and takes the fallback name; why_new=the grid test's solids sit unplaced in one part; seam=none (XCAF
   // writes the assembly, file.insert_step reads it); no_claim=a reversed instance (orientation) and one part placed twice.
-  it("names each solid an assembly places after its own entity", () => {
+  it("names each solid an assembly places after its own entity", onReplicad(() => {
     // OCCT's own XCAF calls, which the kernel does not wrap: the test writes the assembly as another CAD system would.
     const o = getOC() as unknown as Record<string, any>;
     const sketch = emptySketch();
@@ -820,7 +820,7 @@ describe("file.insert_step", () => {
     const { ops, asset } = withAsset(step);
     must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the rig")));
     expect(bodies(ops).sort()).toEqual([["Short", 320], ["Tall", 576]]);
-  });
+  }));
 
   // Value: protects=an import while a sketch is being edited is refused, file.import_body as Disabled and file.insert_step
   // as a whole unit, landing nothing and leaving the sketch open (the app disables Insert STEP then; an agent may still

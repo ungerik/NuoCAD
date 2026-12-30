@@ -30,6 +30,8 @@ import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, historyOf, LogPlayer, type Fingerprint, type Golden } from "../src/ops/player.js";
 import { AssetStore } from "../src/ops/assets.js";
+import { heldBodies } from "../src/ops/held.js";
+import { keepsBodies } from "../src/kernel/keeps.js";
 import { assetsOf, readProject, writeProject } from "../src/project/container.js";
 import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
@@ -71,6 +73,27 @@ export function designDiff(want: Fingerprint, got: Fingerprint): string[] {
   return compareFingerprints({ ...want, revision: 0, head: 0 }, { ...got, revision: 0, head: 0 });
 }
 
+/** Runs steps that build, and after each frees every body that `roots` no longer reach, as the app's runtime does now and
+ *  then (CadRuntime.tidy): a body freed while something still has it fails the step that asks for it. */
+function tidying(roots: () => readonly unknown[]): <T>(step: () => T) => T {
+  const keeper = keepsBodies(kernel), ledger = keeper?.ledger();
+  return (step) => {
+    if (!keeper || !ledger) return step();
+    const made = keeper.madeFor(ledger, step);
+    keeper.letGo(ledger, heldBodies([...roots(), made], [kernel, solver]));
+    return made;
+  };
+}
+
+/** A player that keeps no body it needs no longer. */
+class TidyPlayer extends LogPlayer {
+  private readonly tidied = tidying(() => [this]);
+
+  override at(entries: readonly Entry[], upTo: number): PilotCadOps {
+    return this.tidied(() => super.at(entries, upTo));
+  }
+}
+
 /** What a check of one recording is: its test title, and the test, which reads the recording at `file` itself. `when`
  *  says which recordings it has something to check on: a calls file to record again, a step the final design left out. */
 export interface Check {
@@ -105,7 +128,7 @@ export const CHECKS = {
     title: "builds what it recorded, entry by entry",
     run: (file) => {
       const { entries, golden, assets } = load(file);
-      const failed = checkGolden(new LogPlayer(kernel, solver, assets), entries, golden);
+      const failed = checkGolden(new TidyPlayer(kernel, solver, assets), entries, golden);
       expect(failed, failed ?? "").toBeNull();
     },
   },
@@ -124,7 +147,7 @@ export const CHECKS = {
     run: (file) => {
       const { entries, golden, assets } = load(file);
       // On a fresh player, so its first step, the whole log, is the cold build.
-      const player = new LogPlayer(kernel, solver, assets);
+      const player = new TidyPlayer(kernel, solver, assets);
       for (let k = entries.length; k >= 1; k--) {
         const diff = compareFingerprints(golden.entries[k - 1]!.fingerprint, fingerprint(player.at(entries, k)), golden.tolerances);
         expect(diff, `stepping back, entry ${k - 1} ("${entries[k - 1]!.intent}")`).toEqual([]);
@@ -144,11 +167,13 @@ export const CHECKS = {
     title: "undoes every step and redoes them all back to the same design",
     run: (file) => {
       const { entries, golden, assets } = load(file);
-      const ops = PilotCadOps.fromEntries(kernel, solver, entries, { assets });
+      let ops: PilotCadOps | undefined;
+      const tidied = tidying(() => [ops]);
+      ops = tidied(() => PilotCadOps.fromEntries(kernel, solver, entries, { assets }));
       let n = 0;
-      while (ops.getState().head >= 0) must(ops.undo(meta(ops, `undo ${++n}`)));
+      while (ops.getState().head >= 0) tidied(() => must(ops!.undo(meta(ops!, `undo ${++n}`))));
       expect([ops.getState().bodies.length, ops.getState().steps.length]).toEqual([0, 0]);
-      for (let i = 0; i < n; i++) must(ops.redo(meta(ops, `redo ${i + 1}`)));
+      for (let i = 0; i < n; i++) tidied(() => must(ops!.redo(meta(ops!, `redo ${i + 1}`))));
       expect(ops.redo(meta(ops, "one redo too many")).ok).toBe(false);
       expect(designDiff(golden.entries.at(-1)!.fingerprint, fingerprint(ops))).toEqual([]);
     },
@@ -159,7 +184,7 @@ export const CHECKS = {
     timeout: 180_000,
     run: (file) => {
       const { entries, assets } = load(file);
-      const player = new LogPlayer(kernel, solver, assets);
+      const player = new TidyPlayer(kernel, solver, assets);
       const op = (command: string, sketch: string): Entry => ({ kind: "op", stepId: `reopened-${command}`, intent: "opened again", operationId: `reopened-${command}`, at: "2026-12-27T00:00:00.000Z", command, params: { sketch } });
       const recorded = player.at(entries, entries.length);
       // A recording that ends in an open sketch: only one can be open, so that one is finished first.
@@ -188,6 +213,7 @@ export const CHECKS = {
       const rt = new CadRuntime(kernel, solver);
       const r = rt.handle({ kind: "open", log: project.log, assets: assetsOf(project) });
       expect(r.kind === "opened" && r.ok).toBe(true);
+      rt.tidy(true);
       expect(r.kind === "opened" && r.ok && r.warnings.filter((w) => w.startsWith("E_ASSET"))).toEqual([]);
       expect(compareFingerprints(golden.entries.at(-1)!.fingerprint, fingerprint(rt.ops), golden.tolerances)).toEqual([]);
       // Each body once, at its first place: a component placed more than once is drawn once per place (step A1).
