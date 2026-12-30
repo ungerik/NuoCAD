@@ -82,6 +82,7 @@ export function edgeMeant(place: EdgePlace, mates: readonly EdgeMate[], on: (at:
   const by = place.by ?? [], not = place.not ?? [];
   const all = mates.map((_, k) => k), shares = (k: number) => by.some((x) => mates[k]!.ends.has(x)), beside = (k: number) => not.some((x) => mates[k]!.ends.has(x));
   // The only one left may be another than the one picked: that one can be cut away whole, and another grow to its middle.
+  // So a middle piece whose slots are all gone is asked for too.
   if (mates.length === 1) return place.of === 1 || shares(0) || !beside(0) ? 0 : null;
   // Ending at every face it ended at and at none only others did; else at one of them, or, a piece later cuts left in the
   // middle, at none of either.

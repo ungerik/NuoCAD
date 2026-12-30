@@ -244,6 +244,73 @@ describe("an amend that names a blend's edges", () => {
     }
   });
 
+  it("leaves the record of the picks it does not ask about as it was, so a later cut finds the same piece", () => {
+    const [byAmend, byAnswer] = [true, false].map((amend) => {
+      const { ops, sketch, cut } = plate(), back = pick(ops, cut, [31, 30, 10]), front = pick(ops, cut, [31, 0, 10]);
+      const b = run(ops, "solid.fillet", { edges: [back, front], radius: 1 }).feature!;
+      const cuts = (...boxes: number[][]) => {
+        run(ops, "sketch.edit", { sketch });
+        for (const [x0, y0, x1, y1] of boxes) run(ops, "sketch.rectangle.two_point", { p0: [x0, y0], p1: [x1, y1] });
+        run(ops, "sketch.finish", {});
+      };
+      cuts([6, -5, 8, 35], [34, -5, 36, 5], [21, 20, 45, 35]);
+      const left = pick(ops, cut, [3, 30, 10]);
+      if (amend) must(ops.amend(b, { edges: [left, front] }, meta(ops, "the left one")));
+      else must(ops.resolve(step(ops, b).conflict!.conflictKey, { rebind: left }, meta(ops, "the left one")));
+      cuts([29, -5, 30, 5]);
+      expect(step(ops, b).status, step(ops, b).error).toBe("ok");
+      return total(ops);
+    });
+    expect(byAmend).toBeCloseTo(byAnswer!, 6);
+  });
+
+  it("counts a kept pick and the edge asked about once where they are one, in either order", () => {
+    for (const turned of [false, true]) {
+      const { ops, cut } = plate(), picks = [pick(ops, cut, [31, 30, 10]), pick(ops, cut, [9, 30, 10])];
+      if (turned) picks.reverse();
+      const b = run(ops, "solid.fillet", { edges: picks, radius: 1 }).feature!;
+      run(ops, "parameters.change", { name: "at", expression: "0 mm" });
+      expect(step(ops, b).status).toBe("conflict");
+      const sharp = total(ops), r = must(ops.amend(b, { edges: [...picks, pick(ops, cut, [22, 0, 10])] }, meta(ops, "the front too")));
+      expect(r.warnings.join("\n")).toContain("asked which edge");
+      expect((ops.foldedSteps().find((s) => s.stepId === b)!.params["edges"] as unknown[]).length).toBe(2);
+      expectVolume(ops, b, sharp - (1 - Math.PI / 4) * 72);
+    }
+  });
+
+  it("counts two picks an edit has merged once by their recorded names too, beside another", () => {
+    const { ops, cut, slot, sketch } = plate(), picks = [pick(ops, cut, [9, 30, 10]), pick(ops, cut, [31, 30, 10])], b = run(ops, "solid.fillet", { edges: picks, radius: 1 }).feature!;
+    // The slot ends before the back edge, which is whole again.
+    run(ops, "sketch.edit", { sketch });
+    run(ops, "sketch.delete", { entities: slot });
+    run(ops, "sketch.rectangle.two_point", { p0: [18, -5], p1: [22, 25] });
+    run(ops, "sketch.finish", {});
+    expect(step(ops, b).status, step(ops, b).error).toBe("ok");
+    const before = total(ops);
+    must(ops.amend(b, { edges: [...picks, pick(ops, cut, [31, 0, 10])] }, meta(ops, "the front too")));
+    expectVolume(ops, b, before - (1 - Math.PI / 4) * 18);
+  });
+
+  it("says so where the edge asked about is sent as it is shown: an index pick, and one answered before", () => {
+    for (const index of [true, false]) {
+      const { ops, cut } = plate(), e = edgeAt(ops, cut, [31, 30, 10]);
+      const b = run(ops, "solid.fillet", { edges: [index ? { step: cut, index: e.index } : { step: cut, role: e.role }], radius: 1 }).feature!;
+      slots(ops, 36);
+      run(ops, "parameters.change", { name: "at", expression: "30 mm" });
+      if (!index) {
+        // Answered with the left piece, which is cut away then: the answer is what the step asks about now.
+        must(ops.resolve(step(ops, b).conflict!.conflictKey, { rebind: pick(ops, cut, [15, 30, 10]) }, meta(ops, "the left one")));
+        run(ops, "sketch.edit", { sketch: ops.getState().steps.find((x) => x.command === "sketch.create")!.stepId });
+        run(ops, "sketch.rectangle.two_point", { p0: [-5, 20], p1: [31, 35] });
+        run(ops, "sketch.finish", {});
+      }
+      expect(step(ops, b).status).toBe("conflict");
+      const { picks, params } = ops.foldedSteps().find((s) => s.stepId === b)!;
+      const r = must(ops.amend(b, { edges: picks ?? params["edges"], radius: 1 }, meta(ops, "as shown"), { current_names: true }));
+      expect(r.warnings, `${index}`).toEqual([expect.stringContaining("asked which edge")]);
+    }
+  });
+
   it("reads the recorded list sent back as recorded, though one of its names is another pick's now", () => {
     const { ops, cut } = plate(new PilotCadOps(kernel, solver), 18);
     slots(ops, 10);
