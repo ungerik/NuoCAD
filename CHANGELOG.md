@@ -27,6 +27,8 @@ replicad. `docs/kernel-km3-switch.md` is the report.
 - **For work on NuoCAD:** a checkout needs the built kernel module, once for each change of its sources:
   `scripts/kernel/fetch.sh`, or `scripts/kernel/dev.sh release` where none is published. A deploy and a release take a
   published module only.
+- **Two pictures of the kernels:** `docs/kernel-overview.md` shows which kernels and which solver there are, how they are
+  layered and what their API looks like.
 - **Comparing the two kernels** (`KERNEL=both`) takes the colours in an assembly's STEP file in any order, as OpenCascade
   writes them in one that changes from run to run.
 

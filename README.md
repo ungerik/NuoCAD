@@ -335,6 +335,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [docs/design-links.md](docs/design-links.md) | Sharing a design, linking to a demo, playback and presentation options, and hosting a design file |
 | [docs/rust-kernel-research.md](docs/rust-kernel-research.md) | Findings on a Rust kernel for NuoCAD: porting OpenCascade or wrapping it, gaps in the kernel, crashes, solidcore and other Rust kernels, OpenCascade as a project, the sketch solver PlaneGCS (NuoCAD's until 2026-12-28) and upstream's Rust solver, the LGPL, the toolchain |
 | [docs/kernel-gate-km0.md](docs/kernel-gate-km0.md) | Gate KM0 (the kernel gate) report: a slice of NuoCAD's own OpenCascade module in `kernel/` built and measured against the adapter it has replaced since |
+| [docs/kernel-overview.md](docs/kernel-overview.md) | Two pictures: which kernels and which solver NuoCAD computes with and how they are layered, and what their API looks like |
 | [docs/kernel-api.md](docs/kernel-api.md) | The API of that module: requests, bodies, failures, what JSON cannot carry, and how a module is named, fetched and published |
 | [docs/kernel-km2-rounds.md](docs/kernel-km2-rounds.md) | Step KM2 (rounds and walls) report: fillet, full round, chamfer, shell, draft, offset of faces and thicken in the kernel module, compared with today's adapter |
 | [docs/kernel-km2-solids.md](docs/kernel-km2-solids.md) | Step KM2's (moving the operations) first family, solids and reads, moved into the module: what was compared, differences, projected size and the build for tests |

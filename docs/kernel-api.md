@@ -5,6 +5,8 @@ is asked and what it answers. The types say most of it: they are written in Rust
 and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types and the JSON Schemas in
 [`src/kernel/generated/`](../src/kernel/generated/api.ts) from them. This document says what types cannot.
 
+[kernel-overview.md](kernel-overview.md) shows the layers and the API in two pictures.
+
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). The app still runs on replicad. The
 types cover every operation, and since step KM2 (moving the operations) the module has all 75 methods (`MODULE_METHODS` in
 [`src/kernel/module.ts`](../src/kernel/module.ts)) and the session's three. They were moved family by family, each with a

@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1326" width="1200" height="1326" role="img" aria-labelledby="t d">
+  <title id="t">NuoCAD&#x27;s kernels and solver, layer by layer</title>
+  <desc id="d">The app, AI agents and embedding programs ask the CAD runtime. It calls two TypeScript interfaces. GeometryKernel leads to nuocad-kernel.wasm: a Rust kernel over a C++ shim over OpenCascade. SketchSolver leads to nuocad-sketch.wasm: solidcraft&#x27;s Rust sketch solver. Both files share the API in kernel/api. Mesh bodies stay in TypeScript, and replicad remains selectable until step KM4 (removing replicad).</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; fill: #1f2933; }
+    .title { font-size: 28px; font-weight: 700; } .sub { font-size: 17px; fill: #52606d; }
+    .name { font-size: 17px; font-weight: 700; } .path, .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+    .path { fill: #52606d; } .count { font-size: 22px; font-weight: 700; } .right { text-anchor: end; } .mid { text-anchor: middle; }
+    rect { stroke-width: 1.5; } .page { fill: #fbfbf9; stroke: #d9dde2; }
+    .ts { fill: #e3effc; stroke: #3b7dd8; } .rust { fill: #fdebdc; stroke: #d2691e; } .cpp { fill: #ece6fa; stroke: #7a5cc7; }
+    .file { fill: #ffffff; stroke: #52606d; } .plain { fill: #ffffff; stroke: #b8c0c9; } .bad { fill: #fdeceb; stroke: #c9453c; }
+    .foreign { stroke-width: 4; } .old { stroke-dasharray: 7 5; fill: #f1f2f4; stroke: #7b8794; }
+    .line { stroke: #3e4c59; stroke-width: 2; fill: none; marker-end: url(#tip); }
+  </style>
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#3e4c59"/></marker></defs>
+  <rect x="1" y="1" width="1198" height="1324" rx="12" class="page"/>
+  <text x="40" y="52" class="title">NuoCAD's kernels and solver, layer by layer</text>
+  <text x="40" y="80" class="sub">Solids and sketches are computed by two separate WebAssembly files with one API in front of them.</text>
+
+  <!-- Legend -->
+  <rect x="40" y="100" width="22" height="16" rx="3" class="ts"/>
+  <text x="70" y="113">TypeScript</text>
+  <rect x="170" y="100" width="22" height="16" rx="3" class="rust"/>
+  <text x="200" y="113">Rust</text>
+  <rect x="260" y="100" width="22" height="16" rx="3" class="cpp"/>
+  <text x="290" y="113">C++</text>
+  <rect x="345" y="100" width="22" height="16" rx="3" class="plain foreign"/>
+  <text x="375" y="113">thick border: another project's code</text>
+  <rect x="645" y="100" width="22" height="16" rx="3" class="old"/>
+  <text x="675" y="113">dashed: goes with step KM4 (removing replicad)</text>
+
+  <!-- Who asks -->
+  <rect x="40" y="136" width="360" height="56" rx="8" class="ts"/>
+  <text x="54" y="161" class="name">The app</text>
+  <text x="54" y="181" class="path">src/ui</text>
+  <rect x="420" y="136" width="360" height="56" rx="8" class="ts"/>
+  <text x="434" y="161" class="name">AI agents, over MCP</text>
+  <text x="434" y="181" class="path">src/mcp</text>
+  <rect x="800" y="136" width="360" height="56" rx="8" class="ts"/>
+  <text x="814" y="161" class="name">Programs that embed NuoCAD</text>
+  <text x="814" y="181" class="path">package nuocad, src/lib</text>
+  <path d="M220 192 L220 218" class="line"/>
+  <path d="M600 192 L600 218" class="line"/>
+  <path d="M980 192 L980 218" class="line"/>
+
+  <!-- The runtime -->
+  <rect x="40" y="220" width="1120" height="82" rx="8" class="ts"/>
+  <text x="54" y="245" class="name">CAD runtime: commands and replay</text>
+  <text x="54" y="265" class="path">src/runtime, src/ops</text>
+  <text x="54" y="287">Keeps a design as a list of steps and builds it by replaying them. In the app it runs in a Web Worker, beside the page.</text>
+  <path d="M400 302 L400 332" class="line"/>
+  <path d="M972 302 L972 332" class="line"/>
+
+  <!-- The interfaces the runtime calls -->
+  <rect x="40" y="334" width="720" height="54" rx="8" class="ts"/>
+  <text x="54" y="359" class="name">GeometryKernel: solids and surfaces, 76 methods</text>
+  <text x="54" y="379" class="path">src/kernel/types.ts</text>
+  <rect x="784" y="334" width="376" height="54" rx="8" class="ts"/>
+  <text x="798" y="359" class="name">SketchSolver: 2D sketches, 3 methods</text>
+  <text x="798" y="379" class="path">src/sketch/solver.ts</text>
+  <path d="M393 388 L393 416" class="line"/>
+  <path d="M653 388 L653 416" class="line"/>
+  <path d="M972 388 L972 416" class="line"/>
+
+  <!-- What stands behind them in TypeScript -->
+  <rect x="40" y="418" width="196" height="190" rx="8" class="ts"/>
+  <text x="54" y="443" class="name">Mesh bodies</text>
+  <text x="54" y="463" class="path">src/mesh,</text>
+  <text x="54" y="480" class="path">src/kernel/meshbody.ts</text>
+  <text x="54" y="502">Imported triangles</text>
+  <text x="54" y="522">stay in TypeScript.</text>
+  <text x="54" y="542">They enter the kernel</text>
+  <text x="54" y="562">only for STEP files</text>
+  <text x="54" y="582">and meshToSolid.</text>
+  <path d="M258 460 L238 460" class="line"/>
+  <rect x="260" y="418" width="266" height="86" rx="8" class="ts"/>
+  <text x="274" y="443" class="name">ModuleKernel</text>
+  <text x="274" y="463" class="path">src/kernel/module.ts</text>
+  <text x="274" y="485">Turns methods into requests.</text>
+  <rect x="260" y="532" width="266" height="76" rx="8" class="ts"/>
+  <text x="274" y="557" class="name">Client</text>
+  <text x="274" y="577" class="path">src/kernel/client</text>
+  <text x="274" y="599">Sessions; copies answers out.</text>
+  <rect x="546" y="418" width="214" height="190" rx="8" class="old"/>
+  <text x="560" y="443" class="name">replicad</text>
+  <text x="560" y="463" class="path">src/kernel/replicad.ts</text>
+  <text x="560" y="485">The kernel before, with</text>
+  <text x="560" y="505">an OpenCascade build of</text>
+  <text x="560" y="525">its own. Only on</text>
+  <text x="560" y="545">request:</text>
+  <text x="560" y="565">?kernel=replicad</text>
+  <rect x="784" y="418" width="376" height="86" rx="8" class="ts"/>
+  <text x="798" y="443" class="name">KernelSolver</text>
+  <text x="798" y="463" class="path">src/sketch/kernel-solver.ts</text>
+  <text x="798" y="485">Turns a sketch into a request.</text>
+  <rect x="784" y="532" width="376" height="76" rx="8" class="ts"/>
+  <text x="798" y="557" class="name">Client</text>
+  <text x="798" y="577" class="path">src/kernel/client/sketch.ts</text>
+  <text x="798" y="599">Runs the request; starts anew after a crash.</text>
+  <path d="M393 504 L393 530" class="line"/>
+  <path d="M972 504 L972 530" class="line"/>
+  <path d="M393 608 L393 640" class="line"/>
+  <path d="M972 608 L972 640" class="line"/>
+
+  <!-- The API both files share -->
+  <rect x="40" y="642" width="1120" height="60" rx="8" class="rust"/>
+  <text x="54" y="667" class="name">One API: requests, answers and failures as data</text>
+  <text x="54" y="690">Rust types in kernel/api, from which the TypeScript types and JSON Schemas in src/kernel/generated are written. JSON, with large arrays beside it.</text>
+  <path d="M393 702 L393 730" class="line"/>
+  <path d="M972 702 L972 730" class="line"/>
+
+  <!-- The WebAssembly file for solids -->
+  <rect x="40" y="732" width="720" height="540" rx="12" class="file"/>
+  <text x="60" y="760" class="name">nuocad-kernel.wasm</text>
+  <text x="740" y="760" class="right">23 MB, 5.2 MB as sent (Brotli)</text>
+  <rect x="60" y="776" width="680" height="54" rx="8" class="rust"/>
+  <text x="74" y="801" class="name">Entry: what JavaScript calls</text>
+  <text x="74" y="821" class="path">kernel/wasm</text>
+  <path d="M400 830 L400 852" class="line"/>
+  <rect x="60" y="854" width="680" height="80" rx="8" class="rust"/>
+  <text x="74" y="879" class="name">Operations</text>
+  <text x="74" y="899" class="path">kernel/ops</text>
+  <text x="74" y="921">Name each face, edge and corner, refuse impossible input, check what was built.</text>
+  <path d="M220 934 L220 960" class="line"/>
+  <path d="M575 934 L575 960" class="line"/>
+  <rect x="60" y="962" width="320" height="118" rx="8" class="rust"/>
+  <text x="74" y="987" class="name">NuoCAD's own geometry</text>
+  <text x="74" y="1007" class="path">kernel/geom</text>
+  <text x="74" y="1029">Profiles, coils, twisted sections,</text>
+  <text x="74" y="1049">mitred corners, fairing, meshes, the</text>
+  <text x="74" y="1069">text of STEP files.</text>
+  <rect x="60" y="1100" width="320" height="154" rx="8" class="rust"/>
+  <text x="74" y="1125" class="name">Geometry after solidcore</text>
+  <text x="74" y="1145" class="path">kernel/geom-solidcore</text>
+  <text x="74" y="1167">Follows upstream solidcraft's geometry</text>
+  <text x="74" y="1187">kernel: closing tapers, paths in</text>
+  <text x="74" y="1207">space, filling a closed loop, matching</text>
+  <text x="74" y="1227">surfaces.</text>
+  <rect x="410" y="962" width="330" height="64" rx="8" class="rust"/>
+  <text x="424" y="987" class="name">Safe calls into C++</text>
+  <text x="424" y="1007" class="path">kernel/occt/src</text>
+  <path d="M575 1026 L575 1050" class="line"/>
+  <rect x="410" y="1052" width="330" height="64" rx="8" class="cpp"/>
+  <text x="424" y="1077" class="name">C++ shim</text>
+  <text x="424" y="1097" class="path">kernel/occt/shim</text>
+  <path d="M575 1116 L575 1140" class="line"/>
+  <rect x="410" y="1142" width="330" height="112" rx="8" class="cpp foreign"/>
+  <text x="424" y="1167" class="name">OpenCascade (OCCT) 8.0.1</text>
+  <text x="424" y="1187" class="path">LGPL 2.1, with 6 patches in</text>
+  <text x="424" y="1204" class="path">kernel/occt</text>
+  <text x="424" y="1226">Booleans, fillets, sweeps, surfaces,</text>
+  <text x="424" y="1246">sections, meshing, STEP.</text>
+
+  <!-- The WebAssembly file for sketches -->
+  <rect x="784" y="732" width="376" height="540" rx="12" class="file"/>
+  <text x="804" y="760" class="name">nuocad-sketch.wasm</text>
+  <text x="1140" y="760" class="right">1.6 MB</text>
+  <rect x="804" y="776" width="336" height="54" rx="8" class="rust"/>
+  <text x="818" y="801" class="name">Entry</text>
+  <text x="818" y="821" class="path">kernel/wasm-sketch</text>
+  <path d="M972 830 L972 852" class="line"/>
+  <rect x="804" y="854" width="336" height="102" rx="8" class="rust"/>
+  <text x="818" y="879" class="name">Sketch requests</text>
+  <text x="818" y="899" class="path">kernel/sketch</text>
+  <text x="818" y="921">Hands each request to the solver and</text>
+  <text x="818" y="941">writes its answer.</text>
+  <path d="M972 956 L972 980" class="line"/>
+  <rect x="804" y="982" width="336" height="122" rx="8" class="rust foreign"/>
+  <text x="818" y="1007" class="name">solidcraft's sketch solver</text>
+  <text x="818" y="1027" class="path">MIT or Apache 2.0, with 2 patches in</text>
+  <text x="818" y="1044" class="path">kernel/sketch</text>
+  <text x="818" y="1066">Moves points and radii until every</text>
+  <text x="818" y="1086">constraint holds.</text>
+  <path d="M972 1104 L972 1128" class="line"/>
+  <rect x="804" y="1130" width="336" height="124" rx="8" class="rust"/>
+  <text x="818" y="1155" class="name">Curve functions</text>
+  <text x="818" y="1175" class="path">kernel/sketch-curves</text>
+  <text x="818" y="1197">The few spline functions the solver needs</text>
+  <text x="818" y="1217">of solidcraft's geometry kernel, without</text>
+  <text x="818" y="1237">that kernel.</text>
+  <text x="40" y="1302" class="sub">Two files, so that a crash of the sketch solver cannot take the solids with it. Folder names are those of this repository.</text>
+</svg>
