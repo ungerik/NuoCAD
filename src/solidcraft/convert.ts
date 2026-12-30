@@ -274,7 +274,7 @@ function moveBodies(c: Context, part: Part): void {
 /** Every placement of a component after its first. */
 function addPlacements(c: Context, part: Part): void {
   for (const k of objects(c.document["components"])) {
-    const component = c.components.get(Number(k["id"]));
+    const component = typeof k["id"] === "number" ? c.components.get(k["id"]) : undefined;
     if (component === undefined) continue;
     for (const o of occurrencesOf(c, k["id"]).slice(1)) {
       part(text(o["name"]) ?? "Component", "occurrence", () => {

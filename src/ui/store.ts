@@ -1459,7 +1459,7 @@ export const useStore = create<AppState>()((set, get) => {
         get().openDialog(null);
         get().openProperties(null);
         get().openParameters(null);
-        const docRevision = openRevision(get()); // of the design, also where an earlier replay could not be ended
+        const docRevision = get().snapshot?.state.revision ?? 0;
         set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false, track: [], follow: false, docRevision }, selection: [], hover: null, tool: null });
         const shown = await c.request({ kind: "replay.show", history: "everything", upTo: 0 });
         if (shown.kind === "replay.shown" && shown.ok) adopt(shown.snapshot);
@@ -1539,12 +1539,17 @@ export const useStore = create<AppState>()((set, get) => {
       return enqueue(async () => {
         let r = await c.request({ kind: "replay.end" });
         if (r.kind !== "snapshot") r = await c.request({ kind: "snapshot" });
-        // Without the open design to show, the prefix stays a prefix: taken for the design, it could count as saved.
-        if (r.kind !== "snapshot") return get().say(`Replay: ${r.kind === "failed" ? r.error.what : `unexpected runtime answer ${r.kind}`}`, true);
-        const { snapshot } = r;
         // A Measure dialog and a growth preview belong to the prefix shown, not the open design.
         get().openDialog(null);
-        adopt(snapshot, () => ({ replay: null, selection: [], hover: null, meshes: mergeMeshes(new Map(), snapshot), preview: null, previewError: null, previewFor: null }));
+        const ended = { replay: null, selection: [], hover: null, preview: null, previewError: null, previewFor: null };
+        // In one update with the design: the prefix taken for it could count as saved, and its kept copy would go.
+        if (r.kind === "snapshot") {
+          const { snapshot } = r;
+          return adopt(snapshot, () => ({ ...ended, meshes: mergeMeshes(new Map(), snapshot) }));
+        }
+        // The next snapshot shows the design. Until then the prefix stands for it, at the design's revision.
+        set((s) => ({ ...ended, snapshot: s.snapshot && { ...s.snapshot, state: { ...s.snapshot.state, revision: openRevision(s) } } }));
+        get().say(`Replay: ${r.kind === "failed" ? r.error.what : `unexpected runtime answer ${r.kind}`}`, true);
       });
     },
   };

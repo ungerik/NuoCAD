@@ -321,7 +321,7 @@ describe("recovering", () => {
     expect([...kept.copies.keys()]).toEqual([c.id]);
   });
 
-  it("keeps the copy when a replay could not be ended and another begins", async () => {
+  it("keeps the copy when a replay could not be ended, and follows the design from there", async () => {
     await box();
     await copyWritten();
     await state().beginReplay();
@@ -330,12 +330,15 @@ describe("recovering", () => {
     });
     await state().endReplay();
     failing.mockRestore();
-    expect(state().replay, "the prefix is not taken for the design").not.toBeNull();
+    await copyWritten();
+    expect([state().replay, openRevision(state()), unsaved(state()), kept.copies.size]).toEqual([null, 1, true, 1]);
     await state().beginReplay();
     await copyWritten();
     expect([unsaved(state()), kept.copies.size]).toEqual([true, 1]);
     await state().endReplay();
-    expect([state().replay, openRevision(state())]).toEqual([null, 1]);
+    await box();
+    await copyWritten();
+    expect([...kept.copies.values()].map((c) => c.revision)).toEqual([2]);
   });
 
   it("saves to where the design was last saved, though the list was made before that", async () => {

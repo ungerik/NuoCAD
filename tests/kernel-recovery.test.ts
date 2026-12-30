@@ -337,7 +337,9 @@ describe("a design", () => {
     } finally {
       replay.mockRestore();
     }
-    expect(names(await landed(rt, cylinder(2, "Two", 20)))).toEqual(["One", "Two"]);
+    // Also for whoever asks without waiting.
+    const r = rt.handle(mutation(rt, cylinder(2, "Two", 20)));
+    expect(r.kind === "mutated" && r.ok && names(r.snapshot)).toEqual(["One", "Two"]);
     sound(rt, trap.kernel);
   });
 
@@ -366,11 +368,30 @@ describe("a design", () => {
   });
 
   it("opens whole after one that was given up", async () => {
-    const { rt, ends } = await givenUp();
+    const { rt, ends } = await givenUp(), told: Pushed[] = [];
     const log = await rt.request({ kind: "log" });
     ends();
+    rt.connect((p) => told.push(p));
     const again = await rt.request({ kind: "open", log: log.kind === "log" ? log.log : never() });
     expect(again.kind === "opened" && again.ok && names(again.snapshot)).toEqual(["One"]);
+    expect(told.map((p) => p.kind)).toEqual(["kernel.restarted", "revision"]);
+  });
+
+  it("is shown whole at the end of a replay whose drawing crashes the kernel each time", async () => {
+    const trap = await crashing("primitive", 0), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    await rt.request({ kind: "replay.begin" });
+    const draw = rt.snapshot.bind(rt);
+    rt.snapshot = (session) => {
+      if (trap.kernel.crashed === null) trap.kernel.request({ op: "fail", how: "trap" });
+      return draw(session);
+    };
+    await rt.request({ kind: "replay.show", history: "path", upTo: 1 });
+    expect(trap.kernel.crashed).not.toBeNull();
+    rt.snapshot = draw;
+    const end = await rt.request({ kind: "replay.end" });
+    expect(end.kind === "snapshot" && triangles(end.snapshot)).toEqual({ One: expect.any(Number) });
+    expect(end.kind === "snapshot" && triangles(end.snapshot)["One"]).toBeGreaterThan(0);
   });
 
   it("is not given up for a replay that was", async () => {
@@ -560,11 +581,14 @@ describe("whoever asks the runtime", () => {
   it("to convert a damaged solidcraft file gets what was built before the kernel was gone", async () => {
     const trap = await crashing("extrude", 1, ((_p: unknown, _f: unknown, extent: unknown) => JSON.stringify(extent).includes("7")) as never), ops = new PilotCadOps(trap.kernel, solver);
     trap.kernel.restart = () => Promise.reject(new Error("no new instance"));
-    const read = readSolidcraftFile(documentOf([5, 7].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]), { components: [{ id: { toString: 0 } }] }));
+    const read = readSolidcraftFile(documentOf([5, 7].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]), {
+      components: [{ id: { toString: 0 } }, { id: 1, name: "Arm", parent: 0 }],
+      occurrences: [1, 2].map((id) => ({ id, name: `Arm ${id}`, component: 1, parent: 0 })),
+    }));
     if (!read.ok) throw new Error(read.what);
     const report = await convertSolidcraft(read.file, ops, trap.kernel);
     expect(report).toMatchObject({ features: 4, converted: 3 });
-    expect(report.left_out.map((x) => x.type)).toContain("extrude");
+    expect(report.left_out.map((x) => x.type)).toEqual(expect.arrayContaining(["extrude", "occurrence"]));
   });
 
   it("to convert a solidcraft file gets it without the feature that crashes", async () => {
