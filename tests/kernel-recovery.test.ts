@@ -341,6 +341,38 @@ describe("a design", () => {
     sound(rt, trap.kernel);
   });
 
+  /** A runtime whose design was given up as the kernel crashed at each try to build it, and what ends that. */
+  const givenUp = async () => {
+    const trap = await crashing("transform", 0), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    const replay = vi.spyOn(Replayer.prototype, "replay").mockImplementation(() => {
+      trap.kernel.request({ op: "fail", how: "trap" });
+      throw new Error("not built");
+    });
+    trap.kernel.request({ op: "fail", how: "trap" });
+    await rt.request({ kind: "snapshot" });
+    expect([trap.kernel.crashed !== null, trap.kernel.restarted]).toEqual([true, 3]);
+    await rt.request({ kind: "snapshot" });
+    expect(trap.kernel.restarted, "not for merely looking").toBe(3);
+    return { rt, trap, ends: () => replay.mockRestore() };
+  };
+
+  it("takes changes again although the kernel crashed at the last try, and tells the others", async () => {
+    const { rt, ends } = await givenUp(), told: Pushed[] = [];
+    rt.connect((p) => told.push(p));
+    ends();
+    expect(names(await landed(rt, cylinder(2, "Two", 20)))).toEqual(["One", "Two"]);
+    expect(told.map((p) => p.kind)).toEqual(["kernel.restarted", "revision"]);
+  });
+
+  it("opens whole after one that was given up", async () => {
+    const { rt, ends } = await givenUp();
+    const log = await rt.request({ kind: "log" });
+    ends();
+    const again = await rt.request({ kind: "open", log: log.kind === "log" ? log.log : never() });
+    expect(again.kind === "opened" && again.ok && names(again.snapshot)).toEqual(["One"]);
+  });
+
   it("is not given up for a replay that was", async () => {
     const trap = await crashing("primitive", 0), rt = new CadRuntime(trap.kernel, solver), other = rt.connect();
     await landed(rt, cylinder(1, "One"));
@@ -520,9 +552,19 @@ describe("whoever asks the runtime", () => {
     if (!read.ok) throw new Error(read.what);
     const report = await convertSolidcraft(read.file, ops, trap.kernel);
     expect(threw).toBe(20);
-    const before = "OpenCascade crashed before it and did not start again";
+    const before = "OpenCascade crashed before it, and the design could not be built again";
     expect(report.left_out.map((x) => [x.type, x.why])).toEqual([["extrude", "OpenCascade crashed on it"], ["sketch", before], ["extrude", before], ["metadata", before], ["canvas", before]]);
     expect(ops.entries().filter((e) => e.entry.kind === "op" && e.entry.command === "solid.extrude")).toEqual([]);
+  });
+
+  it("to convert a damaged solidcraft file gets what was built before the kernel was gone", async () => {
+    const trap = await crashing("extrude", 1, ((_p: unknown, _f: unknown, extent: unknown) => JSON.stringify(extent).includes("7")) as never), ops = new PilotCadOps(trap.kernel, solver);
+    trap.kernel.restart = () => Promise.reject(new Error("no new instance"));
+    const read = readSolidcraftFile(documentOf([5, 7].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]), { components: [{ id: { toString: 0 } }] }));
+    if (!read.ok) throw new Error(read.what);
+    const report = await convertSolidcraft(read.file, ops, trap.kernel);
+    expect(report).toMatchObject({ features: 4, converted: 3 });
+    expect(report.left_out.map((x) => x.type)).toContain("extrude");
   });
 
   it("to convert a solidcraft file gets it without the feature that crashes", async () => {

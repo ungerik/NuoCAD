@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newProject } from "../src/project/container";
 import { nuocadTools } from "../src/mcp/tools";
 import { ago, copyWritten, offerRecovery, recoverDesign, startAutosave, useRecovery } from "../src/ui/autosave";
+import { CadRuntime } from "../src/runtime/runtime";
 import { appRecoveryHandlers } from "../src/ui/agent/recovery";
 import { RecoveryWindow } from "../src/ui/dialogs/RecoveryWindow";
 import { newDesign, saveDesign, setFileIO, type FileIO } from "../src/ui/file";
@@ -318,6 +319,23 @@ describe("recovering", () => {
     expect([state().replay, openRevision(state()), unsaved(state())]).toEqual([null, 1, true]);
     await copyWritten();
     expect([...kept.copies.keys()]).toEqual([c.id]);
+  });
+
+  it("keeps the copy when a replay could not be ended and another begins", async () => {
+    await box();
+    await copyWritten();
+    await state().beginReplay();
+    const failing = vi.spyOn(CadRuntime.prototype, "snapshot").mockImplementation(() => {
+      throw new Error("not drawn");
+    });
+    await state().endReplay();
+    failing.mockRestore();
+    expect(state().replay, "the prefix is not taken for the design").not.toBeNull();
+    await state().beginReplay();
+    await copyWritten();
+    expect([unsaved(state()), kept.copies.size]).toEqual([true, 1]);
+    await state().endReplay();
+    expect([state().replay, openRevision(state())]).toEqual([null, 1]);
   });
 
   it("saves to where the design was last saved, though the list was made before that", async () => {

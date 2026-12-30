@@ -44,6 +44,10 @@ const SPARE_BYTES = 64 * 2 ** 20;
 const BLAMELESS_CRASHES = 3;
 /** Requests that only show the design, which can be built however many of its steps crash (CadRuntime.request). */
 const SHOWS_DESIGN: ReadonlySet<unknown> = new Set(["snapshot", "state", "history", "log", "open", "new", "replay.show", "replay.end"] satisfies Request["kind"][]);
+/** Requests that change the design. */
+const CHANGES: ReadonlySet<unknown> = new Set(["mutate", "apply"] satisfies Request["kind"][]);
+/** Requests that put another design in place of the open one. */
+const REPLACES: ReadonlySet<unknown> = new Set(["open", "new"] satisfies Request["kind"][]);
 /** Requests for something passing, asked again with every move of the mouse: no second try. */
 const PASSING: ReadonlySet<unknown> = new Set(["preview", "replay.grow"] satisfies Request["kind"][]);
 
@@ -108,6 +112,8 @@ export class CadRuntime {
   private recovering: Promise<boolean> | null = null;
   /** The design that crashes the kernel whenever it is built, with nothing to blame for it: it is not tried again. */
   private hopeless: string | null = null;
+  /** The crash that the clients are told of once the design is built again. */
+  private untold: string | null = null;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -198,7 +204,7 @@ export class CadRuntime {
    */
   request(req: Request, session: RuntimeSession = this.primary): Response | Promise<Response> {
     const given = this.withOperation(req), before = this.changeKey;
-    if (this.queue || !this.sound) return this.inTurn(session, async () => ((await this.recover()), this.answered(given, session)));
+    if (this.queue || !this.sound) return this.inTurn(session, async () => ((await this.recoverFor(given)), this.answered(given, session)));
     const res = this.handle(given, session);
     return this.crash === null ? res : this.inTurn(session, () => this.afterCrash(given, session, before, res));
   }
@@ -316,6 +322,14 @@ export class CadRuntime {
     return keeper ? keeper.madeFor(this.ledgerOf(keeper), f) : f();
   }
 
+  /** recover() before `req`. A design that was given up is tried anew for each change, or it could only be opened again;
+   *  and one that takes its place needs only the kernel. */
+  private async recoverFor(req: Request): Promise<void> {
+    if (CHANGES.has(req?.kind)) this.hopeless = null;
+    if ((await this.recover()) || !REPLACES.has(req?.kind)) return;
+    await restartsOf(this.kernel)?.restart().catch(() => undefined); // it then refuses, and the answer says so
+  }
+
   /** Starts the kernel again if it crashed, and builds what is open anew; false when that cannot be done. Then the kernel
    *  goes on refusing, and the design can still be read and saved. */
   private recover(): Promise<boolean> {
@@ -323,8 +337,9 @@ export class CadRuntime {
   }
 
   private async startAgain(): Promise<boolean> {
-    const kernel = restartsOf(this.kernel), first = this.crash, nothingToBlame = this.blameless();
+    const kernel = restartsOf(this.kernel), nothingToBlame = this.blameless();
     while (!this.sound) {
+      this.untold ??= this.crash;
       if (this.isHopeless) return false;
       try {
         await kernel?.restart();
@@ -339,7 +354,9 @@ export class CadRuntime {
       // Each step that crashes it is laid to that step, and left out when it did so twice.
       if (!this.sound) nothingToBlame();
     }
-    if (first !== null) for (const s of this.sessions) this.tell(s, { kind: "kernel.restarted", crash: first });
+    const crash = this.untold;
+    this.untold = null;
+    if (crash !== null) for (const s of this.sessions) this.tell(s, { kind: "kernel.restarted", crash });
     return true;
   }
 
@@ -375,17 +392,13 @@ export class CadRuntime {
     const before = this.changeKey;
     // The session's clipboard on the documents that answer it, and what a copy left there kept as its own.
     const given = session.lookClipboard;
-    const changes = req?.kind === "mutate" || req?.kind === "apply";
     try {
-      // Started again by another runtime on the same kernel, or it could not be built anew before: each change tries once
-      // more, as a design that takes none could only be opened again.
-      if (this.crash === null && this.outdated && (changes || !this.isHopeless)) {
-        this.rebuild();
-        if (this.sound) this.hopeless = null;
-      }
+      // Started again by another runtime on the same kernel.
+      if (this.crash === null && !this.isHopeless) this.rebuild();
     } catch (e) {
-      // A change is still answered: one that landed before is told so, and any other is refused (PilotCadOps.mutate).
-      if (!changes) return this.defect(req, session, e);
+      // A change is still answered: one that landed before is told so, and any other is refused (PilotCadOps.mutate). So
+      // is what opens another design.
+      if (!CHANGES.has(req?.kind) && !REPLACES.has(req?.kind)) return this.defect(req, session, e);
     }
     const views = [this._ops, this.viewFor(session)];
     for (const o of views) o.lookClipboard = given;

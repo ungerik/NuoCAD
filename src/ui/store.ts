@@ -1459,7 +1459,7 @@ export const useStore = create<AppState>()((set, get) => {
         get().openDialog(null);
         get().openProperties(null);
         get().openParameters(null);
-        const docRevision = get().snapshot?.state.revision ?? 0;
+        const docRevision = openRevision(get()); // of the design, also where an earlier replay could not be ended
         set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false, track: [], follow: false, docRevision }, selection: [], hover: null, tool: null });
         const shown = await c.request({ kind: "replay.show", history: "everything", upTo: 0 });
         if (shown.kind === "replay.shown" && shown.ok) adopt(shown.snapshot);

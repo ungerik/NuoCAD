@@ -51,7 +51,7 @@ const SOLVER_WAIT = 25, SOLVER_LOOKS = 200;
 /** How often in a row the kernel may crash on what is converted already before the conversion goes on without it. */
 const KERNEL_LOOKS = 20;
 /** Why what comes after a crash that the kernel did not get over is not in the design. */
-const KERNEL_GONE = "OpenCascade crashed before it and did not start again";
+const KERNEL_GONE = "OpenCascade crashed before it, and the design could not be built again";
 
 /** How often a long conversion says how far it is (ms). */
 const TELL_EVERY = 500;
@@ -187,7 +187,10 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
 
   c.current = {};
   const notMade: Part = (feature, type) => (leave(feature, type, KERNEL_GONE), false);
-  for (const add of [moveBodies, addPlacements, addLooks, addCanvases]) add(c, (await kernelBack()) ? part : notMade);
+  for (const add of [moveBodies, addPlacements, addLooks, addCanvases]) {
+    const how = (await kernelBack()) ? part : notMade;
+    part("Where the bodies stand and how they look", "unknown", () => add(c, how));
+  }
   await kernelBack();
   leaveTheRest(c, leave);
   if (file.format > SOLIDCRAFT_FORMAT) c.note(`the file is of format ${file.format}, newer than the ${SOLIDCRAFT_FORMAT} NuoCAD was written for: check the design against solidcraft`, { name: "The file" });
