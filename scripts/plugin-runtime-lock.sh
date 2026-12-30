@@ -35,8 +35,8 @@ command -v npm >/dev/null || die 3 "missing prerequisite: npm (install Node.js â
 [ -d "$ROOT/node_modules" ] || die 3 "missing prerequisite: node_modules (run: bun install --frozen-lockfile)"
 
 VERSION=${1:-$(cat "$ROOT/VERSION")}
-# Up to 0.18 NuoCAD asked its host for the kernel it ran on, two packages of others.
-case "$VERSION" in 0.[0-9].*|0.1[0-8].*) EARLIER=true ;; *) EARLIER=false ;; esac
+# Up to 0.18.3 NuoCAD asked its host for the kernel it ran on, two packages of others.
+case "$VERSION" in 0.[0-9].*|0.1[0-7].*|0.18.[0-3]) EARLIER=true ;; *) EARLIER=false ;; esac
 installed() { jq -r .version "$ROOT/node_modules/$1/package.json"; }
 
 PLUGIN="$ROOT/plugins/nuocad"

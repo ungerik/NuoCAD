@@ -26,7 +26,7 @@ case "${1:-}" in
   "") [ $# -eq 0 ] || usage_fail "$USAGE" ;;
   --symbols) [ $# -eq 1 ] || usage_fail "$USAGE"; SYMBOLS=1 ;;
   --check) [ $# -le 2 ] || usage_fail "$USAGE"; CHECK=1; FOLDER=${2:-$FOLDER} ;;
-  --source) [ $# -eq 2 ] || usage_fail "$USAGE"; SOURCE=$2 ;;
+  --source) [ $# -eq 2 ] && [ -n "$2" ] || usage_fail "$USAGE"; SOURCE=$2 ;;
   -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) usage_fail "$USAGE" ;;
 esac

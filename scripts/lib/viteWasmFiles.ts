@@ -87,9 +87,6 @@ export function wasmFiles(where: "app" | "package" | "tests"): Plugin {
       return null;
     },
     transform(code, id) {
-      // Told where its file is (src/kernel/load-module.ts), the script never looks beside itself: without this Vite would
-      // copy the file a second time.
-      if (id === idOf(KERNEL.script.file)) return { code: code.replace(/\(new URL\("nuocad-kernel\.wasm",\s*import\.meta\.url\)\)\.href/, '"nuocad-kernel.wasm"'), map: null };
       const f = byName.get(id);
       if (!f || where === "app") return;
       const expression = `new URL("../../${f.file}", import.meta.url)`;

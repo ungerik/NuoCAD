@@ -15,6 +15,7 @@ export async function replicadIfChosen(env: Env = process.env): Promise<Geometry
   if (!name) return null;
   if (name !== "replicad") throw new Error(`NUOCAD_KERNEL is replicad or not set, not ${name}`);
   const { initReplicadKernel } = await import("../kernel/replicad.js").catch((e: unknown) => {
+    if ((e as { code?: unknown } | null)?.code !== "ERR_MODULE_NOT_FOUND") throw e; // they are there, and fail
     throw new Error("NUOCAD_KERNEL=replicad needs two packages that are not installed: npm install replicad replicad-opencascadejs", { cause: e });
   });
   return initReplicadKernel();

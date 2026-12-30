@@ -135,6 +135,18 @@ describe("a kernel that nobody has any more", () => {
 describe("the bodies a design holds", () => {
   const body = (): Body => ({ __brand: "Body" });
 
+  it("are looked for in the design alone, not in the kernel its replayer reads with", async () => {
+    const { kernel, rt, execute } = await start(), other = body();
+    execute("solid.box", { length: 20, width: 20, height: 10, corner: [0, 0, 0] });
+    // Makes the replayer's reads of the kernel.
+    const { replayer } = rt.ops as unknown as { replayer: { reads: unknown } };
+    expect(replayer.reads).toBeDefined();
+    Object.assign(kernel, { ofAnotherDesign: [other] });
+    const held = heldBodies([rt.ops], [kernel, solver]);
+    expect(held.size).toBeGreaterThan(0);
+    expect(held.has(other)).toBe(false);
+  });
+
   it("are found in lists, maps and sets, and once where the ways to them go round", () => {
     const [a, b, c, d] = [body(), body(), body(), body()];
     const ring: Record<string, unknown> = { of: [[1, 2], new Map([["x", { deep: a }]])], and: new Set([b]) };

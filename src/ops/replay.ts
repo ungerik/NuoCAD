@@ -653,7 +653,9 @@ export class Replayer {
   /** The kernel's reads of a body (an edge's curve, a face, a section, an outline), cached per body: bodies are
    *  immutable, and a Project step reads its sources again on every replay. */
   private readonly readCache = new WeakMap<Body, Map<string, unknown>>();
-  private readsMade?: GeometryKernel;
+  /** Behind a function, where heldBodies (held.ts) does not follow it: it leads into the kernel, which has the bodies of
+   *  other designs too. */
+  private readsMade?: () => GeometryKernel;
 
   /** A sketch after one of its steps in an earlier design (sketchAt), by the last entry of that design's path and the
    *  step: entries never change, so neither does what they make. */
@@ -826,7 +828,7 @@ export class Replayer {
 
   /** The kernel with its body reads cached, made on first use (a test may construct the ops before its kernel loads). */
   private get reads(): GeometryKernel {
-    if (this.readsMade) return this.readsMade;
+    if (this.readsMade) return this.readsMade();
     const kernel = this.kernel;
     const cached = <A extends unknown[], R>(name: string, f: (body: Body, ...a: A) => R) => (body: Body, ...a: A): R => {
       let m = this.readCache.get(body);
@@ -858,14 +860,15 @@ export class Replayer {
     };
     // Every other member is the kernel's own, bound to it: a method added to GeometryKernel later is there too (a spread of
     // the class instance would miss its prototype's methods).
-    this.readsMade = new Proxy(kernel, {
+    const made = new Proxy(kernel, {
       get: (target, key, receiver) => {
         if (typeof key === "string" && key in reads) return reads[key as keyof GeometryKernel];
         const v: unknown = Reflect.get(target, key, receiver);
         return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
       },
     });
-    return this.readsMade;
+    this.readsMade = () => made;
+    return made;
   }
 
   /** `keep`: the requirements' verdicts to carry instead of evaluating them (a preview or a trial keeps the committed

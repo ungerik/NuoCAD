@@ -89,7 +89,7 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   `kernel/geom-solidcore/src/height.rs` and `side.rs`, with Rust tests of the same inputs and no shared vectors.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
-- CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`), after one that gets the sketch solver's file for them (`sketch-solver.yml`). A failing share runs the same way locally.
+- CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`), after two that get the sketch solver's file (`sketch-solver.yml`) and the kernel module (`kernel-module.yml`) for them. A failing share runs the same way locally.
 - Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,
   `scripts/bench-startup.ts` (first paint to first solid). Compare only runs made side by side on one machine; a faster
   way must give the same answers (the golden sessions, and the old code beside the new one on recorded sketches).

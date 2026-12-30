@@ -121,9 +121,9 @@ describe("the plugin's manifests", () => {
     const tarball = `https://github.com/ungerik/NuoCAD/releases/download/v${runtime.version}/nuocad-${runtime.version}.tgz`;
     expect(runtime).toMatchObject({ license: PLUGIN_LICENSE, private: true });
     // Named too while the plugin runs a release that asks for them: its solver of sketches (0.16 and before) and its
-    // kernel (0.18 and before), at the versions this checkout has.
+    // kernel (0.18.3 and before), at the versions this checkout has.
     const { "@salusoft89/planegcs": _, replicad, "replicad-opencascadejs": occt, ...dependencies } = runtime.dependencies;
-    if (/^0\.(\d|1[0-8])\./.test(runtime.version)) expect([replicad, occt]).toEqual([installed("replicad"), installed("replicad-opencascadejs")]);
+    if (/^0\.((\d|1[0-7])\.|18\.[0-3]$)/.test(runtime.version)) expect([replicad, occt]).toEqual([installed("replicad"), installed("replicad-opencascadejs")]);
     else expect([replicad, occt]).toEqual([undefined, undefined]);
     expect(dependencies).toEqual({
       "@modelcontextprotocol/sdk": pkg.devDependencies["@modelcontextprotocol/sdk"],
