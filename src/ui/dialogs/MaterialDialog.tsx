@@ -2,13 +2,13 @@
 // materials there are, New, Duplicate, Edit and Delete, and what each body weighs with the material shown. The look a
 // material gives shows on the bodies as a preview; OK lands one material.assign. Its logic is src/ui/materialDialog.ts.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ROOT_COMPONENT } from "../../log/document";
 import type { OpCall } from "../../runtime/protocol";
 import { Button, Input } from "../components/ui/index.js";
-import { assignsNothing, bodiesOf, usedText, cardText, catalogue, DEFAULT_MATERIAL, deleteCall, draftCall, duplicateDraft, editDraft, listBehind, materialCall, materialIntent, newDraft, shownMaterial, targetBodies, type MaterialDraft, type MaterialState } from "../materialDialog";
+import { assignsNothing, bodiesOf, usedText, cardText, catalogue, DEFAULT_MATERIAL, deleteCall, draftCall, duplicateDraft, editDraft, listBehind, materialCall, materialIntent, newDraft, ownMassCall, shownMaterial, targetBodies, type MaterialDraft, type MaterialState } from "../materialDialog";
 import { designNow, useStore } from "../store";
-import { guessedText, massAs, massText, useWeights, type Weights } from "../weights";
+import { guessedText, massAs, massText, useWeights, type WeighedBody, type Weights } from "../weights";
 import { Chip, Frame, useApply } from "./Dialogs";
 
 /** Lands `call`; whether it did, with this dialog still open. */
@@ -95,6 +95,7 @@ export function MaterialDialog({ d }: { d: MaterialState }) {
       )}
       {d.draft && w && <Draft draft={d.draft} w={w} />}
       {!d.draft && cardText(material?.physical_card) && <span className="hint full">{cardText(material?.physical_card)}</span>}
+      {!d.draft && on.length === 1 && on[0]!.mass !== null && <OwnMass key={`${on[0]!.name} ${on[0]!.given} ${on[0]!.mass}`} body={on[0]!} />}
       {!d.draft && w && on.length > 0 && <Masses w={w} on={on} material={material} />}
     </Frame>
   );
@@ -109,21 +110,41 @@ function Act({ name, title, off, run }: { name: string; title: string; off?: boo
   );
 }
 
+/** What one body weighs whatever it is made of, for a bought part: set at once, and taken away when nothing is typed. */
+function OwnMass({ body }: { body: WeighedBody }) {
+  const [text, setText] = useState(body.given ? String(body.mass! / 1000) : "");
+  const set = () => {
+    if (useStore.getState().busy) return;
+    const call = ownMassCall(body, text);
+    if (typeof call === "string") return useStore.getState().setDialogError(call);
+    if (call) void land(call, text.trim() ? `${body.name} weighs ${text.trim()}` : `${body.name} weighs what its material says`);
+  };
+  return (
+    <>
+      <span className="lbl">Own mass</span>
+      <span className="own-mass">
+        <Input unstyled numeric aria-label="Own mass" title="what this body weighs, in kg, instead of its volume times the density (a bought part); empty: what its material says" placeholder="kg" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.stopPropagation(), set())} />
+        <Act name="Set" title="give the body this mass, in kg; an empty field takes it away" run={set} />
+      </span>
+    </>
+  );
+}
+
 /** What each body weighs with the material shown, and together. */
 function Masses({ w, on, material }: { w: Weights; on: ReturnType<typeof targetBodies>; material: ReturnType<typeof shownMaterial> }) {
   const rows = on.map((b) => {
     // Without a material chosen, what the body is made of now (inspect.measure): the list, a read of its own, may lack it.
-    return { name: b.name, material: material?.name ?? b.material, mass: material ? massAs(b, material) : b.mass, out: b.out };
+    return { name: b.name, material: material?.name ?? b.material, mass: material ? massAs(b, material) : b.mass, out: b.out, given: b.given };
   });
   const total = rows.reduce((a, r) => a + (r.mass ?? 0), 0);
-  const guessed = guessedText(rows.filter((r) => r.material === DEFAULT_MATERIAL && !r.out && r.mass !== null).map((r) => r.name));
+  const guessed = guessedText(rows.filter((r) => r.material === DEFAULT_MATERIAL && !r.out && !r.given && r.mass !== null).map((r) => r.name));
   return (
     <>
       <div className="full results" role="group" aria-label="Mass">
         {rows.slice(0, 20).map((r) => (
           <div key={r.name} className="row">
             <span>{r.name}</span>
-            <span>{`${material ? "" : `${r.material}, `}${r.mass === null ? "a surface: no mass" : r.out ? "left out of the mass" : massText(r.mass)}`}</span>
+            <span>{`${material ? "" : `${r.material}, `}${r.mass === null ? "a surface: no mass" : r.out ? "left out of the mass" : `${massText(r.mass)}${r.given ? " (own mass)" : ""}`}`}</span>
           </div>
         ))}
         {rows.length > 20 && <div className="row"><span>{`${rows.length - 20} more`}</span></div>}

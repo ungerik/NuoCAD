@@ -20,7 +20,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   solid cuts, the part inside it keeps the name as before; pieces of a surface body go by order. Splits in saved
   designs keep their pieces. Reading and writing solidcraft files keeps which piece has the name, old files' rule
   included.
-
+- **A body can be given its own mass** (#39806). `body.mass` takes `mass` in kg for one body, and the Physical Material dialog has a field for it: a bought part drawn as a block then weighs what its data sheet says in the properties, the bill of materials, Center of Mass and Measure. Copies made by a pattern, a move or a mirror take it. A mirrored copy of a body left out of the mass now stays out too; mirrors in saved designs keep counting. Opening a solidcraft design takes over given masses and bodies left out.
 ### Pin moved to ca999a7d (2026-12-30)
 
 **solidcraft commit:** `ca999a7d371d45aae4e5380d6d927442a1d949fd` (2026-12-30, Cargo version 0.77.0), the new

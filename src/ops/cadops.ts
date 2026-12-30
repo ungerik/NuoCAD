@@ -144,7 +144,7 @@ import type { ComponentListParams, ComponentListResult } from "./commands/compon
 import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
 import { MATERIAL_KEYS, MATERIAL_LEFT_OUT, MATERIAL_PARAMS } from "./material-params.js";
 import { materialCall, type MaterialResult } from "./materialops.js";
-import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, gramsOf, isMaterialStep, materialOf, type MaterialRef, type MaterialStep } from "./materials.js";
+import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, gramsOf, isMaterialStep, materialOf, weightOfBody, type MaterialRef, type MaterialStep } from "./materials.js";
 import { applyAppearanceStep, cloneAppearances, designGivesLook, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
@@ -1024,7 +1024,7 @@ export interface CadOps {
     propertiesDirectional(params: Record<string, unknown>): Result<unknown>;
   };
   readonly body: {
-    /** body.mass, a property step: bodies left out of the mass, or counted again. */
+    /** body.mass, a property step: bodies left out of the mass, counted again, or a body given its own. */
     mass(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
   /** Construction planes (constructplane.ts): upstream construct.plane.offset and construct.plane.at_angle; and the axes,
@@ -4307,12 +4307,13 @@ export class PilotCadOps implements CadOps {
   }
 
   /** Gives the bodies and components a paste made what their originals had when it started (upstream component_clone.rs
-   *  1611-1622): the material, being left out of the mass, and the mass override. `holderOf`: the copy of a body, by
+   *  1611-1622): the material, being left out of the mass or given one, and the mass override. `holderOf`: the copy of a body, by
    *  maker; `fresh`: the copy of a component. */
   private copyMaterials(was: ReplayState, inside: ReadonlySet<string>, holderOf: (maker: string) => string | undefined, fresh: ReadonlyMap<string, string>, next: (what?: string) => Meta): Result<void> {
     const nowOf = new Map([...this.state.bodies].map(([name, b]) => [b.maker, name]));
     const groups = new Map<string, { material: MaterialRef; bodies: { maker: string; body: string }[] }>();
-    const leftOut: { maker: string; body: string }[] = [], counted: { maker: string; body: string }[] = [];
+    const leftOut: { maker: string; body: string }[] = [], counted: { maker: string; body: string }[] = [], ungiven: { maker: string; body: string }[] = [];
+    const given: { mass: number; bodies: { maker: string; body: string }[] }[] = [];
     for (const [, b] of was.bodies) {
       if (!inside.has(b.component)) continue;
       const maker = holderOf(b.maker), body = maker === undefined ? undefined : nowOf.get(maker);
@@ -4324,13 +4325,20 @@ export class PilotCadOps implements CadOps {
         if (!groups.has(key)) groups.set(key, { material, bodies: [] });
         groups.get(key)!.bodies.push({ maker, body });
       }
+      const mass = was.materials.given.get(b.maker), has = this.state.materials.given.get(maker);
       if (!addsMass(was.materials, b.maker)) leftOut.push({ maker, body });
-      // A copy step landed again reads its source as it is now: one left out since the original was copied leaves out this.
-      else if (!addsMass(this.state.materials, maker)) counted.push({ maker, body });
+      // A copy step landed again reads its source as it is now: one left out since the original was copied leaves out this,
+      // and one given a mass since gives it this.
+      else if (mass !== undefined) {
+        if (mass !== has) given.push({ mass, bodies: [{ maker, body }] });
+      } else if (!addsMass(this.state.materials, maker)) counted.push({ maker, body });
+      else if (has !== undefined) ungiven.push({ maker, body });
     }
     const names = (list: readonly { body: string }[]) => list.map((x) => x.body);
     const steps: { id: MaterialStep; params: Record<string, unknown>; decided: unknown }[] = [...groups.values()].map(({ material, bodies }) => ({ id: "material.assign", params: { bodies: names(bodies), material: materialOf(was.materials, material)!.name }, decided: { material, bodies, each: true } }));
     for (const [bodies, include] of [[leftOut, false], [counted, true]] as const) if (bodies.length) steps.push({ id: "body.mass", params: { bodies: names(bodies), include }, decided: { include, bodies } });
+    for (const { mass, bodies } of given) steps.push({ id: "body.mass", params: { body: bodies[0]!.body, mass }, decided: { mass, bodies } });
+    if (ungiven.length) steps.push({ id: "body.mass", params: { bodies: names(ungiven), mass: null }, decided: { mass: null, bodies: ungiven } });
     for (const [component, override] of was.materials.overrides) {
       const copy = inside.has(component) ? fresh.get(component) : undefined;
       if (copy !== undefined) steps.push({ id: "component.physical_override", params: { component: copy, ...override }, decided: { component: copy, override } });
@@ -5939,7 +5947,8 @@ export class PilotCadOps implements CadOps {
     const m = this.replayer.measure(b.body), { name, density } = bodyMaterial(this.state.materials, b.maker);
     const solid = m.closed && m.volume_mm3 !== null;
     const counts = addsMass(this.state.materials, b.maker);
-    return { material: name, density_g_cm3: solid ? density : null, mass_g: solid ? (counts ? gramsOf(m.volume_mm3!, density) : 0) : null, ...(counts ? {} : { left_out: true as const }) };
+    const weight = solid ? weightOfBody(this.state.materials, b.maker, m.volume_mm3!) : null;
+    return { material: name, density_g_cm3: solid ? density : null, mass_g: weight && (counts ? weight.grams : 0), ...(counts ? {} : { left_out: true as const }), ...(weight?.given ? { mass_given: true as const } : {}) };
   }
 
   /** inspect.measure with the checks it had before the registry (its definition sets ownChecks). */
@@ -11162,6 +11171,12 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
+  /** Whether the first body a step names, by its maker, is left out of the mass. */
+  private sourceLeftOut(makers: Decided | undefined): boolean {
+    const first: unknown = Array.isArray(makers?.["bodies"]) ? makers["bodies"][0] : undefined;
+    return typeof first === "string" && !addsMass(this.state.materials, first);
+  }
+
   /** What a move's or a mirror's bodies mean, recorded when it lands: the step that made each (as removeDecision), and for a
    *  move where the bodies' components stood (`frames`, by body; left out when all stand at the identity) and, for a
    *  copy of another component's body, where that body stood seen from the step's component (`copy_frame`). An amend keeps
@@ -11171,6 +11186,8 @@ export class PilotCadOps implements CadOps {
   private motionDecision(command: string, params: Record<string, unknown>, comp: string, step?: FoldedStep, grown = false): Decided | undefined {
     const makers = this.removeDecision(params, step);
     const listed = featureIds(command, params);
+    // A mirrored copy of a body left out of the mass stays out too (upstream #39806); one saved before that counts.
+    if (command === "solid.mirror" && !changesInPlace(command, params) && (step ? step.decided?.["left_out"] === true : this.sourceLeftOut(makers))) return { ...makers, left_out: true };
     if (command !== "solid.move" || (!makers && !listed)) return makers;
     const held = new Map<unknown, unknown>();
     const was = step?.decided;

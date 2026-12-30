@@ -2589,25 +2589,45 @@
       "toolName": "body_mass",
       "method": "ops.body.mass",
       "namespace": "body",
-      "summary": "Leaves bodies out of the mass, or counts them again; they keep their material and look.",
+      "summary": "Leaves bodies out of the mass, counts them again, or gives one body its mass (kg); they keep their material and look.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
         "include false: weighs nothing in component.properties, inspect.center_of_mass and assembly.bom; include true: counts again",
-        "one of body, bodies or component (its own bodies)"
+        "one of body, bodies or component (its own bodies)",
+        "mass (kg, one body): the body weighs that instead of its volume times its material's density, wherever a mass is worked out; its centre of mass stays its shape's, and null takes it away; copies made by a pattern of bodies, a move or a mirror and an independent copy of its component take it"
       ],
-      "rejectedModes": [
-        "mass (a mass given by hand, upstream #39806 at ca999a7d371d)"
-      ],
+      "rejectedModes": [],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "include": {
-            "type": "boolean",
-            "x-kind": "flag",
-            "description": "false leaves the bodies out of the mass (a cable drawn only to be seen), true counts them"
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "false leaves the bodies out of the mass (a cable drawn only to be seen), true counts them"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "mass": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "with one body: what it weighs, in kg, above 0 and at most 1000000000, in place of its volume times its material's density (a bought part drawn as a block); it keeps its material and look, and its centre of mass is its shape's. null (any bodies) takes the given mass away"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           },
           "body": {
             "anyOf": [
@@ -2669,9 +2689,6 @@
             "x-kind": "nullable"
           }
         },
-        "required": [
-          "include"
-        ],
         "x-kind": "object"
       },
       "resultSchema": null,
@@ -6419,7 +6436,7 @@
       "supportedVariants": [
         "component: id, name or 0/\"root\" (default active component)",
         "descendants: include nested child components (default true)",
-        "mass by each body's physical material (material.assign), Default (1.29 g/cm³) for a body without one"
+        "mass by each body's physical material (material.assign), Default (1.29 g/cm³) for a body without one, or the mass it is given (body.mass)"
       ],
       "rejectedModes": [
         "about and inertia_g_mm2: the kernel gives no inertia",
@@ -6667,6 +6684,11 @@
                   ],
                   "x-kind": "nullable",
                   "description": "grams; null for open bodies"
+                },
+                "mass_given": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true when it weighs what body.mass gave it, not its volume times the density; else missing"
                 }
               },
               "required": [
@@ -19766,6 +19788,7 @@
       "supportedVariants": [
         "bodies: a list or one name (default: all)",
         "a body without a material counts as Default (1.29 g/cm³)",
+        "a body given a mass (body.mass) weighs that",
         "a part that counts as a reference in the bill of materials is weighed too, as upstream (component.properties and assembly.bom leave it out of their totals)"
       ],
       "rejectedModes": [],
@@ -24026,12 +24049,17 @@
                     }
                   ],
                   "x-kind": "nullable",
-                  "description": "its volume times the density, in grams; 0 when body.mass left it out, null for a surface body"
+                  "description": "its volume times the density, or the mass body.mass gave it, in grams; 0 when body.mass left it out, null for a surface body"
                 },
                 "left_out": {
                   "type": "boolean",
                   "x-kind": "flag",
                   "description": "true when body.mass left it out of the mass; else missing"
+                },
+                "mass_given": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true when it weighs what body.mass gave it; else missing"
                 }
               },
               "required": [
@@ -29002,6 +29030,11 @@
                   ],
                   "x-kind": "nullable",
                   "description": "grams; null for open bodies"
+                },
+                "mass_given": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true when it weighs what body.mass gave it, not its volume times the density; else missing"
                 }
               },
               "required": [

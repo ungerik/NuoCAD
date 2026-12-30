@@ -19,13 +19,14 @@ export interface MaterialRow {
 }
 
 /** What a body is made of and weighs (inspect.measure). `volume` and `mass` are null for a surface body, `mass` 0 for a
- *  body left out of the mass (`out`, body.mass). */
+ *  body left out of the mass (`out`, body.mass). `given`: `mass` is what body.mass gave it, whatever it is made of. */
 export interface WeighedBody {
   readonly name: string;
   readonly volume: number | null;
   readonly material: string;
   readonly mass: number | null;
   readonly out: boolean;
+  readonly given: boolean;
 }
 
 export interface Weights {
@@ -40,13 +41,13 @@ export async function readWeights(): Promise<Weights | { readonly error: string 
   const [list, measured] = await Promise.all([s.read("material.list", {}), s.read("inspect.measure", {})]);
   if (!list.ok) return { error: list.error.what };
   if (!measured.ok) return { error: measured.error.what };
-  const rows = (measured.value as { bodies: { name: string; measures: { volume_mm3: number | null }; material: string; mass_g: number | null; left_out?: true }[] }).bodies;
+  const rows = (measured.value as { bodies: { name: string; measures: { volume_mm3: number | null }; material: string; mass_g: number | null; left_out?: true; mass_given?: true }[] }).bodies;
   return {
     // The older of the two, should a change land between the reads: what is told by it is then read again.
     revision: Math.min(list.revision ?? 0, measured.revision ?? 0),
     // material.list gives the look of the design's own materials alone, as upstream's: a built-in one's is its table's.
     materials: (list.value as { materials: MaterialRow[] }).materials.map((m) => (m.user ? m : { ...m, appearance: BUILT_IN.find((b) => b.name === m.name)?.look ?? null })),
-    bodies: new Map(rows.map((b) => [b.name, { name: b.name, volume: b.measures.volume_mm3, material: b.material, mass: b.mass_g, out: b.left_out === true }])),
+    bodies: new Map(rows.map((b) => [b.name, { name: b.name, volume: b.measures.volume_mm3, material: b.material, mass: b.mass_g, out: b.left_out === true, given: b.mass_given === true }])),
   };
 }
 
@@ -66,9 +67,10 @@ export function useWeights(): Weights | null {
   return now;
 }
 
-/** What `b` weighs in grams made of `material`; null for a surface body, 0 for one left out. */
+/** What `b` weighs in grams made of `material`; null for a surface body, 0 for one left out, and the mass it is given
+ *  for one that has it. */
 export function massAs(b: WeighedBody, material: MaterialRow): number | null {
-  return b.volume === null ? null : b.out ? 0 : gramsOf(b.volume, material.density_g_cm3);
+  return b.volume === null ? null : b.out ? 0 : b.given ? b.mass : gramsOf(b.volume, material.density_g_cm3);
 }
 
 /** `grams` in words: "0.0421 g", "62.80 g", "1.234 kg". */

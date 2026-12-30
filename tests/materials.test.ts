@@ -375,7 +375,81 @@ describe("mass and centre of mass", () => {
     for (const bad of [{ include: false }, { bodies: [], include: false }, { body: "Nope", include: false }, { body: "Block", bodies: ["Block"], include: false }, { body: "Block" }]) no(ops, "body.mass", bad);
   });
 
-  it("leaves the copies of a body left out of the mass out too, but a mirrored body and a split's piece count (upstream)", () => {
+  // Upstream a_body_given_a_mass_weighs_it (component_properties_tests.rs at ca999a7d371d, #39806).
+  it("weighs a body given a mass as that, wherever a mass is worked out, and by its material again with null", () => {
+    const ops = design();
+    const component = part(ops, "Link");
+    const made = block(ops, "Bearing", [0, 0, 0], [10, 10, 10]);
+    cube(ops, "Shaft", 20);
+    const before = props(ops, component);
+    expect(run(ops, "body.mass", { body: "Bearing", mass: 0.25 }).material).toEqual({ bodies: ["Bearing"], include: true, mass: 0.25 });
+    const check = (o: PilotCadOps, name: string) => {
+      const p = props(o, component), row = p.bodies.find((b) => b.name === name)!;
+      expectClose([p.total.mass_g, row.mass_g!, p.total.center_of_mass![0]], [251.29, 250, (250 * 5 + 1.29 * 25) / 251.29]);
+      // It keeps its material and its density, and its centre of mass is its shape's.
+      expect(row).toMatchObject({ material: "Default", density_g_cm3: 1.29, mass_given: true, center_of_mass: before.bodies[0]!.center_of_mass });
+      expect(p.bodies.find((b) => b.name === "Shaft")!.mass_given).toBeUndefined();
+      const c = center(o);
+      expectClose([c.mass_g, c.center[0]!], [251.29, p.total.center_of_mass![0]]);
+      expect(c.without_material).toEqual(["Shaft"]);
+      const measured = must(o.inspect.measure({ body: name })) as { bodies: { mass_g: number; material: string; mass_given?: true }[] };
+      expect(measured.bodies[0]).toMatchObject({ mass_g: 250, material: "Default", mass_given: true });
+      expect(read(o, "assembly.bom", { mass: true })).toMatchObject({ without_material: ["Shaft"], total_mass_g: expect.closeTo(251.29, 6) });
+    };
+    check(ops, "Bearing");
+    rename(ops, made, "608ZZ");
+    // An earlier step amended: the shape changes, the mass given does not.
+    must(ops.amend(made.feature!, { length: 10 }, meta(ops, "the same size again")));
+    for (const o of [ops, reopened(ops)]) check(o, "608ZZ");
+    for (const bad of [
+      { bodies: ["608ZZ"], mass: 1 }, { component, mass: 1 }, { body: "608ZZ", mass: 0 }, { body: "608ZZ", mass: -1 }, { body: "608ZZ", mass: 1.1e9 }, { body: "608ZZ", mass: "heavy" }, { body: "608ZZ", mass: 1, include: false }, { body: "608ZZ", include: null },
+    ]) no(ops, "body.mass", bad);
+    expect(run(ops, "body.mass", { body: "608ZZ", mass: null }).material).toEqual({ bodies: ["608ZZ"], include: true });
+    expectClose(props(ops, component).total.mass_g, before.total.mass_g);
+    // Left out it weighs nothing and forgets the mass; given one it counts again.
+    run(ops, "body.mass", { body: "608ZZ", mass: 2 });
+    run(ops, "body.mass", { body: "608ZZ", include: false });
+    expectClose(props(ops, component).total.mass_g, 1.29);
+    run(ops, "body.mass", { body: "608ZZ", include: true });
+    expectClose(props(ops, component).total.mass_g, 2.58);
+    run(ops, "body.mass", { body: "608ZZ", include: false });
+    run(ops, "body.mass", { body: "608ZZ", mass: 2 });
+    expectClose(props(ops, component).total.mass_g, 2001.29);
+  });
+
+  it("gives the copies of a pattern, a move, a mirror and an independent copy the mass of their body (upstream)", () => {
+    const ops = design();
+    const component = part(ops, "Arm");
+    cube(ops, "Bolt", 20);
+    run(ops, "body.mass", { body: "Bolt", mass: 2.93 });
+    run(ops, "solid.pattern.rectangular", { bodies: ["Bolt"], dir1: [0, 1, 0], count1: 2, spacing1: 20 });
+    run(ops, "solid.move", { bodies: ["Bolt"], translate: [0, 40, 0], copy: true });
+    run(ops, "solid.mirror", { bodies: ["Bolt"], plane: "YZ" });
+    const grams = (o: PilotCadOps, c = component) => props(o, c).bodies.map((b) => Number(b.mass_g!.toFixed(6)));
+    for (const o of [ops, reopened(ops)]) expect(grams(o)).toEqual([2930, 2930, 2930, 2930]);
+    run(ops, "component.activate", { component: "root" });
+    // The original's mass set anew is its own; an independent copy of the component has each body's as it is.
+    run(ops, "body.mass", { body: "Bolt", mass: 1 });
+    const copy = run(ops, "component.paste_new", { component, translate: [0, 90, 0] }).component!;
+    run(ops, "body.mass", { body: "Bolt", mass: null });
+    const later = run(ops, "component.paste_new", { component, translate: [0, 190, 0] }).component!;
+    for (const o of [ops, reopened(ops)]) {
+      expect(grams(o, copy).sort()).toEqual([1000, 2930, 2930, 2930]);
+      expect(grams(o, later).sort()).toEqual([1.29, 2930, 2930, 2930]);
+    }
+  });
+
+  it("gives a mirrored component's bodies the mass of theirs", () => {
+    const ops = design();
+    const component = part(ops, "Arm");
+    cube(ops, "Motor", 20);
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "body.mass", { body: "Motor", mass: 0.4 });
+    const mirrored = added(ops, () => run(ops, "component.mirror", { components: [component], plane: "YZ", as: "opposite_hand" }));
+    for (const o of [ops, reopened(ops)]) expectClose(props(o).bodies.find((b) => b.name === mirrored)!.mass_g!, 400);
+  });
+
+  it("leaves the copies of a body left out of the mass out too, a mirrored body too, but a split's piece counts (upstream)", () => {
     const ops = design();
     const left = () => props(ops).left_out;
     cube(ops, "Cable");
@@ -391,8 +465,17 @@ describe("mass and centre of mass", () => {
     run(ops, "body.mass", { body: "Cable", include: false });
     run(ops, "solid.mirror", { bodies: ["Cable"], plane: "YZ" });
     run(ops, "solid.split_body", { body: "Cable", plane: { origin: [0, 0, 5], normal: [0, 0, 1] } });
-    expect(left()).toEqual(["Cable", moved]);
-    expectClose(props(ops).total.mass_g, 1.29 * 2.5);
+    expect(left()).toHaveLength(3);
+    expectClose(props(ops).total.mass_g, 1.29 * 1.5);
+    // A mirror saved before #39806 was ported says nothing of it: its copy counts, as it did.
+    const saved = (text: string) => {
+      expect(text).toContain('"left_out":true');
+      return text.replaceAll(',"left_out":true', "").replaceAll('"left_out":true,', "");
+    };
+    const old = reopened(ops, { edit: saved });
+    expect(old.entries()).not.toEqual(ops.entries());
+    expect(props(old).left_out).toHaveLength(2);
+    expect(props(reopened(ops)).left_out).toHaveLength(3);
   });
 
   it("leaves out joined copies of one body left out, but not those of several joined, nor a pattern of features (upstream)", () => {

@@ -5,7 +5,7 @@
 import { colorSchema } from "./appearance-params.js";
 import { MAX_LOOK_NAME } from "./appearance.js";
 import { FAMILIES, PROPERTY_KINDS } from "./materialCard.js";
-import { MAX_DENSITY, MAX_MATERIAL_BODIES, MAX_MATERIAL_NAME_BYTES, MAX_OVERRIDE_MASS } from "./materials.js";
+import { MAX_BODY_MASS, MAX_DENSITY, MAX_MATERIAL_BODIES, MAX_MATERIAL_NAME_BYTES, MAX_OVERRIDE_MASS } from "./materials.js";
 import { array, bodyRef, flag, integer, nullable, number, object, openObject, optional, point3, text, tuple, union } from "./schema.js";
 
 const materialName = (what: string) => text(MAX_MATERIAL_NAME_BYTES * 4, what);
@@ -51,7 +51,8 @@ export const assignParams = object({
 });
 
 export const massParams = object({
-  include: flag("false leaves the bodies out of the mass (a cable drawn only to be seen), true counts them"),
+  include: optional(nullable(flag("false leaves the bodies out of the mass (a cable drawn only to be seen), true counts them"))),
+  mass: optional(nullable(number(`with one body: what it weighs, in kg, above 0 and at most ${MAX_BODY_MASS}, in place of its volume times its material's density (a bought part drawn as a block); it keeps its material and look, and its centre of mass is its shape's. null (any bodies) takes the given mass away`))),
   body: optional(nullable(bodyRef("one body"))),
   bodies: optional(nullable(array(bodyRef(), { max: MAX_MATERIAL_BODIES }))),
   component: optional(nullable(componentRef("or a component: its own bodies"))),

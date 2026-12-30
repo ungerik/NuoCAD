@@ -1823,6 +1823,7 @@ is to be changed in `kernel/`. What was ported since is in `CHANGELOG.md`.
 - **#39806 (6f4363d348)** | high value | M | feature | src/ops/material-params.ts:54, src/ops/materials.ts
   - Now: body.mass only takes include (counted or not); a bought part cannot be given its weight
   - Change: body.mass gets mass?: kg (number above 0, one body only; null clears it), beside or instead of include; include: false drops it. The given mass replaces volume times density in component.properties, occurrence.properties, assembly.bom, inspect.center_of_mass and inspect.measure; the centre of mass stays the shape's. It follows the body through rename, copy and paste. The inertia part waits, as NuoCAD's kernel gives no inertia. The solidcraft reader then takes body_masses.
+  - **Ported 2026-12-30.**
 - **#42226 (d1c847ff24)** | medium value | S | feature | src/mesh/read/threemf.ts:161
   - Now: same gap as #37656: per-triangle properties are not read
   - Change: A body takes the colour its triangles show (pid/p1 of the triangle before the object's default); where triangles differ the design either keeps them per triangle, as glTF paint does, or takes the one covering most of the surface with a warning, as upstream words it.

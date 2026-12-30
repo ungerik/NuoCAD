@@ -74,7 +74,7 @@ import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCo
 import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, HAND_FIELDS } from "./exprFields.js";
 import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
-import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyLeftOut, emptyMaterials, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
+import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyMass, emptyMaterials, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
 import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
@@ -1924,7 +1924,10 @@ export class Replayer {
     if (taken && taken.maker !== step.stepId) return stepFailed(step, `a body named ${name} exists already`);
     const m = ownReflection(axis);
     ctx.copied.set(step.stepId, maker);
-    materialsAt(ctx, step.stepId, (t) => addSeed(t, step.stepId, maker));
+    materialsAt(ctx, step.stepId, (t) => {
+      addSeed(t, step.stepId, maker);
+      copyMass(t, { maker: step.stepId, name }, maker, false);
+    });
     const topology = ctx.topologyOf.get(source.body);
     const key = hash([step.command, ctx.stepHash.get(source.step) ?? source.step, maker, axis]);
     return this.buildBody(step, ctx, key, name, step.stepId, () => {
@@ -2091,7 +2094,8 @@ export class Replayer {
       }));
       if (made.result.status === "ok") {
         this.copyCarries(ctx, source, { name, maker: step.stepId, topology: made.result.topology! }, m);
-        if (!mirror) materialsAt(ctx, step.stepId, (t) => copyLeftOut(t, { maker: step.stepId, name }, source.maker));
+        // A mirror saved before #39806 was ported counts though its body is left out; one landed since says otherwise.
+        materialsAt(ctx, step.stepId, (t) => copyMass(t, { maker: step.stepId, name }, source.maker, !mirror || step.decided?.["left_out"] === true));
       }
       return made;
     }
@@ -2207,7 +2211,7 @@ export class Replayer {
     if (made.result.status !== "ok") return made;
     copies.forEach((c, k) => this.patternCopyCarries(ctx, step, bodies[c.source]!, c, moves[k]!));
     // Copies of several bodies joined with each other are of no one of them, and count; so do those of a pattern of features.
-    if (!join || bodies.length === 1) for (const c of copies) if (ctx.bodies.get(c.name)?.maker === c.maker) materialsAt(ctx, step.stepId, (t) => copyLeftOut(t, c, bodies[c.source]!.maker));
+    if (!join || bodies.length === 1) for (const c of copies) if (ctx.bodies.get(c.name)?.maker === c.maker) materialsAt(ctx, step.stepId, (t) => copyMass(t, c, bodies[c.source]!.maker));
     this.joinedKeepThreads(ctx, step, bodies);
     return made;
   }

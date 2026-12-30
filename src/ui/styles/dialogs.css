@@ -985,6 +985,12 @@
     padding: 0 6px;
   }
 
+  .dialog .own-mass {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+  }
+
   .dialog .material-actions {
     display: flex;
     flex-wrap: wrap;

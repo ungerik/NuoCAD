@@ -148,8 +148,8 @@ export async function toggleInMass(bodies: readonly string[]): Promise<void> {
 
 /** What the properties of a component or a placement say of its mass: how much, where its centre is, which bodies of it are
  *  a guess or left out, and the mass a robot's file gives it instead. */
-function massLine(v: { total: { mass_g: number; center_of_mass: Vec3 | null }; bodies: readonly { name: string; material: string; mass_g: number | null }[]; left_out: readonly string[]; physical_override?: { mass: number } }): string {
-  const guessed = [...new Set(v.bodies.filter((b) => b.mass_g !== null && b.material === DEFAULT_MATERIAL).map((b) => b.name))];
+function massLine(v: { total: { mass_g: number; center_of_mass: Vec3 | null }; bodies: readonly { name: string; material: string; mass_g: number | null; mass_given?: boolean }[]; left_out: readonly string[]; physical_override?: { mass: number } }): string {
+  const guessed = [...new Set(v.bodies.filter((b) => b.mass_g !== null && !b.mass_given && b.material === DEFAULT_MATERIAL).map((b) => b.name))];
   const notes = [
     ...(guessed.length ? [`no material, weighed as Default: ${listed(guessed, 3)}`] : []),
     ...(v.left_out.length ? [`left out: ${listed(v.left_out, 3)}`] : []),

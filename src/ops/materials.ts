@@ -1,12 +1,13 @@
 // Adapted from solidcraft crates/doc/embedded/assets/materials/library.rs, crates/doc/src/document.rs (`material_name`,
 // `body_material`, `resolved_body_material`, `material_density`, `PhysicalOverride`), crates/engine/src/cmd/materials.rs,
 // `physical_material` and `material_list` of crates/engine/src/cmd/inspect.rs and `body_mass` and `physical_override` of
-// crates/engine/src/cmd/component_properties.rs at 0b976da3bc2406ccde5b057f049805e1a13a8ab6 (MIT OR Apache-2.0, taken
-// under MIT; see NOTICE and ATTRIBUTION.md).
+// crates/engine/src/cmd/component_properties.rs at 0b976da3bc2406ccde5b057f049805e1a13a8ab6, and the mass a body is given
+// (`MassChoice`, #39806) at ca999a7d371d45aae4e5380d6d927442a1d949fd (MIT OR Apache-2.0, taken under MIT; see NOTICE and
+// ATTRIBUTION.md).
 //
 // Physical materials: what a body is made of, with the density its mass is worked out from and the look it shows when
 // nothing else gives it one. The built-in ones are upstream's table; a design defines its own (material.create). Which
-// body has which material, which bodies are left out of the mass (body.mass) and the mass a component is given for a
+// body has which material, which bodies are left out of the mass or given one (body.mass) and the mass a component is given for a
 // robot's file (component.physical_override) are kept by property steps, as looks are (appearance.ts): they build no
 // geometry and have no timeline row. A body is bound by the step that made it and a design material by its
 // material.create, so a rename of either changes nothing else.
@@ -76,22 +77,27 @@ export interface PhysicalOverride {
 export const MAX_OVERRIDE_MASS = 1e9;
 export const MAX_OVERRIDE_REAL = 1e9;
 
-/** What the material steps on the path leave. `bodies` and `leftOut` are by maker, with the body's name then; `seeds` are
- *  the bodies a copy was made of (a pattern's, a mirror's, a move's copy), whose material it has until it is given one. */
+/** The largest mass a body can be given (kg; upstream MAX_BODY_MASS). */
+export const MAX_BODY_MASS = 1e9;
+
+/** What the material steps on the path leave. `bodies`, `leftOut` and `given` (kg, what a body weighs in place of its
+ *  volume times its density) are by maker, the first two with the body's name then; a body is in one of the last two at
+ *  most. `seeds` are the bodies a copy was made of (a pattern's, a mirror's, a move's copy), whose material it has until it is given one. */
 export interface MaterialTable {
   readonly own: Map<string, DesignMaterial>;
   readonly bodies: Map<string, { readonly material: MaterialRef; readonly body: string }>;
   readonly leftOut: Map<string, string>;
+  readonly given: Map<string, number>;
   readonly overrides: Map<string, PhysicalOverride>;
   readonly seeds: Map<string, readonly string[]>;
 }
 
 export function emptyMaterials(): MaterialTable {
-  return { own: new Map(), bodies: new Map(), leftOut: new Map(), overrides: new Map(), seeds: new Map() };
+  return { own: new Map(), bodies: new Map(), leftOut: new Map(), given: new Map(), overrides: new Map(), seeds: new Map() };
 }
 
 export function cloneMaterials(t: Readonly<MaterialTable>): MaterialTable {
-  return { own: new Map(t.own), bodies: new Map(t.bodies), leftOut: new Map(t.leftOut), overrides: new Map(t.overrides), seeds: new Map(t.seeds) };
+  return { own: new Map(t.own), bodies: new Map(t.bodies), leftOut: new Map(t.leftOut), given: new Map(t.given), overrides: new Map(t.overrides), seeds: new Map(t.seeds) };
 }
 
 /** Copy `copy` is made of body `seed` (both by maker): several for one body several copies were joined to. */
@@ -151,11 +157,27 @@ export function addsMass(t: Readonly<MaterialTable>, maker: string): boolean {
   return !t.leftOut.has(maker);
 }
 
-/** Copy `copy` of body `source` stays out of the mass when the source is out of it as the copy is made (upstream
- *  copy_keeps_appearance_for: the copies of a pattern of bodies and of a move; those of a pattern of features, copies of several
- *  bodies joined with each other, a mirror's and a split's further pieces count). */
-export function copyLeftOut(t: MaterialTable, copy: { readonly maker: string; readonly name: string }, source: string): void {
-  if (t.leftOut.has(source)) t.leftOut.set(copy.maker, copy.name);
+/** Whether `kg` is a mass a body can be given. */
+export function isBodyMass(kg: unknown): kg is number {
+  return typeof kg === "number" && Number.isFinite(kg) && kg > 0 && kg <= MAX_BODY_MASS;
+}
+
+/** Copy `copy` of body `source` weighs what body.mass says of the source as the copy is made (upstream
+ *  copy_keeps_appearance_for and mirror: the copies of a pattern of bodies, of a move and of a mirror; those of a pattern of
+ *  features, copies of several bodies joined with each other and a split's further pieces weigh what their material says).
+ *  `leftOut` false: it counts though the source is left out, as the copy of a mirror saved before #39806 was ported does. */
+export function copyMass(t: MaterialTable, copy: { readonly maker: string; readonly name: string }, source: string, leftOut = true): void {
+  if (leftOut && t.leftOut.has(source)) t.leftOut.set(copy.maker, copy.name);
+  const kg = t.given.get(source);
+  if (kg !== undefined) t.given.set(copy.maker, kg);
+}
+
+/** What a body of `volume` mm³ that counts weighs, in grams: the mass it is given, else what its material's density says.
+ *  `density`: the g/cm³ that makes of it. */
+export function weightOfBody(t: Readonly<MaterialTable>, maker: string, volume: number): { readonly grams: number; readonly density: number; readonly given: boolean } {
+  const kg = t.given.get(maker), { density } = bodyMaterial(t, maker);
+  if (kg === undefined) return { grams: gramsOf(volume, density), density, given: false };
+  return { grams: kg * 1000, density: volume > 0 ? (kg * 1e6) / volume : density, given: true };
 }
 
 /** What `volume` mm³ weigh at `density` g/cm³, in grams. */
@@ -240,7 +262,9 @@ export interface MaterialDecided {
   /** `each`: every body gets it as its own, a copy named beside its original too (component.paste_new, which carries over
    *  what the bodies had). */
   readonly "material.assign": { readonly material: MaterialRef; readonly bodies: readonly BoundBody[]; readonly each?: true };
-  readonly "body.mass": { readonly include: boolean; readonly bodies: readonly BoundBody[] };
+  /** `include`: whether the bodies count, missing where only their mass is set. `mass`: kg each weighs, null: what its
+   *  material says; missing: as before. */
+  readonly "body.mass": { readonly include?: boolean; readonly mass?: number | null; readonly bodies: readonly BoundBody[] };
   readonly "component.physical_override": { readonly component: string; readonly override: PhysicalOverride | null };
 }
 
@@ -308,8 +332,18 @@ export function applyMaterialStep(command: MaterialStep, stepId: string, decided
       return assign(t, as(command).bodies, as(command).material, as(command).each === true);
     case "body.mass":
       for (const b of as(command).bodies) {
-        if (as(command).include) t.leftOut.delete(b.maker);
-        else t.leftOut.set(b.maker, b.body);
+        const { include, mass } = as(command);
+        if (include === true) t.leftOut.delete(b.maker);
+        else if (include === false) {
+          t.leftOut.set(b.maker, b.body);
+          t.given.delete(b.maker);
+        }
+        if (mass === null) t.given.delete(b.maker);
+        else if (mass !== undefined) {
+          // A body given a mass weighs it, so it counts.
+          t.leftOut.delete(b.maker);
+          t.given.set(b.maker, mass);
+        }
       }
       return;
     case "component.physical_override": {
@@ -328,6 +362,7 @@ export function sameMaterials(a: Readonly<MaterialTable>, b: Readonly<MaterialTa
     alike(a.own, b.own, (m, n) => m === n || (m.name === n.name && m.density === n.density && (m.look === n.look || sameLook(m.look, n.look)) && json(m.card, n.card))) &&
     alike(a.bodies, b.bodies, (m, n) => sameRef(m.material, n.material)) &&
     alike(a.leftOut, b.leftOut, () => true) &&
+    alike(a.given, b.given, (m, n) => m === n) &&
     alike(a.overrides, b.overrides, json)
   );
 }
@@ -358,8 +393,12 @@ export function materialDecidedError(command: MaterialStep, decided: unknown): s
       return typeof decided["material"] === "string" && (decided["replace"] === null || isRef(decided["replace"])) ? null : fails("material and replace are not materials");
     case "material.assign":
       return isRef(decided["material"]) && isBodies(decided["bodies"]) && (decided["each"] === undefined || decided["each"] === true) ? null : fails("material and bodies are not a material and bodies");
-    case "body.mass":
-      return typeof decided["include"] === "boolean" && isBodies(decided["bodies"]) ? null : fails("include and bodies are not true or false and bodies");
+    case "body.mass": {
+      const { include, mass } = decided;
+      if ((include !== undefined && typeof include !== "boolean") || !isBodies(decided["bodies"])) return fails("include and bodies are not true or false and bodies");
+      if (mass !== undefined && mass !== null && !isBodyMass(mass)) return fails("mass is not a mass in kg");
+      return include === undefined && mass === undefined ? fails("include and mass are both missing") : null;
+    }
     case "component.physical_override": {
       const o = decided["override"];
       const ok = o === null || (isObj(o) && typeof o["mass"] === "number" && reals(o["com"], 3) && reals(o["inertia"], 6) && isOverride(o as unknown as PhysicalOverride));
