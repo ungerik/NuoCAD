@@ -8166,6 +8166,19 @@ export class PilotCadOps implements CadOps {
     return { ...entry, decided: { ...entry.decided, whole: true } };
   }
 
+  /** An edit of a sketch with an offset of a rounded outline, marked `corners` in its `decided` as it lands: it may give the
+   *  outline a corner, which the offset follows (offset.ts ofItsCurves), where one recorded without the mark was refused
+   *  there, or a drag stopped (replay.ts keepRounded). A copy (keepFrames) does what its original did. */
+  private withCorners(entry: Entry): Entry {
+    if ((entry.kind !== "op" && entry.kind !== "amend") || (this.keepFrames && entry.kind === "op")) return entry;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    const command = entry.kind === "op" ? entry.command : held?.command;
+    if (command === undefined || !editsSketch(command) || entry.decided?.["corners"] === true) return entry;
+    const sketch = entry.params["sketch"] ?? held?.params["sketch"];
+    if (!this.state.sketches.get(String(sketch))?.model.offsets?.some((o) => o.roles)) return entry;
+    return { ...entry, decided: { ...entry.decided, corners: true } };
+  }
+
   /** The log folded, with which face each requirement picked (PickedFace) where it was saved without that, by 0.9.0 or
    *  before: read from the design as it stood when the face was sent, since any edit after it can have numbered the faces
    *  anew. The log itself is left as it is. */
@@ -11529,7 +11542,7 @@ export class PilotCadOps implements CadOps {
       entry = expressed;
     }
     entry = this.withPicked(this.withSources(entry));
-    entry = this.withWhole(this.withTouches(this.withFrames(entry)));
+    entry = this.withCorners(this.withWhole(this.withTouches(this.withFrames(entry))));
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
     const unreadable = this.unreadable(entry);

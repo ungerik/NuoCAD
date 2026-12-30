@@ -410,10 +410,11 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   return { steps, retracted, resolutions, path, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
-/** Whether a record holds more than the files a step's references were picked on (`sources`) and how a drag moves a round
- *  curve (`whole`), which are said of a step that still decides. */
+/** Whether a record holds more than the files a step's references were picked on (`sources`), how a drag moves a round
+ *  curve (`whole`) and that a sketch edit may give a rounded outline a corner its offset follows (`corners`), which are
+ *  said of a step that still decides. */
 function decidesStep(decided: Decided): boolean {
-  return Object.keys(decided).some((k) => k !== "sources" && k !== "whole");
+  return Object.keys(decided).some((k) => k !== "sources" && k !== "whole" && k !== "corners");
 }
 
 /** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`,

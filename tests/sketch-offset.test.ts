@@ -953,6 +953,136 @@ describe("a rounded convex outline's offset (offset_topology.rs)", () => {
   });
 });
 
+// Value: protects=upstream #43338 (ef851d31f8, #29482): the copy of a rounded outline follows an outline that got a corner
+// as any other offset does, under the ids it had, and is the rounded copy again once the outline is; fails_when=the refresh
+// refuses an outline that is no longer convex and tangent at every corner, a corner as slight as a solve leaves is missed,
+// or a retired arc's id is lost; why_new=solidcraft port at ca999a7d; seam=refreshOffsets, then sketch.drag and amend;
+// no_claim=offset_sliding_ends (what a release holds there: NuoCAD sets a rounded outline's copy free as it stands).
+describe("a rounded outline's offset when the outline gets a corner (convex_offset_follows_an_outline_that_got_a_corner)", () => {
+  type Model = import("../src/sketch/model.js").SketchModel;
+  /** Upstream's rounded(r), offset 1.4 mm inside, as a model. */
+  function model(r: number): Model {
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [-37 - r, -32 - r], p1: [37 + r, 32 + r], radius: r }, meta(ops, "a rounded rectangle")));
+    must(ops.sketch.offset({ curves: ["l1"], distance: 1.4, side: [0, 0] }, meta(ops, "1.4 in")));
+    const v = view(ops);
+    return structuredClone({ points: v.points, curves: v.curves, constraints: v.constraints, counters: {}, offsets: v.offsets }) as unknown as Model;
+  }
+  const pos = (m: Model, id: string) => m.points.find((p) => p.id === id)!.pos;
+  const line = (m: Model, id: string) => m.curves.find((c) => c.id === id) as { start: string; end: string };
+  /** The area the copies enclose, walked anticlockwise: the polygon through their ends and each arc's segment. */
+  const area = (m: Model) => {
+    const o = m.offsets![0]!, live = o.roles!.filter((r) => !r.retired), ends = live.map((r) => pos(m, r.start));
+    const polygon = ends.reduce((a, p, i) => a + p[0] * ends[(i + 1) % ends.length]![1] - p[1] * ends[(i + 1) % ends.length]![0], 0) / 2;
+    return live.reduce((a, role) => {
+      const c = m.curves.find((x) => x.id === role.output)!;
+      if (c.type !== "arc") return a;
+      const ctr = pos(m, c.center), s = pos(m, c.start), e = pos(m, c.end), r = dist(ctr, s);
+      const sweep = (Math.atan2(e[1] - ctr[1], e[0] - ctr[0]) - Math.atan2(s[1] - ctr[1], s[0] - ctr[0]) + 4 * Math.PI) % (2 * Math.PI);
+      return a + (r * r * (sweep - Math.sin(sweep))) / 2;
+    }, polygon);
+  };
+
+  // At 5e-7 rad the outline still counts as tangent, but its copies' ends lie 7e-7 mm apart (d1833fb91f, #38002); where
+  // arcs are left out, the corner is taken as tangent there.
+  for (const angle of [5e-7, 2e-6, 1e-5, 1e-3, 0.2]) {
+    for (const [radius, curves] of [[2, 8], [1, 4]] as const) {
+      it(`follows a right side that leans ${angle} rad off its R${radius} corner, with ${curves} curves, and is rounded again after`, () => {
+        const m = model(radius), o = m.offsets![0]!, made = [...o.outputs];
+        expect(made).toHaveLength(curves);
+        const before = area(m);
+        // The right side starts where the arc about (37, -32) ends, which now is `angle` early.
+        m.points.find((p) => p.id === line(m, "l2").start)!.pos = [37 + radius * Math.cos(-angle), -32 + radius * Math.sin(-angle)];
+        offsetModule.refreshOffsets(m);
+        expect(o.outputs).toEqual(made);
+        for (const [i, s] of o.sources.entries()) {
+          const role = o.roles![i]!;
+          if (role.kind !== "line") continue;
+          const src = line(m, s.curve), out = line(m, role.output);
+          const [a, b] = s.forward ? [pos(m, src.start), pos(m, src.end)] : [pos(m, src.end), pos(m, src.start)];
+          for (const q of [pos(m, out.start), pos(m, out.end)]) expect(((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / dist(a, b)).toBeCloseTo(o.distance, 9);
+        }
+        expect(area(m)).toBeLessThan(before + 1e-8);
+        expect(area(m)).toBeGreaterThan(before - 2 * 32);
+        const settled = JSON.stringify(m);
+        expect(offsetModule.refreshOffsets(m)).toBe(false);
+        expect(JSON.stringify(m)).toBe(settled);
+        // Rounded again, with room for every arc: all eight, under their own ids.
+        const round = model(2);
+        for (const c of ["l1", "l2", "l3", "l4", "a1", "a2", "a3", "a4"]) {
+          const from = round.curves.find((x) => x.id === c) as unknown as Record<string, string>;
+          for (const k of ["start", "end", "center"]) if (from[k]) m.points.find((p) => p.id === from[k])!.pos = pos(round, from[k]);
+        }
+        offsetModule.refreshOffsets(m);
+        expect(o.outputs).toEqual(o.roles!.map((r) => r.output));
+        expect(o.outputs).toHaveLength(8);
+      });
+    }
+  }
+
+  it("refuses a corner beside an arc the offset had left out once the arc has room for a copy", () => {
+    const m = model(1), arc = m.curves.find((c) => c.id === "a2") as { center: string; start: string; end: string };
+    // Its radius 2 mm, the copy 1.4 mm inside, and the bottom side no longer level.
+    m.points.find((p) => p.id === arc.center)!.pos = [36, -31];
+    m.points.find((p) => p.id === line(m, "l1").start)!.pos = [-37, -33.5];
+    expect(() => offsetModule.refreshOffsets(m)).toThrow("an arc this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline");
+  });
+
+  /** An R6 rounded rectangle offset 4 mm outside, its bottom side let go of the lower left corner arc, and that arc's other
+   *  end dragged: the bottom side leaves the arc at an angle. */
+  function dragged(): { ops: PilotCadOps; made: readonly string[]; offset: string } {
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [-39, -34], p1: [39, 34], radius: 6 }, meta(ops, "a rounded rectangle")));
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 4, side: [90, 90] }, meta(ops, "4 out")));
+    const free = view(ops).constraints.filter(({ kind: k }) => (k.kind === "vertical" && k.curve === "l2") || (k.kind === "tangent" && k.a === "l1" && k.b === "a1")).map((c) => c.id);
+    expect(free).toHaveLength(2);
+    must(ops.sketch.delete({ entities: free }, meta(ops, "let a corner go")));
+    expect(must(ops.sketch.drag({ entity: "p6", to: [-38.6, -27.6] }, meta(ops, "the corner in"))).dragged!.reached).toBe(1);
+    return { ops, made: o.created!.curves, offset: o.feature };
+  }
+  /** How far the ends of each copy of a line lie from it. */
+  const gaps = (ops: PilotCadOps): number[] => {
+    const v = view(ops), o = v.offsets![0]!;
+    return o.sources.flatMap((s, i) => {
+      const src = curveOf(v, s.curve), out = curveOf(v, o.roles![i]!.output);
+      if (src.type !== "line" || out.type !== "line") return [];
+      const a = at(v, src.start), b = at(v, src.end);
+      return [out.start, out.end].map((p) => Math.abs((b[0] - a[0]) * (at(v, p)[1] - a[1]) - (b[1] - a[1]) * (at(v, p)[0] - a[0])) / dist(a, b));
+    });
+  };
+  const reopened = (ops: PilotCadOps, without?: string) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map(({ entry }) => {
+    const e = JSON.parse(JSON.stringify(entry)) as typeof entry & { decided?: Record<string, unknown> };
+    if (without && e.decided) delete e.decided[without];
+    return e;
+  }));
+
+  it("takes the drag that makes the corner, a new distance after it, undo and a reopened log", () => {
+    const { ops, made, offset } = dragged();
+    expect(view(ops).report.status).toBe("ok");
+    expect(view(ops).offsets![0]!.outputs).toEqual(made);
+    expectClose(gaps(ops), Array(8).fill(4), 1e-9);
+    // The drag that made the corner is a step before the amend's re-run of what follows the offset.
+    must(ops.amend(offset, { distance: 3 }, meta(ops, "3 out")));
+    expect(view(ops).report.status).toBe("ok");
+    expect(view(ops).offsets![0]!.outputs).toEqual(made);
+    expectClose(gaps(ops), Array(8).fill(3), 1e-9);
+    expect(view(reopened(ops)).points).toEqual(view(ops).points);
+    must(ops.undo(meta(ops, "4 out again")));
+    expectClose(gaps(ops), Array(8).fill(4), 1e-9);
+  });
+
+  it("replays a drag landed before that, without the mark, to where the refused corner stopped it", () => {
+    const { ops } = dragged(), old = reopened(ops, "corners");
+    // What NuoCAD recorded before: the drag reached 0.18 of its way, the outline still rounded all the way round.
+    expectClose(at(view(old), "p6"), [-38.9265625, -27.9265625], 1e-9);
+    expect(view(old).report.status).toBe("ok");
+    // An edit from now on follows the corner there too.
+    must(old.sketch.drag({ entity: "p6", to: [-38.6, -27.6] }, meta(old, "the rest of the way")));
+    expectClose(at(view(old), "p6"), [-38.6, -27.6], 1e-9);
+    expectClose(gaps(old), Array(8).fill(4), 1e-9);
+  });
+});
+
 describe("pre-landing review fixes", () => {
   // Value: protects=an offset's dimension cannot be made a reference; fails_when=toggle_driven accepts offset_distance and
   // the sketch never solves again; why_new=the review's QA probe found it; seam=none; no_claim=none beyond protects

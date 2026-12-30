@@ -65,6 +65,7 @@ import { placedPiece as pieceAt, reversePieces, tangentChain } from "./datumPath
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, reversedChain, reversedSegment, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
+import { roundedOutlines } from "../sketch/offset.js";
 import { collinearRefusal } from "../sketch/refusal.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { wireById } from "../sketch/wire.js";
@@ -5061,7 +5062,8 @@ export class Replayer {
       const early = ctx.readEarly?.get(step.stepId);
       if (early) early.read = read;
     }
-    const decided = step.decided?.["sketch"] as SketchDecision | undefined;
+    const record = step.decided;
+    const decided = record?.["sketch"] as SketchDecision | undefined;
     // The decision an amend replaced, whose ids the re-run keeps: one of another shape (a log written by hand) is ignored.
     const was = decided ? undefined : step.prior?.["sketch"];
     const prior = isSketchDecision(was) ? was : undefined;
@@ -5071,7 +5073,7 @@ export class Replayer {
     // new op must not reuse ids that op has taken since.
     const floor = decided || !mints(command, p) ? undefined : this.floorOf(step, folded, ctx, prior !== undefined || step.amended === true);
     // Break Link records where it left what it freed (link.ts placeFreed); its record keys the run.
-    const freedRec = command === "sketch.break_link" && isFreed(step.decided?.["freed"]) ? step.decided["freed"] : undefined;
+    const freedRec = command === "sketch.break_link" && isFreed(record?.["freed"]) ? record["freed"] : undefined;
     const freedIds = command === "sketch.break_link" && !freedRec ? freedBy(target.model, p) : undefined;
     const sources = read ? read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)) : freedRec ? [freedRec] : undefined;
     // What a trial traced keys its run as the floor does: the append that records the decision finds the trial's memo.
@@ -5080,9 +5082,12 @@ export class Replayer {
     const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
     // A drag by the edge of a circle or arc whose radius is held moves it whole; one landed before that asked for the
     // radius, and still does (cadops.ts withWhole).
-    const whole = command === "sketch.drag" && step.decided?.["whole"] === true;
+    const whole = command === "sketch.drag" && record?.["whole"] === true;
+    // An edit landed before the copy of a rounded outline followed a corner (#43338) made none: it was refused, or a drag
+    // stopped short of it. It is replayed so, and the design keeps its shape (cadops.ts withCorners).
+    const corners = record?.["corners"] === true;
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
-      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(whole ? ["whole"] : [])];
+      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(whole ? ["whole"] : []), ...(corners ? ["corners"] : [])];
       return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
@@ -5151,9 +5156,10 @@ export class Replayer {
     target.model = structuredClone(before);
     // A solver abort is never cached: once the solver works, the next replay solves the step again.
     let aborted = false;
+    const keepRounded = !corners && before.offsets?.some((o) => o.roles) ? roundedOutlines(before) : undefined;
     const solve: Solve = (m, opts) => {
       try {
-        return this.solver.solve(m, opts);
+        return this.solver.solve(m, keepRounded?.size ? { ...opts, keepRounded } : opts);
       } catch (e) {
         aborted = true;
         this.threw ??= e;

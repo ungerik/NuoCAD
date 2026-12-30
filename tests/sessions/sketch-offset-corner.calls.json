@@ -1,0 +1,17 @@
+{
+  "description": "A rounded outline's offset that follows the outline when it gets a corner (solidcraft ef851d31f8, #43338, #29482): a rounded rectangle offset 4 mm outward, a corner arc let go of the bottom side and dragged, so the side leaves it at an angle and the copy follows under its ids; the distance amended with the corner in place; the drag undone and redone; the ring extruded.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a rounded rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.rounded", "params": { "p0": [-39, -34], "p1": [39, 34], "radius": 6 } } },
+    { "intent": "4 mm outside", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$1.created.curves.0"], "distance": 4, "side": [90, 90] } } },
+    { "intent": "let a corner arc go of the bottom side, and the right side turn", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["k2", "k5"] } } },
+    { "intent": "the corner arc's end in", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "p6", "to": [-37, -26] } } },
+    { "intent": "3 mm instead", "call": { "op": "amend", "stepId": "$2", "params": { "distance": 3 } } },
+    { "intent": "not that", "call": { "op": "undo" } },
+    { "intent": "nor the drag", "call": { "op": "undo" } },
+    { "intent": "the drag again", "call": { "op": "redo" } },
+    { "intent": "3 mm again", "call": { "op": "redo" } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a frame round it", "call": { "op": "solid.extrude", "params": { "distance": 3, "name": "Frame" } } }
+  ]
+}

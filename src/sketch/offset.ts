@@ -79,6 +79,13 @@ function unit(a: Vec2): Vec2 | null {
   return l > 0 && Number.isFinite(l) ? [a[0] / l, a[1] / l] : null;
 }
 
+/** The radius of an arc's copy at `d` to the left of the way it is walked, anticlockwise when `ccw` (upstream
+ *  arc_copy_radius); null where the distance uses the radius up. */
+function arcCopyRadius(r: number, ccw: boolean, d: number): number | null {
+  const copy = ccw ? r - d : r + d;
+  return copy > 1e-9 ? copy : null;
+}
+
 /** The association a curve is a copy in, if any (upstream owns_output). */
 export function offsetOf(m: Pick<SketchModel, "offsets">, output: string): OffsetChain | undefined {
   return m.offsets?.find((o) => o.outputs.includes(output));
@@ -281,9 +288,10 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
   for (let round = 0; report.status === "ok"; round++) {
     let moved: boolean;
     try {
-      moved = refreshOffsets(m);
+      const refresh = () => refreshOffsets(m, undefined, options.keepRounded);
+      moved = refresh();
       // An offset of another offset's copy follows that copy only once the copy has moved: refresh until nothing moves.
-      for (let k = 0; moved && k < m.offsets!.length && refreshOffsets(m); k++);
+      for (let k = 0; moved && k < m.offsets!.length && refresh(); k++);
     } catch {
       return failed(report.solver);
     }
@@ -393,9 +401,9 @@ const lookupOf = (m: Pick<SketchModel, "curves" | "points">): Lookup => ({ curve
  * where neighbouring copies meet. With `only`, that one offset alone (a new offset placed by the rules every later
  * refresh uses, leaving the others as they are). Returns whether a copy moved. Throws RangeError, changing nothing, when
  * a source is gone or changed kind, an arc or circle would be offset to nothing, the copies no longer meet, or a closed
- * outline's copies would cross where the outline does not.
+ * outline's copies would cross where the outline does not; and when an outline of `keepRounded` (SolveOptions) has a corner.
  */
-export function refreshOffsets(m: SketchModel, only?: OffsetChain): boolean {
+export function refreshOffsets(m: SketchModel, only?: OffsetChain, keepRounded?: ReadonlySet<string>): boolean {
   if (!m.offsets?.length) return false;
   const all = m.offsets;
   const picked = (o: OffsetChain) => only === undefined || o === only;
@@ -415,7 +423,11 @@ export function refreshOffsets(m: SketchModel, only?: OffsetChain): boolean {
   const topologies: ConvexPlan[] = [];
   const lk = lookupOf(m);
   all.forEach((o, i) => {
-    if (picked(o)) o.roles ? topologies.push(planConvex(m, lk, o, distances[i]!, writes)) : planOffset(lk, o, distances[i]!, writes);
+    if (!picked(o)) return;
+    const plan = o.roles ? planConvex(m, lk, o, distances[i]!, writes) : null;
+    if (!plan && o.roles && keepRounded?.has(o.roles[0]!.output)) fail("the offset's rounded outline is no longer convex and tangent at every corner");
+    if (plan) topologies.push(plan);
+    else planOffset(lk, ofItsCurves(o), distances[i]!, writes);
   });
   // A copy a source change or a new distance would take past the modelling range is refused, as making it there is.
   for (const q of writes.point.values()) if (!q.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
@@ -441,8 +453,24 @@ export function refreshOffsets(m: SketchModel, only?: OffsetChain): boolean {
   return moved;
 }
 
+/** An offset as its refresh reads it: the sources it copies now, their copies, and the arcs of the outline it left out. */
+interface Followed extends Pick<OffsetChain, "sources" | "outputs" | "closed"> {
+  readonly leftOut?: readonly string[];
+}
+
+/**
+ * An offset as an ordinary one of the curves it draws now (upstream of_its_curves, #43338, #29482): a rounded outline's
+ * copy whose outline is no longer rounded all the way round is worked out as that, the arcs with no copy left out. Its
+ * record keeps every role's id, for what uses its curves and for an outline that is rounded again.
+ */
+function ofItsCurves(o: OffsetChain): Followed {
+  if (!o.roles) return o;
+  const live = (_: unknown, i: number) => !o.roles![i]!.retired;
+  return { sources: o.sources.filter(live), outputs: o.roles.filter(live).map((r) => r.output), closed: o.closed, leftOut: o.sources.filter((_, i) => o.roles![i]!.retired).map((s) => s.curve) };
+}
+
 /** Where one offset's copies go (upstream refresh_analytic_offsets for one chain), written into `writes`. */
-function planOffset(lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<string, Vec2>; radius: Map<string, number> }): void {
+function planOffset(lk: Lookup, o: Followed, d: number, writes: { point: Map<string, Vec2>; radius: Map<string, number> }): void {
   if (o.sources.length !== o.outputs.length || o.sources.length > 10_000 || !Number.isFinite(d)) fail("damaged offset chain");
   const bad = () => fail("an offset source vanished or changed shape");
   const curve = (id: string): SketchCurve => lk.curves.get(id) ?? bad();
@@ -459,8 +487,7 @@ function planOffset(lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<
       const ctr = at(c.center), a = at(c.start), b = at(c.end), r = dist(ctr, a);
       const start = angle(sub(a, ctr));
       outline.push({ shape: { kind: "round", c: ctr, r, start, sweep: remTau(angle(sub(b, ctr)) - start) }, a, b, ccw: s.forward });
-      const nr = r - (s.forward ? d : -d);
-      if (!(nr > 1e-9)) fail("the offset collapses an arc");
+      const nr = arcCopyRadius(r, s.forward, d) ?? fail("the offset collapses an arc");
       const pa = add(ctr, scale(unit(sub(a, ctr)) ?? bad(), nr)), pb = add(ctr, scale(unit(sub(b, ctr)) ?? bad(), nr));
       const [x, y] = s.forward ? [pa, pb] : [pb, pa];
       pieces.push({ shape: { kind: "round", c: ctr, r: nr, start: 0, sweep: TAU }, a: x, b: y });
@@ -524,9 +551,10 @@ function planOffset(lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<
  * before its own copy started, is still drawn between two sources that no longer touch (upstream refresh_analytic_offsets,
  * 241d58d2cc, #32535). While it stays run over, the pieces beside it meet at their crossing as they did. Once its copy has
  * room (a smaller distance, a longer line), that crossing lies outside the outline: the refresh is refused rather than draw
- * the copy across the corner.
+ * the copy across the corner. So it is for an arc the offset left out (`leftOut`, #41863, #11251), which has a copy again
+ * once its radius is larger than the distance.
  */
-function refuseRoomForLeftOut(lk: Lookup, o: OffsetChain, outline: readonly Outline[], pieces: readonly Piece[], d: number): void {
+function refuseRoomForLeftOut(lk: Lookup, o: Followed, outline: readonly Outline[], pieces: readonly Piece[], d: number): void {
   const n = pieces.length;
   if (outline.length !== n) return;
   for (let i = 0; i < (o.closed ? n : n - 1); i++) {
@@ -541,6 +569,12 @@ function refuseRoomForLeftOut(lk: Lookup, o: OffsetChain, outline: readonly Outl
       const at = lk.points.get(id);
       return at !== undefined && dist(at, q) <= 1e-6;
     };
+    for (const id of o.leftOut ?? []) {
+      const c = lk.curves.get(id);
+      if (c?.type !== "arc") continue;
+      const ccw = near(c.start, e) && near(c.end, s), ctr = lk.points.get(c.center);
+      if (ctr && (ccw || (near(c.start, s) && near(c.end, e))) && arcCopyRadius(dist(ctr, e), ccw, d) !== null) fail("an arc this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline");
+    }
     let drawn = false;
     for (const c of lk.curves.values()) {
       if (c.type === "line" && ((near(c.start, e) && near(c.end, s)) || (near(c.start, s) && near(c.end, e)))) {
@@ -864,8 +898,8 @@ function newPiece(m: SketchModel, w: Walk, d: number): NewPiece | null {
   if (c.type === "arc") {
     const cc = at(c.center), pa = at(c.start), pb = at(c.end), r = dist(cc, pa);
     // Walking anticlockwise, left is toward the centre.
-    const nr = w.forward ? r - d : r + d;
-    if (!(nr > 1e-9)) return null;
+    const nr = arcCopyRadius(r, w.forward, d);
+    if (nr === null) return null;
     const on = (q: Vec2) => add(cc, scale(unit(sub(q, cc)) ?? [1, 0], nr));
     const [s, e] = w.forward ? [on(pa), on(pb)] : [on(pb), on(pa)];
     return { kind: "arc", c: cc, r: nr, a: s, b: e, ccw: w.forward };
@@ -1537,8 +1571,26 @@ function convexBoundary(lk: Lookup, sources: readonly OffsetSource[]): Boundary 
   return lines >= 3 && Math.abs(turn - TAU) <= 1e-6 ? { src, orientation, pad } : null;
 }
 
+/** The offsets of `m` whose outlines are rounded all the way round as they stand, each by its first role's id. */
+export function roundedOutlines(m: SketchModel): ReadonlySet<string> {
+  const lk = lookupOf(m);
+  return new Set((m.offsets ?? []).flatMap((o) => {
+    if (!o.roles) return [];
+    try {
+      return convexBoundary(lk, o.sources) ? [o.roles[0]!.output] : [];
+    } catch {
+      return [];
+    }
+  }));
+}
+
+/** A rounded outline whose joints are drawn too far off tangent for its exact copy at a distance (upstream
+ *  ConvexOffsetFit::Uncertified, d1833fb91f, #38002): an ordinary offset may still take it. */
+class InexactJoints extends RangeError {}
+
 /** The copy of a convex boundary at signed distance `d` (upstream Boundary::build): arcs whose radius the offset takes to
- *  nothing retire, their neighbouring lines meeting where they cross; checked against the whole boundary. */
+ *  nothing retire, their neighbouring lines meeting where they cross; checked against the whole boundary. Throws
+ *  InexactJoints where only the joints drawn off tangent are in the way. */
 function buildConvex(bd: Boundary, d: number): Span[] {
   if (!Number.isFinite(d) || Math.abs(d) <= 1e-9 || Math.abs(d) >= 1e9) fail("invalid convex offset distance");
   const inset = d * bd.orientation;
@@ -1558,7 +1610,7 @@ function buildConvex(bd: Boundary, d: number): Span[] {
     const j = active[(pos + 1) % active.length]!, A = spans[i]!, B = spans[j]!, next = (i + 1) % n;
     let joint: Vec2;
     if (next === j) {
-      if (dist(A.b, B.a) > bd.pad) fail("offset tangent junction no longer meets");
+      if (dist(A.b, B.a) > bd.pad) throw new InexactJoints("offset tangent junction no longer meets");
       joint = A.b;
     } else {
       const R = spans[next]!;
@@ -1574,11 +1626,17 @@ function buildConvex(bd: Boundary, d: number): Span[] {
     A.b = joint;
     B.a = joint;
   });
+  /** Why a span leaves the copy no region, if it does. */
+  const vanished = (span: Span, index: number): string | null => {
+    if (span.retired) return null;
+    if (dist(span.a, span.b) <= bd.pad) return "the convex offset region disappears";
+    const own = bd.src[index]!;
+    return !span.arc && dot(sub(span.b, span.a), sub(own.b, own.a)) <= bd.pad * dist(own.a, own.b) ? "an offset line is overrun by its neighbours" : null;
+  };
   spans.forEach((span, index) => {
     if (span.retired) return;
-    if (dist(span.a, span.b) <= bd.pad) fail("the offset is larger than the shape allows (the convex offset region disappears)");
-    const own = bd.src[index]!;
-    if (!span.arc && dot(sub(span.b, span.a), sub(own.b, own.a)) <= bd.pad * dist(own.a, own.b)) fail("the offset is larger than the shape allows (an offset line is overrun by its neighbours)");
+    const why = vanished(span, index);
+    if (why) fail(`the offset is larger than the shape allows (${why})`);
     for (const source of bd.src) {
       let maximum: number, limit: number;
       if (source.arc) {
@@ -1589,7 +1647,12 @@ function buildConvex(bd: Boundary, d: number): Span[] {
         maximum = span.arc ? arcProjection({ ...span.arc, c: sub(span.arc.c, source.a) }, normal) : Math.max(dot(sub(span.a, source.a), normal), dot(sub(span.b, source.a), normal));
         limit = -inset;
       }
-      if (!Number.isFinite(maximum) || maximum > limit + bd.pad) fail("the offset is larger than the shape allows (the convex offset fails the whole-boundary support check)");
+      if (!Number.isFinite(maximum) || maximum > limit + bd.pad) {
+        // Spans that all keep their direction bound the copy: then only the outline's own errors break a support.
+        const text = "the offset is larger than the shape allows (the convex offset fails the whole-boundary support check)";
+        if (!Number.isFinite(maximum) || spans.some((x, i) => vanished(x, i) !== null)) fail(text);
+        throw new InexactJoints(text);
+      }
     }
   });
   return spans;
@@ -1639,10 +1702,19 @@ interface ConvexPlan {
   readonly reviving: readonly OffsetRole[];
 }
 
-function planConvex(m: SketchModel, lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<string, Vec2> }): ConvexPlan {
-  const bd = convexBoundary(lk, o.sources) ?? fail("the offset's rounded outline is no longer convex and tangent at every corner");
-  const spans = buildConvex(bd, d);
+/** Null when the outline has a corner, or bends inwards, by now: the copy follows it as any other offset (ofItsCurves). So
+ *  it is with a corner too slight to say so, as long as no arc is retired: it would stay out where it has room again. */
+function planConvex(m: SketchModel, lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<string, Vec2> }): ConvexPlan | null {
+  const bd = convexBoundary(lk, o.sources);
+  if (!bd) return null;
   const roles = o.roles!;
+  let spans: Span[];
+  try {
+    spans = buildConvex(bd, d);
+  } catch (e) {
+    if (e instanceof InexactJoints && !roles.some((r) => r.retired)) return null;
+    throw e;
+  }
   if (roles.length !== spans.length) fail("damaged convex offset role count");
   const retiring = roles.filter((r, i) => spans[i]!.retired && lk.curves.has(r.output));
   const reviving = roles.filter((r, i) => !spans[i]!.retired && !lk.curves.has(r.output));
