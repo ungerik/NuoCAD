@@ -1005,10 +1005,7 @@ export class Replayer {
           const now = given ?? evaluated;
           const one = "result" in now ? step : now.step;
           const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
-          const failed = "result" in now && !outOfScope(step, folded, ctx) ? now : null;
-          if (failed && !EDGE_BLENDS.has(step.command)) r = failed;
-          else if (this.crashes.knows(own)) r = stepFailed(step, CRASHES);
-          else r = this.crashes.during(own, () => (failed ? this.unbuiltBlend(step, folded, ctx, failed) : this.runStep(one, folded, ctx)));
+          r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
           const noted = "step" in evaluated ? evaluated.step : step;
           const unseen = r.result.status === "ok" ? [this.touchNote(noted, ctx), ...this.pieceNotes(noted, folded, ctx)].filter(Boolean).join("; ") : null;
           const notes = r.result.status === "ok" && given && "step" in given ? given.warnings : [];
@@ -1018,6 +1015,16 @@ export class Replayer {
       } catch (e) {
         // A step never throws out of replay: it lands as failed.
         r = stepFailed(step, describe(e));
+      }
+      if (EDGE_BLENDS.has(step.command) && ["failed", "skipped", "conflict"].includes(r.result.status)) {
+        // Whatever kept it from being built: an edit that repairs it shows and reads its edges by the names they have now.
+        const own = () => `edges of step ${hash([step.stepId, step.command, step.params, step.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
+        try {
+          const edges = this.crashes.knows(own) ? null : this.crashes.during(own, () => this.presentEdges(step, folded, ctx));
+          if (edges) r = { ...r, result: { ...r.result, edges } };
+        } catch {
+          // They stay as they were picked; the step says already why it is not built.
+        }
       }
       if (r.openSketch !== undefined) ctx.openSketch = r.openSketch;
       results.set(step.stepId, r.result);
@@ -3964,9 +3971,9 @@ export class Replayer {
       case "solid.chamfer": {
         if (isFullRound(step.command, p)) return this.fullRound(step, folded, ctx);
         const chamfer = step.command === "solid.chamfer" ? chamferSize(p, step.decided) : null;
-        if (chamfer && !chamfer.ok) return this.unbuiltBlend(step, folded, ctx, stepFailed(base, `${chamfer.pointer.slice(1)} must be ${chamfer.expected}`));
+        if (chamfer && !chamfer.ok) return stepFailed(base, `${chamfer.pointer.slice(1)} must be ${chamfer.expected}`);
         const radius = p["radius"];
-        if (!chamfer && !(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return this.unbuiltBlend(step, folded, ctx, stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`));
+        if (!chamfer && !(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`);
         const parsed = parseFilletEdges(p["edges"]);
         if (!parsed) return stepFailed(base, "edges must be a list of {step, role|index} references or {all: <step>}");
         const { refs, all } = parsed;
@@ -3976,8 +3983,7 @@ export class Replayer {
           return stepRetracted(base);
         }
         const { effective, renamed, untold } = this.blendPicks(step, folded, ctx, refs, all);
-        const unbuilt = ({ result }: { result: StepResult }): { result: StepResult } => (renamed ? { result: { ...result, edges: effective } } : { result });
-        const conflictOf = (ref: EntityRef, candidates: readonly string[], error: string): { result: StepResult } => unbuilt({
+        const conflictOf = (ref: EntityRef, candidates: readonly string[], error: string): { result: StepResult } => ({
           result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false },
         });
         // A producer that left the path orphans its reference; one on the path that did not build skips the fillet.
@@ -3987,7 +3993,7 @@ export class Replayer {
         }
         const stepIds = [...new Set(effective.map((r) => r.step))];
         for (const id of stepIds) {
-          if (!ctx.bodyOfStep.has(id)) return unbuilt(stepSkipped(base, `producer step ${id} did not build`));
+          if (!ctx.bodyOfStep.has(id)) return stepSkipped(base, `producer step ${id} did not build`);
         }
         if (untold >= 0) {
           const eff = effective[untold]!;
@@ -4000,7 +4006,7 @@ export class Replayer {
         const sameBody = (a: StepPart, b: StepPart) => a.maker === b.maker && a.name === b.name;
         // Several steps may name edges of one body: an extrude its own, a chamfer on it the ones it made.
         if (!effective.every((ref) => producerOf(ref).parts.some((x) => producer.parts.some((y) => sameBody(x, y))))) {
-          return unbuilt(stepFailed(base, `all edges must belong to one body; the references (after resolutions) name steps ${stepIds.join(", ")}`));
+          return stepFailed(base, `all edges must belong to one body; the references (after resolutions) name steps ${stepIds.join(", ")}`);
         }
         // {all} names one body: which of several is not said, and their order moves when that step is amended.
         if (chamfer && all && producer.parts.length > 1) return stepFailed(base, `step ${effective[0]!.step} changed ${producer.parts.length} bodies (${producer.parts.map((x) => x.name).join(", ")}): name the edges to chamfer instead of {all: <step>}`);
@@ -4039,7 +4045,7 @@ export class Replayer {
             : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
           return { body: made.body, topology: made.topology, ...(made.notices ? { warning: made.notices.map((n) => n.detail).join("; ") } : {}), applied: [{ kind: "blend", label: step.stepId, component: current.component, body: current.maker, size: chamfer ? chamfer.size : (radius as number), mids: all ? "all" : mids }] };
         });
-        return unbuilt(built);
+        return renamed ? { result: { ...built.result, edges: effective } } : built;
       }
       default:
         return stepFailed(base, `no evaluator for ${step.command}`);
@@ -4056,7 +4062,7 @@ export class Replayer {
     const effective = refs.map((ref, i): EntityRef => {
       const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
       const rebound = resolution && "rebind" in resolution ? resolution : null;
-      if (all) return rebound ? { step: rebound.rebind.step } : ref;
+      if (all) return rebound ? { step: rebound.rebind.step } : (decided?.[i] ?? ref);
       const eff = rebound?.rebind ?? decided?.[i] ?? ref, place = placeFor(eff, rebound ? rebound.edge_place : recorded[i]);
       const built = ctx.onPath.has(eff.step) ? ctx.bodyOfStep.get(eff.step) : undefined;
       if (!place || !built) return eff;
@@ -4069,13 +4075,12 @@ export class Replayer {
     return { effective, renamed, untold };
   }
 
-  /** The `result` of a blend that is not built for a size it can't have, with its edges by the names they have now: an edit
-   *  that repairs it shows and reads them so. */
-  private unbuiltBlend(step: FoldedStep, folded: Folded, ctx: Ctx, { result }: { result: StepResult }): { result: StepResult } {
+  /** The edges of a blend by the names they have now, where another than one was picked by; else null. */
+  private presentEdges(step: FoldedStep, folded: Folded, ctx: Ctx): EntityRef[] | null {
     const parsed = isFullRound(step.command, step.params) ? null : parseFilletEdges(step.params["edges"]);
-    if (!parsed || parsed.all) return { result };
+    if (!parsed || parsed.all) return null;
     const { effective, renamed } = this.blendPicks(step, folded, ctx, parsed.refs, false);
-    return { result: renamed ? { ...result, edges: effective } : result };
+    return renamed ? effective : null;
   }
 
   /**

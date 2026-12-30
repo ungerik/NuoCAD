@@ -3075,6 +3075,24 @@ describe("app state and sketch tools", () => {
     useStore.getState().openDialog(null);
   });
 
+  // The dialog of a blend that asks for its edge again says so, not the words the blend was made with.
+  it("shows why a blend in conflict is not built while its size is edited", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "R");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const a = await mutated({ op: "solid.extrude", params: { distance: 10, name: "A" } }, "A");
+    const f = await mutated({ op: "solid.fillet", params: { edges: [{ step: a.feature, role: "side:l1|side:l2" }], radius: 2 } }, "round A");
+    await mutated({ op: "retract", stepId: a.feature }, "drop A");
+    const { error } = useStore.getState().snapshot!.state.steps.find((x) => x.stepId === f.feature)!;
+    expect(error).toBeTruthy();
+    useStore.setState({ previewError: null });
+    useStore.getState().requestPreview({ op: "amend", stepId: f.feature!, params: { radius: 1 } });
+    for (let i = 0; i < 100 && !useStore.getState().previewError; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(useStore.getState().previewError).toBe(error);
+    useStore.getState().requestPreview(null);
+  });
+
   // A new size says nothing of which edge a pick was: the edges go with it only once the selection was changed.
   it("sends a blend's edges from its dialog only when they were picked anew", async () => {
     await connected();

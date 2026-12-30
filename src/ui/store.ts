@@ -982,7 +982,7 @@ export const useStore = create<AppState>()((set, get) => {
         const ev = r.ok ? r.preview.result.evaluation : null;
         if (ev && (ev.status === "failed" || ev.status === "conflict")) {
           // Accepted but unbuildable (a fillet too large to fit): an error like a refusal, so OK stays off.
-          failed(ev.error?.what ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`);
+          failed(ev.error?.what ?? ev.reason ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`);
         } else if (r.ok) {
           const meshes = new Map(get().meshes);
           for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
@@ -1128,7 +1128,7 @@ export const useStore = create<AppState>()((set, get) => {
           return { ok: false, error: r.error };
         }
         const ev = r.result.evaluation;
-        if (ev.status === "failed" || ev.status === "conflict") get().say(`${name}: ${ev.error?.what ?? ev.conflict?.phrase ?? ev.status}`, true);
+        if (ev.status === "failed" || ev.status === "conflict") get().say(`${name}: ${ev.error?.what ?? ev.reason ?? ev.conflict?.phrase ?? ev.status}`, true);
         else get().say(`${name} done`);
         acted({ kind: "changed", agent, call, command: id, intent, before, after: r.snapshot, result: r.result });
         return { ok: true, result: r.result };

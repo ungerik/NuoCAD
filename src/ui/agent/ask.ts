@@ -217,7 +217,7 @@ export function askCall(o: OpenAsk, tried = false): OpCall | null {
 /** Why what a trial of askCall came to can't land, or null. */
 function triedProblem(o: OpenAsk, p: PreviewSnapshot): string | null {
   const ev = p.result.evaluation, broken = p.broken?.[0], snap = useStore.getState().snapshot;
-  if (ev.status === "failed" || ev.status === "conflict") return ev.error?.what ?? ev.conflict?.phrase ?? ev.status;
+  if (ev.status === "failed" || ev.status === "conflict") return ev.error?.what ?? ev.reason ?? ev.conflict?.phrase ?? ev.status;
   if (broken) return `${(snap && namedStep(broken.feature, snap)?.name) ?? "a step"} would fail: ${broken.error}`;
   const set = changed(o);
   for (const f of o.fields) {

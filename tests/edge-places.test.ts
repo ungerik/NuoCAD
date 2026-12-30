@@ -349,6 +349,52 @@ describe("an amend that names a blend's edges", () => {
     }
   });
 
+  it("takes an index pick that is lost, sent by the name it is shown with, as the one recorded", () => {
+    const { ops, sketch, cut } = plate();
+    run(ops, "parameters.add", { name: "r", expression: "2 mm" });
+    const b = run(ops, "solid.fillet", { edges: [{ step: cut, index: edgeAt(ops, cut, [31, 30, 10]).index }], radius: "r" }).feature!;
+    run(ops, "parameters.change", { name: "r", expression: "0 mm" });
+    run(ops, "sketch.edit", { sketch });
+    run(ops, "sketch.rectangle.two_point", { p0: [6, -5], p1: [8, 35] });
+    run(ops, "sketch.rectangle.two_point", { p0: [21, 20], p1: [45, 35] });
+    run(ops, "sketch.finish", {});
+    for (const how of [{}, { current_names: true }]) {
+      must(ops.amend(b, { edges: ops.foldedSteps().find((s) => s.stepId === b)!.picks, radius: 1 }, meta(ops, "as shown"), how));
+      expect(step(ops, b).status).toBe("conflict");
+      run(ops, "edit.undo", {});
+    }
+  });
+
+  it("says so where a lost pick can't be told from another by its name, while the blend is not built", () => {
+    const { ops, cut } = plate(), picks = [pick(ops, cut, [9, 30, 10]), pick(ops, cut, [31, 30, 10])];
+    run(ops, "parameters.add", { name: "r", expression: "1 mm" });
+    const b = run(ops, "solid.fillet", { edges: picks, radius: "r" }).feature!;
+    run(ops, "parameters.change", { name: "r", expression: "0 mm" });
+    run(ops, "parameters.change", { name: "at", expression: "0 mm" });
+    const shown = ops.foldedSteps().find((s) => s.stepId === b)!.picks!, front = pick(ops, cut, [22, 0, 10]);
+    for (const [edges, how] of [[[...picks, front], {}], [[...shown, front], { current_names: true }]] as const) {
+      const r = must(ops.amend(b, { edges, radius: 1 }, meta(ops, "and the front"), how));
+      expect(r.warnings).toEqual([expect.stringContaining("could not tell which edge")]);
+      run(ops, "edit.undo", {});
+    }
+    // The size alone leaves the question open.
+    must(ops.amend(b, { edges: shown, radius: 1 }, meta(ops, "a size"), { current_names: true }));
+    expect(step(ops, b).status).toBe("conflict");
+  });
+
+  it("knows its edges by their names now whatever keeps it from being built, its body being gone too", () => {
+    const { ops, cut } = plate();
+    run(ops, "solid.box", { length: 5, width: 5, height: 5, corner: [100, 0, 0], name: "Tool" });
+    const gone = run(ops, "solid.remove", { bodies: ["Tool"] }).feature!, b = run(ops, "solid.fillet", { edges: [pick(ops, cut, [31, 30, 10])], radius: 1 }).feature!;
+    slots(ops, 6);
+    must(ops.amend(gone, { bodies: ["Plate"] }, meta(ops, "the plate instead")));
+    expect(step(ops, b).status).toBe("failed");
+    expect(ops.foldedSteps().find((s) => s.stepId === b)!.picks).toEqual([pick(ops, cut, [31, 30, 10])]);
+    must(ops.amend(b, { edges: [pick(ops, cut, [13, 30, 10])] }, meta(ops, "the middle"), { current_names: true }));
+    must(ops.amend(gone, { bodies: ["Tool"] }, meta(ops, "the tool again")));
+    expectVolume(ops, b, 12_000 - 360 - 180 - (1 - Math.PI / 4) * 10);
+  });
+
   it("holds an older answer against none of the picks it reads by their names now", () => {
     const { ops, cut } = plate();
     run(ops, "parameters.add", { name: "r", expression: "1 mm" });

@@ -317,7 +317,7 @@ export interface OpResult extends ParameterReply {
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
-    /** Why a `skipped` step did not build. */
+    /** Why a `skipped` step, or one in `conflict`, did not build. */
     readonly reason?: string;
     readonly conflict?: Conflict;
     readonly sketch?: SolveReport;
@@ -6171,7 +6171,7 @@ export class PilotCadOps implements CadOps {
     let sent = params !== null && typeof params === "object" ? parseFilletEdges(params["edges"]) : null;
     const held = step && EDGE_BLENDS.has(step.command) && !isFullRound(step.command, step.params) ? parseFilletEdges(step.params["edges"]) : null;
     if (!step || !sent || sent.all || !Array.isArray(params["edges"]) || !held || held.all || sent.refs.length > MAX_FILLET_REFS) return run(params);
-    const shown = this.meantFilletRefs(step, held.refs), asked = this.askedPicks(step, held.refs, shown);
+    const shown = this.meantFilletRefs(step, held.refs), lost = this.lostPicks(step, held.refs, shown), asked = this.askedPicks(step, held.refs, shown);
     // The list as it is shown: what the step recorded of its picks stays.
     if (current && !asked.size && canonical(sent.refs) === canonical(shown)) return run({ ...params, edges: step.params["edges"] });
     // Picks an edit has merged into one edge are shown as that edge each: sent back among others, it is meant once.
@@ -6186,21 +6186,29 @@ export class PilotCadOps implements CadOps {
     const other = new Map(held.refs.flatMap((ref, i) => (!asked.has(i) && canonical(ref) !== canonical(shown[i]!) ? [[canonical(ref), { ref, now: shown[i]! }] as const] : [])));
     const recorded = new Set(held.refs.map((r) => canonical(r)));
     const byNow = current || [...other].some(([was, { ref, now }]) => ref.role !== undefined && names.has(was) && names.has(canonical(now)) && !recorded.has(canonical(now)));
-    // An edge asked about is named as it was recorded or as it is shown: an index by its name, one answered before by the answer.
-    const askedBy = new Set([...asked].flatMap((i) => [canonical(held.refs[i]!), ...(byNow || !recorded.has(canonical(shown[i]!)) ? [canonical(shown[i]!)] : [])]));
-    const said = sent.refs.flatMap((ref, i) => {
-      if (askedBy.has(keys[i]!)) return !this.replayer.findsEdge(this.state, ref, undefined) ? [] : [`/params/edges: step ${stepId} could not tell which edge ${ref.role ?? ref.index} of step ${ref.step} was; this amend takes the edge that has that name now`];
-      const now = byNow || ref.role === undefined ? undefined : other.get(keys[i]!)?.now;
-      return now && this.replayer.edgePlaceOf(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${now.role ?? now.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : [];
-    });
-    const told = (r: Result<OpResult>): Result<OpResult> => (r.ok && said.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...said] }) : r);
     // The picks that keep their edge by the name it has now, once where two of the step's picks are one edge; a new pick of
     // an edge it has is refused as a repeat.
     const now = keys.map((k) => (byNow ? undefined : other.get(k)?.now)), means = keys.map((k, i) => (now[i] ? canonical(now[i]) : k));
     const kept = new Set(means.filter((_, i) => now[i]));
     const again = means.map((k, i) => kept.has(k) && means.indexOf(k) !== i && keys.indexOf(keys[i]!) === i && recorded.has(keys[i]!) && recorded.has(keys[means.indexOf(k)]!));
-    if (!byNow && !asked.size && (!again.includes(true) || canonical(sent.refs) === canonical(held.refs))) return told(run(params));
-    // All read as they are now.
+    /** Whether all are read as they are now; else as the step recorded them. */
+    const afresh = byNow || asked.size > 0 || (again.includes(true) && canonical(sent.refs) !== canonical(held.refs));
+    // A pick whose edge is not found is taken anew where the step asked about it, and where another of its edges has the name
+    // now, which can't be told from it. It is named as it was recorded or as it is shown: an index by its name, one answered
+    // before by the answer.
+    const found = new Set(shown.flatMap((r, i) => (lost.has(i) ? [] : [canonical(r)]))), unrecorded = (i: number) => !recorded.has(canonical(shown[i]!));
+    const anew = new Set([...lost].filter((i) => asked.has(i) || (afresh && found.has(canonical(shown[i]!)))).flatMap((i) => [canonical(held.refs[i]!), ...(byNow || unrecorded(i) ? [canonical(shown[i]!)] : [])]));
+    const said = sent.refs.flatMap((ref, i) => {
+      if (anew.has(keys[i]!)) return !this.replayer.findsEdge(this.state, ref, undefined) ? [] : [`/params/edges: step ${stepId} could not tell which edge ${ref.role ?? ref.index} of step ${ref.step} was; this amend takes the edge that has that name now`];
+      const now = byNow || ref.role === undefined ? undefined : other.get(keys[i]!)?.now;
+      return now && this.replayer.edgePlaceOf(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${now.role ?? now.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : [];
+    });
+    const told = (r: Result<OpResult>): Result<OpResult> => (r.ok && said.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...said] }) : r);
+    if (!afresh) {
+      // One whose edge is not found, sent as it is shown, is the pick the step recorded, not a new one.
+      const as = new Map([...lost].flatMap((i) => (unrecorded(i) && !found.has(canonical(shown[i]!)) ? [[canonical(shown[i]!), held.refs[i]!] as const] : [])));
+      return told(run(as.size ? { ...params, edges: (params["edges"] as unknown[]).map((e, i) => as.get(keys[i]!) ?? e) } : params));
+    }
     const edges = (params["edges"] as unknown[]).flatMap((e, i) => (again[i] ? [] : [now[i] ?? e]));
     const outer = this.edgesNow;
     try {
@@ -6222,11 +6230,16 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** Which picks `refs` of a blend in conflict it asks about, by their place in the list: those whose edge it does not find.
-   *  `shown`: what they mean (meantFilletRefs), which for one that is asked about is the pick or the answer it had. A step
-   *  that is not built for another reason has asked nothing yet: its picks stay as recorded, and it asks once it is repaired. */
+  /** Which picks `refs` of a blend in conflict it asks about (lostPicks). One that is not built for another reason has asked
+   *  nothing yet: its picks stay as recorded, and it asks once it is repaired. */
   private askedPicks(step: FoldedStep, refs: readonly EntityRef[], shown: readonly EntityRef[]): ReadonlySet<number> {
-    if (this.state.steps.find((s) => s.stepId === step.stepId)?.status !== "conflict") return new Set();
+    return this.state.steps.find((s) => s.stepId === step.stepId)?.status === "conflict" ? this.lostPicks(step, refs, shown) : new Set();
+  }
+
+  /** Which picks `refs` of a blend that is not built, by their place in the list, name no edge that is found. `shown`: what
+   *  they mean (meantFilletRefs), which for one of these is the pick or the answer it had. */
+  private lostPicks(step: FoldedStep, refs: readonly EntityRef[], shown: readonly EntityRef[]): ReadonlySet<number> {
+    if (!["failed", "skipped", "conflict"].includes(this.state.steps.find((s) => s.stepId === step.stepId)?.status ?? "")) return new Set();
     const places = this.pickedPlaces(step, refs);
     return new Set(refs.flatMap((_, i) => (this.replayer.findsEdge(this.state, shown[i]!, places[i]?.role === shown[i]!.role ? places[i] : undefined) ? [] : [i])));
   }
@@ -11703,7 +11716,7 @@ export class PilotCadOps implements CadOps {
       ? {
           status: step.status,
           ...(step.status === "failed" && step.error ? { error: evaluationFailed(step.stepId, step.command, step.error, step.cause) } : {}),
-          ...(step.status === "skipped" && step.error ? { reason: step.error } : {}),
+          ...((step.status === "skipped" || step.status === "conflict") && step.error ? { reason: step.error } : {}),
           ...(step.conflict ? { conflict: structuredClone(step.conflict) } : {}),
           ...(step.sketch?.report ? { sketch: structuredClone(step.sketch.report) } : {}),
         }

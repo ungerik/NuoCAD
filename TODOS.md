@@ -788,6 +788,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   number changes.
 - An edge that was whole when it was picked, was cut in pieces since and then moves (a thicker plate) is asked for again:
   the picked point is on none of the pieces. Upstream does the same.
+- A fillet's dialog that is left open while its last edge change is undone still lists the edges of before the undo, and OK
+  then changes the size alone: the edges are sent only when they were picked anew in the dialog. The preview shows what OK
+  does. To see it: change a fillet's edges, open its dialog, undo with the dialog open, press OK.
 
 ## P2 — A cut in a mirrored body fails once its part gets another step (2026-12-27)
 
