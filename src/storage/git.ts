@@ -469,20 +469,22 @@ export class LocalGitBackend implements VersionedStorageBackend {
       const there = new Map([...now.records].map(([name, bytes]) => [name, sha256Bytes(bytes)]));
       const before = this.uncommitted.get(target);
       const mine = entriesOf(includeSessions ? project : withoutNewSessions(project, options?.previous?.entryDigests));
-      // A record the ignore rules name counts only while it is one that a save here could not commit, and this save would
-      // replace it, or delete its assets as it doesn't know them.
-      const counts = (name: string): boolean =>
-        !now.ignored(name) || ((mine.has(name) || !options?.previous?.entryDigests) && before?.has(name) === true && there.get(name) === before.get(name));
-      const isAsIn = (digests: ReadonlyMap<string, string> | undefined): boolean =>
-        digests !== undefined && REVISION_FILES.every((name) => !counts(name) || there.get(name) === digests.get(name));
-      if (isAsIn(options?.previous?.entryDigests)) return;
-      if (!before || !isAsIn(before)) throw conflict(changed);
-      // Another try of a save whose commit failed has every step and note of it, and maybe more since. A variant of the
-      // same design lacks some, which are nowhere else.
       const lacks = (name: string, bytes: Uint8Array): boolean => {
         const has = new Set(linesOf(mine.get(name)));
         return !linesOf(bytes).every((line) => has.has(line));
       };
+      // A record the ignore rules name counts only while it is one that a save here could not commit, and this save would
+      // replace it without having all of it, or delete its assets as it doesn't know them.
+      const counts = (name: string): boolean =>
+        !now.ignored(name) ||
+        ((mine.has(name) || !options?.previous?.entryDigests) && before?.has(name) === true && there.get(name) === before.get(name) && lacks(name, now.records.get(name)!));
+      const isAsIn = (digests: ReadonlyMap<string, string> | undefined): boolean =>
+        digests !== undefined && REVISION_FILES.every((name) => !counts(name) || there.get(name) === digests.get(name));
+      if (isAsIn(options?.previous?.entryDigests)) return;
+      // Without a log it is no whole design: what a commit left out.
+      if (!before?.has(LOG_FILE) || !isAsIn(before)) throw conflict(changed);
+      // Another try of a save whose commit failed has every step and note of it, and maybe more since. A variant of the
+      // same design lacks some, which are nowhere else.
       // A folder's session tracks stay where they are in a save without them that knows what was there (planFolderSave).
       const tracks = locator.encoding === "directory" && !includeSessions && options?.previous?.entryDigests ? [] : [...before.keys()].filter((name) => name.startsWith("sessions/"));
       const lost =

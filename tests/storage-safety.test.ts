@@ -753,6 +753,19 @@ describe("local Git, beside the user's own work", () => {
     // It is in no commit after those either.
     const other = project({ "evidence.jsonl": text('{"id":"e2"}\n') });
     await expect(backend.save(loc, changed(other, '{"schema":1,"x":2}\n'), { previous: await backend.load(loc) })).rejects.toMatchObject({ code: "Conflict" });
+    // Nor does knowing of it alone allow to replace a log that changed since, which the rules name now as well.
+    const same = project({ "evidence.jsonl": text('{"id":"e1"}\n') });
+    const edited = '{"schema":1,"edited":1}\n';
+    const kept = read(repo, "part/log.jsonl")!;
+    fs.writeFileSync(path.join(repo, "part/.nuocad-ignore"), "*.json*\n");
+    fs.writeFileSync(path.join(repo, "part/log.jsonl"), edited);
+    await expect(backend.save(loc, same)).rejects.toMatchObject({ code: "Conflict" });
+    expect(read(repo, "part/log.jsonl")).toBe(edited);
+    // A design that has all of the record replaces it.
+    fs.writeFileSync(path.join(repo, "part/.nuocad-ignore"), "evidence.jsonl\n");
+    fs.writeFileSync(path.join(repo, "part/log.jsonl"), kept);
+    await backend.save(loc, changed(same, '{"schema":1,"x":3}\n'), { previous: await backend.load(loc) });
+    expect(read(repo, "part/evidence.jsonl")).toBe('{"id":"e1"}\n');
   });
 
   it("keeps an uncommitted variant whose log the folder's ignore rules name since", async () => {
