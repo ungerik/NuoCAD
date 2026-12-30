@@ -6173,9 +6173,9 @@ export class PilotCadOps implements CadOps {
     if (!step || !sent || sent.all || !Array.isArray(params["edges"]) || !held || held.all || sent.refs.length > MAX_FILLET_REFS) return run(params);
     const shown = this.meantFilletRefs(step, held.refs), lost = this.lostPicks(step), asked = this.askedPicks(step);
     const recorded = new Set(held.refs.map((r) => canonical(r))), unrecorded = (i: number) => !recorded.has(canonical(shown[i]!));
-    // The list as it is shown: what the step recorded of its picks stays. Without `current` it is that list where no name in
-    // it is one the step recorded for another pick.
-    if (!asked.size && canonical(sent.refs) === canonical(shown) && (current || held.refs.every((r, i) => canonical(r) === canonical(shown[i]!) || unrecorded(i)))) return run({ ...params, edges: step.params["edges"] });
+    // The list as it is shown: what the step recorded of its picks stays. Without `current` it is that list where the step is
+    // not built for a lost pick and no name in it is one the step recorded for another.
+    if (!asked.size && canonical(sent.refs) === canonical(shown) && (current || (lost.size > 0 && held.refs.every((r, i) => canonical(r) === canonical(shown[i]!) || unrecorded(i))))) return run({ ...params, edges: step.params["edges"] });
     // Picks an edit has merged into one edge are shown as that edge each: sent back among others, it is meant once.
     const merged = new Set(shown.map((r) => canonical(r)).filter((k, i, all) => all.indexOf(k) !== i));
     if (merged.size) {
@@ -6231,16 +6231,19 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** Which picks of a blend in conflict it asks about (lostPicks). One that is not built for another reason has asked
-   *  nothing yet: its picks stay as recorded, and it asks once it is repaired. */
+  /** Which picks of a blend in conflict it asks about (lostPicks), and all of one whose edges the kernel failed on looking
+   *  for: what a name meant is not known, so it means the edge that has it now. One that is not built for another reason has
+   *  asked nothing yet: its picks stay as recorded, and it asks once it is repaired. */
   private askedPicks(step: FoldedStep): ReadonlySet<number> {
-    return this.state.steps.find((s) => s.stepId === step.stepId)?.status === "conflict" ? this.lostPicks(step) : new Set();
+    const now = this.state.steps.find((s) => s.stepId === step.stepId);
+    return now?.status === "conflict" || now?.edgesLost === "unknown" ? this.lostPicks(step) : new Set();
   }
 
   /** Which picks of a blend that is not built, by their place in the list, name no edge that is found: the replay worked it
    *  out, so an edit that repairs the blend reads nothing of a body the kernel fails on. */
   private lostPicks(step: FoldedStep): ReadonlySet<number> {
-    return new Set(this.state.steps.find((s) => s.stepId === step.stepId)?.edgesLost);
+    const lost = this.state.steps.find((s) => s.stepId === step.stepId)?.edgesLost, edges = step.params["edges"];
+    return new Set(lost === "unknown" ? (Array.isArray(edges) ? edges.keys() : []) : lost);
   }
 
   /** A fillet's or a chamfer's `step` with its edges under the names they have now. Each keeps how it lay when it was picked,

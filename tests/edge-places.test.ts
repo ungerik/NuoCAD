@@ -365,6 +365,14 @@ describe("an amend that names a blend's edges", () => {
     }
   });
 
+  it("records where the edge of an older blend lies once it is picked by its name instead of its index", () => {
+    const { ops, cut } = plate(), { index, role } = edgeAt(ops, cut, [31, 30, 10]);
+    const b = run(ops, "solid.fillet", { edges: [{ step: cut, index }], radius: 1 }).feature!, old = unmarked(ops);
+    must(old.amend(b, { edges: [{ step: cut, role }] }, meta(old, "by its name")));
+    slots(old, 6);
+    expectVolume(old, b, SHARP - 180 - (1 - Math.PI / 4) * 18);
+  });
+
   it("keeps index picks that are shown as one edge while the blend is not built, sent back as they are shown", () => {
     const { ops, cut } = plate(), at = (mid: Vec3) => ({ step: cut, index: edgeAt(ops, cut, mid).index });
     run(ops, "parameters.add", { name: "r", expression: "1 mm" });

@@ -237,9 +237,16 @@ describe("a design", () => {
     expect(await rt.request({ kind: "open", log })).toMatchObject({ ok: true });
     expect(trap.trapped).toBeGreaterThan(0);
     expect(fillet().status).toBe("failed");
-    const before = trap.trapped;
-    await landed(rt, { op: "amend", stepId: fillet().stepId, params: { edges: [pick([3, 0, 10])], radius: 1 } });
-    expect(fillet().status, fillet().error).toBe("ok");
+    // The name it recorded is another edge's now: that one is taken, and the answer says so.
+    const before = trap.trapped, stepId = fillet().stepId;
+    for (const [mid, warnings] of [[[3, 0, 10], []], [[13, 30, 10], [expect.stringContaining("could not tell which edge")]]] as const) {
+      expect(await rt.request({ kind: "open", log })).toMatchObject({ ok: true });
+      const edge = pick([...mid]), r = await change(rt, { op: "amend", stepId, params: { edges: [edge], radius: 1 } });
+      expect(r).toMatchObject({ ok: true, result: { warnings } });
+      expect(fillet().status, fillet().error).toBe("ok");
+      const at = rt.ops.entries().at(-1)!.entry as { decided?: { edge_places?: { at: number[] }[] } };
+      expect(at.decided!.edge_places![0]!.at.map((c, i) => Math.abs(c - mid[i]!) < 1e-3)).toEqual([true, true, true]);
+    }
     expect(trap.trapped).toBe(before);
   });
 

@@ -206,8 +206,9 @@ export interface StepResult {
   /** A fillet or chamfer that found a picked edge under another name than it was picked by (edgePlaces.ts): the names its
    *  edges have now, in the picks' order. Absent when they are those it recorded. */
   readonly edges?: readonly EntityRef[];
-  /** A fillet or chamfer that is not built: which of its picks, by their place in the list, name no edge that is found. */
-  readonly edgesLost?: readonly number[];
+  /** A fillet or chamfer that is not built: which of its picks, by their place in the list, name no edge that is found.
+   *  `unknown` where the kernel failed on looking for them. */
+  readonly edgesLost?: readonly number[] | "unknown";
   /** A step that lists steps whose bodies it takes (featureBodies.ts): the bodies it took from each. */
   readonly taken?: readonly FeatureBodies[];
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
@@ -1022,10 +1023,11 @@ export class Replayer {
         // Whatever kept it from being built: an edit that repairs it shows and reads its edges by the names they have now.
         const own = () => `edges of step ${hash([step.stepId, step.command, step.params, step.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
         try {
-          const now = this.crashes.knows(own) ? null : this.crashes.during(own, () => this.presentEdges(step, folded, ctx));
+          const now = this.crashes.knows(own) ? { edgesLost: "unknown" as const } : this.crashes.during(own, () => this.presentEdges(step, folded, ctx));
           if (now) r = { ...r, result: { ...r.result, ...now } };
         } catch {
           // They stay as they were picked; the step says already why it is not built.
+          r = { ...r, result: { ...r.result, edgesLost: "unknown" } };
         }
       }
       if (r.openSketch !== undefined) ctx.openSketch = r.openSketch;
