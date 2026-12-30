@@ -938,10 +938,11 @@ export class Replayer {
         paramResults.set(step.stepId, { stepId: step.stepId, command: step.command, status: "ok", memoHit: false });
       }
     }
-    // A key of what the first `n` steps and the parameters are, which is what a step can read: made only after a crash.
+    // A key of what the first `n` steps, the parameters and the resolutions of conflicts are, which is what a step can read:
+    // made only after a crash.
     const befores: string[] = [];
     const before = (n: number): string => {
-      if (!befores.length) befores.push(hash(folded.steps.filter((s) => isParameterCommand(s.command) && !folded.retracted.has(s.stepId)).map((s) => s.params)));
+      if (!befores.length) befores.push(hash([folded.steps.filter((s) => isParameterCommand(s.command) && !folded.retracted.has(s.stepId)).map((s) => s.params), [...folded.resolutions]]));
       for (let i = befores.length; i <= n; i++) {
         const s = folded.steps[i - 1]!;
         befores.push(hash([befores[i - 1], s.stepId, s.command, s.params, folded.retracted.has(s.stepId)]));

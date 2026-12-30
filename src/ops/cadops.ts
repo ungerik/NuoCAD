@@ -8344,8 +8344,9 @@ export class PilotCadOps implements CadOps {
     try {
       r = run();
     } catch (e) {
-      if (back && kernel?.crashed) back();
-      throw e;
+      const how = back && kernel?.crashed;
+      if (!how) throw e;
+      r = fail(kernelCrashed(id, how));
     } finally {
       if (ahead) this.aheadMint = null;
       if (outermost) {

@@ -64,7 +64,7 @@ let copies = 0;
  *  here until it can (upstream a284e7310e5: a failure must not leave a saved design's copy to be offered). */
 const leaving = new Set<string>();
 /** The copies designs were recovered from, with AppState.designs of the design each became: one goes once that design has
- *  a copy of its own, or needs none. */
+ *  a copy of its own, is saved or is replaced. With the setting off it stays until then, as the only copy there is. */
 const recovered = new Map<string, number>();
 /** The writes and removals, one at a time. */
 let turn: Promise<void> = Promise.resolve();
@@ -104,7 +104,7 @@ const outdated = (s: AppState): boolean => current !== null && !(ofOpen(current,
 /** Lets go of the copies whose recovered design no longer needs them. */
 function letGoOfRecovered(s: AppState): void {
   for (const [id, design] of recovered) {
-    if (design === s.designs && wanted(s) && !upToDate(s)) continue;
+    if (design === s.designs && unsaved(s) && !upToDate(s)) continue;
     leaving.add(id);
     recovered.delete(id);
   }

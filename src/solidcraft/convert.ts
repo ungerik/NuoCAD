@@ -73,7 +73,11 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
       } catch {
         return false;
       }
-      if (ops.outdated) ops.rebuild();
+      try {
+        if (ops.outdated) ops.rebuild();
+      } catch {
+        // Still the bodies of before (PilotCadOps.outdated): tried again, up to the limit.
+      }
     }
     return true;
   };

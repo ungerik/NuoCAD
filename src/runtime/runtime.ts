@@ -365,11 +365,16 @@ export class CadRuntime {
    *  is pushed the new revision. After a crash of the kernel it answers `failed` or a refusal for whatever needs a solid;
    *  request() gets over one. */
   handle(req: Request, session: RuntimeSession = this.primary): Response {
-    // Started again by another runtime on the same kernel.
-    if (this.crash === null && !this.isHopeless) this.rebuild();
     const before = this.changeKey;
     // The session's clipboard on the documents that answer it, and what a copy left there kept as its own.
     const given = session.lookClipboard;
+    try {
+      // Started again by another runtime on the same kernel.
+      if (this.crash === null && !this.isHopeless) this.rebuild();
+    } catch (e) {
+      this.forgetHeld(session);
+      return { kind: "failed", error: internal(errorText(e)) };
+    }
     const views = [this._ops, this.viewFor(session)];
     for (const o of views) o.lookClipboard = given;
     let res: Response;

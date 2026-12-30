@@ -284,6 +284,16 @@ describe("recovering", () => {
     expect([...kept.copies.values()].map((x) => x.page), "until it can").toEqual([TAB]);
   });
 
+  it("keeps the old copy until the design is saved while no new ones are kept", async () => {
+    const c = await afterCrash();
+    setPref("keep_unsaved_in_browser", false);
+    expect(await recoverDesign(c.id)).toMatchObject({ name: "Bracket" });
+    expect([...kept.copies.keys()]).toEqual([c.id]);
+    expect(await saveDesign()).toBe(true);
+    await copyWritten();
+    expect(kept.copies.size).toBe(0);
+  });
+
   it("saves back to the local file, unless it was written since or the browser does not allow it", async () => {
     let c = await afterCrash();
     const back = async (handle: object) => {

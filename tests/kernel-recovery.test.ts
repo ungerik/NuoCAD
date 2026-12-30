@@ -132,6 +132,21 @@ describe("a change that crashes the kernel", () => {
     await landed(rt, run("solid.fillet", { edges: [{ step: top.step, role: `${top.role!.replace("+z", "+x")}|${top.role}` }], radius: 1 }));
   }, 60_000);
 
+  it("is tried again, and leaves the design whole, where the crash comes as an exception", async () => {
+    const trap = await crashing("primitive", 0), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    const { replayer } = rt.ops as unknown as { replayer: { replay(...a: unknown[]): unknown } };
+    replayer.replay = () => {
+      trap.kernel.request({ op: "fail", how: "trap" });
+      throw new Error("not reached: the trap throws");
+    };
+    // Without the second try: what handle() leaves can still be read.
+    expect(rt.handle(mutation(rt, cylinder(2, "Two", 20)))).toMatchObject({ kind: "mutated", ok: false, error: { code: "KernelFailed" } });
+    expect(rt.ops.getState().steps).toHaveLength(1);
+    expect(names(await landed(rt, cylinder(2, "Two", 20)))).toEqual(["One", "Two"]);
+    sound(rt, trap.kernel);
+  });
+
   it("takes the rest of its batch with it", async () => {
     const trap = await crashing("primitive", Infinity, radius(2)), rt = new CadRuntime(trap.kernel, solver);
     await landed(rt, cylinder(1, "One"));
@@ -401,6 +416,23 @@ describe("whoever asks the runtime", () => {
     expect(await run(cylinder(1, "One"))).toMatchObject({ ok: true });
     expect(await run(cylinder(2, "Two", 20))).toMatchObject({ ok: false, error: { code: "KernelFailed", fix: expect.any(String), recovery: expect.stringContaining("nothing was changed") } });
     expect(await run(cylinder(3, "Three", 20))).toMatchObject({ ok: true });
+  });
+
+  it("to convert a solidcraft file gets it although the design could not be built anew at once", async () => {
+    const depth = (d: number) => (_p: unknown, _f: unknown, extent: { type?: string }) => JSON.stringify(extent).includes(String(d));
+    const trap = await crashing("extrude", 1, depth(7) as never), ops = new PilotCadOps(trap.kernel, solver);
+    const rebuild = ops.rebuild.bind(ops);
+    let threw = 0;
+    ops.rebuild = () => {
+      if (threw++ === 0) throw new Error("not built");
+      rebuild();
+    };
+    const read = readSolidcraftFile(documentOf([outlines(1, XY, square(0, 0, 10)), extrude(2, 1, { distance: "7" }, "Body7")]));
+    if (!read.ok) throw new Error(read.what);
+    const report = await convertSolidcraft(read.file, ops, trap.kernel);
+    expect(threw).toBe(2);
+    expect(report.left_out).toEqual([]);
+    expect(ops.displayBodies().map((b) => b.name)).toEqual(["Body7"]);
   });
 
   it("to convert a solidcraft file gets it without the feature that crashes", async () => {
