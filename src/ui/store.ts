@@ -704,6 +704,8 @@ export interface AppState {
   settled(): Promise<void>;
   /** When the oldest request the runtime has not answered yet was sent (Date.now()), or null. */
   waitingSince(): number | null;
+  /** Whether the runtime is there and has left no request unanswered for longer than `ms`. */
+  answers(ms: number): boolean;
   requestPreview(call: OpCall | null): void;
   /** A mutation tried on a copy of the design, for a tool that needs to know what it would do (never committed). */
   dryRun(call: OpCall): Promise<Response | null>;
@@ -1045,7 +1047,7 @@ export const useStore = create<AppState>()((set, get) => {
           if (client !== fresh) return;
           // A status only, not a line of the message log each time.
           if (p.kind === "design.converting") set({ status: { text: `Converting from solidcraft: ${p.done} of ${p.features} features…`, error: false, at: Date.now() } });
-          if (p.kind === "kernel.restarted") get().say("OpenCascade, which builds the solids, crashed and was started again. The design is as it was before");
+          if (p.kind === "kernel.restarted") get().say("OpenCascade, which builds the solids, crashed and was started again. A step that crashes it each time is marked as failed");
           // Started again, the kernel can have left out a step that crashes it.
           if (p.kind !== "revision" && p.kind !== "kernel.restarted") return;
           pushed = enqueue(async () => {
@@ -1128,6 +1130,11 @@ export const useStore = create<AppState>()((set, get) => {
 
     waitingSince() {
       return client?.waitingSince() ?? null;
+    },
+
+    answers(ms) {
+      const since = client?.waitingSince() ?? null;
+      return client !== null && !client.stopped && (since === null || Date.now() - since <= ms);
     },
 
     async dryRun(call) {

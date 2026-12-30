@@ -5,7 +5,7 @@
 import { framePoint } from "../geom/frame.js";
 import type { Frame, Vec3 } from "../geom/types.js";
 import { dot, sub } from "../geom/vec3.js";
-import { restartsOf } from "../kernel/restarts.js";
+import { crashOf, restartsOf } from "../kernel/restarts.js";
 import type { GeometryKernel, Vec2 } from "../kernel/types.js";
 import { builtDesign, type PilotCadOps } from "../ops/cadops.js";
 import { unitInfo } from "../ops/expr.js";
@@ -63,7 +63,7 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
 
   const reasonOf = (e: unknown): string => (e instanceof LeftOut || e instanceof SolverGone ? e.message : `it could not be read (${errorText(e)})`);
 
-  const kernelGone = (): boolean => (restartsOf(kernel)?.crashed ?? null) !== null || ops.outdated;
+  const kernelGone = (): boolean => crashOf(kernel) !== null || ops.outdated;
   /** Starts the kernel again where it crashed, and builds what is converted so far on it anew; false when that fails. */
   const kernelBack = async (): Promise<boolean> => {
     for (let look = 0; kernelGone(); look++) {

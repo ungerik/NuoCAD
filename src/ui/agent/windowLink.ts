@@ -29,7 +29,7 @@ export function startWindowLink(o: WindowLinkOptions): AgentLink {
       linkId === linkedAs ? o.agent.answer(body).catch((): Delivered => ({ kind: "failed" })) : { kind: "gone" };
 
   const stopPushes = o.surface.context.onPush((p) => {
-    if (linkId) o.agent.event(p.kind === "revision" ? "revision" : "commands");
+    if (linkId) o.agent.event(p.kind === "commands.changed" ? "commands" : "revision");
   });
 
   set({ state: "connecting" });

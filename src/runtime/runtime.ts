@@ -5,7 +5,7 @@
 import type { Body, DisplayTessellation, FaceInfo, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.js";
-import { crashesOf, restartsOf } from "../kernel/restarts.js";
+import { crashesOf, crashOf, restartsOf } from "../kernel/restarts.js";
 import { heldBodies } from "../ops/held.js";
 import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, kernelCrashed, type ErrorBase, type Result } from "../ops/errors.js";
@@ -169,11 +169,11 @@ export class CadRuntime {
     return { revision: this._ops.revision, document: this.documents, ...(section ? { section } : {}) };
   }
 
-  /** Changes with what a snapshot draws, so that a view which asks every second need not have one built to learn that
+  /** Changes with what a snapshot draws (also when the kernel started again: a step that crashes it may be left out), so that a view which asks every second need not have one built to learn that
    *  nothing changed. Null while a replay runs, whose steps are no revisions. Of every session's active component, as the
    *  document has that of the session it answered last, which need not be the view's. */
   get drawnKey(): string | null {
-    return this.replay ? null : JSON.stringify([this.changeKey, this._ops.chosenPath, [this.primary, ...this.sessions].map((s) => s.activeComponent)]);
+    return this.replay ? null : JSON.stringify([this.changeKey, restartsOf(this.kernel)?.restarted ?? 0, this._ops.chosenPath, [this.primary, ...this.sessions].map((s) => s.activeComponent)]);
   }
 
   /** The answer to a request that leaves the open design alone and waits for something (a decompressor that loads, a foreign
@@ -202,10 +202,16 @@ export class CadRuntime {
   }
 
   private inTurn(session: RuntimeSession, answer: () => Response | Promise<Response>): Promise<Response> {
-    const turn = (this.queue ?? Promise.resolve()).then(answer).catch((e: unknown): Response => {
-      this.forgetHeld(session);
-      return { kind: "failed", error: internal(errorText(e)) };
-    });
+    const turn = (this.queue ?? Promise.resolve())
+      .then(answer)
+      .catch((e: unknown): Response => {
+        this.forgetHeld(session);
+        return { kind: "failed", error: internal(errorText(e)) };
+      })
+      // Its client left while it waited: what the request started for it (a replay, an added asset) ends as it did then.
+      .finally(() => {
+        if (session !== this.primary && !this.sessions.has(session)) this.disconnect(session);
+      });
     this.queue = turn;
     void turn.then(() => {
       if (this.queue === turn) this.queue = null;
@@ -227,7 +233,7 @@ export class CadRuntime {
 
   /** How the kernel crashed; null while it runs, or when it is one that cannot start again. */
   private get crash(): string | null {
-    return restartsOf(this.kernel)?.crashed ?? null;
+    return crashOf(this.kernel);
   }
 
   /** Whether the bodies of what is open are another kernel start's. */
@@ -241,6 +247,7 @@ export class CadRuntime {
 
   /** The answer to `req`, after the kernel crashed on it and `res` came of that. `before`: the design it found. */
   private async afterCrash(req: Request, session: RuntimeSession, before: CadRuntime["changeKey"], res: Response): Promise<Response> {
+    const nothingToBlame = this.blameless();
     for (let tried = 1; ; tried++) {
       const crash = this.crash!;
       if (!(await this.recover())) return res;
@@ -254,6 +261,7 @@ export class CadRuntime {
       if (landed && req.kind === "open") req = { kind: "open", log: req.log, ...(req.assets ? { assets: req.assets } : {}) };
       res = this.handle(req, session);
       if (this.crash === null) return sayingCrashed(res);
+      nothingToBlame();
     }
   }
 
@@ -278,11 +286,26 @@ export class CadRuntime {
   /** The design as `session` is shown it, with every mesh: what the client holds of an answer it never got is not known. A
    *  body that crashes the kernel is drawn as nothing in the end (meshOf). */
   private async drawn(session: RuntimeSession): Promise<Snapshot> {
+    const nothingToBlame = this.blameless();
     for (;;) {
       this.forgetHeld(session);
       const snapshot = this.forDesign(() => this.snapshot(session));
-      if (this.crash === null || !(await this.recover())) return snapshot;
+      if (this.crash === null) return snapshot;
+      nothingToBlame();
+      if (!(await this.recover())) return snapshot;
     }
+  }
+
+  /** Counts the crashes in a row for which nothing can be left out the next time (Crashes): the one that makes too many
+   *  marks the design as hopeless, so whoever tries again and again comes to an end. Call it after each crash. */
+  private blameless(): () => void {
+    const crashes = crashesOf(this.kernel);
+    let { blamed } = crashes, inARow = 0;
+    return () => {
+      inARow = crashes.blamed === blamed ? inARow + 1 : 0;
+      ({ blamed } = crashes);
+      if (inARow === BLAMELESS_CRASHES) this.hopeless = JSON.stringify(this.changeKey);
+    };
   }
 
   /** Runs `f`; the bodies it makes are this runtime's. */
@@ -298,24 +321,28 @@ export class CadRuntime {
   }
 
   private async startAgain(): Promise<boolean> {
-    const kernel = restartsOf(this.kernel), crashes = crashesOf(this.kernel), first = this.crash;
-    let blameless = 0;
+    const kernel = restartsOf(this.kernel), first = this.crash, nothingToBlame = this.blameless();
     while (!this.sound) {
-      const design = JSON.stringify(this.changeKey);
-      if (this.hopeless === design) return false;
+      if (this.isHopeless) return false;
       try {
         await kernel?.restart();
       } catch {
         return false;
       }
-      const { blamed } = crashes;
-      this.rebuild();
+      try {
+        this.rebuild();
+      } catch {
+        // Still the bodies of before (PilotCadOps.outdated): tried again, up to the limit.
+      }
       // Each step that crashes it is laid to that step, and left out when it did so twice.
-      if (this.crash === null) blameless = 0;
-      else if (crashes.blamed === blamed && ++blameless === BLAMELESS_CRASHES) this.hopeless = design;
+      if (!this.sound) nothingToBlame();
     }
     if (first !== null) for (const s of this.sessions) this.tell(s, { kind: "kernel.restarted", crash: first });
     return true;
+  }
+
+  private get isHopeless(): boolean {
+    return this.hopeless === JSON.stringify(this.changeKey);
   }
 
   /** Builds what is open anew where the kernel has started again since. The clients keep their meshes: a body that is
@@ -339,7 +366,7 @@ export class CadRuntime {
    *  request() gets over one. */
   handle(req: Request, session: RuntimeSession = this.primary): Response {
     // Started again by another runtime on the same kernel.
-    if (this.crash === null) this.rebuild();
+    if (this.crash === null && !this.isHopeless) this.rebuild();
     const before = this.changeKey;
     // The session's clipboard on the documents that answer it, and what a copy left there kept as its own.
     const given = session.lookClipboard;
@@ -754,7 +781,7 @@ export class CadRuntime {
   /** The surface of each face of `body` (cylinder walls for the Emboss handles, planes a basic solid is placed on); none when the kernel cannot read them. */
   private surfacesOf(body: Body): FaceSurface[] {
     try {
-      return this.kernel.faceSurfaces(body);
+      return this.unlessItCrashes("faces", body, () => this.kernel.faceSurfaces(body));
     } catch {
       return [];
     }
@@ -779,17 +806,22 @@ export class CadRuntime {
     return m;
   }
 
+  /** `read`s `body` to draw it, but throws where the kernel crashed on that twice (Crashes). The body is known by its
+   *  measures: built anew after a crash it is another object. */
+  private unlessItCrashes<T>(what: string, body: Body, read: () => T): T {
+    const measures = JSON.stringify(this._ops.measuresOf(body));
+    const crashes = crashesOf(this.kernel), own = () => `${what} ${measures}`;
+    if (crashes.knows(own)) throw new Error("the kernel crashes on it");
+    return crashes.during(own, read);
+  }
+
   private meshOf(body: Body): BodyMesh {
     let m = this.meshes.get(body);
     if (!m) {
       const tolerance = this._ops.displayTolerance(body);
       let mesh: DisplayTessellation;
-      // Known by its measures: built anew after a crash it is another object.
-      const measures = JSON.stringify(this._ops.measuresOf(body));
-      const crashes = crashesOf(this.kernel), own = () => `mesh ${tolerance} ${measures}`;
       try {
-        if (crashes.knows(own)) throw new Error("the kernel crashes on it");
-        mesh = crashes.during(own, () => this.kernel.tessellate(body, "display", tolerance));
+        mesh = this.unlessItCrashes(`mesh ${tolerance}`, body, () => this.kernel.tessellate(body, "display", tolerance));
       } catch {
         // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
         mesh = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };

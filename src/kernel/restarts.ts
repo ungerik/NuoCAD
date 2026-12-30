@@ -17,6 +17,9 @@ export interface Restarts {
  *  Undefined where a PilotCadOps is made without one, to list its commands. */
 export const restartsOf = (kernel: object | undefined): Restarts | null => (kernel && "restart" in kernel ? (kernel as Restarts) : null);
 
+/** How `kernel` crashed; null while it runs, or when it is one that cannot start again. */
+export const crashOf = (kernel: object | undefined): string | null => restartsOf(kernel)?.crashed ?? null;
+
 /** How often one thing may crash the kernel. The first time can be the fault of what ran before it. */
 const TRIES = 2;
 
@@ -57,7 +60,7 @@ export class Crashes {
   }
 
   private settle(): void {
-    const crashed = (restartsOf(this.kernel)?.crashed ?? null) !== null;
+    const crashed = crashOf(this.kernel) !== null;
     if (crashed && !this.counted && this.running) {
       const key = this.running();
       this.counts.set(key, (this.counts.get(key) ?? 0) + 1);

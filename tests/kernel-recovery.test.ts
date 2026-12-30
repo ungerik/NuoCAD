@@ -19,7 +19,7 @@ import { documentOf, extrude, outlines, square, XY } from "./solidcraft-support.
 import { useStore } from "../src/ui/store.js";
 import { solver } from "./support.js";
 
-type Method = "primitive" | "fillet" | "tessellate" | "distance" | "boolean" | "extrude";
+type Method = "primitive" | "tessellate" | "distance" | "extrude" | "faceSurfaces" | "transform";
 
 /** A kernel that runs into a trap in `method` as often as `times` says, on the calls that `when` picks. `trapped` counts. */
 async function crashing(method: Method, times: number, when: (...args: never[]) => boolean = () => true) {
@@ -209,6 +209,28 @@ describe("a design", () => {
     expect(trap.trapped).toBe(2);
   });
 
+  it("is drawn without what cannot be read of a face, and answers what is asked afterwards", async () => {
+    const trap = await crashing("faceSurfaces", Infinity), rt = new CadRuntime(trap.kernel, solver);
+    const s = await landed(rt, cylinder(1, "One"));
+    expect(trap.trapped).toBe(2);
+    expect(triangles(s)["One"]).toBeGreaterThan(0);
+    expect(await rt.request({ kind: "log" })).toMatchObject({ kind: "log", revision: 1 });
+  });
+
+  it("is given up, and can still be saved, where drawing it crashes in a way nothing can be left out for", async () => {
+    const trap = await crashing("primitive", 0), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    const draw = rt.snapshot.bind(rt);
+    rt.snapshot = (session) => {
+      if (trap.kernel.crashed === null) trap.kernel.request({ op: "fail", how: "trap" });
+      return draw(session);
+    };
+    const shown = rt.request({ kind: "snapshot" }), log = rt.request({ kind: "log" });
+    await shown;
+    expect(await log).toMatchObject({ kind: "log", revision: 1 });
+    expect(trap.kernel.restarted).toBeLessThan(6);
+  });
+
   it("answers a read that crashes with a refusal, and a preview without a second try", async () => {
     const reads = await crashing("distance", Infinity), rt = new CadRuntime(reads.kernel, solver);
     await landed(rt, cylinder(1, "One"));
@@ -233,6 +255,58 @@ describe("a design", () => {
     const r = await rt.request({ kind: "open", log: log.kind === "log" ? log.log : "" });
     expect(r).toMatchObject({ kind: "opened", ok: true, snapshot: { state: { requirements: { pass: 0, unknown: 1 } } } });
     expect(names(rt.snapshot())).toEqual(["One", "Two"]);
+  });
+
+  it("measures a requirement again on other bodies than those it crashed on", async () => {
+    const wide = (body: unknown) => trap.kernel.measure(body as never).volume_mm3! > 100;
+    const trap = await crashing("distance", Infinity, wide as never), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    await landed(rt, cylinder(1, "Two", 20));
+    await landed(rt, { op: "execute", id: "requirement.clearance", params: { a: "One", b: "Two", min_mm: 1, prose: "apart" } });
+    const { stepId } = rt.ops.getState().steps[0]!;
+    expect(await change(rt, { op: "amend", stepId, params: { radius: 2 } })).toMatchObject({ ok: false, error: { code: "KernelFailed", sideEffects: "none" } });
+    expect(trap.trapped).toBe(2);
+    expect(rt.ops.getState().requirements, "as it was before the refused change").toMatchObject({ pass: 1, unknown: 0 });
+  });
+
+  it("is saved, and its requirements unknown, where the kernel crashes on putting a component's bodies in their place", async () => {
+    const trap = await crashing("transform", 0), rt = new CadRuntime(trap.kernel, solver);
+    const run = (id: string, params: Record<string, unknown>): OpCall => ({ op: "execute", id, params });
+    const made = await change(rt, run("component.create", { name: "Part", activate: true }));
+    const part = made.ok ? made.result.component! : never();
+    await landed(rt, cylinder(1, "One"));
+    await landed(rt, cylinder(1, "Two", 20));
+    await landed(rt, run("occurrence.copy", { component: part, translate: [0, 0, 50] }));
+    await landed(rt, run("requirement.clearance", { a: "One", b: "Two", min_mm: 1, prose: "apart" }));
+    expect(rt.ops.getState().requirements).toMatchObject({ pass: 1 });
+    trap.left = Infinity;
+    trap.kernel.request({ op: "fail", how: "trap" });
+    expect(await rt.request({ kind: "log" })).toMatchObject({ kind: "log", revision: 5 });
+    expect(trap.trapped).toBe(2);
+    expect(rt.ops.getState().requirements).toMatchObject({ pass: 0, unknown: 1 });
+    expect([...new Set(names(await landed(rt, cylinder(1, "Three", 40))))]).toEqual(["One", "Two", "Three"]);
+  });
+
+  it("is drawn anew by a view that asks only when something changed", async () => {
+    const trap = await crashing("primitive", 0, radius(2)), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(2, "Two"));
+    const key = rt.drawnKey;
+    trap.left = Infinity;
+    trap.kernel.request({ op: "fail", how: "trap" });
+    expect(await rt.request({ kind: "state" })).toMatchObject({ kind: "state" });
+    expect(names(rt.snapshot())).toEqual([]);
+    expect(rt.ops.revision).toBe(1);
+    expect(rt.drawnKey).not.toBe(key);
+  });
+
+  it("is not left in the replay of a client that went while its request waited", async () => {
+    const trap = await crashing("primitive", 1, radius(2)), rt = new CadRuntime(trap.kernel, solver), gone = rt.connect();
+    const two = change(rt, cylinder(2, "Two"));
+    const begun = rt.request({ kind: "replay.begin" }, gone);
+    rt.disconnect(gone);
+    await two;
+    await begun;
+    expect(names(await landed(rt, cylinder(3, "Three", 20)))).toEqual(["Two", "Three"]);
   });
 
   it("goes on in a runtime whose neighbour crashed the instance both are on", async () => {
@@ -311,6 +385,14 @@ describe("whoever asks the runtime", () => {
     const [a, b] = await Promise.all([cylinder(2, "Two"), cylinder(3, "Three", 20)].map((call, i) => client.request({ kind: "mutate", mutation: { call, intent: "test", expectedRevision: i } })));
     expect([a, b]).toMatchObject([{ kind: "mutated", ok: true }, { kind: "mutated", ok: true }]);
     expect(told).toEqual(["kernel.restarted"]);
+  });
+
+  it("as an agent does hears that the design was built anew, which can lack a step now", async () => {
+    const trap = await crashing("primitive", 1, radius(2)), context = toolContext(new CadRuntime(trap.kernel, solver)), told: Pushed["kind"][] = [];
+    context.onPush((p) => told.push(p.kind));
+    expect(await context.mutate(cylinder(2, "Two"), context.meta("test"))).toMatchObject({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(told).toContain("kernel.restarted");
   });
 
   it("as an agent does is refused with what to do", async () => {

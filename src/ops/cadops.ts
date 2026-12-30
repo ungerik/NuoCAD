@@ -1566,11 +1566,13 @@ export class PilotCadOps implements CadOps {
   /** Builds the design anew from its log, after the kernel crashed and started again. The log, the files, undo, the
    *  results kept for a retry and the section on show stay as they are. */
   rebuild(): void {
-    this.builtOn = this.kernelStarts;
+    const starts = this.kernelStarts;
     this.replayer = this.replayer.afresh();
     this.designs.clear();
     this.folded = this.foldOf(this.log);
     this.state = this.replayer.replay(this.folded);
+    // Last: a build that threw left the bodies of before.
+    this.builtOn = starts;
   }
 
   /** The time an entry records. */

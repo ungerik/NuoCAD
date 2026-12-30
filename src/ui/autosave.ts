@@ -29,6 +29,8 @@ const QUIET_MS = 800;
 const MAX_WAIT_MS = 4000;
 /** How long after a failed write the next one waits: a full store is not hit at every change. */
 const RETRY_MS = 30_000;
+/** A runtime that has not answered for this long (ms) counts as hanging. */
+const HANGING_MS = 10_000;
 
 /** The page (TAB) whose unsaved changes the user discarded with the desktop app's window: it had no time left to remove
  *  its copy. */
@@ -61,6 +63,9 @@ let copies = 0;
 /** The copies that are to go: of a design that was saved or replaced, or recovered from. One that can't be deleted stays
  *  here until it can (upstream a284e7310e5: a failure must not leave a saved design's copy to be offered). */
 const leaving = new Set<string>();
+/** The copies designs were recovered from, with AppState.designs of the design each became: one goes once that design has
+ *  a copy of its own, or needs none. */
+const recovered = new Map<string, number>();
 /** The writes and removals, one at a time. */
 let turn: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -96,6 +101,15 @@ export const placeName = (p: KeptPlace | null): string | null => (p === null ? n
 /** The open design's copy is no longer to be kept. */
 const outdated = (s: AppState): boolean => current !== null && !(ofOpen(current, s) && wanted(s));
 
+/** Lets go of the copies whose recovered design no longer needs them. */
+function letGoOfRecovered(s: AppState): void {
+  for (const [id, design] of recovered) {
+    if (design === s.designs && wanted(s) && !upToDate(s)) continue;
+    leaving.add(id);
+    recovered.delete(id);
+  }
+}
+
 /** Brings the kept copies in line with the open design: its own written when it is behind, those that are to go deleted.
  *  One that can't be deleted does not keep the open design from being kept. */
 async function bringUpToDate(to: CopyStore): Promise<void> {
@@ -103,6 +117,17 @@ async function bringUpToDate(to: CopyStore): Promise<void> {
     leaving.add(current.id);
     current = null;
   }
+  // First, as a full store then has room again.
+  const before = await removeLeaving(to);
+  await writeCopy(to);
+  letGoOfRecovered(useStore.getState());
+  const failed = (await removeLeaving(to)) ?? before;
+  if (failed && leaving.size) throw new Error(`the copy of a design that needs none any more could not be deleted, so NuoCAD may offer it at the next start (${errorText(failed.why)})`);
+  failedAt = null;
+}
+
+/** Deletes the copies that are to go, and answers why one could not be. */
+async function removeLeaving(to: CopyStore): Promise<{ readonly why: unknown } | null> {
   let failed: { readonly why: unknown } | null = null;
   for (const id of leaving) {
     try {
@@ -112,13 +137,16 @@ async function bringUpToDate(to: CopyStore): Promise<void> {
       failed = { why: e };
     }
   }
-  await writeCopy(to);
-  if (failed) throw new Error(`the copy of a design that needs none any more could not be deleted, so NuoCAD may offer it at the next start (${errorText(failed.why)})`);
-  failedAt = null;
+  return failed;
 }
 
 /** Writes the copy of the open design when it is behind. */
 async function writeCopy(to: CopyStore): Promise<void> {
+  // The browser may have dropped it (the site's data cleared): then it is written whole again, not only what changed.
+  if (current && wanted(useStore.getState()) && !upToDate(useStore.getState())) {
+    const { id } = current;
+    if (!(await to.list()).some((c) => c.id === id)) current = null;
+  }
   const s = useStore.getState();
   if (!wanted(s) || upToDate(s)) return;
   behindSince = null;
@@ -186,6 +214,9 @@ const hidden = (): boolean => typeof document !== "undefined" && document.visibi
 function schedule(): void {
   clearTimeout(timer);
   const s = useStore.getState();
+  // Saved or replaced while its copy was being written.
+  if (store && outdated(s)) return void keepNow();
+  letGoOfRecovered(s);
   const behind = wanted(s) && !upToDate(s);
   if (!behind) behindSince = null;
   if (!store || (!behind && !leaving.size)) return;
@@ -200,6 +231,7 @@ function changed(): void {
   const s = useStore.getState();
   // Nothing to keep any more: gone at once, so that a crash right after a Save offers nothing. A hidden page's timers
   // may wait a minute.
+  letGoOfRecovered(s);
   if (outdated(s) || (hidden() && !writeFailed && wanted(s) && !upToDate(s))) void keepNow();
   else schedule();
 }
@@ -209,9 +241,10 @@ function onHidden(): void {
 }
 
 /** The desktop app's page goes only with nothing unsaved or once the user chose Discard Changes (src/electron/main.ts):
- *  the copy goes too. A browser does not tell a page what the user answered, so there the copy stays. */
+ *  the copy goes too. A browser does not tell a page what the user answered, so there the copy stays; as it does where
+ *  the runtime stopped or hangs, as then nothing could be saved and the window can only be closed that way. */
 function onPageHide(): void {
-  if (!desktop()) return;
+  if (!desktop() || !useStore.getState().answers(HANGING_MS)) return;
   try {
     appStorage()?.setItem(DISCARDED_KEY, TAB);
   } catch {
@@ -254,6 +287,7 @@ export function startAutosave(at: CopyStore | null = browserCopies()): () => voi
     store = current = behindSince = failedAt = null;
     writeFailed = false;
     leaving.clear();
+    recovered.clear();
     useRecovery.setState({ on: false, copies: [], open: false });
   };
 }
@@ -266,8 +300,9 @@ export const copyWritten = (): Promise<void> => keepNow();
 /** Looks for the copies that pages which are gone left, the newest first. */
 export async function lostCopies(): Promise<readonly KeptCopy[]> {
   if (!store) return [];
-  const live = await store.livePages();
-  const lost = live ? (await store.list()).filter((c) => c.page !== TAB && !live.has(c.page) && !leaving.has(c.id)) : [];
+  // The copies first: a page takes its lock before it writes one, so the page of each copy listed that still lives is seen.
+  const all = await store.list(), live = await store.livePages();
+  const lost = live ? all.filter((c) => c.page !== TAB && !live.has(c.page) && !leaving.has(c.id) && !recovered.has(c.id)) : [];
   const found = lost.sort((a, b) => b.at - a.at);
   useRecovery.setState({ copies: found });
   return found;
@@ -351,7 +386,9 @@ export async function recoverDesign(id: string, agent = false): Promise<Recovere
     if (useStore.getState().replay) return { error: REPLAYING };
     endTool();
     const project: Project = design;
-    const r = await useStore.getState().replaceDocument({ kind: "open", log: design.log, assets: assetsOf(project) }, agent);
+    // An agent's change that lands from here on refuses the open.
+    const at = useStore.getState().snapshot;
+    const r = await useStore.getState().replaceDocument({ kind: "open", log: design.log, assets: assetsOf(project), ...(at?.document !== undefined ? { over: { document: at.document, revision: at.state.revision } } : {}) }, agent);
     if (!r.ok) return { error: r.error.what };
     if (place?.kind === "folder") useStorageUI.getState().setCurrentFolder({ dir: place.dir, saved: place.saved } satisfies FolderPlace);
     else if (place?.kind === "backend") useStorageUI.getState().setCurrentSaved(place.saved satisfies SavedState);
@@ -367,12 +404,8 @@ export async function recoverDesign(id: string, agent = false): Promise<Recovere
     useStore.getState().requestFit();
     linksReplaced(design.log);
     taken(id);
-    // The old copy goes only once the design has another, or needs none.
+    recovered.set(id, useStore.getState().designs);
     await copyWritten();
-    if (upToDate(useStore.getState()) || !wanted(useStore.getState())) {
-      leaving.add(id);
-      await keepNow();
-    }
     const warnings = [...r.warnings, ...(why ? [why] : [])];
     useStore.getState().say(`Recovered ${copy.name}, which is not saved yet${warnings.length ? ` (${warnings.join("; ")})` : ""}`);
     return { name: copy.name, revision, warnings };

@@ -105,8 +105,6 @@ export function toolContext(runtime: InProcessRuntime | RuntimeEndpoint, options
   const stopPushes = endpoint.onPush?.((p) => {
     // How far this client's own doc.open of a solidcraft file is: nothing a listener reads again.
     if (p.kind === "design.converting") return;
-    // The design and its revision are what they were.
-    if (p.kind === "kernel.restarted") return;
     if (p.kind === "revision") {
       if (p.document === document) seen(p.revision);
       else replaced(p.revision, p.document);

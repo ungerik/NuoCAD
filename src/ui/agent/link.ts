@@ -80,7 +80,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
   // The design changed under the agent (the user edited it), or a command was registered: subscribed agents are told.
   const stopPushes = o.surface.context.onPush((p) => {
     if (!tabId) return;
-    void post("/v1/tab/events", { tabId, changed: p.kind === "revision" ? "revision" : "commands" }).catch(() => undefined);
+    void post("/v1/tab/events", { tabId, changed: p.kind === "commands.changed" ? "commands" : "revision" }).catch(() => undefined);
   });
 
   /** Answers go to the link a request came by: one that ended since (the bridge restarted, another tab took over) takes

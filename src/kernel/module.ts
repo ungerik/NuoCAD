@@ -87,7 +87,7 @@ export interface ModuleKernelOptions {
 }
 
 export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes">, KeepsBodies, Restarts {
-  private on!: KernelInstance;
+  private running!: KernelInstance;
   private session!: KernelSession;
   /** What the module calls each body. The body itself says nothing of it. */
   private ids = new WeakMap<Body, BodyId>();
@@ -109,7 +109,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   private begin(instance: KernelInstance): void {
     if (this.session) dropped.unregister(this.session);
     const session = instance.open(this.options);
-    this.on = instance;
+    this.running = instance;
     this.session = session;
     this.ids = new WeakMap();
     this.own = new WeakSet();
@@ -121,11 +121,11 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   get instance(): KernelInstance {
-    return this.on;
+    return this.running;
   }
 
   get crashed(): string | null {
-    return this.on.crash?.message ?? null;
+    return this.running.crash?.message ?? null;
   }
 
   get restarted(): number {

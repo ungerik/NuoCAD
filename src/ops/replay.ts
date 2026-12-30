@@ -938,6 +938,16 @@ export class Replayer {
         paramResults.set(step.stepId, { stepId: step.stepId, command: step.command, status: "ok", memoHit: false });
       }
     }
+    // A key of what the first `n` steps and the parameters are, which is what a step can read: made only after a crash.
+    const befores: string[] = [];
+    const before = (n: number): string => {
+      if (!befores.length) befores.push(hash(folded.steps.filter((s) => isParameterCommand(s.command) && !folded.retracted.has(s.stepId)).map((s) => s.params)));
+      for (let i = befores.length; i <= n; i++) {
+        const s = folded.steps[i - 1]!;
+        befores.push(hash([befores[i - 1], s.stepId, s.command, s.params, folded.retracted.has(s.stepId)]));
+      }
+      return befores[n]!;
+    };
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
       if (waiting.length && stepRefs(step.command, step.params) && !isFrozenLink(step)) {
@@ -955,7 +965,7 @@ export class Replayer {
           const given = "step" in evaluated && featureIds(step.command, step.params) && !outOfScope(step, folded, ctx) ? this.withFeatureBodies(evaluated.step, folded, ctx, results) : null;
           const now = given ?? evaluated;
           const one = "result" in now ? step : now.step;
-          const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null])}`;
+          const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
           r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
           const unseen = r.result.status === "ok" ? this.touchNote("step" in evaluated ? evaluated.step : step, ctx) : null;
           const notes = r.result.status === "ok" && given && "step" in given ? given.warnings : [];
@@ -8844,7 +8854,9 @@ export class Replayer {
     let b = byPlace.get(key);
     if (b) byPlace.delete(key);
     else {
-      b = this.kernel.transform(body, world);
+      const own = () => `place ${key} ${JSON.stringify(this.measure(body))}`;
+      if (this.crashes.knows(own)) throw new KernelFailure("transform", "OpenCascade crashes on putting the body there", key);
+      b = this.crashes.during(own, () => this.kernel.transform(body, world));
       while (byPlace.size >= live + 16) byPlace.delete(byPlace.keys().next().value!);
     }
     byPlace.set(key, b);

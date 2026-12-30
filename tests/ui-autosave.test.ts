@@ -28,6 +28,8 @@ class Copies implements CopyStore {
   readonly live = new Set([TAB]);
   readonly puts: string[][] = [];
   full = false;
+  /** Runs before a write lands. */
+  writing: (() => Promise<unknown> | void) | null = null;
   /** Copies can't be deleted. */
   stuck = false;
   async list() {
@@ -38,6 +40,9 @@ class Copies implements CopyStore {
   }
   async write(copy: KeptCopy, design: Pick<KeptDesign, "manifest" | "log">, put: ReadonlyMap<string, Uint8Array>, drop: readonly string[]) {
     if (this.full) throw new Error("the disk is full");
+    const { writing } = this;
+    this.writing = null;
+    await writing?.();
     const files = new Map(this.designs.get(copy.id)?.files);
     for (const [n, b] of put) files.set(n, structuredClone(b));
     for (const n of drop) files.delete(n);
@@ -152,6 +157,26 @@ describe("the copy", () => {
     expect(kept.copies.size, "off").toBe(0);
   });
 
+  it("goes too when the design is saved while its first copy is being written", async () => {
+    await box();
+    kept.writing = () => saveDesign();
+    await copyWritten();
+    expect(unsaved(state())).toBe(false);
+    await vi.waitFor(() => expect(kept.copies.size).toBe(0), 3000);
+  });
+
+  it("is written whole again when the browser dropped it", async () => {
+    const asset = `assets/${"a".repeat(64)}.png`;
+    await box();
+    state().setDoc({ ...state().doc, project: { ...newProject(""), files: new Map([[asset, new Uint8Array([1])]]) } });
+    await copyWritten();
+    kept.copies.clear();
+    kept.designs.clear();
+    await box();
+    await copyWritten();
+    expect([...kept.designs.values()].map((d) => [...d.files.keys()])).toEqual([[asset]]);
+  });
+
   it("says once that it could not be written, and is written when it can be", async () => {
     kept.full = true;
     await box();
@@ -207,6 +232,38 @@ describe("recovering", () => {
     expect(unsaved(state())).toBe(true);
   });
 
+  it("does not replace a change that an agent made after the question", async () => {
+    const c = await afterCrash();
+    const { replaceDocument } = state();
+    useStore.setState({
+      replaceDocument: async (...a) => {
+        await box();
+        return replaceDocument(...a);
+      },
+    });
+    try {
+      expect(await recoverDesign(c.id)).toEqual({ error: expect.stringContaining("changed meanwhile") });
+    } finally {
+      useStore.setState({ replaceDocument });
+    }
+    expect(state().doc.name).toBe("Untitled");
+    expect(state().snapshot!.bodies).toHaveLength(1);
+    expect(kept.copies.has(c.id)).toBe(true);
+  });
+
+  it("does not offer the copy of a tab that opened while the copies were being looked for", async () => {
+    const c = await afterCrash();
+    const other = { ...c, id: "other-1", page: "other" };
+    const { list, livePages } = kept;
+    const opens = () => (kept.live.add("other"), void kept.copies.set(other.id, other));
+    // Between the two questions, whichever comes first.
+    let asked = 0;
+    kept.list = async () => (asked++ && opens(), list.call(kept));
+    kept.livePages = async () => (asked++ && opens(), new Set(await livePages.call(kept)));
+    await offerRecovery();
+    expect(useRecovery.getState().copies.map((x) => x.id)).toEqual([c.id]);
+  });
+
   it("asks before it replaces unsaved changes, and keeps both when refused", async () => {
     const c = await afterCrash();
     await box();
@@ -222,6 +279,9 @@ describe("recovering", () => {
     kept.full = true;
     expect(await recoverDesign(c.id)).toMatchObject({ name: "Bracket" });
     expect(kept.copies.has(c.id)).toBe(true);
+    kept.full = false;
+    await copyWritten();
+    expect([...kept.copies.values()].map((x) => x.page), "until it can").toEqual([TAB]);
   });
 
   it("saves back to the local file, unless it was written since or the browser does not allow it", async () => {
@@ -304,7 +364,7 @@ describe("a copy that can't be deleted", () => {
 
 describe("the desktop app", () => {
   it("forgets the changes the user discarded with the window, and a browser's page keeps them", async () => {
-    const texts = new Map<string, string>();
+    const texts = new Map<string, string>(), { answers } = state();
     configurePrefsStorage({ storage: { getItem: (k) => texts.get(k) ?? null, setItem: (k, v) => void texts.set(k, v) } });
     const leave = async (page: string) => {
       await box();
@@ -322,7 +382,11 @@ describe("the desktop app", () => {
     vi.stubGlobal("nuocadDesktop", { edition: "desktop" });
     try {
       expect(await leave("desktop")).toEqual(["desktop", false]);
+      // Nothing could be saved then, and the window closes only with Discard Changes.
+      useStore.setState({ answers: () => false });
+      expect(await leave("a runtime that stopped")).toEqual(["a runtime that stopped", true]);
     } finally {
+      useStore.setState({ answers });
       vi.unstubAllGlobals();
     }
   });
