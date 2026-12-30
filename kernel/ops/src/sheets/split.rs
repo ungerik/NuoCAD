@@ -237,7 +237,6 @@ impl<'a> Cutter<'a> {
 }
 
 /// A connected piece, a solid or faces of a surface body, with the names of its faces.
-#[derive(Clone)]
 struct Piece {
     shape: Shape,
     roles: Vec<String>,
@@ -437,7 +436,7 @@ fn split_shape(source: Source, cuts: &[CutWith], sides: Option<&[String]>, op: O
             let (first, second): (Vec<_>, Vec<_>) = made.into_iter().partition(|(_, first)| *first);
             let [first, second] = [first, second].map(|list| list.into_iter().map(|(p, _)| p).collect::<Vec<_>>());
             let was = whole.size_of(&cell.pieces)?;
-            let now = whole.size_of(&[&first[..], &second[..]].concat())?;
+            let now = whole.size_of(&first)? + whole.size_of(&second)?;
             if !trace::check("the pieces are as large as the body", (was - now).abs() <= SPLIT_SIZE * was) {
                 let input = format!("{}: {} before, {} after", op.input, number(was), number(now));
                 return Err(not_built("split", "the kernel lost part of the body in the cut", input));
