@@ -109,8 +109,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   plain file, not a zip.
 
   **Runtime and replay (`src/runtime/**`, `src/ops/replay.ts`), one after the other:** "Incremental replay",
-  "Sketch edits replay twice and clone the model per step", "get_state payload", "One document's WebAssembly trap
-  stops every document", "One operationId per user action".
+  "Sketch edits replay twice and clone the model per step", "get_state payload", ~~"One document's WebAssembly trap
+  stops every document"~~ (**Done** 2026-12-30), "One operationId per user action".
 
   **Extensions (`src/ops/registry.ts`, `src/log/**`, `src/lib/sdk.ts`):** ~~C1 first (components, decision 24)~~ **Done**
   2026-12-18 (`CHANGELOG.md`; unblocks A1–A3, E3's rest, E4–E5, L1–L6); next: what E2 and E3 left (`requires`,
@@ -205,6 +205,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
        need to say where the host wants them.
      - The copy autosave keeps leaves out the record of the current sitting (view, picks and dialogs), so a design recovered after a
        crash has no session track of the time before it.
+     - A browser download counts as saved even when the user cancels it, and autosave then removes the copy (Save in
+       browsers without `showSaveFilePicker` behaved so before).
+     - Save does not check whether a local file changed on disk since it was opened (from before; recovering does check).
+     - Opening a design from a link (`openLinked` in `src/ui/file.ts`) does not refuse when an agent changed the open
+       design meanwhile, as Open and Recover do (from before).
+     - The recovery window can show a wrong number of steps for a copy written during a replay, because `writeCopy`
+       reads the replayed prefix's step count while writing the open design's full log.
+     - With autosave off or failing, another tab can offer the old copy of a design that this tab recovered and has not
+       saved.
      - Add WebDAV for self-hosted storage and network drives. Add GitLab and Forgejo so users of those hosts can
        commit directly from the app. Each needs its own connection and conflict handling.
      - Write a user guide for saving and opening. Walk through choosing a destination, connecting, recovering from
@@ -1583,7 +1592,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 342 units once each: 313 commands and 29 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 339 units once each: 310 commands and 29 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -2511,6 +2520,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Completed:** 2026-12-30. After a trap the kernel starts again inside the same worker or process, and every open document is
   built anew from its log at its next request (the kernel plan, "Crashes and recovery", "As built"). Still open, and kept under
   "To observe" of the kernel plan's entry: an operation that hangs.
+- **Known limit:** after a crash while a converted solidcraft design's bodies are put into their components (`moveBodies` in
+  `src/solidcraft/convert.ts`), later groups of that step can be left out, and are named in the report.
 
 ## P2 — Incremental replay
 

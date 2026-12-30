@@ -610,10 +610,18 @@ trap leaves alone, and the log says how each body is made. So nothing has to be 
   later version may build it.
 - **Everyone else on the instance goes on.** Other designs, and other kernels of the same process, notice that the
   instance is gone at their next request and do the same.
-- **The clients are told** (`kernel.restarted`): the app says so in its status line. An agent hears of it in
-  the refusal. Whoever opens a file hears of it in the warnings of the answer.
-- **When the kernel does not start again,** or a design crashes it each time in a place that is nobody's fault, it stays
-  as it was before this: solids are refused, and the design can be read and saved.
+- **The clients are told** (`kernel.restarted`): the app says "OpenCascade, which builds the solids, crashed and was
+  started again. A step that crashes it each time is marked as failed" in its status line and refreshes the view;
+  agents are told of the restart too (subscribed agents hear that the design changed, and a change that crashes twice
+  returns a refusal). Whoever opens a file hears of it in the warnings of the answer.
+- **When the kernel does not start again,** or after three crashes in a row that can be laid to no step, body or
+  requirement, the design as it is then is given up: the kernel is not started again for merely showing it. Each
+  further change, and opening or starting another design, tries once more. Until it works, changes are refused with
+  "the design could not be built again after OpenCascade crashed", a retry of a change that landed still gets its
+  answer, and the log can be read and saved.
+- **Converting a solidcraft file** (`src/solidcraft/convert.ts`): a feature that crashes the kernel is tried once more
+  on a fresh instance, and left out if it crashes again. If the conversion loses the kernel for good, the report names
+  every feature, placement, look, material, property and canvas that is not in the result.
 - **Not covered:** an operation that hangs, and the end of the whole worker. For the latter the unsaved copy is offered at
   the next start (`2026-12-21-file-storage.md`, 2.7).
 
@@ -981,7 +989,7 @@ sketch solver separated is ok".
 | The interface NuoCAD's code calls | `GeometryKernel`, 74 methods | `SketchSolver`, three methods (`src/sketch/solver.ts`) |
 | What crosses | Objects that live in the kernel's memory and must be freed | Plain data: a sketch model in, a report out |
 | State kept between calls | Every body | None: each solve builds its system and destroys it |
-| After a crash | Every later build is refused until a reload | The solve that aborted fails, the module is replaced, and a later solve works; nothing is asked again by itself (`tests/planegcs-restart.test.ts`) |
+| After a crash | Every later build is refused until a reload (until 2026-12-30) | The solve that aborted fails, the module is replaced, and a later solve works; nothing is asked again by itself (`tests/planegcs-restart.test.ts`) |
 | Size | 22.9 MB | 0.48 MB (0.14 MB with brotli) |
 | When it loads | Late; solids wait for it | First; a design without bodies starts on it alone (`src/runtime/lateKernel.ts`) |
 | The code that talks to it | One file of 14,436 lines | One file of 1,084 lines and six helpers of 961 |

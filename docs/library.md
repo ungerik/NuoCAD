@@ -87,8 +87,9 @@ order. Every session is pushed `kernel.restarted`. `handle` is the same without 
 refuses whatever needs a solid, until a `request`. For `file.convert` and `design.convert` (a
 solidcraft design), which are asynchronous, `handle` answers a `failed` value pointing to `aside`. Call
 `runtime.aside(req)` instead: it returns a `Promise<Response>` for those and `null` for every other request. A custom
-in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `aside`, in which case it converts
-nothing, mesh files pass through unchanged and solidcraft designs are refused. `runtime.ops` is the open document's
+in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `request` (in which case `toolContext`
+falls back to `handle`, and a kernel crash is not recovered from) and `aside` (in which case it converts nothing, mesh
+files pass through unchanged and solidcraft designs are refused). `runtime.ops` is the open document's
 `PilotCadOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
 revision, operation id). The kernel module loads once per process, and several runtimes share it and keep their documents apart.
 Each runtime has a sketch solver of its own, made from one compiled file.

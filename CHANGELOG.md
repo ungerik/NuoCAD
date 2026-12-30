@@ -14,7 +14,8 @@ window, and the commands `doc.recovery_list`, `doc.recover` and `doc.recovery_di
   and saving removes the copy.
 - **After a crash, a closed tab or a power cut, the next start asks "Recover unsaved design?"** It lists each design with
   its place, its number of steps and its age. Recover opens it with its changes still unsaved, Discard deletes the copy
-  after asking, and Later keeps it. File › Recover Unsaved Designs… opens the list at any time.
+  after asking, and Later keeps it. A page opened from a design link does not show the window by itself; File › Recover
+  Unsaved Designs… opens the list at any time.
 - **Save writes a recovered design back to its place.** It asks where instead when the local file was changed after the
   copy was made, or when the browser no longer allows writing to it.
 - **Preferences › General › Keep unsaved changes in case of a crash** turns it off. The General page is now in the browser

@@ -32,10 +32,11 @@ sends nothing to its author or to anyone else.
   window is linked. One is linked only while "Let a local agent work in this tab (MCP)" is on in NuoCAD (Preferences ›
   Compute & MCP; in the desktop app it reads "in this window"). Then the agent's calls go to it, and the design you
   have open is what the agent reads and changes.
-  Its commands save, open and import no files there. They can only read a STEP file again that you inserted as a
-  linked file, where NuoCAD may still read it without asking you. Only if you also turn on "Let the agent use the
-  mouse and keyboard" on the same page (off by default) can it click and type in NuoCAD as you do, and so save the
-  design to the file it is open from, in whatever folder that file is.
+  Its commands save, open and import no files there. They can read a STEP file again that you inserted as a linked
+  file, where NuoCAD may still read it without asking you, and they can list, open and delete the unsaved designs
+  NuoCAD kept in case of a crash; NuoCAD asks you first before it replaces unsaved changes or deletes a kept copy.
+  Only if you also turn on "Let the agent use the mouse and keyboard" on the same page (off by default) can it click
+  and type in NuoCAD as you do, and so save the design to the file it is open from, in whatever folder that file is.
 - **What the agent sees:** whatever the server answers it: the design, its measurements, and pictures of it. In an open
   NuoCAD that includes what you have selected, after version 0.12.0 also what you select and change while you work and
   what you answer when the agent asks you something there, and, when the agent asks for it, a picture of your own view.

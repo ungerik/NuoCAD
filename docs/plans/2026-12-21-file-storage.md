@@ -497,11 +497,15 @@ and the page's lock from the web app (`apps/solidcraft-web/src/keep.rs`), the wi
 - **What is offered:** the copies of pages that are gone. Each page holds a Web Lock, so the design of another open tab is
   never offered. Without IndexedDB or Web Locks the app keeps no copies.
 - **Recovering:** the window "Recover unsaved design?" opens at the start, and File › Recover Unsaved Designs… opens it later.
-  A recovered design is still unsaved. Save writes it back to its place, but asks where when the browser no longer allows
-  writing to the local file, or when that file was written after the copy. Folders and storage services check for newer
-  work themselves when they save. A page opened with a design link shows the link's design, not the window.
-- **Leaving:** the browser and the desktop app still ask about unsaved changes. The desktop app's Discard Changes discards
-  the copy too (if the app is killed within moments of its window closing, the copy is offered once more). A browser does not tell the page what the user answered, so there the copy stays and is offered again.
+  Recovering reads the copy again, so the last one written is opened. The old copy stays until the recovered design has a copy
+  of its own, is saved or is replaced; where autosave is off or the browser's storage fails, it stays until the design is
+  saved or replaced. A recovered design is still unsaved. Save writes it back to its place, but asks where when the browser no
+  longer allows writing to the local file, or when that file was written after the copy. Folders and storage services check
+  for newer work themselves when they save. A page opened with a design link shows the link's design, not the window.
+- **Leaving:** the browser and the desktop app still ask about unsaved changes. In the desktop app, Discard Changes with the
+  window forgets this page's copies, including those it had recovered from (if the app is killed within moments of its window
+  closing, the copy is offered once more). Where the runtime stopped or has not answered for 10 seconds, the copy is kept, as
+  nothing could be saved. A browser does not tell the page what the user answered, so there the copy stays and is offered again.
 - **The setting:** Preferences › General › Keep unsaved changes in case of a crash (`keep_unsaved_in_browser`, upstream's
   name). It is on by default. Upstream's is off, as it has a second autosave, by the minute, which NuoCAD does not have.
 - **Agents:** `doc.recovery_list`, `doc.recover` and `doc.recovery_discard` through the app's `file` tool. The app asks the user

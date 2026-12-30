@@ -1473,7 +1473,7 @@ it is kept in IndexedDB under the link's `handle` id (`src/ui/linkHandles.ts`), 
 anew, so undoing a Relink brings back the record that names the handle before it. Handles are pruned only when no
 saved file can name them (`HandleRecord`: refused/cancelled inserts drop at once; saves mark every handle their log
 names as saved and never drop them; replacing an unsaved design drops this tab's unsaved handles; opening a design
-drops unsaved handles written by tabs whose Web Lock is gone and not named in the opened log). Reading a handle needs
+drops unsaved handles written by tabs whose Web Lock is gone and not named in the opened log nor in a kept copy). Reading a handle needs
 the user's permission, which Chromium asks for when a handle is first read after the page loaded; the app asks on
 Update Links, never on open, so links not yet granted are Unchecked until then. In a browser without the API (Firefox,
 Safari) the badge is Unchecked and Update Links asks the user to pick the file. The MCP server reads paths directly,
@@ -2390,7 +2390,9 @@ external commands in the one registry, and the change report of its steps.
 - **One WASM trap stops every build in the process** (`TODOS.md` "One document's WebAssembly trap
   stops every document"). An aircraft is many bodies in one process. Studio's notes record that
   OCCT's loft aborts unpredictably when a section list ends in a point; K1 needs the supervisor or
-  the blunt-end rule Studio uses.
+  the blunt-end rule Studio uses. *(Resolved 2026-12-30: NuoCAD's kernel module starts a fresh
+  instance after a trap and rebuilds each open design from its log, so a trap no longer stops every
+  build or needs a supervisor; only an operation that hangs still does.)*
 - **A contract that moves under an extension.** `docs/cad-api.md` §9 lists five contract breaks so
   far. Generated steps are recorded with their decisions, so an old file keeps building; a builder
   written for the old contract does not. The SDK range is what says so.
