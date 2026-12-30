@@ -169,9 +169,9 @@ export async function writeFolder(dir: FolderHandle, label: string, project: Pro
     force,
     includeSessions: options?.includeSessions,
   });
-  if (signal?.aborted) throw new StorageError("Cancelled", "cancelled");
   // Reading large assets takes a while.
   if (!force && (await tokenOf(dir)) !== now) throw new StorageError("Conflict", `${label} changed while the design was saved`);
+  if (signal?.aborted) throw new StorageError("Cancelled", "cancelled");
   for (const rel of plan.write) {
     const [at, name] = await parentOf(rel, true);
     await writeFile(await at.getFileHandle(name, { create: true }), entries.get(rel)!);

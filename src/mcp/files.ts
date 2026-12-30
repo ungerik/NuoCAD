@@ -21,7 +21,7 @@ import { isSolidcraftFile } from "../solidcraft/file.js";
 import { projectOf, toldOf } from "../solidcraft/report.js";
 import { encodeMaxPng } from "../project/png.js";
 import { applyAutoPreview, PREVIEW_HEIGHT, PREVIEW_WIDTH, screenshotsOf } from "../project/screenshots.js";
-import { directoryToken, directoryUse, loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
+import { directoryUse, ignoreRulesOf, loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
 import { turned } from "../view/cameras.js";
 import { DEFAULT_CAMERA } from "../view/orbit.js";
@@ -29,7 +29,7 @@ import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
 import { imageOf } from "../view/headless.js";
 import { PaintStore } from "../view/paintTextures.js";
-import { isManagedProjectPath, LOG_FILE, MANIFEST_FILE, REVISION_FILES } from "../project/tree.js";
+import { entryDigests, isManagedProjectPath, LOG_FILE, MANIFEST_FILE, projectToEntries, REVISION_FILES } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -154,14 +154,33 @@ function contentsBeside(target: string, written: ReadonlyMap<string, string>): s
     if (!fs.existsSync(path.join(target, LOG_FILE))) return null;
     const digest = (name: string): string => {
       const file = path.join(target, name);
-      return written.get(name) || (fs.existsSync(file) ? digestOf(fs.readFileSync(file)) : "-");
+      const own = written.get(name);
+      if (own) return own;
+      const there = fs.statSync(file, { throwIfNoEntry: false });
+      if (there && !there.isFile()) throw new Error(`${name} is no file`);
+      return there ? digestOf(fs.readFileSync(file)) : "-";
     };
     const sessions = path.join(target, "sessions");
-    const tracks = fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`).filter(isManagedProjectPath).sort() : [];
+    const names = written.size ? [...written.keys()] : fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`) : [];
+    // Tracks the folder's ignore rules name are neither opened nor deleted.
+    const ignores = ignoreRulesOf(target);
+    const tracks = names.filter((name) => name.startsWith("sessions/") && isManagedProjectPath(name) && !ignores.ignores(name)).sort();
     return [...REVISION_FILES.map(digest), ...tracks.map((name) => `${name}:${digest(name)}`)].join("|");
   } catch {
     return "unreadable";
   }
+}
+
+/** Whether a folder that holds `now` differs from `before` only by files a save of `project` writes (designContents). */
+function isOwnWork(now: string, before: string | null, project: Project): boolean {
+  const was = (before ?? "").split("|");
+  const own = entryDigests(projectToEntries(project));
+  return now.split("|").every((part, i) => {
+    const record = REVISION_FILES[i];
+    if (record !== undefined) return part === (own.get(record) ?? "-") || part === (was[i] ?? "-");
+    const [name, digest] = part.split(":");
+    return was.includes(part) || own.get(name!) === digest;
+  });
 }
 
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
@@ -195,6 +214,11 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   /** What each place held (designContents) as the open design was last opened or saved there. */
   const held = new Map<string, string | null>();
   if (current.file !== null) held.set(current.file, options.contents === undefined ? designContents(current.file) : options.contents);
+  const hold = (target: string, contents: string | null): void => {
+    // One file can have two names, in another case (isSameFile): the older one's contents are out of date.
+    for (const file of [...held.keys()]) if (isSameFile(target, file)) held.delete(file);
+    held.set(target, contents);
+  };
   const refuse = (what: string, pointer: string, got: unknown, recovery = `name a file inside ${root}`): { structured: null; error: ErrorBase } => ({
     structured: null,
     error: { code: "BadParams", what, recovery, sideEffects: "none", context: { pointer, got } },
@@ -386,7 +410,6 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     }
     if (!isDirTarget && ext === ".jsonl" && saved.files.has(EVIDENCE_INDEX)) warnings.push(`${given}: a bare log holds no export records (evidence.jsonl): they stay with the design until it is saved as a project (.nuocad)`);
     // Resolved again after the awaits, right before the write, so the directory is the one written in.
-    const token = isDirTarget && params["overwrite"] !== true ? directoryToken(target) : undefined; // ahead of the check
     const swapped = moved();
     if (swapped) {
       unstage();
@@ -407,18 +430,19 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
           // Directory does not exist yet; parent dir was verified by `moved()` above.
         }
         const before = designContents(target);
+        let late: ReturnType<typeof moved> = null;
         let res: ReturnType<typeof saveDirectory>;
         try {
-          // With the token it looks once more after compressing, before it writes anything.
-          res = saveDirectory(target, localLocator(target, "directory"), saved, token === undefined ? undefined : { previous: { revisionToken: token } });
+          // Packing a large design takes a while: looked at once more, right before the first file is written.
+          res = saveDirectory(target, localLocator(target, "directory"), saved, undefined, undefined, () => {
+            late = moved();
+            if (late) throw new StorageError("Conflict", `${given} changed while the design was saved`);
+          });
         } catch (e) {
-          if (token !== undefined && directoryToken(target) !== token && e instanceof StorageError && e.code === "Conflict") return unstage(), refuseReplacing(given, target) ?? conflict(`${given} changed on disk while the design was saved; nothing was written`, "save again");
+          if (late) return unstage(), late;
           // A disk that filled up halfway: what this save did write is no other program's change to the next try.
           const now = designContents(target);
-          if (now !== before && !(e instanceof StorageError)) {
-            for (const file of [...held.keys()]) if (isSameFile(target, file)) held.delete(file);
-            held.set(target, now);
-          }
+          if (now !== null && now !== before && isOwnWork(now, before, saved)) hold(target, now);
           throw e;
         }
         writtenBytes = res.totalBytes ?? 0;
@@ -439,9 +463,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         writtenBytes = bytes.length;
         written = new Map([["", digestOf(bytes)]]);
       }
-      // One file can have two names, in another case (isSameFile): the older one's contents are out of date.
-      for (const file of [...held.keys()]) if (isSameFile(target, file)) held.delete(file);
-      held.set(target, contentsBeside(target, written));
+      hold(target, contentsBeside(target, written));
     } catch (e) {
       unstage();
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.

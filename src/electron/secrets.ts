@@ -98,8 +98,9 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
     return [...servicesIn(known)].filter((x) => !now.has(x));
   };
   /** Takes note in the texts set aside of the services disconnected by `text`, and with `also` sets the file aside too. One
-   *  that can't be opened is renamed, which needs no reading: it would be lost under the file written in its place. */
-  const keepAside = (text: string, also: boolean): void => {
+   *  that can't be opened is renamed, which needs no reading: it would be lost under the file written in its place. `also`
+   *  can be the file's texts themselves, once it is gone. */
+  const keepAside = (text: string, also: boolean | readonly SetAside[]): void => {
     const gone = goneFrom(text);
     const renamed: { from: string; to: string }[] = [];
     const heldBy = (from: string): SetAside[] => {
@@ -117,7 +118,7 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
       // With nothing to note, the list stays as it is, opened or not.
       if (!also && gone.length === 0) return;
       const old = heldBy(unreadFile);
-      const now = also ? heldBy(file) : [];
+      const now = also === true ? heldBy(file) : also || [];
       const all = [...old, ...now.filter((k) => !old.some((x) => "data" in x && "data" in k && x.data === k.data))];
       if (all.length > old.length || (all.length && gone.length) || renamed.length) writeWhole(unreadFile, JSON.stringify(all.map((k) => ({ ...k, without: [...new Set([...k.without, ...gone])] })) satisfies SetAside[]));
     } catch (e) {
@@ -257,10 +258,16 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
             try {
               keepAside(text, true);
             } catch {
-              // The file goes anyway, which makes room on a full disk to note the service in the list of the others.
+              // The file goes anyway, which makes room on a full disk to keep the others' in the list.
+              let others: SetAside[] = [];
+              try {
+                others = asideIn(readJson(file));
+              } catch {
+                // It can't be opened.
+              }
               fs.rmSync(file, { force: true });
               try {
-                keepAside(text, false);
+                keepAside(text, others);
               } catch {
                 fs.rmSync(unreadFile, { force: true });
               }

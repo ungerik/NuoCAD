@@ -285,20 +285,63 @@ describe("an agent's file.save", () => {
     expect(fs.readFileSync(track, "utf8")).toBe("{}\n{}\n");
   });
 
-  it("notices a change made to a folder while it packs the design", async () => {
+  it.each([
+    ["a record", true, "part/log.jsonl"],
+    ["a session track added", true, "part/sessions/s123.jsonl"],
+    ["a design where there was none", false, "part/log.jsonl"],
+  ] as const)("notices a change made to a folder while it packs the design: %s", async (_, exists, changes) => {
     const root = folder();
+    const other = folder();
+    await agent(other).save({ path: "part", format: "directory" });
     const { save } = agent(root);
-    await save({ path: "part", format: "directory" });
-    const log = path.join(root, "part/log.jsonl");
+    if (exists) await save({ path: "part", format: "directory" });
     // saveDirectory makes the folder once the design is packed, right before it looks at what is there.
     const mkdir = fs.mkdirSync;
     const spy = vi.spyOn(fs, "mkdirSync").mockImplementation(((...args: Parameters<typeof fs.mkdirSync>) => {
       spy.mockRestore();
-      fs.appendFileSync(log, "theirs");
+      if (!exists) fs.cpSync(path.join(other, "part"), path.join(root, "part"), { recursive: true });
+      mkdir(path.dirname(path.join(root, changes)), { recursive: true });
+      fs.appendFileSync(path.join(root, changes), "theirs");
       return mkdir(...args);
     }) as typeof fs.mkdirSync);
-    expect((await save({})).error).toMatchObject({ code: "Conflict", what: expect.stringContaining("changed on disk") });
-    expect(fs.readFileSync(log, "utf8").endsWith("theirs")).toBe(true);
+    expect((await save({ path: "part", format: "directory" })).error).toMatchObject({ code: "Conflict" });
+    expect(read(root, changes)!.endsWith("theirs")).toBe(true);
+  });
+
+  it("goes through when a folder is only touched while it packs the design", async () => {
+    const root = folder();
+    const { save } = agent(root);
+    await save({ path: "part", format: "directory" });
+    const mkdir = fs.mkdirSync;
+    const spy = vi.spyOn(fs, "mkdirSync").mockImplementation(((...args: Parameters<typeof fs.mkdirSync>) => {
+      spy.mockRestore();
+      fs.utimesSync(path.join(root, "part/log.jsonl"), new Date(0), new Date(0));
+      return mkdir(...args);
+    }) as typeof fs.mkdirSync);
+    expect((await save({})).error).toBeUndefined();
+  });
+
+  it("takes a track for no part of the design that the folder ignores, or that came while it wrote", async () => {
+    const root = folder();
+    const { save } = agent(root);
+    const track = path.join(root, "part/sessions/s123.jsonl");
+    await save({ path: "part", format: "directory" });
+    fs.mkdirSync(path.dirname(track));
+    fs.writeFileSync(path.join(root, "part/.nuocad-ignore"), "sessions/\n");
+    fs.writeFileSync(track, "theirs");
+    expect((await save({})).error).toBeUndefined();
+    fs.rmSync(path.join(root, "part/.nuocad-ignore"));
+    fs.rmSync(track);
+    const rename = fs.renameSync;
+    const spy = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      spy.mockRestore();
+      rename(from, to);
+      fs.mkdirSync(path.dirname(track), { recursive: true });
+      fs.writeFileSync(track, "theirs");
+    });
+    expect((await save({})).error).toBeUndefined();
+    expect((await save({})).error).toMatchObject({ code: "Conflict" });
+    expect(fs.readFileSync(track, "utf8")).toBe("theirs");
   });
 
   it("takes the files of its own save that failed halfway for no change of others", async () => {
@@ -319,12 +362,33 @@ describe("an agent's file.save", () => {
       spy.mockRestore();
     }
     expect((await save({}, ctx)).error).toBeUndefined();
+    // Another program's change at the same time still counts.
+    box(rt.ops, { name: "Box3" });
+    const log = path.join(root, "part/log.jsonl");
+    const again = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (String(to).endsWith("manifest.json")) {
+        fs.appendFileSync(log, "theirs");
+        throw new Error("ENOSPC");
+      }
+      rename(from, to);
+    });
+    try {
+      await expect(save({}, ctx)).rejects.toThrow("ENOSPC");
+    } finally {
+      again.mockRestore();
+    }
+    expect((await save({}, ctx)).error).toMatchObject({ code: "Conflict" });
   });
 
-  it.skipIf(process.platform === "win32")("does not wait for a pipe at the path", async () => {
+  it.skipIf(process.platform === "win32")("does not wait for a pipe at the path, or in the folder", async () => {
     const root = folder();
     execFileSync("mkfifo", [path.join(root, "part.nuocad")]);
-    expect((await agent(root).save({ path: "part.nuocad" })).error).toMatchObject({ code: "Conflict" });
+    const { save } = agent(root);
+    expect((await save({ path: "part.nuocad" })).error).toMatchObject({ code: "Conflict" });
+    await save({ path: "part", format: "directory" });
+    fs.mkdirSync(path.join(root, "part/sessions"));
+    execFileSync("mkfifo", [path.join(root, "part/sessions/s123.jsonl")]);
+    expect((await save({ path: "part" })).error).toMatchObject({ code: "Conflict" });
   });
 });
 
@@ -383,11 +447,8 @@ describe("a save into a project folder", () => {
     const saved = await local.save(loc, design);
     fs.renameSync(path.join(dir, asset), path.join(dir, "linked.step"));
     fs.symlinkSync("../linked.step", path.join(dir, asset));
-    // One that is whole stays a link.
-    const next = await local.save(loc, { ...design, log: '{"schema":1,"x":1}\n' }, { previous: saved });
-    expect(fs.lstatSync(path.join(dir, asset)).isSymbolicLink()).toBe(true);
     fs.writeFileSync(path.join(dir, "linked.step"), STEP.map((b, i) => (i === 0 ? b ^ 1 : b)));
-    await local.save(loc, { ...design, log: '{"schema":1,"x":2}\n' }, { previous: next });
+    await local.save(loc, { ...design, log: '{"schema":1,"x":2}\n' }, { previous: saved });
     expect(new Uint8Array(fs.readFileSync(path.join(dir, asset)))).toEqual(STEP);
   });
 
@@ -628,6 +689,7 @@ describe("local Git, beside the user's own work", () => {
     fs.rmSync(hook);
     await expect(backend.save(loc, design)).rejects.toMatchObject({ code: "Conflict", message: expect.stringContaining("sessions/s1.jsonl") });
     await expect(backend.save(loc, project({ "sessions/s2.jsonl": text("{}\n") }), { includeSessions: true })).rejects.toMatchObject({ code: "Conflict" });
+    await expect(backend.save(loc, project({ "sessions/s1.jsonl": text("") }), { includeSessions: true })).rejects.toMatchObject({ code: "Conflict" });
     await backend.save(loc, design, { includeSessions: true });
     expect((await backend.load(loc)).project.files.has("sessions/s1.jsonl")).toBe(true);
   });
@@ -640,6 +702,9 @@ describe("local Git, beside the user's own work", () => {
     await expect(backend.save(loc, changed(project(), log))).rejects.toMatchObject({ code: "IO" });
     fs.writeFileSync(path.join(repo, "part/.nuocad-ignore"), "log.jsonl\n");
     await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict" });
+    // Nor by a save that knows the design as it was before the variant.
+    const first = { entryDigests: entryDigests(projectToEntries(project())) };
+    await expect(backend.save(loc, project(), { previous: first })).rejects.toMatchObject({ code: "Conflict" });
     expect(read(repo, "part/log.jsonl")).toBe(log);
   });
 

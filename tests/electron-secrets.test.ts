@@ -247,7 +247,7 @@ describe("the desktop edition's storage credentials", () => {
       full.mockRestore();
     }
     for (const f of fs.readdirSync(dir)) fs.chmodSync(path.join(dir, f), 0o600);
-    expect(JSON.parse((await createStorageSecrets({ userData: dir, box: keychain }).load()).text!)).toEqual({ githubToken: "g" });
+    expect(JSON.parse((await createStorageSecrets({ userData: dir, box: keychain }).load()).text!)).toEqual({ onedriveToken: "o", githubToken: "g" });
   });
 
   it("reads nothing from a damaged file", async () => {

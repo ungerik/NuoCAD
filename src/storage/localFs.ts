@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readDesignFile, readZipPreview, writeProject } from "../project/container.js";
-import { createIgnoreMatcher, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
+import { createIgnoreMatcher, MAX_IGNORE_BYTES, NUOCAD_IGNORE_FILE, type IgnoreMatcher } from "../project/ignore.js";
 import {
   assetsToCompare,
   entriesToProject,
@@ -419,7 +419,7 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
 }
 
 /** The revision token of the project in a directory now. */
-export function directoryToken(rootReal: string): string | undefined {
+function directoryToken(rootReal: string): string | undefined {
   return folderToken((name) => {
     try {
       const st = fs.statSync(path.join(rootReal, name));
@@ -463,28 +463,33 @@ function filesThere(rootReal: string, folders: ReadonlySet<string>): Map<string,
   return out;
 }
 
-/** Whether the file at `abs`, or the one a link there leads to, holds `bytes`. One that can't be read doesn't. */
+/** Whether the file at `abs`, no link, holds `bytes`. One that can't be read doesn't. */
 function holds(abs: string, bytes: Uint8Array): boolean {
   try {
-    const at = fs.statSync(abs);
+    const at = fs.lstatSync(abs);
     return at.isFile() && at.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0;
   } catch {
     return false;
   }
 }
 
-/** What saveDirectory writes and deletes for `entries` in the directory as it is now, which may not exist yet. */
-export function planDirectorySave(rootReal: string, entries: ReadonlyMap<string, Uint8Array>, options?: SaveOptions): FolderSave {
-  // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
+/** The ignore rules of the project in a directory, with its own .nuocad-ignore. */
+export function ignoreRulesOf(dirPath: string): IgnoreMatcher {
   let ignoreFileText: string | null = null;
-  const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
+  const ignorePath = path.join(dirPath, NUOCAD_IGNORE_FILE);
   try {
     const ist = fs.statSync(ignorePath);
     if (ist.isFile() && ist.size <= MAX_IGNORE_BYTES) ignoreFileText = fs.readFileSync(ignorePath, "utf8");
   } catch {
     ignoreFileText = null;
   }
-  const matcher = createIgnoreMatcher({ ignoreFileText });
+  return createIgnoreMatcher({ ignoreFileText });
+}
+
+/** What saveDirectory writes and deletes for `entries` in the directory as it is now, which may not exist yet. */
+export function planDirectorySave(rootReal: string, entries: ReadonlyMap<string, Uint8Array>, options?: SaveOptions): FolderSave {
+  // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
+  const matcher = ignoreRulesOf(rootReal);
   const there = fs.existsSync(rootReal) ? filesThere(rootReal, foldersOf(entries)) : new Map<string, number | null>();
   return planFolderSave({
     entries,
@@ -500,13 +505,15 @@ export function planDirectorySave(rootReal: string, entries: ReadonlyMap<string,
 
 /** Saves an unpacked project directory in write-before-reference order, each file atomically, leaving the user's own files
  *  as they are (planFolderSave). A directory that holds a file of a name NuoCAD would overwrite, but no project, is
- *  refused as a Conflict unless forced. */
+ *  refused as a Conflict unless forced. `beforeWrite` runs once all is ready, right before the first file is written, and
+ *  stops the save by throwing. */
 export function saveDirectory(
   dirPath: string,
   locator: ProjectLocator,
   project: Project,
   options?: SaveOptions,
   confinementRoot?: string,
+  beforeWrite?: () => void,
 ): SavedState & { readonly writtenPaths: readonly string[]; readonly removedPaths: readonly string[] } {
   let entries: Map<string, Uint8Array>;
   try {
@@ -537,6 +544,7 @@ export function saveDirectory(
   }
 
   const plan = planDirectorySave(rootReal, entries, options);
+  beforeWrite?.();
   for (const rel of plan.write) {
     const abs = path.join(rootReal, ...rel.split("/"));
     // Guard against intermediate symlink directories escaping `rootReal`.
