@@ -780,9 +780,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Fillet and chamfer edges cut in pieces: what the port of solidcraft #37729 left (2026-12-30)
 
-- Edit Fillet and Edit Chamfer send a kept edge by the name it was picked by. When an edit has given that name to another
-  piece, adding that other piece is refused ("each edge once"), and picking it instead of the kept one keeps the old one.
-  Until then: give the new piece by `{step, index}`, or make the blend again.
 - The face a fillet makes is named after its edge's name now, so a sketch on that face asks for it again when the edge's
   number changes.
 - An edge that was whole when it was picked, was cut in pieces since and then moves (a thicker plate) is asked for again:

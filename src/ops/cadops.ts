@@ -6176,6 +6176,12 @@ export class PilotCadOps implements CadOps {
     const asked = this.state.steps.find((s) => s.stepId === stepId)?.status === "conflict";
     // The list as it is shown, which Edit Fillet sends with a new size: what the step recorded of its picks stays.
     if (current && !asked && canonical(sent.refs) === canonical(shown)) return run({ ...params, edges: step.params["edges"] });
+    // Picks an edit has merged into one edge are shown as that edge each: sent back among others, it is meant once.
+    const merged = new Set(shown.map((r) => canonical(r)).filter((k, i, all) => all.indexOf(k) !== i));
+    if (merged.size && Array.isArray(params["edges"])) {
+      const keys = sent.refs.map((r) => canonical(r));
+      params = { ...params, edges: params["edges"].filter((_, i) => !merged.has(keys[i]!) || keys.indexOf(keys[i]!) === i) };
+    }
     if (!current && !asked && !other.some(({ now }) => names.has(canonical(now)))) {
       const kept = other.flatMap(({ ref, now }) => (this.replayer.edgePlaceOf(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${now.role ?? now.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : []));
       const r = run(params);

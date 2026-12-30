@@ -24,11 +24,11 @@ function plate(ops: Ops = new PilotCadOps(kernel, solver), at = 18) {
   run(ops, "solid.box", { length: 40, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" });
   run(ops, "parameters.add", { name: "at", expression: `${at} mm` });
   const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, 7], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
-  const [line] = run(ops, "sketch.rectangle.two_point", { p0: [at, -5], p1: [at + 4, 35] }).created!.curves;
+  const slot = run(ops, "sketch.rectangle.two_point", { p0: [at, -5], p1: [at + 4, 35] }).created!.curves, [line] = slot;
   run(ops, "sketch.dimension", { entities: ["origin", `${line}.start`], type: "distance_x", value: "at" });
   run(ops, "sketch.dimension", { entities: ["origin", `${line}.end`], type: "distance_x", value: "at + 4 mm" });
   run(ops, "sketch.finish", {});
-  return { ops, sketch, cut: run(ops, "solid.extrude", { sketch, distance: 5, operation: "cut" }).feature! };
+  return { ops, sketch, slot, cut: run(ops, "solid.extrude", { sketch, distance: 5, operation: "cut" }).feature! };
 }
 /** More slots, 2 mm wide, in the same sketch. */
 function slots(ops: Ops, ...xs: number[]) {
@@ -161,6 +161,26 @@ describe("an amend that names a blend's edges", () => {
       const m = moved();
       must(m.ops.amend(m.b, { edges: [m.now, m.was] }, meta(m.ops, "both"), options));
       expectVolume(m.ops, m.b, off(28));
+    }
+  });
+
+  it("takes two picks an edit has merged into one edge as that edge, sent back as shown beside another", () => {
+    for (const options of [{}, { current_names: true }]) {
+      const { ops, sketch, slot, cut } = plate();
+      const b = run(ops, "solid.fillet", { edges: [pick(ops, cut, [9, 30, 10]), pick(ops, cut, [31, 30, 10])], radius: 2 }).feature!;
+      // The slot ends before the picked side now, which is whole again.
+      run(ops, "sketch.edit", { sketch });
+      run(ops, "sketch.delete", { entities: slot });
+      run(ops, "sketch.rectangle.two_point", { p0: [18, -5], p1: [22, 25] });
+      run(ops, "sketch.finish", {});
+      const whole = pick(ops, cut, [20, 30, 10]), sharp = 12_000 - 4 * 25 * 3;
+      expect(ops.foldedSteps().find((s) => s.stepId === b)!.picks).toEqual([whole, whole]);
+      expectVolume(ops, b, sharp - 40 * BLENDS[1][2]);
+      const more = pick(ops, cut, [9, 0, 10]);
+      must(ops.amend(b, { edges: [whole, whole, more] }, meta(ops, "one more"), options));
+      expectVolume(ops, b, sharp - 58 * BLENDS[1][2]);
+      // An edge the caller lists twice itself is still refused.
+      expect(ops.amend(b, { edges: [whole, more, more] }, meta(ops, "twice"), options)).toMatchObject({ ok: false, error: { what: expect.stringContaining("each edge once") } });
     }
   });
 
