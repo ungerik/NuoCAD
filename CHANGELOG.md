@@ -42,6 +42,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   anew. New fillets and chamfers record where each picked edge lies and which faces it ends at, and stay on that piece.
   Where that can't be told, as when a slot moves over the picked point, the step asks for the edge again. Fillets and
   chamfers in saved designs keep going by the name until their edges are picked again.
+- **An offset follows a rounded outline that gets a corner** (#43338). When a drag or a dimension gives a rounded outline a
+  sharp corner, its offset now follows, where the edit was refused or the drag stopped. Edits in saved designs replay as
+  they did.
+- **An offset larger than an inside fillet makes a sharp corner** (#41863), where it was refused. If the fillet has room for
+  a copy again later, the edit is refused and says to delete the offset and make it again.
 
 ### Pin moved to ca999a7d (2026-12-30)
 

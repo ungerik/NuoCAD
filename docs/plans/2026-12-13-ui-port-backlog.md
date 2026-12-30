@@ -1425,9 +1425,11 @@ is to be changed in `kernel/`. What was ported since is in `CHANGELOG.md`.
 - **#43338 (ef851d31f8)** | high value | M | bug | changes replay | src/sketch/offset.ts:1645 planConvex, src/sketch/offset.ts:1535 buildConvex
   - Now: An offset around a rounded outline fails the sketch as soon as the outline gets a sharp corner.
   - Change: When the source outline is no longer convex and tangent at every corner, the copy is built as an ordinary offset, keeping its curve ids where it can, instead of failing with "the offset's rounded outline is no longer convex and tangent at every corner".
+  - **Ported 2026-12-30.**
 - **#41863 (7483efe35b)** | high value | M | feature | src/sketch/offset.ts:958 offsetSide ("the offset collapses an arc"), src/sketch/offset.ts:525, kernel/sketch/src/solidcraft_adapter.rs:397 (left_out), kernel/api sketch request, src/sketch/kernel-solver.ts
   - Now: An offset inward by more than a small fillet's radius is refused.
   - Change: An inside fillet with a radius up to the distance is left out of the copy and its neighbours meet in a sharp corner that lies on both copies. The offset records the left-out arcs and passes them to the solver as OffsetChain.left_out (empty today). Once such an arc has room again: "an arc this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline". Only new or edited offsets that were refused before change.
+  - **Ported 2026-12-30.**
 - **#36624 (af581eaf13)** | medium value | L | feature | src/ops/cadops.ts:1615 sketch.redefine and sketch.create, src/ops/constructplane.ts
   - Now: A sketch's or construction plane's origin and direction follow its support only.
   - Change: New parameter `attachment` on sketch.create, sketch.redefine and the construction planes: a local origin, an axis to align with, offsets and rotations on the support. With `attachment`, sketch.redefine no longer needs `plane`, and `offset`, `flip` and `frame` are refused beside it.

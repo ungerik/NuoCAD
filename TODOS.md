@@ -770,6 +770,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** found by the agents that wrote `demos/` (2026-12-14) and the nine of 2026-12-29; 1 to 5 and 7 are open. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
+## P3 — Sketch offsets: what the port of solidcraft #43338 and #41863 left (2026-12-30)
+
+- A new offset of a rounded outline whose corner arcs are slightly inexact is still refused (the rest of upstream #38002).
+- An offset made with a fillet copied refuses a larger distance that would use the fillet up: it has to be made again.
+- Upstream's `offset_sliding_ends` is not ported.
+- The arcs an offset left out are not told to the sketch solver, which doesn't use them: a field in its request would need
+  a new kernel module.
+
 ## P3 — Fillet and chamfer edges cut in pieces: what the port of solidcraft #37729 left (2026-12-30)
 
 - Edit Fillet and Edit Chamfer send a kept edge by the name it was picked by. When an edit has given that name to another

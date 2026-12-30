@@ -788,6 +788,10 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   `aligned` as `type` or `orientation` is the distance wherever the text lies. Replay reruns the step, so a saved
   design with such a dimension now holds the distance along the axis.
 
+- 2026-12-30, solidcraft `ca999a7d` (following upstream #43338 and #41863): the copy `sketch.offset` made of a rounded
+  outline follows it when it gets a corner, where the edit was refused or a drag stopped; an edit records `decided.corners`
+  for that, and one saved without it is replayed as it was. An inside arc whose radius is no larger than the distance is
+  left out of the copy, which meets there in a corner; an edit that gives it room again is refused.
 - 2026-12-30, solidcraft `ca999a7d` (following upstream #37729): `solid.fillet` and `solid.chamfer` record how each picked
   edge lies (`decided.edge_places`: its midpoint and the faces at its ends), and so does an answer to a conflict of theirs.
   When an edit cuts that edge in more or fewer pieces, which numbers the pieces anew, the step stays on the piece picked,
