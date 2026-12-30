@@ -23,7 +23,7 @@ const instances = new Map<string, Promise<KernelInstance>>();
 export async function loadKernel({ wasm = KERNEL_FILE, compiled }: KernelSource = {}): Promise<KernelInstance> {
   const from = String(wasm);
   // Where an instance is there already, nobody waits for the caller's own: its failure must not end the process.
-  compiled?.catch(() => undefined);
+  void Promise.resolve(compiled).catch(() => undefined);
   try {
     for (;;) {
       let loading = instances.get(from);

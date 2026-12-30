@@ -1,6 +1,7 @@
 // Bodies the kernel module frees because nothing of the design reaches them any more (src/ops/held.ts, CadRuntime.tidy,
-// docs/kernel-api.md "Who holds a body"). The finalizers are off, so what is freed here was let go. That nothing is let go
-// too early is held by the recorded sessions, which free after every step (tests/sessions-recorded.ts).
+// docs/kernel-api.md "Who holds a body"). Where bodies are counted the finalizers are off, so what is freed there was let
+// go. That nothing is let go too early is held by the recorded sessions, which free after every step
+// (tests/sessions-recorded.ts).
 
 import fs from "node:fs";
 import { setFlagsFromString } from "node:v8";

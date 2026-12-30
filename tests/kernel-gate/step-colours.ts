@@ -23,10 +23,12 @@ export function stepData(text: string): StepData {
   if (first < 0) return { lines, colours: [], others: [], entities: 0 };
   const before = new Set(lines.slice(0, first).flatMap((l) => /^(#\d+) ?=/.exec(l)?.[1] ?? []));
   const body = new Map<string, string>(), rest: string[] = [];
+  let ended = false;
   for (const s of statements(lines.slice(first).join("\n"))) {
-    const [, id, what] = /^(#\d+)=(.*);$/s.exec(s) ?? [];
-    if (id && what && !body.has(id) && !before.has(id)) body.set(id, what);
-    else rest.push(s); // the file's last words, what is no entity, or one whose number is taken
+    const [, id, what] = /^(#[1-9]\d*)=(.*);$/s.exec(s) ?? [];
+    ended ||= s === "ENDSEC;";
+    if (!ended && id && what && !body.has(id) && !before.has(id)) body.set(id, what);
+    else rest.push(s); // what stands behind the data, what is no entity, or one whose number is taken
   }
   const led = new Set<string>();
   const written = (what: string, on: readonly string[]): string =>
@@ -47,14 +49,14 @@ export function stepData(text: string): StepData {
  *  strings side by side. */
 const outside = (text: string, change: (code: string) => string): string => text.split(/('[^']*')/).map((part, i) => (i % 2 ? part : change(part))).join("");
 
-/** The statements of `text`, each with its semicolon, without the white space between their words, by which OCCT breaks its
- *  lines. */
+/** The statements of `text`, each with its semicolon, without the white space beside brackets, commas and the like, by which
+ *  OCCT breaks its lines. */
 function statements(text: string): string[] {
   const out: string[] = [];
   let open = "";
   text.split(/('[^']*')/).forEach((part, i) => {
     if (i % 2) return void (open += part);
-    const [head = "", ...more] = part.replace(/\s+/g, "").split(";");
+    const [head = "", ...more] = part.replace(/\s+/g, " ").replace(/ ?([^\w ]|^|$) ?/g, "$1").split(";");
     open += head;
     for (const next of more) out.push(`${open};`), (open = next);
   });

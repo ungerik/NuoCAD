@@ -157,6 +157,13 @@ describe("the colours of an assembly's STEP file", () => {
     expect(differs(text, text.replace("END-ISO-10303-21;", "END-ISO-10303-21")).join()).toMatch(/what stands behind the colours/);
   });
 
+  it("are not taken for well-formed where a word is broken, a number has a zero before it, or the data ends too early", () => {
+    const text = file(), [, second] = [...text.matchAll(START)], green = /^#(\d+) = DRAUGHTING_PRE_DEFINED_COLOUR\('green'\)/m.exec(text)![1]!;
+    expect(differs(text, text.replace("PRE_DEFINED_COLOUR('green')", "PRE_DEFINED_COL OUR('green')")).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, text.replace(new RegExp(`#${green}\\b`, "g"), `#0${green}`)).join()).toMatch(/colours that the other file has not/);
+    expect(differs(text, text.slice(0, second!.index) + "ENDSEC;\n" + text.slice(second!.index).replace("ENDSEC;\n", "")).join()).toMatch(/colours that the other file has not/);
+  });
+
   it("leave the rest of the file, and a file of one part, to be the same line by line", () => {
     const text = file();
     expect(differs(text, text.replace("'P1'", "'P9'")).join()).toMatch(/line \d+ of the file's data/);
