@@ -105,7 +105,7 @@ export class CadRuntime {
   /** The kernel starting again (recover), for everyone who needs it. */
   private recovering: Promise<boolean> | null = null;
   /** The design that crashes the kernel whenever it is built, with nothing to blame for it: it is not tried again. */
-  private hopeless: string | null = null;
+  private hopeless: { readonly design: string; readonly replay: CadRuntime["replay"] } | null = null;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -304,7 +304,7 @@ export class CadRuntime {
     return () => {
       inARow = crashes.blamed === blamed ? inARow + 1 : 0;
       ({ blamed } = crashes);
-      if (inARow === BLAMELESS_CRASHES) this.hopeless = JSON.stringify(this.changeKey);
+      if (inARow === BLAMELESS_CRASHES) this.hopeless = { design: this.shownKey, replay: this.replay };
     };
   }
 
@@ -342,7 +342,12 @@ export class CadRuntime {
   }
 
   private get isHopeless(): boolean {
-    return this.hopeless === JSON.stringify(this.changeKey);
+    return this.hopeless !== null && this.hopeless.design === this.shownKey && this.hopeless.replay === this.replay;
+  }
+
+  /** The open design and, while one runs, how far its replay is: either can be what crashes the kernel. */
+  private get shownKey(): string {
+    return JSON.stringify([this.changeKey, this.replay?.at ?? null]);
   }
 
   /** Builds what is open anew where the kernel has started again since. The clients keep their meshes: a body that is
@@ -374,6 +379,11 @@ export class CadRuntime {
     } catch (e) {
       this.forgetHeld(session);
       return { kind: "failed", error: internal(errorText(e)) };
+    }
+    // It could not be built anew, so a change would be built on what the design no longer is.
+    if (this._ops.outdated && (req?.kind === "mutate" || req?.kind === "apply")) {
+      const error = kernelCrashed(nameOfRequest(req), this.crash ?? "the design could not be built again after an earlier crash");
+      return req.kind === "mutate" ? { kind: "mutated", ok: false, error, snapshot: this.snapshot(session) } : { kind: "applied", ok: false, error, revision: this._ops.revision };
     }
     const views = [this._ops, this.viewFor(session)];
     for (const o of views) o.lookClipboard = given;

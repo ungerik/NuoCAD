@@ -36,7 +36,8 @@ class Copies implements CopyStore {
     return [...this.copies.values()];
   }
   async read(id: string) {
-    return this.designs.get(id) ?? null;
+    const design = this.designs.get(id), copy = this.copies.get(id);
+    return design && copy ? { ...design, copy } : null;
   }
   async write(copy: KeptCopy, design: Pick<KeptDesign, "manifest" | "log">, put: ReadonlyMap<string, Uint8Array>, drop: readonly string[]) {
     if (this.full) throw new Error("the disk is full");
@@ -190,6 +191,21 @@ describe("the copy", () => {
     expect(kept.copies.size).toBe(1);
   });
 
+  it("waits before it tries again where the browser's storage stopped working", async () => {
+    await box();
+    await copyWritten();
+    let asked = 0;
+    kept.list = async () => (asked++, Promise.reject(new Error("the connection is lost")));
+    await box();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await copyWritten();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked).toBe(1);
+    expect(state().status?.text).toContain("Save the design to keep them");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked).toBe(2);
+  });
+
   it("keeps the design without a file handle that can't be stored", async () => {
     await box();
     state().setDoc({ ...state().doc, handle: { name: "part.nuocad", getFile: () => undefined } });
@@ -290,8 +306,16 @@ describe("recovering", () => {
     expect(await recoverDesign(c.id)).toMatchObject({ name: "Bracket" });
     expect([...kept.copies.keys()]).toEqual([c.id]);
     expect(await saveDesign()).toBe(true);
-    await copyWritten();
-    expect(kept.copies.size).toBe(0);
+    await vi.waitFor(() => expect(kept.copies.size, "at once, as the page may be closed next").toBe(0), { timeout: 300, interval: 10 });
+  });
+
+  it("saves to where the design was last saved, though the list was made before that", async () => {
+    const c = await afterCrash();
+    const file = (name: string) => ({ name, requestPermission: async () => "granted", getFile: async () => ({ lastModified: 1 }) }), second = file("second.nuocad");
+    useRecovery.setState({ copies: [{ ...c, name: "first", place: { kind: "file", name: "first.nuocad", handle: file("first.nuocad") } }] });
+    kept.copies.set(c.id, { ...c, name: "second", place: { kind: "file", name: "second.nuocad", handle: second } });
+    expect(await recoverDesign(c.id)).toMatchObject({ name: "second" });
+    expect(state().doc.handle).toBe(second);
   });
 
   it("saves back to the local file, unless it was written since or the browser does not allow it", async () => {
@@ -392,6 +416,16 @@ describe("the desktop app", () => {
     vi.stubGlobal("nuocadDesktop", { edition: "desktop" });
     try {
       expect(await leave("desktop")).toEqual(["desktop", false]);
+      // One recovered while no copies are kept: the old copy is what the user discards.
+      const c = await afterCrash();
+      setPref("keep_unsaved_in_browser", false);
+      await recoverDesign(c.id);
+      dispatchEvent(new Event("pagehide"));
+      stop();
+      stop = startAutosave(kept);
+      await offerRecovery();
+      expect(kept.copies.size).toBe(0);
+      setPref("keep_unsaved_in_browser", true);
       // Nothing could be saved then, and the window closes only with Discard Changes.
       useStore.setState({ answers: () => false });
       expect(await leave("a runtime that stopped")).toEqual(["a runtime that stopped", true]);

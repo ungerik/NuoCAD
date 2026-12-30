@@ -64,14 +64,16 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
   const reasonOf = (e: unknown): string => (e instanceof LeftOut || e instanceof SolverGone ? e.message : `it could not be read (${errorText(e)})`);
 
   const kernelGone = (): boolean => crashOf(kernel) !== null || ops.outdated;
+  /** It did not come back: what is left is not converted, as it would be built on a design that is not there. */
+  let givenUp = false;
   /** Starts the kernel again where it crashed, and builds what is converted so far on it anew; false when that fails. */
   const kernelBack = async (): Promise<boolean> => {
     for (let look = 0; kernelGone(); look++) {
-      if (look === KERNEL_LOOKS) return false;
+      if (givenUp || look === KERNEL_LOOKS) return !(givenUp = true);
       try {
         await restartsOf(kernel)?.restart();
       } catch {
-        return false;
+        return !(givenUp = true);
       }
       try {
         if (ops.outdated) ops.rebuild();
@@ -91,7 +93,7 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
       const crashes = ops.solverCrashes;
       let took: string | null;
       try {
-        await kernelBack();
+        if (!(await kernelBack())) throw new LeftOut("OpenCascade crashed");
         convert(c, x);
         separatePieces(c, x);
         if (kernelGone()) throw new LeftOut("OpenCascade crashed on it");
@@ -180,9 +182,13 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: PilotCadOps, 
 
   c.current = {};
   for (const add of [moveBodies, addPlacements, addLooks, addCanvases]) {
+    if (!(await kernelBack())) {
+      leave("Where the bodies stand and how they look", "unknown", "OpenCascade crashed");
+      break;
+    }
     add(c, part);
-    await kernelBack();
   }
+  await kernelBack();
   leaveTheRest(c, leave);
   if (file.format > SOLIDCRAFT_FORMAT) c.note(`the file is of format ${file.format}, newer than the ${SOLIDCRAFT_FORMAT} NuoCAD was written for: check the design against solidcraft`, { name: "The file" });
   checkBodies(c);

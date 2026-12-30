@@ -32,8 +32,8 @@ const RETRY_MS = 30_000;
 /** A runtime that has not answered for this long (ms) counts as hanging. */
 const HANGING_MS = 10_000;
 
-/** The page (TAB) whose unsaved changes the user discarded with the desktop app's window: it had no time left to remove
- *  its copy. */
+/** What the user discarded with the desktop app's window, which had no time left to remove it: the page (TAB) whose copies
+ *  they are, and the copies of pages before it that it was still to remove, as a JSON list. */
 const DISCARDED_KEY = "nuocad.unsaved.discarded";
 
 interface RecoveryState {
@@ -101,13 +101,15 @@ export const placeName = (p: KeptPlace | null): string | null => (p === null ? n
 /** The open design's copy is no longer to be kept. */
 const outdated = (s: AppState): boolean => current !== null && !(ofOpen(current, s) && wanted(s));
 
-/** Lets go of the copies whose recovered design no longer needs them. */
-function letGoOfRecovered(s: AppState): void {
+/** Lets go of the copies whose recovered design no longer needs them; true when there was one. */
+function letGoOfRecovered(s: AppState): boolean {
+  const before = leaving.size;
   for (const [id, design] of recovered) {
     if (design === s.designs && unsaved(s) && !upToDate(s)) continue;
     leaving.add(id);
     recovered.delete(id);
   }
+  return leaving.size > before;
 }
 
 /** Brings the kept copies in line with the open design: its own written when it is behind, those that are to go deleted.
@@ -140,16 +142,24 @@ async function removeLeaving(to: CopyStore): Promise<{ readonly why: unknown } |
   return failed;
 }
 
+/** The open design's copy could not be written, because of `e`. */
+function notKept(e: unknown): never {
+  writeFailed = true;
+  throw new Error(`the unsaved changes could not be kept in case of a crash (${errorText(e)}). Save the design to keep them`);
+}
+
 /** Writes the copy of the open design when it is behind. */
 async function writeCopy(to: CopyStore): Promise<void> {
+  const isBehind = (s: AppState) => wanted(s) && !upToDate(s);
+  if (!isBehind(useStore.getState())) return;
+  behindSince = null;
   // The browser may have dropped it (the site's data cleared): then it is written whole again, not only what changed.
-  if (current && wanted(useStore.getState()) && !upToDate(useStore.getState())) {
+  if (current) {
     const { id } = current;
-    if (!(await to.list()).some((c) => c.id === id)) current = null;
+    if (!(await to.list().catch(notKept)).some((c) => c.id === id)) current = null;
   }
   const s = useStore.getState();
-  if (!wanted(s) || upToDate(s)) return;
-  behindSince = null;
+  if (!isBehind(s)) return;
   let read = await s.readLog(false);
   if (!read) return;
   const held = current?.files ?? new Map<string, null>();
@@ -185,10 +195,7 @@ async function writeCopy(to: CopyStore): Promise<void> {
       if (e instanceof Error && e.name === "DataCloneError" && copy.place) return write({ ...copy, place: null });
       throw e;
     })
-    .catch((e: unknown) => {
-      writeFailed = true;
-      throw new Error(`the unsaved changes could not be kept in case of a crash (${errorText(e)}). Save the design to keep them`);
-    });
+    .catch(notKept);
   const kept = new Map([...held, ...[...put].map(([n, bytes]) => [n, isAsset(n) ? null : bytes] as const)]);
   for (const n of drop) kept.delete(n);
   current = { id, design: now.designs, revision: read.revision, doc, files: kept };
@@ -231,8 +238,7 @@ function changed(): void {
   const s = useStore.getState();
   // Nothing to keep any more: gone at once, so that a crash right after a Save offers nothing. A hidden page's timers
   // may wait a minute.
-  letGoOfRecovered(s);
-  if (outdated(s) || (hidden() && !writeFailed && wanted(s) && !upToDate(s))) void keepNow();
+  if (letGoOfRecovered(s) || outdated(s) || (hidden() && !writeFailed && wanted(s) && !upToDate(s))) void keepNow();
   else schedule();
 }
 
@@ -246,7 +252,7 @@ function onHidden(): void {
 function onPageHide(): void {
   if (!desktop() || !useStore.getState().answers(HANGING_MS)) return;
   try {
-    appStorage()?.setItem(DISCARDED_KEY, TAB);
+    appStorage()?.setItem(DISCARDED_KEY, JSON.stringify([TAB, ...recovered.keys(), ...leaving]));
   } catch {
     // The copy is then offered at the next start.
   }
@@ -254,9 +260,10 @@ function onPageHide(): void {
 
 /** Removes the copy discarded with the window last time. */
 async function forgetDiscarded(from: CopyStore): Promise<void> {
-  const page = appStorage()?.getItem(DISCARDED_KEY);
-  if (!page) return;
-  for (const c of await from.list()) if (c.page === page) await from.remove(c.id);
+  const text = appStorage()?.getItem(DISCARDED_KEY);
+  if (!text) return;
+  const gone = new Set(JSON.parse(text) as string[]);
+  for (const c of await from.list()) if (gone.has(c.page) || gone.has(c.id)) await from.remove(c.id);
   appStorage()?.setItem(DISCARDED_KEY, "");
 }
 
@@ -374,18 +381,20 @@ export type Recovered = { readonly name: string; readonly revision: number; read
  *  keeps one of its own. null: the user kept their unsaved changes. `agent`: an agent asked for it, in no click. */
 export async function recoverDesign(id: string, agent = false): Promise<Recovered | null> {
   const from = store;
-  const copy = useRecovery.getState().copies.find((c) => c.id === id);
-  if (!from || !copy) return { error: "there is no such design to recover" };
+  const listed = useRecovery.getState().copies.find((c) => c.id === id);
+  if (!from || !listed) return { error: "there is no such design to recover" };
   if (useStore.getState().replay) return { error: REPLAYING };
   try {
-    // First, while the click still counts for the browser's question.
-    const { place, why } = await placeAgain(copy, !agent);
     const design = await from.read(id);
-    if (!design) return taken(id), { error: `${copy.name} was recovered or discarded in another tab` };
+    if (!design) return taken(id), { error: `${listed.name} was recovered or discarded in another tab` };
+    // As it was written with this design: its page may have saved it elsewhere after it was listed.
+    const { copy } = design;
+    // Before any other question, while the click still counts for the browser's.
+    const { place, why } = await placeAgain(copy, !agent);
     if (!(await dropChanges("Recover"))) return null;
     if (useStore.getState().replay) return { error: REPLAYING };
     endTool();
-    const project: Project = design;
+    const project: Project = { manifest: design.manifest, log: design.log, files: design.files };
     // An agent's change that lands from here on refuses the open.
     const at = useStore.getState().snapshot;
     const r = await useStore.getState().replaceDocument({ kind: "open", log: design.log, assets: assetsOf(project), ...(at?.document !== undefined ? { over: { document: at.document, revision: at.state.revision } } : {}) }, agent);

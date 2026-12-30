@@ -8855,9 +8855,11 @@ export class Replayer {
     let b = byPlace.get(key);
     if (b) byPlace.delete(key);
     else {
-      const own = () => `place ${key} ${JSON.stringify(this.measure(body))}`;
-      if (this.crashes.knows(own)) throw new KernelFailure("transform", "OpenCascade crashes on putting the body there", key);
-      b = this.crashes.during(own, () => this.kernel.transform(body, world));
+      // A body that is only in the making (a hole's tool) has no measures to know it by: its crash is the step's.
+      const measures = this.measures.get(body), own = () => `place ${key} ${JSON.stringify(measures)}`;
+      if (measures && this.crashes.knows(own)) throw new KernelFailure("transform", "OpenCascade crashes on putting the body there", key);
+      const place = () => this.kernel.transform(body, world);
+      b = measures ? this.crashes.during(own, place) : place();
       while (byPlace.size >= live + 16) byPlace.delete(byPlace.keys().next().value!);
     }
     byPlace.set(key, b);

@@ -8332,7 +8332,7 @@ export class PilotCadOps implements CadOps {
     // A dialog's call that its preview built ahead: the preview notes the step id, OK of the same call takes it.
     const ahead = AHEAD_COMMANDS.has(id) && this.aheadMint === null && (!this.draft || this.previewing) && !this.unit;
     if (ahead) this.aheadMint = { key: canonical([id, request, this.log.revision]), preview: this.previewing };
-    let r: Result<OpResult>;
+    let r: Result<OpResult>, threw: { readonly e: unknown } | null = null;
     const outermost = this.rawFolded === null;
     // What a crash of the kernel left of a change is no change: nothing of it lands.
     const kernel = outermost && !this.draft ? restartsOf(this.kernel) : null;
@@ -8344,9 +8344,7 @@ export class PilotCadOps implements CadOps {
     try {
       r = run();
     } catch (e) {
-      const how = back && kernel?.crashed;
-      if (!how) throw e;
-      r = fail(kernelCrashed(id, how));
+      threw = { e };
     } finally {
       if (ahead) this.aheadMint = null;
       if (outermost) {
@@ -8359,6 +8357,12 @@ export class PilotCadOps implements CadOps {
       back();
       return fail(kernelCrashed(id, crash));
     }
+    if (threw) {
+      // Its entry can be in the log already.
+      back?.();
+      throw threw.e;
+    }
+    r = r!;
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
       if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);

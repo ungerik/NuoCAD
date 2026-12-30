@@ -34,6 +34,8 @@ export interface KeptCopy {
 
 /** The design of a copy: a Project in parts. */
 export interface KeptDesign {
+  /** What was known of the copy when this design was written: the list it was found by can be older. */
+  readonly copy: KeptCopy;
   readonly manifest: Readonly<Record<string, unknown>>;
   readonly log: string;
   readonly files: ReadonlyMap<string, Uint8Array>;
@@ -104,10 +106,11 @@ export function browserCopies(): CopyStore | null {
       }),
     read: (id) =>
       transact("readonly", (s) => {
+        const copy = s(COPIES).get(id) as IDBRequest<KeptCopy | undefined>;
         const design = s(DESIGNS).get(id) as IDBRequest<Pick<KeptDesign, "manifest" | "log"> | undefined>;
         const names = s(FILES).getAllKeys(filesOf(id)) as unknown as IDBRequest<[string, string][]>;
         const bytes = s(FILES).getAll(filesOf(id)) as IDBRequest<Uint8Array[]>;
-        return () => (design.result ? { ...design.result, files: new Map(names.result.map(([, name], i) => [name, bytes.result[i]!])) } : null);
+        return () => (copy.result && design.result ? { ...design.result, copy: copy.result, files: new Map(names.result.map(([, name], i) => [name, bytes.result[i]!])) } : null);
       }),
     write: (copy, design, put, drop) =>
       transact("readwrite", (s) => {

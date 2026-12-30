@@ -35,7 +35,8 @@ export class Crashes {
 
   constructor(private readonly kernel: object) {}
 
-  /** Runs `f`, whose crash is the fault of what `key` names, unless something inside it says better (`blame`). */
+  /** Runs `f`, whose crash is the fault of what `key` names, unless something inside it says better (`blame`). `key` is
+   *  asked after the crash, so it may not ask the kernel. */
   during<T>(key: () => string, f: () => T): T {
     const outer = this.running;
     this.settle();
@@ -61,12 +62,12 @@ export class Crashes {
 
   private settle(): void {
     const crashed = crashOf(this.kernel) !== null;
-    if (crashed && !this.counted && this.running) {
-      const key = this.running();
-      this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
-      this.blamed++;
-    }
+    const count = crashed && !this.counted;
     this.counted = crashed;
+    if (!count || !this.running) return;
+    const key = this.running();
+    this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
+    this.blamed++;
   }
 }
 
