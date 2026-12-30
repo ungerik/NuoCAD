@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: Saves that no longer lose or damage work (2026-12-30)
+## v0.20.1 (2026-12-30): saves that no longer lose or damage work
 
 Ported from solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: the `overwrite` parameter of `file.save`. The rest is
 NuoCAD's own work, not ported.
