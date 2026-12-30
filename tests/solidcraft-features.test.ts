@@ -142,6 +142,20 @@ describe("where an extrude runs", () => {
   });
 });
 
+describe("a surface match on a sheet of two faces", () => {
+  it("keeps the other face where the design says so, and gives the rebuilt one alone where it was saved before", async () => {
+    // Two walls of a 10 mm square, 3 high; the one along y = 0 matched from x = 0 to a wall that ends at x = -5.
+    const wall = (id: number, sketch: number, curves: string[], name: string): Json => ({ id, type: "surface_extrude", name, sketch, curves, extent: { distance: "3" }, body_names: [name] });
+    const design = (over: Json) => converted(documentOf([outlines(1, XY, square(0, 0, 10)), wall(2, 1, ["l0", "l1"], "S"), outlines(3, XY, square(-15, 0, 10)), wall(4, 3, ["l0"], "T"), { id: 5, type: "surface_match", name: "Match", body: "S", faces: [[5, 0, 1.5]], target: "T", edges: [[-5, 0, 1.5]], order: "g1", ...over }]));
+    for (const [over, area, faces] of [[{ keep_other_faces: true }, 75, 2], [{}, 45, 1]] as const) {
+      const { report, measures } = await design(over);
+      expect(report.left_out).toEqual([]);
+      expect(measures["S"]!.area_mm2).toBeCloseTo(area, 6);
+      expect(measures["S"]!.faces).toBe(faces);
+    }
+  });
+});
+
 describe("lengths in the design's own unit", () => {
   const param = (name: string, expr: string, unit: string, model = false) => ({ name, expr, unit, comment: "", model });
   const PARAMS = [param("w", "2", "in"), param("n", "3", ""), param("t", "5", "mm"), param("half", "w/2 + 1", "in"), param("d1", "0.5", "in", true), param("d2", "w - 1", "in", true), param("d3", "n*2", "in", true)];

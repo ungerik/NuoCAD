@@ -42,6 +42,11 @@ export function patchDecision(params: Record<string, unknown>): { loop_fill: tru
  *  loses them, as when it was recorded. */
 export const MATCH_KEEPS_CUTS = { keeps_cuts: true } as const;
 
+/** What a match records too: that the body's other faces stay unless the step's `keep_other_faces` is false,
+ *  `keeps_faces` (upstream #36298). A step without it gives the rebuilt face alone, as when it was recorded, also once it
+ *  is edited, until an edit gives `keep_other_faces: true`: what was made on that face later still fits. */
+export const MATCH_KEEPS_FACES = { keeps_faces: true } as const;
+
 /** What a trim by a whole body records beside its bodies: that one point to keep means a side of a tool that closes, its
  *  inside or its outside, `keeps_side` (upstream #36279). A step without it keeps the piece its point lies on. */
 export function trimDecision(params: Record<string, unknown>): { keeps_side?: true } {
@@ -266,7 +271,7 @@ export function surfaceToolParamsError(id: string, p: Record<string, unknown>, l
       if (!edges || edges.length > MAX_SURFACE_REFS) return ["/edges", `a list of 1 to ${MAX_SURFACE_REFS} edges {step, role} or {step, index} of the target, one chain (upstream's points on the edges are picks, which NuoCAD names by reference)`, p["edges"]];
       const twice = edges.findIndex((e, i) => edges.findIndex((x) => sameRef(x, e)) !== i);
       if (twice >= 0) return [`/edges/${twice}`, "each edge once", p["edges"]];
-      return faces(false);
+      return faces(false) ?? bool("keep_other_faces");
     }
     case "surface.offset": {
       const d = p["distance"];

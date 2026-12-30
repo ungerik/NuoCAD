@@ -78,7 +78,7 @@ import { extentOf, isPlaneCommand, parsePlaneAxis, PLANE_KEYS, PLANE_ROLE, plane
 import { autoParamsError, constructMethods, constructRefKeys, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type ConstructMethods, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
-import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimDecision, trimTool } from "./surfacetools.js";
+import { MATCH_KEEPS_CUTS, MATCH_KEEPS_FACES, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimDecision, trimTool } from "./surfacetools.js";
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, MITRED, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -1153,7 +1153,7 @@ const KEYS = {
   "surface.fillet": ["a", "b", "radius", "trim", "extend", "name"],
   "surface.chamfer": ["a", "b", "distance", "distance2", "angle", "flip", "trim", "extend", "name"],
   "surface.fair": ["body", "faces", "strength", "iterations", "keep_edges", "tolerance"],
-  "surface.match": ["body", "faces", "target", "edges", "order"],
+  "surface.match": ["body", "faces", "target", "edges", "order", "keep_other_faces"],
   "inspect.measure": ["body", "count_only", "limit", "offset"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -2844,8 +2844,10 @@ export class PilotCadOps implements CadOps {
      * Upstream surface.match: a face of surface body `body` (`faces`, `{step, role}` on one face; default its first) is
      * rebuilt so that its side nearest the chain of `target`'s edges `edges` lies on that chain and meets the target's
      * surface there at `order` (g1, the default and the only one built: the tangent plane; upstream's default g2 is
-     * refused), while the side opposite keeps its place and its tangent. Of the surfaces that do, the one closest to the original is kept. The body keeps
-     * its name and becomes that face.
+     * refused), while the side opposite keeps its place and its tangent. Of the surfaces that do, the one closest to the
+     * original is kept. The body keeps its name, and its other faces stay, joined to the rebuilt one wherever that still
+     * runs along the edge they shared; a warning says where it no longer does, where it crosses one of them, and where
+     * faces were turned over with it. `keep_other_faces: false` leaves the rebuilt face alone in the body.
      */
     match: (params: SurfaceMatchParams, meta: Meta): Result<OpResult> =>
       this.mutate("surface.match", params, meta, () => this.matchOp(params as unknown as Record<string, unknown>, meta)),
@@ -8989,7 +8991,8 @@ export class PilotCadOps implements CadOps {
           const maker = step.decided?.[k];
           if (step.params[k] === merged[k] && typeof maker === "string") held.set(String(merged[k]), maker);
         }
-        return { ...this.surfaceBodiesDecision(step.command, merged, held), ...MATCH_KEEPS_CUTS };
+        // A match saved before the other faces stayed still gives the rebuilt face alone once it is edited (upstream edit.rs).
+        return { ...this.surfaceBodiesDecision(step.command, merged, held), ...MATCH_KEEPS_CUTS, ...(step.decided?.["keeps_faces"] === true ? MATCH_KEEPS_FACES : {}) };
       }
       case "surface.fillet":
       case "surface.chamfer": {
@@ -9407,7 +9410,8 @@ export class PilotCadOps implements CadOps {
     // Upstream's default is g2, which this OCCT build cannot hold against a face (kernel faceFillOrder): the g1 a match
     // takes instead is written into the step, so a later g2 would not change what an old log builds.
     p["order"] = params["order"] ?? "g1";
-    return this.landTried(id, p, meta, { ...this.surfaceBodiesDecision(id, p), ...MATCH_KEEPS_CUTS });
+    if (params["keep_other_faces"] !== undefined) p["keep_other_faces"] = params["keep_other_faces"];
+    return this.landTried(id, p, meta, { ...this.surfaceBodiesDecision(id, p), ...MATCH_KEEPS_CUTS, ...MATCH_KEEPS_FACES });
   }
 
   /** A match's bodies, checked against the document: both on the path in `comp`, `body` a surface. */
@@ -13436,6 +13440,9 @@ export interface SurfaceMatchParams {
   edges: EntityRef[];
   /** g1 only for now (upstream's default g2 is refused by name); recorded at landing. */
   order?: "g1";
+  /** Whether the body's other faces stay, joined to the rebuilt one: default true. A match saved before they stayed gives the
+   *  rebuilt face alone until an edit sets this. */
+  keep_other_faces?: boolean;
 }
 
 /** Upstream fair's default tolerance: a thousandth of the body's size (its box's diagonal), at least 1e-6 mm, to six

@@ -76,6 +76,7 @@ import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, HAND_FIELD
 import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
 import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyMass, emptyMaterials, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
+import { matchInSheet } from "./matchSheet.js";
 import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
@@ -4435,9 +4436,25 @@ export class Replayer {
         if ("result" in chain) return chain;
         if (chain.body.maker !== target.maker) return fail(`edges must be edges of the target ${target.name}`);
         const asSaved = step.decided?.["keeps_cuts"] !== true;
-        const key = hash([step.stepId, faces, chain.at, order, asSaved, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        // A step saved before the body's other faces stayed gives the rebuilt face alone, made from the whole sheet, unless
+        // an edit asked for them since.
+        const keep = p["keep_other_faces"];
+        if (keep !== undefined && typeof keep !== "boolean") return fail("keep_other_faces must be true or false");
+        const marked = step.decided?.["keeps_faces"] === true, keeps = keep ?? marked;
+        const inputs = [step.stepId, faces, chain.at, order, asSaved, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])];
+        const key = hash(marked || keeps ? [...inputs, { keeps }] : inputs);
         return this.buildBodies(step, ctx, key, [body.name], () => {
-          const made = this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order, asSaved);
+          if (keeps) {
+            const made = matchInSheet(this.kernel, named(body), faces[0]!, named(target), chain.at, order, true, asSaved);
+            return {
+              changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
+              primary: body.name,
+              ...(made.notes.length ? { warning: `Match on \`${body.name}\`: ${made.notes.join("; ")}.` } : {}),
+            };
+          }
+          const made = marked
+            ? matchInSheet(this.kernel, named(body), faces[0]!, named(target), chain.at, order, false, asSaved)
+            : this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order, asSaved);
           const lost = named(body).topology.faces.length - 1;
           return {
             changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],

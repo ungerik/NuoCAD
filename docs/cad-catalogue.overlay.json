@@ -54925,7 +54925,7 @@
       "toolName": "surface_match",
       "method": "ops.surface.match",
       "namespace": "surface",
-      "summary": "Rebuilds a face of a surface body so it meets edges of another body with their tangent plane. The side of the face that runs along the edges moves, the side opposite stays, and its holes and the cuts into its other two sides are cut again where they were.",
+      "summary": "Rebuilds a face of a surface body so it meets edges of another body with their tangent plane. The side of the face that runs along the edges moves, the side opposite stays, and its holes and the cuts into its other two sides are cut again where they were. The body's other faces stay, joined to the rebuilt one wherever it still runs along the edge they shared; the warning says where it no longer does and where it crosses one of them.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
@@ -54933,7 +54933,9 @@
         "faces: [{step, role}] (the one face to rebuild; default the body's first)",
         "target (another body's name)",
         "edges: [{step, role}] (one chain of the target's edges the face is made to meet)",
-        "order: g1 (default, recorded in the step): the seam keeps the target's tangent plane"
+        "order: g1 (default, recorded in the step): the seam keeps the target's tangent plane",
+        "keep_other_faces: true (default): the body's other faces stay, joined to the rebuilt one",
+        "keep_other_faces: false: the body is left with the rebuilt face alone"
       ],
       "rejectedModes": [
         "order g2 or g3 (not supported yet: this OCCT build's filling holds no curvature along a face's edge)",
@@ -54943,8 +54945,7 @@
         "a target no side of the face runs along, or as close to two sides (which one moves cannot be told)",
         "a hole or a cut into a side that has no place on the rebuilt face (it crosses its boundary, or the side has moved)",
         "a body matched to itself",
-        "name (the body keeps its own)",
-        "keep_other_faces (upstream #36298 at ca999a7d371d)"
+        "name (the body keeps its own)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -55058,6 +55059,11 @@
             ],
             "default": "g1",
             "description": "how the seam meets the target: g1 its tangent plane; g2 and g3 are not supported yet (this OCCT build's filling holds no curvature along a face's edge)"
+          },
+          "keep_other_faces": {
+            "type": "boolean",
+            "default": true,
+            "description": "whether the body's other faces stay, joined to the rebuilt one wherever it still runs along the edge they shared; false leaves the rebuilt face alone in the body. An edit of a match saved before they stayed leaves the rebuilt face alone unless it gives true. Where the target faces against the sheet, the faces joined to the rebuilt one are turned over with it; where the match closes the sheet, which stays a surface body, all its faces face outwards. The warning says both"
           }
         }
       },

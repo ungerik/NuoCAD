@@ -128,7 +128,7 @@ describe("surface.match", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     const fence = must(ops.surface.extrude({ curves: [...line.created!.curves!], distance: HEIGHT, name: "Fence" }, meta(ops, "two faces"))).feature;
     const face = topology(ops, fence).faces.find((f) => Math.abs(f.center[0] - 11) < 1e-6)!;
-    const made = must(ops.surface.match({ body: "Fence", faces: [{ step: fence, role: face.role }], target: "Wall", edges: [seam], order: "g1" }, meta(ops, "onto the wall")));
+    const made = must(ops.surface.match({ body: "Fence", faces: [{ step: fence, role: face.role }], target: "Wall", edges: [seam], order: "g1", keep_other_faces: false }, meta(ops, "onto the wall")));
     expect(made.warnings).toContain("Match keeps only the face it rebuilds: `Fence` loses its other faces (1).");
     expect(measures(ops, "Fence").faces).toBe(1);
     expect(measures(reopened(ops), "Fence").faces).toBe(1);
@@ -217,7 +217,7 @@ function edgeAt(ops: PilotCadOps, step: string, at: Vec3): { step: string; role:
 }
 
 /** The design as it was saved before a match kept the face's cuts and told its side by the way it runs. */
-const savedBefore = (ops: PilotCadOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_cuts":true/g, "") });
+const savedBefore = (ops: PilotCadOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_cuts":true,"keeps_faces":true/g, "") });
 
 // Upstream's matchsurf.rs keep_holes and keep_side_trims (#34649, issues #34058 and #34302).
 describe("surface.match on a face that was cut", () => {
@@ -345,5 +345,186 @@ describe("the side a match moves", () => {
     const up = (a: number) => ({ points: Array.from({ length: 17 }, (_, k): Vec3 => [10 * Math.cos(a), 10 * Math.sin(a), (20 * k) / 16]), tangents: Array.from({ length: 17 }, (): Vec3 => [0, 0, 1]) });
     const bottom = arc(10, 0, Math.PI / 2, 17), top = arc(10, 20, Math.PI / 2, 17);
     expect(matchSide([up(0), up(Math.PI / 2), { points: bottom, tangents: turned(bottom) }, { points: top, tangents: turned(top) }], arc(12, 25, 2 * Math.PI, 65))).toBe(3);
+  });
+});
+
+/** A sheet `w` wide and 10 high on `plane`, its first corner at `at`. */
+function square(ops: PilotCadOps, name: string, plane: string, w = 10, at: [number, number] = [0, 0]): string {
+  const sketch = must(ops.sketch.create({ plane, name: `${name} sketch` }, meta(ops, `${name}'s sketch`))).feature;
+  must(ops.sketch.rectangleTwoPoint({ p0: at, p1: [at[0] + w, at[1] + 10] }, meta(ops, "a rectangle")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return must(ops.surface.patch({ sketch, name }, meta(ops, name))).feature;
+}
+
+type Ref = { step: string; role: string };
+interface TwoFaces { readonly ops: PilotCadOps; readonly sheet: string; readonly floor: Ref; readonly upright: Ref; readonly edge: Ref; readonly target: string }
+
+/** Upstream floor_and_upright: the sheet `A` of the 10 × 10 floor in XY and an upright 10 × 10 face at x = `at`, stitched
+ *  (200 mm²), and the coplanar sheet `Tg` over x 15 to 30, whose edge x = 15 a match picks. */
+function floorAndUpright(at = 0, ops = new PilotCadOps(kernel, solver)): TwoFaces {
+  square(ops, "A", "XY");
+  const plane = at === 0 ? "YZ" : must(ops.execute("construct.plane.offset", { base: "YZ", offset: at }, meta(ops, "the upright's plane"))).feature;
+  square(ops, "B", plane);
+  const sheet = must(ops.surface.stitch({ bodies: ["A", "B"], allow_open: true }, meta(ops, "one sheet"))).feature;
+  const target = square(ops, "Tg", "XY", 15, [15, 0]);
+  const face = (z: number): Ref => ({ step: sheet, role: topology(ops, sheet).faces.find((f) => Math.abs(f.center[2] - z) < 1e-6)!.role });
+  return { ops, sheet, floor: face(0), upright: face(5), edge: edgeAt(ops, target, [15, 5, 0]), target };
+}
+
+const matchFloor = ({ ops, floor, edge }: TwoFaces, more: { keep_other_faces?: boolean } = {}) => must(ops.surface.match({ body: "A", faces: [floor], target: "Tg", edges: [edge], order: "g1", ...more }, meta(ops, "the floor onto Tg")));
+const size = (ops: PilotCadOps, name = "A") => [Number(measures(ops, name).area_mm2.toFixed(6)), measures(ops, name).edges];
+const warned = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.warning;
+/** The design as saved before a match kept the sheet's other faces. */
+const beforeKeeping = (ops: PilotCadOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_faces":true/g, "") });
+
+// Upstream's crates/engine/src/cmd/surface_match.rs at ca999a7d (#36298). The kernel's cases are in tests/match-sheet.test.ts.
+describe("surface.match on a sheet of several faces", () => {
+  it("keeps the other faces under their names, for what is made on them later", () => {
+    const two = floorAndUpright(), { ops, sheet, upright } = two;
+    const before = topology(ops, sheet).faces.map((f) => f.role).sort();
+    const made = matchFloor(two);
+    expect(made.warnings ?? []).toEqual([]);
+    expect(size(ops)).toEqual([250, 7]);
+    expect(topology(ops, made.feature).faces.map((f) => f.role).sort()).toEqual(before);
+    // The upright's edges keep their names too, the one it shares with the rebuilt floor among them.
+    const upper = topology(ops, sheet).edges.filter((e) => Math.abs(e.midpoint[0]) < 1e-6);
+    expect(upper).toHaveLength(4);
+    for (const e of upper) expect(topology(ops, made.feature).edges.find((x) => len(sub(x.midpoint, e.midpoint)) < 1e-6)?.role).toBe(e.role);
+
+    must(ops.surface.offset({ faces: [upright], distance: 2, name: "Off" }, meta(ops, "the upright, 2 mm on")));
+    expect(size(ops, "Off")[0]).toBe(100);
+    const cold = reopened(ops);
+    expect(size(cold)).toEqual([250, 7]);
+    expect(size(cold, "Off")[0]).toBe(100);
+    expect(topology(cold, made.feature)).toEqual(topology(ops, made.feature));
+  });
+
+  it("carries a fillet, a look and an earlier step's edit on a kept face", () => {
+    const two = floorAndUpright(), { ops, sheet, upright } = two;
+    const looked = must(ops.appearance.assign({ faces: [[0, 5, 5]], color: "#ff0000" }, meta(ops, "the upright red"))).feature;
+    const made = matchFloor(two);
+    const red = (o: PilotCadOps) => {
+      const { faces } = (must(o.appearance.list({ body: "A" })) as { body: { faces: { face: number; appearance: { color: string } }[] } }).body;
+      const at = o.displayBodies().find((b) => b.name === "A")!.topology!.faces.find((f) => f.role === upright.role)!.index;
+      expect(faces.map((f) => [f.face, f.appearance.color])).toEqual([[at, "#ff0000"]]);
+    };
+    red(ops);
+    // Thickened to a solid (NuoCAD rounds the edges of a solid), the upright's far corner edge rounded: (1 − π/4) r² · 1.
+    const thick = must(ops.surface.thicken({ bodies: ["A"], thickness: 1, name: "Thick" }, meta(ops, "1 mm thick"))).feature;
+    const volume = (o: PilotCadOps) => measures(o, "Thick").volume_mm3!;
+    const plain = volume(ops);
+    expect(Math.abs(plain - 250)).toBeLessThan(10.001);
+    const tip = topology(ops, thick).edges.filter((e) => Math.abs(e.midpoint[1]) < 1e-6 && Math.abs(e.midpoint[2] - 10) < 1e-6);
+    expect(tip).toHaveLength(1);
+    const round = must(ops.solid.fillet({ edges: [{ step: thick, role: tip[0]!.role }], radius: 2 }, meta(ops, "a corner of the upright rounded")));
+    const cut = (1 - Math.PI / 4) * 4;
+    expectClose(volume(ops), plain - cut, 1e-6);
+    // The target's near edge moved to x = 18: the match, the fillet and the look follow.
+    const drawn = ops.entries().map((e) => e.entry as { stepId?: string; command?: string }).filter((e) => e.command === "sketch.rectangle.two_point").at(-1)!;
+    must(ops.amend(drawn.stepId!, { p0: [18, 0], p1: [30, 10] }, meta(ops, "the target further off")));
+    expectClose(volume(ops), plain + 30 - cut, 1e-6);
+    red(ops);
+    for (const id of [looked, made.feature, thick, round.feature]) expect(ops.getState().steps.find((s) => s.stepId === id)!.status).toBe("ok");
+    const cold = reopened(ops);
+    expectClose(volume(cold), plain + 30 - cut, 1e-6);
+  });
+
+  it("says that a face on the matched edge came apart", () => {
+    const two = floorAndUpright(10), { ops } = two;
+    const said = matchFloor(two).warnings!.join();
+    expect(said).toMatch(/^Match on `A`: the rebuilt face is no longer joined to a face next to it all along the edge they shared: that face stays in the body, open there\.$/);
+    // Upstream counts 10 edges: its sewing splits the floor's two long sides at the upright's corners.
+    expect(size(ops)).toEqual([250, 8]);
+  });
+
+  it("gives the rebuilt face alone when it is told to", () => {
+    for (const [keep, area] of [[undefined, 250], [true, 250], [false, 150]] as const) {
+      const two = floorAndUpright(), { ops } = two;
+      const { feature } = matchFloor(two, keep === undefined ? {} : { keep_other_faces: keep });
+      const is = (o: PilotCadOps) => {
+        expect(size(o)[0]).toBe(area);
+        expect(/loses its other faces \(1\)/.test(warned(o, feature) ?? "")).toBe(area < 200);
+      };
+      is(ops);
+      is(reopened(ops));
+      // An edit of something else keeps what the match has; one that takes the parameter back gives the default.
+      must(ops.amend(feature, { edges: [two.edge], order: "g1" }, meta(ops, "the same again")));
+      is(ops);
+      must(ops.amend(feature, { keep_other_faces: null }, meta(ops, "as it comes")));
+      expect(size(ops)).toEqual([250, 7]);
+    }
+    const { ops, floor, edge } = floorAndUpright(), head = ops.entries().length;
+    expect(refusal(ops.surface.match({ body: "A", faces: [floor], target: "Tg", edges: [edge], keep_other_faces: "yes" } as never, meta(ops, "no")))).toMatch(/keep_other_faces must be true or false/);
+    expect(ops.entries().length).toBe(head);
+  });
+
+  // Upstream a_match_on_two_faces_saved_by_0_69_0_keeps_its_one_face_until_asked.
+  it("leaves a match saved before with its one face until it is asked", () => {
+    const two = floorAndUpright();
+    const { feature } = matchFloor(two);
+    const old = beforeKeeping(two.ops);
+    const alone = () => {
+      // Not 150: made from the whole sheet, the kept side leaves along the upright's tangent, and the floor bulges.
+      expect(size(old)).toEqual([160.845744, 4]);
+      expect(warned(old, feature)).toBe("Match keeps only the face it rebuilds: `A` loses its other faces (1).");
+    };
+    alone();
+    // Edited to the target's far edge and back, and an earlier step edited: still the one face.
+    must(old.amend(feature, { edges: [edgeAt(old, two.target, [30, 5, 0])] }, meta(old, "the far edge")));
+    expect(measures(old, "A").faces).toBe(1);
+    expectClose(measures(old, "A").bbox.max[0], 30, 1e-3);
+    must(old.amend(feature, { edges: [two.edge] }, meta(old, "the near edge")));
+    alone();
+    must(old.amend(feature, { keep_other_faces: true }, meta(old, "with the others")));
+    expect(size(old)).toEqual([250, 7]);
+    expect(warned(old, feature)).toBeUndefined();
+    expect(size(reopened(old))).toEqual([250, 7]);
+    must(old.undo(meta(old, "without them")));
+    alone();
+  });
+
+  // Upstream surface_match_keeps_the_sheets_other_faces_in_a_moved_component; a copy is made as its match was.
+  it("keeps them in a component that was moved, and in its copy as the original has them", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    const two = floorAndUpright(0, ops);
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.occurrence.move({ occurrence: "Part:1", translate: [100, 0, 0], move_grounded: true }, meta(ops, "moved")));
+    must(ops.component.activate({ component: part }, meta(ops, "the part")));
+    expect(matchFloor(two).warnings ?? []).toEqual([]);
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    const sizes = (o: PilotCadOps) => o.getState().bodies.filter((b) => b.measures.faces === 2 || Math.abs(b.measures.area_mm2 - 150) > 1e-3).map((b) => [Number(b.measures.area_mm2.toFixed(3)), b.measures.faces]);
+    expect(sizes(ops)).toEqual([[250, 2]]);
+    const old = beforeKeeping(ops);
+    must(ops.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(ops, "a copy")));
+    expect(sizes(ops)).toEqual([[250, 2], [250, 2]]);
+    expect(sizes(reopened(ops))).toEqual([[250, 2], [250, 2]]);
+    must(old.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(old, "a copy")));
+    expect(sizes(old)).toEqual([[160.846, 1], [160.846, 1]]);
+  });
+
+  it("leaves a surface body where it closes the sheet, its faces facing outwards", () => {
+    for (const down of [false, true]) {
+      const ops = new PilotCadOps(kernel, solver);
+      const rim = outline(ops, "Rim", { rect: [[0, 0], [10, 10]] });
+      must(ops.surface.extrude({ sketch: rim, distance: 10, name: "A" } as never, meta(ops, "four walls")));
+      square(ops, "Floor", "XY");
+      const above = must(ops.execute("construct.plane.offset", { base: "XY", offset: 10 }, meta(ops, "the top"))).feature;
+      square(ops, "Lid", above, 8);
+      const box = must(ops.surface.stitch({ bodies: ["A", "Floor", "Lid"], allow_open: true, stays_surface: true }, meta(ops, "a box, its lid too short"))).feature;
+      const target = square(ops, "Tg", above, 10, [10, 0]);
+      if (down) must(ops.surface.reverseNormal({ body: "Tg" }, meta(ops, "facing down")));
+      expect(size(ops)).toEqual([580, 15]);
+      const lid: Ref = { step: box, role: topology(ops, box).faces.find((f) => Math.abs(f.center[2] - 10) < 1e-6)!.role };
+      const made = must(ops.surface.match({ body: "A", faces: [lid], target: "Tg", edges: [edgeAt(ops, target, [10, 5, 10])] }, meta(ops, "the lid to the rim")));
+      expect(/faces the other way than the target/.test((made.warnings ?? []).join())).toBe(down);
+      expect(size(ops)).toEqual([600, 14]);
+      expect(measures(ops, "A").closed).toBe(false);
+      must(ops.surface.offset({ faces: [lid], distance: 2, name: "Off" }, meta(ops, "the lid, 2 mm on")));
+      expectClose(measures(ops, "Off").bbox.min[2], 12, 1e-6);
+      // Still a surface body: a stitch makes the solid.
+      must(ops.surface.stitch({ bodies: ["A"] }, meta(ops, "a solid")));
+      expectClose(measures(ops, "A").volume_mm3!, 1000, 1e-6);
+    }
   });
 });

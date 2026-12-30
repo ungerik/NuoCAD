@@ -905,8 +905,9 @@ const surfaceRuled: Converter = (c, x) => {
   c.make("surface.ruled", { edges, distance: c.fixed(x["distance"], "distance"), ...(mode ? { mode } : {}), ...(present(x["angle"]) ? { angle: c.fixed(x["angle"], "angle", "plain") } : {}), ...(present(x["direction"]) ? { direction: x["direction"] } : {}), ...(present(x["face"]) ? { face: c.face(x["face"], list(x["face_names"])[0], x["body"]) } : {}), ...(x["flip"] === true ? { flip: true } : {}), ...staysSurface(x) });
 };
 
+/** A match saved before the body's other faces stayed has no `keep_other_faces` and gives the rebuilt face alone. */
 const surfaceMatch: Converter = (c, x) => {
-  c.run("surface.match", { body: c.body(x["body"]), ...(list(x["faces"]).length ? { faces: c.faces() } : {}), target: c.body(x["target"]), edges: unique(list(x["edges"]).map((p, i) => c.edge(p, list(x["edge_names"])[i], x["target"]))) });
+  c.run("surface.match", { body: c.body(x["body"]), ...(list(x["faces"]).length ? { faces: c.faces() } : {}), target: c.body(x["target"]), edges: unique(list(x["edges"]).map((p, i) => c.edge(p, list(x["edge_names"])[i], x["target"]))), keep_other_faces: x["keep_other_faces"] === true });
 };
 
 /** The kinds that can leave a body in separate pieces. */
