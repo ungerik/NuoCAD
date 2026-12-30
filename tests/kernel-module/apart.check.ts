@@ -10,7 +10,7 @@ import { FLAT, everyOperation } from "./exercise.js";
 import { CHECKED_BUILD, openForTests } from "./for-tests.js";
 import { stepFile } from "./module.js";
 import { today } from "./today.js";
-import { bodiesIn } from "../../src/kernel/client/crossing.js";
+import { bodiesIn } from "../../src/kernel/client/jsonBuffers.js";
 import type { Answers } from "../../src/kernel/generated/api.js";
 import type { ReplayState } from "../../src/ops/replay.js";
 import type { PrimitiveSolid } from "../../src/kernel/types.js";

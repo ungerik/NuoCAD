@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { WHOLE, bodiesIn, withBuffers, written } from "../src/kernel/client/crossing.js";
+import { WHOLE, bodiesIn, withBuffers, written } from "../src/kernel/client/jsonBuffers.js";
 import type * as wire from "../src/kernel/generated/api.js";
 import { FAMILIES } from "../src/kernel/generated/api.js";
 import { REQUESTS } from "../src/kernel/requests.js";

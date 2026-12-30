@@ -8,7 +8,7 @@
 // and so does every later one, without calling into the module again. A panic that left a session half changed ends it too.
 
 import type { Answers, BodyId, BuildInfo, Budget, DebugRecord, Done, Failure, FailureKind, Request } from "../generated/api.js";
-import { withBuffers, written, type Part } from "./crossing.js";
+import { withBuffers, written, type Part } from "./jsonBuffers.js";
 import { readDebugArea, type DebugArea } from "./debugRecord.js";
 import { Trace } from "./reproduction.js";
 

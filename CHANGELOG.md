@@ -15,6 +15,8 @@ This is no port iteration, so it names no solidcraft commit. Only names change; 
   like code copied from solidcraft.
 - **`src/ops/links.ts` is now `src/ops/projectedGeometry.ts`:** it projects 3D geometry into a sketch, while `linkMatch.ts` and
   `linkUpdate.ts` beside it are about linked STEP files.
+- **`src/kernel/client/crossing.ts` is now `src/kernel/client/jsonBuffers.ts`:** it carries what JSON can't hold into the kernel
+  module and back. `src/sketch/crossing.ts` is about curves that cross.
 
 ## v0.21.0 (2026-12-31): fillets that stay on their edge, and the pin at solidcraft 0.77.0
 

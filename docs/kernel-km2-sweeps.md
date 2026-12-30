@@ -85,7 +85,7 @@ What the owner decided about it is below.
 `docs/kernel-api.md` said that a request loses the sign of zero and that no operation tells `-0` from `0`. A revolve does. In
 a thread's ring (`ringBody` in `src/ops/threadcut.ts`) the frame comes from cross products and holds `-0`. The middle of a
 wall that goes all the way round lies at exactly 180° there, and the sign of a zero decides between +180° and −180°, so the
-wall reads as reaching from 0° to 360° or from −360° to 0°. **Fixed in the client,** `src/kernel/client/crossing.ts`: a
+wall reads as reaching from 0° to 360° or from −360° to 0°. **Fixed in the client,** `src/kernel/client/jsonBuffers.ts`: a
 request now keeps the sign. All 256 combinations of signs in such a frame agree with today's adapter, and a test holds one
 of each kind (`tests/kernel-module/sweeps.check.ts`).
 
