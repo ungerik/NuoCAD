@@ -6,7 +6,7 @@ import { drawRectangle, makeBox, type Sketch } from "replicad";
 import { describe, expect, it } from "vitest";
 import { edgeDefects, weldGap, weldWithin } from "../src/kernel/tessellation.js";
 import { KernelFailure, type Body, type Tessellation } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { box, bracket, kernel, meta, must, onReplicad, solver } from "./support.js";
 
 /** The volume a closed mesh encloses (divergence theorem); positive when its triangles face out. */
@@ -29,7 +29,7 @@ describe("tessellate for print", () => {
   // (24 vertices for a box, faces not joined) is handed out as the print one, or triangles face in; why_new=the
   // purpose parameter of M1; seam=the kernel itself; no_claim=the file formats (M4).
   it("gives a box as 8 shared corners and 12 triangles enclosing its volume", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { distance: 20 });
     const [b] = ops.displayBodies();
     const print = kernel.tessellate(b!.body, "print");
@@ -50,10 +50,10 @@ describe("tessellate for print", () => {
   // two faces share on a curved edge, or collapsed triangles stay and count an edge three times; why_new=the purpose
   // parameter of M1; seam=the kernel itself; no_claim=how fine the tolerance should be for a printer.
   it("closes filleted and holed bodies within the tolerance of their volume", () => {
-    const rounded = new PilotCadOps(kernel, solver);
+    const rounded = new DesignOps(kernel, solver);
     box(rounded, { distance: 20 });
     must(rounded.solid.fillet({ edges: { all: rounded.getState().steps.at(-1)!.stepId }, radius: 2 }, meta(rounded, "round it")));
-    const holed = new PilotCadOps(kernel, solver);
+    const holed = new DesignOps(kernel, solver);
     bracket(holed);
     must(holed.sketch.finish({}, meta(holed, "done")));
     must(holed.solid.extrude({ distance: 8 }, meta(holed, "thickness")));
@@ -115,7 +115,7 @@ describe("tessellate for print", () => {
   // mesh at the default tolerance with a number as its purpose; fails_when=any purpose other than "print" falls
   // through to display; why_new=the purpose parameter of M1 (review finding); seam=the kernel itself; no_claim=none.
   it("refuses a purpose or tolerance it does not know", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { distance: 20 });
     const [b] = ops.displayBodies();
     const untyped = kernel.tessellate.bind(kernel) as (body: Body, purpose: unknown, tolerance?: unknown) => unknown;

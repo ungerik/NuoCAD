@@ -6,28 +6,28 @@ import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { rotationMat } from "../src/geom/placement.js";
 import type { Vec3 } from "../src/kernel/types.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type MoveParams, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type MoveParams, type OpResult } from "../src/ops/cadops.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-const fresh = () => new PilotCadOps(kernel, solver);
-const move = (ops: PilotCadOps, params: MoveParams, intent = "move it") => ops.solid.move(params, meta(ops, intent));
-const measures = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
-const names = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name);
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
-const faceOf = (ops: PilotCadOps, step: string, role: string) => stepOf(ops, step).topology!.faces.find((f) => f.role === role)!;
-const opEntry = (ops: PilotCadOps, id: string) => ops.entries().map((r) => r.entry).find((e) => e.kind === "op" && e.stepId === id)!;
+const fresh = () => new DesignOps(kernel, solver);
+const move = (ops: DesignOps, params: MoveParams, intent = "move it") => ops.solid.move(params, meta(ops, intent));
+const measures = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
+const names = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name);
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const faceOf = (ops: DesignOps, step: string, role: string) => stepOf(ops, step).topology!.faces.find((f) => f.role === role)!;
+const opEntry = (ops: DesignOps, id: string) => ops.entries().map((r) => r.entry).find((e) => e.kind === "op" && e.stepId === id)!;
 
-function expectBox(ops: PilotCadOps, name: string, min: Vec3, max: Vec3): void {
+function expectBox(ops: DesignOps, name: string, min: Vec3, max: Vec3): void {
   const m = measures(ops, name);
   expectClose(m.bbox.min, min, 1e-6);
   expectClose(m.bbox.max, max, 1e-6);
 }
 
 /** A cold replay of the log as a file would hold it, which must build what the live design holds. */
-function expectReopens(ops: PilotCadOps): PilotCadOps {
+function expectReopens(ops: DesignOps): DesignOps {
   const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
   if (!parsed.ok) throw new Error(parsed.error.what);
-  const cold = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+  const cold = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
   expect(cold.getState().steps.map((s) => [s.stepId, s.status])).toEqual(ops.getState().steps.map((s) => [s.stepId, s.status]));
   expect(cold.getState().bodies).toEqual(ops.getState().bodies);
   return cold;
@@ -35,7 +35,7 @@ function expectReopens(ops: PilotCadOps): PilotCadOps {
 
 /** A square boss of 4 mm about `at` (a point of the face, in its component) drawn on a face and joined to its body: a step
  *  that must find the face, and where it is now, to build. */
-function bossOn(ops: PilotCadOps, face: { step: string; role: string }, name: string, at: Vec3, height = 5): OpResult {
+function bossOn(ops: DesignOps, face: { step: string; role: string }, name: string, at: Vec3, height = 5): OpResult {
   must(ops.sketch.create({ plane: { face } }, meta(ops, "a sketch on the face")));
   const { origin, xDir, normal } = ops.sketches().at(-1)!.frame;
   const yDir: Vec3 = [normal[1] * xDir[2] - normal[2] * xDir[1], normal[2] * xDir[0] - normal[0] * xDir[2], normal[0] * xDir[1] - normal[1] * xDir[0]];
@@ -95,7 +95,7 @@ describe("solid.move in place", () => {
 
   // Upstream's `about` takes a cone's or a torus's axis as it does a cylinder's.
   it("turns about a torus's or a cone's axis", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id))).feature;
     const roles = (step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!;
     const ring = run("solid.torus", { center: [0, 60, 0], major: 10, minor: 2, name: "Ring" });
@@ -378,7 +378,7 @@ describe("solid.move copy", () => {
 
 describe("solid.move in placed components", () => {
   /** A box in a component turned a quarter about Z and stood at (100, 0, 0). */
-  function placed(): { ops: PilotCadOps; comp: string; box: OpResult } {
+  function placed(): { ops: DesignOps; comp: string; box: OpResult } {
     const ops = fresh();
     const comp = must(ops.component.create({ name: "Part", transform: [0, -1, 0, 100, 1, 0, 0, 0, 0, 0, 1, 0] }, meta(ops, "a placed part"))).component!;
     return { ops, comp, box: box(ops).extrude };

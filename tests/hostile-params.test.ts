@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
+import { DesignOps, type Meta } from "../src/ops/cadops.js";
 import type { ErrorCode, Result } from "../src/ops/errors.js";
 import { agentCall } from "./agent-call.js";
 import { SKETCH_EDIT_KEYS } from "../src/ops/sketchops.js";
@@ -34,12 +34,12 @@ const HOSTILE: readonly unknown[] = [
 const TYPED: readonly ErrorCode[] = ["UnknownCommand", "Disabled", "BadParams", "Conflict", "UnresolvedReference", "KernelFailed", "EvaluationFailed"];
 
 let n = 0;
-const meta = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `hostile-${++n}` });
+const meta = (ops: DesignOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `hostile-${++n}` });
 
 /** The design a hostile call starts from: a 40 × 30 × 20 body, an open sketch on XY (named, so sketch.redefine can
  *  name it) and a rectangle in it. */
-function start(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function start(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   box(ops);
   must(ops.sketch.create({ plane: "XY", name: "Hostile" }, meta(ops, "a sketch")));
   must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [5, 5] }, meta(ops, "a rectangle")));
@@ -47,13 +47,13 @@ function start(): PilotCadOps {
 }
 
 /** What a later call depends on: the steps on the path, the open sketch and the bodies. */
-const design = (ops: PilotCadOps) => {
+const design = (ops: DesignOps) => {
   const s = ops.getState();
   return JSON.stringify({ steps: s.steps.map((x) => x.stepId), active: s.activeSketch, bodies: s.bodies.map((b) => b.name) });
 };
 
 /** One call, as an agent sends it (agent-call.ts): through execute, a read through the method execute names. */
-const call = (ops: PilotCadOps, id: string, params: unknown): Result<unknown> => agentCall(ops, id, params, meta(ops, `hostile ${id}`));
+const call = (ops: DesignOps, id: string, params: unknown): Result<unknown> => agentCall(ops, id, params, meta(ops, `hostile ${id}`));
 
 /** A 40 × 20 PNG's header (the canvas seeds' image) and the asset name its bytes get. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 40, 0, 0, 0, 20, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
@@ -62,7 +62,7 @@ const PIC = `assets/${sha256Bytes(PNG)}.png`;
 /** The design the deeper calls start from: the rectangle's sketch with a free line, a circle held at R2 by a dimension,
  *  an arc, two free lines meeting at an end (for the curvature constraint), and last the YZ plane's trace projected as
  *  construction geometry (link j1, for sketch.break_link; last, so no other seed's ids move). */
-function richer(): { ops: PilotCadOps; dimension: string } {
+function richer(): { ops: DesignOps; dimension: string } {
   const ops = start();
   must(ops.sketch.line({ points: [[10, 10], [20, 20]] }, meta(ops, "a free line, l5")));
   must(ops.sketch.circleCenter({ center: [30, 30], radius: 2 }, meta(ops, "a circle, c1")));
@@ -187,7 +187,7 @@ describe("hostile params", () => {
   // single-key calls are each refused at the first missing key; seam=none; no_claim=what the seeds draw.
   it("every seed lands on the richer design, and fits its schema", () => {
     // A seed's command is implemented here, or at least named by the catalogue (a mistyped id fails either way).
-    const implemented = new Set(new PilotCadOps(kernel, solver).listCommands().map((c) => c.id));
+    const implemented = new Set(new DesignOps(kernel, solver).listCommands().map((c) => c.id));
     expect(Object.keys(SEEDS).filter((id) => !OVERLAY.entries[id] && !OWN.some((o) => o.id === id))).toEqual([]);
     const refused = Object.entries(SEEDS).filter(([id]) => implemented.has(id)).flatMap(([id, seed]) => {
       const { ops, dimension } = richer();
@@ -251,8 +251,8 @@ describe("hostile params: canvas.to_sketch on a picture it traces (plan scans P5
   // with shapes) is a typed refusal or a trace that undoes; fails_when=a point list, a tolerance or a name past the
   // params' checks throws in the tracer or the sketch it fills; why_new=richer()'s open sketch refuses every trace before
   // its params are read; seam=cadops.ts traceCanvas; no_claim=what a landed trace draws.
-  const traced = (): PilotCadOps => {
-    const ops = new PilotCadOps(kernel, solver);
+  const traced = (): DesignOps => {
+    const ops = new DesignOps(kernel, solver);
     const path = must(ops.addAsset(shapes())).asset;
     must(ops.canvas.insert({ path, plane: "XY", center: [10, 5], width: 100, name: "Pic" }, meta(ops, "a drawing to trace")));
     return ops;
@@ -285,8 +285,8 @@ describe("hostile params: canvas.to_sketch on a picture it traces (plan scans P5
 // finished sketch and a plane, and one good call per way of placing the plane has one key hostile at a time.
 describe("hostile params: construction planes on a block", () => {
   let ids = { block: "", sketch: "", plane: "" };
-  const planed = (): PilotCadOps => {
-    const ops = new PilotCadOps(kernel, solver);
+  const planed = (): DesignOps => {
+    const ops = new DesignOps(kernel, solver);
     const { sketch, extrude } = box(ops, { p1: [40, 30], distance: 10, name: "Block" });
     const plane = must(ops.execute("construct.plane.offset", { base: "XY", offset: 30, name: "Shelf" }, meta(ops, "a plane")));
     ids = { block: extrude.feature, sketch: sketch.feature, plane: plane.feature };
@@ -333,8 +333,8 @@ describe("hostile params: solid.emboss on a box with a finished sketch on its to
   // checks throws in the placement, the slab or the kernel; why_new=richer()'s open sketch refuses every solid command
   // before its params are read; seam=cadops.ts emboss, replay.ts emboss; no_claim=what a landed emboss builds.
   let ids = { sketch: "", block: "" };
-  const embossed = (): PilotCadOps => {
-    const ops = new PilotCadOps(kernel, solver);
+  const embossed = (): DesignOps => {
+    const ops = new DesignOps(kernel, solver);
     const block = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
     const sketch = must(ops.sketch.create({ plane: { face: { step: block.feature, role: "top" } } }, meta(ops, "the logo's sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [15, 15] }, meta(ops, "the logo")));
@@ -370,8 +370,8 @@ describe("hostile params: solid.engrave on a box with a finished sketch on its t
   // sweep or the kernel; why_new=new command (NuoCAD's own, so the overlay loop above does not reach it); seam=cadops.ts
   // engrave, replay.ts engrave; no_claim=what a landed engrave cuts.
   let ids = { sketch: "", block: "" };
-  const engraved = (): PilotCadOps => {
-    const ops = new PilotCadOps(kernel, solver);
+  const engraved = (): DesignOps => {
+    const ops = new DesignOps(kernel, solver);
     const block = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
     const sketch = must(ops.sketch.create({ plane: { face: { step: block.feature, role: "top" } } }, meta(ops, "the groove's sketch")));
     must(ops.sketch.line({ points: [[5, 15], [35, 15]] }, meta(ops, "the groove")));
@@ -415,10 +415,10 @@ describe("hostile params: sketch.sweep (extensions plan L6, NuoCAD's own read)",
   // Value: protects=a hostile value reaching sketch.sweep's own checks (the other keys valid, a sketch with a driving
   // dimension) is a typed refusal or a clean read that commits nothing; fails_when=a huge/tiny step, bad dimension id,
   // bad point name or non-finite from/to throws or mutates the sketch; why_new=new own registry read (not in the
-  // upstream overlay loop above); seam=PilotCadOps.read, sketch.sweep; no_claim=kinematic accuracy (sketch-sweep.test.ts).
+  // upstream overlay loop above); seam=DesignOps.read, sketch.sweep; no_claim=kinematic accuracy (sketch-sweep.test.ts).
   const schema = toJsonSchema(REGISTRY.get("sketch.sweep")!.params) as { properties: Record<string, unknown> };
   let dim = "";
-  const sweepable = (): PilotCadOps => {
+  const sweepable = (): DesignOps => {
     const r = richer();
     dim = r.dimension;
     return r.ops;
@@ -454,12 +454,12 @@ describe("hostile params: component.apply_link_update (extensions plan A3a, NuoC
   // Value: protects=a hostile value reaching component.apply_link_update's own checks (a valid linked STEP import in the
   // design) is a typed refusal or a clean update that undoes; fails_when=a bad step id, unknown asset path, malformed
   // link record or out-of-range body_index throws or commits a partial refusal; why_new=new own registry command (not in
-  // the upstream overlay loop above); seam=PilotCadOps.execute, component.apply_link_update; no_claim=face matching.
+  // the upstream overlay loop above); seam=DesignOps.execute, component.apply_link_update; no_claim=face matching.
   const schema = toJsonSchema(REGISTRY.get("component.apply_link_update")!.params) as { properties: Record<string, unknown> };
   const STEP_A = new TextEncoder().encode("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
   const STEP_B = new TextEncoder().encode("ISO-10303-21;\nHEADER;\n/* v2 */\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
   const stepBox = (w: number): Uint8Array => {
-    const tmp = new PilotCadOps(kernel, solver);
+    const tmp = new DesignOps(kernel, solver);
     box(tmp, { p0: [0, 0], p1: [w, 10] });
     return new TextEncoder().encode(must(tmp.file.exportStep({ name: "Part" })).data);
   };
@@ -467,10 +467,10 @@ describe("hostile params: component.apply_link_update (extensions plan A3a, NuoC
   let bytesB: Uint8Array | null = null;
   let stepId = "";
   let assetB = "";
-  const linked = (): PilotCadOps => {
+  const linked = (): DesignOps => {
     bytesA ??= stepBox(10);
     bytesB ??= stepBox(12);
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = must(ops.addAsset(bytesA)).asset;
     assetB = must(ops.addAsset(bytesB)).asset;
     const ins = must(ops.execute("file.insert_step", { path: a, name: "Part", link: { file: "part.step" } }, meta(ops, "insert linked STEP")));
@@ -515,7 +515,7 @@ describe("hostile params: component.apply_link_update (extensions plan A3a, NuoC
 
 /** Sends each call of `calls` to a session from `fresh` and lists what is not a typed result: a throw, Internal, an
  *  unknown code, or a refusal that committed. A call that lands is undone (or the session started again). */
-function sendAll(id: string, fresh: () => PilotCadOps, calls: (send: (params: unknown) => void) => void): string[] {
+function sendAll(id: string, fresh: () => DesignOps, calls: (send: (params: unknown) => void) => void): string[] {
   let ops = fresh();
   const before = design(ops);
   const problems: string[] = [];

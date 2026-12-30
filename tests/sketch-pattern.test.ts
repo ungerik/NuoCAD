@@ -1,9 +1,9 @@
-// Sketch patterns, ported from solidcraft's crates/engine/src/cmd/sketch_pattern_tests.rs and called through PilotCadOps
+// Sketch patterns, ported from solidcraft's crates/engine/src/cmd/sketch_pattern_tests.rs and called through DesignOps
 // as an agent would: positions, ids and relation counts are upstream's expectations. Upstream names seeds with `id`
 // params NuoCAD's drawing commands do not take; the generated ids stand in (`c1`, `l1`…).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 import { addArc, addConstraint, addLineAt, addPoint, canMergePoints, curveRolePoint, emptySketch, MAX_ENTITIES, pointIsProtected } from "../src/sketch/model.js";
@@ -11,15 +11,15 @@ import { followPatternSeeds, patternImage, placePattern, type SketchPattern } fr
 import { applyPattern } from "../src/ops/sketchpattern.js";
 import { extendCurve } from "../src/sketch/modify.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
 /** A point's position: an id or `<curve>.start|end|center`. */
-function pos(ops: PilotCadOps, ref: string): Vec2 {
+function pos(ops: DesignOps, ref: string): Vec2 {
   const v = view(ops);
   const direct = v.points.find((p) => p.id === ref);
   if (direct) return direct.pos;
@@ -34,7 +34,7 @@ const turned = (q: Vec2, deg: number, c: Vec2 = [0, 0]): Vec2 => {
   return [c[0] + d[0]! * Math.cos(a) - d[1]! * Math.sin(a), c[1] + d[0]! * Math.sin(a) + d[1]! * Math.cos(a)];
 };
 /** Every copy where its relation puts it (upstream check_relations, for the pattern relations). */
-function checkRelations(ops: PilotCadOps) {
+function checkRelations(ops: DesignOps) {
   const v = view(ops);
   expect(v.report.status).toBe("ok");
   for (const c of v.constraints) {
@@ -499,8 +499,8 @@ describe("sketch patterns in the log", () => {
     const tailLine = view(ops).curves.find((c) => c.id === tail) as { start: string };
     expect(tailLine.start).toBe((view(ops).curves.find((c) => c.id === copy) as { end: string }).end);
     checkRelations(ops);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
-    const same = (o: PilotCadOps) => {
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const same = (o: DesignOps) => {
       const v = o.sketches().at(-1)!;
       return { points: v.points.map((p) => [p.id, p.pos.map((x) => Number(x.toFixed(6)))]), curves: v.curves, constraints: v.constraints.map((c) => [c.id, c.kind.kind]), patterns: v.patterns, dof: v.report.dof };
     };
@@ -561,7 +561,7 @@ describe("sketch patterns in the log", () => {
       const es = structuredClone(entries) as unknown as { decided: { sketch: Recorded } }[];
       const d = es[at]!.decided.sketch;
       tamper(d, (d.patterns as Pattern[])[0]!);
-      const fresh = PilotCadOps.fromEntries(kernel, solver, es as never);
+      const fresh = DesignOps.fromEntries(kernel, solver, es as never);
       const steps = fresh.getState().steps;
       expect(steps.map((s) => s.status)).toEqual(["ok", "ok", "failed", "ok"]);
       expect(fresh.sketches().at(-1)!.patterns).toBeUndefined();
@@ -714,7 +714,7 @@ describe("sketch patterns, /ship review fixes", () => {
     must(ops.sketch.patternCircular({ entities: ["l1"], center: "origin", count: 3 }, meta(ops, "three")));
     const entries = structuredClone(ops.entries().map((r) => r.entry)) as unknown as { command?: string; decided?: { sketch: { patterns: { instances: { curves: string[] }[] }[] } } }[];
     entries.find((e) => e.command === "sketch.pattern.circular")!.decided!.sketch.patterns[0]!.instances[0]!.curves = ["l1"];
-    const fresh = PilotCadOps.fromEntries(kernel, solver, entries as never);
+    const fresh = DesignOps.fromEntries(kernel, solver, entries as never);
     const step = fresh.getState().steps.find((s) => s.command === "sketch.pattern.circular")!;
     expect(step.status).toBe("failed");
     expect(String((step as { error?: unknown }).error)).toContain("claims l1");
@@ -985,7 +985,7 @@ describe("sketch patterns, /ship run 2 review fixes", () => {
 
   // Value: protects=a recorded pattern cannot close a loop with a pattern already there (each steered by the other's
   // copy), which no placement order could follow; fails_when=placePattern checks only its own copies; why_new=/code-review
-  // (pattern.ts followPatternSeeds); seam=none; no_claim=the command's own refusal (tested through PilotCadOps above).
+  // (pattern.ts followPatternSeeds); seam=none; no_claim=the command's own refusal (tested through DesignOps above).
   it("refuses a recorded pattern that closes a steering loop", () => {
     const m = emptySketch();
     addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] });

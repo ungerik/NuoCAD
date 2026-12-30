@@ -1,11 +1,11 @@
 // The DXF reader (src/sketch/dxfRead.ts) and sketch.insert_dxf, ported with their tests from solidcraft
 // crates/io/src/dxf.rs, crates/io/src/dxf/binary.rs and crates/engine/src/cmd/sketch_import.rs (at
 // 0d753a903ace19a2d8c0ddee6f98d845df70b223). The reader's cases are upstream's dxf.rs and binary.rs tests, the
-// command's are sketch_import.rs's tests (names cited), called through PilotCadOps as an agent would.
+// command's are sketch_import.rs's tests (names cited), called through DesignOps as an agent would.
 
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
-import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
+import { DesignOps, type SketchView } from "../src/ops/cadops.js";
 import { MAX_ENTITIES } from "../src/sketch/model.js";
 import { bsplineAt, MAX_SPLINE_POINTS } from "../src/sketch/curves.js";
 import { agentCall } from "./agent-call.js";
@@ -603,9 +603,9 @@ describe("binary DXF (upstream binary.rs)", () => {
 
 // ---- sketch.insert_dxf and the DXF half of sketch.drawing_bounds (upstream sketch_import.rs) ---------------------------
 
-const insertDxf = (ops: PilotCadOps, params: Record<string, unknown>) => ops.execute("sketch.insert_dxf", params, meta(ops, "insert a DXF"));
-const boundsOf = (ops: PilotCadOps, params: Record<string, unknown>) => agentCall(ops, "sketch.drawing_bounds", params, meta(ops, "how big"));
-const sketchOf = (ops: PilotCadOps, id: string): SketchView => ops.sketches().find((k) => k.stepId === id)!;
+const insertDxf = (ops: DesignOps, params: Record<string, unknown>) => ops.execute("sketch.insert_dxf", params, meta(ops, "insert a DXF"));
+const boundsOf = (ops: DesignOps, params: Record<string, unknown>) => agentCall(ops, "sketch.drawing_bounds", params, meta(ops, "how big"));
+const sketchOf = (ops: DesignOps, id: string): SketchView => ops.sketches().find((k) => k.stepId === id)!;
 /** A loop's area (shoelace), its holes taken off. */
 const areaOf = (k: SketchView) =>
   k.profiles.map((pr) => {
@@ -620,7 +620,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   // path is refused; ends a hair apart close within the tolerance and not past it; fails_when=a profile is lost or the
   // tolerance is not the join's; why_new=port of dxf_and_svg_round_trip_into_sketches (its DXF half).
   it("round-trips a sketch through DXF and joins ends within the tolerance (dxf_and_svg_round_trip_into_sketches)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [30, 20] }, meta(ops, "a plate")));
     must(ops.execute("sketch.circle.center", { center: [10, 10], radius: 4 }, meta(ops, "a hole")));
@@ -648,7 +648,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   // Value: protects=a degree-9 SPLINE with fewer control points than its degree needs comes in whole, as one spline;
   // fails_when=it is refused or split; why_new=port of a_degree_nine_spline_with_few_control_points_comes_in_whole.
   it("takes a degree-nine spline with few control points whole (a_degree_nine_spline_with_few_control_points_comes_in_whole)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (let n = 2; n <= 10; n++) {
       const points = Array.from({ length: n }, (_, i) => `10\n${i}\n20\n${i % 2}\n`).join("");
       const r = must(insertDxf(ops, { text: dxfOf(`0\nSPLINE\n71\n9\n${points}`) }));
@@ -665,7 +665,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
       const a = (2 * Math.PI * (i % n)) / n;
       return `10\n${30 * Math.cos(a)}\n20\n${30 * Math.sin(a)}\n`;
     }).join("");
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = must(insertDxf(ops, { text: dxfOf(`0\nSPLINE\n70\n11\n71\n3\n${points}`), simplify: 0 }));
     const k = sketchOf(ops, r.sketch!);
     expect(k.profiles).toHaveLength(1);
@@ -677,7 +677,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
     `0\nSPLINE\n70\n${flags}\n71\n${degree}\n72\n${knots.length}\n73\n${ctrl.length}\n${knots.map((x) => `40\n${x}\n`).join("")}${weights.map((w) => `41\n${w}\n`).join("")}${ctrl.map(([x, y]) => `10\n${x}\n20\n${y}\n30\n0\n`).join("")}`;
   /** The curves sketch.insert_dxf makes of `entities`, as the sketch has them, and its points by id. */
   const imported = (entities: string) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = must(insertDxf(ops, { text: dxfOf(entities) }));
     const k = sketchOf(ops, r.sketch!);
     const pos = (id: string) => k.points.find((q) => q.id === id)!.pos;
@@ -789,7 +789,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
     const text = `0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nB\n10\n0\n20\n0\n${splineDxf(8, 3, LONG, knots, [])}0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n2\nB\n10\n0\n20\n0\n70\n2000\n71\n1\n44\n0\n45\n0\n0\nENDSEC\n0\nEOF\n`;
     const whole = refusal(() => readDxfDrawing(text));
     expect(readDxfDrawing(text, true).geometry).toHaveLength(2000);
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(boundsOf(ops, { text, format: "dxf" }));
     const r = must(insertDxf(ops, { text }));
     expect(r.warnings).toContain(`the drawing could not be read with its long SPLINEs kept whole (${whole}), so each SPLINE with more than 500 control points was thinned to 500, as before`);
@@ -797,7 +797,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
 
   // A sketch with no room for the pieces takes the spline as it did before, and the reply says why it was thinned.
   it("adds a long spline thinned when the sketch does not take it whole", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const longer = Array.from({ length: MAX_ENTITIES }, (_, i) => [i / 10, (i % 7) * 3] as const);
     const r = must(insertDxf(ops, { text: dxfOf(splineDxf(8, 3, longer, [], [])) }));
     expect(r.created!.curves).toHaveLength(1);
@@ -847,7 +847,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   it("refuses a drawing past the sketch's cap and leaves no sketch (a_drawing_with_too_many_entities_names_the_sketch_cap)", () => {
     const n = MAX_ENTITIES + 1;
     const dxf = dxfOf(Array.from({ length: n }, (_, i) => `0\nLINE\n10\n${i}\n20\n0\n11\n${i + 1}\n21\n1\n`).join(""));
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const e = JSON.stringify(refused(insertDxf(ops, { text: dxf }), "BadParams"));
     expect(e).toContain(String(MAX_ENTITIES));
     expect(e).toContain("simplify");
@@ -865,7 +865,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
     for (const [c, v] of [[0, "SECTION"], [2, "ENTITIES"], [0, "LINE"], [8, "0"]] as const) text(c, v);
     for (const [c, v] of [[10, 0], [20, 0], [11, 10], [21, 0]] as const) double(c, v);
     for (const [c, v] of [[0, "ENDSEC"], [0, "EOF"]] as const) text(c, v);
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(must(insertDxf(ops, { text: btoa(String.fromCharCode(...bytes)) })).curves).toBe(1);
     // The same bytes read as text (not base64) say how to send them.
     expect(refused(insertDxf(ops, { text: String.fromCharCode(...bytes) }), "BadParams").what).toContain("base64");
@@ -876,7 +876,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   // an_elliptical_arc_comes_in_as_conics_at_its_own_size (#8155), the conic a cubic in NuoCAD.
   it("measures and inserts an elliptical arc at its own size (an_elliptical_arc_comes_in_as_conics_at_its_own_size)", () => {
     const dxf = dxfOf(`0\nELLIPSE\n10\n0\n20\n0\n11\n10\n21\n0\n40\n0.5\n41\n${-Math.PI / 4}\n42\n${Math.PI / 4}\n`);
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const b = must(boundsOf(ops, { text: dxf, format: "dxf" })) as { width: number; height: number; sheet?: unknown };
     const half = Math.SQRT1_2;
     expect(Math.abs(b.width - 10 * (1 - half))).toBeLessThan(1e-3);
@@ -902,7 +902,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
       `0\nELLIPSE\n10\n30\n20\n0\n11\n10\n21\n0\n40\n0.5\n41\n0\n42\n${2 * Math.PI}\n` +
       "0\nLINE\n10\n50\n20\n0\n11\n50.00001\n21\n0\n0\nTEXT\n10\n60\n20\n0\n40\n2\n1\nNote\n" +
       "0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n2\nPROFILE\n10\n7\n20\n9\n0\nENDSEC\n0\nEOF\n";
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect((must(boundsOf(ops, { text: dxf, format: "DXF" })) as { edges: number }).edges).toBe(4);
     const r = must(insertDxf(ops, { text: dxf }));
     expect(r.curves).toBe(2);
@@ -918,7 +918,7 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   it("names the entity kinds and empty shapes it leaves out, and the unit it assumed (a_flat_dxf_import_names_the_entity_kinds_it_leaves_out, a_dxf_says_which_shapes_have_nothing_to_draw_and_which_unit_it_assumed)", () => {
     const LINE = "0\nLINE\n10\n0\n20\n0\n11\n10\n21\n0\n", circle = (r: string) => `0\nCIRCLE\n10\n0\n20\n0\n40\n${r}\n`;
     const said = (body: string, header = "") => {
-      const r = must(insertDxf(new PilotCadOps(kernel, solver), { text: `0\nSECTION\n2\nHEADER\n${header}0\nENDSEC\n${dxfOf(body)}` }));
+      const r = must(insertDxf(new DesignOps(kernel, solver), { text: `0\nSECTION\n2\nHEADER\n${header}0\nENDSEC\n${dxfOf(body)}` }));
       expect(r.created!.curves).toHaveLength(1);
       return r.warnings;
     };
@@ -935,11 +935,11 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
       "1 circle(s) with no length or size to draw were left out",
       "1 circle(s) the sketch would not take (a size beyond its range) were left out",
     ]);
-    expect(refused(insertDxf(new PilotCadOps(kernel, solver), { text: dxfOf("0\nHATCH\n") }), "BadParams").what).toContain("no entities NuoCAD reads");
+    expect(refused(insertDxf(new DesignOps(kernel, solver), { text: dxfOf("0\nHATCH\n") }), "BadParams").what).toContain("no entities NuoCAD reads");
   });
 
   it("refuses dpi and a sheet for a DXF (an_svg_is_read_at_the_dpi_it_was_drawn_at)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(refused(insertDxf(ops, { text: RECT_DXF, dpi: 72 }), "BadParams").what).toContain("DXF");
     expect(refused(insertDxf(ops, { text: RECT_DXF, size_from: "viewbox" }), "BadParams").what).toContain("DXF");
     expect(refused(boundsOf(ops, { text: RECT_DXF, format: "dxf", dpi: 72 }), "BadParams").what).toContain("DXF");
@@ -949,12 +949,12 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   // Value: protects=the insert is one step a replay builds again from its text, an amend re-reads it, a refused file
   // leaves nothing behind, a DWG says it is one; fails_when=replay or amend differs; why_new=guide §10 (amend and replay).
   it("replays and amends, and a refused file leaves nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const r = must(insertDxf(ops, { text: RECT_DXF, align: "center", at: [5, 5], fixed: true }));
     expect(r.created_sketch).toBeNull();
     expect(r.fixed).toBe(4);
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(again.sketches().at(-1)!.points).toEqual(ops.sketches().at(-1)!.points);
     must(ops.amend(r.feature, { at: [20, 20] }, meta(ops, "further")));
     const xs = ops.sketches().at(-1)!.points.map((q) => q.pos[0]);
@@ -982,7 +982,7 @@ describe("a DXF that leaves one plane (upstream 4bcd94bf28)", () => {
   // three_d, or fires on a flat drawing; why_new=the 4bcd94bf28 port; seam=sketch.insert_dxf's reply; no_claim=3D
   // sketches (not ported).
   it("warns on a flat insert of a drawing whose Z spreads, without the three_d hint", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = must(insertDxf(ops, { text: RISING }));
     expect(r.warnings).toContain(DXF_LEAVES_PLANE);
     expect(r.warnings.join(" ")).not.toContain("three_d");

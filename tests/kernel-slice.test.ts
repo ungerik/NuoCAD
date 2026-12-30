@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { GapResult } from "../src/ops/commands/inspect.gap.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { type Frame, type RoledBody, type Topology, type Vec3 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
@@ -37,7 +37,7 @@ describe("a face that stays through the steps between", () => {
   });
 
   it("is lost to a gap measured from it once only such material is left", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const step = run("solid.box", { length: 40, width: 20, height: 10, corner: [0, 0, 0], name: "Plate" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [100, 0, 30], name: "Probe" });

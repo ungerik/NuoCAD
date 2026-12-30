@@ -2,17 +2,17 @@
 // NuoCAD's solve: each upstream test's sketch, built with the commands an agent sends, and its expectation.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { kernel, meta, must, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const at = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
-const own = (ops: PilotCadOps, curve: string, role: "start" | "end" | "center") => (view(ops).curves.find((c) => c.id === curve) as unknown as Record<string, string>)[role]!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const at = (ops: DesignOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
+const own = (ops: DesignOps, curve: string, role: "start" | "end" | "center") => (view(ops).curves.find((c) => c.id === curve) as unknown as Record<string, string>)[role]!;
 
 describe("upstream's solver fixes since the pin", () => {
   // Value: protects=a circle tangent to both lines of an angle stays inside it when a length dimension moves the
@@ -125,7 +125,7 @@ describe("the solver tries harder before it refuses (FreeCAD's fallback)", () =>
   // refused as over-constraining the sketch, as it was with the fallback switched off), or its least-squares answer is
   // taken unchecked (the 100 mm side that contradicts Equal lands); why_new=no test needed the fallback before (a fuzz of
   // 2,356 edits on redundantly constrained polygons found three that only it lands; this is one); seam=none (sketch.dimension
-  // through PilotCadOps); no_claim=which of the two algorithms answers, or the exact pose.
+  // through DesignOps); no_claim=which of the two algorithms answers, or the exact pose.
   it("lands a large dimension change on a constrained triangle that DogLeg alone refuses", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[37, 10], [-26, 25], [-7, -29]], closed: true, infer: false }, meta(ops, "a triangle")));

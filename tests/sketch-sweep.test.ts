@@ -1,13 +1,13 @@
 // sketch.sweep (step L6 of docs/plans/2026-11-18-extensions-mesh-assemblies.md; owner's decision 37):
 // NuoCAD's own read-only command that drives one driving dimension of a 2D sketch through a range on a copy,
 // continuing each sample from the previous sample's solved pose and refining the step near failing samples.
-// Tested through PilotCadOps against hand-computed closed-form geometry for a four-bar linkage and an over-centre
+// Tested through DesignOps against hand-computed closed-form geometry for a four-bar linkage and an over-centre
 // landing-gear retract, with explicit tolerances.
 
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
 import type { SketchSweepParams, SketchSwept } from "../src/ops/commands/sketch.sweep.js";
 import { validate } from "../src/ops/schema.js";
@@ -45,7 +45,7 @@ function expectPointClose(got: readonly [number, number] | undefined, want: read
   expect(Math.hypot(got![0] - want[0], got![1] - want[1]), `${label}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`).toBeLessThanOrEqual(tol);
 }
 
-/** Builds a planar four-bar linkage through PilotCadOps:
+/** Builds a planar four-bar linkage through DesignOps:
  *  - Ground pivots: O = origin (0, 0) and D = (d, 0) fixed
  *  - Crank O->P of length `r`, driven by `line_angle` at initial angle `initDeg`
  *  - Coupler P->Q of length `c`
@@ -55,7 +55,7 @@ function buildFourBar(
   { d, r, c, L, initDeg, finish = true }: { d: number; r: number; c: number; L: number; initDeg: number; finish?: boolean },
   customSolver: SketchSolver = solver,
 ) {
-  const ops = new PilotCadOps(kernel, customSolver);
+  const ops = new DesignOps(kernel, customSolver);
   const sk = must(ops.sketch.create({ plane: "XY", name: "FourBar" }, meta(ops, "four-bar sketch")));
   const rad = initDeg * DEG_TO_RAD;
   const p0: [number, number] = [r * Math.cos(rad), r * Math.sin(rad)];
@@ -75,7 +75,7 @@ function buildFourBar(
   return { ops, sketchId: sk.feature, dimId: angleDim.created!.dimensions[0]!, pId, qId, dId };
 }
 
-/** Builds a planar folding-drag-brace over-centre retract through PilotCadOps:
+/** Builds a planar folding-drag-brace over-centre retract through DesignOps:
  *  - Airframe pivots: main trunnion O = origin (0, 0), brace mount A = (60, 0) fixed
  *  - Main gear leg O->B of length L1 = 80
  *  - Folding drag brace: upper link A->K (L2 = 50), lower link K->B (L3 = 50)
@@ -84,7 +84,7 @@ function buildFourBar(
  *    (exact collinear lock at s = 70 mm where K = (30, 40) and B = (0, 80); over-centre for s > 70 mm up to
  *    s_max = sqrt((100 - 50/3)^2 + (40 - 10*sqrt(56)/3)^2) ≈ 84.6824 mm where O, K, B are collinear). */
 function buildOverCentreRetract(mode: "leg" | "actuator") {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const sk = must(ops.sketch.create({ plane: "XY", name: "Retract" }, meta(ops, "retract sketch")));
   // Start retracted: leg at beta = 40 deg (retracted toward +X), knee K on the folding (+cross) side of A->B.
   const b0: [number, number] = mode === "leg" ? [80 * Math.cos(40 * DEG_TO_RAD), 80 * Math.sin(40 * DEG_TO_RAD)] : [41.686709, 68.280438];
@@ -114,14 +114,14 @@ function buildOverCentreRetract(mode: "leg" | "actuator") {
   return { ops, sketchId: sk.feature, dimId, aId, bId, kId };
 }
 
-const sweep = (ops: PilotCadOps, params: SketchSweepParams): SketchSwept => must(ops.sketch.sweep(params));
+const sweep = (ops: DesignOps, params: SketchSweepParams): SketchSwept => must(ops.sketch.sweep(params));
 
 describe("sketch.sweep: four-bar linkage fixture (closed-form geometry)", () => {
   // Value: protects=a non-Grashof four-bar (d=100, r=40, c=70, L=60) swept through 0..180 deg reports the exact
   // analytical limit arccos(-0.6625) ≈ 131.4904 deg via refinement, tracks the upper assembly branch across every
   // solved sample to 1e-6 mm, and validates against the published result schema; fails_when=the solver jumps branches,
   // fails to refine past the coarse step, or misreports solvable_ranges/stopped_at/first_failure; why_new=L6 fixture 1;
-  // seam=PilotCadOps.read("sketch.sweep"), sweepSketch; no_claim=3D spatial linkages or body collisions.
+  // seam=DesignOps.read("sketch.sweep"), sweepSketch; no_claim=3D spatial linkages or body collisions.
   it("finds the exact kinematic limit and tracks the upper branch on a non-Grashof four-bar", () => {
     const { ops, sketchId, dimId, pId, qId } = buildFourBar({ d: 100, r: 40, c: 70, L: 60, initDeg: 30 });
     const exactLimit = Math.acos(-5300 / 8000) * RAD_TO_DEG; // 131.4904258... deg
@@ -509,7 +509,7 @@ describe("sketch.sweep: read-only invariants, validation and own-command registr
     expect(exhausted.refinements[0]!.bracket).toBeGreaterThan(0);
 
     // 4. Driving dimension candidate list in `/dimension` BadParams is capped at 5.
-    const manyOps = new PilotCadOps(kernel, solver);
+    const manyOps = new DesignOps(kernel, solver);
     must(manyOps.sketch.create({ plane: "XY", name: "Many" }, meta(manyOps, "sketch with 7 dims")));
     for (let i = 0; i < 7; i++) {
       const l = must(manyOps.sketch.line({ points: [[i * 20, 0], [i * 20 + 10, 0]], infer: false }, meta(manyOps, `line ${i}`)));
@@ -527,7 +527,7 @@ describe("sketch.sweep: offset_distance, backwards branch recovery and solver fa
   // fails_when=offset_distance updates only the constraint without syncing `m.offsets`, flips offset side, or drops `to`;
   // why_new=covers `setDimensionValue` offset_distance branch, non-divisible `step`, and default `steps`; seam=none.
   it("sweeps an offset_distance dimension up to inward collapse, handles non-divisible steps and default step count", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "OffsetBox" }, meta(ops, "offset sketch")));
     const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "20x10 rect")));
     const [l1, l2] = rect.created!.curves;
@@ -739,7 +739,7 @@ describe("sketch.sweep: offset_distance, backwards branch recovery and solver fa
     expect(tooManyReadings.context["pointer"]).toBe("/points");
 
     // Empty driving-dimension sketch, from=0 on distance dimension, and refine outside [1e-6, 1000].
-    const eOps = new PilotCadOps(kernel, solver);
+    const eOps = new DesignOps(kernel, solver);
     must(eOps.sketch.create({ plane: "XY", name: "Empty" }, meta(eOps, "empty sketch")));
     const noDims = refused(eOps.read("sketch.sweep", { dimension: "k1", from: 0, to: 10 }), "BadParams");
     expect(noDims.context["pointer"]).toBe("/dimension");
@@ -796,7 +796,7 @@ describe("sketch.sweep: offset_distance, backwards branch recovery and solver fa
         return solver.solve(model, options);
       },
     };
-    const offOps = new PilotCadOps(kernel, flipOffOriginSolver);
+    const offOps = new DesignOps(kernel, flipOffOriginSolver);
     must(offOps.sketch.create({ plane: "XY", name: "OffOrigin" }, meta(offOps, "off-origin four-bar")));
     const oA: [number, number] = [dx, dy];
     const oP: [number, number] = [dx + 10, dy];

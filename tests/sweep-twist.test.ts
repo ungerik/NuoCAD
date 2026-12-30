@@ -1,33 +1,33 @@
 // The twist of solid.sweep (upstream SweepParams.twist, crates/engine/src/cmd/features.rs sweep_options at
-// b01cd9515700fedc2f2bc2051b472dc93859d65e), called through PilotCadOps as an agent would. Oracle values are upstream's
+// b01cd9515700fedc2f2bc2051b472dc93859d65e), called through DesignOps as an agent would. Oracle values are upstream's
 // tests' (crates/engine/tests/unit/cmd/sweep_options_tests.rs, crates/kernel-solidcore/src/sweep_path.rs and
 // smlib_sweeps.rs), or follow from them: a twist about the path leaves the volume at area × length.
 
 import { describe, expect, it } from "vitest";
 import { booleanDoubts, type Triangles } from "../src/kernel/booleanCheck.js";
 import { twistCrosses, twistMotion } from "../src/kernel/twist.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import type { Vec3 } from "../src/geom/types.js";
 import type { Body, RoledBody, SpacePiece, Topology } from "../src/kernel/types.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
-const fresh = () => new PilotCadOps(kernel, solver);
-const measured = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
-const volume = (ops: PilotCadOps, body: string) => measured(ops, body).volume_mm3!;
-const state = (ops: PilotCadOps) => (ops as unknown as { state: ReplayState }).state;
-const built = (ops: PilotCadOps, body: string): Body => state(ops).bodies.get(body)!.body;
-const topology = (ops: PilotCadOps, body: string): Topology => state(ops).steps.find((s) => s.stepId === state(ops).bodies.get(body)!.step)!.topology!;
+const fresh = () => new DesignOps(kernel, solver);
+const measured = (ops: DesignOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const volume = (ops: DesignOps, body: string) => measured(ops, body).volume_mm3!;
+const state = (ops: DesignOps) => (ops as unknown as { state: ReplayState }).state;
+const built = (ops: DesignOps, body: string): Body => state(ops).bodies.get(body)!.body;
+const topology = (ops: DesignOps, body: string): Topology => state(ops).steps.find((s) => s.stepId === state(ops).bodies.get(body)!.step)!.topology!;
 /** The surface kinds of a body's faces: plane, cylinder, or OCCT's name of another. */
-const kinds = (ops: PilotCadOps, body: string) => kernel.faceSurfaces(built(ops, body)).map((f) => (f.kind === "other" ? f.type : f.kind));
-const roles = (ops: PilotCadOps, body: string) => topology(ops, body).faces.map((f) => f.role).sort();
+const kinds = (ops: DesignOps, body: string) => kernel.faceSurfaces(built(ops, body)).map((f) => (f.kind === "other" ? f.type : f.kind));
+const roles = (ops: DesignOps, body: string) => topology(ops, body).faces.map((f) => f.role).sort();
 const near = (actual: number, wanted: number, within = 1e-6) => expect(Math.abs(actual - wanted) / wanted).toBeLessThan(within);
 /** The XZ plane with its y up world Z. */
 const XZ_UP = { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] };
 
 /** A refusal whose error says `what`, the design left as it was. */
-function no<T>(ops: PilotCadOps, run: () => Result<T>, what: string): void {
+function no<T>(ops: DesignOps, run: () => Result<T>, what: string): void {
   const before = ops.getState().revision, r = run();
   expect(r.ok, what).toBe(false);
   if (!r.ok) {
@@ -39,15 +39,15 @@ function no<T>(ops: PilotCadOps, run: () => Result<T>, what: string): void {
 
 type Drawn = Result<{ created?: { curves?: string[] } }>;
 /** A finished sketch `name` on `plane` of what `draw` draws; answers the ids of its curves. */
-function sketch(ops: PilotCadOps, name: string, plane: unknown, ...draw: (() => unknown)[]): string[] {
+function sketch(ops: DesignOps, name: string, plane: unknown, ...draw: (() => unknown)[]): string[] {
   must(ops.sketch.create({ plane, name } as never, meta(ops, `the sketch ${name}`)));
   const ids = draw.flatMap((d) => must(d() as Drawn).created?.curves ?? []);
   must(ops.sketch.finish({}, meta(ops, "done")));
   return ids;
 }
-const square = (ops: PilotCadOps, h: number, x = 0) => () => ops.sketch.line({ points: [[x - h, -h], [x + h, -h], [x + h, h], [x - h, h]], closed: true }, meta(ops, "a square"));
-const circle = (ops: PilotCadOps, radius: number, x = 0) => () => ops.sketch.circleCenter({ center: [x, 0], radius }, meta(ops, "a circle"));
-const line = (ops: PilotCadOps, points: [number, number][]) => () => ops.sketch.line({ points }, meta(ops, "a line"));
+const square = (ops: DesignOps, h: number, x = 0) => () => ops.sketch.line({ points: [[x - h, -h], [x + h, -h], [x + h, h], [x - h, h]], closed: true }, meta(ops, "a square"));
+const circle = (ops: DesignOps, radius: number, x = 0) => () => ops.sketch.circleCenter({ center: [x, 0], radius }, meta(ops, "a circle"));
+const line = (ops: DesignOps, points: [number, number][]) => () => ops.sketch.line({ points }, meta(ops, "a line"));
 
 /** Upstream's setup: the square Q (side 10) on XY and the path P, 40 up the Z axis; `twisted` sweeps Q along P. */
 function setup(ops = fresh()) {
@@ -58,7 +58,7 @@ function setup(ops = fresh()) {
 }
 
 /** The points of a body's outline at height z, corner after corner (its walls cut by a level plane, each a curve). */
-function outlineAt(ops: PilotCadOps, body: string, z: number): Vec3[] {
+function outlineAt(ops: DesignOps, body: string, z: number): Vec3[] {
   return kernel.section(built(ops, body), { origin: [0, 0, z], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] })
     .flatMap((c) => (c.kind === "line" || c.kind === "arc" ? [c.a, c.b] : c.kind === "other" ? [...c.points] : []));
 }

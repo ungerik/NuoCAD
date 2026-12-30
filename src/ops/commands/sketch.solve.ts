@@ -1,5 +1,5 @@
 // sketch.solve (upstream solidcraft 578451de, crates/engine/src/schema/sketch_session.rs SolveResult): a sketch's solver
-// status in a few fields. The reply is PR #23's (src/sketch/inspect.ts solvedReport, answered by PilotCadOps with #23's
+// status in a few fields. The reply is PR #23's (src/sketch/inspect.ts solvedReport, answered by DesignOps with #23's
 // checks: ownChecks); this definition gives it its schemas. It does not solve again: every edit and finish already
 // solved the sketch, so it reports the last solve.
 

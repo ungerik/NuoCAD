@@ -1,23 +1,23 @@
 // 3D sketch curves (upstream's wires, solidcraft b01cd951 crates/engine/src/cmd/sketch_3d.rs and crates/sketch/src/wire.rs),
 // step W1 of docs/plans/2026-12-18-3d-sketches.md: a 3D sketch, its option, and 3D points, lines, arcs and splines,
-// called through PilotCadOps as an agent would. Oracle values are upstream's tests' (sketch_3d_frame_tests.rs, wire.rs).
+// called through DesignOps as an agent would. Oracle values are upstream's tests' (sketch_3d_frame_tests.rs, wire.rs).
 
 import { describe, expect, it, vi } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import * as wireGeom from "../src/sketch/wireGeom.js";
 import { arcFrom3Points, arcPolyline, arcSweep, controlKnots, controlPolyline, exactPointCount, exactPolyline, fitPolyline, MAX_WIRE_POINTS, type WireExact } from "../src/sketch/wireGeom.js";
 import { placeWire, type SketchWire } from "../src/sketch/wire.js";
 import type { Vec3 } from "../src/geom/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open3d(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open3d(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create3d({ name: "Rail" }, meta(ops, "a 3D sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const wire = (ops: PilotCadOps, id: string) => view(ops).wires!.find((w) => w.id === id)!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const wire = (ops: DesignOps, id: string) => view(ops).wires!.find((w) => w.id === id)!;
 
 describe("wire geometry", () => {
   it("an arc through three points: radius 10 about the origin, a quarter turn (wire.rs:1045-1066)", () => {
@@ -104,7 +104,7 @@ describe("3D sketch commands", () => {
   });
 
   it("refuses the 3D drawing commands in a sketch with 3D off (upstream in_sketch_3d)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a flat sketch")));
     const r = refused(ops.sketch.line3d({ points: [[0, 0, 0], [1, 2, 3]] }, meta(ops, "a 3D line")), "Disabled");
     expect(r.what).toContain("turn on 3D Sketch (sketch.options sketch_3d: true) to draw 3D curves");
@@ -172,7 +172,7 @@ describe("3D sketch commands", () => {
     must(ops.sketch.line3d({ points: [[0, 0, 0], [10, 0, 0], [10, 10, 5]] }, meta(ops, "a rail")));
     must(ops.amend(p.feature, { point: [4, 5, 6] }, meta(ops, "the point elsewhere")));
     expect(view(ops).wires!.map((w) => [w.id, w.fit[0]])).toEqual([["q1", [4, 5, 6]], ["w1", [0, 0, 0]], ["w2", [10, 0, 0]]]);
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(cold.sketches().at(-1)!.wires).toEqual(view(ops).wires);
     expect(cold.sketches().at(-1)!.wireConstraints).toEqual(view(ops).wireConstraints);
   });

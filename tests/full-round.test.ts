@@ -2,14 +2,14 @@
 // answers of its CLI at that commit for ends with holes, what it refuses, and how it follows an edit.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { EntityRef } from "../src/log/document.js";
 import { box, expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
-const newOps = () => new PilotCadOps(kernel, solver);
-const volume = (ops: PilotCadOps, body = "Bar") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
-const rolesOf = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!.faces.map((f) => f.role).sort();
-const full = (ops: PilotCadOps, faces: EntityRef[]) => ops.solid.fillet({ type: "full_round", faces }, meta(ops, "round the end"));
+const newOps = () => new DesignOps(kernel, solver);
+const volume = (ops: DesignOps, body = "Bar") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
+const rolesOf = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!.faces.map((f) => f.role).sort();
+const full = (ops: DesignOps, faces: EntityRef[]) => ops.solid.fillet({ type: "full_round", faces }, meta(ops, "round the end"));
 
 /** A bar 40 long and `width` wide on XY, 10 high: `sides` names its long sides, `end` the end at x = 40. */
 function bar(width = 6) {
@@ -23,7 +23,7 @@ function bar(width = 6) {
 const rounded = (width: number) => (40 * width - 2 * (1 - Math.PI / 4) * (width / 2) ** 2) * 10;
 
 /** A closed outline on XY extruded 10 high into Bar; its extrude. */
-function prism(ops: PilotCadOps, points: [number, number][]): string {
+function prism(ops: DesignOps, points: [number, number][]): string {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   must(ops.sketch.line({ points, closed: true }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -31,7 +31,7 @@ function prism(ops: PilotCadOps, points: [number, number][]): string {
 }
 
 /** A round hole through Bar, its circle on `plane` at `center`. */
-function drill(ops: PilotCadOps, plane: "XY" | "XZ", center: [number, number], radius: number): void {
+function drill(ops: DesignOps, plane: "XY" | "XZ", center: [number, number], radius: number): void {
   must(ops.sketch.create({ plane }, meta(ops, "a sketch")));
   must(ops.sketch.circleCenter({ center, radius }, meta(ops, "the hole")));
   must(ops.sketch.finish({}, meta(ops, "done")));

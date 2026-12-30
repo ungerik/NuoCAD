@@ -1,10 +1,10 @@
 // sketch.dimension's `far` (upstream #26202, 237676043c, 9bfa358fe2, merge 31530cc318): a circle or arc measured to its
 // far edge, the side that faces away from the other entity. Each case ports a test of
 // crates/engine/tests/unit/cmd/sketch_circle_edge_tests.rs or sketch_constraints_tests.rs at b01cd951, with its oracle
-// values, called through PilotCadOps as an agent would; upstream's parameters.change is an amend of the step's value.
+// values, called through DesignOps as an agent would; upstream's parameters.change is an amend of the step's value.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { farHalfFromCircle, farHalfFromLine } from "../src/sketch/edgeDimension.js";
 import { circlesMeasured, type DimensionKind } from "../src/sketch/model.js";
 import { sameJson } from "../src/ops/links.js";
@@ -12,15 +12,15 @@ import { constraintRowSchema } from "../src/ops/rows.js";
 import { validate } from "../src/ops/schema.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
 
-function pos(ops: PilotCadOps, id: string): readonly [number, number] {
+function pos(ops: DesignOps, id: string): readonly [number, number] {
   const v = view(ops);
   const c = v.curves.find((x) => id.startsWith(`${x.id}.`));
   const pid = c ? (c as unknown as Record<string, string>)[id.slice(c.id.length + 1)]! : id;
@@ -29,17 +29,17 @@ function pos(ops: PilotCadOps, id: string): readonly [number, number] {
   return p.pos;
 }
 
-const near = (ops: PilotCadOps, id: string, want: [number, number], tol = 1e-7) => {
+const near = (ops: DesignOps, id: string, want: [number, number], tol = 1e-7) => {
   const at = pos(ops, id);
   expect(Math.hypot(at[0] - want[0], at[1] - want[1]), `${id} at ${at}, want ${want}`).toBeLessThan(tol);
 };
 
 /** The dimension a call placed. */
-const placed = (ops: PilotCadOps, r: { created?: { dimensions: readonly string[] } }): DimensionKind =>
+const placed = (ops: DesignOps, r: { created?: { dimensions: readonly string[] } }): DimensionKind =>
   view(ops).constraints.find((k) => k.id === r.created!.dimensions.at(-1))!.kind as DimensionKind;
 
 /** A circle of radius `r` at `centre`, its diameter dimensioned and its centre fixed when `fixed` (upstream add_circle). */
-function circle(ops: PilotCadOps, centre: [number, number], r: number, fixed: boolean): string {
+function circle(ops: DesignOps, centre: [number, number], r: number, fixed: boolean): string {
   const id = must(ops.sketch.circleCenter({ center: centre, radius: r }, meta(ops, "a circle"))).created!.curves[0]!;
   if (fixed) must(ops.sketch.constraintFix({ entity: `${id}.center` }, meta(ops, "hold its centre")));
   must(ops.sketch.dimension({ entities: [id], type: "diameter", value: 2 * r }, meta(ops, "size it")));
@@ -47,7 +47,7 @@ function circle(ops: PilotCadOps, centre: [number, number], r: number, fixed: bo
 }
 
 /** Upstream two_circles: radius `ra` fixed at (10, 10) (`c1`), radius `rb` (`c2`) `x` to its right, kept level. */
-function twoCircles(ra: number, x: number, rb: number): PilotCadOps {
+function twoCircles(ra: number, x: number, rb: number): DesignOps {
   const ops = open();
   circle(ops, [10, 10], ra, true);
   circle(ops, [10 + x, 10], rb, false);
@@ -57,7 +57,7 @@ function twoCircles(ra: number, x: number, rb: number): PilotCadOps {
 
 /** Upstream line_and_circle: a fixed line along x from (0, 0) to (40, 0) (`l1`) and a circle of radius 5 (`c1`) at
  *  (20, `y`), kept above the middle of the line by a fixed point below it. */
-function lineAndCircle(y: number): PilotCadOps {
+function lineAndCircle(y: number): DesignOps {
   const ops = open();
   must(ops.sketch.line({ points: [[0, 0], [40, 0]], infer: false }, meta(ops, "a rail")));
   must(ops.sketch.constraintFix({ entities: ["l1.start", "l1.end"] }, meta(ops, "hold it")));
@@ -226,7 +226,7 @@ describe("the far half of a circle (#26202, cad_geom sketch.rs)", () => {
 
 /** Upstream two_circles_off_level: radius 5 fixed at (10, 10) (`c1`), radius 3 at (30, 22) (`c2`), its centre held 12
  *  above the first one's. */
-function twoCirclesOffLevel(): PilotCadOps {
+function twoCirclesOffLevel(): DesignOps {
   const ops = open();
   circle(ops, [10, 10], 5, true);
   circle(ops, [30, 22], 3, false);
@@ -235,21 +235,21 @@ function twoCirclesOffLevel(): PilotCadOps {
 }
 
 /** Upstream circle_and_free_point: radius 5 fixed at (20, 15) (`c1`) and a free point at `at`, its id returned. */
-function circleAndFreePoint(at: [number, number]): { ops: PilotCadOps; pt: string } {
+function circleAndFreePoint(at: [number, number]): { ops: DesignOps; pt: string } {
   const ops = open();
   circle(ops, [20, 15], 5, true);
   return { ops, pt: must(ops.sketch.point({ point: at }, meta(ops, "a point"))).created!.points[0]! };
 }
 
 /** The radius of circle `id` in the open sketch. */
-function radiusOfView(ops: PilotCadOps, id: string): number {
+function radiusOfView(ops: DesignOps, id: string): number {
   const c = view(ops).curves.find((x) => x.id === id) as { r?: number } | undefined;
   if (typeof c?.r !== "number") throw new Error(`no radius on ${id}`);
   return c.r;
 }
 
 /** What a driven dimension with `params` reads, and what it placed. */
-function measured(ops: PilotCadOps, params: Record<string, unknown>): DimensionKind {
+function measured(ops: DesignOps, params: Record<string, unknown>): DimensionKind {
   return placed(ops, must(ops.sketch.dimension({ ...params, driven: true } as never, meta(ops, "a reference"))));
 }
 
@@ -474,7 +474,7 @@ describe("sketch.dimension to a circle's edge along x or y (082ddf5740, e0e562c8
 
 describe("sketch.dimension far names a body's round edge as entities does (03376f9a2a, c48b7e39b7)", () => {
   /** The projected curves of the open sketch: one per model edge projected. */
-  const linked = (ops: PilotCadOps) => view(ops).curves.filter((c) => (c as { link?: string }).link !== undefined);
+  const linked = (ops: DesignOps) => view(ops).curves.filter((c) => (c as { link?: string }).link !== undefined);
 
   /** Upstream's setup: a circle of radius 5 about (20, 15) extruded 10, and a sketch on XY with a free point at the
    *  origin's place (0, 0); the rim, the extrusion's top edge, named by its step and role as NuoCAD names model edges. */

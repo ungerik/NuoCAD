@@ -6,18 +6,18 @@
 
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { LIBRARY, unnamedColour } from "../src/ops/appearance.js";
 import { colourName, readStepText, stepPaint, withColourNames } from "../src/ops/step.js";
 import { THREEMF_MODEL } from "../src/ops/threemf.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 
 type Shown = { name: string; appearance: { name: string; color: string; opacity: number } | null; faces: { face: number; appearance: { name: string; color: string; opacity: number } }[] };
-const shown = (ops: PilotCadOps, body: string) => (must(ops.appearance.list({ body })) as { body: Shown }).body;
+const shown = (ops: DesignOps, body: string) => (must(ops.appearance.list({ body })) as { body: Shown }).body;
 
 /** A design of one box, `Part` (40 × 30 × 10), its body red ABS and its top a half see-through custom blue. */
-function paintedBox(): { ops: PilotCadOps; step: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function paintedBox(): { ops: DesignOps; step: string } {
+  const ops = new DesignOps(kernel, solver);
   const { extrude } = box(ops, { name: "Part", distance: 10 });
   must(ops.appearance.assign({ bodies: ["Part"], appearance: "ABS - Red" }, meta(ops, "red")));
   must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#2040bf", opacity: 0.5 }, meta(ops, "a blue top")));
@@ -25,8 +25,8 @@ function paintedBox(): { ops: PilotCadOps; step: string } {
 }
 
 /** `text` brought into a fresh design with file.insert_step. */
-function imported(text: string): { ops: PilotCadOps; feature: string; body: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function imported(text: string): { ops: DesignOps; feature: string; body: string } {
+  const ops = new DesignOps(kernel, solver);
   const a = must(ops.addAsset(new TextEncoder().encode(text)));
   const r = must(ops.execute("file.insert_step", { path: a.asset, name: "Fixture" }, meta(ops, "bring it in")));
   return { ops, feature: r.generated!["body-1"]!, body: r.created_bodies![0]! };
@@ -142,7 +142,7 @@ describe("STEP colours (AP3)", () => {
   // a pure white face comes back named 'white'; why_new=the 2026-12-20 ship review; seam=withColourNames;
   // no_claim=another reader's handling of pre-defined colours.
   it("names pure colours as it names the others", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Part", distance: 10 });
     must(ops.appearance.assign({ bodies: ["Part"], color: "#ff0000", name: "Brake Red" }, meta(ops, "red")));
     must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#ffffff" }, meta(ops, "white")));
@@ -243,14 +243,14 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
   // own; fails_when=the names are keyed by colour alone (all three came back `Glass`); why_new=the 2026-12-20 Codex
   // review, finding 8; seam=withColourNames; no_claim=none.
   it("keeps the names of looks that share a colour", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     box(ops, { p0: [50, 0], p1: [60, 10], name: "B" });
     box(ops, { p0: [80, 0], p1: [90, 10], name: "C" });
     must(ops.appearance.assign({ bodies: ["A"], color: "#2040bf", name: "Glass", opacity: 0.25 }, meta(ops, "glass")));
     must(ops.appearance.assign({ bodies: ["B"], color: "#2040bf", name: "Plate" }, meta(ops, "plate")));
     must(ops.appearance.assign({ bodies: ["C"], color: "#2040bf", name: "Other" }, meta(ops, "other")));
-    const back = new PilotCadOps(kernel, solver);
+    const back = new DesignOps(kernel, solver);
     const a = must(back.addAsset(new TextEncoder().encode(must(ops.file.exportStep({})).data)));
     const r = must(back.execute("file.insert_step", { path: a.asset }, meta(back, "bring them in")));
     expect(r.created_bodies!.map((b) => [b, shown(back, b).appearance])).toEqual([
@@ -265,7 +265,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
   // `COLOUR_RGB('',…)` and its quote ends the string early, a malformed file; why_new=the 2026-12-20 adversarial review,
   // finding 1; seam=withColourNames; no_claim=OCCT reading such a name back.
   it("leaves a colour's text inside a body's name alone", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const odd = "x COLOUR_RGB('',1.,0.,0.) y";
     box(ops, { name: odd });
     must(ops.appearance.assign({ bodies: [odd], color: "#ff0000", name: "Brake Red" }, meta(ops, "red")));
@@ -323,7 +323,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
   // with all the model's faces and every face colour is dropped; why_new=the 2026-12-20 Codex review, finding 9;
   // seam=stepPaints; no_claim=a model whose shells the reader merges or reorders.
   it("paints each shell of a surface model brought in as a body of its own", () => {
-    const src = new PilotCadOps(kernel, solver);
+    const src = new DesignOps(kernel, solver);
     must(src.sketch.create({ plane: "XY" }, meta(src, "a sketch")));
     must(src.sketch.line({ points: [[0, 40], [10, 40]] }, meta(src, "a line")));
     must(src.sketch.finish({}, meta(src, "done")));
@@ -341,7 +341,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
     const merged = data.replace(one[0], `#${one[1]} = SHELL_BASED_SURFACE_MODEL('S',(${one[2]},${two[2]}))`).replace(new RegExp(`,#${two[1]}(?![0-9])`, "u"), "");
     const read = kernel.readStep(new TextEncoder().encode(merged), "z");
     expect(read.shapes.map((x) => x.entity)).toEqual([Number(one[1]), Number(one[1])]);
-    const back = new PilotCadOps(kernel, solver);
+    const back = new DesignOps(kernel, solver);
     const a = must(back.addAsset(new TextEncoder().encode(merged)));
     const r = must(back.execute("file.insert_step", { path: a.asset }, meta(back, "bring it in")));
     expect(r.created_bodies!.map((b) => shown(back, b).faces.map((f) => f.appearance.name))).toEqual([["Red"], ["Blue"]]);
@@ -351,8 +351,8 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
 describe("looks on placed parts (AP2 and AP3 with A1's placements)", () => {
   /** A design of a Base (the design's own, its top a see-through custom blue) and a component Bracket whose Block, in
    *  red ABS, is placed twice: at (0, 0, 2) and at (100, 0, 2). */
-  function placedTwice(): PilotCadOps {
-    const ops = new PilotCadOps(kernel, solver);
+  function placedTwice(): DesignOps {
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Base", distance: 2 });
     must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#2040bf", opacity: 0.5 }, meta(ops, "a blue top")));
     must(ops.component.create({ name: "Bracket", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2] }, meta(ops, "the bracket part")));
@@ -362,7 +362,7 @@ describe("looks on placed parts (AP2 and AP3 with A1's placements)", () => {
     must(ops.occurrence.copy({ component: "Bracket", transform: [1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 2] }, meta(ops, "a second bracket")));
     return ops;
   }
-  const exported = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("file.export_step", params)) as { data: string; structure: string };
+  const exported = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.read("file.export_step", params)) as { data: string; structure: string };
 
   // Value: protects=the looks reach every shape of the file A1 writes: the assembly (the part's colour once, on the
   // product placed twice), structure: products and listed bodies flat (each placement its own solid, each in the

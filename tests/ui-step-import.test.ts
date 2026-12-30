@@ -4,7 +4,7 @@
 // (a file.import_body per body, the component.create) refuse a retract of their own.
 
 import { afterEach, describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops";
+import { DesignOps } from "../src/ops/cadops";
 import { setFileIO } from "../src/ui/file";
 import { insertStep } from "../src/ui/stepFile";
 import { deleteComponent } from "../src/ui/actions";
@@ -18,7 +18,7 @@ afterEach(() => setFileIO(null));
 
 /** A STEP file of two boxes, Box and Peg, as NuoCAD exports it. */
 function twoBoxes(): Uint8Array {
-  const src = new PilotCadOps(kernel, solver);
+  const src = new DesignOps(kernel, solver);
   box(src);
   box(src, { p0: [50, 0], p1: [60, 10], name: "Peg" });
   return new TextEncoder().encode(must(src.file.exportStep({ name: "Fixture" })).data);

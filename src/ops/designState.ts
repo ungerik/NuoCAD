@@ -100,7 +100,7 @@ export class DesignStates {
     this.kept.clear();
   }
 
-  /** Lets go of the states of a design file whose asset goes (PilotCadOps.dropAsset). */
+  /** Lets go of the states of a design file whose asset goes (DesignOps.dropAsset). */
   forget(file: string): void {
     for (const key of [...this.kept.keys()]) if (key.startsWith(`${file}@`)) this.kept.delete(key);
   }

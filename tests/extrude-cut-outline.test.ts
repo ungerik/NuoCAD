@@ -1,29 +1,29 @@
 // A picked region whose outline another curve comes to cut (upstream profile_fallback_tests.rs, #41105 and #41529 at
 // ca999a7d): a hole moved over a plate's edge stays out as a notch, a circle beside the plate that grows into it cuts one,
-// and a line drawn across it keeps both pieces. The volumes and the notes are upstream's. Called through PilotCadOps as an
+// and a line drawn across it keeps both pieces. The volumes and the notes are upstream's. Called through DesignOps as an
 // agent calls it.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { Entry } from "../src/log/document.js";
 import { kernel, meta, must, reopened, solver } from "./support.js";
 
 type Call = [string, Record<string, unknown>];
-const session = () => new PilotCadOps(kernel, solver);
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
-const parameter = (ops: PilotCadOps, name: string, value: number) => run(ops, "parameters.change", { name, expression: `${value} mm` });
-const total = (ops: PilotCadOps) => ops.getState().bodies.reduce((v, b) => v + (b.measures.volume_mm3 ?? NaN), 0);
-const extrude = (ops: PilotCadOps) => ops.getState().steps.filter((s) => s.command === "solid.extrude").at(-1)!;
+const session = () => new DesignOps(kernel, solver);
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const parameter = (ops: DesignOps, name: string, value: number) => run(ops, "parameters.change", { name, expression: `${value} mm` });
+const total = (ops: DesignOps) => ops.getState().bodies.reduce((v, b) => v + (b.measures.volume_mm3 ?? NaN), 0);
+const extrude = (ops: DesignOps) => ops.getState().steps.filter((s) => s.command === "solid.extrude").at(-1)!;
 const PI = Math.PI;
 
 /** `calls` in a sketch on XY, then the regions `profiles` extruded. */
-function build(ops: PilotCadOps, calls: Call[], extrusion: Record<string, unknown>): string {
+function build(ops: DesignOps, calls: Call[], extrusion: Record<string, unknown>): string {
   run(ops, "sketch.create", { plane: "XY", name: "S1" });
   for (const [id, p] of calls) run(ops, id, p);
   run(ops, "sketch.finish", {});
   return run(ops, "solid.extrude", { ...extrusion, name: "E1" }).feature!;
 }
-function edit(ops: PilotCadOps, calls: Call[]) {
+function edit(ops: DesignOps, calls: Call[]) {
   run(ops, "sketch.edit", { sketch: "S1" });
   for (const [id, p] of calls) run(ops, id, p);
   run(ops, "sketch.finish", {});
@@ -35,7 +35,7 @@ const placed = (point: string, x: string, y: string): Call[] => [
   ["sketch.dimension", { entities: ["origin", point], type: "distance_y", value: y }],
 ];
 /** The design's one body has the volume, and its extrude says `says` (null: nothing), now and when opened again. */
-function expectBody(ops: PilotCadOps, volume: number, says: string | null) {
+function expectBody(ops: DesignOps, volume: number, says: string | null) {
   for (const s of [ops, reopened(ops)]) {
     const e = extrude(s);
     expect(e.status, e.error).toBe("ok");
@@ -45,11 +45,11 @@ function expectBody(ops: PilotCadOps, volume: number, says: string | null) {
     expect(Math.abs(total(s) - volume)).toBeLessThan(0.01);
   }
 }
-const picksOf = (ops: PilotCadOps, step: string) => (ops.entries().map((x) => x.entry).filter((x) => (x.kind === "op" || x.kind === "amend") && x.stepId === step).at(-1) as { decided?: { profiles?: unknown } }).decided?.profiles;
+const picksOf = (ops: DesignOps, step: string) => (ops.entries().map((x) => x.entry).filter((x) => (x.kind === "op" || x.kind === "amend") && x.stepId === step).at(-1) as { decided?: { profiles?: unknown } }).decided?.profiles;
 /** The design as it would be with its step's recorded picks changed. */
-function withPicks(ops: PilotCadOps, step: string, change: (pick: Record<string, unknown>) => Record<string, unknown>): PilotCadOps {
+function withPicks(ops: DesignOps, step: string, change: (pick: Record<string, unknown>) => Record<string, unknown>): DesignOps {
   const entries = ops.entries().map(({ entry: x }) => (x.kind === "op" && x.stepId === step ? { ...x, decided: { ...x.decided, profiles: (x.decided!["profiles"] as Record<string, unknown>[]).map(change) } } : x)) as Entry[];
-  return PilotCadOps.fromEntries(kernel, solver, entries);
+  return DesignOps.fromEntries(kernel, solver, entries);
 }
 
 /** The part of a circle of radius 4 that lies on the plate's side of its edge, with the centre `h` inside that edge. */

@@ -2,7 +2,7 @@
 // each feature became, the bodies, sketches and components by upstream's names and numbers, and how its expressions,
 // planes and picks read in NuoCAD. ./convert.ts drives it and ./features.ts has one converter per kind of feature.
 //
-// Every step runs through PilotCadOps as a batch of one, so a step that is refused or does not build leaves nothing.
+// Every step runs through DesignOps as a batch of one, so a step that is refused or does not build leaves nothing.
 
 import { framePoint, IDENTITY_FRAME } from "../geom/frame.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, rigidPlacement, type Mat34 } from "../geom/placement.js";
@@ -10,7 +10,7 @@ import type { Frame, Vec3 } from "../geom/types.js";
 import type { GeometryKernel } from "../kernel/types.js";
 import { MAX_INTENT_CHARS } from "../log/document.js";
 import { unitInfo } from "../ops/expr.js";
-import { builtDesign, type OpResult, type PilotCadOps } from "../ops/cadops.js";
+import { builtDesign, type DesignOps, type OpResult } from "../ops/cadops.js";
 import { makerStep } from "../ops/roles.js";
 import { isObject, objects, strings, text, type Json, type SolidcraftFile } from "./file.js";
 import { Picks, type PickRef } from "./picks.js";
@@ -24,7 +24,7 @@ export const ROOT = "root";
 const SOLVER_GONE = /the sketch solver crashed (?:\(.*to report the fault|and is starting again; try the step again)$/s;
 const TOO_LARGE = /the sketch joins \d+ unknowns \(point coordinates and radii\) in one connected group.*of its patterns$/s;
 
-/** The solver crashed on this or on an earlier sketch (PilotCadOps.solverCrashes tells which), and may need a moment to
+/** The solver crashed on this or on an earlier sketch (DesignOps.solverCrashes tells which), and may need a moment to
  *  start again. */
 export class SolverGone extends Error {}
 /** The solver does not take a sketch of this size. */
@@ -109,7 +109,7 @@ export class Context {
   /** The feature being converted. */
   current: Json = {};
 
-  constructor(readonly file: SolidcraftFile, readonly ops: PilotCadOps, readonly kernel: GeometryKernel) {
+  constructor(readonly file: SolidcraftFile, readonly ops: DesignOps, readonly kernel: GeometryKernel) {
     this.document = file.document;
     this.features = objects(file.document["features"]).map((f) => this.reads.watch(f));
     const unit = text(file.document["units"])?.trim() ?? "mm";

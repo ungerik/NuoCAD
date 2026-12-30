@@ -1,4 +1,4 @@
-// The registry's read path through PilotCadOps (docs/plans/2026-11-21-agent-interface.md, stage 1, criteria 1 and 4):
+// The registry's read path through DesignOps (docs/plans/2026-11-21-agent-interface.md, stage 1, criteria 1 and 4):
 // read(id, params) looks a command up, refuses an unknown id with the nearest and a mutation at /id, validates against
 // the definition's schema, resolves the sketch reference, and answers; execute refuses a read; listCommands lists the
 // new reads; the overlay carries the generated schemas.
@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { DEFINITIONS, REGISTRY } from "../src/ops/commands/index.js";
 import { badParams, ok } from "../src/ops/errors.js";
 import { defineCommand, type AnyCommandDef } from "../src/ops/registry.js";
@@ -19,10 +19,10 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 describe("read(id, params)", () => {
   // Value: protects=read answers the four registry reads, an unknown id is UnknownCommand naming the nearest, a mutating
   // id is BadParams at /id, and reads append nothing; fails_when=read falls through to execute (a mutation without meta),
-  // or a typo is answered as BadParams without the nearest id; why_new=read is new; seam=PilotCadOps.read;
+  // or a typo is answered as BadParams without the nearest id; why_new=read is new; seam=DesignOps.read;
   // no_claim=what each read answers (tests/sketch-inspect.test.ts).
   it("answers the four reads and refuses the rest", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Plate" });
     const revision = ops.getState().revision;
     expect(must(ops.read("inspect.measure", { body: "Plate" }))).toMatchObject({ bodies: [{ name: "Plate" }] });
@@ -41,7 +41,7 @@ describe("read(id, params)", () => {
   // fails_when=execute runs a read as a mutation, or a read is listed twice (once from KEYS, once from the registry);
   // why_new=the registry is new; seam=execute, listCommands; no_claim=the MCP tool list (stage 4).
   it("keeps reads out of execute and lists each once", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const id of ["sketch.inspect", "sketch.solve", "inspect.measure", "sketch.export_dxf"]) {
       const e = refused(ops.execute(id, {}, meta(ops, "a read through execute")), "BadParams");
       expect(e.context).toMatchObject({ pointer: "/", expected: "a read: call read(id, params); it takes no meta" });
@@ -58,7 +58,7 @@ describe("read(id, params)", () => {
   // refused with the sketches on the path (criteria 3 and 13); fails_when=read() skips validate or resolveReferences, an
   // unknown sketch is answered with another one, or the candidates leave out a sketch on the path; why_new=reference
   // resolution is new, and the four stage 1 reads all keep their own checks (#23's for sketch.inspect and sketch.solve),
-  // so a test definition drives the pipeline; seam=PilotCadOps.read; no_claim=sketch names that differ in case only.
+  // so a test definition drives the pipeline; seam=DesignOps.read; no_claim=sketch names that differ in case only.
   it("validates params by schema and resolves the sketch reference", () => {
     const registry = REGISTRY as Map<string, AnyCommandDef>;
     const probe = defineCommand({
@@ -71,7 +71,7 @@ describe("read(id, params)", () => {
     });
     registry.set(probe.id, probe);
     try {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const noSketch = refused(ops.read("sketch.probe", {}), "UnresolvedReference");
       expect(noSketch.context).toEqual({ ref: null, step: "", candidates: [] });
       expect(noSketch.what).toBe("no sketch is open, and the call names none"); // not "null names no sketch"
@@ -89,10 +89,10 @@ describe("read(id, params)", () => {
 
   // Value: protects=a definition's cross-field check runs after its schema and before its read; fails_when=read() calls
   // only validate and resolveReferences (the check is declared and never enforced); why_new=code review of stage 1;
-  // seam=PilotCadOps.read, over a test definition (the four stage 1 reads keep their own checks); no_claim=which
+  // seam=DesignOps.read, over a test definition (the four stage 1 reads keep their own checks); no_claim=which
   // definitions carry a check (none yet).
   it("runs a definition's check before its read", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     const registry = REGISTRY as Map<string, AnyCommandDef>;
     const checked = defineCommand({
@@ -118,7 +118,7 @@ describe("read(id, params)", () => {
   // name and an absent one reach the read unchanged; fails_when=resolveReferences skips body-ref keys (the read runs on a
   // body that does not exist) or the "bodies" wording of unresolvedReference falls back to the roles text;
   // why_new=inspect.measure keeps its own checks in stage 1, so no definition reaches this branch yet and stage 2 moves
-  // the body-taking commands onto it; seam=PilotCadOps.read over a test definition, as the sketch reference test above;
+  // the body-taking commands onto it; seam=DesignOps.read over a test definition, as the sketch reference test above;
   // no_claim=bodies renamed after the reference was written.
   it("resolves a body reference against the bodies", () => {
     const registry = REGISTRY as Map<string, AnyCommandDef>;
@@ -132,7 +132,7 @@ describe("read(id, params)", () => {
     });
     registry.set(probe.id, probe);
     try {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const none = refused(ops.read("inspect.probe", { body: "Plate" }), "UnresolvedReference");
       expect([none.what, none.fix, none.context["candidates"]]).toEqual(['"Plate" names no body', "build a body first", []]);
       box(ops, { name: "Plate" });
@@ -147,10 +147,10 @@ describe("read(id, params)", () => {
 
   // Value: protects=sketch.export_dxf through read(id, params) refuses params that are not an object, as the
   // schema-validated reads do, while absent params still mean {}; fails_when=5 or [] export the open sketch;
-  // why_new=code review of stage 1 (export_dxf became reachable through the generic read); seam=PilotCadOps.read;
+  // why_new=code review of stage 1 (export_dxf became reachable through the generic read); seam=DesignOps.read;
   // no_claim=the option checks of dxfops.ts.
   it("refuses export_dxf params that are not an object", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     for (const params of [5, [], "x", true]) expect(refused(ops.read("sketch.export_dxf", params), "BadParams").context).toMatchObject({ pointer: "/" });
     must(ops.read("sketch.export_dxf", undefined));
@@ -161,9 +161,9 @@ describe("read(id, params)", () => {
   // may leave them out or send null; fails_when=a read refuses undefined or null (sketch.inspect, sketch.solve and
   // inspect.measure refused null while sketch.export_dxf took it) or answers otherwise than with {}; why_new=review note
   // of PR #29 (only sketch.export_dxf took absent params) and /code-review (null still split the reads); seam=
-  // PilotCadOps.read; no_claim=none.
+  // DesignOps.read; no_claim=none.
   it("takes absent params as {} for every read", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     for (const d of DEFINITIONS.filter((x) => x.effects === "read-only")) {
       // A read with a required param (sketch.drawing_bounds' text) refuses {} as it refuses absent params.
@@ -214,9 +214,9 @@ describe("a read's reply and its published schema", () => {
   // additionalProperties false), including the constraint kinds whose rows carry extra fields (inside, circles);
   // fails_when=a report gains or renames a field and its definition's schema does not follow, so a schema-validating client
   // rejects a correct reply (the /ship outside review found inside and circles missing); why_new=the tests only compiled
-  // the schemas; seam=PilotCadOps.read and validate; no_claim=fields no sketch here produces (patterns, offsets).
+  // the schemas; seam=DesignOps.read and validate; no_claim=fields no sketch here produces (patterns, offsets).
   it("fits every read's real reply, circle distances included", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Plate" });
     must(ops.sketch.create({ plane: "XY", name: "Rings" }, meta(ops, "a sketch of circles")));
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a ring")));

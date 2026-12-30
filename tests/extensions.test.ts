@@ -5,7 +5,7 @@
 
 import { beforeAll, describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, valueChanges, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, valueChanges, type OpResult } from "../src/ops/cadops.js";
 import { REGISTRY, registerExtension, registryCount } from "../src/ops/commands/index.js";
 import { defineCommand, length, object } from "../src/lib/sdk.js";
 import { ANALYSE, AREA, PLATE, registerFixture } from "./extension-fixture.js";
@@ -13,11 +13,11 @@ import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 beforeAll(() => registerFixture());
 
-function volumes(ops: PilotCadOps): Record<string, number> {
+function volumes(ops: DesignOps): Record<string, number> {
   return Object.fromEntries(ops.getState().bodies.map((b) => [b.name, b.measures.volume_mm3!]));
 }
 
-function plate(ops: PilotCadOps, values: Record<string, unknown> = { width: 40, depth: 30, thickness: 5 }): OpResult {
+function plate(ops: DesignOps, values: Record<string, unknown> = { width: 40, depth: 30, thickness: 5 }): OpResult {
   return must(ops.execute(PLATE, values, meta(ops, "a plate")));
 }
 
@@ -50,9 +50,9 @@ describe("an extension step", () => {
   // Value: protects=an extension step lands its builder's steps as ordinary owned steps and itself last, records which
   // local name got which step id, builds the plate (40 × 30 × 5), and one undo takes all five entries back while redo
   // brings them; fails_when=generated steps are not owned, the step is replayed as a failed one, or undo takes only the
-  // last entry (the user's undo leaves a half-built plate); why_new=extension steps are new; seam=PilotCadOps.execute.
+  // last entry (the user's undo leaves a half-built plate); why_new=extension steps are new; seam=DesignOps.execute.
   it("lands its generated steps and itself as one change that undoes as one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = plate(ops);
     expect(Object.keys(r.generated!)).toEqual(["sketch", "outline", "finish", "body"]);
     expect(r.evaluation.status).toBe("ok");
@@ -72,9 +72,9 @@ describe("an extension step", () => {
   // (same step id, so a later step that names it keeps its reference), a new one lands, a vanished one is retracted,
   // and `changed.values` names the values that moved; the whole rebuild undoes as one; fails_when=every generated step
   // is retracted and landed again (ids change, references break), a step that did not change gets an amend, or
-  // changed.values is missing; why_new=rebuild is new; seam=PilotCadOps.amend.
+  // changed.values is missing; why_new=rebuild is new; seam=DesignOps.amend.
   it("rebuilds by difference when its values change", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const first = plate(ops);
     const before = ops.entries().length;
     const r = must(ops.amend(first.feature, { depth: 20 }, meta(ops, "a shallower plate")));
@@ -97,9 +97,9 @@ describe("an extension step", () => {
   // Value: protects=the steps an extension step owns are locked: an amend or retract of one is refused naming its
   // owner, while a retract of the extension step takes them all with it; fails_when=an agent edits a generated step
   // directly (the extension's next rebuild overwrites it silently), or retracting the extension step leaves its plate;
-  // why_new=the lock is new; seam=PilotCadOps.amend, retract.
+  // why_new=the lock is new; seam=DesignOps.amend, retract.
   it("locks the steps it owns, and takes them along when retracted", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = plate(ops);
     const body = r.generated!["body"]!;
     expect(refused(ops.amend(body, { distance: 9 }, meta(ops, "thicker by hand")), "Disabled").what).toContain(`extension step ${r.feature}`);
@@ -113,9 +113,9 @@ describe("an extension step", () => {
 
   // Value: protects=an extension step whose values or generated steps are refused lands nothing (schema refusal at the
   // pointer, a generated step that does not build rolls the unit back, revision unchanged); fails_when=a half-landed
-  // plate stays after a refusal, or the revision moved; why_new=units and rollback are new; seam=PilotCadOps.execute.
+  // plate stays after a refusal, or the revision moved; why_new=units and rollback are new; seam=DesignOps.execute.
   it("lands nothing when its values or a generated step are refused", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(refused(ops.execute(PLATE, { width: 40, depth: 30 }, meta(ops, "no thickness")), "BadParams").context["pointer"]).toBe("/thickness");
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch left open")));
     const revision = ops.getState().revision;
@@ -129,9 +129,9 @@ describe("an extension step", () => {
   // already amended is put back, the revision and the log are as before, and the values refused by the schema name the
   // amended step; fails_when=the rollback misses entries a rebuild appended before the refusal (a plate 20 deep while
   // its step still says 30), or the revision moves; why_new=only an extension step's first landing was refused, never a
-  // rebuild; seam=PilotCadOps.amend; no_claim=none beyond protects (the open sketch stands in for any later refusal).
+  // rebuild; seam=DesignOps.amend; no_claim=none beyond protects (the open sketch stands in for any later refusal).
   it("puts a rebuild refused part way back as it was", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const first = plate(ops);
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch left open")));
     const revision = ops.getState().revision;
@@ -166,7 +166,7 @@ describe("an extension step", () => {
         return [{ local: "s", command: "sketch.create", params: { plane: "XY" } }, { local: "f", command: "sketch.finish", params: {} }];
       },
     })] });
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("sketch.create", { plane: "XY" }, meta(ops, "the person's sketch")));
     must(ops.execute("sketch.finish", {}, meta(ops, "done")));
     const before = ops.foldedSteps().map((s) => s.stepId);
@@ -188,7 +188,7 @@ describe("an extension step", () => {
       id: "test.props/tag", effects: "mutating", summary: "Tags the design's project.", params: object({ a: length() }), result: object({}),
       build: () => [{ local: "p", command: "document.metadata.set", params: { key: "project", value: "Tagged" } }],
     })] });
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(refused(ops.execute("test.props/tag", { a: 1 }, meta(ops, "tag")), "EvaluationFailed").what).toContain("which is no NuoCAD step it may generate");
     expect(ops.getState().revision).toBe(0);
     expect(must(ops.read("document.metadata")) as { metadata: object }).toMatchObject({ metadata: {} });
@@ -207,7 +207,7 @@ describe("an extension step", () => {
       id, effects: "mutating", summary: "Adds a step that is no feature.", params: object({ a: length() }), result: object({}),
       build: () => [{ local: "r", command, params }],
     })] });
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(refused(ops.execute(id, { a: 1 }, meta(ops, "add")), "EvaluationFailed").what).toContain("which is no NuoCAD step it may generate");
     expect(ops.getState().revision).toBe(0);
   });
@@ -223,7 +223,7 @@ describe("an extension step", () => {
         return { ok: true, value: {} };
       },
     })] });
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("sketch.create", { plane: "XY" }, meta(ops, "sketch")));
     must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] }, meta(ops, "outline")));
     must(ops.read(id));
@@ -237,16 +237,16 @@ describe("an extension step", () => {
   // log holding an extension step saves and opens again building the same plate without running the builder;
   // fails_when=read ignores registered reads, the loader refuses the extension command or the unit/owner fields, or
   // opening runs the builder (a different extension version would change an opened design); why_new=extension reads
-  // and units in files are new; seam=parseLog, PilotCadOps.fromEntries.
+  // and units in files are new; seam=parseLog, DesignOps.fromEntries.
   it("answers its reads, and opens from a saved log as it was built", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = plate(ops);
     expect(must(ops.read(AREA, { step: r.feature }))).toEqual({ area_mm2: 1200 });
     expect(refused(ops.execute(ANALYSE, { step: r.feature }, meta(ops, "analyse")), "BadParams").context["expected"]).toContain("external tool");
     const text = serializeLog(ops.entries(), "2026-11-23T00:00:00.000Z");
     const parsed = parseLog(text, loadableCommands(), loadedParamsError);
     if (!parsed.ok) throw new Error(parsed.error.what);
-    const opened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    const opened = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
     expectClose(volumes(opened)["Plate"]!, 40 * 30 * 5);
     must(opened.undo(meta(opened, "undo after open")));
     expect(opened.foldedSteps()).toEqual([]);
@@ -268,9 +268,9 @@ describe("an extension step", () => {
 describe("batch", () => {
   // Value: protects=a batch lands its steps in order as one change, a step names what an earlier one made ($0), the
   // result lists each step's, and one undo takes the batch back; fails_when=references are not substituted, results
-  // are lost, or undo takes one step; why_new=batch is new; seam=PilotCadOps.batch.
+  // are lost, or undo takes one step; why_new=batch is new; seam=DesignOps.batch.
   it("lands its steps as one change, with references to earlier steps", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = must(ops.batch([
       { command: "sketch.create", params: { plane: "XY", name: "Base" }, intent: "a sketch" },
       { command: "sketch.rectangle.two_point", params: { sketch: "$0", p0: [0, 0], p1: [20, 10] } },
@@ -291,9 +291,9 @@ describe("batch", () => {
   // before it, the revision is unchanged, and the refusal names index, command, completed and rolled_back; malformed
   // steps (undo, a read, an unknown id, a forward reference) are refused before anything runs; a retry with the same
   // operationId answers the committed result; fails_when=a partial batch stays, or a retried batch lands twice;
-  // why_new=batch is new; seam=PilotCadOps.batch.
+  // why_new=batch is new; seam=DesignOps.batch.
   it("rolls back on the first step that fails, and refuses steps a batch cannot hold", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const e = refused(ops.batch([
       { command: "sketch.create", params: { plane: "XY" } },
       { command: "sketch.finish", params: {} },
@@ -319,10 +319,10 @@ describe("batch", () => {
   // rollback forgets the results and entries its steps committed (`<operationId>#<n>`); fails_when=a step's committed
   // result outlives the rollback (the retry's first steps are answered from it and land nothing, so the batch builds on
   // a sketch that is not there) or its entry's operationId stays spent (the retry is refused as a reused operationId);
-  // why_new=the rollback test sends no retry, and its batch's operationId is fresh; seam=PilotCadOps.batch;
+  // why_new=the rollback test sends no retry, and its batch's operationId is fresh; seam=DesignOps.batch;
   // no_claim=the MCP batch tool's mapping (tests/mcp-extensions.test.ts covers it).
   it("lands a batch sent again under its operationId after a rollback", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const tile = (distance: number) => [
       { command: "sketch.create", params: { plane: "XY" } },
       { command: "sketch.rectangle.two_point", params: { sketch: "$0", p0: [0, 0], p1: [10, 10] } },
@@ -342,23 +342,23 @@ describe("batch", () => {
   // from its log): get_operation answers committed at the batch's last revision, and a resend under it is refused, so
   // an agent that lost the answer never lands the batch twice; fails_when=only the entries' own ids
   // (`<operationId>#<n>`) are found, so the batch reads as unknown, which get_operation's description says may be sent
-  // again; why_new=every batch test keeps the runtime that ran it; seam=PilotCadOps.fromEntries; no_claim=none beyond
+  // again; why_new=every batch test keeps the runtime that ran it; seam=DesignOps.fromEntries; no_claim=none beyond
   // protects.
   it("keeps a batch's operationId spent after the design is opened again", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const steps = [{ command: "sketch.create", params: { plane: "XY" } }, { command: "sketch.finish", params: {} }];
     must(ops.batch(steps, { intent: "a sketch", expected_revision: 0, operationId: "tile" }));
     const parsed = parseLog(serializeLog(ops.entries(), "2026-11-23T00:00:00.000Z"), loadableCommands(), loadedParamsError);
     if (!parsed.ok) throw new Error(parsed.error.what);
-    const opened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    const opened = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
     expect(opened.getOperation("tile")).toEqual({ status: "committed", revision: 2 });
     expect(refused(opened.batch(steps, { intent: "a sketch", expected_revision: 2, operationId: "tile" }), "BadParams").context["pointer"]).toBe("/operationId");
   });
 
   // Value: protects=an extension step inside a batch shares the batch's unit, so the batch still undoes as one;
-  // fails_when=the inner unit replaces the outer one; why_new=nested units are new; seam=PilotCadOps.batch.
+  // fails_when=the inner unit replaces the outer one; why_new=nested units are new; seam=DesignOps.batch.
   it("holds an extension step in the same unit", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = must(ops.batch([{ command: PLATE, params: { width: 10, depth: 10, thickness: 1 } }], meta(ops, "a plate in a batch")));
     expect(new Set(ops.entries().map((e) => e.entry.unit))).toEqual(new Set([r.operationId]));
     must(ops.undo(meta(ops, "undo")));

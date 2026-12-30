@@ -6,12 +6,12 @@
 
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import type { ComponentListResult } from "../src/ops/commands/component.list.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
 /** A 10 × 10 × `h` box with its corner at `x` along X, in the active component. */
-function box(ops: PilotCadOps, name: string, x = 0, h = 10): OpResult {
+function box(ops: DesignOps, name: string, x = 0, h = 10): OpResult {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, `a sketch for ${name}`)));
   must(ops.sketch.rectangleTwoPoint({ p0: [x, 0], p1: [x + 10, 10] }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -19,23 +19,23 @@ function box(ops: PilotCadOps, name: string, x = 0, h = 10): OpResult {
 }
 
 /** Three boxes A, B and C side by side in the root. */
-function threeBoxes(): { ops: PilotCadOps; a: OpResult; b: OpResult; c: OpResult } {
-  const ops = new PilotCadOps(kernel, solver);
+function threeBoxes(): { ops: DesignOps; a: OpResult; b: OpResult; c: OpResult } {
+  const ops = new DesignOps(kernel, solver);
   const a = box(ops, "A", 0);
   const b = box(ops, "B", 20);
   const c = box(ops, "C", 40);
   return { ops, a, b, c };
 }
 
-const remove = (ops: PilotCadOps, bodies: unknown, intent = "remove bodies") => ops.execute("solid.remove", { bodies } as Record<string, unknown>, meta(ops, intent));
-const names = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name);
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const remove = (ops: DesignOps, bodies: unknown, intent = "remove bodies") => ops.execute("solid.remove", { bodies } as Record<string, unknown>, meta(ops, intent));
+const names = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name);
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
 
 /** A cold replay of the log as a file would hold it: serialised, parsed with the loader's checks, replayed. */
-function reopen(ops: PilotCadOps): PilotCadOps {
+function reopen(ops: DesignOps): DesignOps {
   const parsed = parseLog(serializeLog(ops.entries(), "2026-12-21T00:00:00.000Z"), loadableCommands(), loadedParamsError);
   if (!parsed.ok) throw new Error(parsed.error.what);
-  return PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+  return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
 }
 
 describe("solid.remove (PN1)", () => {
@@ -105,7 +105,7 @@ describe("solid.remove (PN1)", () => {
   // outside the active component, or lands in the body's component; why_new=PN1 needs it for Paste New's
   // "<body> External Remove"; seam=cadops removeBodiesError, replay buildBodies; no_claim=a remove inside a copy (PN2).
   it("removes a body of another component, and the step stays in its own", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "the motor part"))).component!;
     box(ops, "Housing");
     must(ops.component.activate({ component: "root" }, meta(ops, "back to the root")));
@@ -174,7 +174,7 @@ describe("solid.remove (PN1)", () => {
 });
 
 /** The decision the log's entries leave for `stepId`: the last amend's that records one, else the op's. */
-function decidedOf(ops: PilotCadOps, stepId: string): unknown {
+function decidedOf(ops: DesignOps, stepId: string): unknown {
   let d: unknown;
   for (const { entry: e } of ops.entries()) if ((e.kind === "op" || e.kind === "amend") && e.stepId === stepId && "decided" in e && e.decided !== undefined) d = e.decided;
   return d;

@@ -1,25 +1,25 @@
 // Trim at a tangent point, and fillets and chamfers of the corners sketch.fillet and the chamfers took no corner from
 // before: lines that share no end, a radius that uses up a whole line, and corners with an arc. Ported from solidcraft's
 // crates/engine/src/cmd/sketch_modify.rs (cut_points, meet_lines, fillet_corner, round_corner) at 578451de, against its
-// sketch_modify_tests.rs and sketch_corner_tests.rs, called through PilotCadOps as an agent would.
+// sketch_modify_tests.rs and sketch_corner_tests.rs, called through DesignOps as an agent would.
 
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { meetLines, weldCorner } from "../src/sketch/corners.js";
 import { addArc, addConstraint, addLineAt, emptySketch, type SketchCurve, type SketchModel } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const pos = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
-const curve = (ops: PilotCadOps, id: string) => view(ops).curves.find((c) => c.id === id);
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const pos = (ops: DesignOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
+const curve = (ops: DesignOps, id: string) => view(ops).curves.find((c) => c.id === id);
 
 describe("sketch.trim at a tangent point", () => {
   // Value: protects=upstream trim_cuts_a_line_at_its_tangent_point_on_a_circle (#5074): lines the solver made tangent to
@@ -49,21 +49,21 @@ describe("sketch.trim at a tangent point", () => {
 });
 
 /** The open sketch's profiles' areas, exactly (profiles.ts), smallest first. */
-function areas(ops: PilotCadOps): number[] {
+function areas(ops: DesignOps): number[] {
   const v = view(ops);
   const m = { points: v.points.map((p) => ({ ...p, pos: [...p.pos] as Vec2 })), curves: [...v.curves], constraints: [...v.constraints], counters: {} } as unknown as SketchModel;
   return findProfiles(m).profiles.map((p) => p.area).sort((a, b) => a - b);
 }
 const near = (q: Vec2, x: number, y: number) => Math.hypot(q[0] - x, q[1] - y) < 1e-6;
-const lineEnds = (ops: PilotCadOps, id: string): [Vec2, Vec2] => {
+const lineEnds = (ops: DesignOps, id: string): [Vec2, Vec2] => {
   const c = curve(ops, id) as { type: string; start: string; end: string };
   expect(c.type, id).toBe("line");
   return [pos(ops, c.start), pos(ops, c.end)];
 };
-const arcs = (ops: PilotCadOps) => view(ops).curves.filter((c): c is Extract<SketchCurve, { type: "arc" }> => c.type === "arc");
-const radiusOf = (ops: PilotCadOps, a: Extract<SketchCurve, { type: "arc" }>) => Math.hypot(pos(ops, a.start)[0] - pos(ops, a.center)[0], pos(ops, a.start)[1] - pos(ops, a.center)[1]);
+const arcs = (ops: DesignOps) => view(ops).curves.filter((c): c is Extract<SketchCurve, { type: "arc" }> => c.type === "arc");
+const radiusOf = (ops: DesignOps, a: Extract<SketchCurve, { type: "arc" }>) => Math.hypot(pos(ops, a.start)[0] - pos(ops, a.center)[0], pos(ops, a.start)[1] - pos(ops, a.center)[1]);
 const created = (r: OpResult) => r.created?.curves ?? [];
-const solvedOk = (ops: PilotCadOps) => view(ops).report.status === "ok";
+const solvedOk = (ops: DesignOps) => view(ops).report.status === "ok";
 
 describe("sketch.fillet and the chamfers of two lines that share no end", () => {
   // Value: protects=upstream a_fillet_or_chamfer_brings_two_separate_lines_to_where_they_meet: lines stopping short of
@@ -72,7 +72,7 @@ describe("sketch.fillet and the chamfers of two lines that share no end", () => 
   // and a dimensioned length, changing nothing; fails_when=a corner of two separate lines is refused (NuoCAD before this
   // port) or the wrong end moves; why_new=TODOS "Continue the UI port" (1); seam=solver; no_claim=expression-placed ends.
   it("brings two separate lines to where they meet, then rounds or cuts the corner", () => {
-    const lines = (ops: PilotCadOps, a: [Vec2, Vec2], b: [Vec2, Vec2]) => [a, b].map((pts) => created(must(ops.sketch.line({ points: pts, connect: false }, meta(ops, "a line"))))[0]!) as [string, string];
+    const lines = (ops: DesignOps, a: [Vec2, Vec2], b: [Vec2, Vec2]) => [a, b].map((pts) => created(must(ops.sketch.line({ points: pts, connect: false }, meta(ops, "a line"))))[0]!) as [string, string];
     for (const [a, b] of [[[[0, 0], [10, 0]], [[20, 5], [20, 20]]], [[[0, 0], [24, 0]], [[20, -4], [20, 20]]]] as [[Vec2, Vec2], [Vec2, Vec2]][]) {
       const ops = open();
       const [la, lb] = lines(ops, a, b);
@@ -421,7 +421,7 @@ describe("weldCorner", () => {
 
 // Upstream #37297 and #35437: the sketches and the wording of its sketch_modify_tests.rs and sketch_corner_tests.rs.
 describe("a refused corner of sketch.fillet and the chamfers says why", () => {
-  const cuts = (ops: PilotCadOps) => [
+  const cuts = (ops: DesignOps) => [
     (corner: object) => ops.sketch.fillet({ ...corner, radius: 2 } as Parameters<typeof ops.sketch.fillet>[0], meta(ops, "round it")),
     (corner: object) => ops.sketch.chamferEqualDistance({ ...corner, distance: 2 } as Parameters<typeof ops.sketch.chamferEqualDistance>[0], meta(ops, "cut it")),
   ];

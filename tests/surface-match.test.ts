@@ -6,7 +6,7 @@
 // (kernel faceFillOrder), so upstream's g2 and g3 oracles are refused by name instead.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { Result } from "../src/ops/errors.js";
@@ -16,8 +16,8 @@ import { expectClose, kernel, meta, must, reopened, solver } from "./support.js"
 
 const R_TARGET = 10, R_SHEET = 11, HEIGHT = 30, SPAN = 0.6;
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
-const topology = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const topology = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
 const sub = (a: readonly number[], b: readonly number[]): Vec3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
 const scale = (v: readonly number[], k: number): Vec3 => [v[0]! * k, v[1]! * k, v[2]! * k];
 const len = (v: readonly number[]) => Math.hypot(v[0]!, v[1]!, v[2]!);
@@ -31,7 +31,7 @@ function refusal(r: Result<unknown>, code = "BadParams"): string {
 }
 
 /** An arc of radius `r` round the Z axis from angle `a0` over `sweep` radians, extruded 30 up into a sheet; its step. */
-function sheet(ops: PilotCadOps, r: number, a0: number, sweep: number, name: string): string {
+function sheet(ops: DesignOps, r: number, a0: number, sweep: number, name: string): string {
   must(ops.sketch.create({ plane: "XY", name: `${name} arc` }, meta(ops, `${name}'s arc`)));
   const arc = must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [r * Math.cos(a0), r * Math.sin(a0)], sweep: (sweep * 180) / Math.PI }, meta(ops, "the arc")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -41,7 +41,7 @@ function sheet(ops: PilotCadOps, r: number, a0: number, sweep: number, name: str
 /** The wall a sheet is matched to (radius 10, from 0.8 rad below the X axis up to it), and the sheet (radius 11, from
  *  the X axis 0.6 rad round): upstream's cylinder_and_picks and sheet_and_pick, the wall's seam line its straight edge
  *  on the X axis. */
-function wallAndSheet(ops: PilotCadOps): { wall: string; skirt: string; seam: { step: string; role: string } } {
+function wallAndSheet(ops: DesignOps): { wall: string; skirt: string; seam: { step: string; role: string } } {
   const wall = sheet(ops, R_TARGET, -0.8, 0.8, "Wall");
   const skirt = sheet(ops, R_SHEET, 0, SPAN, "Skirt");
   const edge = topology(ops, wall).edges.find((e) => len(sub(e.midpoint, [R_TARGET, 0, HEIGHT / 2])) < 1e-6)!;
@@ -49,7 +49,7 @@ function wallAndSheet(ops: PilotCadOps): { wall: string; skirt: string; seam: { 
 }
 
 /** Where the plane z = 15 cuts `name`: its points, from the end on the X axis round to the far end. */
-function midSection(ops: PilotCadOps, name: string): Vec3[] {
+function midSection(ops: DesignOps, name: string): Vec3[] {
   const body = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!.body;
   const curves = kernel.section(body, { origin: [0, 0, HEIGHT / 2], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
   expect(curves).toHaveLength(1);
@@ -78,10 +78,10 @@ describe("surface.match", () => {
   // wall's edge, leaves along the wall's tangent plane, the far side stays on the original edge, the interior stays
   // near the original sheet, the body keeps its name and roles; undo, redo and a fresh replay follow; fails_when=the
   // wrong side is moved, the seam is a crease, the normal is turned against the wall's, or the face is written into the
-  // source step's body; why_new=T5 of the surfaces plan; seam=ReplicadKernel.matchSurface through PilotCadOps;
+  // source step's body; why_new=T5 of the surfaces plan; seam=ReplicadKernel.matchSurface through DesignOps;
   // no_claim=upstream's g2 and g3 curvature oracles (refused here) and its exact interior stray (OCCT's filling).
   it("meets a wall's edge along its tangent plane, the far side kept", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { skirt, seam } = wallAndSheet(ops);
     const before = measures(ops, "Skirt");
     const r = must(ops.surface.match({ body: "Skirt", target: "Wall", edges: [seam] }, meta(ops, "match the skirt to the wall")));
@@ -121,7 +121,7 @@ describe("surface.match", () => {
 
   // Upstream a_stitch_kept_a_surface_is_matched_as_one (#35179), on a tent of two faces.
   it("says how many other faces of the body go", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { seam } = wallAndSheet(ops);
     must(ops.sketch.create({ plane: "XY", name: "Fence" }, meta(ops, "a fence")));
     const line = must(ops.sketch.line({ points: [[11, 0], [11, 8], [30, 8]] }, meta(ops, "two walls")));
@@ -139,7 +139,7 @@ describe("surface.match", () => {
   // fails_when=the supply check is skipped and the fill picks one face's normal at random; why_new=T5; seam=kernel
   // matchSurfaceShapes' supply check; no_claim=the curvature-jump case (g2 is refused before it is reached).
   it("refuses a target whose faces part company along the edge", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sheet(ops, R_SHEET, 0, SPAN, "Skirt");
     // A square block stood on its corner at x = 10 on the X axis, its sides running off at 45° and 135°: the sheet would
     // leave that corner edge between the two, and both faces meeting there square hold that direction.
@@ -155,9 +155,9 @@ describe("surface.match", () => {
   // Value: protects=what match does not take is refused by name before anything is built, and nothing lands;
   // fails_when=g2 or g3 reaches OCCT's raw "continuity is not G0 G1 or G2", a solid is rebuilt, a body is matched to
   // itself, an edge of another body or a second face slips through; why_new=T5 (owner decision 2026-12-20: a parameter
-  // OCCT cannot build is refused by name); seam=surfaceToolParamsError, PilotCadOps.matchOp, matchBodiesError.
+  // OCCT cannot build is refused by name); seam=surfaceToolParamsError, DesignOps.matchOp, matchBodiesError.
   it("refuses what it cannot match", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { skirt, seam } = wallAndSheet(ops);
     const head = ops.entries().length;
     const no = (p: Record<string, unknown>) => refusal(ops.surface.match({ body: "Skirt", target: "Wall", edges: [seam], ...p } as never, meta(ops, "no")));
@@ -185,7 +185,7 @@ describe("surface.match", () => {
 });
 
 /** A sketch on `plane` with a rectangle or a circle, finished; its step. */
-function outline(ops: PilotCadOps, name: string, shape: { rect: [[number, number], [number, number]] } | { circle: [number, number, number] }): string {
+function outline(ops: DesignOps, name: string, shape: { rect: [[number, number], [number, number]] } | { circle: [number, number, number] }): string {
   const step = must(ops.sketch.create({ plane: "XY", name }, meta(ops, name))).feature;
   if ("rect" in shape) must(ops.sketch.rectangleTwoPoint({ p0: shape.rect[0], p1: shape.rect[1] }, meta(ops, "a rectangle")));
   else must(ops.sketch.circleCenter({ center: [shape.circle[0], shape.circle[1]], radius: shape.circle[2] }, meta(ops, "a circle")));
@@ -194,13 +194,13 @@ function outline(ops: PilotCadOps, name: string, shape: { rect: [[number, number
 }
 
 /** The 20 × 20 plate `A` in XY, trimmed by `cut` (the part at [2, 15, 0] kept). */
-function plate(ops: PilotCadOps, cut?: Parameters<typeof outline>[2]): void {
+function plate(ops: DesignOps, cut?: Parameters<typeof outline>[2]): void {
   must(ops.surface.patch({ sketch: outline(ops, "Plate sketch", { rect: [[0, 0], [20, 20]] }), name: "A" }, meta(ops, "a plate")));
   if (cut) must(ops.surface.trim({ body: "A", curves: { sketch: outline(ops, "Cut sketch", cut) }, keep: [[2, 15, 0]] }, meta(ops, "cut")));
 }
 
 /** A sheet `Tg` standing on the line `points` of `plane`, `distance` out of it, and the edge of it at `at`. */
-function standing(ops: PilotCadOps, plane: "XY" | "XZ", points: [number, number][], distance: number, at: Vec3): { step: string; role: string } {
+function standing(ops: DesignOps, plane: "XY" | "XZ", points: [number, number][], distance: number, at: Vec3): { step: string; role: string } {
   must(ops.sketch.create({ plane, name: "Target sketch" }, meta(ops, "the target's sketch")));
   const line = must(ops.sketch.line({ points }, meta(ops, "its line")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -208,16 +208,16 @@ function standing(ops: PilotCadOps, plane: "XY" | "XZ", points: [number, number]
 }
 
 /** A flat target `Tg`, the rectangle from `p0` to `p1`, and the edge of it at `at`. */
-function flatTarget(ops: PilotCadOps, p0: [number, number], p1: [number, number], at: Vec3): { step: string; role: string } {
+function flatTarget(ops: DesignOps, p0: [number, number], p1: [number, number], at: Vec3): { step: string; role: string } {
   return edgeAt(ops, must(ops.surface.patch({ sketch: outline(ops, "Target sketch", { rect: [p0, p1] }), name: "Tg" }, meta(ops, "the target"))).feature, at);
 }
 
-function edgeAt(ops: PilotCadOps, step: string, at: Vec3): { step: string; role: string } {
+function edgeAt(ops: DesignOps, step: string, at: Vec3): { step: string; role: string } {
   return { step, role: topology(ops, step).edges.find((e) => len(sub(e.midpoint, at)) < 1e-6)!.role };
 }
 
 /** The design as it was saved before a match kept the face's cuts and told its side by the way it runs. */
-const savedBefore = (ops: PilotCadOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_cuts":true,"keeps_faces":true/g, "") });
+const savedBefore = (ops: DesignOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_cuts":true,"keeps_faces":true/g, "") });
 
 // Upstream's matchsurf.rs keep_holes and keep_side_trims (#34649, issues #34058 and #34302).
 describe("surface.match on a face that was cut", () => {
@@ -228,7 +228,7 @@ describe("surface.match on a face that was cut", () => {
       [{ circle: [10, 10, 3] }, 500 - 9 * Math.PI, 5],
       [{ rect: [[8, -1], [12, 4]] }, 484, 8],
     ] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       plate(ops, cut as Parameters<typeof outline>[2]);
       const before = must(ops.inspect.measure({ body: "A" })).bodies[0]!.measures.area_mm2;
       expectClose(before, area - 100, 1e-9);
@@ -254,7 +254,7 @@ describe("surface.match on a face that was cut", () => {
     // hole is cut at each of its points' feet there.
     const area: Record<string, number> = {};
     for (const [name, cut] of [["plain", undefined], ["hole", { circle: [10, 10, 3] }], ["notch", { rect: [[8, -1], [12, 4]] }]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       plate(ops, cut as Parameters<typeof outline>[2]);
       const edge = standing(ops, "XZ", [[25, 0], [35, -10]], 20, [25, 10, 0]);
       const step = must(ops.surface.match({ body: "A", target: "Tg", edges: [edge] }, meta(ops, "matched"))).feature;
@@ -277,7 +277,7 @@ describe("surface.match on a face that was cut", () => {
       [{ rect: [[13, 13], [17, 17]] }, [15, 0], [35, 20], [15, 10, 0], /a hole of the face does not fit on the matched surface: dropped onto it, it crosses the surface's boundary or another hole. Remove it with Untrim/],
       [{ rect: [[8, -1], [12, 4]] }, [25, 5], [35, 15], [25, 10, 0], /a trim along a side of the face does not fit on the matched surface: the rebuilt side no longer runs through its ends/],
     ] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       plate(ops, cut as unknown as Parameters<typeof outline>[2]);
       const edge = flatTarget(ops, [...p0], [...p1], at);
       expect(refusal(ops.surface.match({ body: "A", target: "Tg", edges: [edge] }, meta(ops, "no place")))).toMatch(why);
@@ -289,7 +289,7 @@ describe("surface.match on a face that was cut", () => {
 describe("the side a match moves", () => {
   /** A sheet standing on the line x = `x` from y = −5 to 25, matched by its top edge, 3 above the plate. */
   const crossing = (x: number) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     plate(ops);
     const edge = standing(ops, "XY", [[x, -5], [x, 25]], 3, [x, 10, 3]);
     return { ops, made: ops.surface.match({ body: "A", target: "Tg", edges: [edge] }, meta(ops, "matched")) };
@@ -349,7 +349,7 @@ describe("the side a match moves", () => {
 });
 
 /** A sheet `w` wide and 10 high on `plane`, its first corner at `at`. */
-function square(ops: PilotCadOps, name: string, plane: string, w = 10, at: [number, number] = [0, 0]): string {
+function square(ops: DesignOps, name: string, plane: string, w = 10, at: [number, number] = [0, 0]): string {
   const sketch = must(ops.sketch.create({ plane, name: `${name} sketch` }, meta(ops, `${name}'s sketch`))).feature;
   must(ops.sketch.rectangleTwoPoint({ p0: at, p1: [at[0] + w, at[1] + 10] }, meta(ops, "a rectangle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -357,11 +357,11 @@ function square(ops: PilotCadOps, name: string, plane: string, w = 10, at: [numb
 }
 
 type Ref = { step: string; role: string };
-interface TwoFaces { readonly ops: PilotCadOps; readonly sheet: string; readonly floor: Ref; readonly upright: Ref; readonly edge: Ref; readonly target: string }
+interface TwoFaces { readonly ops: DesignOps; readonly sheet: string; readonly floor: Ref; readonly upright: Ref; readonly edge: Ref; readonly target: string }
 
 /** Upstream floor_and_upright: the sheet `A` of the 10 × 10 floor in XY and an upright 10 × 10 face at x = `at`, stitched
  *  (200 mm²), and the coplanar sheet `Tg` over x 15 to 30, whose edge x = 15 a match picks. */
-function floorAndUpright(at = 0, ops = new PilotCadOps(kernel, solver)): TwoFaces {
+function floorAndUpright(at = 0, ops = new DesignOps(kernel, solver)): TwoFaces {
   square(ops, "A", "XY");
   const plane = at === 0 ? "YZ" : must(ops.execute("construct.plane.offset", { base: "YZ", offset: at }, meta(ops, "the upright's plane"))).feature;
   square(ops, "B", plane);
@@ -372,10 +372,10 @@ function floorAndUpright(at = 0, ops = new PilotCadOps(kernel, solver)): TwoFace
 }
 
 const matchFloor = ({ ops, floor, edge }: TwoFaces, more: { keep_other_faces?: boolean } = {}) => must(ops.surface.match({ body: "A", faces: [floor], target: "Tg", edges: [edge], order: "g1", ...more }, meta(ops, "the floor onto Tg")));
-const size = (ops: PilotCadOps, name = "A") => [Number(measures(ops, name).area_mm2.toFixed(6)), measures(ops, name).edges];
-const warned = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.warning;
+const size = (ops: DesignOps, name = "A") => [Number(measures(ops, name).area_mm2.toFixed(6)), measures(ops, name).edges];
+const warned = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.warning;
 /** The design as saved before a match kept the sheet's other faces. */
-const beforeKeeping = (ops: PilotCadOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_faces":true/g, "") });
+const beforeKeeping = (ops: DesignOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_faces":true/g, "") });
 
 // Upstream's crates/engine/src/cmd/surface_match.rs at ca999a7d (#36298). The kernel's cases are in tests/match-sheet.test.ts.
 describe("surface.match on a sheet of several faces", () => {
@@ -403,7 +403,7 @@ describe("surface.match on a sheet of several faces", () => {
     const two = floorAndUpright(), { ops, sheet, upright } = two;
     const looked = must(ops.appearance.assign({ faces: [[0, 5, 5]], color: "#ff0000" }, meta(ops, "the upright red"))).feature;
     const made = matchFloor(two);
-    const red = (o: PilotCadOps) => {
+    const red = (o: DesignOps) => {
       const { faces } = (must(o.appearance.list({ body: "A" })) as { body: { faces: { face: number; appearance: { color: string } }[] } }).body;
       const at = o.displayBodies().find((b) => b.name === "A")!.topology!.faces.find((f) => f.role === upright.role)!.index;
       expect(faces.map((f) => [f.face, f.appearance.color])).toEqual([[at, "#ff0000"]]);
@@ -411,7 +411,7 @@ describe("surface.match on a sheet of several faces", () => {
     red(ops);
     // Thickened to a solid (NuoCAD rounds the edges of a solid), the upright's far corner edge rounded: (1 − π/4) r² · 1.
     const thick = must(ops.surface.thicken({ bodies: ["A"], thickness: 1, name: "Thick" }, meta(ops, "1 mm thick"))).feature;
-    const volume = (o: PilotCadOps) => measures(o, "Thick").volume_mm3!;
+    const volume = (o: DesignOps) => measures(o, "Thick").volume_mm3!;
     const plain = volume(ops);
     expect(Math.abs(plain - 250)).toBeLessThan(10.001);
     const tip = topology(ops, thick).edges.filter((e) => Math.abs(e.midpoint[1]) < 1e-6 && Math.abs(e.midpoint[2] - 10) < 1e-6);
@@ -441,7 +441,7 @@ describe("surface.match on a sheet of several faces", () => {
     for (const [keep, area] of [[undefined, 250], [true, 250], [false, 150]] as const) {
       const two = floorAndUpright(), { ops } = two;
       const { feature } = matchFloor(two, keep === undefined ? {} : { keep_other_faces: keep });
-      const is = (o: PilotCadOps) => {
+      const is = (o: DesignOps) => {
         expect(size(o)[0]).toBe(area);
         expect(/loses its other faces \(1\)/.test(warned(o, feature) ?? "")).toBe(area < 200);
       };
@@ -485,7 +485,7 @@ describe("surface.match on a sheet of several faces", () => {
 
   // Upstream surface_match_keeps_the_sheets_other_faces_in_a_moved_component; a copy is made as its match was.
   it("keeps them in a component that was moved, and in its copy as the original has them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     const two = floorAndUpright(0, ops);
     must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
@@ -493,7 +493,7 @@ describe("surface.match on a sheet of several faces", () => {
     must(ops.component.activate({ component: part }, meta(ops, "the part")));
     expect(matchFloor(two).warnings ?? []).toEqual([]);
     must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
-    const sizes = (o: PilotCadOps) => o.getState().bodies.filter((b) => b.measures.faces === 2 || Math.abs(b.measures.area_mm2 - 150) > 1e-3).map((b) => [Number(b.measures.area_mm2.toFixed(3)), b.measures.faces]);
+    const sizes = (o: DesignOps) => o.getState().bodies.filter((b) => b.measures.faces === 2 || Math.abs(b.measures.area_mm2 - 150) > 1e-3).map((b) => [Number(b.measures.area_mm2.toFixed(3)), b.measures.faces]);
     expect(sizes(ops)).toEqual([[250, 2]]);
     const old = beforeKeeping(ops);
     must(ops.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(ops, "a copy")));
@@ -505,7 +505,7 @@ describe("surface.match on a sheet of several faces", () => {
 
   it("leaves a surface body where it closes the sheet, its faces facing outwards", () => {
     for (const down of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const rim = outline(ops, "Rim", { rect: [[0, 0], [10, 10]] });
       must(ops.surface.extrude({ sketch: rim, distance: 10, name: "A" } as never, meta(ops, "four walls")));
       square(ops, "Floor", "XY");

@@ -36,7 +36,7 @@ it imports types, and the code listed under "Code the UI shares with the runtime
 ## Why the kernel seam is not the boundary
 
 - `GeometryKernel` (`src/kernel/types.ts`) and `SketchSolver` (`src/sketch/solver.ts`) are
-  synchronous, and `PilotCadOps` calls them synchronously. A network hop there makes every
+  synchronous, and `DesignOps` calls them synchronously. A network hop there makes every
   operation above it asynchronous.
 - A `Body` is a pointer into the WASM heap. It cannot cross a process boundary without
   serialising the shape.
@@ -100,7 +100,7 @@ imports, not from a build.
 
 Measured 2026-11-21 under Node 24.22 on an Apple M5 Pro with a throwaway script (not committed).
 The script wrapped every kernel and solver method to add up the time inside them and drove
-`PilotCadOps` as the tests do. Ranges are the first and a later run in the same process.
+`DesignOps` as the tests do. Ranges are the first and a later run in the same process.
 
 | Step | Total | In the kernel or solver | In TypeScript |
 |---|---|---|---|

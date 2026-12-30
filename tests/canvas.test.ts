@@ -1,11 +1,11 @@
 // Canvases, plan scans P3 (docs/plans/2026-12-13-plan-scans.md): canvas.insert, canvas.edit, canvas.frame_sketch,
 // canvas.calibrate, canvas.straighten and canvas.delete, ported from solidcraft crates/engine/src/cmd/sketch_canvas.rs
 // and crates/doc/src/canvas.rs at 54dafd856a4ca349dfce7ece7446447405a3a761. The cases are upstream's tests (names cited)
-// called through PilotCadOps as an agent would, with upstream's values and the tolerances named; and NuoCAD's own: image
+// called through DesignOps as an agent would, with upstream's values and the tolerances named; and NuoCAD's own: image
 // headers that lie, the asset store, amend, a fresh replay of the log, and a save and reopen through the project file.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { canvasImage, frameCorners, imageInfo, isSvg, MAX_CANVAS_BYTES, MAX_CANVAS_PIXELS, straightenTurn, wrapAngle, type CanvasView } from "../src/ops/canvas.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { assetsOf, readDesignFile, writeProject, newProject } from "../src/project/container.js";
@@ -29,19 +29,19 @@ const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 
 const near = (a: Vec3, b: readonly number[], tol = 1e-6) => Math.hypot(a[0] - b[0]!, a[1] - b[1]!, a[2] - b[2]!) < tol;
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
-function fresh(): PilotCadOps {
-  return new PilotCadOps(kernel, solver);
+function fresh(): DesignOps {
+  return new DesignOps(kernel, solver);
 }
 
 /** An image asset in `ops` (PNG w × h): its name. */
-function asset(ops: PilotCadOps, w: number, h: number, salt = 0): string {
+function asset(ops: DesignOps, w: number, h: number, salt = 0): string {
   return must(ops.addAsset(png(w, h, salt))).asset;
 }
 
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<PilotCadOps["execute"]>;
-const insert = (ops: PilotCadOps, params: Record<string, unknown>): OpResult => must(run(ops, "canvas.insert", params));
-const canvases = (ops: PilotCadOps): CanvasView[] => ops.getState().canvases as CanvasView[];
-const canvas = (ops: PilotCadOps, id: string): CanvasView => canvases(ops).find((c) => c.id === id)!;
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<DesignOps["execute"]>;
+const insert = (ops: DesignOps, params: Record<string, unknown>): OpResult => must(run(ops, "canvas.insert", params));
+const canvases = (ops: DesignOps): CanvasView[] => ops.getState().canvases as CanvasView[];
+const canvas = (ops: DesignOps, id: string): CanvasView => canvases(ops).find((c) => c.id === id)!;
 
 describe("image headers (upstream image_info)", () => {
   // Value: protects=the format and size an inserted image records, read from its header before any decode;
@@ -152,7 +152,7 @@ describe("canvas.insert", () => {
     ] as const) {
       const ops = fresh();
       insert(ops, { path: asset(ops, 40, 20), plane: name, width: 40, center: [3, 5] });
-      const check = (o: PilotCadOps) => {
+      const check = (o: DesignOps) => {
         const v = canvases(o)[0]!;
         const [bl, br, tr, tl] = v.corners;
         expect(near(sub(br, bl), right.map((x) => x * 40)), `${name}: text reads left to right`).toBe(true);
@@ -162,7 +162,7 @@ describe("canvas.insert", () => {
       };
       check(ops);
       // A fresh replay of the log, with no assets: the step recorded the image's size.
-      check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry)));
+      check(DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry)));
     }
   });
 
@@ -172,7 +172,7 @@ describe("canvas.insert", () => {
       for (const flip of [false, true]) {
         const ops = fresh();
         const r = insert(ops, { path: asset(ops, 40, 20), plane: "XZ", offset: 7, at: [3, 7, 5], width: 40, flip, frame });
-        const check = (o: PilotCadOps) => {
+        const check = (o: DesignOps) => {
           const v = canvases(o)[0]!;
           expect(v.anchored).toBe(frame);
           const [bl, br, tr, tl] = v.corners;
@@ -182,7 +182,7 @@ describe("canvas.insert", () => {
         };
         check(ops);
         expect(r.frame !== undefined).toBe(frame);
-        check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
+        check(DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
         must(ops.undo(meta(ops, "undo")));
         expect(canvases(ops)).toEqual([]);
         expect(ops.getState().steps.filter((s) => s.status !== "retracted"), "the frame is part of the same undo step").toEqual([]);
@@ -345,7 +345,7 @@ describe("canvas.edit, calibrate, straighten and delete", () => {
 describe("anchored canvases", () => {
   /** A finished sketch on XY with a 40 × 20 rectangle from the origin (its corner tied there) whose bottom is
    *  dimensioned: its corner point ids by position. */
-  function sketchWithRectangle(ops: PilotCadOps) {
+  function sketchWithRectangle(ops: DesignOps) {
     const sketch = must(ops.sketch.create({ plane: "XY", name: "Frame" }, meta(ops, "a sketch"))).feature;
     const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));
     const view = ops.sketches().find((k) => k.stepId === sketch)!;
@@ -487,14 +487,14 @@ describe("canvases on faces (upstream canvases_on_faces_follow_geometry_edits_an
   // (canvas UI port): the Canvas tool places on faces; seam=replay.ts locateFace; no_claim=upstream's `fixed` faces.
   /** Upstream's Block (40 × 30, 10 high) with Face on its top and Offset 2 mm above it; NuoCAD has no parameters, so
    *  the height changes by an amend of the extrude. */
-  function block(ops: PilotCadOps) {
+  function block(ops: DesignOps) {
     const made = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
     const top = { face: { step: made.feature, role: "top" } };
     const face = insert(ops, { path: asset(ops, 40, 20), plane: top, name: "Face", width: 20 }).feature;
     const offset = insert(ops, { path: asset(ops, 40, 20, 1), plane: top, offset: 2, name: "Offset", width: 20 }).feature;
     return { block: made.feature, face, offset };
   }
-  const zs = (ops: PilotCadOps) => Object.fromEntries(canvases(ops).map((c) => [c.name, c.corners.map((k) => k[2])]));
+  const zs = (ops: DesignOps) => Object.fromEntries(canvases(ops).map((c) => [c.name, c.corners.map((k) => k[2])]));
 
   it("lies on the face, centred inside it, and follows the face through an amend, undo, redo and a fresh replay", () => {
     const ops = fresh();
@@ -511,7 +511,7 @@ describe("canvases on faces (upstream canvases_on_faces_follow_geometry_edits_an
     expect(zs(ops)["Face"]).toEqual([10, 10, 10, 10]);
     must(ops.redo(meta(ops, "again")));
     expect(zs(ops)["Face"]).toEqual([14, 14, 14, 14]);
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
     expect(canvases(again)).toEqual(canvases(ops));
   });
 
@@ -592,7 +592,7 @@ describe("selection.delete of canvases (upstream delete.rs `canvases`)", () => {
 
 describe("canvas steps in the log", () => {
   /** A design with every canvas command, two images, an anchor and a rename. */
-  function design(ops: PilotCadOps) {
+  function design(ops: DesignOps) {
     const a = asset(ops, 400, 200), b = must(ops.addAsset(JPEG)).asset;
     const one = insert(ops, { path: a, plane: "YZ", width: 80, center: [5, 5] }).feature;
     const two = insert(ops, { path: b, plane: "XY", width: 30, name: "Photo" }).feature;
@@ -609,7 +609,7 @@ describe("canvas steps in the log", () => {
     const ops = fresh();
     design(ops);
     expect(ops.getState().bodies).toEqual([]);
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
     expect(canvases(again)).toEqual(canvases(ops));
     expect(compareFingerprints(fingerprint(ops), fingerprint(again))).toEqual([]);
     expect(fingerprint(ops).canvases).toHaveLength(2);

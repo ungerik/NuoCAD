@@ -201,7 +201,7 @@ export type Request =
   | { readonly kind: "snapshot"; readonly refresh?: boolean }
   /** The document's state alone (getState): what a snapshot holds without the sketches, bodies and meshes drawn. */
   | { readonly kind: "state" }
-  /** The log's entries after revision `since` (default 0), at most `limit` (PilotCadOps.history). */
+  /** The log's entries after revision `since` (default 0), at most `limit` (DesignOps.history). */
   | { readonly kind: "history"; readonly since?: number; readonly limit?: number }
   /** What became of a mutation sent with `operationId`: committed (with its result while it is kept), or unknown. */
   | { readonly kind: "operation"; readonly operationId: string }

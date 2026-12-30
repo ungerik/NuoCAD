@@ -6,10 +6,10 @@
 // Usage: bun scripts/bench-sketch-edit.ts
 
 import { chosenKernel } from "../src/runtime/chosen.js";
-import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
+import { DesignOps, type Meta } from "../src/ops/cadops.js";
 import { initSketchSolver } from "../src/sketch/load-solver.js";
 
-const ops = new PilotCadOps(await chosenKernel(), await initSketchSolver());
+const ops = new DesignOps(await chosenKernel(), await initSketchSolver());
 let n = 0;
 const meta = (intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `bench-${++n}` });
 const must = <T>(r: { ok: true; value: T } | { ok: false; error: { what: string } }): T => {

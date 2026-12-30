@@ -5,19 +5,19 @@
 // Deleting the import's component keeps the import whole while the bracket uses it (decision 63).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A STEP file of a motor: Housing 40 × 40 × `h` (faces f1 to f6, f6 on top) and a Shaft 10 × 10 × 10 on its top. */
 function motorStep(h: number): string {
-  const src = new PilotCadOps(kernel, solver);
+  const src = new DesignOps(kernel, solver);
   box(src, { p0: [0, 0], p1: [40, 40], distance: h, name: "Housing" });
   box(src, { p0: [15, 15], p1: [25, 25], distance: 10, name: "Shaft", plane: { origin: [0, 0, h], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } as never });
   return must(src.file.exportStep({ name: "Motor" })).data;
 }
 
-const body = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name);
-const bbox = (ops: PilotCadOps, name: string) => {
+const body = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name);
+const bbox = (ops: DesignOps, name: string) => {
   const b = body(ops, name)!.measures.bbox;
   return [...b.min, ...b.max].map((v) => Math.round(v * 1000) / 1000 + 0);
 };
@@ -25,7 +25,7 @@ const bbox = (ops: PilotCadOps, name: string) => {
 /** An imported motor (30 high, a 45 high file beside it in the assets) with a root bracket sketched on its top face
  *  `f6` and a root fillet on its edge `f1|f2`; nothing activates the import's component. */
 function motorWithBracket() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const short = must(ops.addAsset(new TextEncoder().encode(motorStep(30)))).asset;
   const long = must(ops.addAsset(new TextEncoder().encode(motorStep(45)))).asset;
   const r = must(ops.execute("file.insert_step", { path: short, name: "Motor" }, meta(ops, "bring the motor in")));
@@ -114,7 +114,7 @@ describe("a part built on an imported STEP body from another component (A2)", ()
     expect(ops.getState().conflicts).toEqual([]);
     expect(bbox(ops, "Bracket")).toEqual([-5, -34, -5, 5, -30, 25]);
 
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expect(cold.getState().bodies.map((b) => [b.name, bbox(cold, b.name)])).toEqual([["Bracket", [-5, -34, -5, 5, -30, 25]]]);
 
     must(ops.undo(meta(ops, "undo the amend")));
@@ -126,7 +126,7 @@ describe("a part built on an imported STEP body from another component (A2)", ()
   // Value: protects=an import nothing outside uses goes with its component, owner and all; fails_when=the
   // file.insert_step stays behind with no component, or the delete is refused; seam=ownersWithin.
   it("deletes an unused import along with its component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const asset = must(ops.addAsset(new TextEncoder().encode(motorStep(30)))).asset;
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Motor" }, meta(ops, "bring the motor in")));
     const del = must(ops.execute("component.delete", { component: r.component }, meta(ops, "delete the motor")));
@@ -134,7 +134,7 @@ describe("a part built on an imported STEP body from another component (A2)", ()
     expect(del.warnings).toEqual([]);
     expect(ops.getState().bodies).toEqual([]);
     expect(ops.getState().components ?? []).toEqual([]);
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     // A deleted step shows as retracted: the import, its component and both bodies' steps.
     expect(new Set(cold.getState().steps.filter((s) => s.status !== "ok").map((s) => [s.stepId, s.status].join(" ")))).toEqual(new Set([r.feature, r.component, ...Object.values(r.generated!)].map((id) => `${id} retracted`)));
     expect(cold.getState().bodies).toEqual([]);
@@ -151,7 +151,7 @@ describe("a part built on an imported STEP body from another component (A2)", ()
   // kept import without adding a body; seam=none; no_claim=an extension step with a component of its own.
   it("refuses an amend that would add a body to an import a delete kept", () => {
     const { ops, r } = motorWithBracket();
-    const plug = new PilotCadOps(kernel, solver);
+    const plug = new DesignOps(kernel, solver);
     box(plug, { p0: [0, 0], p1: [40, 40], distance: 30, name: "Housing" });
     box(plug, { p0: [15, 15], p1: [25, 25], distance: 10, name: "Shaft", plane: { origin: [0, 0, 30], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } as never });
     box(plug, { p0: [60, 0], p1: [70, 10], distance: 5, name: "Plug" });
@@ -174,11 +174,11 @@ describe("a part built on an imported STEP body from another component (A2)", ()
     expect(second.kept).toBeUndefined();
     expect(second.users).toBeUndefined();
     expect(second.warnings.filter((w) => /in the history/.test(w))).toEqual([]);
-    const check = (o: PilotCadOps) => {
+    const check = (o: DesignOps) => {
       expect(o.getState().steps.find((s) => s.stepId === r.feature)?.status).toBe("ok");
       expect(o.getState().bodies.map((b) => b.name)).toEqual(["Bracket"]);
     };
     check(ops);
-    check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets }));
+    check(DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets }));
   });
 });

@@ -173,7 +173,7 @@ export interface StepResult {
   readonly cause?: "determined" | "not_ported";
   /** A sketch edit refused as over-constraining: the constraints the solver named as conflicting with it. */
   readonly conflicting?: readonly string[];
-  /** Why a step that built is refused as it lands or is amended (PilotCadOps.trial), though a design saved with it opens
+  /** Why a step that built is refused as it lands or is amended (DesignOps.trial), though a design saved with it opens
    *  as it was. */
   readonly landRefusal?: string;
   readonly conflict?: Conflict;
@@ -654,7 +654,7 @@ export class Replayer {
   private readonly faceSets = new WeakMap<Body, Map<string, { readonly value: FaceSetTool | FaceSetRefusal } | { readonly failure: KernelFailure }>>();
   /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
   private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
-  /** Which face a requirement saved without that had picked (PilotCadOps.foldOf), by the entry that sent the face: kept
+  /** Which face a requirement saved without that had picked (DesignOps.foldOf), by the entry that sent the face: kept
    *  here, since a player shows each position of a file with operations of its own. */
   readonly recalls = new WeakMap<Entry, Map<string, PickedFace | null>>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */

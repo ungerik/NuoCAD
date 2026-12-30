@@ -1,9 +1,9 @@
 // Section Analysis (upstream crates/engine/src/cmd/section.rs at 0b976da3bc2406ccde5b057f049805e1a13a8ab6), called through
-// PilotCadOps as an agent calls it. The cases and values are upstream's own tests of it (crates/engine/src/tests.rs,
+// DesignOps as an agent calls it. The cases and values are upstream's own tests of it (crates/engine/src/tests.rs,
 // `section_analysis` to `section_analysis_refuses_hostile_params`), on its 40 × 30 × 20 box from the origin.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import type { MadePlane, SectionPlane } from "../src/ops/section.js";
 import { NO_SECTION, sectionCuts, sectionHatchLine, sectionKeeps } from "../src/ops/section.js";
 import { SectionHistory } from "../src/ops/sectionHistory.js";
@@ -16,26 +16,26 @@ import { box, expectClose, kernel, meta, must, refused, reopened, solver } from 
 type Params = Record<string, unknown>;
 type Set = Extract<SectionReply, { folder: unknown }>;
 
-function design(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function design(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   box(ops, { name: "Box" });
   return ops;
 }
-const call = (ops: PilotCadOps, id: string, params: Params) => ops.execute(id, params, meta(ops, "Cut the part open"));
-const run = (ops: PilotCadOps, id: string, params: Params): OpResult => must(call(ops, id, params));
-const section = (ops: PilotCadOps, params: Params) => run(ops, "inspect.section", params).section_analysis as Set;
-const state = (ops: PilotCadOps) => ops.sectionOnShow.state;
-const planes = (ops: PilotCadOps) => state(ops).planes;
-const shown = (ops: PilotCadOps) => planes(ops).filter((c) => !c.hidden).map((c) => c.id);
-const hidden = (ops: PilotCadOps) => planes(ops).filter((c) => c.hidden).map((c) => c.id);
-const only = (ops: PilotCadOps): SectionPlane => {
+const call = (ops: DesignOps, id: string, params: Params) => ops.execute(id, params, meta(ops, "Cut the part open"));
+const run = (ops: DesignOps, id: string, params: Params): OpResult => must(call(ops, id, params));
+const section = (ops: DesignOps, params: Params) => run(ops, "inspect.section", params).section_analysis as Set;
+const state = (ops: DesignOps) => ops.sectionOnShow.state;
+const planes = (ops: DesignOps) => state(ops).planes;
+const shown = (ops: DesignOps) => planes(ops).filter((c) => !c.hidden).map((c) => c.id);
+const hidden = (ops: DesignOps) => planes(ops).filter((c) => c.hidden).map((c) => c.id);
+const only = (ops: DesignOps): SectionPlane => {
   expect(planes(ops)).toHaveLength(1);
   return planes(ops)[0]!;
 };
-const keeps = (ops: PilotCadOps, p: Vec3) => sectionKeeps(sectionCuts(state(ops)), p);
-const undo = (ops: PilotCadOps) => must(ops.undo(meta(ops, "Undo")));
-const redo = (ops: PilotCadOps) => must(ops.redo(meta(ops, "Redo")));
-const list = (ops: PilotCadOps) => must(ops.inspect.sectionList());
+const keeps = (ops: DesignOps, p: Vec3) => sectionKeeps(sectionCuts(state(ops)), p);
+const undo = (ops: DesignOps) => must(ops.undo(meta(ops, "Undo")));
+const redo = (ops: DesignOps) => must(ops.redo(meta(ops, "Redo")));
+const list = (ops: DesignOps) => must(ops.inspect.sectionList());
 
 describe("inspect.section", () => {
   it("cuts the view without touching the design", () => {
@@ -522,7 +522,7 @@ describe("saved sections", () => {
   });
 
   it("stay where they were saved when their component moves and its sketch is opened again; a new one follows the plane", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = run(ops, "component.create", { name: "Motor" }).feature;
     box(ops, { name: "Housing" });
     const steps = ops.getState().steps, sketch = steps.find((s) => s.command === "sketch.create")!.stepId, extrude = steps.find((s) => s.command === "solid.extrude")!.stepId;
@@ -562,11 +562,11 @@ describe("saved sections", () => {
 });
 
 describe("inspect.section.measure", () => {
-  const measure = (ops: PilotCadOps, params: Params) => must(ops.inspect.sectionMeasure(params as never));
+  const measure = (ops: DesignOps, params: Params) => must(ops.inspect.sectionMeasure(params as never));
 
   // Upstream #34014: a 60 × 40 × 25 block with a hole of radius 8 along Z at (30, 20), and a cube of 10 beside it.
   it("measures the regions from the exact faces and shows nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "solid.box", { length: 60, width: 40, height: 25, corner: [0, 0, 0], name: "Block" });
     run(ops, "solid.cylinder", { base: [30, 20, 0], radius: 8, height: 25, operation: "cut", targets: ["Block"] });
     run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [100, 0, 0], name: "Cube" });

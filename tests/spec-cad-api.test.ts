@@ -1,9 +1,9 @@
-// The draft contract in spec/cad-api.ts against what PilotCadOps takes: a value typed by the spec is sent as it is. The
+// The draft contract in spec/cad-api.ts against what DesignOps takes: a value typed by the spec is sent as it is. The
 // type check (`bun run check`) is the first half of each test: a spec type that lacks an input the implementation takes
 // does not compile here.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { SketchCreateParams } from "../spec/cad-api.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 
@@ -13,7 +13,7 @@ describe("spec/cad-api.ts SketchCreateParams", () => {
   // a plane; fails_when=the spec loses a form or the implementation stops taking one; why_new=#27 added them to the
   // implementation only; seam=spec types and cadops sketch.create; no_claim=sketch.redefine, which the spec does not type.
   it("types a sketch on a face and a flipped plane as sketch.create takes them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const onFace: SketchCreateParams = { plane: { face: { step: extrude.feature, role: "top" } }, name: "On top" };
     const top = must(ops.sketch.create(onFace, meta(ops, "a sketch on the top face")));

@@ -147,7 +147,7 @@ on show, undoing it or redoing it appends nothing and leaves `revision` and `hea
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
 the `EvaluationFailed` error; for an orphaned binding the `conflict`), link-command results
 (`link_update` with `{report, failed, warnings?}` from `component.apply_link_update` /
-`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), `material`
+`DesignOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), `material`
 (what a material, `body.mass` or `component.physical_override` call answers beside that), `taken[]` (for a step that
 lists other steps in `target_features`, `tool_features` or `body_features`: each of them as `feature`, with the names of
 the `bodies` taken from it), and `warnings[]` (open
@@ -404,7 +404,7 @@ step's command with `id`; `spec/examples/plate.batch.json` uses the earlier draf
   `rolled_back: true`, and `revision` unchanged.
 - One `operationId` for the whole batch.
 
-**Built 2026-11-23** (`PilotCadOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
+**Built 2026-11-23** (`DesignOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
 recorded session (`src/runtime/record.ts`, one resolver for both as stage 5 of the agent-interface plan has it): `"$2"`
 is step 2's `feature`, `"$2.created.curves.0"` a value of its result, and `"$2~3:top"` a name made of its step id. The `$ref` form of the example file below is not
 accepted at run time. The batch's entries carry `unit` (its operationId), so one undo takes it back; each step may carry
@@ -695,7 +695,7 @@ loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths a
 The same six steps: sketch → rectangle → finish → extrude → fillet → measure, then a parameter edit.
 
 **TypeScript** (`spec/examples/plate.ts`, type-checked against `spec/cad-api.ts`; live runtime in `src/ops/cadops.ts`
-`PilotCadOps`): `buildPlate(ops)`. Each
+`DesignOps`): `buildPlate(ops)`. Each
 call passes `meta`; `rect.created.curves` gives `l1…l4`; `plate.edges` gives the twelve edge roles,
 of which the four `side:lN|side:lM` are bound into the fillet; `amend` widens the plate and the
 bindings survive; a retry with the same `operationId` appends nothing; a stale revision is a

@@ -1,9 +1,9 @@
 // The change report and notices on every mutation result (docs/plans/2026-11-21-agent-interface.md, stage 1, part 1c,
-// criteria 17 to 26), through PilotCadOps as an agent calls it. A line with both ends
+// criteria 17 to 26), through DesignOps as an agent calls it. A line with both ends
 // free grows by as much at each.
 
 import { describe, expect, it, vi } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { diffStates } from "../src/ops/changed.js";
 import { Replayer, type ReplayState } from "../src/ops/replay.js";
 import type { Entry } from "../src/log/document.js";
@@ -15,9 +15,9 @@ describe("the change report of a sketch edit", () => {
   // Value: protects=a dimension that drags the outline through itself is reported: the two points it moved, from and to,
   // and the regions going from 1 to 3 with a profiles_changed notice (criterion 17, probe 1 of the plan); fails_when=the
   // report lists only what the params named, or the notice fires on an edit that added a curve; why_new=the change
-  // report is new; seam=PilotCadOps.appendEntry; no_claim=that the agent fixes it (it decides).
+  // report is new; seam=DesignOps.appendEntry; no_claim=that the agent fixes it (it decides).
   it("reports the points a dimension moved and the regions it split", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     looseL(ops);
     const r = must(ops.sketch.dimension({ entities: ["l4"], value: 99 }, meta(ops, "the inner leg is 99")));
     expect(r.evaluation.status).toBe("ok");
@@ -34,15 +34,15 @@ describe("the change report of a sketch edit", () => {
 
   // Value: protects=a new region from a new curve is reported without the profiles_changed notice, and a constraint that
   // moves nothing reports only the freedom it took (criteria 18 and 19); fails_when=the notice fires whenever the count
-  // changes, or points are listed as moved by solver noise; why_new=the change report is new; seam=PilotCadOps;
+  // changes, or points are listed as moved by solver noise; why_new=the change report is new; seam=DesignOps;
   // no_claim=none.
   it("reports a new region without a notice, and a constraint that moved nothing by its dof alone", () => {
-    const a = new PilotCadOps(kernel, solver);
+    const a = new DesignOps(kernel, solver);
     bracket(a, { circle: false });
     const circle = must(a.sketch.circleCenter({ center: [45, 5], radius: 2.5 }, meta(a, "a bolt hole")));
     expect(sketchRow(circle).profiles).toMatchObject({ before: 1, after: 2 });
     expect(circle.notices).toBeUndefined();
-    const b = new PilotCadOps(kernel, solver);
+    const b = new DesignOps(kernel, solver);
     looseL(b);
     const h = must(b.sketch.constraintHorizontalVertical({ line: "l1" }, meta(b, "l1 is horizontal")));
     expect(sketchRow(h)).toEqual({ id: h.changed!.sketches![0]!.id, change: "changed", dof: { before: 10, after: 9 } });
@@ -51,9 +51,9 @@ describe("the change report of a sketch edit", () => {
   // Value: protects=a constraint the entry made that its params did not ask for (a circle centred on the origin is tied
   // to it: a drawing merges into a plain point it lands on, upstream #20489, and is tied to the origin) is reported as a row equal to sketch.inspect's (criterion 20, probe 4); fails_when=inferred
   // lists the edit's own primary constraint, or its rows differ from the read's; why_new=the change report is new;
-  // seam=PilotCadOps; no_claim=the edits that record no decision (Trim, Break, Extend, the corners), which report none.
+  // seam=DesignOps; no_claim=the edits that record no decision (Trim, Break, Extend, the corners), which report none.
   it("lists the ties an edit made unasked, as sketch.inspect shows them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     const r = must(ops.sketch.circleCenter({ center: [0, 0], radius: 1.5 }, meta(ops, "a relief at the corner")));
     const k10 = { id: "k10", name: "Coincident", type: "coincident", a: "origin", b: "c2.center", driven: false, redundant: false };
@@ -63,9 +63,9 @@ describe("the change report of a sketch edit", () => {
 
   // Value: protects=a long move is cut at 20 rows, counted, and ordered by distance then id when every point moved alike
   // (criterion 25); fails_when=the list is unbounded (a reply the size of the sketch) or its order depends on the
-  // model's; why_new=the change report is new; seam=PilotCadOps; no_claim=the 0.000001 mm rounding of the order.
+  // model's; why_new=the change report is new; seam=DesignOps; no_claim=the 0.000001 mm rounding of the order.
   it("cuts a long move at 20 points, in id order when all moved alike", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a grid")));
     for (let i = 0; i < 12; i++) must(ops.sketch.rectangleTwoPoint({ p0: [10 + (i % 4) * 20, 10 + Math.floor(i / 4) * 20], p1: [20 + (i % 4) * 20, 20 + Math.floor(i / 4) * 20] }, meta(ops, `plate ${i}`)));
     const lines = must(ops.sketch.inspect({})).curves.map((c) => c.id);
@@ -80,10 +80,10 @@ describe("the change report of a sketch edit", () => {
 
   // Value: protects=a large delete lists at most 20 ids per list, in the sketch's order, and counts the rest in
   // deleted_omitted, as moved and resized do; fails_when=deleted grows with the sketch (a reply the size of the design in
-  // an agent's context) or the count is off; why_new=deleted had no cap (review note of PR #29); seam=PilotCadOps →
+  // an agent's context) or the count is off; why_new=deleted had no cap (review note of PR #29); seam=DesignOps →
   // changed.ts; no_claim=which ids an agent needs (it can read the sketch).
   it("cuts a large delete at 20 ids per list and counts the rest", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a grid")));
     for (let i = 0; i < 12; i++) must(ops.sketch.rectangleTwoPoint({ p0: [10 + (i % 4) * 20, 10 + Math.floor(i / 4) * 20], p1: [20 + (i % 4) * 20, 20 + Math.floor(i / 4) * 20] }, meta(ops, `plate ${i}`)));
     const before = must(ops.sketch.inspect({}));
@@ -102,10 +102,10 @@ describe("the change report of a sketch edit", () => {
 
 describe("notices name at most 20 entities", () => {
   // Value: protects=a notice's entities stop at 20 and entities_omitted counts the rest; fails_when=a sketch with many
-  // open ends floods the notice; why_new=notice entities had no cap (review note of PR #29); seam=PilotCadOps →
+  // open ends floods the notice; why_new=notice entities had no cap (review note of PR #29); seam=DesignOps →
   // notices.ts; no_claim=which ends are listed first (the sketch's order).
   it("cuts the open ends of a finish at 20", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "loose strokes")));
     for (let i = 0; i < 15; i++) must(ops.sketch.line({ points: [[i * 10, 0], [i * 10 + 5, 20]] }, meta(ops, `stroke ${i}`)));
     const r = must(ops.sketch.finish({}, meta(ops, "done")));
@@ -117,7 +117,7 @@ describe("notices name at most 20 entities", () => {
   // Value: protects=a notice with 20 or fewer entities carries no entities_omitted; fails_when=the key is always set;
   // why_new=the cap is new; seam=notices.ts; no_claim=none.
   it("leaves entities_omitted off when nothing is cut", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "one stroke")));
     must(ops.sketch.line({ points: [[0, 0], [5, 20]] }, meta(ops, "a stroke")));
     const r = must(ops.sketch.finish({}, meta(ops, "done")));
@@ -130,9 +130,9 @@ describe("notices name at most 20 entities", () => {
 describe("the change report of a solid edit, undo and amend", () => {
   // Value: protects=bodies are reported created, changed and removed with their volumes and face and edge counts, through
   // an extrude, a fillet, and undoing both (criterion 21); fails_when=a fillet's body is reported created (its name
-  // existed), or undo reports nothing; why_new=the change report is new; seam=PilotCadOps; no_claim=bodies renamed.
+  // existed), or undo reports nothing; why_new=the change report is new; seam=DesignOps; no_claim=bodies renamed.
   it("reports bodies created, changed and removed", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     must(ops.sketch.finish({}, meta(ops, "done")));
     const ex = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "a 5 mm plate")));
@@ -156,9 +156,9 @@ describe("the change report of a solid edit, undo and amend", () => {
   // Value: protects=an amend that breaks a later step reports it, its body's change and a steps_broke notice, while the
   // result's own evaluation stays ok (criterion 22); fails_when=only the amended step's status is reported (the fillet
   // failing downstream is invisible), or the notice refuses the amend; why_new=the change report is new;
-  // seam=PilotCadOps.amend; no_claim=why the fillet fails (stage 3's diagnosis).
+  // seam=DesignOps.amend; no_claim=why the fillet fails (stage 3's diagnosis).
   it("reports a later step an amend broke", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     must(ops.sketch.finish({}, meta(ops, "done")));
     const ex = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "a 5 mm plate")));
@@ -173,9 +173,9 @@ describe("the change report of a solid edit, undo and amend", () => {
   // Value: protects=a preview carries no report (it is not an entry), and a retry answers the report it answered first
   // (criteria 23 and 24); fails_when=the trial or preview computes a report (a cost every keystroke pays), or a retry
   // recomputes it against the document as it is now (an empty report); why_new=the change report is new;
-  // seam=PilotCadOps.preview, mutate; no_claim=none.
+  // seam=DesignOps.preview, mutate; no_claim=none.
   it("leaves the report off a preview and repeats it on a retry", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     looseL(ops);
     const p = must(ops.preview((m) => ops.sketch.dimension({ entities: ["l4"], value: 99 }, m)));
     expect(["changed" in p.result, "notices" in p.result]).toEqual([false, false]);
@@ -191,9 +191,9 @@ describe("profiles_changed and holes", () => {
   // Value: protects=a loop moved into another region's hole is reported, though the regions' outer loops are the same
   // curves before and after (two discs become a ring and its hole, which an extrude naming no profiles takes otherwise);
   // fails_when=the notice compares regions by their outer curves only (the /ship outside review's finding);
-  // why_new=the other notice tests change outer loops; seam=PilotCadOps; no_claim=a hole moved between two regions.
+  // why_new=the other notice tests change outer loops; seam=DesignOps; no_claim=a hole moved between two regions.
   it("notices a circle moved into another one's hole", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "two discs")));
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 20 }, meta(ops, "a big disc")));
     must(ops.sketch.circleCenter({ center: [50, 0], radius: 5 }, meta(ops, "a small disc beside it")));
@@ -208,9 +208,9 @@ describe("profiles_changed and holes", () => {
 describe("notices on sketch.finish", () => {
   // Value: protects=closing a sketch with open ends or freedom left says so, and a fully dimensioned closed outline
   // closes quietly (criterion 26); fails_when=the notices fire on every finish, or open ends are counted from another
-  // model than the finished one; why_new=notices are new; seam=PilotCadOps; no_claim=that finish refuses (it never does).
+  // model than the finished one; why_new=notices are new; seam=DesignOps; no_claim=that finish refuses (it never does).
   it("names open ends and freedom left, and nothing for a finished outline", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     looseL(ops);
     must(ops.sketch.line({ points: [[70, 0], [80, 0]] }, meta(ops, "a stray line")));
     const r = must(ops.sketch.finish({}, meta(ops, "done")));
@@ -218,7 +218,7 @@ describe("notices on sketch.finish", () => {
     expect([...r.notices![0]!.entities!].sort()).toEqual(["l7.end", "l7.start"]);
     expect(r.notices![0]!.what).toBe("the sketch closes with 2 open ends");
     expect(r.notices![1]!.what).toMatch(/^the sketch closes with \d+ degrees of freedom: a later change can move it$/);
-    const tidy = new PilotCadOps(kernel, solver);
+    const tidy = new DesignOps(kernel, solver);
     must(tidy.sketch.create({ plane: "XY" }, meta(tidy, "a plate")));
     must(tidy.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(tidy, "the outline")));
     must(tidy.sketch.dimension({ entities: ["l1"], value: 40 }, meta(tidy, "width")));
@@ -233,13 +233,13 @@ describe("the change report's other rows (coverage audit)", () => {
   // the sketch's hash and nothing the report lists) reports nothing; fails_when=the created or removed row is dropped
   // (an agent cannot tell its undo took a sketch away), or the "nothing listed" guard is loosened and every finish
   // answers a bare {id, change: "changed"} row; why_new=the existing tests cover only sketches changed in both states;
-  // seam=PilotCadOps; no_claim=sketches renamed (a rename is a param of sketch.create, not a sketch of its own).
+  // seam=DesignOps; no_claim=sketches renamed (a rename is a param of sketch.create, not a sketch of its own).
   it("reports a sketch created and removed, and nothing for a finish", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const created = must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
     expect(created.changed).toEqual({ sketches: [{ id: created.feature, change: "created" }] });
     expect(must(ops.undo(meta(ops, "take it back"))).changed).toEqual({ sketches: [{ id: created.feature, change: "removed" }] });
-    const l = new PilotCadOps(kernel, solver);
+    const l = new DesignOps(kernel, solver);
     looseL(l);
     const finish = must(l.sketch.finish({}, meta(l, "done")));
     expect(finish.changed).toBeUndefined();
@@ -248,9 +248,9 @@ describe("the change report's other rows (coverage audit)", () => {
   // Value: protects=a circle whose radius an edit changed is reported resized, from and to, and a delete reports the
   // points, curves and constraints it took away, with the profile it removed; fails_when=resized compares another field
   // than the radius (or is never filled), or deleted misses the curve's centre point or the constraint that went with
-  // it; why_new=no test drives resized or deleted; seam=PilotCadOps; no_claim=an arc's radius (its points carry it).
+  // it; why_new=no test drives resized or deleted; seam=DesignOps; no_claim=an arc's radius (its points carry it).
   it("reports a circle resized, then the ids a delete took away", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     const r = must(ops.sketch.dimension({ entities: ["c1"], type: "radius", value: 4 }, meta(ops, "the hole is 8 across")));
     expect(sketchRow(r).resized).toEqual([{ curve: "c1", from: 2.5, to: 4 }]);
@@ -263,9 +263,9 @@ describe("the change report's other rows (coverage audit)", () => {
   // Value: protects=an ellipse whose minor radius a dimension changed is reported resized, from and to: no point carries
   // that radius, so `moved` cannot show it; fails_when=resized lists circles only (the row shows a profile's area at
   // most, and nothing for an ellipse that bounds no profile); why_new=/code-review of the change report; seam=
-  // PilotCadOps; no_claim=the major radius (its end point moves and `moved` lists it).
+  // DesignOps; no_claim=the major radius (its end point moves and `moved` lists it).
   it("reports an ellipse's minor radius resized", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
     must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
     const r = must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 6 }, meta(ops, "6 across")));
@@ -275,10 +275,10 @@ describe("the change report's other rows (coverage audit)", () => {
   // Value: protects=a retract that leaves an extrude without a profile reports the extrude failed and the fillet on it
   // skipped, the body removed, and one steps_broke notice naming both ("2 later steps"); fails_when=steps_broke counts
   // only steps that now fail (a skipped dependent is a step that no longer builds too), or the plural is worded for one;
-  // why_new=the existing amend test breaks one step to failed only; seam=PilotCadOps.retract; no_claim=the wording of
+  // why_new=the existing amend test breaks one step to failed only; seam=DesignOps.retract; no_claim=the wording of
   // each step's error (replay.ts).
   it("counts a skipped dependent among the steps an edit broke", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { rect, extrude } = box(ops, { name: "Plate" });
     const fillet = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round every edge")));
     const r = must(ops.retract(rect.feature, meta(ops, "drop the outline")));
@@ -291,9 +291,9 @@ describe("the change report's other rows (coverage audit)", () => {
   // Value: protects=a retract that leaves a later projection without its source edge reports that step going from ok to
   // conflict, and the steps_broke notice names it; fails_when=steps_broke counts failed and skipped steps only (a
   // conflict is a step that no longer builds too), or a conflict is left out of changed.steps; why_new=the other
-  // steps_broke tests break steps to failed and skipped only; seam=PilotCadOps.retract; no_claim=the conflict's wording.
+  // steps_broke tests break steps to failed and skipped only; seam=DesignOps.retract; no_claim=the conflict's wording.
   it("counts a step left in conflict among the steps an edit broke", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Plate" });
     must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
     const projected = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back edge")));
@@ -308,10 +308,10 @@ describe("a change report that throws", () => {
   // Value: protects=an entry that landed answers ok with a warning when its change report throws, so its operationId
   // stays a retry of a committed edit; fails_when=the throw escapes appendEntry (the edit is in the log, the caller sees
   // an internal error, and a retry with the same operationId is refused as spent); why_new=/code-review (changeReport
-  // ran unguarded after the commit); seam=PilotCadOps.changeReport, stubbed to throw; no_claim=what would throw there.
+  // ran unguarded after the commit); seam=DesignOps.changeReport, stubbed to throw; no_claim=what would throw there.
   it("answers the committed entry with a warning, and a retry returns it", () => {
-    const ops = new PilotCadOps(kernel, solver);
-    const report = vi.spyOn(PilotCadOps.prototype as unknown as { changeReport: () => never }, "changeReport").mockImplementationOnce(() => {
+    const ops = new DesignOps(kernel, solver);
+    const report = vi.spyOn(DesignOps.prototype as unknown as { changeReport: () => never }, "changeReport").mockImplementationOnce(() => {
       throw new Error("boom");
     });
     const m = meta(ops, "a sketch");
@@ -329,10 +329,10 @@ describe("the change report's size", () => {
   // the rest in steps_omitted and bodies_omitted, measures only the bodies listed, and steps_broke still counts every
   // broken step; fails_when=the report's top-level lists grow with the design (an early edit in a long chain measures
   // and returns every body after it), or steps_broke counts only the listed steps; why_new=/ship review (Codex, the
-  // native adversarial reader and the red team: the top-level lists had no cap); seam=PilotCadOps; no_claim=sketches_omitted
+  // native adversarial reader and the red team: the top-level lists had no cap); seam=DesignOps; no_claim=sketches_omitted
   // (one entry rarely changes 21 sketches; it is cut by the same code).
   it("cuts bodies and steps at 20, counting the rest, while steps_broke names all", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { sketch } = box(ops, { name: "B0" });
     for (let i = 1; i < 22; i++) must(ops.solid.extrude({ sketch: sketch.feature, distance: 5 + i, name: `B${i}` }, meta(ops, `body ${i}`)));
     // The change report's measures: those called from diffStates (the replay and the result measure bodies too).
@@ -359,7 +359,7 @@ describe("the change report's dof", () => {
   // freedom count no read publishes); why_new=/ship review (testing specialist); seam=diffStates over two replay states
   // whose reports differ in status; no_claim=which edits land with a failing solve.
   it("reads null where the sketch does not solve", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { sketch } = box(ops);
     const state = (ops as unknown as { state: ReplayState }).state;
     const sk = state.sketches.get(sketch.feature)!;

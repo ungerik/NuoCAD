@@ -1,19 +1,19 @@
 // Design properties (upstream #1015; crates/doc/src/metadata.rs and crates/engine/src/cmd/metadata.rs at
 // 0d753a903ace19a2d8c0ddee6f98d845df70b223): document.metadata, document.metadata.set and document.metadata.remove,
-// called through PilotCadOps as an agent calls them (execute for the changes, read for the read). The cases and the
+// called through DesignOps as an agent calls them (execute for the changes, read for the read). The cases and the
 // refusals' wording are upstream's tests', checked on the design rather than on a bare Metadata value; NuoCAD's
 // differences (steps of the log, the keys it refuses for what it lacks) have tests of their own.
 
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import { alsoExportOf, MAX_KEYS, MAX_TOTAL_BYTES, MAX_VALUE_BYTES, MAX_VALUE_DEPTH } from "../src/ops/metadata.js";
 import type { Result } from "../src/ops/errors.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
-const set = (ops: PilotCadOps, params: Record<string, unknown>, intent = "set design properties"): Result<OpResult> => ops.execute("document.metadata.set", params, meta(ops, intent));
-const remove = (ops: PilotCadOps, params: Record<string, unknown>, intent = "remove design properties"): Result<OpResult> => ops.execute("document.metadata.remove", params, meta(ops, intent));
-const read = (ops: PilotCadOps) => must(ops.read("document.metadata")) as { metadata: Record<string, unknown>; properties: Record<string, string | null> };
+const set = (ops: DesignOps, params: Record<string, unknown>, intent = "set design properties"): Result<OpResult> => ops.execute("document.metadata.set", params, meta(ops, intent));
+const remove = (ops: DesignOps, params: Record<string, unknown>, intent = "remove design properties"): Result<OpResult> => ops.execute("document.metadata.remove", params, meta(ops, intent));
+const read = (ops: DesignOps) => must(ops.read("document.metadata")) as { metadata: Record<string, unknown>; properties: Record<string, string | null> };
 /** The refusal's reason, without the command's name in front. */
 const reason = (r: Result<OpResult>) => refused(r, "BadParams").what.replace(/^document\.metadata\.(set|remove): /, "");
 
@@ -24,7 +24,7 @@ describe("document.metadata.set, .remove and the read", () => {
   // step, or undo leaves a property behind; why_new=new commands; seam=replay.ts (the properties are what the path's
   // steps leave); no_claim=the dialog.
   it("sets, reads and removes in one undo step each", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops);
     const start = ops.getState().revision;
     const r = must(set(ops, { values: { author: "Jane Doe", part_number: "ACME-1042", "com.acme.shop": { shop_id: 88123 } } }));
@@ -64,7 +64,7 @@ describe("document.metadata.set, .remove and the read", () => {
   // amend or retract of an earlier step would then change them back silently) or empty text; why_new=NuoCAD records the
   // properties as steps; seam=the log; no_claim=none beyond protects.
   it("records only the keys a call changed, empty text as null", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(set(ops, { key: "project", value: "Bracket" }));
     expect(ops.foldedSteps().at(-1)).toMatchObject({ command: "document.metadata.set", params: { values: { project: "Bracket" } } });
     must(set(ops, { values: { project: "Bracket", revision: "B", author: "" } }));
@@ -79,7 +79,7 @@ describe("document.metadata.set, .remove and the read", () => {
   // value of another kind lands, or a property is lost on save and open; why_new=new commands; seam=serializeLog,
   // parseLog, loadedParamsError; no_claim=none beyond protects.
   it("carries a material and a finish, refuses hostile values, and opens again with them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops);
     const r = must(set(ops, { values: { material: "CRS, 16 ga", finish: "Zinc plate, clear" } }));
     expect(r.changed?.metadata).toEqual(["finish", "material"]);
@@ -92,7 +92,7 @@ describe("document.metadata.set, .remove and the read", () => {
     const text = serializeLog(ops.entries(), "2026-12-17T00:00:00.000Z");
     const parsed = parseLog(text, loadableCommands(), loadedParamsError);
     if (!parsed.ok) throw new Error(parsed.error.what);
-    const opened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    const opened = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
     expect(read(opened).metadata).toEqual({ finish: "研磨 #4 🔧" });
     // A file whose property step holds what no call could have set is refused on open.
     const tampered = text.replace('"finish":"研磨 #4 🔧"', '"finish":42');
@@ -116,7 +116,7 @@ describe("design property checks (upstream metadata.rs)", () => {
   // each refusal in upstream's words and changing nothing; fails_when=a bound moves, a control character or a number
   // lands, or a refused call lands part of its values; why_new=new commands; seam=metadata.ts; no_claim=none.
   it("checks keys, kinds and sizes in upstream's words", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(set(ops, { key: "author", value: "Jane" }));
     must(set(ops, { key: "com.acme.tool", value: { shop_id: 88123, tags: ["a", null, 1.5] } }));
     expect(reason(set(ops, { key: "author", value: 42 }))).toBe("`author` takes text");
@@ -156,7 +156,7 @@ describe("design property checks (upstream metadata.rs)", () => {
   // NuoCAD; why_new=a part-only key belongs to component.metadata.set; NuoCAD has no parameters, compression level or Also save as; seam=metadata.ts;
   // no_claim=none beyond protects.
   it("refuses the keys NuoCAD has nothing for, saying why", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(reason(set(ops, { key: "bom_type", value: "phantom" }))).toContain("is a component's part property");
     expect(reason(set(ops, { key: "virtual", value: true }))).toContain("set it with component.metadata.set");
     expect(reason(set(ops, { key: "cache_level", value: 6 }))).toContain("no compression level");
@@ -169,7 +169,7 @@ describe("design property checks (upstream metadata.rs)", () => {
   // upstream's wording and leaves the old value. alsoExportOf reads a saved list as upstream's also_export() does,
   // skipping a word this build does not know.
   it("takes also_export as upstream checks it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(set(ops, { key: "also_export", value: ["STEP", "stl", "Stl"] }));
     expect(ops.getState().metadata).toEqual({ also_export: ["stl", "step"] });
     for (const bad of ["stl", ["obj"], [1], { stl: true }]) {
@@ -189,7 +189,7 @@ describe("design property checks (upstream metadata.rs)", () => {
   // properties; fails_when=the design grows past either limit; why_new=new commands; seam=metadata.ts withValues;
   // no_claim=a design a retract left past the limits (its own test below).
   it("refuses growth past 256 keys", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS }, (_, i) => [`org.k${i}`, {}])) }));
     expect(reason(set(ops, { key: "org.one_more", value: {} }))).toBe("design properties are limited to 256 keys and 256 KiB");
     expect(reason(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS + 1 }, (_, i) => [`org.x${i}`, {}])) }))).toBe("`values` can hold at most 256 keys");
@@ -205,7 +205,7 @@ describe("design property checks (upstream metadata.rs)", () => {
   // refused; the reverse landed), or once per key over the whole object; why_new=adversarial review; seam=metadata.ts
   // withValues; no_claim=the byte limit's own order (the same check).
   it("checks the limits on a call's result, not key by key", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS }, (_, i) => [`org.k${String(i).padStart(3, "0")}`, {}])) }));
     must(set(ops, { values: { "org.a": {}, "org.k255": null } }));
     must(set(ops, { values: { "org.a": null, "org.z": {} } }));
@@ -220,7 +220,7 @@ describe("design property checks (upstream metadata.rs)", () => {
   // lands an empty step, or a remove carries a key of any length; why_new=adversarial review; seam=metadata.ts checkValue,
   // removeKeys, util/json.ts canonical; no_claim=values that come over the wire (JSON already).
   it("keeps another tool's data as JSON, whatever its key order", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const bad of [new Map([["a", 1]]), new Date(0), { when: new Date(0) }, { n: Number.NaN }, { n: Infinity }, { u: undefined }, { s: new Set([1]) }]) {
       expect(reason(set(ops, { key: "com.acme.tool", value: bad }))).toMatch(/^`com\.acme\.tool` must hold (an object|JSON)/);
     }
@@ -241,7 +241,7 @@ describe("design property steps in the log", () => {
   // step, a retract leaves its keys, or a property step rebuilds geometry; why_new=NuoCAD records properties in the log;
   // seam=cadops.ts amend, replay.ts; no_claim=the timeline (property steps are not listed there).
   it("is no feature: amend refuses it, retract takes it back", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const first = must(set(ops, { values: { project: "Bracket", author: "Jane" } }));
     must(set(ops, { key: "revision", value: "A" }));
@@ -262,13 +262,13 @@ describe("design property steps in the log", () => {
   it("counts the 256 KiB limit to the byte", () => {
     // {"description":"…"} is 18 bytes around the text.
     const fill = (n: number) => "x".repeat(n);
-    const empty = new PilotCadOps(kernel, solver);
+    const empty = new DesignOps(kernel, solver);
     expect(reason(set(empty, { key: "description", value: fill(MAX_TOTAL_BYTES - 17) }))).toBe("design properties are limited to 256 keys and 256 KiB");
     must(set(empty, { key: "description", value: fill(MAX_TOTAL_BYTES - 18) }));
     expect(JSON.stringify(read(empty).metadata).length).toBe(MAX_TOTAL_BYTES);
 
     // {"author":"A","description":"…"}: the author's entry and a comma more.
-    const keyed = new PilotCadOps(kernel, solver);
+    const keyed = new DesignOps(kernel, solver);
     must(set(keyed, { key: "author", value: "A" }));
     const room = MAX_TOTAL_BYTES - JSON.stringify({ author: "A", description: "" }).length;
     expect(reason(set(keyed, { key: "description", value: fill(room + 1) }))).toBe("design properties are limited to 256 keys and 256 KiB");
@@ -285,7 +285,7 @@ describe("design property steps in the log", () => {
   // report, though an entry landed); why_new=code review: before property steps every batch step that returned ok
   // landed an entry; seam=cadops.ts batch; no_claim=a batch's change report across several landed steps.
   it("reports the step that landed when a batch ends with a property step that changes nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const step = { command: "document.metadata.set", params: { key: "author", value: "X" }, intent: "set the author" };
     const r = must(ops.batch([step, step], meta(ops, "set the author twice")));
     expect(r.feature).not.toBe("");
@@ -298,7 +298,7 @@ describe("design property steps in the log", () => {
   // into the pointer raw (`/values/a/b` points at key b inside a); why_new=code review; seam=metadata.ts setEntries;
   // no_claim=the reason's wording.
   it("escapes a refused key in the error's pointer", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(refused(set(ops, { values: { "a/b": "x" } }), "BadParams").context?.["pointer"]).toBe("/values/a~1b");
     expect(refused(set(ops, { values: { "x~y": "x" } }), "BadParams").context?.["pointer"]).toBe("/values/x~0y");
   });
@@ -310,7 +310,7 @@ describe("design property steps in the log", () => {
   // step fails and file.save_mesh refuses, naming it); why_new=code review: a retract left an unfixable export refusal;
   // seam=metadata.ts applyMetadataStep, dxfops.ts exportGateError; no_claim=the 3MF bytes.
   it("keeps a later step a retract left past the limits, and the export open", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops);
     must(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS }, (_, i) => [`org.k${i}`, {}])) }));
     const removed = must(remove(ops, { key: "org.k0" }));
@@ -324,7 +324,7 @@ describe("design property steps in the log", () => {
 
     // The reviewer's case, by size: 60 KiB values brought back by a retract push a later set past 256 KiB.
     const big = (tag: string) => ({ blob: tag.repeat(60 * 1024) });
-    const sized = new PilotCadOps(kernel, solver);
+    const sized = new DesignOps(kernel, solver);
     box(sized);
     must(set(sized, { values: { "com.a.a": big("a"), "com.a.b": big("b"), "com.a.c": big("c") } }));
     const gone = must(remove(sized, { keys: ["com.a.a", "com.a.b"] }));
@@ -340,7 +340,7 @@ describe("design property steps in the log", () => {
   // design lost every property and other tools' data); why_new=the other retract tests only replay steps that still
   // change something; seam=metadata.ts applyMetadataStep; no_claim=none beyond protects.
   it("keeps the other keys when a retract leaves a later step nothing to change", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const first = must(set(ops, { key: "project", value: "P" }));
     must(set(ops, { values: { author: "Jane", "org.example.tool": { a: 1 } } }));
     must(remove(ops, { key: "project" }));
@@ -354,7 +354,7 @@ describe("design property steps in the log", () => {
   // was refused); why_new=property steps are new in the log, upstream keeps them outside the timeline; seam=cadops.ts
   // cancelBlocker; no_claim=an undo of the property step mid-sketch (a head entry blocks the cancel, as for any undo).
   it("lets a sketch opened before a property change be cancelled, keeping the property", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(set(ops, { key: "author", value: "Jane" }));
     must(ops.sketch.cancel({}, meta(ops, "never mind the sketch")));
@@ -366,7 +366,7 @@ describe("design property steps in the log", () => {
   // ambiguous call changes nothing; fails_when=the shape check lets one form win silently; why_new=a NuoCAD difference no
   // test names; seam=metadata.ts setEntries; no_claim=none beyond protects.
   it("refuses values given with value", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(reason(set(ops, { values: { author: "A" }, value: "B" }))).toBe("give `key` and `value`, or `values`: {key: value, …}");
     expect(reason(set(ops, { key: "author", value: "A", values: { project: "P" } }))).toBe("give `key` and `value`, or `values`: {key: value, …}");
     expect(read(ops).metadata).toEqual({});

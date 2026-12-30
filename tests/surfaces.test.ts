@@ -4,7 +4,7 @@
 // values are analytic.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import { KernelFailure } from "../src/kernel/types.js";
 import type { OpCall, Response } from "../src/runtime/protocol.js";
@@ -12,8 +12,8 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A sketch on `plane` holding what `draw` adds, finished. */
-function sketched(plane: string, draw: (ops: PilotCadOps) => void): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function sketched(plane: string, draw: (ops: DesignOps) => void): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane, name: "S" }, meta(ops, "the sheet's sketch")));
   draw(ops);
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -21,14 +21,14 @@ function sketched(plane: string, draw: (ops: PilotCadOps) => void): PilotCadOps 
 }
 
 /** A 10 mm line along x on XY swept 5 mm up: one wall facing -y (the line's direction crossed with +z). */
-function lineSheet(): PilotCadOps {
+function lineSheet(): DesignOps {
   const ops = sketched("XY", (o) => must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "a line"))));
   must(ops.surface.extrude({ curves: ["l1"], distance: 5, name: "Sheet" }, meta(ops, "a wall")));
   return ops;
 }
 
 /** Upstream's bent sheet on XZ: a 10 mm floor, a quarter bend of radius 2 and a 10 mm wall, swept 8 mm. */
-function bentSheet(): PilotCadOps {
+function bentSheet(): DesignOps {
   const half = Math.SQRT1_2 * 2;
   const ops = sketched("XZ", (o) => {
     must(o.sketch.line({ points: [[-10, 0], [0, 0]] }, meta(o, "the floor")));
@@ -39,7 +39,7 @@ function bentSheet(): PilotCadOps {
   return ops;
 }
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
 
 describe("surface.extrude", () => {
   // Value: protects=a swept curve is a surface body: one wall, open edges, no volume (upstream measure_sheet) and no
@@ -150,7 +150,7 @@ describe("surface.extrude", () => {
     // picked second leg first, and two legs drawn out of the same corner, each sweep one L facing out of the corner;
     // fails_when=curveChains only appends at the tail, so the legs sweep as two chains, or one leg turns round and the
     // walls face opposite ways; why_new=only a closed loop was chained here; seam=none; no_claim=a chain that branches.
-    const corner = (draw: (o: PilotCadOps) => void, curves: string[]) => {
+    const corner = (draw: (o: DesignOps) => void, curves: string[]) => {
       const o = sketched("XY", draw);
       must(o.surface.extrude({ curves, distance: 5, name: "L" }, meta(o, `picked ${curves.join(", ")}`)));
       expect(o.getState().steps.at(-1)!.status).toBe("ok");
@@ -238,7 +238,7 @@ describe("surface.extrude", () => {
     // fails_when=the sketchError or lastSketch check is dropped for surface.extrude, so the step lands and fails on replay;
     // why_new=only curve and profile picks were refused; seam=none; no_claim=a sketch whose last finish did not solve.
     expect(refused(ops.surface.extrude({ sketch: "nope", curves: ["l1"], distance: 5 }, meta(ops, "no such sketch")), "UnresolvedReference").what).toMatch(/names no sketch on the path/);
-    const empty = new PilotCadOps(kernel, solver);
+    const empty = new DesignOps(kernel, solver);
     expect(refused(empty.surface.extrude({ curves: ["l1"], distance: 5 }, meta(empty, "no sketch yet")), "Disabled").what).toMatch(/no finished sketch/);
     expect(empty.getState().steps).toEqual([]);
     // A name a surface extrude or a thicken holds is taken for the next surface extrude.
@@ -576,7 +576,7 @@ describe("surface.thicken", () => {
   // stale body, drops the producer lookup (surface.thicken in producersOf), or reports the wrong reason; why_new=every
   // other thicken test has a surface that builds; seam=none; no_claim=a surface made by a later step under the same name.
   it("skips a thicken whose surface did not build, and fails one whose surface is gone", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
     const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -769,8 +769,8 @@ describe("surface.thicken join, cut and intersect", () => {
   const INSIDE = 2 * 30 * 20;
 
   /** The box, then the sheet across it, called Sheet. */
-  function boxAndSheet(): { ops: PilotCadOps; box: string } {
-    const ops = new PilotCadOps(kernel, solver);
+  function boxAndSheet(): { ops: DesignOps; box: string } {
+    const ops = new DesignOps(kernel, solver);
     const made = box(ops);
     must(ops.sketch.create({ plane: "XY", name: "Blade" }, meta(ops, "the sheet's sketch")));
     must(ops.sketch.line({ points: [[10, -10], [10, 40]] }, meta(ops, "a line across the box")));
@@ -778,8 +778,8 @@ describe("surface.thicken join, cut and intersect", () => {
     must(ops.surface.extrude({ curves: ["l1"], distance: 20, name: "Sheet" }, meta(ops, "the sheet")));
     return { ops, box: made.extrude.feature! };
   }
-  const volume = (ops: PilotCadOps, name: string) => measures(ops, name).volume_mm3!;
-  const names = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name).sort();
+  const volume = (ops: DesignOps, name: string) => measures(ops, name).volume_mm3!;
+  const names = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name).sort();
 
   // Value: protects=upstream's thicken applies its solid as an extrude's tool (apply_traced): a cut, a join and an
   // intersect with the box as target change the box by the slab's part in it, and the sheet stays a surface body;
@@ -924,7 +924,7 @@ describe("surface.thicken join, cut and intersect", () => {
     const fresh = replayLog(kernel, solver, edited);
     expect(fresh.getState().steps.find((s) => s.stepId === r.feature)!.error).toMatch(/Sheet is a surface body, and a join needs solids: Thicken it first/);
 
-    const tube = new PilotCadOps(kernel, solver);
+    const tube = new DesignOps(kernel, solver);
     must(tube.sketch.create({ plane: "XY", name: "Ring" }, meta(tube, "a ring")));
     must(tube.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(tube, "a circle")));
     must(tube.sketch.finish({}, meta(tube, "done")));
@@ -943,7 +943,7 @@ describe("surface.thicken join, cut and intersect", () => {
   // fails_when=the guard counts surface bodies as bodies to intersect or raise onto; why_new=code review of the rebase;
   // seam=cadops solid.extrude, solid.emboss, surface.thicken.
   it("refuses an intersect or a raised emboss when the design has only surface bodies", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Blade" }, meta(ops, "the sheet's sketch")));
     must(ops.sketch.line({ points: [[10, -10], [10, 40]] }, meta(ops, "a line")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -1009,7 +1009,7 @@ describe("surface bodies beside the rest of replay and the kernel", () => {
   // extrude does (freshName); fails_when=it takes Body1 and the later extrude named Body1 fails on a taken name;
   // why_new=code review of the rebase; seam=replay surface.extrude.
   it("names a nameless surface extrude in a log by freshName", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Blade" }, meta(ops, "the sheet's sketch")));
     must(ops.sketch.line({ points: [[50, 0], [50, 10]] }, meta(ops, "a line")));
     must(ops.sketch.finish({}, meta(ops, "done")));

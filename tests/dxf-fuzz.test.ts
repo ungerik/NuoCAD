@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { ErrorCode, Result } from "../src/ops/errors.js";
 import { classifyDxf, filteredDxf } from "../src/sketch/dxfFilter.js";
 import { BINARY_DXF_BASE64, dxfTextOf, readDxfDrawing } from "../src/sketch/dxfRead.js";
@@ -256,23 +256,23 @@ function checkPure(c: Case, add: (kind: string, detail: string) => void): void {
   if (filtered !== null) outcome(add, "readDxfDrawing (filtered)", () => readDxfDrawing(filtered!));
 }
 
-function session(prefill: Case["prefill"]): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function session(prefill: Case["prefill"]): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   if (prefill === 2) return ops;
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   if (prefill === 1) must(ops.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [5, 5] }, meta(ops, "a rectangle")));
   return ops;
 }
 
-const stamp = (ops: PilotCadOps) => {
+const stamp = (ops: DesignOps) => {
   const s = ops.getState();
   return `revision ${s.revision}, head ${s.head}`;
 };
-const shapeOf = (ops: PilotCadOps) => {
+const shapeOf = (ops: DesignOps) => {
   const v = ops.sketches().at(-1);
   return v ? JSON.stringify({ points: v.points, curves: v.curves }) : "no sketch";
 };
-function outcomeOf(r: Result<unknown>, ops: PilotCadOps): string {
+function outcomeOf(r: Result<unknown>, ops: DesignOps): string {
   if (!r.ok) return `${r.error.code}: ${r.error.what}`;
   const v = r.value as Record<string, unknown>;
   return JSON.stringify({ curves: v["curves"], texts: v["texts"], warnings: v["warnings"], created: v["created"], sketch: shapeOf(ops) });
@@ -301,7 +301,7 @@ const tally = { cases: 0, landed: 0 };
 
 /** Through the ops as an agent sends them. */
 function checkOps(c: Case, add: (kind: string, detail: string) => void): void {
-  const call = (ops: PilotCadOps, id: string, params: Record<string, unknown>): Result<unknown> | null => {
+  const call = (ops: DesignOps, id: string, params: Record<string, unknown>): Result<unknown> | null => {
     try {
       return agentCall(ops, id, params, meta(ops, `fuzz ${id}`));
     } catch (e) {
@@ -309,7 +309,7 @@ function checkOps(c: Case, add: (kind: string, detail: string) => void): void {
       return null;
     }
   };
-  const refusal = (what: string, r: Result<unknown>, ops: PilotCadOps, before: string) => {
+  const refusal = (what: string, r: Result<unknown>, ops: DesignOps, before: string) => {
     if (r.ok) return;
     if (!TYPED.includes(r.error.code)) add("untyped", `${what}: ${r.error.code}: ${r.error.what}`);
     if (r.error.sideEffects !== "none" || stamp(ops) !== before) add("committed", `${what} refused (${r.error.code}) but committed: ${r.error.sideEffects}, ${before} → ${stamp(ops)}`);
@@ -327,7 +327,7 @@ function checkOps(c: Case, add: (kind: string, detail: string) => void): void {
   if (r2 && outcomeOf(r, ops) !== outcomeOf(r2, twin)) add("nondeterministic", `sketch.insert_dxf: ${outcomeOf(r, ops).slice(0, 300)} vs ${outcomeOf(r2, twin).slice(0, 300)}`);
   if (r.ok) {
     try {
-      const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+      const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
       if (shapeOf(again) !== shapeOf(ops)) add("replay", "the log replayed fresh gives another sketch");
     } catch (e) {
       add("replay", `replaying the log threw ${errorText(e)}`);
@@ -467,7 +467,7 @@ describe("DXF fuzzing", () => {
   // Value: protects=a DXF nobody wrote for NuoCAD (broken pairing, hostile numbers and codes, truncation, block bombs,
   // huge counts, a damaged binary file) is a typed refusal or a drawing, never a throw, a commit, a hang or a different
   // answer twice, through the reader, the dialog's filter and both commands; fails_when=any property in the header
-  // breaks; why_new=the brief's Port 4 (a DXF mutation fuzzer after the SVG one); seam=PilotCadOps through agentCall;
+  // breaks; why_new=the brief's Port 4 (a DXF mutation fuzzer after the SVG one); seam=DesignOps through agentCall;
   // no_claim=what a mutated file draws.
   it(`mutated DXFs (seed ${SEED}, ${ITERATIONS} cases)`, () => {
     const seeds = corpus();

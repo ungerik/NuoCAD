@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Body, GeometryKernel } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { casesIn, CORE, describeCase, describeScorer, FIXTURES, MAX_CORE, OPTIONAL, readCase } from "./bench/checks.js";
 import { benchcadIou, exactIou, gridIou, readReference } from "./bench/score.js";
@@ -47,7 +47,7 @@ describe("the BenchCAD corpus", () => {
 
 describe("the BenchCAD scorer", () => {
   const boxOf = (o: BoxOptions): Body => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { ...o, name: "B" });
     return (ops as unknown as { state: ReplayState }).state.bodies.get("B")!.body;
   };

@@ -1,9 +1,9 @@
 // inspect.clearance (upstream crates/engine/src/cmd/clearance.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223), called
-// through PilotCadOps.read as an agent calls it. The oracle values are exact for boxes: a gap is the distance between
+// through DesignOps.read as an agent calls it. The oracle values are exact for boxes: a gap is the distance between
 // parallel faces, an overlap the volume of the shared box.
 
 import { describe, expect, it, vi } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { GapResult } from "../src/ops/commands/inspect.gap.js";
 import { directionalGap, GAP_STEPS, GAP_TRAVEL_MM, measureGap, type GapReads } from "../src/ops/clearance.js";
@@ -14,13 +14,13 @@ import { box, expectClose, kernel, meta, must, refused, solver } from "./support
 /** A: 40 × 30 × 20 from the origin. B: 18 wide, 2 mm past A in x (x 42..60). C: overlaps A by 5 × 30 × 20 (x 35..50,
  *  further along y so it stays clear of B). */
 function design() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const a = box(ops, { name: "A" }).extrude;
   const b = box(ops, { p0: [42, 0], p1: [60, 30], name: "B" }).extrude;
   return { ops, a, b };
 }
 
-const clearance = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("inspect.clearance", params)) as ClearanceResult;
+const clearance = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.read("inspect.clearance", params)) as ClearanceResult;
 
 describe("inspect.clearance", () => {
   // Value: protects=upstream's near list: a pair closer than `clearance` is listed with its exact distance and closest
@@ -64,7 +64,7 @@ describe("inspect.clearance", () => {
     expectClose(o.center, [37.5, 15, 10]);
     expect(o.area_mm2).toBeGreaterThan(0);
 
-    const touch = new PilotCadOps(kernel, solver);
+    const touch = new DesignOps(kernel, solver);
     box(touch, { name: "A" });
     box(touch, { p0: [40, 0], p1: [60, 30], name: "D" });
     expect(clearance(touch)).toMatchObject({ overlaps: [], near: [] });
@@ -99,7 +99,7 @@ describe("inspect.clearance", () => {
   // The nearest are found by measuring the others in the order of how close their boxes come and stopping at the first
   // whose box is too far: what is listed is what measuring every pair lists, ties by the design's order included.
   it("lists the nearest that measuring every pair finds, and measures few", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const places = [[0, 0], [30, 0], [60, 0], [0, 25], [30, 32], [75, 30], [0, 70], [31, 61], [60, 60]] as const;
     places.forEach(([x, y], i) => box(ops, { p0: [x, y], p1: [x + 10, y + 10], distance: 10, name: `B${i}` }));
     // One body whose box is far closer to the others than it is itself: an L round an empty corner.
@@ -128,7 +128,7 @@ describe("inspect.clearance", () => {
   });
 
   it("keeps the design's order among the nearest that the tolerance counts as touching", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p0: [0, 0], p1: [10, 10], distance: 10, name: "A" });
     box(ops, { p0: [10.5, 0], p1: [20.5, 10], distance: 10, name: "B" });
     box(ops, { p0: [0, 10.1], p1: [10, 20.1], distance: 10, name: "C" });
@@ -190,7 +190,7 @@ describe("inspect.clearance", () => {
 /** A 10 mm cube (Chip) under an L-shaped lid (Lid): a plate 3 mm above the cube's top (z 13..15) and a wall 1 mm past
  *  its side (x 11..13, z 0..13), both 10 deep in y. */
 function chipUnderLid() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const chip = box(ops, { p1: [10, 10], distance: 10, name: "Chip" }).extrude;
   must(ops.sketch.create({ plane: "XZ" }, meta(ops, "the lid's section")));
   // On XZ a sketch's y runs along world -z.
@@ -201,7 +201,7 @@ function chipUnderLid() {
   return { ops, chip, lid };
 }
 
-const gap = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.read("inspect.gap", params)) as GapResult;
+const gap = (ops: DesignOps, params: Record<string, unknown>) => must(ops.read("inspect.gap", params)) as GapResult;
 
 describe("inspect.gap", () => {
   // Value: protects=the directional gap (the plugin's "axial gap above the chip, not the sidewall"): along z the chip
@@ -230,7 +230,7 @@ describe("inspect.gap", () => {
 
   // Each face compared costs a kernel boolean: on a plate of 144 pockets their floors made a requirement take 25 s.
   it("compares a flat face named with the faces level with it alone, not with every pocket's floor", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const step = run("solid.box", { length: 60, width: 10, height: 10, name: "Plate" }).feature;
     for (let i = 0; i < 6; i++) run("solid.box", { length: 4, width: 4, height: 1 + i, corner: [3 + 10 * i, 3, 9 - i], operation: "cut", targets: ["Plate"] });
@@ -248,7 +248,7 @@ describe("inspect.gap", () => {
   // of 3 mm passed at 31 mm where the bodies are 2 mm apart.
   it("does not take a later step's face for one cut away before, and keeps the part that stayed", () => {
     const started = () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
       const step = run("solid.box", { length: 40, width: 20, height: 10, name: "Plate" }).feature;
       run("solid.box", { length: 2, width: 2, height: 2, corner: [1, 1, 11], name: "Probe" });
@@ -281,7 +281,7 @@ describe("inspect.gap", () => {
   // cut away and put back one after the other are both the joins', and what no step touched is still found.
   it("tells what stayed of a cylinder's side from what was put back", () => {
     const pin = () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
       const step = run("solid.cylinder", { radius: 10, height: 6, name: "Pin" }).feature;
       run("solid.box", { length: 1, width: 1, height: 1, corner: [-0.5, -14, 0.5], name: "Probe" });
@@ -305,7 +305,7 @@ describe("inspect.gap", () => {
   // The two walls a slot leaves of a disc's rim are apart by less than the kernel's usual margins, and a moved body is
   // compared with a moved copy: the comparison of the one wall with the other failed, and with it the whole measurement.
   it("measures from what a thin slot leaves of a rim, also once the body has moved", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const step = run("solid.cylinder", { radius: 10, height: 0.005, name: "Disc" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [11, -0.5, -0.5], name: "Probe" });
@@ -319,12 +319,12 @@ describe("inspect.gap", () => {
   // A groove in a puck's top leaves a ring and a disc level with it: one centre, one normal, two faces. A ring read as its
   // disc let a requirement of 2 mm pass where the gap is 1.
   /** The names of the flat faces of `body` that face up at the height `z`. */
-  const facingUp = (ops: PilotCadOps, body: string, z: number) => ops.displayBodies().find((b) => b.name === body)!.topology!.faces.filter((f) => f.normal[2] > 0.9 && Math.abs(f.center[2] - z) < 1e-6).map((f) => f.role);
+  const facingUp = (ops: DesignOps, body: string, z: number) => ops.displayBodies().find((b) => b.name === body)!.topology!.faces.filter((f) => f.normal[2] > 0.9 && Math.abs(f.center[2] - z) < 1e-6).map((f) => f.role);
 
   /** The puck with its groove and the probe over the ring: `from` measures from the ring and from the disc. The disc ends
    *  at a radius of 5, 3 mm beside the probe and 1 mm below it. */
   const grooved = () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     run("solid.cylinder", { radius: 10, height: 5, name: "Puck" });
     const step = run("solid.torus", { major: 6, minor: 1, center: [0, 0, 5], operation: "cut", targets: ["Puck"] }).feature;
@@ -377,7 +377,7 @@ describe("inspect.gap", () => {
 
   // The rim is too thin for the kernel to find a point on: its own answer is the centre, over the opening.
   it("keeps the thin rim of a cup after a later cut elsewhere", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     run("solid.cylinder", { radius: 20, height: 10, name: "Cup" });
     const bore = run("solid.cylinder", { radius: 19.8, height: 10, base: [0, 0, 1], operation: "cut", targets: ["Cup"] }).feature;
@@ -392,7 +392,7 @@ describe("inspect.gap", () => {
 
   // A ring 0.1 mm wide around the disc: the kernel's usual samples all miss it, and its centre is on the disc.
   it("tells a ring 0.1 mm wide from the disc after a cut in it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     run("solid.cylinder", { radius: 10, height: 5, name: "Puck" });
     const step = run("solid.torus", { major: 9, minor: 0.9, center: [0, 0, 5], operation: "cut", targets: ["Puck"] }).feature;
@@ -411,7 +411,7 @@ describe("inspect.gap", () => {
   // A slot leaves two pieces of the top, each with a probe 1 mm over it: a slot off the middle, one whose side runs
   // through the middle, where the kernel finds two faces, and one right in the middle.
   it.each([[2, 2], [5, 1], [4, 2]])("measures from every piece of a face a slot from x = %d, %d mm wide, cut in two", (x, width) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const cube = run("solid.box", { length: 10, width: 10, height: 10, corner: [0, 0, 0], name: "Cube" }).feature;
     for (const [name, at] of [["Left", 0.5], ["Right", 8.5]] as const) run("solid.box", { length: 1, width: 1, height: 1, corner: [at, 4.5, 11], name });
@@ -424,7 +424,7 @@ describe("inspect.gap", () => {
   // A join makes the disc larger and a groove then takes from it what the join added: the ring outside the groove has the
   // disc's centre and its very area, but the disc inside the groove is left of it as well.
   it("does not take a ring of the same centre and area for the whole of the face named", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const puck = run("solid.cylinder", { radius: 12, height: 5, name: "Puck" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [-0.5, -0.5, 6], name: "Probe" });
@@ -437,7 +437,7 @@ describe("inspect.gap", () => {
 
   // The point a view picks a face by may lie 1/10,000 of the plate's size off it, which is as deep as the pocket.
   it("measures from the top of a large plate, not from the floor of a shallow pocket in it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const plate = run("solid.box", { length: 1000, width: 1000, height: 5, corner: [0, 0, 0], name: "Plate" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [500, 500, 6], name: "Probe" });
@@ -447,7 +447,7 @@ describe("inspect.gap", () => {
 
   // Boxed in, the ball has no face left; the hollow cut out of the box has its size and place and faces the other way.
   it("does not take the wall of a hollow for the ball that was there", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const ball = run("solid.sphere", { radius: 10, center: [0, 0, 0], name: "Ball" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [21, 0, 0], name: "Probe" });
@@ -459,7 +459,7 @@ describe("inspect.gap", () => {
   // Filling the slot merges the top's two pieces: the face from x = 6 on is the old left piece's end and all of the right
   // one, and the point the kernel gives inside it is on the right one.
   it("measures from the part of the face named that a join merged with the face beside it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     run("solid.box", { length: 30, width: 10, height: 10, corner: [0, 0, 0], name: "Plate" });
     run("solid.box", { length: 1, width: 1, height: 1, corner: [7.5, 4.5, 11], name: "Probe" });
@@ -476,7 +476,7 @@ describe("inspect.gap", () => {
   // A round over the rim goes all the way round; a cut through it can move the place the kernel starts it at.
   it.each(["solid.fillet", "solid.chamfer"] as const)("keeps what a cut left of a rim's %s, wherever the cut is", (command) => {
     for (const corner of [[6, -2, -5], [-12, -2, -5], [-12, -2, 8]]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
       const pin = run("solid.cylinder", { radius: 10, height: 10, name: "Pin" }).feature;
       const step = run(command, { edges: [{ step: pin, role: "side|top" }], ...(command === "solid.fillet" ? { radius: 2 } : { distance: 2 }) }).feature;
@@ -494,7 +494,7 @@ describe("inspect.gap", () => {
   // Parallel faces: the floor of a narrow groove says nothing about the bottom, and a pocket's floor is not the top,
   // however shallow the pocket is.
   it("tells a face from the floor of a groove or a pocket", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const long = run("solid.box", { length: 1000, width: 300, height: 10, corner: [0, 0, 0], name: "Long" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [500, 150, -4], name: "Below" });
@@ -514,7 +514,7 @@ describe("inspect.gap", () => {
 
   // The hole's wall runs through where the covered top was, and is not it.
   it("does not take the wall of a hole for a face a join covered", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const cube = run("solid.box", { length: 10, width: 10, height: 10, corner: [0, 0, 0], name: "Cube" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [4.5, 4.5, 25], name: "Probe" });
@@ -528,7 +528,7 @@ describe("inspect.gap", () => {
 
   // The small ball touches the large one from inside at one point: nothing of the large ball's face is left.
   it("does not take a ball that touches the ball named for a piece of it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const ball = run("solid.sphere", { radius: 10, name: "Ball" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [12, -0.5, -0.5], name: "Probe" });
@@ -547,7 +547,7 @@ describe("inspect.gap", () => {
 
   // A join makes the plate's top larger to both sides: its centre stays, and it is still the face named.
   it("still measures from a face a join made larger", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     const plate = run("solid.box", { length: 10, width: 10, height: 2, corner: [0, 0, 0], name: "Plate" }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [4, 4, 5], name: "Probe" });
@@ -620,7 +620,7 @@ describe("inspect.gap", () => {
   // points inward (nothing ahead), or is read once and kept after the amend; why_new=plan audit of R1b (only axis-aligned
   // faces were tested); seam=none; no_claim=curved faces (unknown by design).
   it("takes a sloped face's outward normal as the direction, and turns it when the slope is amended", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     // On XZ a sketch's y runs along world -z. The wedge: x ≥ 0, z ≥ 0, x + z ≤ 10; the block: x 10..20, z 10..20.
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "the wedge's section")));
     const tri = must(ops.sketch.line({ points: [[0, 0], [10, 0], [0, -10]], closed: true }, meta(ops, "a right triangle")));
@@ -722,7 +722,7 @@ describe("clearance, after review", () => {
   it("is unknown when the kernel gives a distance that is not a number", () => {
     const { reads, state } = stubReads(() => ({ distance: NaN, from: [10, 5, 5], to: [12, 5, 5], inner: false }));
     expect(measureGap(state, reads, { name: "A" }, { name: "B" })).toMatchObject({ nominal_mm: null, unknown: "the kernel gave no finite distance" });
-    const ops = new PilotCadOps(kernelWithDistance(() => ({ distance: NaN, from: [0, 0, 0], to: [0, 0, 0], inner: false })), solver);
+    const ops = new DesignOps(kernelWithDistance(() => ({ distance: NaN, from: [0, 0, 0], to: [0, 0, 0], inner: false })), solver);
     box(ops, { name: "A" });
     box(ops, { p0: [35, 0], p1: [60, 30], name: "B" });
     const req = must(ops.requirement.clearance({ prose: "A clears B", a: "A", b: "B", min_mm: 1 }, meta(ops, "a clearance requirement"))).requirement!;
@@ -747,7 +747,7 @@ describe("clearance, after review", () => {
   // and the count says the check is incomplete; fails_when=the pair is dropped silently and unchecked_count reads 0;
   // why_new=outside review of the branch (C12); seam=inspect.clearance's nearest pass; no_claim=the reason's wording.
   it("lists a pair the nearest pass could not measure as not checked", () => {
-    const ops = new PilotCadOps(kernelWithDistance(() => {
+    const ops = new DesignOps(kernelWithDistance(() => {
       throw new KernelFailure("distance", "no solution", "two bodies");
     }), solver);
     box(ops, { name: "A" });
@@ -762,7 +762,7 @@ describe("clearance, after review", () => {
   // object literal, which takes it as the prototype and drops it from the answer; why_new=outside review of the branch
   // (C13); seam=inspect.clearance's nearest; no_claim=other names.
   it("keeps the nearest list of a body named __proto__", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "__proto__" });
     box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
     const r = clearance(ops, { nearest: 1 });

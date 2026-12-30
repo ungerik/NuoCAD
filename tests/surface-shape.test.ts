@@ -6,7 +6,7 @@
 // ring π(14² − 10²) or a cone π·4·(2·10 + 4 sin 30°).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { EntityRef } from "../src/log/document.js";
 import type { Result } from "../src/ops/errors.js";
@@ -15,9 +15,9 @@ import { expectClose, kernel, meta, must, solver } from "./support.js";
 type P2 = [number, number];
 const π = Math.PI;
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
-const area = (ops: PilotCadOps, name: string) => measures(ops, name).area_mm2;
-const topology = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const area = (ops: DesignOps, name: string) => measures(ops, name).area_mm2;
+const topology = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
 
 /** What a refused call says, and that it changed nothing. */
 function refusal(r: Result<unknown>, code = "BadParams"): string {
@@ -28,7 +28,7 @@ function refusal(r: Result<unknown>, code = "BadParams"): string {
 }
 
 /** A solid of a polygon on XY extruded `h` up; its step id. */
-function prism(ops: PilotCadOps, corners: P2[], h = 10, name = "Box"): string {
+function prism(ops: DesignOps, corners: P2[], h = 10, name = "Box"): string {
   must(ops.sketch.create({ plane: "XY", name: `${name} sketch` }, meta(ops, "the outline")));
   must(ops.sketch.line({ points: corners, closed: true }, meta(ops, "the sides")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -36,7 +36,7 @@ function prism(ops: PilotCadOps, corners: P2[], h = 10, name = "Box"): string {
 }
 
 /** A disc of radius `r` on XY extruded `h` up; its step id. */
-function cylinder(ops: PilotCadOps, r = 10, h = 20): string {
+function cylinder(ops: DesignOps, r = 10, h = 20): string {
   must(ops.sketch.create({ plane: "XY", name: "Disc" }, meta(ops, "the disc")));
   must(ops.sketch.circleCenter({ center: [0, 0], radius: r }, meta(ops, "the circle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -44,7 +44,7 @@ function cylinder(ops: PilotCadOps, r = 10, h = 20): string {
 }
 
 /** The edge of step `step` whose middle lies at `p`. */
-function edgeAt(ops: PilotCadOps, step: string, p: [number, number, number]): EntityRef {
+function edgeAt(ops: DesignOps, step: string, p: [number, number, number]): EntityRef {
   const e = topology(ops, step).edges.find((x) => Math.hypot(x.midpoint[0] - p[0], x.midpoint[1] - p[1], x.midpoint[2] - p[2]) < 1e-6);
   if (!e) throw new Error(`no edge of ${step} at ${p}: ${topology(ops, step).edges.map((x) => `${x.role}@${x.midpoint}`).join(", ")}`);
   return { step, role: e.role };
@@ -56,9 +56,9 @@ describe("surface.ruled", () => {
   // Value: protects=each mode leaves a straight edge the way upstream's does (a_straight_edge_in_every_mode): up the
   // face's normal, across it, at an angle, a draft from a pull direction, along a vector, flipped; fails_when=the side
   // away from the face, the angle's turn or the flip is wrong (the box moves); why_new=T4 of the surfaces plan;
-  // seam=ReplicadKernel.ruled through PilotCadOps; no_claim=round corners and far-curve handles (refused).
+  // seam=ReplicadKernel.ruled through DesignOps; no_claim=round corners and far-curve handles (refused).
   it("leaves a straight edge in every mode", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const box = prism(ops, SQUARE);
     const edge = [edgeAt(ops, box, [5, 0, 10])];
     const top = { step: box, role: "top" }, front = { step: box, role: "side:l1" };
@@ -87,7 +87,7 @@ describe("surface.ruled", () => {
   // the strips overlap or leave a gap at a corner, or the default face is not the top; why_new=T4; seam=edgeChain,
   // lineMeet in the kernel.
   it("mitres a closed chain round a box top, and cuts an inside corner back", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const box = prism(ops, SQUARE);
     const rim = ([[5, 0, 10], [10, 5, 10], [5, 10, 10], [0, 5, 10]] as const).map((p) => edgeAt(ops, box, [...p]));
     // The top borders all four edges, each side face one: the default face is the top.
@@ -109,7 +109,7 @@ describe("surface.ruled", () => {
   // cylinder; fails_when=the far circle is fitted rather than exact, or the side face's outward direction is read the
   // wrong way; why_new=T4; seam=the kernel's arc strips.
   it("rules a circle in every mode", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const can = cylinder(ops);
     const rim = edgeAt(ops, can, [-10, 0, 20]);
     const top = { step: can, role: "top" }, side = { step: can, role: "side:c1" };
@@ -130,9 +130,9 @@ describe("surface.ruled", () => {
 
   // Value: protects=a ruled strip follows an amend of its distance and of the box under it, survives an undo and replays
   // the same from the log; fails_when=the memo keys miss the distance or the box's step; why_new=T4;
-  // seam=Replayer.surfaceTool's surface.ruled, PilotCadOps.amend.
+  // seam=Replayer.surfaceTool's surface.ruled, DesignOps.amend.
   it("follows an amend, an undo and a fresh replay", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const box = prism(ops, SQUARE);
     const strip = must(ops.surface.ruled({ edges: [edgeAt(ops, box, [5, 0, 10])], distance: 4, mode: "tangent", name: "Lip" }, meta(ops, "a lip")));
     must(ops.amend(strip.feature, { distance: 6 }, meta(ops, "wider")));
@@ -151,7 +151,7 @@ describe("surface.ruled", () => {
   // or far handles are silently ignored, or upstream's body-and-points form is taken; why_new=T4 (owner decision
   // 2026-12-20: full upstream params, the unbuildable refused by name); seam=surfaceShapeParamsError, NOT_PORTED_KEYS.
   it("refuses what it does not build, by name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const box = prism(ops, SQUARE);
     const edge = [edgeAt(ops, box, [5, 0, 10])];
     const head = ops.entries().length;
@@ -176,8 +176,8 @@ describe("surface.ruled", () => {
 
 describe("surface.blend", () => {
   /** Two boxes 40 long, 10 deep: A at y 0…10, 10 high; B at y 20…30, `hb` high. */
-  function boxes(hb = 10): { ops: PilotCadOps; a: string; b: string } {
-    const ops = new PilotCadOps(kernel, solver);
+  function boxes(hb = 10): { ops: DesignOps; a: string; b: string } {
+    const ops = new DesignOps(kernel, solver);
     const a = prism(ops, [[0, 0], [40, 0], [40, 10], [0, 10]], 10, "A");
     const b = prism(ops, [[0, 20], [40, 20], [40, 30], [0, 30]], hb, "B");
     return { ops, a, b };
@@ -203,7 +203,7 @@ describe("surface.blend", () => {
   // along both chains; fails_when=the stitch keeps either sheet or sews nothing; why_new=T4 (upstream stitch: true);
   // seam=Replayer.surfaceTool's surface.blend through kernel.stitch.
   it("stitches a blend between two sheets into one body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const [a, b] = ([[0, "A"], [20, "B"]] as const).map(([y, n]) => {
       must(ops.sketch.create({ plane: "XY", name: `${n} line` }, meta(ops, "a line")));
       const line = must(ops.sketch.line({ points: [[0, y], [40, y]] }, meta(ops, "the line"))) as { created: { curves: string[] } };
@@ -249,7 +249,7 @@ describe("surface.blend", () => {
 
   // Value: protects=what the blend does not build is refused by name, and nothing lands; fails_when=bulge or align is
   // ignored, a body is blended with itself, or upstream's {body, edges} form is taken; why_new=T4 (owner decision
-  // 2026-12-20); seam=surfaceShapeParamsError, PilotCadOps.surface.blend.
+  // 2026-12-20); seam=surfaceShapeParamsError, DesignOps.surface.blend.
   it("refuses what it does not build, by name", () => {
     const { ops, a, b } = boxes();
     const from = [edgeAt(ops, a, [20, 10, 10])], to = [edgeAt(ops, b, [20, 20, 10])];
@@ -268,10 +268,10 @@ describe("surface.blend", () => {
 });
 
 /** A line of the open sketch from `a` to `b`, drawn on its own; its curve id. */
-const line = (ops: PilotCadOps, a: P2, b: P2): string => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a side"))).created!.curves[0]!;
+const line = (ops: DesignOps, a: P2, b: P2): string => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a side"))).created!.curves[0]!;
 
 /** A sketch on `plane` with the lines given, finished; its step id and the lines' curve ids. */
-function lines(ops: PilotCadOps, plane: unknown, segs: [P2, P2][], name?: string): { sketch: string; curves: string[] } {
+function lines(ops: DesignOps, plane: unknown, segs: [P2, P2][], name?: string): { sketch: string; curves: string[] } {
   const sketch = must(ops.sketch.create({ plane, ...(name ? { name } : {}) } as never, meta(ops, "a sketch"))).feature;
   const curves = segs.map(([a, b]) => line(ops, a, b));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -292,10 +292,10 @@ describe("surface.boundary", () => {
   // Value: protects=upstream's a_boundary_patch_between_two_sketch_curves_is_the_sheet_they_span: two parallel lines span
   // the 20 × 10 sheet between them, flat in the sketch's plane, whatever continuity the sides ask; fails_when=the bridge
   // joins the wrong ends (a bow tie) or leaves the plane; why_new=T4 of the surfaces plan; seam=ReplicadKernel.boundaryLoop
-  // through PilotCadOps; no_claim=a crown's exact bow (it is OCCT's filling, not upstream's).
+  // through DesignOps; no_claim=a crown's exact bow (it is OCCT's filling, not upstream's).
   it("spans two sketch lines with the flat sheet between them", () => {
     for (const continuity of ["g0", "g1", "g2", ["g1", "g2"]]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const { curves } = lines(ops, "XY", WALLS);
       const made = must(ops.surface.boundary({ curves, continuity, name: "Sheet" } as never, meta(ops, "the sheet")));
       expect(made.faces!.map((f) => f.role)).toEqual(["boundary"]);
@@ -321,13 +321,13 @@ describe("surface.boundary", () => {
     ];
     for (const [segs, want] of cases) {
       for (const continuity of ["g0", "g1", "g3"]) {
-        const ops = new PilotCadOps(kernel, solver);
+        const ops = new DesignOps(kernel, solver);
         const { curves } = lines(ops, "XY", segs);
         must(ops.surface.boundary({ curves, continuity, name: "Patch" } as never, meta(ops, "the patch")));
         expectClose(area(ops, "Patch"), want, 1e-6 * want);
       }
     }
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const bottom = line(ops, [0, 0], [10, 0]), right = line(ops, [10, 0], [10, 10]);
     const arc = must(ops.sketch.arcThreePoint({ start: [10, 10], end: [0, 10], through: [5, 15] }, meta(ops, "the top"))).created!.curves[0]!;
@@ -341,7 +341,7 @@ describe("surface.boundary", () => {
   // one, and an amend of it rebuilds; fails_when=the crown is dropped or turned the wrong way; why_new=T4;
   // seam=ReplicadKernel.boundaryLoop with crownPoints; no_claim=upstream's exact height (OCCT fills through the points).
   it("bows a two-curve bridge with a crown, and follows an amend", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { curves } = lines(ops, "XY", WALLS);
     // A crowned side leaves along the sketch's plane, a face: g2 against it is refused, as a patch's and a blend's are.
     expect(refusal(ops.surface.boundary({ curves, crown: 0.5, continuity: "g2" } as never, meta(ops, "g2")))).toMatch(/not supported yet: g2 against a face/);
@@ -366,7 +366,7 @@ describe("surface.boundary", () => {
   // fails_when=the network ignores the v-curves or crosses them the wrong way; why_new=T4; seam=ReplicadKernel.boundaryNetwork;
   // no_claim=upstream's mesh-vertex check (the measure's area and box stand for it).
   it("spans a network of lines on four sketches as the hyperbolic paraboloid", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const ground = lines(ops, "XY", [[[0, 0], [10, 0]], [[0, 0], [0, 10]]], "Ground");
     const back = lines(ops, { origin: [0, 10, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, [[[0, 0], [10, 10]]], "Back");
     const side = lines(ops, { origin: [10, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, [[[0, 0], [10, 10]]], "Side");
@@ -385,7 +385,7 @@ describe("surface.boundary", () => {
   it("bounds a network between its crossings, however far the curves run past them", () => {
     const want = simpson2((x, y) => Math.sqrt(1 + (x / 10) ** 2 + (y / 10) ** 2), 10, 200);
     for (const [before, after] of [[0, 0.05], [0, 0.6], [0.6, 0.6], [2, 0], [6, 6], [18, 3]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const [from, to] = [-before, 10 + after];
       const ground = lines(ops, "XY", [[[from, 0], [to, 0]], [[0, from], [0, to]]], "Ground");
       const back = lines(ops, { origin: [0, 10, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, [[[from, from], [to, to]]], "Back");
@@ -404,7 +404,7 @@ describe("surface.boundary", () => {
   // The far u-curve is three lines, the middle one drawn backwards, and runs past the square from inside its first line to
   // inside its last; an inner u-curve runs past it too.
   it("cuts a side of several curves at the crossings, and the curves inside too", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const s = lines(ops, "XY", [[[-5, 0], [15, 0]], [[-4, 5], [12, 5]], [[-5, 10], [3, 10]], [[6, 10], [3, 10]], [[6, 10], [15, 10]], [[0, -5], [0, 15]], [[10, 15], [10, -5]]]);
     const [near, inner, l1, l2, l3, v1, v2] = s.curves as [string, string, string, string, string, string, string];
     must(ops.surface.boundary({ u: [near, inner, { sketch: s.sketch, curves: [l1, l2, l3] }], v: [v1, v2], name: "Square" }, meta(ops, "the square")));
@@ -419,7 +419,7 @@ describe("surface.boundary", () => {
   // order, MakeWire skips the one that does not meet the wire yet, and the patch comes out an edge short (the final
   // review of the surfaces slices); why_new=review fix; seam=planarFill (chainedEdges, the validity check).
   it("fills a flat network whose sides are several curves drawn against the loop", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const s = lines(ops, "XY", [[[0, 0], [10, 0]], [[0, 10], [5, 10]], [[5, 10], [10, 10]], [[0, 0], [0, 4]], [[0, 4], [0, 10]], [[10, 0], [10, 10]]]);
     const [a, b1, b2, c1, c2, d] = s.curves as [string, string, string, string, string, string];
     const made = must(ops.surface.boundary({ u: [{ sketch: s.sketch, curves: [a] }, { sketch: s.sketch, curves: [b1, b2] }], v: [{ sketch: s.sketch, curves: [c1, c2] }, { sketch: s.sketch, curves: [d] }], name: "Square" }, meta(ops, "the square")));
@@ -433,7 +433,7 @@ describe("surface.boundary", () => {
   // one a bare id of the last sketch, the strip between a ground line and one 10 across and 5 up is 10·√125;
   // fails_when=a bare id reads the wrong sketch; why_new=T4; seam=ReplicadKernel.boundaryNetwork (ThruSections).
   it("lofts u-curves from several sketches", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const low = lines(ops, "XY", [[[0, 0], [10, 0]]], "Low");
     const high = lines(ops, { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, [[[0, 10], [10, 10]]], "High").curves[0]!;
     must(ops.surface.boundary({ u: [{ sketch: low.sketch, curves: low.curves }, high], name: "Strip" }, meta(ops, "the strip")));
@@ -443,9 +443,9 @@ describe("surface.boundary", () => {
   // Value: protects=upstream's a_boundary_patch_refuses_values_it_cannot_hold, loops_that_do_not_connect_are_refused and
   // hostile_networks_are_refused, as far as NuoCAD takes them: each bad call is refused by what it asks, and leaves no
   // step; fails_when=a refusal lands a failed step, or a body's edge curve slips through unported; why_new=T4;
-  // seam=PilotCadOps.surface.boundary and replay; no_claim=a strength (refused with the body edges it belongs to).
+  // seam=DesignOps.surface.boundary and replay; no_claim=a strength (refused with the body edges it belongs to).
   it("refuses what it does not build, by name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const walls = lines(ops, "XY", [...WALLS, [[30, 30], [40, 40]]]);
     const [a, b, far] = walls.curves as [string, string, string];
     const tri = lines(ops, "XY", [[[0, 0], [20, 0]], [[20, 0], [10, 15]], [[10, 15], [0, 0]]]).curves;
@@ -482,7 +482,7 @@ describe("surface.boundary", () => {
 });
 
 /** A rectangle on `plane` patched into a planar sheet `name`; its step id. */
-function sheet(ops: PilotCadOps, plane: unknown, name: string, p0: P2, p1: P2): string {
+function sheet(ops: DesignOps, plane: unknown, name: string, p0: P2, p1: P2): string {
   must(ops.sketch.create({ plane, name: `${name} sketch` } as never, meta(ops, `${name}'s sketch`)));
   must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "a rectangle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -490,18 +490,18 @@ function sheet(ops: PilotCadOps, plane: unknown, name: string, p0: P2, p1: P2): 
 }
 
 /** A wall standing on XY: the lines through `points` in turn, extruded 10 up, one face per line; its step id. */
-function polylineWall(ops: PilotCadOps, name: string, points: P2[], height = 10): string {
+function polylineWall(ops: DesignOps, name: string, points: P2[], height = 10): string {
   must(ops.sketch.create({ plane: "XY", name: `${name} sketch` }, meta(ops, `${name}'s sketch`)));
   const curves = points.slice(1).map((q, k) => line(ops, points[k]!, q));
   must(ops.sketch.finish({}, meta(ops, "done")));
   return must(ops.surface.extrude({ curves, distance: height, name } as never, meta(ops, name))).feature;
 }
 
-const bodyNames = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name).sort();
+const bodyNames = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name).sort();
 
 /** A box x −10…10, y 0…10, z −10…0 (`Box`), and a sheet `S` standing on its top in x = 0 (y 0…10, z z0…10), as upstream's
  *  box_and_standing_sheet. */
-function boxAndStandingSheet(ops: PilotCadOps, z0: number): void {
+function boxAndStandingSheet(ops: DesignOps, z0: number): void {
   must(ops.sketch.create({ plane: { origin: [0, 0, -10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Box sketch" }, meta(ops, "the box")));
   must(ops.sketch.rectangleTwoPoint({ p0: [-10, 0], p1: [10, 10] }, meta(ops, "its outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -510,7 +510,7 @@ function boxAndStandingSheet(ops: PilotCadOps, z0: number): void {
 }
 
 /** The box of boxAndStandingSheet as it was. */
-function boxUnchanged(ops: PilotCadOps): void {
+function boxUnchanged(ops: DesignOps): void {
   const m = measures(ops, "Box");
   expect(m.closed).toBe(true);
   expectClose(m.volume_mm3, 2000, 1e-9);
@@ -518,12 +518,12 @@ function boxUnchanged(ops: PilotCadOps): void {
 }
 
 /** The faces of the body `name` as its last step left them. */
-const facesOf = (ops: PilotCadOps, name: string) => ops.getState().steps.filter((s) => s.bodyName === name && s.topology).at(-1)!.topology!.faces;
+const facesOf = (ops: DesignOps, name: string) => ops.getState().steps.filter((s) => s.bodyName === name && s.topology).at(-1)!.topology!.faces;
 
 /** The L of upstream's l_on_a_floor: a wall of two faces (0, 0) → (20, 0) → (20, 20), 10 high, on a floor x 0…30,
  *  y −5…20 that ends where the legs end, so each cuts the other through. */
-function lOnAFloor(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function lOnAFloor(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   polylineWall(ops, "L", [[0, 0], [20, 0], [20, 20]]);
   sheet(ops, "XY", "Floor", [0, -5], [30, 20]);
   return ops;
@@ -537,9 +537,9 @@ describe("surface.fillet", () => {
   // Value: protects=upstream's surface_fillet_rounds_the_seam_of_two_crossing_sheets: two flats of 20 × 8 and an exact
   // quarter cylinder (radius 2, 20 long), sewn into A, B gone, the round named after the faces it replaces; undo, redo
   // and a fresh replay give the same body; fails_when=the cut keeps the wrong side or the round is not sewn in;
-  // why_new=T4 of the surfaces plan; seam=ReplicadKernel.surfaceCorner through PilotCadOps; no_claim=expressions.
+  // why_new=T4 of the surfaces plan; seam=ReplicadKernel.surfaceCorner through DesignOps; no_claim=expressions.
   it("rounds the seam of two crossing sheets into one body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = sheet(ops, "XY", "A", [-10, -10], [10, 10]);
     const b = sheet(ops, "XZ", "B", [-10, -10], [10, 10]);
     const made = must(ops.surface.fillet({ a: { body: "A", point: [0, 5, 0] }, b: { body: "B", point: [0, 0, 5] }, radius: 2 }, meta(ops, "round")));
@@ -560,13 +560,13 @@ describe("surface.fillet", () => {
   // fresh call would be, and a rename of a body before the fillet is followed by its maker (references survive
   // renames); fails_when=the step reads the body by its old name, an amend of a side looks the bodies up at the head of
   // the log (B is sewn into A there), or an amend lands a step that fails; why_new=T4, the 2026-12-20 pre-landing
-  // review; seam=PilotCadOps.amend and replay's surface tool.
+  // review; seam=DesignOps.amend and replay's surface tool.
   // Value: protects=an amend moves a surface fillet between trim none (a body of its own, named) and both (the rounds
   // sewn into the surfaces, no name) and back, the name following the trim as an extrude's follows its operation;
   // fails_when=either amend is refused (each refusal sent the caller to the other), or the way back records no name and
   // replay names the body afresh each run; why_new=pre-landing review of T4 (red team); seam=CadOps.cornerAmendName.
   it("follows an amend of trim none to both and back", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sheet(ops, "XY", "A", [-10, -10], [10, 10]);
     sheet(ops, "XZ", "B", [-10, -10], [10, 10]);
     const sides = { a: { body: "A", point: [0, 5, 0] }, b: { body: "B", point: [0, 0, 5] }, radius: 2 };
@@ -584,7 +584,7 @@ describe("surface.fillet", () => {
   });
 
   it("follows an amend of the radius and a rename of its body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = sheet(ops, "XY", "A", [-10, -10], [10, 10]);
     sheet(ops, "XZ", "B", [-10, -10], [10, 10]);
     const step = must(ops.surface.fillet({ a: { body: "A", point: [0, 5, 0] }, b: { body: "B", point: [0, 0, 5] }, radius: 2 }, meta(ops, "round"))).feature;
@@ -641,7 +641,7 @@ describe("surface.fillet", () => {
   it("rounds a closed seam, and a seam across a sheet's flush faces", () => {
     const square: P2[] = [[0, 0], [20, 0], [20, 20], [0, 20], [0, 0]];
     for (const [point, rounds, floor] of [[[10, 10, 0], 4 * (16 * π + 8), 256], [[-5, -5, 0], 96 * π - 32, 1600 - 576]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       polylineWall(ops, "T", square);
       sheet(ops, "XY", "Floor", [-10, -10], [30, 30]);
       must(ops.surface.fillet({ a: { body: "T", point: [10, 0, 5] }, b: { body: "Floor", point: [...point] }, radius: 2 }, meta(ops, "round")));
@@ -649,7 +649,7 @@ describe("surface.fillet", () => {
       expectClose(area(ops, "T"), 640 + floor + rounds, 1e-2);
     }
     for (const [command, size, blend] of [["fillet", "radius", (π / 2) * 2 * 20], ["chamfer", "distance", 2 * Math.SQRT2 * 20]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       sheet(ops, "XY", "A", [-10, -10], [0, 10]);
       sheet(ops, "XY", "A2", [0, -10], [10, 10]);
       must(ops.surface.stitch({ bodies: ["A", "A2"], allow_open: true }, meta(ops, "one sheet")));
@@ -670,7 +670,7 @@ describe("surface.fillet", () => {
     const round = (π / 2) * 2 * 10;
     const sheetAt = { body: "S", point: [0, 5, 6] as [number, number, number] }, topAt = { body: "Box", point: [5, 5, 0] as [number, number, number] };
     for (const [z0, trim, solidFirst] of [[-5, "both", false], [0, "both", false], [-5, "first", false], [-5, "both", true], [-5, "first", true]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       boxAndStandingSheet(ops, z0);
       const [a, b] = solidFirst ? [topAt, sheetAt] : [sheetAt, topAt];
       const made = must(ops.surface.fillet({ a, b, radius: 2, trim }, meta(ops, "round")));
@@ -685,14 +685,14 @@ describe("surface.fillet", () => {
       expectClose(m.bbox.min[2], 0, 1e-6);
       expectClose(m.bbox.max[2], 10, 1e-6);
     }
-    const none = new PilotCadOps(kernel, solver);
+    const none = new DesignOps(kernel, solver);
     boxAndStandingSheet(none, -5);
     must(none.surface.fillet({ a: sheetAt, b: topAt, radius: 2, trim: "none", name: "Round" }, meta(none, "the round alone")));
     boxUnchanged(none);
     expectClose(area(none, "S"), 150, 1e-9);
     expectClose(area(none, "Round"), round, 1e-3);
     // The L of the floor case standing on a box's top instead: the L cut back and sewn to its rounds, the box as it was.
-    const l = new PilotCadOps(kernel, solver);
+    const l = new DesignOps(kernel, solver);
     must(l.sketch.create({ plane: { origin: [0, 0, -10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Box sketch" }, meta(l, "the box")));
     must(l.sketch.rectangleTwoPoint({ p0: [0, -5], p1: [30, 20] }, meta(l, "its outline")));
     must(l.sketch.finish({}, meta(l, "done")));
@@ -714,7 +714,7 @@ describe("surface.fillet", () => {
   it("rounds every seam of an arch on a solid's face", () => {
     const b = Math.asin(0.25);
     const arch = (trim: "both" | "first" | "none") => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: { origin: [0, 0, -10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Box sketch" }, meta(ops, "the box")));
       must(ops.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [5, 5] }, meta(ops, "its outline")));
       must(ops.sketch.finish({}, meta(ops, "done")));
@@ -739,9 +739,9 @@ describe("surface.fillet", () => {
 
   // Value: protects=upstream's surface_fillet_refuses_what_it_cannot_round, surface_fillet_to_a_solid_face_refuses_what_it_cannot_round
   // and surface_fillet_refuses_an_l_ending_inside_a_larger_floor: each is refused and nothing lands; fails_when=a bad call
-  // lands a failed step or changes a body; why_new=T4; seam=PilotCadOps.surface.fillet and ReplicadKernel.surfaceCorner.
+  // lands a failed step or changes a body; why_new=T4; seam=DesignOps.surface.fillet and ReplicadKernel.surfaceCorner.
   it("refuses what it cannot round, by name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     boxAndStandingSheet(ops, -5);
     sheet(ops, "XY", "A", [-40, -10], [-15, 10]);
     sheet(ops, "XZ", "B", [-40, -10], [-15, 10]);
@@ -798,7 +798,7 @@ describe("surface.chamfer", () => {
   // along the seam; fails_when=a distance goes on the wrong side; why_new=T4; seam=ReplicadKernel.surfaceCorner (MakeChamfer).
   it("bevels crossing sheets and an L on a floor", () => {
     const crossing = (extra: Record<string, unknown>) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       sheet(ops, "XY", "A", [-10, -10], [10, 10]);
       sheet(ops, "XZ", "B", [-10, -10], [10, 10]);
       must(ops.surface.chamfer({ a: { body: "A", point: [0, 5, 0] }, b: { body: "B", point: [0, 0, 5] }, distance: 2, ...extra } as never, meta(ops, "bevel")));
@@ -827,7 +827,7 @@ describe("surface.chamfer", () => {
   // fails_when=the distances silently swap sides partway; why_new=T4; seam=ReplicadKernel.surfaceCorner.
   it("refuses a reference that changes along a seam", () => {
     const fold = () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "YZ", name: "A sketch" }, meta(ops, "the fold")));
       const curves = [line(ops, [0, 0], [10, 10]), line(ops, [10, 10], [0, 20])];
       must(ops.sketch.finish({}, meta(ops, "done")));

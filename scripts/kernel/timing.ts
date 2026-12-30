@@ -69,7 +69,7 @@ async function child(file: string): Promise<void> {
 }
 
 async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolean) => Ran }> {
-  const { PilotCadOps } = await import("../../src/ops/cadops.js");
+  const { DesignOps } = await import("../../src/ops/cadops.js");
   const { initSketchSolver } = await import("../../src/sketch/load-solver.js");
   const solver = await initSketchSolver();
   // What an adapter's missing methods were asked for: the app takes some refusals for an answer and goes on.
@@ -125,7 +125,7 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
     // What the runs before left is collected here and not in the middle of a step.
     (globalThis as { gc?: () => void }).gc?.();
     // A document of its own, so that nothing a run before built is found again.
-    const ops = new PilotCadOps(timed, solver);
+    const ops = new DesignOps(timed, solver);
     let n = 0;
     const meta = () => ({ intent: "timing", expected_revision: ops.getState().revision, operationId: `op-${++n}` });
     const must = <T>(r: { ok: true; value: T } | { ok: false; error: { what: string } }): T => {

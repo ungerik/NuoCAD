@@ -1,5 +1,5 @@
 // What stage 1 of docs/plans/2026-11-21-agent-interface.md adds to sketch.inspect (PR #23's report, src/sketch/inspect.ts;
-// tests/sketch-report.test.ts covers the report itself), read through PilotCadOps as an agent reads it: which coordinates
+// tests/sketch-report.test.ts covers the report itself), read through DesignOps as an agent reads it: which coordinates
 // are still free, each constraint's redundant flag, each profile's material and naming pick, finished, and the loose
 // ends; and sketch.solve's values on the plan's bracket. The bracket: an L of 60 × 40 with legs 10 wide, drawn with infer
 // (k1 to k7: six horizontals and verticals and the tie to the origin), l1 dimensioned to 60 (k8), l5 to 10 (k9), and a
@@ -7,7 +7,7 @@
 // move together, as do l4.end and l5.end) and the circle's centre and radius.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
 import type { SketchInspected } from "../src/ops/commands/sketch.inspect.js";
 import { validate } from "../src/ops/schema.js";
@@ -19,9 +19,9 @@ import { bracket, expectClose, kernel, looseL, meta, must, solver } from "./supp
 describe("sketch.solve on the bracket", () => {
   // Value: protects=the solver status of the plan's bracket (criterion 8): solved, 5 degrees of freedom, 2 profiles,
   // nothing failing or redundant; fails_when=dof or the profile count is not the last solve's; why_new=the plan's oracle
-  // values; seam=PilotCadOps.read; no_claim=a failed solve (tests/sketch-report.test.ts).
+  // values; seam=DesignOps.read; no_claim=a failed solve (tests/sketch-report.test.ts).
   it("reports the bracket as solved with 5 degrees of freedom and 2 profiles", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     expect(must(ops.sketch.solve({}))).toEqual({ status: "solved", dof: 5, failing: [], redundant: [], solver: "solidcraft", profiles: 2 });
   });
@@ -30,10 +30,10 @@ describe("sketch.solve on the bracket", () => {
 describe("what stage 1 adds to sketch.inspect", () => {
   // Value: protects=each constraint row is #23's with a redundant flag, the same row the change report and refusals use
   // (criterion 9: k8 is the 60 mm length of l1); fails_when=the read replaces #23's rows with another shape, or drops the
-  // flag; why_new=stage 1's row; seam=PilotCadOps.read; no_claim=a redundant constraint (tests/sketch-report.test.ts names
+  // flag; why_new=stage 1's row; seam=DesignOps.read; no_claim=a redundant constraint (tests/sketch-report.test.ts names
   // one in the report's top-level list).
   it("reads the bracket's constraints as rows with redundant", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     const s = must(ops.sketch.inspect({}));
     expect(s.curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4", "l5", "l6", "c1"]);
@@ -49,10 +49,10 @@ describe("what stage 1 adds to sketch.inspect", () => {
 
   // Value: protects=each profile says whether an extrude naming no profiles takes it and the pick that names it alone, and
   // its area and centroid have the hole taken out (criterion 10); fails_when=material is computed without the nesting rule
-  // or the pick names another region; why_new=stage 1's profile fields; seam=PilotCadOps.read; no_claim=centroids of arcs
+  // or the pick names another region; why_new=stage 1's profile fields; seam=DesignOps.read; no_claim=centroids of arcs
   // beyond the polyline's chord error.
   it("reads the bracket's two profiles with material and picks", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     const [plate, hole] = must(ops.sketch.inspect({})).profiles;
     const disc = Math.PI * 2.5 ** 2;
@@ -68,10 +68,10 @@ describe("what stage 1 adds to sketch.inspect", () => {
   // Value: protects=which coordinates are still free per point and per circle, from solver probes (criterion 11): the
   // inner corners can move in y only, the circle's centre in x and y, its radius too, and l1's ends nothing;
   // fails_when=free names a coordinate whose pinning removes no freedom, or a determined point is reported free;
-  // why_new=free is stage 1's; seam=PilotCadOps over KernelSolver.freedoms; no_claim=points with one freedom along a
+  // why_new=free is stage 1's; seam=DesignOps over KernelSolver.freedoms; no_claim=points with one freedom along a
   // slanted line (tests/sketch-solver.test.ts).
   it("names the free coordinates of every point and circle", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     const s = must(ops.sketch.inspect({}));
     expect(s.determination).toBe("measured");
@@ -85,9 +85,9 @@ describe("what stage 1 adds to sketch.inspect", () => {
 
   // Value: protects=a sketch past FREEDOM_PROBES (replay.ts) leaves `free` off rather than asking hundreds of questions
   // (criterion 12), while what is determined is still measured; fails_when=the budget is not applied (the worker would hang), or
-  // `free` is left stale on an entity; why_new=free is stage 1's; seam=PilotCadOps.read; no_claim=the budget's value.
+  // `free` is left stale on an entity; why_new=free is stage 1's; seam=DesignOps.read; no_claim=the budget's value.
   it("leaves free off past the probe budget", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a grid of plates")));
     for (let i = 0; i < 40; i++) must(ops.sketch.rectangleTwoPoint({ p0: [(i % 8) * 20, Math.floor(i / 8) * 20], p1: [(i % 8) * 20 + 10, Math.floor(i / 8) * 20 + 10] }, meta(ops, `plate ${i}`)));
     const s = must(ops.sketch.inspect({}));
@@ -98,9 +98,9 @@ describe("what stage 1 adds to sketch.inspect", () => {
 
   // Value: protects=a finished sketch reads finished, and its loose ends are those the sketch view marks (criteria 14 and
   // 15); fails_when=loose_ends is computed from another model than the view's, or finished follows open alone;
-  // why_new=stage 1's fields; seam=PilotCadOps.read; no_claim=untied ends (tests/ends.test.ts).
+  // why_new=stage 1's fields; seam=DesignOps.read; no_claim=untied ends (tests/ends.test.ts).
   it("reads finished and the open ends as the sketch view marks them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     looseL(ops);
     must(ops.sketch.line({ points: [[70, 0], [80, 0]] }, meta(ops, "a stray line")));
     const s = must(ops.sketch.inspect({}));
@@ -119,9 +119,9 @@ describe("what stage 1 adds to sketch.inspect", () => {
   // or the curve whose middle it lies on, as the sketch view marks it, and the reply still fits the published schema;
   // fails_when=withReadFields maps every touch to {curve} (or {point}), or passes the touch through with keys the closed
   // result schema refuses; why_new=the other loose-end test has open ends only, and the schema-fit test no untied end;
-  // seam=PilotCadOps.read; no_claim=which end is listed first (ends.ts's order).
+  // seam=DesignOps.read; no_claim=which end is listed first (ends.ts's order).
   it("reads untied ends by the point or the curve they touch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "loose strokes")));
     must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a base")));
     must(ops.sketch.line({ points: [[10, 0], [10, 10]], connect: false }, meta(ops, "a post from the base's middle")));
@@ -137,9 +137,9 @@ describe("what stage 1 adds to sketch.inspect", () => {
   });
 
   // Value: protects=the reads are reads: no entry, no revision (criterion 16); fails_when=a read goes through mutate and
-  // appends; why_new=the reads go through read(id, params); seam=PilotCadOps; no_claim=none.
+  // appends; why_new=the reads go through read(id, params); seam=DesignOps; no_claim=none.
   it("appends nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     const before = ops.getState().revision;
     must(ops.sketch.solve({}));

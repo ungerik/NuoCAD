@@ -27,7 +27,7 @@ import path from "node:path";
 import { describe, expect, inject, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, historyOf, LogPlayer, type Fingerprint, type Golden } from "../src/ops/player.js";
 import { AssetStore } from "../src/ops/assets.js";
 import { heldBodies } from "../src/ops/held.js";
@@ -89,7 +89,7 @@ function tidying(roots: () => readonly unknown[]): <T>(step: () => T) => T {
 class TidyPlayer extends LogPlayer {
   private readonly tidied = tidying(() => [this]);
 
-  override at(entries: readonly Entry[], upTo: number): PilotCadOps {
+  override at(entries: readonly Entry[], upTo: number): DesignOps {
     return this.tidied(() => super.at(entries, upTo));
   }
 }
@@ -167,9 +167,9 @@ export const CHECKS = {
     title: "undoes every step and redoes them all back to the same design",
     run: (file) => {
       const { entries, golden, assets } = load(file);
-      let ops: PilotCadOps | undefined;
+      let ops: DesignOps | undefined;
       const tidied = tidying(() => [ops]);
-      ops = tidied(() => PilotCadOps.fromEntries(kernel, solver, entries, { assets }));
+      ops = tidied(() => DesignOps.fromEntries(kernel, solver, entries, { assets }));
       let n = 0;
       while (ops.getState().head >= 0) tidied(() => must(ops!.undo(meta(ops!, `undo ${++n}`))));
       expect([ops.getState().bodies.length, ops.getState().steps.length]).toEqual([0, 0]);
@@ -193,7 +193,7 @@ export const CHECKS = {
       const ops = open ? player.at(base, base.length) : recorded;
       const steps = ops.getState().steps;
       // Sketches are listed as they are built: one that waits for nothing comes before one that does.
-      const built = (o: PilotCadOps) => {
+      const built = (o: DesignOps) => {
         const f = fingerprint(o);
         return { ...f, steps: f.steps.slice(0, steps.length), sketches: [...f.sketches].sort((a, b) => (a.step < b.step ? -1 : 1)) };
       };
@@ -263,7 +263,7 @@ export function describeRecordings(part: keyof typeof PARTS): void {
     // cold, path, undo/redo, reopen, runtime and re-record checks in the header; fails_when=a change moves what any recorded entry
     // builds, breaks reading or writing a log, lets the memo carry state between prefixes, makes the path or redo build
     // something else, or changes what a scripted call decides when it lands; why_new=the corpus is new (owner request
-    // 2026-11-18: generic tests from replay for every change); seam=the project file → parseLog → LogPlayer, PilotCadOps,
+    // 2026-11-18: generic tests from replay for every change); seam=the project file → parseLog → LogPlayer, DesignOps,
     // CadRuntime, recordCalls; no_claim=re-deciding a hand-made recording's steps (its calls are not kept: "Not in this plan").
     it("has recordings", () => expect(recordings.length).toBeGreaterThan(0));
     for (const file of shardOf(recordings, inject("shard"))) {

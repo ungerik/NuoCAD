@@ -1,7 +1,7 @@
 // Fillet of a whole circle and a line at their crossing, `at` picking the side of the circle kept (upstream cafbfa4851,
 // f39ef9d5b1, 6e83f1dac2, f8c263a280 at b01cd9515700), against upstream's fillet_circle_and_radial_line,
 // fillet_circle_and_radial_line_keeps_picked_side, fillet_patterned_circle_and_radial_line_round_trips and the three
-// refusals in crates/engine/src/cmd/sketch_modify_tests.rs, called through PilotCadOps as an agent would.
+// refusals in crates/engine/src/cmd/sketch_modify_tests.rs, called through DesignOps as an agent would.
 //
 // The oracle (upstream's comments): a circle of radius 10 about the origin, a line along +x crossing it at (10, 0), a
 // fillet of radius 2 outside the circle: its centre C has |C| = 12 and Cy = ±2, so Cx = √140; it touches the circle at
@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -18,19 +18,19 @@ const X = Math.sqrt(140);
 const ALPHA = Math.asin(2 / 12);
 const TAU = 2 * Math.PI;
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const pos = (ops: PilotCadOps, id: string): Vec2 => view(ops).points.find((p) => p.id === id)!.pos as Vec2;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const pos = (ops: DesignOps, id: string): Vec2 => view(ops).points.find((p) => p.id === id)!.pos as Vec2;
 type Drawn = { id: string; type: string; start: string; end: string; center: string; r?: number; reversed?: boolean };
-const curve = (ops: PilotCadOps, id: string) => view(ops).curves.find((c) => c.id === id) as Drawn | undefined;
+const curve = (ops: DesignOps, id: string) => view(ops).curves.find((c) => c.id === id) as Drawn | undefined;
 
 /** An arc's centre, radius, start angle in [0, 2π) and anticlockwise sweep, from its points. */
-function arcOf(ops: PilotCadOps, id: string): { c: Vec2; r: number; start: number; sweep: number } {
+function arcOf(ops: DesignOps, id: string): { c: Vec2; r: number; start: number; sweep: number } {
   const a = curve(ops, id)!;
   expect(a.type, id).toBe("arc");
   const c = pos(ops, a.center), s = pos(ops, a.reversed ? a.end : a.start), e = pos(ops, a.reversed ? a.start : a.end);
@@ -38,7 +38,7 @@ function arcOf(ops: PilotCadOps, id: string): { c: Vec2; r: number; start: numbe
   const sweep = (ang(e) - ang(s) + TAU) % TAU;
   return { c, r: Math.hypot(s[0] - c[0], s[1] - c[1]), start: ang(s), sweep: sweep < 1e-12 ? TAU : sweep };
 }
-const ends = (ops: PilotCadOps, id: string): Vec2[] => [pos(ops, curve(ops, id)!.start), pos(ops, curve(ops, id)!.end)];
+const ends = (ops: DesignOps, id: string): Vec2[] => [pos(ops, curve(ops, id)!.start), pos(ops, curve(ops, id)!.end)];
 const touches = (qs: Vec2[], q: Vec2) => Math.min(...qs.map((p) => Math.hypot(p[0] - q[0], p[1] - q[1])));
 const angleGap = (a: number, b: number) => Math.min((a - b + TAU) % TAU, (b - a + TAU) % TAU);
 
@@ -102,7 +102,7 @@ describe("sketch.fillet of a whole circle and a line", () => {
     expectClose(pos(ops, curve(ops, copy)!.center), [0, 0], 1e-9);
     const line = must(ops.sketch.line({ points: [[5, 0], [20, 0]] }, meta(ops, "a line"))).created!.curves[0]!;
     const f = must(ops.sketch.fillet({ a: copy, b: line, radius: 2 }, meta(ops, "round the copy")));
-    const check = (o: PilotCadOps) => {
+    const check = (o: DesignOps) => {
       expect(curve(o, copy)!.type).toBe("arc");
       expect(view(o).constraints.some((k) => k.kind.kind === "pattern_radius")).toBe(false);
       expectClose(arcOf(o, f.created!.curves[0]!).c, [X, 2], 1e-6);
@@ -120,7 +120,7 @@ describe("sketch.fillet of a whole circle and a line", () => {
   // segment), a tangent line and a circle with an arc, each leaving the circle whole; fails_when=a refusal is lost or
   // the circle is left opened; why_new=cafbfa4851, f39ef9d5b1; seam=none.
   it("refuses a line that does not reach the circle, a tangent line and a circle with an arc", () => {
-    const cases: [string, (ops: PilotCadOps) => string, string][] = [
+    const cases: [string, (ops: DesignOps) => string, string][] = [
       ["a line off the circle", (o) => (must(o.sketch.line({ points: [[15, 0], [20, 0]] }, meta(o, "a line"))), "l1"), "do not meet"],
       ["a tangent line", (o) => (must(o.sketch.line({ points: [[-20, 10], [20, 10]] }, meta(o, "a line"))), "l1"), "line is tangent to the circle"],
       ["an arc", (o) => (must(o.sketch.arcCenterPoint({ center: [10, 0], start: [15, 0], end: [5, 0], connect: false }, meta(o, "an arc"))), "a1"), "not supported yet: filleting a circle and an arc"],
@@ -167,7 +167,7 @@ describe("sketch.fillet of a whole circle and a line", () => {
   // end or changes a held length; why_new=the refusals above are upstream's, these two had no test; seam=none;
   // no_claim=which end moves when neither is held (the round tests above).
   it("refuses a line held past the circle, and one whose length is held", () => {
-    const cases: [string, (ops: PilotCadOps) => string, string][] = [
+    const cases: [string, (ops: DesignOps) => string, string][] = [
       // Both ends joined to legs: the start, nearer the crossing, is the end that would move.
       ["a line joined at both ends", (o) => (must(o.sketch.line({ points: [[5, -8], [5, 0], [20, 0], [20, -8]], infer: false }, meta(o, "a line between two legs"))), "l2"), "runs on past the circle to geometry that holds it"],
       ["a line of held length", (o) => {

@@ -29,7 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
+import { DesignOps, type SketchView } from "../src/ops/cadops.js";
 import type { ErrorCode, Result } from "../src/ops/errors.js";
 import { insertDrawingParamsError, drawingInsertParams } from "../src/ops/svgops.js";
 import { DEFAULT_TOLERANCE_MM, MAX_DPI, MIN_DPI, planSvgInsert } from "../src/sketch/drawing.js";
@@ -164,27 +164,27 @@ function checkPure(c: Case, add: (kind: string, detail: string) => void): void {
 }
 
 /** A session to insert into: an empty open sketch, one holding a rectangle, or none open. */
-function session(prefill: Case["prefill"]): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function session(prefill: Case["prefill"]): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   if (prefill === 2) return ops;
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   if (prefill === 1) must(ops.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [5, 5] }, meta(ops, "a rectangle")));
   return ops;
 }
 
-const stamp = (ops: PilotCadOps) => {
+const stamp = (ops: DesignOps) => {
   const s = ops.getState();
   return `revision ${s.revision}, head ${s.head}`;
 };
 
 /** The sketch as replay and determinism compare it: its points and curves. */
-const shapeOf = (ops: PilotCadOps) => {
+const shapeOf = (ops: DesignOps) => {
   const v = ops.sketches().at(-1);
   return v ? JSON.stringify({ points: v.points, curves: v.curves }) : "no sketch";
 };
 
 /** What a call came to, to compare two runs of it. */
-function outcomeOf(r: Result<unknown>, ops: PilotCadOps): string {
+function outcomeOf(r: Result<unknown>, ops: DesignOps): string {
   if (!r.ok) return `${r.error.code}: ${r.error.what}`;
   const v = r.value as Record<string, unknown>;
   return JSON.stringify({ curves: v["curves"], texts: v["texts"], fixed: v["fixed"], info: v["info"], warnings: v["warnings"], created: v["created"], sketch: shapeOf(ops) });
@@ -254,7 +254,7 @@ function placementOf(p: Readonly<Record<string, unknown>>, box: readonly [Vec2, 
 /** Through the ops as an agent sends them: sketch.insert_svg, then sketch.drawing_bounds, replay, a second run, and
  *  the insert again at fit's auto_simplify. */
 function checkOps(c: Case, add: (kind: string, detail: string) => void): void {
-  const call = (ops: PilotCadOps, id: string, params: Record<string, unknown>): Result<unknown> | null => {
+  const call = (ops: DesignOps, id: string, params: Record<string, unknown>): Result<unknown> | null => {
     try {
       return agentCall(ops, id, params, meta(ops, `fuzz ${id}`));
     } catch (e) {
@@ -263,7 +263,7 @@ function checkOps(c: Case, add: (kind: string, detail: string) => void): void {
     }
   };
   /** A refusal: a typed code, and nothing committed. */
-  const refusal = (what: string, r: Result<unknown>, ops: PilotCadOps, before: string) => {
+  const refusal = (what: string, r: Result<unknown>, ops: DesignOps, before: string) => {
     if (r.ok) return;
     if (!TYPED.includes(r.error.code)) add("untyped", `${what}: ${r.error.code}: ${r.error.what}`);
     if (r.error.sideEffects !== "none" || stamp(ops) !== before) add("committed", `${what} refused (${r.error.code}) but committed: ${r.error.sideEffects}, ${before} → ${stamp(ops)}`);
@@ -283,7 +283,7 @@ function checkOps(c: Case, add: (kind: string, detail: string) => void): void {
   if (r.ok) {
     // A landed step replays from its log to the same sketch.
     try {
-      const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+      const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
       if (shapeOf(again) !== shapeOf(ops)) add("replay", "the log replayed fresh gives another sketch");
     } catch (e) {
       add("replay", `replaying the log threw ${errorText(e)}`);
@@ -451,7 +451,7 @@ const prefillOf = (r: Rng): Case["prefill"] => (r.chance(0.8) ? 0 : r.chance(0.7
 describe("SVG fuzzing", () => {
   // Value: protects=random well-formed SVGs (every element, attribute and path command the reader takes, in two
   // spellings) read, insert, replay and bound as they should; fails_when=a spelling SVG allows reads differently, or
-  // any property in the header breaks; why_new=plan P2; seam=PilotCadOps through agentCall; no_claim=that the geometry
+  // any property in the header breaks; why_new=plan P2; seam=DesignOps through agentCall; no_claim=that the geometry
   // read is what a browser draws (the reader's own tests pin that).
   it(`generated SVGs (seed ${SEED}, ${ITERATIONS} cases)`, () => {
     expect(run("grammar", (i) => {
@@ -463,7 +463,7 @@ describe("SVG fuzzing", () => {
 
   // Value: protects=a file nobody wrote for NuoCAD (broken, truncated, hostile numbers, deep nesting, huge paths,
   // reference bombs) is a typed refusal or a drawing, never a throw, a commit, a hang or a different answer twice;
-  // fails_when=any property in the header breaks; why_new=plan P2; seam=PilotCadOps through agentCall; no_claim=what a
+  // fails_when=any property in the header breaks; why_new=plan P2; seam=DesignOps through agentCall; no_claim=what a
   // mutated file draws.
   it(`mutated SVGs (seed ${SEED}, ${ITERATIONS} cases)`, () => {
     const corpus = seedCorpus();

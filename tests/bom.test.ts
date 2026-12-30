@@ -6,20 +6,20 @@
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { bomCsv, bomList, csvQuoted, rowsJson, type BomDesign, type BomRequest } from "../src/ops/bom.js";
-import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import type { ComponentState } from "../src/ops/components.js";
 import { amount } from "../src/ops/partprops.js";
 import { IDENTITY_FRAME } from "../src/geom/frame.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
-function box(ops: PilotCadOps, name: string, x = 0): void {
+function box(ops: DesignOps, name: string, x = 0): void {
   const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "sketch"))).feature;
   must(ops.sketch.rectangleTwoPoint({ p0: [x, 0], p1: [x + 10, 10] }, meta(ops, "rect")));
   must(ops.sketch.finish({}, meta(ops, "finish")));
   must(ops.solid.extrude({ sketch: sk, distance: 3, name }, meta(ops, "extrude")));
 }
 
-function read<T = Record<string, unknown>>(ops: PilotCadOps, id: string, params: Record<string, unknown>): T {
+function read<T = Record<string, unknown>>(ops: DesignOps, id: string, params: Record<string, unknown>): T {
   const r = ops.read(id, params);
   if (!r.ok) throw new Error(`${id}: ${r.error.what}`);
   return r.value as T;
@@ -198,7 +198,7 @@ describe("component.metadata and component.metadata.set", () => {
   // loses a property, or a refused key lands; why_new=L5 ports component.metadata(.set); seam=cadops.ts
   // setComponentMetadata, replay.ts runComponentStep, partprops.ts; no_claim=linked components (A3).
   it("sets, reads, records only the change, and undoes and replays", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const plate = must(ops.component.create({ name: "Plate" }, meta(ops, "plate"))).component!;
     const r = must(ops.component.metadataSet({ component: "Plate", part_number: "PL-100", description: "Plate, 3 mm", revision: "B", properties: { finish: "zinc" } }, meta(ops, "props")));
     expect(r.part).toEqual({ component: plate, metadata: { description: "Plate, 3 mm", part_number: "PL-100", revision: "B" }, properties: { finish: "zinc" }, changed_properties: ["part_number", "description", "revision", "properties.finish"] });
@@ -221,7 +221,7 @@ describe("component.metadata and component.metadata.set", () => {
     const parsed = parseLog(text, loadableCommands(), loadedParamsError);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    const again = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
     expect(again.getState().components).toEqual(ops.getState().components);
     // The root is the design: its properties are document.metadata's.
     must(ops.document.metadataSet({ key: "part_number", value: "ASM-1" }, meta(ops, "design pn")));
@@ -230,7 +230,7 @@ describe("component.metadata and component.metadata.set", () => {
   });
 
   it("refuses what upstream refuses, and what NuoCAD lacks, naming why", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "A" }, meta(ops, "a")));
     const why = (p: Record<string, unknown>) => refused(ops.component.metadataSet(p, meta(ops, "x")), "BadParams").what;
     expect(why({ component: "root", part_number: "X" })).toContain("document.metadata.set");
@@ -254,11 +254,11 @@ describe("component.metadata and component.metadata.set", () => {
   });
 
   it("takes bom_quantity and virtual on create, and keeps a virtual component empty", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const grease = must(ops.component.create({ name: "Grease", virtual: true, bom_quantity: "5" }, meta(ops, "grease")));
     expect(ops.activeComponent).toBe("root");
     expect(read(ops, "component.metadata", { component: "Grease" })).toMatchObject({ virtual: true, bom_quantity: "5" });
-    const why = (r: ReturnType<PilotCadOps["component"]["create"]>) => refused(r, "BadParams").what;
+    const why = (r: ReturnType<DesignOps["component"]["create"]>) => refused(r, "BadParams").what;
     expect(why(ops.component.activate({ component: "Grease" }, meta(ops, "activate")))).toContain("virtual component can't be the active component");
     expect(why(ops.component.create({ name: "In", parent: "Grease" }, meta(ops, "in")))).toContain("`Grease` is a virtual component");
     expect(why(ops.component.create({ name: "V", virtual: true, activate: true }, meta(ops, "v")))).toContain("can't be the active component");
@@ -301,7 +301,7 @@ describe("component.metadata and component.metadata.set", () => {
   // geometry; why_new=L5 virtual components; seam=cadops.ts setActiveComponent and the commit's active fallback;
   // no_claim=a retract that refills a virtual component.
   it("never leaves a virtual component active, after a redo or from another session", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const label = must(ops.component.create({ name: "Label", activate: false }, meta(ops, "label"))).component!;
     must(ops.component.metadataSet({ component: label, virtual: true }, meta(ops, "virtual")));
     must(ops.undo(meta(ops, "undo")));
@@ -324,7 +324,7 @@ describe("component.metadata and component.metadata.set", () => {
   // and move_bodies guards were covered, the amend and move_features ones were not; seam=cadops.ts amend checks,
   // loadedParamsError, moveFeaturesComponent's virtualRefusal; no_claim=a retract that refills a virtual component.
   it("refuses an amend of a create's bom_quantity or virtual, and features moved into a virtual component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "part")));
     box(ops, "Body");
     expect(refused(ops.amend(part.feature, { virtual: true }, meta(ops, "amend virtual")), "BadParams").what).toContain("component.metadata.set");
@@ -349,7 +349,7 @@ describe("component.metadata and component.metadata.set", () => {
   // and one source per key were exercised; seam=partprops.ts callEntries and propertyValue; no_claim=upstream's float
   // formatting of a number like 1e21.
   it("saves a free property's number or true/false as text, and a direct key over `values`", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = must(ops.component.create({ name: "A" }, meta(ops, "a"))).component!;
     const r = must(ops.component.metadataSet({ component: a, values: { part_number: "FROM-VALUES" }, part_number: "DIRECT", properties: { qty: 4, coated: true, pitch: 0.5 } }, meta(ops, "mixed")));
     expect(r.part).toMatchObject({ metadata: { part_number: "DIRECT" }, properties: { coated: "true", pitch: "0.5", qty: "4" } });
@@ -360,7 +360,7 @@ describe("component.metadata and component.metadata.set", () => {
   });
 
   it("limits a component's free properties by names and bytes", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = must(ops.component.create({ name: "A" }, meta(ops, "a"))).component!;
     const big = "x".repeat(200 * 1024);
     must(ops.component.metadataSet({ component: a, properties: { notes: big } }, meta(ops, "big")));
@@ -375,7 +375,7 @@ describe("assembly.bom as an agent calls it", () => {
   // fields or totals drift from upstream's, or a path is accepted; why_new=L5 ports assembly.bom;
   // seam=src/ops/commands/assembly.bom.ts; no_claim=a plate placed three times (A1): here three plate components.
   it("lists flat, top and one subassembly (upstream flat_counts_parts_through_subassemblies_and_top_counts_children)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [i, name] of ["Plate", "Plate 2", "Plate 3"].entries()) {
       must(ops.component.create({ name, parent: "root" }, meta(ops, name)));
       box(ops, `${name} body`, i * 20);
@@ -412,7 +412,7 @@ describe("assembly.bom as an agent calls it", () => {
   });
 
   it("lists a design that is one part as one row of its own properties", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Bracket");
     must(ops.document.metadataSet({ values: { part_number: "BR-1", description: "Bracket" } }, meta(ops, "pn")));
     const bom = read<{ rows: Row[] }>(ops, "assembly.bom", {});
@@ -425,7 +425,7 @@ describe("assembly.bom as an agent calls it", () => {
   // why_new=group_by was covered only below the command (bomList), the unknown component only for component.metadata.set;
   // seam=src/ops/commands/assembly.bom.ts and component.metadata.ts read; no_claim=group_by with two words (refused).
   it("takes group_by as a word or a list, and refuses a component it doesn't know", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["A", "B"]) {
       must(ops.component.create({ name, parent: "root" }, meta(ops, name)));
       box(ops, `${name} body`, name === "A" ? 0 : 20);

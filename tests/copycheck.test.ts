@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Body, Vec3 } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { bodyDiffers, copyCheckWork, COPY_CHECK_WORK, materialProbeMatches, meshContains, meshDistance, probeMesh, probesMatch, probeTolerance, sameMeasures, type CopyReads } from "../src/ops/copycheck.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { kernel, meta, must, solver } from "./support.js";
@@ -23,8 +23,8 @@ function cube(at: Vec3 = [0, 0, 0], size = 1) {
 /** A 40 × 10 × 10 block with two 8 × 10 × 3 pockets: one into the top at x 4-12 and one into the bottom at x 28-36, or
  *  (`mirrored`) the other way round. Both have the same volume, area, centre of mass and box; only where the material
  *  is differs. */
-function pocketed(mirrored: boolean): { ops: PilotCadOps; body: Body; reads: CopyReads } {
-  const ops = new PilotCadOps(kernel, solver);
+function pocketed(mirrored: boolean): { ops: DesignOps; body: Body; reads: CopyReads } {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "the block")));
   must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 10] }, meta(ops, "40 by 10")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -121,7 +121,7 @@ describe("the check of a copy against its original (PN6)", () => {
   // bodies in a component never refuses its copy; fails_when=the work is summed over the bodies; why_new=#33003;
   // seam=cadops pasteNewComponent, copycheck.ts copyRefusal.
   it.each([7, 40])("copies a component of %i small spheres", (count) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Balls" }, meta(ops, "a part of balls"))).component!;
     for (let i = 0; i < count; i++) must(ops.execute("solid.sphere", { radius: 4, center: [10 * (i % 8), 10 * Math.floor(i / 8), 0], name: `Ball${i}` }, meta(ops, `ball ${i}`)));
     const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(ops, "a copy")));

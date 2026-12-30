@@ -4,14 +4,14 @@
 // sketch.create and a sketch.project in one undo step, with the face named by its step and role.
 
 import { describe, expect, it } from "vitest";
-import { COMMITTED_LIMIT, PilotCadOps, type CadOps, type SketchView } from "../src/ops/cadops.js";
+import { COMMITTED_LIMIT, DesignOps, type CadOps, type SketchView } from "../src/ops/cadops.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
 import { sketchHolePoints } from "../src/ops/hole.js";
 import type { SketchModel } from "../src/sketch/model.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const face = (step: string, role = "top") => ({ face: { step, role } });
-const view = (ops: PilotCadOps, id: string): SketchView => ops.sketches().find((k) => k.stepId === id)!;
+const view = (ops: DesignOps, id: string): SketchView => ops.sketches().find((k) => k.stepId === id)!;
 const linked = (v: SketchView) => v.curves.filter((c) => c.link !== undefined);
 /** The sketch's extent in its own plane: [min x, min y, max x, max y] of its points, the origin left out. */
 function extent(v: SketchView): number[] {
@@ -20,8 +20,8 @@ function extent(v: SketchView): number[] {
 }
 
 /** A 40 × 30 × 20 plate and a sketch open on its top, with the top's outline. */
-function onTop(first?: (ops: PilotCadOps) => void) {
-  const ops = new PilotCadOps(kernel, solver);
+function onTop(first?: (ops: DesignOps) => void) {
+  const ops = new DesignOps(kernel, solver);
   first?.(ops);
   const { extrude, rect } = box(ops);
   const before = ops.entries().length;
@@ -53,13 +53,13 @@ describe("sketch.create with project_edges", () => {
   });
 
   it("is in the public CadOps type", () => {
-    const ops: CadOps & PilotCadOps = new PilotCadOps(kernel, solver);
+    const ops: CadOps & DesignOps = new DesignOps(kernel, solver);
     const create: CadOps["sketch"]["create"] = ops.sketch.create;
     expect(must(create({ plane: "XY", project_edges: true }, meta(ops, "on a plane"))).projected).toBeUndefined();
   });
 
   it("answers a retry of the same operation with the same result", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const m = meta(ops, "on the top");
     const params = { plane: face(extrude.feature), project_edges: true };
@@ -90,7 +90,7 @@ describe("sketch.create with project_edges", () => {
   });
 
   it("is off without the key, does nothing on a plane, and is no key of the logged step", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const plain = must(ops.sketch.create({ plane: face(extrude.feature) }, meta(ops, "on the top")));
     expect(plain).not.toHaveProperty("projected");
@@ -112,7 +112,7 @@ describe("sketch.create with project_edges", () => {
   });
 
   it("still makes the sketch on a face whose outline it cannot hold, and says why", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "an ellipse")));
     must(ops.sketch.ellipse({ center: [0, 0], major: [20, 0], minor: [0, 10] } as never, meta(ops, "the outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -126,7 +126,7 @@ describe("sketch.create with project_edges", () => {
   });
 
   it("previews the outline and leaves the design as it was", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const state = JSON.stringify(ops.getState()), entries = ops.entries().length;
     const p = must(ops.preview((m) => ops.sketch.create({ plane: face(extrude.feature), project_edges: true }, m)));
@@ -137,7 +137,7 @@ describe("sketch.create with project_edges", () => {
   });
 
   it("previews without spending the results kept for a retry", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     // Past the bound: the oldest result still kept is the next one a new result pushes out.
     const metas = Array.from({ length: COMMITTED_LIMIT }, (_, i) => {
@@ -181,7 +181,7 @@ describe("the face's outline when the sketch moves", () => {
       expect(now.points).toEqual(was.points);
       expectClose(volume(), Math.PI * 9 * 5, 1e-3);
       expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
-      expect(view(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry)), sketch)).toEqual(now);
+      expect(view(DesignOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry)), sketch)).toEqual(now);
       must(ops.undo(meta(ops, "back")));
       expect(view(ops, sketch)).toEqual(was);
     }
@@ -203,7 +203,7 @@ describe("the face's outline when the sketch moves", () => {
   });
 
   it("takes the answer the sketch's own conflict got, in one undo step", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const big = box(ops).extrude.feature;
     const small = box(ops, { p0: [0, 0], p1: [10, 12], distance: 5, name: "Small" }).extrude.feature;
     const { feature: sketch } = must(ops.sketch.create({ plane: face(big), project_edges: true }, meta(ops, "on the plate")));
@@ -258,7 +258,7 @@ describe("the face's outline when the sketch moves", () => {
   });
 
   it("stays linked when the sketch is put on the face a rebind gave it, and is frozen when it leaves that face", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const big = box(ops).extrude.feature;
     const small = box(ops, { p0: [0, 0], p1: [10, 12], distance: 5, name: "Small" });
     const { feature: sketch } = must(ops.sketch.create({ plane: face(big), project_edges: true }, meta(ops, "on the plate")));
@@ -299,7 +299,7 @@ describe("the face's outline when the sketch moves", () => {
       expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
       expect(view(ops, sketch).points).toEqual(was.points);
       expect(view(ops, sketch).curves).toEqual(was.curves);
-      expect(view(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry)), sketch).curves).toEqual(was.curves);
+      expect(view(DesignOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry)), sketch).curves).toEqual(was.curves);
       must(ops.undo(meta(ops, "back")));
     }
   });
@@ -326,7 +326,7 @@ describe("the face's outline when the sketch moves", () => {
   });
 
   it("projects frozen from the start with `frozen: true`", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude, rect } = box(ops);
     const { feature: sketch } = must(ops.sketch.create({ plane: face(extrude.feature) }, meta(ops, "on the top")));
     must(ops.sketch.project({ refs: [face(extrude.feature)], frozen: true }, meta(ops, "the outline, held")));
@@ -335,7 +335,7 @@ describe("the face's outline when the sketch moves", () => {
   });
 
   it("holds an outline projected by hand as it holds its own", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const { feature: sketch } = must(ops.sketch.create({ plane: face(extrude.feature) }, meta(ops, "on the top")));
     must(ops.sketch.project({ refs: [face(extrude.feature)] }, meta(ops, "the outline")));
@@ -374,7 +374,7 @@ describe("the face's outline when the sketch moves", () => {
 
   /** A lid extruded from the outline of a plate that is then deleted; before them an elliptic disc and a smaller plate. */
   function lostFace() {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "an ellipse")));
     must(ops.sketch.ellipse({ center: [0, 0], major: [20, 0], minor: [0, 10] } as never, meta(ops, "its outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -419,7 +419,7 @@ describe("the face's outline when the sketch moves", () => {
 });
 
 /** The volume of body `name`. */
-const volume = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures.volume_mm3!;
+const volume = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures.volume_mm3!;
 const V90 = { shape: "v", angle: 90, depth: 2 };
 
 // The outline is there to draw against. A feature that names no curves or points takes what was drawn, and the outline
@@ -427,7 +427,7 @@ const V90 = { shape: "v", angle: 90, depth: 2 };
 describe("features that name nothing on a sketch with an outline", () => {
   /** A 40 × 30 × 20 plate whose top a sketch of one line lies on, `prepare`d before the line. */
   function engraved(prepare: "outline" | "none" | "projected by hand", curves: "all" | "the line" = "all"): number {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const { feature: sketch } = must(ops.sketch.create({ plane: face(extrude.feature), ...(prepare === "outline" ? { project_edges: true } : {}) }, meta(ops, "on the top")));
     if (prepare === "projected by hand") must(ops.sketch.project({ refs: [face(extrude.feature)] }, meta(ops, "the face")));
@@ -507,7 +507,7 @@ describe("features that name nothing on a sketch with an outline", () => {
   /** A plate with a 6 mm bore, and on its top a line and a hole site 24 mm from the bore's rim, which the dimension names
    *  as the body's edge. */
   function besideABore() {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the plate")));
     const bore = must(ops.sketch.circleCenter({ center: [10, 10], radius: 3 }, meta(ops, "a bore"))).created!.curves[0]!;
@@ -546,7 +546,7 @@ describe("features that name nothing on a sketch with an outline", () => {
     must(ops.solid.hole({ sketch, diameter: 8 }, meta(ops, "a hole")));
     const entries = ops.entries().map((e) => structuredClone(e.entry));
     for (const e of entries) if (e.kind === "op" && e.stepId === dimension) for (const l of (e.decided!["sketch"] as unknown as { links: { reference?: true }[] }).links) delete l.reference;
-    const old = PilotCadOps.fromEntries(kernel, solver, entries);
+    const old = DesignOps.fromEntries(kernel, solver, entries);
     const both = Math.PI * (16 + 16) * 20; // the hole, and the bore widened to it
     expectClose(24000 - volume(old, "Box"), both, 1e-3);
     must(old.amend(dimension, { value: 23 }, meta(old, "a value")));

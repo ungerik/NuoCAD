@@ -1,17 +1,17 @@
 // sketch.export_dxf (src/sketch/dxf.ts, src/ops/dxfops.ts), against upstream's crates/engine/src/cmd/sketch_import.rs
 // tests at 578451de (export_dxf_default_is_byte_identical_to_before, export_dxf_layers_present,
 // export_dxf_join_does_not_duplicate_holes, export_dxf_join_closed_lwpolyline_with_bulge, export_dxf_inch_design_round_trip),
-// called through PilotCadOps as an agent would. NuoCAD has no DXF import yet, so the round trips read the text back with
+// called through DesignOps as an agent would. NuoCAD has no DXF import yet, so the round trips read the text back with
 // the small group-code reader below.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { exportDxf } from "../src/ops/dxfops.js";
 import { addLine, addLineAt, addPoint, emptySketch } from "../src/sketch/model.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
@@ -202,7 +202,7 @@ describe("sketch.export_dxf", () => {
   // fails_when=export only works on the open sketch (the app's Export reads finished sketches); why_new=NuoCAD's read
   // takes `sketch` as sketch.edit does; seam=none; no_claim=none.
   it("exports a finished sketch by its id or name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const s = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
     must(ops.sketch.finish({}, meta(ops, "finish")));
@@ -281,7 +281,7 @@ describe("sketch.export_dxf", () => {
   // again once the step is repaired; fails_when=the gate is dropped or misses a skipped dependent; why_new=owner
   // decision D3 in /ship (2026-11-19); seam=none; no_claim=assertions (not ported; the gate covers steps only).
   it("refuses a sketch's DXF while any step of the design does not build, naming the steps", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const s = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a plate")));
     must(ops.sketch.finish({}, meta(ops, "finish")));
@@ -324,9 +324,9 @@ describe("sketch.export_dxf", () => {
   // Upstream export_keeps_the_ends_that_run_past_an_outline (#34007): the loops hold only the pieces that bound a region,
   // so the ends that run on are written beside them.
   it("keeps the ends of lines and arcs that run past an outline", () => {
-    const line = (ops: PilotCadOps, a: [number, number], b: [number, number]) => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a line")));
-    const rectangle = (ops: PilotCadOps) => must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));
-    const cases: { draw: (ops: PilotCadOps) => void; loops: number; past: number }[] = [
+    const line = (ops: DesignOps, a: [number, number], b: [number, number]) => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a line")));
+    const rectangle = (ops: DesignOps) => must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));
+    const cases: { draw: (ops: DesignOps) => void; loops: number; past: number }[] = [
       // A line through the rectangle, 5 mm out below and 10 mm above, and three quarters of a circle about a point of the
       // top side, whose last quarter ends inside. Each part draws the line between them, and the half disc its half turn.
       {
@@ -366,10 +366,10 @@ describe("sketch.export_dxf", () => {
   // spline, as a loose spline is written.
   it("keeps the ends of splines that run past an outline", () => {
     const outside = ([x, y]: readonly number[]) => x! < -1e-6 || x! > 40 + 1e-6 || y! < -1e-6 || y! > 20 + 1e-6;
-    const splineThrough = (points: [number, number][]) => (ops: PilotCadOps) => must(ops.sketch.splineFitPoint({ points }, meta(ops, "a spline")));
+    const splineThrough = (points: [number, number][]) => (ops: DesignOps) => must(ops.sketch.splineFitPoint({ points }, meta(ops, "a spline")));
     for (const [draw, ends] of [
       [splineThrough([[10, -10], [15, 10], [30, 30]]), [[10, -10], [30, 30]]],
-      [(ops: PilotCadOps) => must(ops.sketch.splineControlPoint({ points: [[10, -10], [12, 12], [28, 8], [30, 30]] }, meta(ops, "a control spline"))), [[10, -10], [30, 30]]],
+      [(ops: DesignOps) => must(ops.sketch.splineControlPoint({ points: [[10, -10], [12, 12], [28, 8], [30, 30]] }, meta(ops, "a control spline"))), [[10, -10], [30, 30]]],
       [splineThrough([[0, 5], [20, 12], [40, 5]]), []],
     ] as const) {
       const ops = open();
@@ -418,7 +418,7 @@ describe("sketch.export_dxf", () => {
       for (const [cmd, params] of draw) must(ops.execute(cmd, params, meta(ops, cmd)));
       for (const params of [{ join: true }, { join: true, layers: "roles" as const }]) {
         const text = must(ops.sketch.exportDxf(params)).dxf;
-        const read = new PilotCadOps(kernel, solver);
+        const read = new DesignOps(kernel, solver);
         const r = must(read.execute("sketch.insert_dxf", { text }, meta(read, "read it back")));
         const sketch = read.sketches().find((k) => k.stepId === r.sketch)!;
         const net = (l: readonly (readonly [number, number])[]) => Math.abs(l.reduce((a, q, i) => a + q[0] * l[(i + 1) % l.length]![1] - l[(i + 1) % l.length]![0] * q[1], 0)) / 2;

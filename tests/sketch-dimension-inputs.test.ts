@@ -1,26 +1,26 @@
 // sketch.dimension's inputs as upstream reads them (crates/engine/src/cmd/sketch.rs dimension_result at 578451de, lines
 // 3686-3692: `orientation` with type auto or distance, the aliases distance_x and distance_y, and type offset) and what it
-// refuses, called through PilotCadOps as an agent would. Expected values are upstream's tests where it has them (cited).
+// refuses, called through DesignOps as an agent would. Expected values are upstream's tests where it has them (cited).
 
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { evaluateField } from "../src/ops/exprFields.js";
 import { describeCommand } from "../src/runtime/commands.js";
 import { canonical } from "../src/util/json.js";
 import { box, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const at = (ops: PilotCadOps, id: string): readonly [number, number] => view(ops).points.find((p) => p.id === id)!.pos;
-const last = (ops: PilotCadOps) => view(ops).constraints.at(-1)!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const at = (ops: DesignOps, id: string): readonly [number, number] => view(ops).points.find((p) => p.id === id)!.pos;
+const last = (ops: DesignOps) => view(ops).constraints.at(-1)!;
 /** `ops` as a design saved before 2026-12-24 opens: its decisions lack `mark`, which was not recorded then. */
-function savedBefore(ops: PilotCadOps, mark: "flipAnew" | "signedAngle" | "sideAt"): PilotCadOps {
+function savedBefore(ops: DesignOps, mark: "flipAnew" | "signedAngle" | "sideAt"): DesignOps {
   return reopened(ops, {
     edit: (text) => {
       expect(text).toContain(`"${mark}":`);
@@ -29,31 +29,31 @@ function savedBefore(ops: PilotCadOps, mark: "flipAnew" | "signedAngle" | "sideA
   });
 }
 /** `ops` as a design opens whose dimensions were saved with `words` as they were typed. */
-function savedWith(ops: PilotCadOps, words: { readonly type?: string; readonly orientation?: string }): PilotCadOps {
+function savedWith(ops: DesignOps, words: { readonly type?: string; readonly orientation?: string }): DesignOps {
   return reopened(ops, { entries: ops.entries().map((e) => (e.entry.kind === "op" && e.entry.command === "sketch.dimension" ? { ...e, entry: { ...e.entry, params: { ...e.entry.params, ...words } } } : e)) });
 }
 /** `ops` as a design opens whose last amend starts its free side at the size, as amends recorded it that PlaneGCS would
  *  have left on the wrong side (SketchDecision.placed); the solver there is now needs it for none of these. */
-function savedPlaced(ops: PilotCadOps): PilotCadOps {
-  const entries = structuredClone(ops.entries()) as ReturnType<PilotCadOps["entries"]>;
+function savedPlaced(ops: DesignOps): DesignOps {
+  const entries = structuredClone(ops.entries()) as ReturnType<DesignOps["entries"]>;
   (entries.at(-1)!.entry as unknown as { decided: { sketch: { placed?: true } } }).decided.sketch.placed = true;
   return reopened(ops, { entries });
 }
 /** A new line's middle as a dimension names it, the line held or free. */
-function middle(ops: PilotCadOps, points: [number, number][], held: boolean): string {
+function middle(ops: DesignOps, points: [number, number][], held: boolean): string {
   const line = must(ops.sketch.line({ points, infer: false }, meta(ops, "a line"))).created!.curves[0]!;
   if (held) must(ops.sketch.constraintFix({ entities: [line] }, meta(ops, "held")));
   return `mid:${line}`;
 }
 /** A line's end point's position. */
-function end(ops: PilotCadOps, line: string, role: "start" | "end"): readonly [number, number] {
+function end(ops: DesignOps, line: string, role: "start" | "end"): readonly [number, number] {
   const c = view(ops).curves.find((x) => x.id === line);
   if (c?.type !== "line") throw new Error(`${line} is no line`);
   return at(ops, c[role]);
 }
 
 /** The id of the point `ref` names: a point, or a line's end (`l1.end`). */
-function resolved(ops: PilotCadOps, ref: string): string {
+function resolved(ops: DesignOps, ref: string): string {
   const [line, role] = ref.split(".") as [string, "start" | "end"];
   const c = view(ops).curves.find((x) => x.id === line);
   return c?.type === "line" ? c[role] : ref;
@@ -62,7 +62,7 @@ function resolved(ops: PilotCadOps, ref: string): string {
 describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)", () => {
   /** Upstream offset_lines (sketch_constraints_tests.rs): a fixed base line, a short slider beside its end, the slider
    *  horizontal (vertical) and 5 long, 10 from the base across it. */
-  const offsetLines = (vertical: boolean): PilotCadOps => {
+  const offsetLines = (vertical: boolean): DesignOps => {
     const ops = open();
     must(ops.sketch.line({ points: vertical ? [[0, 0], [0, 40]] : [[0, 0], [40, 0]], infer: false }, meta(ops, "the base")));
     must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold the base")));
@@ -155,7 +155,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // typed_line_angle_survives_quadrants_move_reopen_and_one_undo), through parameter changes, amends and opening again;
   // a design saved before opens as it was, until a new value is typed.
   it("keeps the sign of an angle's expression", () => {
-    const slope = (ops: PilotCadOps, line = "l1") => {
+    const slope = (ops: DesignOps, line = "l1") => {
       const [a, b] = [end(ops, line, "start"), end(ops, line, "end")];
       return (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
     };
@@ -180,7 +180,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     must(ops.amend(d, { value: "heading * 2" }, meta(ops, "an expression again")));
     expect(slope(reopened(ops))).toBeCloseTo(-60, 6);
     // A distance in between, or before it was ever an angle, is no reason to lose the sign.
-    const run = (x: PilotCadOps) => end(x, "l1", "end")[0] - end(x, "l1", "start")[0];
+    const run = (x: DesignOps) => end(x, "l1", "end")[0] - end(x, "l1", "start")[0];
     must(ops.execute("parameters.add", { name: "n", expression: "-20", unit: "" }, meta(ops, "a plain number")));
     for (const value of ["n", "-20", -20]) {
       must(ops.amend(d, { type: "horizontal", value }, meta(ops, "along x")));
@@ -488,9 +488,9 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // it, whether it leaves the entities alone or names the edge the rebind chose.
   it("keeps its side of the edge a rebind answered it with", () => {
     for (const [y, older] of [[25, false], [5, false], [25, true]] as const) {
-      const back = (ops: PilotCadOps, step: string) => ({ edge: { step, role: "side:l3|top" } });
+      const back = (ops: DesignOps, step: string) => ({ edge: { step, role: "side:l3|top" } });
       const amended = (change: (q: string, now: unknown) => Record<string, unknown>) => {
-        let ops = new PilotCadOps(kernel, solver);
+        let ops = new DesignOps(kernel, solver);
         const plate = box(ops).extrude.feature, small = box(ops, { p1: [10, 10], distance: 5, name: "Small" }).extrude.feature;
         const third = box(ops, { p1: [10, 12], distance: 5, name: "Third" }).extrude.feature;
         must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -603,7 +603,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       must(ops.sketch.line({ points: [[5, 5], [25, 17]], infer: false }, meta(ops, "a line")));
       const d = must(ops.sketch.dimension({ entities, type: "horizontal", value: -7 }, meta(ops, "turned over"))).feature!;
       const old = savedBefore(ops, "flipAnew");
-      const reach = (x: PilotCadOps) => (entities.includes("origin") ? (end(x, "l1", "start")[0] + end(x, "l1", "end")[0]) / 2 : end(x, "l1", "end")[0] - end(x, "l1", "start")[0]);
+      const reach = (x: DesignOps) => (entities.includes("origin") ? (end(x, "l1", "start")[0] + end(x, "l1", "end")[0]) / 2 : end(x, "l1", "end")[0] - end(x, "l1", "start")[0]);
       expect(reach(ops), String(entities)).toBeLessThan(0);
       for (const design of [ops, old]) {
         for (const [value, more] of [[-9], [-11], [8], [-6], [-9, { text_at: [1, 2] }], [7, { text_at: [3, 4] }], [-5, { entities: [...entities].reverse() }], [-10]] as const) {
@@ -681,7 +681,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     must(ops.sketch.constraintFix({ entities: ["l1"] }, meta(ops, "held")));
     const mid = middle(ops, [[10, 30], [30, 30]], false);
     const d = must(ops.sketch.dimension({ entities: [mid, "l1"], value: -20 }, meta(ops, "turned over"))).feature!;
-    const height = (x: PilotCadOps) => (end(x, "l2", "start")[1] + end(x, "l2", "end")[1]) / 2;
+    const height = (x: DesignOps) => (end(x, "l2", "start")[1] + end(x, "l2", "end")[1]) / 2;
     expect(height(ops)).toBeCloseTo(-20, 9);
     expect(view(reopened(ops)).points).toEqual(view(ops).points);
     // The amend keeps the ids too, though later steps have taken the next ones.
@@ -717,7 +717,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // middle or another direction is measured, a value taken away leaves the line as it was drawn, and a point drawn in
   // that middle takes the made one's place; an amend that changes none of it moves nothing but by its value.
   it("decides an older dimension anew when more than its value or text changes", () => {
-    const amended = (change: Record<string, unknown>, dimension: Record<string, unknown> = { value: -7.5 }, before?: (ops: PilotCadOps, line: string, held: string) => void, older = true) => {
+    const amended = (change: Record<string, unknown>, dimension: Record<string, unknown> = { value: -7.5 }, before?: (ops: DesignOps, line: string, held: string) => void, older = true) => {
       const ops = open();
       const line = must(ops.sketch.line({ points: [[5, 5], [25, 17]], infer: false }, meta(ops, "a line"))).feature!;
       must(ops.sketch.line({ points: [[25, 17], [5, 45]], infer: false }, meta(ops, "one from its end")));
@@ -738,7 +738,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       const scaled = { value, scale_sketch: true };
       expect(amended({ value: 60, text_at: [1, 2] }, scaled, undefined, older)).toEqual(amended({ value: 60 }, scaled, undefined, older));
       // So does one whose value was edited since, to the other side of the origin.
-      const edited = (ops: PilotCadOps) => must(ops.amend(ops.foldedSteps().at(-1)!.stepId, { value: -40 }, meta(ops, "turned over")));
+      const edited = (ops: DesignOps) => must(ops.amend(ops.foldedSteps().at(-1)!.stepId, { value: -40 }, meta(ops, "turned over")));
       const turned = amended({ value: 40 }, scaled, edited, older);
       expect(Math.abs(turned.l1)).toBeCloseTo(40, 6);
       for (const [change, side] of [[{ text_at: [1, 2] }, 1], [{ value: 40, text_at: [1, 2] }, 1], [{ value: -40, text_at: [1, 2] }, -1]] as const) {
@@ -767,7 +767,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // A turned over dimension from a body's edge, in a design saved before, can name the line that edge was projected to
   // instead, and the edge again.
   it("measures an older dimension from an edge or from its projection", () => {
-    const ops = new PilotCadOps(kernel, solver), plate = box(ops).extrude.feature!, edge = { edge: { step: plate, role: "side:l3|top" } };
+    const ops = new DesignOps(kernel, solver), plate = box(ops).extrude.feature!, edge = { edge: { step: plate, role: "side:l3|top" } };
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a second sketch")));
     const line = must(ops.sketch.project({ refs: [edge] } as never, meta(ops, "the edge"))).created!.curves[0]!;
     const p = must(ops.sketch.point({ point: [20, 45] }, meta(ops, "a point"))).created!.points[0]!;
@@ -797,7 +797,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
         const d = must(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: first }, meta(ops, "from the origin"))).feature!;
         return { ops: older && first < 0 ? savedBefore(ops, "flipAnew") : ops, p, d };
       };
-      const measured = (ops: PilotCadOps, p: string): number => {
+      const measured = (ops: DesignOps, p: string): number => {
         const [x, y] = at(ops, p), axis = from === "x" ? "y" : from === "y" ? "x" : null;
         if (axis !== null || from === "origin") return axis === "y" || (axis === null && type === "vertical") ? y : x;
         if (from.includes(".")) return type === "vertical" ? y - at(ops, resolved(ops, from))[1] : x - at(ops, resolved(ops, from))[0];
@@ -843,7 +843,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
 
     // The step names a line an earlier Project made of an edge that is gone, and a rebind has moved to another box's.
     for (const now of ["line", "edge"]) for (const [value, y] of [[4, 6], [-4, 14]] as const) {
-      const ops = new PilotCadOps(kernel, solver), top = (step: string) => ({ edge: { step, role: "side:l3|top" } });
+      const ops = new DesignOps(kernel, solver), top = (step: string) => ({ edge: { step, role: "side:l3|top" } });
       const plate = box(ops).extrude.feature!, small = box(ops, { p1: [10, 10], distance: 5, name: "Small" }).extrude.feature!;
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       const line = must(ops.sketch.project({ refs: [top(plate)] } as never, meta(ops, "the plate's edge"))).created!.curves[0]!;
@@ -884,7 +884,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // An amend of a dimension whose point or line a later step has joined to another, cut or turned round goes through,
   // and a positive value keeps the side it stands on now.
   it("keeps the side it stands on after later steps", () => {
-    type Later = (ops: PilotCadOps, points: readonly string[]) => void;
+    type Later = (ops: DesignOps, points: readonly string[]) => void;
     const amended = (to: string, value: number, later: Later, change: (p: readonly string[]) => Record<string, unknown>) => {
       const ops = open(), points = [[-3, -40], [28, 33]].map((point) => must(ops.sketch.point({ point: point as [number, number], connect: false }, meta(ops, "a point"))).created!.points[0]!);
       must(ops.sketch.constraintFix({ entities: [points[0]!] }, meta(ops, "held")));
@@ -990,7 +990,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
 
     // From the edge below it to the one above, whose projected line gets the first one's id.
     for (const [value, y] of [[5, 25], [-5, 35]] as const) {
-      const ops = new PilotCadOps(kernel, solver), plate = box(ops).extrude.feature!, edge = (side: string) => ({ edge: { step: plate, role: `side:${side}|top` } });
+      const ops = new DesignOps(kernel, solver), plate = box(ops).extrude.feature!, edge = (side: string) => ({ edge: { step: plate, role: `side:${side}|top` } });
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a second sketch")));
       const p = must(ops.sketch.point({ point: [20, 25] }, meta(ops, "a point"))).created!.points[0]!;
       const d = must(ops.sketch.dimension({ entities: [p, edge("l1")], value: 20 } as never, meta(ops, "above it"))).feature!;
@@ -1019,7 +1019,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // An amend measures from another point on the side the point stands on also when a later step made the dimension a
   // reference or deleted it, and right at the smallest distance that has a side.
   it("keeps its side when a later step makes it a reference or deletes it", () => {
-    const amended = (value: number, later?: (ops: PilotCadOps, dimension: string) => void) => {
+    const amended = (value: number, later?: (ops: DesignOps, dimension: string) => void) => {
       const ops = open();
       must(ops.sketch.point({ point: [0, 0], connect: false }, meta(ops, "a point")));
       must(ops.sketch.point({ point: [20, 12], connect: false }, meta(ops, "a free one")));
@@ -1156,7 +1156,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       expect(view(reopened(moved)).points).toEqual(view(moved).points);
     }
     // So are a corner of a body and the middles of two lines, which read a text's place by a rule of their own.
-    const base = new PilotCadOps(kernel, solver), plate = box(base).extrude.feature!;
+    const base = new DesignOps(kernel, solver), plate = box(base).extrude.feature!;
     must(base.sketch.create({ plane: "XY" }, meta(base, "a second sketch")));
     const corner = { vertex: { step: plate, role: "side:l2|side:l3|top" } }, p = must(base.sketch.point({ point: [60, 42], connect: false }, meta(base, "a point"))).created!.points[0]!;
     const c = must(base.sketch.dimension({ entities: [corner, p], value: -20, text_at: [50, 60] } as never, meta(base, "turned over"))).feature!;
@@ -1544,7 +1544,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // A distance to a corner or an axis that is projected into the sketch goes on driving at zero once a value edit has
   // turned it over, as one between drawn points does.
   it("drives a distance to a projected point at zero", () => {
-    const base = new PilotCadOps(kernel, solver), plate = box(base).extrude.feature!;
+    const base = new DesignOps(kernel, solver), plate = box(base).extrude.feature!;
     must(base.sketch.create({ plane: "XY" }, meta(base, "a second sketch")));
     for (const [from, target] of [[{ vertex: { step: plate, role: "side:l2|side:l3|top" } }, [40, 30]], [{ axis: "Z" }, [0, 0]]] as const) {
       for (const redundant of [{}, { if_redundant: "driven" }]) for (const first of [20, -20]) {
@@ -1702,7 +1702,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // A design saved while the log kept `type` as it was typed opens with the geometry it had, and an amend reads the
   // word in any case.
   it("opens a design saved with the type in another case as it was, and amends it", () => {
-    const saved = (ops: PilotCadOps, type: string) => savedWith(ops, { type });
+    const saved = (ops: DesignOps, type: string) => savedWith(ops, { type });
     const round = open();
     must(round.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(round, "a circle")));
     must(round.sketch.dimension({ entities: ["c1"], type: "diameter", value: "20 mm" }, meta(round, "its diameter")));
@@ -1836,7 +1836,7 @@ describe("what sketch.dimension refuses, named as it is", () => {
 // a_radius_of_nothing_is_refused_on_an_arc_a_hair_long (#35313): the solver met such a length by closing the arc's sweep,
 // so both its ends sat on one point while the sketch said solved.
 describe("an arc dimensioned to nothing", () => {
-  const arc = (end: [number, number]): PilotCadOps => {
+  const arc = (end: [number, number]): DesignOps => {
     const ops = open();
     must(ops.sketch.arcCenterPoint({ center: [50, 30], start: [54, 30], end }, meta(ops, "an arc")));
     return ops;

@@ -1,30 +1,30 @@
 // The CREATE panel's shapes beyond lines, two-point rectangles, centre circles and arcs, ported from solidcraft's
 // crates/engine/src/cmd/sketch.rs (rect_center, rect_three_point, circle_two, circle_three, polygon, slot_parts) and
-// sketch_create.rs (midpoint_line, arc_tangent, slot_center_point), called through PilotCadOps as an agent would. Each
+// sketch_create.rs (midpoint_line, arc_tangent, slot_center_point), called through DesignOps as an agent would. Each
 // closed shape is extruded 10 mm and its volume compared with the analytic area times the height.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-function view(ops: PilotCadOps) {
+function view(ops: DesignOps) {
   return ops.sketches().at(-1)!;
 }
 
-function pos(ops: PilotCadOps, id: string): readonly [number, number] {
+function pos(ops: DesignOps, id: string): readonly [number, number] {
   const p = view(ops).points.find((x) => x.id === id);
   if (!p) throw new Error(`no point ${id}`);
   return p.pos;
 }
 
 /** The sketch finished and extruded 10 mm: the body's volume. */
-function volume(ops: PilotCadOps): number {
+function volume(ops: DesignOps): number {
   must(ops.sketch.finish({}, meta(ops, "done")));
   must(ops.solid.extrude({ distance: 10 }, meta(ops, "10 mm")));
   return ops.getState().bodies[0]!.measures.volume_mm3!;
@@ -249,7 +249,7 @@ describe("replay", () => {
 });
 
 describe("sketch.draw.dimensioned with the new creators (upstream dimension_roles)", () => {
-  const dims = (ops: PilotCadOps) => view(ops).constraints.filter((c) => "value" in c.kind && !c.driven).map((c) => [c.kind.kind, (c.kind as { value: number }).value]);
+  const dims = (ops: DesignOps) => view(ops).constraints.filter((c) => "value" in c.kind && !c.driven).map((c) => [c.kind.kind, (c.kind as { value: number }).value]);
 
   it("a centre rectangle's width and height size its sides", () => {
     const ops = open();

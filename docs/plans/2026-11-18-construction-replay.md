@@ -56,7 +56,7 @@ rectangle, extrude, fillet, undo), never as mouse clicks and keystrokes. Three w
 
 Missing:
 
-- **No way out or in.** `PilotCadOps.entries()` (`src/ops/cadops.ts`) is used by tests only; the runtime
+- **No way out or in.** `DesignOps.entries()` (`src/ops/cadops.ts`) is used by tests only; the runtime
   protocol (`src/runtime/protocol.ts`) has no request for the log; there is no serialiser, loader, save
   or open. The log lives in the worker's memory and is gone on reload.
 - **No player.** Nothing shows a log prefix other than the whole document.
@@ -135,7 +135,7 @@ extracted to disk.
 ### Replay
 
 `replayLog(entries, upTo)` builds a `DocumentLog` from the first `upTo` entries, folds it and runs the
-`Replayer`. It never touches the open document: this is what `PilotCadOps.preview()` already does with a
+`Replayer`. It never touches the open document: this is what `DesignOps.preview()` already does with a
 copy of the log. One `Replayer` serves every prefix, so its memo makes a step forwards or backwards cost
 one step, not the path (the memo keeps 200 entries the latest replay did not use).
 
@@ -179,10 +179,10 @@ Each step lands with its tests and ends with something a person can try.
      throwing on a cycle, a trailing partial line dropped, and the two refusals `docs/design.md` names (a
      schema newer than the code, a command the code does not know).
    - The project zip, reader and writer, with the bounds above.
-   - The clock and the id minter passed into `PilotCadOps` (defaults as today), so a test builds the same
+   - The clock and the id minter passed into `DesignOps` (defaults as today), so a test builds the same
      log twice.
    - Runtime protocol: a request that returns the log and one that replaces the document with a loaded
-     one (a fresh `PilotCadOps` on the same kernel and solver).
+     one (a fresh `DesignOps` on the same kernel and solver).
    - Redo from the log's `head` entries instead of the in-memory stack (the open item "get_state payload
      and redo from the log", its second half), so a loaded document redoes what the saved one could.
    - UI: Save, Open and New in the app bar. `file.save` and `file.new` get their ledger rows with the
@@ -614,7 +614,7 @@ play back with the replay like any other note. Not designed yet: who may edit wh
 conflicting edits are shown, and how the audio travels between them (WebRTC is the likely carrier).
 
 Later, at the owner's request (2026-11-18): **speech that builds the model.** Instead of only recording what is said,
-forward it to an AI agent (speech to text, then the agent's calls through `PilotCadOps` as any agent's are), so a person
+forward it to an AI agent (speech to text, then the agent's calls through `DesignOps` as any agent's are), so a person
 describes a step and the agent makes it. The spoken request and the agent's steps would land together: the audio as a
 note at the revision it was spoken, the steps in the log with the request as their `intent`, so a replay shows and
 plays how the design was talked into being. Not designed yet: confirming a step before it lands, and correcting the

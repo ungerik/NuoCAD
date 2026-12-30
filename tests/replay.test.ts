@@ -1,11 +1,11 @@
-// Replay semantics through PilotCadOps (src/ops/replay.ts): the fillet conflict matrix (reference kind × the
+// Replay semantics through DesignOps (src/ops/replay.ts): the fillet conflict matrix (reference kind × the
 // action that settles the conflict), undo/redo over every entry kind, a replay that never throws, and the memo's
 // keys and bound. The state matrix behind these cases is the /ship review's (2026-10-19). Oracle values are
 // analytic: a 40 × 30 × 20 box has 6 faces, 7 with one vertical edge filleted, 26 with every edge filleted.
 
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, recordedPicks, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, recordedPicks, type OpResult } from "../src/ops/cadops.js";
 import { DETERMINED_MAX, FREEDOM_PROBES, hash, Replayer } from "../src/ops/replay.js";
 import { canonical } from "../src/util/json.js";
 import { DocumentLog, type EntityRef, type Folded, type FoldedStep } from "../src/log/document.js";
@@ -16,8 +16,8 @@ import { SolverRestarting, type SketchSolver } from "../src/sketch/solver.js";
 import { box, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
 
 const expectArea = (a: number, e: number) => expect(Math.abs(a - e) / e).toBeLessThan(5e-3); // a circle traced as a 0.01 mm polyline
-const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
-const faces = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.measures.faces);
+const status = (ops: DesignOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
+const faces = (ops: DesignOps) => ops.getState().bodies.map((b) => b.measures.faces);
 const CORNER = "side:l1|side:l2";
 
 type Kind = "role" | "index" | "all";
@@ -33,7 +33,7 @@ function rebindOf(kind: Kind, extrude: OpResult): EntityRef {
 }
 /** A box, a fillet of `kind` on it, the extrude retracted (the fillet is orphaned), and a second extrude of the same sketch. */
 function orphaned(kind: Kind) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
   const fillet = must(ops.solid.fillet({ edges: edgesOf(kind, extrude).edges, radius: 2 }, meta(ops, "round it")));
   must(ops.retract(extrude.feature, meta(ops, "drop the first extrude")));
@@ -87,10 +87,10 @@ describe("undo and redo over every entry kind", () => {
   // append after an undo discards the redo; fails_when=head moves skip non-op entries or the redo stack survives
   // an append; why_new=the undo/redo tests moved over op entries only; seam=none; no_claim=redo after a reload
   // (the redo stack is session state).
-  const width = (ops: PilotCadOps) => Math.round(ops.getState().bodies[0]!.measures.bbox.max[0]);
+  const width = (ops: DesignOps) => Math.round(ops.getState().bodies[0]!.measures.bbox.max[0]);
 
   it("amend", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { rect } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     must(ops.amend(rect.feature, { p1: [50, 30] }, meta(ops, "wider")));
     must(ops.undo(meta(ops, "not wider")));
@@ -104,7 +104,7 @@ describe("undo and redo over every entry kind", () => {
   });
 
   it("retract", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { rect, extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     must(ops.retract(extrude.feature, meta(ops, "drop the body")));
     must(ops.undo(meta(ops, "keep it")));
@@ -140,7 +140,7 @@ describe("refusals that keep the log clean", () => {
   // resolve guard is dropped; why_new=pass-2 review reproduced each as landing silently; seam=none; no_claim=none
   // beyond protects.
   it("refuses an amend the typed call would refuse", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { rect, extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
     const revision = ops.getState().revision;
@@ -161,7 +161,7 @@ describe("refusals that keep the log clean", () => {
   });
 
   it("refuses what cannot settle a conflict", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }, { step: extrude.feature, role: "side:l2|side:l3" }], radius: 2 }, meta(ops, "two corners")));
     must(ops.retract(extrude.feature, meta(ops, "drop the extrude")));
@@ -200,7 +200,7 @@ describe("refusals that keep the log clean", () => {
   // as curves that name two regions, or a missed point builds the region nearest it; why_new=the profiles.rs port;
   // seam=none.
   it("extrudes crossing outlines, fails an ambiguous pick by evaluation, and refuses a used body name by amend", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const outlines = must(ops.sketch.create({ plane: "XY" }, meta(ops, "two outlines"))).feature;
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "one")));
     must(ops.sketch.rectangleTwoPoint({ p0: [20, 10], p1: [60, 40] }, meta(ops, "two, across the first")));
@@ -242,7 +242,7 @@ describe("refusals that keep the log clean", () => {
     expect(plate.evaluation.status).toBe("failed");
     expect(plate.evaluation.error!.what).toContain("profiles[1] picks profile");
 
-    const named = new PilotCadOps(kernel, solver);
+    const named = new DesignOps(kernel, solver);
     const a = box(named, { plane: "XY", distance: 20, name: "Box" }).extrude;
     const b = box(named, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, distance: 20, name: "Other" }).extrude;
     refused(named.amend(b.feature, { name: "Box" }, meta(named, "rename onto a used name")), "BadParams");
@@ -259,7 +259,7 @@ describe("the default regions of crossing curves", () => {
   // material through {curves} picks, finds them ambiguous and extrudes every profile (filling the ring's hole) while the
   // dialog shows three regions; why_new=/code-review findings 3 and 10 (2026-11-17); seam=none.
   it("builds the nested material the sketch view marks, halves of a cut disc included", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a plate")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [100, 100] }, meta(ops, "the plate")));
     must(ops.sketch.circleCenter({ center: [50, 50], radius: 30 }, meta(ops, "a ring's outside")));
@@ -283,7 +283,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
   // body, a resolution-retracted step stays on the path, or the retract guard is dropped; why_new=coverage and
   // state-machine reviews (pass 2) reproduced each; seam=none; no_claim=fillet roles on fillet results (not ported).
   it("keeps the first fillet when a second one rounds more edges", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
     must(ops.solid.fillet({ edges: vertical.map((role) => ({ step: extrude.feature, role })), radius: 5 }, meta(ops, "round the corners")));
@@ -296,7 +296,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
     // Amending the first fillet rebuilds the second on the amended body: the result equals a fresh build at radius 4.
     const first = ops.getState().steps.find((s) => s.command === "solid.fillet")!;
     must(ops.amend(first.stepId, { radius: 4 }, meta(ops, "smaller corners")));
-    const fresh = new PilotCadOps(kernel, solver);
+    const fresh = new DesignOps(kernel, solver);
     const e = box(fresh, { plane: "XY", distance: 20, name: "Box" }).extrude;
     must(fresh.solid.fillet({ edges: vertical.map((role) => ({ step: e.feature, role })), radius: 4 }, meta(fresh, "round the corners")));
     must(fresh.solid.fillet({ edges: [{ step: e.feature, role: "side:l1|top" }], radius: 2 }, meta(fresh, "and one top edge")));
@@ -308,7 +308,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
   // fillet rounded the edges that still matched and reported ok); why_new=pass-3 red team (guide §6: no geometric
   // fallback); seam=none; no_claim=a conflict with candidates (references resolve against the extrude's topology).
   it("fails a fillet whose edge an earlier fillet took", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     const ref = (role: string) => ({ step: extrude.feature, role });
     const f1 = must(ops.solid.fillet({ edges: [ref(CORNER)], radius: 5 }, meta(ops, "corner A")));
@@ -328,7 +328,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
     must(ops.resolve(key, { retract: true }, meta(ops, "forget the orphaned fillet")));
     expect(status(ops, fillet.feature)).toBe("retracted");
     expect(status(ops, dependent.feature)).toBe("ok"); // it names the extrude, not the dropped fillet
-    const chained = new PilotCadOps(kernel, solver);
+    const chained = new DesignOps(kernel, solver);
     const e = box(chained, { plane: "XY", distance: 20, name: "Box" }).extrude;
     const f1 = must(chained.solid.fillet({ edges: [{ step: e.feature, role: CORNER }], radius: 2 }, meta(chained, "one corner")));
     const f2 = must(chained.solid.fillet({ edges: { all: f1.feature }, radius: 0.5 }, meta(chained, "then everything")));
@@ -339,7 +339,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
   });
 
   it("refuses to strand an earlier sketch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { plane: "XY", distance: 20, name: "First" });
     const finish = ops.getState().steps.find((s) => s.command === "sketch.finish")!;
     box(ops, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, distance: 20, name: "Second" });
@@ -353,7 +353,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
   // only after the main pass (the rebound fillet ran after a later {all} fillet and failed); why_new=pass-3
   // state-machine review reproduced both; seam=none; no_claim=a finish retracted while a later sketch exists (refused).
   it("re-finishing a sketch and rebinding onto a later extrude keep log order", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
     const finish = ops.getState().steps.find((s) => s.command === "sketch.finish")!;
@@ -363,7 +363,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
     expect([status(ops, extrude.feature), status(ops, f.feature)]).toEqual(["ok", "ok"]);
     expect(faces(ops)).toEqual([7]);
 
-    const late = new PilotCadOps(kernel, solver);
+    const late = new DesignOps(kernel, solver);
     const e1 = box(late, { plane: "XY", distance: 20, name: "Box" }).extrude;
     const fa = must(late.solid.fillet({ edges: [{ step: e1.feature, role: CORNER }], radius: 2 }, meta(late, "a corner")));
     must(late.retract(e1.feature, meta(late, "orphan it")));
@@ -459,7 +459,7 @@ describe("memo keys and bound", () => {
 
   it("a resolution elsewhere keeps a fillet's memo", () => {
     const { k, calls } = counting();
-    const ops = new PilotCadOps(k, solver);
+    const ops = new DesignOps(k, solver);
     const a = box(ops, { plane: "XY", distance: 20, name: "A" }).extrude;
     const fa = must(ops.solid.fillet({ edges: [{ step: a.feature, role: CORNER }], radius: 2 }, meta(ops, "round A")));
     const b = box(ops, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, distance: 20, name: "B" }).extrude;
@@ -475,7 +475,7 @@ describe("memo keys and bound", () => {
 
   it("undo and redo of an amend hit the memo on both sides", () => {
     const { k, calls } = counting();
-    const ops = new PilotCadOps(k, solver);
+    const ops = new DesignOps(k, solver);
     const { rect, extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(ops, "round everything")));
     must(ops.amend(rect.feature, { p1: [50, 30] }, meta(ops, "wider")));
@@ -493,7 +493,7 @@ describe("memo keys and bound", () => {
   it("chains a sketch edit's memo hit as the miss that stored it", () => {
     let solves = 0;
     const counting = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (solves++, solver.solve(m, o)) };
-    const ops = new PilotCadOps(kernel, counting);
+    const ops = new DesignOps(kernel, counting);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     const hole = must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a hole")));
@@ -510,7 +510,7 @@ describe("memo keys and bound", () => {
   it("checks redundancy only against a solve that held", () => {
     let failing = true;
     const flaky = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (failing ? { status: "failed" as const, dof: -1, redundant: [], conflicting: [], solver: "stub" } : solver.solve(m, o)) };
-    const ops = new PilotCadOps(kernel, flaky);
+    const ops = new DesignOps(kernel, flaky);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "geometry that does not solve")));
     failing = false;
@@ -530,7 +530,7 @@ describe("memo keys and bound", () => {
       if (broken && m.constraints.some((c) => isDimension(c.kind) && !c.driven)) throw new Error("solver aborted");
       return solver.solve(m, o);
     } };
-    const ops = new PilotCadOps(kernel, throwing);
+    const ops = new DesignOps(kernel, throwing);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const first = must(ops.sketch.point({ point: [80, 80] }, meta(ops, "a point")));
     const plate = must(ops.sketch.drawDimensioned({ command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [50, 20] }, dimensions: { width: 50 } }, meta(ops, "a 50 wide plate")));
@@ -649,7 +649,7 @@ describe("memo keys and bound", () => {
   // and corrupted the OCCT heap); why_new=pass-3 security review; seam=a counting GeometryKernel; no_claim=none.
   it("caches a failed build", () => {
     const { k, calls } = counting();
-    const ops = new PilotCadOps(k, solver);
+    const ops = new DesignOps(k, solver);
     const { extrude } = box(ops, { plane: "XY", p1: [10, 10], distance: 10, name: "Box" });
     const f = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 50 }, meta(ops, "a fillet that cannot fit")));
     expect(f.evaluation.status).toBe("failed");
@@ -693,7 +693,7 @@ describe("memo keys and bound", () => {
 
 describe("recorded decisions", () => {
   /** The decision the latest op or amend entry of a step records. */
-  const decidedOf = (ops: PilotCadOps, stepId: string) =>
+  const decidedOf = (ops: DesignOps, stepId: string) =>
     ([...ops.entries()].reverse().map((x) => x.entry).find((x) => (x.kind === "op" || x.kind === "amend") && x.stepId === stepId) as { decided?: Record<string, unknown> }).decided;
 
   // Value: protects=a sketch edit's entry records what it made (ids, the constraints it added, the origin tie among
@@ -705,7 +705,7 @@ describe("recorded decisions", () => {
   it("records what a sketch edit made, replays it without a second solve, and replays an entry without one as before", () => {
     let solves = 0;
     const counting = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (solves++, solver.solve(m, o)) };
-    const ops = new PilotCadOps(kernel, counting);
+    const ops = new DesignOps(kernel, counting);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     solves = 0;
     const r = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
@@ -731,7 +731,7 @@ describe("recorded decisions", () => {
   // sketch) or keeps one for params it no longer fits; why_new=TODOS P1 "Freeze replay-derived decisions"; seam=none;
   // no_claim=adopting the ids of a re-run drawing (tests/sketch.test.ts).
   it("keeps or decides again what an amend touches", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the plate")));
     must(ops.sketch.circleCenter({ center: [100, 0], radius: 5 }, meta(ops, "a disc")));
@@ -756,7 +756,7 @@ describe("recorded decisions", () => {
     expect(decidedOf(ops, f.feature)).toEqual({ edge_places: [{ role: "side:l2|side:l3", at: expect.any(Array), of: 1 }] });
 
     // Moved onto another sketch, an extrude's index pick is decided there (curve ids restart per sketch).
-    const o = new PilotCadOps(kernel, solver);
+    const o = new DesignOps(kernel, solver);
     const s1 = must(o.sketch.create({ plane: "XY" }, meta(o, "s1")));
     must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(o, "a plate")));
     must(o.sketch.finish({}, meta(o, "done 1")));
@@ -768,7 +768,7 @@ describe("recorded decisions", () => {
     must(o.amend(ex.feature, { sketch: s2.feature }, meta(o, "the largest region of s2 instead")));
     expectClose(o.getState().bodies[0]!.measures.volume_mm3, Math.PI * 900, 1e-6); // the disc, not the old record's l1..l4
 
-    const rb = new PilotCadOps(kernel, solver);
+    const rb = new DesignOps(kernel, solver);
     const a = box(rb, { plane: "XY", distance: 20, name: "A" }).extrude;
     must(rb.solid.fillet({ edges: [{ step: a.feature, role: CORNER }], radius: 2 }, meta(rb, "round A")));
     must(rb.retract(a.feature, meta(rb, "drop A")));
@@ -785,7 +785,7 @@ describe("recorded decisions", () => {
   // lands without `decided` and R2 re-ties by position on every replay); why_new=only an amend without a preview was
   // tested, and dropping that branch passed the whole suite; seam=none; no_claim=the preview's own result.
   it("records the decision of an amend that was previewed first", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const r1 = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "R1")));
     const r2 = must(ops.sketch.rectangleTwoPoint({ p0: [20, 20], p1: [30, 30] }, meta(ops, "R2, apart from R1")));
@@ -805,7 +805,7 @@ describe("recorded decisions", () => {
   // `decided ?? choice` (the fillet silently moves to another edge); why_new=the resolve test checks only the entry,
   // and the sketch test's retract keeps every index; seam=none; no_claim=the edge order itself.
   it("keeps a rebind by index on its edge when the producer's edges reorder", () => {
-    const rb = new PilotCadOps(kernel, solver);
+    const rb = new DesignOps(kernel, solver);
     must(rb.sketch.create({ plane: "XY" }, meta(rb, "s1")));
     must(rb.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(rb, "outline 1")));
     must(rb.sketch.finish({}, meta(rb, "done 1")));
@@ -833,7 +833,7 @@ describe("recorded decisions", () => {
   // over-constrains or is refused as determined) or decides it again (a new id); why_new=no test replayed a recorded
   // dimension into the if_redundant branch; seam=none; no_claim=a determined dimension whose recorded value disagrees.
   it("turns a recorded if_redundant dimension driven when an earlier amend determines it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "outline")));
     const a = must(ops.sketch.dimension({ entities: ["l2"], value: 10 }, meta(ops, "10 tall")));
@@ -854,7 +854,7 @@ describe("recorded decisions", () => {
   // re-run review D1 item 1 (the testing specialist's open decision); seam=none; no_claim=a value amend of the reference.
   it("follows its determining dimension with a recorded if_redundant reference, and fails a typed one", () => {
     for (const typed of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "outline")));
       const a = must(ops.sketch.dimension({ entities: ["l2"], value: 10 }, meta(ops, "10 tall")));
@@ -875,7 +875,7 @@ describe("recorded decisions", () => {
   // lands "ok" changing nothing (the params then claim 50 on a 20 mm reference); why_new=/ship re-run review D1 item 3;
   // seam=none; no_claim=the UI (it does not offer to edit a driven dimension).
   it("refuses a value amend of a dimension that went driven", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "outline")));
     must(ops.sketch.dimension({ entities: ["l1"], value: 20 }, meta(ops, "20 wide")));
@@ -890,7 +890,7 @@ describe("recorded decisions", () => {
   // and its fixes drop, or an earlier amend is undone at the fixed corner) or only the points it fixed then; why_new=/ship
   // re-run QA and review D1 item 2; seam=none; no_claim=unfixing (it records nothing).
   it("replays a fix on the points it names, where they are now", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "outline")));
     const w = must(ops.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(ops, "20 wide")));
@@ -901,7 +901,7 @@ describe("recorded decisions", () => {
     expect(v.constraints.filter((c) => c.kind.kind === "fix").map((c) => c.id)).toEqual(fx.created!.constraints);
     expectClose(v.points.find((q) => q.id === "p2")!.pos, [30, 0], 1e-9);
 
-    const o = new PilotCadOps(kernel, solver);
+    const o = new DesignOps(kernel, solver);
     must(o.sketch.create({ plane: "XY" }, meta(o, "a sketch")));
     must(o.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [15, 15] }, meta(o, "outline, off the origin")));
     const first = must(o.sketch.constraintFix({ entity: "l1.start" }, meta(o, "pin a corner")));
@@ -918,7 +918,7 @@ describe("recorded decisions", () => {
   // step lands "ok" with the whole sketch unsolved and sketch.finish then fails; why_new=/ship re-run review D1 item 4;
   // seam=none; no_claim=a typed value that went driven when it landed (a reference never conflicts).
   it("fails a recorded dimensioned shape whose typed value an earlier amend now determines otherwise", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "A")));
     const d = must(ops.sketch.dimension({ entities: ["l1"], value: 20 }, meta(ops, "A 20 wide")));
@@ -936,7 +936,7 @@ describe("recorded decisions", () => {
   // past the later dimension's ids (it fails "no sketch curve l1"); why_new=/ship re-run Red Team (reproduced) and the
   // replay-determinism finding, D1 item 7; seam=the Replayer for the hand-written log; no_claim=a hand-written amend.
   it("mints above the ids an undone amend's memo did not know, and replays a log recorded step by step", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const s1 = must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
     const pts: [number, number][] = [[0, 0], [10, 0], [10, 10]];
@@ -946,7 +946,7 @@ describe("recorded decisions", () => {
     must(ops.amend(s1.feature, { points: pts }, meta(ops, "two segments again")));
     expect(status(ops, s2.feature)).toBe("ok");
 
-    const o = new PilotCadOps(kernel, solver);
+    const o = new DesignOps(kernel, solver);
     must(o.sketch.create({ plane: "XY" }, meta(o, "a sketch")));
     must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(o, "outline")));
     must(o.sketch.dimension({ entities: ["l1"], value: 25 }, meta(o, "25 wide")));
@@ -962,7 +962,7 @@ describe("recorded decisions", () => {
   // again from the current area order (B, 120000 mm³, instead of A, 14400 mm³) or `picks` is missing; why_new=/ship re-run
   // QA and Red Team, D1 item 8; seam=none; no_claim=the dialog itself (tests/ui.test.ts).
   it("keeps an extrude's recorded region when an amend sends its picks back unchanged", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "A 40x30")));
     const b = must(ops.sketch.rectangleTwoPoint({ p0: [100, 0], p1: [110, 10] }, meta(ops, "B 10x10")));
@@ -984,7 +984,7 @@ describe("recorded decisions", () => {
   // it from `incidental` passed the whole suite); seam=none; no_claim=a record written before `incidental` (every
   // constraint but the primary goes) and an inferred tangent (the same list as the perpendicular).
   it("fails a step whose picked entity is gone, while a tie goes with what it held", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.point({ point: [5, 3] }, meta(ops, "a point")));
     const line = must(ops.sketch.line({ points: [[50, 0], [60, 10]] }, meta(ops, "a slant")));
@@ -997,7 +997,7 @@ describe("recorded decisions", () => {
 
     // A line drawn on square from another line's end infers a perpendicular to it; the shared end is a point of its own
     // (p1), so the second line outlives the first, and the perpendicular goes with the line it was inferred from.
-    const o = new PilotCadOps(kernel, solver);
+    const o = new DesignOps(kernel, solver);
     must(o.sketch.create({ plane: "XY" }, meta(o, "a sketch")));
     must(o.sketch.point({ point: [10, 0] }, meta(o, "a corner point")));
     const first = must(o.sketch.line({ points: [[0, -10], "p1"] }, meta(o, "a slant up to the corner")));
@@ -1035,10 +1035,10 @@ describe("recorded decisions", () => {
 });
 
 describe("amends of a step's own picks and values (D3)", () => {
-  const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
+  const status = (ops: DesignOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
   /** A sketch with a puck and a 40 x 30 outline, extruded 10 mm into X (both regions): retracting the puck reorders X's edges. */
   const puckAndPlate = () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const puck = must(ops.sketch.circleCenter({ center: [200, 0], radius: 5 }, meta(ops, "a puck")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "R")));
@@ -1046,7 +1046,7 @@ describe("amends of a step's own picks and values (D3)", () => {
     const x = must(ops.solid.extrude({ distance: 10, name: "X" }, meta(ops, "both regions")));
     return { ops, puck, x, bottom: x.edges!.find((e) => e.role === "bottom|side:l1")!.index };
   };
-  const removed = (ops: PilotCadOps, plate: number) => plate - ops.getState().bodies[0]!.measures.volume_mm3!;
+  const removed = (ops: DesignOps, plate: number) => plate - ops.getState().bodies[0]!.measures.volume_mm3!;
   const round = (r: number, length: number) => (1 - Math.PI / 4) * r * r * length;
 
   // Value: protects=QA ISSUE-001: a fillet settled by a rebind (by role or by index) takes an amend that sends its edges
@@ -1056,7 +1056,7 @@ describe("amends of a step's own picks and values (D3)", () => {
   // other edges (the resolution then no longer matches).
   it("amends a rebound fillet whose edges are sent back unchanged", () => {
     for (const by of ["role", "index"] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const a = box(ops, { distance: 10, name: "A" }).extrude;
       const f = must(ops.solid.fillet({ edges: [{ step: a.feature, role: CORNER }], radius: 2 }, meta(ops, "round A")));
       must(ops.retract(a.feature, meta(ops, "drop A")));
@@ -1076,7 +1076,7 @@ describe("amends of a step's own picks and values (D3)", () => {
   // taken"); why_new=/ship re-run QA and state machines (unfix × amend_self), D3 item 2; seam=none; no_claim=an amend
   // that records a decision (it replays from it).
   it("mints an amended unfix's new fixes above the ids later steps recorded", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [25, 15] }, meta(ops, "R off the origin")));
     const u = must(ops.sketch.constraintFix({ entity: "l2", fixed: false }, meta(ops, "unfix the right side (nothing fixed)")));
@@ -1094,7 +1094,7 @@ describe("amends of a step's own picks and values (D3)", () => {
   // driven role takes a value; why_new=/ship re-run Red Team (reproduced), D3 items 3 and 5; seam=none; no_claim=a
   // changed sweep or new roles (decided afresh).
   it("edits a dimensioned shape's typed value without dropping its ties", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "A")));
     const d = must(ops.sketch.dimension({ entities: ["l1"], value: 20 }, meta(ops, "A 20 wide")));
@@ -1109,7 +1109,7 @@ describe("amends of a step's own picks and values (D3)", () => {
     const bl = v.curves.find((c) => c.id === b.created!.curves[0]) as { start: string; end: string };
     expectClose([x(bl.start), x(bl.end)], [25, 37], 1e-6);
 
-    const o = new PilotCadOps(kernel, solver);
+    const o = new DesignOps(kernel, solver);
     must(o.sketch.create({ plane: "XY" }, meta(o, "a sketch")));
     must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(o, "A")));
     must(o.sketch.dimension({ entities: ["l2"], value: 10 }, meta(o, "A 10 tall")));
@@ -1139,7 +1139,7 @@ describe("amends of a step's own picks and values (D3)", () => {
   // reference); why_new=/ship re-run QA and state machines (dimension_driven_typed × amend_self), D3 item 5; seam=none;
   // no_claim=the UI (it does not offer to edit a driven dimension).
   it("refuses a value amend of a typed driven dimension unless it makes it driving", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "R")));
     const k = must(ops.sketch.dimension({ entities: ["l1"], driven: true }, meta(ops, "a reference")));
@@ -1204,13 +1204,13 @@ describe("amends of a step's own picks and values (D3)", () => {
 });
 
 describe("amends that resend, reorder or keep what a step had (third pass)", () => {
-  const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
+  const status = (ops: DesignOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
   const sketchOps = () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     return ops;
   };
-  const spans = (ops: PilotCadOps) => {
+  const spans = (ops: DesignOps) => {
     const pts = ops.sketches().at(-1)!.points.filter((p) => p.id !== "origin");
     return [0, 1].map((i) => Math.max(...pts.map((p) => p.pos[i]!)) - Math.min(...pts.map((p) => p.pos[i]!)));
   };
@@ -1326,7 +1326,7 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
     must(two.ops.amend(g.feature, { edges: [{ step: two.x.feature, index: last }, { step: two.x.feature, role: other }] }, meta(two.ops, "and another edge")));
     expect(status(two.ops, g.feature)).toBe("ok");
 
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = box(ops, { distance: 10, name: "A" }).extrude;
     const h = must(ops.solid.fillet({ edges: [{ step: a.feature, role: CORNER }], radius: 2 }, meta(ops, "round A")));
     must(ops.retract(a.feature, meta(ops, "drop A")));
@@ -1368,7 +1368,7 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
   // true, rebind: null} throws out of replay through producersOf, {retract: false, rebind} folds as a rebind and replays
   // as a retract, the amend paths dereference a malformed record, or the re-run reads it as its prior (the amend is
   // refused with a raw TypeError); why_new=/ship re-run 2 security and maintainability (reproduced), the outcome rows
-  // and shapes from /ship's review; seam=PilotCadOps' private log, filled as a log loader would; no_claim=a log loader.
+  // and shapes from /ship's review; seam=DesignOps' private log, filled as a log loader would; no_claim=a log loader.
   it("keeps malformed hand-written resolutions and records from breaking replay and amends", () => {
     for (const choice of [{ retract: true, rebind: null }, { retract: false, rebind: { step: "e2", role: "r" } }, { rebind: { step: "e", role: "r", index: 1 } }]) {
       const log = new DocumentLog();
@@ -1386,7 +1386,7 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
       { points: [], curves: [], constraints: [{ id: "k1", kind: { kind: "length", curve: "l1", value: 10 } }], primary: "k1", incidental: 5 },
     ];
     for (const sketch of shapes) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const o = ops as unknown as { log: DocumentLog; folded: Folded; state: unknown; replayer: Replayer };
       const at = { intent: "x", at: "" };
       o.log.append({ kind: "op", stepId: "s", command: "sketch.create", params: { plane: "XY" }, operationId: "h1", ...at });
@@ -1468,8 +1468,8 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
 
 describe("later steps when an earlier step is amended or retracted", () => {
   /** A sketch with the 20 x 10 outline R (l1..l4) and the later step `add` makes; then R amended to 30 x 15 or retracted. */
-  const after = (change: "amend" | "retract", add: (ops: PilotCadOps) => OpResult) => {
-    const ops = new PilotCadOps(kernel, solver);
+  const after = (change: "amend" | "retract", add: (ops: DesignOps) => OpResult) => {
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const r = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "R")));
     const step = add(ops);
@@ -1483,13 +1483,13 @@ describe("later steps when an earlier step is amended or retracted", () => {
     return Math.hypot(at(v, c.end)[0] - at(v, c.start)[0], at(v, c.end)[1] - at(v, c.start)[1]);
   };
   const fixes = (v: View) => v.constraints.filter((c) => c.kind.kind === "fix").map((c) => (c.kind as { point: string }).point);
-  const dimension = (o: PilotCadOps) => must(o.sketch.dimension({ entities: ["l1"], value: 25 }, meta(o, "25 wide")));
-  const driven = (o: PilotCadOps) => must(o.sketch.dimension({ entities: ["l1"], driven: true }, meta(o, "a reference")));
-  const fix = (o: PilotCadOps) => must(o.sketch.constraintFix({ entity: "l2" }, meta(o, "pin the right side")));
-  const unfix = (o: PilotCadOps) => (fix(o), must(o.sketch.constraintFix({ entity: "l2", fixed: false }, meta(o, "unpin it"))));
-  const construction = (o: PilotCadOps) => must(o.sketch.construction({ curves: ["l1"], value: true }, meta(o, "the base is construction")));
-  const remove = (o: PilotCadOps) => must(o.sketch.delete({ entities: ["l2"] }, meta(o, "no right side")));
-  const extrude = (o: PilotCadOps) => (must(o.sketch.finish({}, meta(o, "done"))), must(o.solid.extrude({ distance: 5, profiles: [{ curves: ["l1", "l2", "l3", "l4"] }], name: "X" }, meta(o, "R by its curves"))));
+  const dimension = (o: DesignOps) => must(o.sketch.dimension({ entities: ["l1"], value: 25 }, meta(o, "25 wide")));
+  const driven = (o: DesignOps) => must(o.sketch.dimension({ entities: ["l1"], driven: true }, meta(o, "a reference")));
+  const fix = (o: DesignOps) => must(o.sketch.constraintFix({ entity: "l2" }, meta(o, "pin the right side")));
+  const unfix = (o: DesignOps) => (fix(o), must(o.sketch.constraintFix({ entity: "l2", fixed: false }, meta(o, "unpin it"))));
+  const construction = (o: DesignOps) => must(o.sketch.construction({ curves: ["l1"], value: true }, meta(o, "the base is construction")));
+  const remove = (o: DesignOps) => must(o.sketch.delete({ entities: ["l2"] }, meta(o, "no right side")));
+  const extrude = (o: DesignOps) => (must(o.sketch.finish({}, meta(o, "done"))), must(o.solid.extrude({ distance: 5, profiles: [{ curves: ["l1", "l2", "l3", "l4"] }], name: "X" }, meta(o, "R by its curves"))));
   const rounded = (v: number, r: number, h: number) => v - (1 - Math.PI / 4) * r * r * h;
   const rows: [string, () => void][] = [
     ["a dimension holds its kind and value on its entities, and fails once they are gone", () => {
@@ -1518,7 +1518,7 @@ describe("later steps when an earlier step is amended or retracted", () => {
       const a = after("amend", unfix);
       expect([a.status, fixes(a.v)]).toEqual(["ok", []]);
       expect(after("retract", unfix).status).toBe("failed");
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "R")));
       const f = fix(ops);
@@ -1544,7 +1544,7 @@ describe("later steps when an earlier step is amended or retracted", () => {
     }],
     ["a fillet by index rounds the edge it recorded after the producer is resized or its edges reorder", () => {
       for (const change of ["amend", "retract"] as const) {
-        const ops = new PilotCadOps(kernel, solver);
+        const ops = new DesignOps(kernel, solver);
         must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
         const puck = must(ops.sketch.circleCenter({ center: [200, 0], radius: 5 }, meta(ops, "a puck")));
         const r = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "R")));
@@ -1559,7 +1559,7 @@ describe("later steps when an earlier step is amended or retracted", () => {
     }],
     ["a fillet rebound by role keeps the role after its new producer is amended or loses an earlier region", () => {
       for (const change of ["amend", "retract"] as const) {
-        const ops = new PilotCadOps(kernel, solver);
+        const ops = new DesignOps(kernel, solver);
         must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
         const puck = must(ops.sketch.circleCenter({ center: [200, 0], radius: 5 }, meta(ops, "a puck")));
         must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "R")));
@@ -1587,19 +1587,19 @@ describe("later steps when an earlier step is amended or retracted", () => {
 });
 
 describe("a step's own amend, resolutions and previews: the remaining core cells", () => {
-  const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
+  const status = (ops: DesignOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
   const sketchOps = () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     return ops;
   };
-  const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-  const fixes = (ops: PilotCadOps) => view(ops).constraints.filter((c) => c.kind.kind === "fix").map((c) => [c.id, (c.kind as { point: string }).point] as const);
-  const decidedOf = (ops: PilotCadOps, stepId: string) =>
+  const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+  const fixes = (ops: DesignOps) => view(ops).constraints.filter((c) => c.kind.kind === "fix").map((c) => [c.id, (c.kind as { point: string }).point] as const);
+  const decidedOf = (ops: DesignOps, stepId: string) =>
     ([...ops.entries()].reverse().map((x) => x.entry).find((x) => (x.kind === "op" || x.kind === "amend") && x.stepId === stepId) as { decided?: Record<string, unknown> }).decided;
   /** A box A with a fillet on its corner, A retracted and built again, and the fillet's conflict settled by `choice`. */
-  const settled = (choice: (a2: OpResult) => Parameters<PilotCadOps["resolve"]>[1]) => {
-    const ops = new PilotCadOps(kernel, solver);
+  const settled = (choice: (a2: OpResult) => Parameters<DesignOps["resolve"]>[1]) => {
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const puck = must(ops.sketch.circleCenter({ center: [200, 0], radius: 5 }, meta(ops, "a puck")));
     const r = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "R")));
@@ -1761,7 +1761,7 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
       expect(view(ops).constraints.some((c) => c.kind.kind === "coincident" && b.created!.constraints.includes(c.id))).toBe(false);
     }],
     ["a fillet of every edge rounds the rebuilt body after its sketch is amended", () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const { rect, extrude } = box(ops, { distance: 10 });
       const f = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round everything")));
       must(ops.amend(rect.feature, { p1: [50, 30] }, meta(ops, "wider")));
@@ -1786,7 +1786,7 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
       expect(ops.getState().conflicts).toEqual([]);
     }],
     ["a previewed retract and a previewed resolution land on a copy only", () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const a = box(ops, { distance: 10, name: "A" }).extrude;
       must(ops.solid.fillet({ edges: [{ step: a.feature, role: CORNER }], radius: 2 }, meta(ops, "round A")));
       const entries = ops.entries().length, revision = ops.getState().revision;
@@ -1844,7 +1844,7 @@ describe("a solver abort", () => {
   it("closes the sketch and the document stays usable", () => {
     let broken = true;
     const flaky = { solve: (m: Parameters<typeof solver.solve>[0]) => { if (broken) throw new Error("solver aborted"); return solver.solve(m); } };
-    const ops = new PilotCadOps(kernel, flaky);
+    const ops = new DesignOps(kernel, flaky);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     const finish = must(ops.sketch.finish({}, meta(ops, "the solver aborts")));
@@ -1867,7 +1867,7 @@ describe("a solver abort", () => {
   it("solves again once the solver recovers", () => {
     let broken = true;
     const flaky = { solve: (m: Parameters<typeof solver.solve>[0]) => { if (broken) throw new Error("solver aborted"); return solver.solve(m); } };
-    const ops = new PilotCadOps(kernel, flaky);
+    const ops = new DesignOps(kernel, flaky);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     const finish = must(ops.sketch.finish({}, meta(ops, "the solver aborts")));

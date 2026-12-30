@@ -8,7 +8,7 @@ import type { GeometryKernel } from "../kernel/types.js";
 import type { Entry, LogEntry } from "../log/document.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import type { AssetStore } from "./assets.js";
-import { PilotCadOps } from "./cadops.js";
+import { DesignOps } from "./cadops.js";
 import { Replayer } from "./replay.js";
 import type { SavedSection } from "./section.js";
 
@@ -53,13 +53,13 @@ export class LogPlayer {
   }
 
   /** The design after the first `upTo` entries, as a document of its own (the open document is never touched). */
-  at(entries: readonly Entry[], upTo: number): PilotCadOps {
-    return PilotCadOps.fromEntries(this.kernel, this.solver, entries.slice(0, Math.max(0, Math.min(upTo, entries.length))), { replayer: this.replayer, ...(this.assets ? { assets: this.assets } : {}) });
+  at(entries: readonly Entry[], upTo: number): DesignOps {
+    return DesignOps.fromEntries(this.kernel, this.solver, entries.slice(0, Math.max(0, Math.min(upTo, entries.length))), { replayer: this.replayer, ...(this.assets ? { assets: this.assets } : {}) });
   }
 }
 
 /** The design after the first `upTo` entries, on a replayer of its own. */
-export function replayLog(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], upTo = entries.length): PilotCadOps {
+export function replayLog(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], upTo = entries.length): DesignOps {
   return new LogPlayer(kernel, solver).at(entries, upTo);
 }
 
@@ -111,7 +111,7 @@ export interface Fingerprint {
   readonly rootName?: string;
 }
 
-export function fingerprint(ops: PilotCadOps): Fingerprint {
+export function fingerprint(ops: DesignOps): Fingerprint {
   const s = ops.getState();
   const of = (x: { readonly component?: string }) => (x.component ? { component: x.component } : {});
   const construction: NonNullable<Fingerprint["construction"]> = [

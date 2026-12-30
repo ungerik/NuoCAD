@@ -588,7 +588,7 @@ describe("the runtime's read request", () => {
 
   // Value: protects=a read that throws answers {kind: "read", ok: false} with an Internal error, as a mutation and a
   // preview do, not the worker's last-resort {kind: "failed"}; fails_when=the read request runs outside the runtime's
-  // guard; why_new=/ship review (native adversarial reader); seam=PilotCadOps.read, stubbed to throw; no_claim=what would throw.
+  // guard; why_new=/ship review (native adversarial reader); seam=DesignOps.read, stubbed to throw; no_claim=what would throw.
   it("answers a read that throws as a read refused", () => {
     const rt = new CadRuntime(kernel, solver);
     const read = vi.spyOn(rt.ops, "read").mockImplementation(() => {

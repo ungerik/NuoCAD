@@ -2,14 +2,14 @@
 // 578451de9388ba33580966cf0a486fdaa17e9eee (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
 // The oracle-case recipe translator (porting guide §10): upstream's rules for turning a case's recipe.json into
-// commands (recipe.rs:8-163 and to_script at 286-312), then the commands run through PilotCadOps.execute as an agent
+// commands (recipe.rs:8-163 and to_script at 286-312), then the commands run through DesignOps.execute as an agent
 // would, and the measured totals compared with expected.json as upstream's oracle runner does (oracle.rs:140-170).
 //
 // Two stages, kept apart so the upstream rules stay recognisable: `toScript` writes upstream's own script (command ids
 // and params as upstream's CLI sends them), and `runScript` sends each step to NuoCAD, after `adapt` rewrites what
 // NuoCAD names differently. Every rewrite in `adapt` is a known gap, listed in DIALECT with who closes it.
 
-import type { Meta, OpResult, PilotCadOps } from "../../src/ops/cadops.js";
+import type { DesignOps, Meta, OpResult } from "../../src/ops/cadops.js";
 import type { Measures } from "../../src/kernel/types.js";
 
 type Json = unknown;
@@ -278,7 +278,7 @@ export const DIALECT = [
 ] as const;
 
 /** The edges at the recipe's points, as references to the newest step that built or changed a body. */
-function edgesAt(points: readonly Json[], ops: PilotCadOps): Obj[] {
+function edgesAt(points: readonly Json[], ops: DesignOps): Obj[] {
   const step = ops.getState().steps.filter((s) => s.topology).at(-1);
   return points.map((pt) => {
     const p = arr(pt).map(Number);
@@ -289,7 +289,7 @@ function edgesAt(points: readonly Json[], ops: PilotCadOps): Obj[] {
 }
 
 /** The faces at the recipe's points, as references to the newest step that built or changed a body. */
-function facesAt(points: readonly Json[], ops: PilotCadOps): Obj[] {
+function facesAt(points: readonly Json[], ops: DesignOps): Obj[] {
   const step = ops.getState().steps.filter((s) => s.topology).at(-1);
   return points.map((pt) => {
     const p = arr(pt).map(Number);
@@ -321,7 +321,7 @@ function ref(names: Names, v: Json): Json {
 const refs = (names: Names, v: Json): Json => (Array.isArray(v) ? v.map((x) => ref(names, x)) : ref(names, v));
 
 /** Upstream's step as NuoCAD takes it (DIALECT), and the recipe ids it names: the caller-chosen ids it will mint. */
-function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; params: Obj; mints: string[] } {
+function adapt(step: Step, names: Names, ops: DesignOps): { command: string; params: Obj; mints: string[] } {
   const p: Obj = { ...step.params };
   const mints: string[] = [];
   if (step.command.startsWith("sketch.") && step.command !== "sketch.create" && step.command !== "sketch.finish") {
@@ -377,16 +377,16 @@ export class StepFailed extends Error {
 }
 
 /** The commands of a script NuoCAD does not list (ops.listCommands, as an agent learns them). */
-export function missingCommands(ops: PilotCadOps, script: readonly Step[]): string[] {
+export function missingCommands(ops: DesignOps, script: readonly Step[]): string[] {
   const have = new Set(ops.listCommands().map((c) => c.id));
   return [...new Set(script.map((s) => s.command).filter((c) => !have.has(c)))];
 }
 
 let operation = 0;
-const metaOf = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `oracle-${++operation}` });
+const metaOf = (ops: DesignOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `oracle-${++operation}` });
 
 /** Sends the script through ops.execute, step by step as an agent would, and returns each step's result. */
-export function runScript(ops: PilotCadOps, script: readonly Step[]): OpResult[] {
+export function runScript(ops: DesignOps, script: readonly Step[]): OpResult[] {
   const names: Names = { entities: new Map(), sketches: new Map(), planes: new Map() };
   return script.flatMap((step, i) => {
     if (step.command === "construct.plane.offset" && typeof step.params["base"] === "object" && step.params["offset"] === 0) {

@@ -5,21 +5,21 @@
 
 import { describe, expect, it } from "vitest";
 import type { EntityRef } from "../src/log/document.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { SolidSplitBodyParams } from "../src/ops/splitbody.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 type V3 = [number, number, number];
-const newOps = () => new PilotCadOps(kernel, solver);
-const run = (ops: PilotCadOps, command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
-const split = (ops: PilotCadOps, params: Partial<SolidSplitBodyParams>) => ops.solid.splitBody({ body: "B", ...params }, meta(ops, "split it"));
-const amend = (ops: PilotCadOps, step: string, params: Record<string, unknown>) => ops.amend(step, params, meta(ops, "change it"));
-const block = (ops: PilotCadOps, name: string, corner: V3, [length, width, height]: V3) => run(ops, "solid.box", { corner, length, width, height, name }).feature;
-const measured = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
-const volume = (ops: PilotCadOps, body: string) => measured(ops, body).volume_mm3!;
-const names = (ops: PilotCadOps) => must(ops.inspect.measure({})).bodies.map((b) => b.name);
+const newOps = () => new DesignOps(kernel, solver);
+const run = (ops: DesignOps, command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
+const split = (ops: DesignOps, params: Partial<SolidSplitBodyParams>) => ops.solid.splitBody({ body: "B", ...params }, meta(ops, "split it"));
+const amend = (ops: DesignOps, step: string, params: Record<string, unknown>) => ops.amend(step, params, meta(ops, "change it"));
+const block = (ops: DesignOps, name: string, corner: V3, [length, width, height]: V3) => run(ops, "solid.box", { corner, length, width, height, name }).feature;
+const measured = (ops: DesignOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const volume = (ops: DesignOps, body: string) => measured(ops, body).volume_mm3!;
+const names = (ops: DesignOps) => must(ops.inspect.measure({})).bodies.map((b) => b.name);
 /** The volumes of the bodies the split touched: the body, then the new ones in their order. */
-const volumes = (ops: PilotCadOps, r: ReturnType<typeof split>) => {
+const volumes = (ops: DesignOps, r: ReturnType<typeof split>) => {
   const v = must(r);
   return [...v.changed_bodies, ...v.created_bodies].map((n) => volume(ops, n));
 };
@@ -27,23 +27,23 @@ const near = (got: readonly number[], want: readonly number[], digits = 3) => {
   expect(got.length).toBe(want.length);
   got.forEach((x, i) => expect(x).toBeCloseTo(want[i]!, digits));
 };
-const stepOf = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
-const pieceOf = (ops: PilotCadOps, name: string) => ops.foldedSteps().find((s) => s.command === "solid.split_piece" && !s.retracted && s.params["name"] === name)!.stepId;
-const cold = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+const stepOf = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
+const pieceOf = (ops: DesignOps, name: string) => ops.foldedSteps().find((s) => s.command === "solid.split_piece" && !s.retracted && s.params["name"] === name)!.stepId;
+const cold = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
 const said = (r: ReturnType<typeof split>, text: string | RegExp) => {
   expect(r.ok).toBe(false);
   if (!r.ok) expect(`${r.error.what} ${JSON.stringify(r.error.context)}`).toMatch(text);
 };
 /** Every body's name, volume and centre. */
-const all = (ops: PilotCadOps) => must(ops.inspect.measure({})).bodies.map((b) => [b.name, b.measures.volume_mm3!.toFixed(4), b.measures.center_of_mass!.map((x) => (Math.round(x * 1e4) / 1e4 || 0)).join()]).sort(([a], [b]) => (a! < b! ? -1 : 1));
+const all = (ops: DesignOps) => must(ops.inspect.measure({})).bodies.map((b) => [b.name, b.measures.volume_mm3!.toFixed(4), b.measures.center_of_mass!.map((x) => (Math.round(x * 1e4) / 1e4 || 0)).join()]).sort(([a], [b]) => (a! < b! ? -1 : 1));
 
 /** A 40 × 30 × 20 box, B, on the origin. */
-function boxed(): { ops: PilotCadOps; base: string } {
+function boxed(): { ops: DesignOps; base: string } {
   const ops = newOps();
   return { ops, base: block(ops, "B", [0, 0, 0], [40, 30, 20]) };
 }
 /** A finished sketch on XY of what `edits` draw; its step, and its curves. */
-function sketched(ops: PilotCadOps, ...edits: [string, Record<string, unknown>][]): { sketch: string; curves: string[] } {
+function sketched(ops: DesignOps, ...edits: [string, Record<string, unknown>][]): { sketch: string; curves: string[] } {
   const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
   const curves = edits.flatMap(([command, params]) => run(ops, command, params).created!.curves);
   run(ops, "sketch.finish", {});
@@ -322,7 +322,7 @@ describe("a split's pieces stay the bodies they were", () => {
     const cut = must(split(ops, { trim_planes: [x10, y20], keep_name_at: [30, 25, 10] })).feature;
     return { ops, base, cut, piece: (name: string) => pieceOf(ops, name) };
   }
-  const role = (ops: PilotCadOps, step: string, r: string): EntityRef => ({ step, role: stepOf(ops, step).topology!.faces.find((f) => f.role === r)!.role });
+  const role = (ops: DesignOps, step: string, r: string): EntityRef => ({ step, role: stepOf(ops, step).topology!.faces.find((f) => f.role === r)!.role });
 
   it("through renames of every body", () => {
     const { ops, base, piece } = four();

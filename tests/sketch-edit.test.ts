@@ -2,12 +2,12 @@
 // opened it, and the next finish rebuilds the features built on it. Cancel Sketch takes the session back.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A 40 × 30 plate extruded 10 mm, its sketch finished. */
 function plate() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const sketch = must(ops.sketch.create({ plane: "XY", name: "PlateSketch" }, meta(ops, "a sketch")));
   must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -15,7 +15,7 @@ function plate() {
   return { ops, sketch: sketch.feature! };
 }
 
-const volume = (ops: PilotCadOps) => ops.getState().bodies.find((b) => b.name === "Plate")!.measures.volume_mm3!;
+const volume = (ops: DesignOps) => ops.getState().bodies.find((b) => b.name === "Plate")!.measures.volume_mm3!;
 
 describe("sketch.edit", () => {
   it("opens a finished sketch; the body rebuilds from the edited sketch at the next finish", () => {
@@ -156,7 +156,7 @@ describe("sketch.edit of a sketch with a hole", () => {
   // plates without holes (/ship p1 red team and QA ISSUE-001); seam=none; no_claim=separate loops added later, which the
   // default rule extrudes too.
   it("rebuilds the plate with its hole after a corner of the outline is rounded", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch"))).feature!;
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a hole")));
@@ -191,7 +191,7 @@ describe("sketch names", () => {
   // fails_when=the check matches a retracted sketch.create still in the folded steps (the path filter dropped);
   // why_new=undone steps leave the folded steps, so undo alone passes without the filter; seam=none; no_claim=none.
   it("frees a name when its sketch leaves the path: undo, Cancel Sketch, Delete", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Gone" }, meta(ops, "a sketch")));
     must(ops.edit.undo(meta(ops, "not that one")));
     must(ops.sketch.create({ plane: "XY", name: "Gone" }, meta(ops, "the name again")));
@@ -216,16 +216,16 @@ describe("sketch names", () => {
 
   // Value: protects=a design saved before the check, with two sketches by one name, still opens and replays, and a new
   // sketch by that name is refused; fails_when=the check moves into replay or loading; why_new=the check is new and no test
-  // loads such a log; seam=none (PilotCadOps.fromEntries is the loader's own entry); no_claim=which sketch Edit Sketch opens.
+  // loads such a log; seam=none (DesignOps.fromEntries is the loader's own entry); no_claim=which sketch Edit Sketch opens.
   it("opens a log written before the check with two sketches by one name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Twin", "Other"]) {
       must(ops.sketch.create({ plane: "XY", name }, meta(ops, `sketch ${name}`)));
       must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "an outline")));
       must(ops.sketch.finish({}, meta(ops, "done")));
     }
     const entries = ops.entries().map((r) => r.entry.kind === "op" && r.entry.params["name"] === "Other" ? { ...r.entry, params: { ...r.entry.params, name: "twin" } } : r.entry);
-    const loaded = PilotCadOps.fromEntries(kernel, solver, entries);
+    const loaded = DesignOps.fromEntries(kernel, solver, entries);
     const sketches = loaded.getState().steps.filter((s) => s.command === "sketch.create");
     expect(sketches.map((s) => s.status)).toEqual(["ok", "ok"]);
     expect(loaded.sketches()).toHaveLength(2);
@@ -238,7 +238,7 @@ describe("sketch names", () => {
 describe("a dimension of a finished sketch", () => {
   /** A rounded 40 × 20 plate, 10 thick, with an edge rounded after it, and the dimension that holds its corners' radius. */
   function plate() {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sketch = must(ops.sketch.create({ plane: "XY", name: "Outline" }, meta(ops, "a sketch"))).feature;
     must(ops.sketch.drawDimensioned({ command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 20] }, dimensions: { width: 40, height: 20 } }, meta(ops, "a plate")));
     const corners = ops.sketches()[0]!.points.filter((p) => p.id !== "origin").map((p) => p.id);
@@ -248,7 +248,7 @@ describe("a dimension of a finished sketch", () => {
     const radius = ops.sketches()[0]!.constraints.find((c) => made.created!.dimensions.includes(c.id) && (c.kind as { value?: number }).value === 3)!.id;
     return { ops, sketch, radius };
   }
-  const volume = (ops: PilotCadOps) => ops.getState().bodies[0]!.measures.volume_mm3!;
+  const volume = (ops: DesignOps) => ops.getState().bodies[0]!.measures.volume_mm3!;
   const rounded = (r: number) => (800 - (4 - Math.PI) * r * r) * 10;
 
   // Upstream's parameters.change takes a dimension of any sketch, open or not (dim_view.rs change_value).

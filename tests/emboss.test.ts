@@ -1,6 +1,6 @@
 // solid.emboss (upstream crates/engine/src/cmd/features_more.rs emboss, crates/doc/src/eval_more.rs Emboss and
 // crates/feature-plastic/src/emboss.rs emboss_project_pieces at 0d753a903ace19a2d8c0ddee6f98d845df70b223), called through
-// PilotCadOps as an agent calls it. The cases and their volumes are upstream's (crates/engine/src/cmd/features_more_tests.rs:
+// DesignOps as an agent calls it. The cases and their volumes are upstream's (crates/engine/src/cmd/features_more_tests.rs:
 // emboss_and_deboss_on_a_face, emboss_on_a_face_refuses_a_profile_off_it_and_leaves_the_design,
 // emboss_with_no_face_raises_a_profile_on_a_flat_top_with_rounded_edges, ..._on_a_pocket_floor_with_rounded_inside_corners,
 // emboss_offsets_shift_the_profiles, emboss_angle_turns_the_profiles_about_their_middle,
@@ -8,21 +8,21 @@
 // an_emboss_apart_from_its_body_says_it_left_two_pieces, and the cylinder ones each test names).
 
 import { describe, expect, it, vi } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 import { heights, type WallFace } from "../src/ops/emboss.js";
 
 const REL = 1e-6;
 const close = (got: number, want: number, rel = REL) => expect(Math.abs(got - want)).toBeLessThanOrEqual(rel * Math.max(1, Math.abs(want)));
-const volumeOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3!;
-const centerOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.center_of_mass!;
-const emboss = (ops: PilotCadOps, params: Record<string, unknown>, intent = "emboss") => ops.execute("solid.emboss", params, meta(ops, intent));
+const volumeOf = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3!;
+const centerOf = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.center_of_mass!;
+const emboss = (ops: DesignOps, params: Record<string, unknown>, intent = "emboss") => ops.execute("solid.emboss", params, meta(ops, intent));
 
 /** Upstream block_logo: the box Block, 40 × 30 × 10, and the sketch Logo on its top with one rectangle p0..p1. `onFace`
  *  puts the sketch on the top face (as emboss_and_deboss_on_a_face does); otherwise on an explicit plane at z 10. */
 function blockLogo(p0: [number, number] = [5, 5], p1: [number, number] = [15, 15], onFace = true) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const block = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
   const plane = onFace ? { face: { step: block.feature, role: "top" } } : { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] };
   const logo = must(ops.sketch.create({ plane, name: "Logo" } as never, meta(ops, "the logo's sketch")));
@@ -32,7 +32,7 @@ function blockLogo(p0: [number, number] = [5, 5], p1: [number, number] = [15, 15
 }
 
 /** A rectangle sketch on an explicit plane at height z (x and y along the world's). */
-function label(ops: PilotCadOps, z: number, p0: [number, number], p1: [number, number], name = "Label") {
+function label(ops: DesignOps, z: number, p0: [number, number], p1: [number, number], name = "Label") {
   const s = must(ops.sketch.create({ plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name } as never, meta(ops, "the label's sketch")));
   must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "the label")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -41,7 +41,7 @@ function label(ops: PilotCadOps, z: number, p0: [number, number], p1: [number, n
 
 /** Upstream's plate 60 × 40 × 10 centred on the origin with its four top edges rounded r 2. */
 function roundedPlate() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const plate = box(ops, { p0: [-30, -20], p1: [30, 20], distance: 10, name: "Plate" }).extrude;
   const round = must(ops.solid.fillet({ edges: ["l1", "l2", "l3", "l4"].map((l) => ({ step: plate.feature, role: `side:${l}|top` })), radius: 2 }, meta(ops, "round the top edges")));
   expect(round.evaluation.status).toBe("ok");
@@ -49,7 +49,7 @@ function roundedPlate() {
 }
 
 const landed = (r: OpResult) => expect(r.evaluation.status).toBe("ok");
-const embossSteps = (ops: PilotCadOps) => ops.getState().steps.filter((s) => s.command === "solid.emboss");
+const embossSteps = (ops: DesignOps) => ops.getState().steps.filter((s) => s.command === "solid.emboss");
 
 describe("solid.emboss", () => {
   // Value: protects=upstream emboss_and_deboss_on_a_face: with no face a 10 × 10 square on the box's top is raised 2
@@ -101,7 +101,7 @@ describe("solid.emboss", () => {
   // raised alone, or a failed step is logged; why_new=new command; seam=replay embossOnFace's lump count, cadops trial;
   // no_claim=tangent rings (not ported).
   it("refuses a profile off the face and leaves the design", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const block = box(ops, { p1: [40, 40], distance: 20, name: "Block" }).extrude;
     const marks = must(ops.sketch.create({ plane: { origin: [0, 0, 30], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Marks" } as never, meta(ops, "marks")));
     must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [15, 15] }, meta(ops, "on the top")));
@@ -136,7 +136,7 @@ describe("solid.emboss", () => {
   // of a pocket floor touch its plane from above and do not refuse a profile on the floor (+16 × 12); fails_when=as the
   // flat-top case; why_new=new command; seam=as above; no_claim=none beyond protects.
   it("raises a profile on a pocket floor with rounded inside corners", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const tray = box(ops, { p0: [-30, -20], p1: [30, 20], distance: 20, name: "Tray" }).extrude;
     must(ops.sketch.create({ plane: { face: { step: tray.feature, role: "top" } } }, meta(ops, "the pocket's sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [-20, -12], p1: [20, 12] }, meta(ops, "the pocket")));
@@ -206,7 +206,7 @@ describe("solid.emboss", () => {
     expect(missed.changed_bodies).toEqual([]);
     close(volumeOf(ops, "Block"), 12000);
 
-    const two = new PilotCadOps(kernel, solver);
+    const two = new DesignOps(kernel, solver);
     box(two, { p1: [20, 20], distance: 20, name: "A" });
     box(two, { p0: [40, 0], p1: [60, 20], distance: 20, name: "B" });
     const logo = label(two, 20, [45, 5], [55, 15], "Logo").feature;
@@ -225,7 +225,7 @@ describe("solid.emboss", () => {
     expect(refused(two.amend(good.feature, { targets: ["A"] }, meta(two, "onto A")), "BadParams").what).toContain("doesn't touch `A`");
     // The same step as an older version logged it.
     const old = two.entries().map(({ entry: e }) => (e.kind === "op" && e.stepId === good.feature ? { ...e, params: { ...e.params, targets: ["A"] }, decided: { ...e.decided, targets: [a] } } : e));
-    const saved = PilotCadOps.fromEntries(kernel, solver, old as never);
+    const saved = DesignOps.fromEntries(kernel, solver, old as never);
     const kept = saved.getState().steps.find((s) => s.stepId === good.feature)!;
     expect(kept.status).toBe("ok");
     expect(kept.warning).toContain("the joined piece doesn't touch `A`, so `A` is now in 2 separate pieces");
@@ -250,7 +250,7 @@ describe("solid.emboss", () => {
   // emboss on amend, a face of a step that made no body, and the hostile numbers; fails_when=a refusal lands a step;
   // why_new=new command; seam=cadops emboss, embossFace, paramsError; no_claim=hostile-params.test.ts's seeds.
   it("refuses what it cannot build", () => {
-    const empty = new PilotCadOps(kernel, solver);
+    const empty = new DesignOps(kernel, solver);
     const alone = label(empty, 0, [0, 0], [10, 10]).feature;
     refused(emboss(empty, { sketch: alone, depth: 1 }), "Disabled");
     const { ops, block, logo } = blockLogo();
@@ -274,7 +274,7 @@ describe("solid.emboss", () => {
   // Value: protects=guide §10 and the owner's rename rule: an emboss follows an amend of its sketch and of its body's
   // step, survives a rename of its body (bound by maker), its own amend (depth, mode) rebuilds, and a fresh replay of the
   // log gives the same volume; fails_when=the memo keeps an old shape, the rename fails the step, or the log is not
-  // enough to replay it; why_new=new command; seam=cadops amendDecision, replay emboss's memo key, PilotCadOps.fromEntries;
+  // enough to replay it; why_new=new command; seam=cadops amendDecision, replay emboss's memo key, DesignOps.fromEntries;
   // no_claim=upstream, which binds by name.
   it("follows amends and renames, and replays from the log", () => {
     const { ops, block, logo, rect } = blockLogo();
@@ -291,7 +291,7 @@ describe("solid.emboss", () => {
     // The logo twice as wide: 20 × 10 sunk 3.
     must(ops.amend(rect.feature, { p1: [25, 15] }, meta(ops, "a wider logo")));
     close(volumeOf(ops, "Base"), 24000 - 600);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.getState().steps.find((s) => s.stepId === r.feature)!.status).toBe("ok");
     close(volumeOf(fresh, "Base"), volumeOf(ops, "Base"));
   });
@@ -308,7 +308,7 @@ describe("solid.emboss", () => {
     const other = box(ops, { p0: [60, 0], p1: [80, 20], distance: 5, name: "Other" }).extrude;
     const r = must(emboss(ops, { sketch: logo.feature, depth: 2, face: { step: block.feature, role: "top" } }));
     landed(r);
-    const bbox = (o: PilotCadOps, name: string) => o.getState().bodies.find((b) => b.name === name)!.measures.bbox;
+    const bbox = (o: DesignOps, name: string) => o.getState().bodies.find((b) => b.name === name)!.measures.bbox;
     close(volumeOf(ops, "Block"), 12200);
     expect(bbox(ops, "Block").max[2]).toBeCloseTo(12, 9);
     // The block's own bottom: the logo, seen along the sketch's normal, is raised 2 below it.
@@ -334,7 +334,7 @@ describe("solid.emboss", () => {
     // Named as the target with it, the later body is refused first: the emboss cannot reach it either.
     expect(refused(ops.amend(r.feature, { face: { step: later.feature, role: "top" }, targets: ["Later"] }, meta(ops, "a later body")), "BadParams").context["pointer"]).toBe("/targets/0");
     expect(ops.revision).toBe(revision);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.getState().steps.find((s) => s.stepId === r.feature)!.status).toBe("ok");
     for (const name of ["Block", "Other", "Later"]) {
       close(volumeOf(fresh, name), volumeOf(ops, name));
@@ -387,7 +387,7 @@ describe("solid.emboss", () => {
     } finally {
       booleans.mockRestore();
     }
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     close(volumeOf(fresh, "Block"), volumeOf(ops, "Block"));
   });
 
@@ -413,7 +413,7 @@ describe("solid.emboss", () => {
     must(ops.resolve(c.conflictKey, { rebind: { step: other.feature, role: "top" } }, meta(ops, "Other's top")));
     expect(ops.getState().steps.find((s) => s.stepId === r.feature)!.status).toBe("ok");
     close(volumeOf(ops, "Other"), 12200);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     close(volumeOf(fresh, "Other"), 12200);
     const dropped = make();
     must(dropped.ops.resolve(dropped.c.conflictKey, { retract: true }, meta(dropped.ops, "drop the emboss")));
@@ -423,7 +423,7 @@ describe("solid.emboss", () => {
 });
 
 /** A solid cylinder round the z axis from z 0 up `h` (named `name`), or, with `cut`, cut from that body. */
-function cylinder(ops: PilotCadOps, r: number, h: number, name: string, cut?: string): OpResult {
+function cylinder(ops: DesignOps, r: number, h: number, name: string, cut?: string): OpResult {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "the cylinder's sketch")));
   must(ops.sketch.circleCenter({ center: [0, 0], radius: r }, meta(ops, "its circle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -433,7 +433,7 @@ function cylinder(ops: PilotCadOps, r: number, h: number, name: string, cut?: st
 }
 
 /** A sketch on the plane touching a wall round the z axis at y `y` (x along −X, y up the axis), with what `draw` adds. */
-function onWallPlane(ops: PilotCadOps, y: number, name: string, draw: () => void): string {
+function onWallPlane(ops: DesignOps, y: number, name: string, draw: () => void): string {
   const s = must(ops.sketch.create({ plane: { origin: [0, y, 0], x_dir: [-1, 0, 0], y_dir: [0, 0, 1] }, name } as never, meta(ops, "a sketch touching the wall"))).feature;
   draw();
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -443,7 +443,7 @@ function onWallPlane(ops: PilotCadOps, y: number, name: string, draw: () => void
 /** Upstream cylinder_badge: the cylinder Sleeve, radius 10 and 20 high, and the sketch Badge on the plane touching its
  *  wall with the rectangle p0..p1 (by default −2..2 round the wall, 5..10 up). */
 function cylinderBadge(p0: [number, number] = [-2, 5], p1: [number, number] = [2, 10]) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const sleeve = cylinder(ops, 10, 20, "Sleeve");
   const badge = onWallPlane(ops, 10, "Badge", () => must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "the badge"))));
   return { ops, sleeve, badge, wall: { step: sleeve.feature, role: "side:c1" } };
@@ -451,7 +451,7 @@ function cylinderBadge(p0: [number, number] = [-2, 5], p1: [number, number] = [2
 
 /** A tube round the z axis, radii 20 and 16, 30 high; `half` keeps the half with y above 0 (upstream's half tube). */
 function tube(half: boolean) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const made = cylinder(ops, 20, 30, "Tube");
   let last = cylinder(ops, 16, 30, "", "Tube");
   if (half) {
@@ -465,11 +465,11 @@ function tube(half: boolean) {
 }
 
 /** A face of a step's result whose role ends with `tail` (a face a cut keeps is named by its first maker's step). */
-const roleOf = (ops: PilotCadOps, step: string, tail: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!.faces.find((f) => f.role.endsWith(tail))!.role;
+const roleOf = (ops: DesignOps, step: string, tail: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!.faces.find((f) => f.role.endsWith(tail))!.role;
 
 /** Upstream's "Emboss" text stands in here as a 20 × 6 bar with a hole of radius 2: its area. */
 const BAR_AREA = 120 - 4 * Math.PI;
-const bar = (ops: PilotCadOps) => () => {
+const bar = (ops: DesignOps) => () => {
   must(ops.sketch.rectangleTwoPoint({ p0: [-10, 10], p1: [10, 16] }, meta(ops, "the bar")));
   must(ops.sketch.circleCenter({ center: [0, 13], radius: 2 }, meta(ops, "its hole")));
 };
@@ -538,7 +538,7 @@ describe("solid.emboss round a cylinder wall", () => {
   // no_claim=a sketch leaning towards the axis.
   it("refuses profiles that would all land at one height (upstream stacks_at_one_height)", () => {
     const post = (plane: Record<string, unknown>, rects: [number, number, number, number][], extra: Record<string, unknown> = {}) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const made = cylinder(ops, 25, 60, "Post");
       const sketch = must(ops.sketch.create({ plane, name: "Marks" } as never, meta(ops, "marks"))).feature;
       for (const [x0, y0, x1, y1] of rects) must(ops.sketch.rectangleTwoPoint({ p0: [x0, y0], p1: [x1, y1] }, meta(ops, "a mark")));
@@ -606,7 +606,7 @@ describe("solid.emboss round a cylinder wall", () => {
       const d = mode === "emboss" ? 1 : -1;
       close(volumeOf(ops, "Sleeve") - before, 16 * (d + (d * d) / 20), 1e-5);
     }
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     cylinder(ops, 10, 20, "Sleeve");
     cylinder(ops, 10, 20, "Coincident");
     const badge = onWallPlane(ops, 10, "Badge", () => must(ops.sketch.rectangleTwoPoint({ p0: [-2, 5], p1: [2, 10] }, meta(ops, "the badge"))));
@@ -666,7 +666,7 @@ describe("solid.emboss round a cylinder wall", () => {
   // projection onto a wall is ported; seam=emboss.ts layOnWall, replay embossOnWall; no_claim=other curved faces.
   it("lays a sketch off the wall onto a picked half round (upstream half_round_mark)", () => {
     const halfRoundMark = (p0: [number, number] = [-3, 5], p1: [number, number] = [3, 10]) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       cylinder(ops, 20, 30, "Half");
       must(ops.sketch.create({ plane: { origin: [0, 0, -5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } as never, meta(ops, "below")));
       must(ops.sketch.rectangleTwoPoint({ p0: [-25, -50], p1: [25, 0] }, meta(ops, "the half to cut")));
@@ -697,7 +697,7 @@ describe("solid.emboss round a cylinder wall", () => {
   // badge moves it, a rename of the body keeps the step, a second wrap over the first's face point finds the wall
   // again, and a fresh replay of the log gives the same volume; fails_when=the memo keeps the old wrap, the covered face
   // point conflicts, or the log does not replay; why_new=the wrap is ported; seam=replay locateFace's cylinder fallback,
-  // PilotCadOps.fromEntries; no_claim=none beyond protects.
+  // DesignOps.fromEntries; no_claim=none beyond protects.
   it("follows amends and renames, wraps twice on one wall, and replays from the log", () => {
     const { ops, sleeve, badge, wall } = cylinderBadge([-2, 2], [2, 7]);
     const base = 2000 * Math.PI;
@@ -714,7 +714,7 @@ describe("solid.emboss round a cylinder wall", () => {
     // A third over the second's footprint crosses the edge of the hole it left in the wall.
     const over = onWallPlane(ops, 10, "Over", () => must(ops.sketch.rectangleTwoPoint({ p0: [-1, 15], p1: [1, 19] }, meta(ops, "over the second"))));
     expect(refused(emboss(ops, { sketch: over, depth: 1, face: wall }), "BadParams").what).toContain("cylinder emboss: profile crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)");
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     close(volumeOf(again, "Can"), base + 44 + 21, 1e-6);
   });
 
@@ -723,7 +723,7 @@ describe("solid.emboss round a cylinder wall", () => {
   // nothing lands; fails_when=such a face is wrapped or projected wrongly; why_new=the wrap is ported, these are not;
   // seam=replay embossOnFace, emboss.ts WallNotPorted; no_claim=upstream's exact read of such walls (wall_outline).
   it("refuses other curved faces and notched walls as not ported", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "the oval's sketch")));
     must(ops.sketch.ellipse({ center: [0, 0], major: [20, 0], minor_radius: 10, axes: false }, meta(ops, "an oval")));
     must(ops.sketch.finish({}, meta(ops, "done")));

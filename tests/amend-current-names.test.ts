@@ -3,19 +3,19 @@
 // dialogs, which list the names as they are now, say so with `current_names`, and any other caller is warned.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const CUBE = 1000, HOLE = 40; // a 2 × 2 mm hole through 10 mm
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
-const cube = (ops: PilotCadOps, name: string, x: number) => run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [x, 0, 0], name }).feature;
-const bodies = (ops: PilotCadOps) => Object.fromEntries(ops.getState().bodies.map((b) => [b.name, b.measures]));
-const names = (ops: PilotCadOps, step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.bodyNames;
-const reopened = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const cube = (ops: DesignOps, name: string, x: number) => run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [x, 0, 0], name }).feature;
+const bodies = (ops: DesignOps) => Object.fromEntries(ops.getState().bodies.map((b) => [b.name, b.measures]));
+const names = (ops: DesignOps, step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.bodyNames;
+const reopened = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
 
 /** Cubes A and B with `make`'s step after them; then A is renamed C and B is renamed A. */
-function swapped(make: (ops: PilotCadOps) => string) {
-  const ops = new PilotCadOps(kernel, solver);
+function swapped(make: (ops: DesignOps) => string) {
+  const ops = new DesignOps(kernel, solver);
   const a = cube(ops, "A", 0), b = cube(ops, "B", 30);
   const step = make(ops);
   must(ops.amend(a, { name: "C" }, meta(ops, "A is C")));
@@ -24,7 +24,7 @@ function swapped(make: (ops: PilotCadOps) => string) {
 }
 
 /** A cut through both cubes along X, given one of them. */
-const CUTS: Record<string, (ops: PilotCadOps) => string> = {
+const CUTS: Record<string, (ops: DesignOps) => string> = {
   "solid.box": (ops) => run(ops, "solid.box", { length: 60, width: 2, height: 2, corner: [-5, 4, 4], operation: "cut", targets: ["A"] }).feature,
   "solid.extrude": (ops) => {
     must(ops.sketch.create({ plane: "YZ" }, meta(ops, "a sketch")));
@@ -37,7 +37,7 @@ const CUTS: Record<string, (ops: PilotCadOps) => string> = {
 describe("an amend that gives a body name another body has taken", () => {
   // The mark a name gets when its body is gone (" (missing)") is also a name a body can have.
   it("keeps the tool of a combine whose own name ends in (missing)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     cube(ops, "A", 0);
     const tool = cube(ops, "B", 5), other = cube(ops, "C", 40);
     const step = run(ops, "solid.combine", { operation: "join", target: "A", tools: ["B"] }).feature;
@@ -130,7 +130,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("surface.thicken takes the surface picked of two that one step moved", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, x] of [["A", 0], ["B", 100]] as const) {
       must(ops.sketch.create({ plane: "XY" }, meta(ops, name)));
       must(ops.sketch.line({ points: [[x, 0], [x + 10, 0]] }, meta(ops, "a line")));
@@ -154,7 +154,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("shows a body once that an edit named by its old and its new name, so a dialog's edit is taken", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = cube(ops, "A", 0);
     const step = CUTS["solid.box"]!(ops);
     must(ops.amend(a, { name: "C" }, meta(ops, "A is C")));
@@ -181,7 +181,7 @@ describe("an amend that gives a body name another body has taken", () => {
 
   it("records the step's other bodies under their current names too, so a later edit reads the step the same way", () => {
     // The bodies meet, so the cube recorded as A (called C now) can be cut by the one called A now.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = cube(ops, "A", 0), b = cube(ops, "B", 5);
     cube(ops, "D", 8);
     const step = must(ops.solid.combine({ target: "A", tools: ["D"], operation: "cut", keep_tools: true }, meta(ops, "the notch"))).feature;
@@ -196,7 +196,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("takes the body that has the name of a deleted one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = cube(ops, "A", 0), b = cube(ops, "B", 30);
     const step = CUTS["solid.box"]!(ops);
     must(ops.retract(a, meta(ops, "A goes")));
@@ -208,7 +208,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("takes the body that has the name of a deleted one, though a later step used it up", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = cube(ops, "A", 0), b = cube(ops, "B", 30);
     cube(ops, "D", 35);
     const step = CUTS["solid.box"]!(ops);
@@ -222,7 +222,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("Paste New gives no body of the copy the name of one a step used up, so the name still means one body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = run(ops, "component.create", { name: "Part" }).component!;
     cube(ops, "A", 0), cube(ops, "B", 5);
     const step = must(ops.solid.combine({ target: "A", tools: ["B"], operation: "cut" }, meta(ops, "the notch"))).feature;
@@ -239,7 +239,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("gives the copy of a used-up body named by a space a name of its own", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = run(ops, "component.create", { name: "Part" }).component!;
     cube(ops, "A", 0), cube(ops, " ", 5);
     const step = must(ops.solid.combine({ target: "A", tools: [" "], operation: "cut" }, meta(ops, "the notch"))).feature;
@@ -251,7 +251,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("mirrors every body of two whose long names differ by a space before and the end cut off", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "component.create", { name: "Part" });
     const names = ["x".repeat(190), ` ${"x".repeat(190)}yz`, "C"];
     names.forEach((n, k) => cube(ops, n, 20 * k));
@@ -262,7 +262,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("cuts a long body name short for its mirror image, so that the design holds it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "component.create", { name: "Part" });
     const long = "x".repeat(200);
     cube(ops, long, 5);
@@ -272,7 +272,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("keeps the name of a mirrored component's body that a step used up, in a copy, a new body and a second mirror", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = run(ops, "component.create", { name: "Part" }).component!;
     cube(ops, "B", 5);
     run(ops, "component.activate", { component: "root" });
@@ -298,7 +298,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("keeps the name a body was given by the design, and no step names, when a later step uses it up", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = cube(ops, "A", 0);
     // The join made no body of its own while A stood, so it names none.
     const joined = run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [5, 0, 0], operation: "join", targets: ["A"] }).feature;
@@ -316,7 +316,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("a requirement takes the body that has the name of one deleted with its component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     cube(ops, "D", 60);
     const part = run(ops, "component.create", { name: "Part" }).component!;
     cube(ops, "A", 0);
@@ -331,7 +331,7 @@ describe("an amend that gives a body name another body has taken", () => {
   });
 
   it("takes the body that has the name of one its step makes no more", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const b = cube(ops, "B", 30);
     const a = cube(ops, "A", 0);
     const step = CUTS["solid.box"]!(ops);

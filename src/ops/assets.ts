@@ -295,7 +295,7 @@ export class AssetStore {
   }
 
   /** Lets go of one add of an asset (a caller's whose call was refused): whether no add of it is left, so its bytes may
-   *  go (PilotCadOps.dropAsset). An asset added twice, by two clients of one runtime, stays until both let go. */
+   *  go (DesignOps.dropAsset). An asset added twice, by two clients of one runtime, stays until both let go. */
   release(name: string): boolean {
     const n = this.adds.get(name) ?? 0;
     if (n > 1) {
@@ -306,7 +306,7 @@ export class AssetStore {
     return true;
   }
 
-  /** Lets an asset go (PilotCadOps.dropAsset decides whether it may): whether it was held. */
+  /** Lets an asset go (DesignOps.dropAsset decides whether it may): whether it was held. */
   drop(name: string): boolean {
     this.images.delete(name);
     this.adds.delete(name);

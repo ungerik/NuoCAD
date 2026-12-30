@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
+import { DesignOps, type Meta } from "../src/ops/cadops.js";
 import { readProject } from "../src/project/container.js";
 import { agentCall } from "./agent-call.js";
 import { runScript, toScript } from "./oracle/translate.js";
@@ -30,7 +30,7 @@ function misfit(id: string, params: unknown): string | null {
 }
 
 /** The keys a command takes, as an agent learns them from a refusal: `{zz: 1}` is refused naming them. */
-function acceptedKeys(ops: PilotCadOps, id: string): string[] {
+function acceptedKeys(ops: DesignOps, id: string): string[] {
   const meta: Meta = { intent: "which keys", expected_revision: ops.getState().revision, operationId: `keys-${id}` };
   const r = agentCall(ops, id, { zz: 1 }, meta);
   if (r.ok) throw new Error(`${id} took an unknown key`);
@@ -55,7 +55,7 @@ describe("the overlay's paramsSchema", () => {
   // refused for a key and never misses one; fails_when=a command gains or drops a key and its schema does not follow;
   // why_new=nothing tied the two; seam=none; no_claim=the keys' types (the calls below).
   it("names exactly the keys each implemented command takes", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const implemented = new Set(ops.listCommands().map((c) => c.id));
     const drift = [...validators.keys()].filter((id) => implemented.has(id)).flatMap((id) => {
       const schema = Object.keys(OVERLAY.entries[id]!.paramsSchema!.properties ?? {}).sort();
@@ -111,7 +111,7 @@ describe("the overlay's paramsSchema", () => {
   it("takes every call the oracle cases make", () => {
     const sent: { id: string; params: unknown }[] = [];
     for (const name of ["19-l-bracket-constrained", "20-slot-constrained", "25-sketch-triangle", "26-sketch-belt", "27-sketch-trapezoid", "64-sketch-tangent-arc-chain", "65-sketch-gear-tooth", "66-sketch-linkage", "03-box-through-hole", "13-combine-join", "18-hole-features", "57-hole-pattern-sketch-points"]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const execute = ops.execute.bind(ops);
       ops.execute = (id, params, meta) => {
         const r = execute(id, params, meta);

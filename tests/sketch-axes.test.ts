@@ -1,4 +1,4 @@
-// The sketch's own axes, `x` and `y`, as constraint and dimension targets, called through PilotCadOps as an agent would.
+// The sketch's own axes, `x` and `y`, as constraint and dimension targets, called through DesignOps as an agent would.
 // Expectations are upstream's tests at solidcraft 578451de9388ba33580966cf0a486fdaa17e9eee
 // (crates/engine/src/cmd/sketch_axis_ref_tests.rs, and sketch_modify_tests.rs
 // mirror_origin_axes_keep_symmetry_and_fully_constrained_sources_driving_copies): an axis becomes one linked
@@ -7,19 +7,19 @@
 // counterpart here.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
+import { DesignOps, type SketchView } from "../src/ops/cadops.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open(plane: unknown = "XY"): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(plane: unknown = "XY"): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps): SketchView => ops.sketches().at(-1)!;
+const view = (ops: DesignOps): SketchView => ops.sketches().at(-1)!;
 
 /** A point's position: a point id or `<curve>.start|end|center`. */
-function pt(ops: PilotCadOps, ref: string): [number, number] {
+function pt(ops: DesignOps, ref: string): [number, number] {
   const v = view(ops);
   const [cid, role] = ref.split(".");
   const c = role ? (v.curves.find((x) => x.id === cid) as unknown as Record<string, string> | undefined) : undefined;
@@ -30,7 +30,7 @@ function pt(ops: PilotCadOps, ref: string): [number, number] {
 }
 
 /** The sketch's axis lines, as [axis, curve id], from the links its steps recorded. */
-function axisLines(ops: PilotCadOps): [string, string][] {
+function axisLines(ops: DesignOps): [string, string][] {
   const axisOf = new Map<string, string>();
   for (const { entry } of ops.entries()) {
     const links = (entry as { decided?: { sketch?: { links?: { id: string; source: { sketch_axis?: string } }[] } } }).decided?.sketch?.links ?? [];
@@ -40,7 +40,7 @@ function axisLines(ops: PilotCadOps): [string, string][] {
 }
 
 /** Line `id` is a fixed, linked construction line through the sketch origin along `dir`. */
-function expectAxisLine(ops: PilotCadOps, id: string, dir: [number, number]) {
+function expectAxisLine(ops: DesignOps, id: string, dir: [number, number]) {
   const v = view(ops);
   const c = v.curves.find((x) => x.id === id)!;
   expect(c.type).toBe("line");
@@ -53,7 +53,7 @@ function expectAxisLine(ops: PilotCadOps, id: string, dir: [number, number]) {
   }
 }
 
-const line = (ops: PilotCadOps, points: [number, number][], intent = "a line") => must(ops.sketch.line({ points, connect: false }, meta(ops, intent))).created!.curves[0]!;
+const line = (ops: DesignOps, points: [number, number][], intent = "a line") => must(ops.sketch.line({ points, connect: false }, meta(ops, intent))).created!.curves[0]!;
 
 describe("the sketch axes x and y as constraint targets (sketch_axis_ref_tests.rs)", () => {
   // Value: protects=Symmetry about `y` mirrors the pick across the sketch's y axis through one linked construction line,
@@ -206,7 +206,7 @@ describe("the sketch axes x and y as constraint targets (sketch_axis_ref_tests.r
     const a = line(ops, [[-4, 0], [10, 0]]);
     must(ops.sketch.constraintSymmetry({ a: `${a}.start`, b: `${a}.end`, line: "y" }, meta(ops, "about y")));
     must(ops.sketch.finish({}, meta(ops, "done")));
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     const v = fresh.sketches().at(-1)!;
     expect(v.curves.filter((c) => c.link !== undefined)).toHaveLength(1);
     expect(v.report.status).toBe("ok");
@@ -326,7 +326,7 @@ describe("the sketch axes x and y as dimension targets (sketch_axis_ref_tests.rs
 
 describe("steps that share a sketch axis line", () => {
   /** Two vertical lines, each mirrored onto itself about `x` by its own Symmetry step: [step A, step B]. */
-  function twoOnX(ops: PilotCadOps): [string, string] {
+  function twoOnX(ops: DesignOps): [string, string] {
     must(ops.sketch.line({ points: [[-6, 4], [-6, -6]], infer: false }, meta(ops, "l1")));
     must(ops.sketch.line({ points: [[-3, 4], [-3, -6]], infer: false }, meta(ops, "l2")));
     const a = must(ops.sketch.constraintSymmetry({ a: "l1.start", b: "l1.end", line: "x" }, meta(ops, "l1 about x")));
@@ -364,7 +364,7 @@ describe("steps that share a sketch axis line", () => {
     const [s, e] = [pt(ops, "l2.start"), pt(ops, "l2.end")];
     expectClose(s[0], e[0], 1e-6);
     expectClose(s[1], -e[1], 1e-6);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry));
     expect(fresh.getState().steps.find((st) => st.stepId === b)!.status).toBe("ok");
   });
 });

@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { KernelFailure, type Body, type BooleanResult, type DisplayTessellation, type FaceSurface, type Frame, type GeometryKernel, type Measures, type Profile, type RoledBody, type Topology, type Vec3 } from "../src/kernel/types.js";
 import { meshBody } from "../src/kernel/meshbody.js";
 import { initReplicadKernel } from "../src/kernel/replicad.js";
@@ -324,7 +324,7 @@ describe("an adapter with one thing wrong is caught:", () => {
   it("under a command, which lands as if nothing were wrong", () => {
     const watch = new Watch();
     const k = pair(kernel, wrong({ boolean: (r) => ({ ...r, topology: renamed(r.topology, r.topology.faces[0]!.role, r.topology.faces[1]!.role) }) }), watch);
-    const ops = new PilotCadOps(k, solver);
+    const ops = new DesignOps(k, solver);
     must(ops.execute("solid.box", { length: 20, width: 20, height: 20, name: "Block" }, meta(ops, "a block")));
     expect(watch.take()).toBeNull();
     must(ops.execute("solid.cylinder", { radius: 4, height: 30, operation: "cut", targets: ["Block"] }, meta(ops, "a hole")));
@@ -368,7 +368,7 @@ describe("a method outside the slice", () => {
 
 describe("the second adapter alone", () => {
   it("answers a command with bodies of its own", () => {
-    const watch = new Watch(), ops = new PilotCadOps(alone(wrong({}), watch), solver);
+    const watch = new Watch(), ops = new DesignOps(alone(wrong({}), watch), solver);
     must(ops.execute("solid.box", { length: 20, width: 20, height: 20, name: "Block" }, meta(ops, "a block")));
     expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(8000, 6);
     expect(watch.take()).toBeNull();

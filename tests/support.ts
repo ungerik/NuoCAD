@@ -6,7 +6,7 @@ import { initKernel } from "../src/kernel/load-module.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
 import { initSketchSolver } from "../src/sketch/load-solver.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type Meta, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type Meta, type OpResult } from "../src/ops/cadops.js";
 import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { ToolContext } from "../src/mcp/context.js";
@@ -59,7 +59,7 @@ export function driven(ctx: ToolContext): { run(id: string, params: Record<strin
 
 let opCounter = 0;
 /** Meta at the document's current revision with a fresh operationId. */
-export function meta(ops: PilotCadOps, intent: string): Meta {
+export function meta(ops: DesignOps, intent: string): Meta {
   return { intent, expected_revision: ops.getState().revision, operationId: `op-${++opCounter}` };
 }
 
@@ -78,10 +78,10 @@ export function refused<T>(r: Result<T>, code: ErrorCode): ErrorBase {
 
 /** The design as it opens from its saved log: with other `entries` than it holds, or its text changed by `edit`, as an
  *  older version saved it. */
-export function reopened(ops: PilotCadOps, { entries = ops.entries(), edit = (text) => text }: { entries?: ReturnType<PilotCadOps["entries"]>; edit?: (text: string) => string } = {}): PilotCadOps {
+export function reopened(ops: DesignOps, { entries = ops.entries(), edit = (text) => text }: { entries?: ReturnType<DesignOps["entries"]>; edit?: (text: string) => string } = {}): DesignOps {
   const saved = parseLog(edit(serializeLog(entries, "2026-12-23T00:00:00.000Z")), loadableCommands(), loadedParamsError);
   if (!saved.ok) throw new Error(saved.error.what);
-  return PilotCadOps.fromEntries(kernel, solver, saved.log.entries.map((e) => e.entry));
+  return DesignOps.fromEntries(kernel, solver, saved.log.entries.map((e) => e.entry));
 }
 
 /** `actual` within `tol` (relative past 1) of `expected`, element by element. A null `actual` (a surface body's volume
@@ -104,7 +104,7 @@ export interface BoxOptions {
 }
 
 /** A rectangle on a plane (default XY, 40 × 30 from the origin) extruded `distance` (default 20 mm) into a body (default "Box"). */
-export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; rect: OpResult; extrude: OpResult } {
+export function box(ops: DesignOps, o: BoxOptions = {}): { sketch: OpResult; rect: OpResult; extrude: OpResult } {
   const sketch = must(ops.sketch.create({ plane: o.plane ?? "XY" }, meta(ops, "a sketch")));
   const rect = must(ops.sketch.rectangleTwoPoint({ p0: o.p0 ?? [0, 0], p1: o.p1 ?? [40, 30] }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done sketching")));
@@ -267,7 +267,7 @@ export function kernelReads(k: typeof kernel): Pick<
 export const L_OUTLINE: [number, number][] = [[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]];
 
 /** The plan's "loose L": a sketch named Bracket on XY holding the L as one closed sketch.line, no constraints inferred. */
-export function looseL(ops: PilotCadOps): { sketch: OpResult; line: OpResult } {
+export function looseL(ops: DesignOps): { sketch: OpResult; line: OpResult } {
   const sketch = must(ops.sketch.create({ plane: "XY", name: "Bracket" }, meta(ops, "the bracket's sketch")));
   const line = must(ops.sketch.line({ points: L_OUTLINE, closed: true }, meta(ops, "the L outline")));
   return { sketch, line };
@@ -276,7 +276,7 @@ export function looseL(ops: PilotCadOps): { sketch: OpResult; line: OpResult } {
 /** The plan's "bracket": the L drawn with `infer: true` (horizontals, verticals and the tie to the origin, k1 to k7),
  *  l1 dimensioned to 60 (k8) and l5 to 10 (k9), and, unless `circle` is false, a circle of radius 2.5 at (45, 5). The
  *  sketch stays open. */
-export function bracket(ops: PilotCadOps, o: { circle?: boolean } = {}): { sketch: OpResult } {
+export function bracket(ops: DesignOps, o: { circle?: boolean } = {}): { sketch: OpResult } {
   const sketch = must(ops.sketch.create({ plane: "XY", name: "Bracket" }, meta(ops, "the bracket's sketch")));
   must(ops.sketch.line({ points: L_OUTLINE, closed: true, infer: true }, meta(ops, "the L outline")));
   must(ops.sketch.dimension({ entities: ["l1"], value: 60 }, meta(ops, "the long leg is 60")));

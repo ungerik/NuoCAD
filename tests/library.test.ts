@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CadRuntime, loadCadRuntime, PilotCadOps, readProject, RuntimeClient, type Transport } from "../src/lib/index.js";
+import { CadRuntime, DesignOps, loadCadRuntime, readProject, RuntimeClient, type Transport } from "../src/lib/index.js";
 import type { Envelope, Request, Response } from "../src/lib/sdk.js";
 import { serveRuntime, type WorkerScope } from "../src/lib/worker.js";
 import libConfig from "../vite.lib.config.js";
@@ -39,13 +39,13 @@ describe("nuocad (the core entry)", () => {
 
   // Value: protects=a host cannot edit the replay memo's own step results (editing a read edge midpoint and then
   // filleting built 23,965.66 mm³ where a fresh replay builds 23,982.83, Codex review 2026-12-18); fails_when=the
-  // zero-copy read the runtime uses goes back onto PilotCadOps or into src/lib/index.ts; why_new=it was a public
+  // zero-copy read the runtime uses goes back onto DesignOps or into src/lib/index.ts; why_new=it was a public
   // getter on this branch before the review; seam=none; no_claim=that JavaScript cannot reach a TypeScript-private
   // field (getState's copies are tested in tests/cadops-edges.test.ts "hands out copies").
   it("offers a host no way into the replay memo's step results", async () => {
     const lib: Record<string, unknown> = await import("../src/lib/index.js");
     expect(Object.keys(lib)).not.toContain("replaySteps");
-    expect("stepResults" in PilotCadOps.prototype).toBe(false);
+    expect("stepResults" in DesignOps.prototype).toBe(false);
   });
 
   it("shares OCCT and the sketch solver between runtimes and keeps their documents apart", async () => {

@@ -1,7 +1,7 @@
 // A kernel that can start again after a crash. OCCT now and then runs into a trap (an offset that has no answer, a pointer
 // into nothing), which ends the module's instance and every body in it; the design's log, which says how each body is
 // made, is untouched. So whoever keeps a design starts the kernel again and builds the design anew
-// (src/runtime/runtime.ts CadRuntime.request, PilotCadOps.rebuild).
+// (src/runtime/runtime.ts CadRuntime.request, DesignOps.rebuild).
 
 /** What a kernel offers beside GeometryKernel when it can start again. */
 export interface Restarts {
@@ -14,7 +14,7 @@ export interface Restarts {
 }
 
 /** `kernel` as one that can start again, or null: replicad's adapter cannot, and a LateKernel can once it has loaded.
- *  Undefined where a PilotCadOps is made without one, to list its commands. */
+ *  Undefined where a DesignOps is made without one, to list its commands. */
 export const restartsOf = (kernel: object | undefined): Restarts | null => (kernel && "restart" in kernel ? (kernel as Restarts) : null);
 
 /** How `kernel` crashed; null while it runs, or when it is one that cannot start again. */

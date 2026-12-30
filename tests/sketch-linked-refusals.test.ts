@@ -1,22 +1,22 @@
-// Constraints on projected (linked) geometry, as upstream answers them at 578451de, called through PilotCadOps as an
+// Constraints on projected (linked) geometry, as upstream answers them at 578451de, called through DesignOps as an
 // agent would: Fix leaves linked points and curves alone (crates/engine/src/cmd/sketch.rs c_fix skips them, "projected
 // geometry is always fixed"), and an edit refused for over-constraining names only constraints the sketch had before it
 // (sketch.rs settle), not the ones it added itself.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A box whose top face is `w` × `h`, and a sketch on XY with that face's outline projected into it: its four lines. */
-function projectedOutline(w: number, h: number): { ops: PilotCadOps; lines: string[] } {
-  const ops = new PilotCadOps(kernel, solver);
+function projectedOutline(w: number, h: number): { ops: DesignOps; lines: string[] } {
+  const ops = new DesignOps(kernel, solver);
   const { extrude } = box(ops, { p1: [w, h] });
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch under the box")));
   const r = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face's outline")));
   return { ops, lines: [...r.created!.curves] };
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
 
 describe("constraints on projected geometry", () => {
   // Value: protects=Fix on a projected line or its end changes nothing (upstream c_fix skips linked points and curves),
@@ -55,7 +55,7 @@ describe("constraints on projected geometry", () => {
     const fix = entries.at(-1)!;
     fix["params"]["entity"] = corner.id;
     fix["decided"]["sketch"]["constraints"][0]["kind"] = { kind: "fix", point: corner.id, at: [...corner.pos] };
-    const old = PilotCadOps.fromEntries(kernel, solver, entries as never);
+    const old = DesignOps.fromEntries(kernel, solver, entries as never);
     const fixes = () => old.sketches().at(-1)!.constraints.filter((k) => k.kind.kind === "fix").map((k) => (k.kind as { point: string }).point);
     expect(fixes()).toEqual([corner.id]);
     must(old.amend(fix["stepId"], { entity: corner.id, fixed: false }, meta(old, "unfix the corner")));

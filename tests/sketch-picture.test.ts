@@ -3,7 +3,7 @@
 // reply's formula, lands on the point; a canvas's image shows where the canvas lies, at full opacity.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { SketchPictureResult } from "../src/ops/commands/sketch.picture.js";
 import { gridSteps } from "../src/ops/sketchPicture.js";
 import { decodeOwnPng } from "../src/project/png.js";
@@ -14,8 +14,8 @@ const RED = [200, 60, 60] as const;
 
 /** A 60 × 30 rectangle and a radius-15 circle at (40, 20) on XY, over an 80 × 40 mm canvas (1 mm a pixel) whose image
  *  is a red disc on cream, centred where the circle is. The sketch stays open. */
-function design(): { ops: PilotCadOps; canvas: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function design(): { ops: DesignOps; canvas: string } {
+  const ops = new DesignOps(kernel, solver);
   const png = encodePng(80, 40, paint(80, 40, (x, y) => (Math.hypot(x + 0.5 - 40, y + 0.5 - 20) < 15 ? [...RED, 255] : [240, 230, 200, 255])));
   const asset = must(ops.addAsset(png)).asset;
   const canvas = must(ops.execute("canvas.insert", { path: asset, plane: "XY", width: 80, center: [40, 20] }, meta(ops, "a reference"))).feature!;
@@ -25,7 +25,7 @@ function design(): { ops: PilotCadOps; canvas: string } {
   return { ops, canvas };
 }
 
-const picture = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.read("sketch.picture", params)) as SketchPictureResult;
+const picture = (ops: DesignOps, params: Record<string, unknown>) => must(ops.read("sketch.picture", params)) as SketchPictureResult;
 const pixels = (r: SketchPictureResult) => decodeOwnPng(Uint8Array.from(atob(r.images[0]!.data), (c) => c.charCodeAt(0)));
 const rgbAt = (r: SketchPictureResult, at: readonly [number, number]) => {
   const img = pixels(r);

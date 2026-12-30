@@ -6,22 +6,22 @@
 // where no order suits every step.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, replaySteps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, replaySteps, type OpResult } from "../src/ops/cadops.js";
 import type { FoldedStep } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { OUTLINE_BEFORE } from "../src/sketch/link.js";
 import type { SketchLine } from "../src/sketch/model.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
-const run = (ops: PilotCadOps, id: string, params: object): OpResult => must(ops.execute(id, params as Record<string, unknown>, meta(ops, id)));
-const fresh = () => new PilotCadOps(kernel, solver);
-const body = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
-const allOk = (ops: PilotCadOps) => expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
-const names = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name);
+const run = (ops: DesignOps, id: string, params: object): OpResult => must(ops.execute(id, params as Record<string, unknown>, meta(ops, id)));
+const fresh = () => new DesignOps(kernel, solver);
+const body = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
+const allOk = (ops: DesignOps) => expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+const names = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name);
 const corner = (step: string, a: number, b: number) => ({ step, role: `side:l${a}|side:l${b}` });
 
 /** A sketch on `plane` with one rectangle. */
-function rectangle(ops: PilotCadOps, plane: unknown, p0: readonly number[], p1: readonly number[]): string {
+function rectangle(ops: DesignOps, plane: unknown, p0: readonly number[], p1: readonly number[]): string {
   const sketch = run(ops, "sketch.create", { plane }).feature;
   run(ops, "sketch.rectangle.two_point", { p0, p1 });
   run(ops, "sketch.finish", {});
@@ -29,7 +29,7 @@ function rectangle(ops: PilotCadOps, plane: unknown, p0: readonly number[], p1: 
 }
 
 /** Edit Sketch, with `draw` between it and Finish Sketch. */
-function reopen(ops: PilotCadOps, sketch: string, draw: () => void = () => undefined): void {
+function reopen(ops: DesignOps, sketch: string, draw: () => void = () => undefined): void {
   run(ops, "sketch.edit", { sketch });
   draw();
   run(ops, "sketch.finish", {});
@@ -208,7 +208,7 @@ describe("a sketch opened again to use an edge of a body that a later step chang
   const WHOLE = [[0, 0], [60, 0]], start = "this sketch uses the body as it was before step ";
   /** A 60 × 30 × 10 plate with a pocket, `change` after it, and the pocket's sketch opened again to project the plate's
    *  front edge: what the sketch has while it is open and once it is finished. */
-  function pocketed(change: (ops: PilotCadOps, plate: string) => string) {
+  function pocketed(change: (ops: DesignOps, plate: string) => string) {
     const ops = fresh();
     const plate = run(ops, "solid.box", { length: 60, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" }).feature;
     const sketch = rectangle(ops, "XY", [20, 10], [40, 20]);
@@ -328,8 +328,8 @@ describe("a part mirrored for the other hand", () => {
     run(ops, "component.mirror", { components: ["Part:1"], plane: "YZ", as: "opposite_hand" });
     return { ops, part, sketch };
   }
-  const slot = (ops: PilotCadOps, x: number, target: string) => run(ops, "solid.box", { length: 5, width: 5, height: 30, corner: [x, 5, -5], operation: "cut", targets: [target] });
-  const volumes = (ops: PilotCadOps) => ["Block", "Block (mirror)"].map((n) => Math.round(body(ops, n).volume_mm3!));
+  const slot = (ops: DesignOps, x: number, target: string) => run(ops, "solid.box", { length: 5, width: 5, height: 30, corner: [x, 5, -5], operation: "cut", targets: [target] });
+  const volumes = (ops: DesignOps) => ["Block", "Block (mirror)"].map((n) => Math.round(body(ops, n).volume_mm3!));
 
   it("keeps its cuts when a sketch of the part that nothing is built on is opened again", () => {
     for (const [target, x, want] of [["Block", 15, [7500, 8000]], ["Block (mirror)", -20, [8000, 7500]]] as const) {
@@ -435,7 +435,7 @@ describe("a step that a later one has to be built before", () => {
     const fillet = run(ops, "solid.fillet", { edges: [{ step: box, role: "-x|-y" }], radius: 1 }).feature;
     // The app refuses a face of a later step; a file edited by hand may name one.
     const entries = ops.entries().map(({ entry: e }) => (e.kind === "op" && e.stepId === shell ? { ...e, params: { ...e.params, faces: [{ step: fillet, role: "+z" }] } } : e));
-    const read = PilotCadOps.fromEntries(kernel, solver, entries);
+    const read = DesignOps.fromEntries(kernel, solver, entries);
     const step = (id: string) => read.getState().steps.find((s) => s.stepId === id)!;
     expect(step(shell)).toMatchObject({ status: "failed", error: `step ${fillet} comes after this step but had to be built before it, and this step would undo its change to Box: use a face or an edge that a step before this one made` });
     expect(step(fillet).status).toBe("ok");
@@ -446,7 +446,7 @@ describe("a step that a later one has to be built before", () => {
   // that changes it.
   describe("after its construction geometry's sources went to another component", () => {
     /** A sketch in the root with one line from (5, 5) to (5, 30), beside a component `Part` that stands free. */
-    function lineBesidePart(before: (ops: PilotCadOps) => void = () => undefined) {
+    function lineBesidePart(before: (ops: DesignOps) => void = () => undefined) {
       const ops = fresh();
       const part = run(ops, "component.create", { name: "Part", grounded: false }).feature;
       run(ops, "component.activate", { component: "root" });

@@ -5,7 +5,7 @@
 // closed, and a face with nothing to fair is refused by its role.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
 import { gaussKronrod } from "./gauss-kronrod.js";
@@ -13,9 +13,9 @@ import { expectClose, kernel, meta, must, onReplicad, solver } from "./support.j
 
 type P2 = [number, number];
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
-const line = (ops: PilotCadOps, a: P2, b: P2): string => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a side"))).created!.curves[0]!;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const line = (ops: DesignOps, a: P2, b: P2): string => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a side"))).created!.curves[0]!;
 
 /** What a refused call says, and that it changed nothing. */
 function refusal(r: Result<unknown>, code = "BadParams"): string {
@@ -33,7 +33,7 @@ function report(warning: string | undefined): { faces: number; before: number; a
 }
 
 /** A bridge between two 40 mm walls 30 apart, bowed up by a crown: one B-spline face (OCCT's filling, degree 8). */
-function dome(ops: PilotCadOps): string {
+function dome(ops: DesignOps): string {
   must(ops.sketch.create({ plane: "XY", name: "Walls" }, meta(ops, "the walls")));
   const curves = ([[[0, 0], [40, 0]], [[0, 30], [40, 30]]] as [P2, P2][]).map(([a, b]) => line(ops, a, b));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -41,7 +41,7 @@ function dome(ops: PilotCadOps): string {
 }
 
 /** A solid lofted through three circles, waisted in the middle: its wall one B-spline face, its ends planes. */
-function waisted(ops: PilotCadOps): string {
+function waisted(ops: DesignOps): string {
   const circle = (z: number, r: number, name: string) => {
     const id = must(ops.sketch.create({ plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name } as never, meta(ops, name))).feature;
     must(ops.sketch.circleCenter({ center: [0, 0], radius: r }, meta(ops, name)));
@@ -57,9 +57,9 @@ describe("surface.fair", () => {
   // falls, no control point moves further than the tolerance, and the face's box moves no further either (the convex-hull
   // bound); undo, redo, an amend and a fresh replay follow; fails_when=the poles are written to the source body's shared
   // surface, the boundary moves, or the tolerance is ignored; why_new=T5 of the surfaces plan; seam=ReplicadKernel.fairFaces
-  // through PilotCadOps; no_claim=upstream's energies (OCCT's filling is not SMLib's surface).
+  // through DesignOps; no_claim=upstream's energies (OCCT's filling is not SMLib's surface).
   it("fairs a face in place within its tolerance", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const made = dome(ops);
     const before = measures(ops, "Dome");
     const topology = stepOf(ops, made).topology!;
@@ -97,9 +97,9 @@ describe("surface.fair", () => {
 
   // Value: protects=upstream's defaults: every face, strength 1, one step, keep_edges, and a tolerance of a thousandth of
   // the body's size recorded in the step; fails_when=a default drifts or the tolerance is read again on replay;
-  // why_new=T5; seam=PilotCadOps.bodyFacesOp; no_claim=-.
+  // why_new=T5; seam=DesignOps.bodyFacesOp; no_claim=-.
   it("records upstream's defaults", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     dome(ops);
     const box = measures(ops, "Dome").bbox;
     const size = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]);
@@ -115,7 +115,7 @@ describe("surface.fair", () => {
   // it is (upstream's held_face); fails_when=the seam or the ends lose their edges, or a plane is faired silently;
   // why_new=T5; seam=ReplicadKernel.fairFaces; no_claim=-.
   it("fairs a solid's wall and refuses its planes", onReplicad(() => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const vase = waisted(ops);
     const before = measures(ops, "Vase");
     const wall = { step: vase, role: "side:c1" };
@@ -145,9 +145,9 @@ describe("surface.fair", () => {
 
   // Value: protects=every parameter is checked before anything is built, faces must be the body's, and the keys upstream
   // has and NuoCAD names otherwise are refused by name; fails_when=a bad value reaches the kernel; why_new=T5;
-  // seam=surfaceToolParamsError, PilotCadOps.bodyFacesOp; no_claim=-.
+  // seam=surfaceToolParamsError, DesignOps.bodyFacesOp; no_claim=-.
   it("refuses bad parameters", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const made = dome(ops);
     const vase = waisted(ops);
     const head = ops.entries().length;

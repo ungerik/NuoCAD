@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import type { Entry } from "../src/log/document.js";
 import { AssetStore } from "../src/ops/assets.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import type { ComponentPropertiesResult } from "../src/ops/commands/component.properties.js";
 import { stlBinary } from "../src/ops/stl.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
@@ -30,7 +30,7 @@ import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 const CORNER = "side:l1|side:l2";
 
 /** A 10 × 10 × `h` box with its corner at `x` along X, in the active component. */
-function box(ops: PilotCadOps, name: string, x = 0, h = 10): OpResult {
+function box(ops: DesignOps, name: string, x = 0, h = 10): OpResult {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, `a sketch for ${name}`)));
   must(ops.sketch.rectangleTwoPoint({ p0: [x, 0], p1: [x + 10, 10] }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -39,23 +39,23 @@ function box(ops: PilotCadOps, name: string, x = 0, h = 10): OpResult {
 
 /** A cold replay of the log as a file would hold it: serialised, parsed with the loader's checks, replayed with the
  *  assets a save keeps (assetNames) in a store of its own, as Open loads them. */
-function reopen(ops: PilotCadOps): PilotCadOps {
+function reopen(ops: DesignOps): DesignOps {
   const parsed = parseLog(serializeLog(ops.entries(), "2026-12-21T00:00:00.000Z"), loadableCommands(), loadedParamsError);
   if (!parsed.ok) throw new Error(parsed.error.what);
   const assets = new AssetStore();
   expect(assets.load(ops.assets.pick(ops.assetNames()))).toEqual([]);
-  return PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry), { assets });
+  return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry), { assets });
 }
 
 /** Each body as [name, component name, volume], sorted by name. */
-function bodies(ops: PilotCadOps): [string, string, number][] {
+function bodies(ops: DesignOps): [string, string, number][] {
   const s = ops.getState();
   const compName = (c: string | undefined) => (c === undefined || c === "root" ? "root" : s.components!.find((x) => x.id === c)!.name);
   return s.bodies.map((b) => [b.name, compName(b.component), Math.round(b.measures.volume_mm3! * 1e6) / 1e6] as [string, string, number]).sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 /** The ops entries the paste landed, after `before` entries: [command, intent, component]. */
-function landed(ops: PilotCadOps, before: number): [string, string, string | undefined][] {
+function landed(ops: DesignOps, before: number): [string, string, string | undefined][] {
   return ops.entries().slice(before).map((r) => r.entry).filter((e): e is Extract<Entry, { kind: "op" }> => e.kind === "op").map((e) => [e.command, e.intent, e.component]);
 }
 
@@ -69,7 +69,7 @@ describe("Paste New of moved work (PN2)", () => {
   // the copy of the component it was made in; why_new=PN2; seam=cadops pasteNewComponent remap; no_claim=placements
   // that differ between the two components (move_bodies refuses those).
   it("copies a move of a body between two components inside the copy", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const frame = must(ops.component.create({ name: "Frame" }, meta(ops, "a frame"))).component!;
     must(ops.component.create({ name: "Left", parent: frame }, meta(ops, "its left side")));
     const ex = box(ops, "Block");
@@ -109,7 +109,7 @@ describe("Paste New of moved work (PN2)", () => {
   // lands after the later copied steps, or it names the original's body; why_new=PN2; seam=cadops pasteNewComponent
   // plan, pastenew.ts bodyMovesOf; no_claim=a body that comes back (PN4).
   it("removes, at the move's place, the copy of a body that left the component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Bracket" }, meta(ops, "a bracket")));
     box(ops, "Block");
     box(ops, "Peg", 20);
@@ -147,7 +147,7 @@ describe("Paste New of moved work (PN2)", () => {
   // extrude is left to rebuild it; why_new=PN4 (PN2 refused this); seam=cadops pasteNewComponent plan, pastenew.ts
   // bodyChangesOf; no_claim=the frozen copy's editability (it is an import, as upstream's).
   it("copies a body that left the component and came back, frozen where it came back", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Bracket" }, meta(ops, "a bracket")));
     box(ops, "Block");
     must(ops.component.create({ name: "Holder", parent: "root" }, meta(ops, "a holder")));
@@ -180,7 +180,7 @@ describe("Paste New of moved work (PN2)", () => {
   // bodies", which stays for a body outside for any other reason, cc 1507); seam=pastenew.ts bodyChangesOf;
   // no_claim=which old logs hold such moves.
   it("follows a move logged without its makers and removes the body where it left", () => {
-    const made = new PilotCadOps(kernel, solver);
+    const made = new DesignOps(kernel, solver);
     must(made.component.create({ name: "Bracket" }, meta(made, "a bracket")));
     box(made, "Block");
     box(made, "Peg", 20);
@@ -188,7 +188,7 @@ describe("Paste New of moved work (PN2)", () => {
     must(made.component.moveBodies({ bodies: ["Block"], component: "Holder" }, meta(made, "the block into the holder")));
     // The move as a log that recorded no makers holds it: replay finds the body by its name.
     const entries = made.entries().map((r) => r.entry).map((e) => (e.kind === "op" && e.command === "component.move_bodies" ? (({ decided: _d, ...rest }) => rest)(e) : e)) as Entry[];
-    const ops = PilotCadOps.fromEntries(kernel, solver, entries);
+    const ops = DesignOps.fromEntries(kernel, solver, entries);
     expect(bodies(ops)).toEqual([["Block", "Holder", 1000], ["Peg", "Bracket", 1000]]);
     const n = ops.entries().length;
     const pasted = must(ops.component.pasteNew({ component: "Bracket", translate: [0, 40, 0] }, meta(ops, "a copy")));
@@ -208,14 +208,14 @@ describe("Paste New of moved work (PN2)", () => {
   // check after the copy; no_claim=outside steps that change a copied body (PN4, PN5).
   it("refuses a copy that would change or remove a body outside it, landing nothing", () => {
     const setup = () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.component.create({ name: "Motor" }, meta(ops, "a motor")));
       const housing = box(ops, "Housing");
       must(ops.component.create({ name: "Holder", parent: "root" }, meta(ops, "a holder")));
       box(ops, "Clamp", 20);
       return { ops, housing };
     };
-    const tryPaste = (ops: PilotCadOps) => {
+    const tryPaste = (ops: DesignOps) => {
       const rev = ops.getState().revision;
       const before = bodies(ops);
       const why = refused(ops.component.pasteNew({ component: "Holder", translate: [0, 40, 0] }, meta(ops, "a second holder")), "BadParams");
@@ -243,7 +243,7 @@ describe("Paste New of moved work (PN2)", () => {
   // unreported, is reported twice, or names the original's step for the copy's; why_new=PN2 (upstream's notices,
   // cc 1670-1830); seam=pastenew.ts retainedOf; no_claim=joints and motion across the boundary (not ported).
   it("lists what the copy still uses outside in notices", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Motor" }, meta(ops, "a motor")));
     const housing = box(ops, "Housing");
     must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
@@ -275,7 +275,7 @@ describe("Paste New of moved work (PN2)", () => {
   // copy (the copy's own sketch, extrude or component) is reported as outside; why_new=PN2; seam=pastenew.ts
   // retainedOf; no_claim=the notices of the change report (notices.ts), which a paste of a self-contained part has none of.
   it("reports no notices for a self-contained component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Part" }, meta(ops, "a part")));
     const a = box(ops, "A");
     must(ops.sketch.create({ plane: { face: { step: a.feature, role: "top" } } }, meta(ops, "on A's top")));
@@ -290,7 +290,7 @@ describe("Paste New of moved work (PN2)", () => {
 });
 
 /** A body as the world shows it: its first place's measures from component.properties of the root. */
-function world(ops: PilotCadOps, name: string): ComponentPropertiesResult["bodies"][number] {
+function world(ops: DesignOps, name: string): ComponentPropertiesResult["bodies"][number] {
   const all = must(ops.read("component.properties", { component: "root" })) as ComponentPropertiesResult;
   const b = all.bodies.find((x) => x.name === name);
   if (!b) throw new Error(`no body ${name} in the world: ${all.bodies.map((x) => x.name).join(", ")}`);
@@ -298,7 +298,7 @@ function world(ops: PilotCadOps, name: string): ComponentPropertiesResult["bodie
 }
 
 /** `copy` measures as `original` does, moved by `by`: volume, area, faces and the world box. */
-function expectMovedCopy(ops: PilotCadOps, original: string, copy: string, by: readonly [number, number, number]) {
+function expectMovedCopy(ops: DesignOps, original: string, copy: string, by: readonly [number, number, number]) {
   const a = world(ops, original);
   const b = world(ops, copy);
   expectClose(b.volume_mm3!, a.volume_mm3!, 1e-9);
@@ -309,7 +309,7 @@ function expectMovedCopy(ops: PilotCadOps, original: string, copy: string, by: r
 }
 
 /** A 40 × 30 × 5 plate at the origin in the active component, named Plate. */
-function plate(ops: PilotCadOps): OpResult {
+function plate(ops: DesignOps): OpResult {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "the plate's outline")));
   must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "40 by 30")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -317,7 +317,7 @@ function plate(ops: PilotCadOps): OpResult {
 }
 
 /** A boss of radius 5 and height 5 joined onto `on`'s top at (20, 15). */
-function boss(ops: PilotCadOps, on: OpResult): OpResult {
+function boss(ops: DesignOps, on: OpResult): OpResult {
   must(ops.sketch.create({ plane: { face: { step: on.feature, role: "top" } } }, meta(ops, "on the plate's top")));
   must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "the boss")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -325,7 +325,7 @@ function boss(ops: PilotCadOps, on: OpResult): OpResult {
 }
 
 /** The copy's step of `command` in component `component`. */
-function stepIn(ops: PilotCadOps, command: string, component: string): Extract<Entry, { kind: "op" }> {
+function stepIn(ops: DesignOps, command: string, component: string): Extract<Entry, { kind: "op" }> {
   const e = ops.entries().map((r) => r.entry).find((x): x is Extract<Entry, { kind: "op" }> => x.kind === "op" && x.command === command && x.component === component);
   if (!e) throw new Error(`no ${command} in ${component}`);
   return e;
@@ -338,7 +338,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // the plan's face numbering assumes) or moves a face's centre; why_new=PN3's face rebinding; seam=replicad.ts writeStep,
   // readStep; no_claim=faces split at a seam by the reader (none here).
   it("writes and reads a body's faces back in their order", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const b = box(ops, "Block");
     const check = () => {
       const body = ops.displayBodies().find((x) => x.name === "Block")!.body;
@@ -371,7 +371,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // the asset is not saved; why_new=PN3; seam=cadops pasteNewComponent, the replayer's file.import_body;
   // no_claim=bodies changed outside after they came in (PN4).
   it("copies a body made outside as an independent frozen import", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const ex = box(ops, "Block");
     const part = must(ops.component.fromBodies({ bodies: ["Block"] }, meta(ops, "a part of the block"))).components![0]!.component;
     const before = bodies(ops);
@@ -409,7 +409,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // away leaves the copied component and its placement, only its body goes; fails_when=the import is locked like an
   // insert's or takes its component with it; why_new=PN3; seam=the standalone file.import_body step; no_claim=none.
   it("keeps the copied component when its base import is taken away", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Block");
     must(ops.component.fromBodies({ bodies: ["Block"] }, meta(ops, "a part of the block")));
     const pasted = must(ops.component.pasteNew({ component: "Block", translate: [0, 40, 0] }, meta(ops, "a copy")));
@@ -429,13 +429,13 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // rounds nothing, or the original), or the copy's edge is another one; why_new=PN3's rebinding; seam=pastenew.ts
   // rebindOnSnapshots; no_claim=parameters (upstream's are per feature; NuoCAD amends the step).
   it("copies a fillet on the moved body onto the snapshot's edge, editable on its own", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const p = plate(ops);
     const lid = must(ops.component.create({ name: "Lid", activate: false }, meta(ops, "a lid"))).component!;
     must(ops.component.moveBodies({ bodies: ["Plate"], component: lid }, meta(ops, "the plate into the lid")));
     must(ops.component.activate({ component: lid }, meta(ops, "work in the lid")));
     const fillet = must(ops.solid.fillet({ edges: [{ step: p.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "round the front top edge")));
-    const check = (o: PilotCadOps, name: string, length: number, radius: number, y: number) => {
+    const check = (o: DesignOps, name: string, length: number, radius: number, y: number) => {
       const b = world(o, name);
       const removed = radius * radius * (1 - Math.PI / 4);
       expectClose(b.volume_mm3!, length * (30 * 5 - removed), 1e-9);
@@ -480,7 +480,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // seam=pastenew.ts rebindOnSnapshots (an edge by its midpoint, a face by a point inside it); no_claim=none.
   it("copies a fillet round a boss joined outside before the move or inside after it", () => {
     for (const inside of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const p = plate(ops);
       let join = inside ? undefined : boss(ops, p);
       const lid = must(ops.component.create({ name: "Lid", activate: false }, meta(ops, "a lid"))).component!;
@@ -514,7 +514,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // onto the snapshot and builds the same; fails_when=the hole's cylinder face or its rim edge is not found on the
   // snapshot, or the copy's rim is another circle; why_new=PN3 (curved faces); seam=rebindOnSnapshots; no_claim=none.
   it("freezes a body with a hole and rebinds a fillet round the hole's rim", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Block", 0, 10);
     const hole = must(ops.solid.hole({ position: [5, 5, 10], diameter: 4, targets: ["Block"] }, meta(ops, "a hole through it")));
     const part = must(ops.component.fromBodies({ bodies: ["Block"] }, meta(ops, "a part of the block"))).components![0]!.component;
@@ -534,7 +534,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // on it copies; fails_when=the rebinding looks only at the point and refuses, or picks the boss's top; why_new=PN3;
   // seam=rebindRefs's flat-face fallback; no_claim=the cylinder fallback (an emboss wrapped round a wall).
   it("rebinds a face whose inside point a boss outside covered", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const p = plate(ops);
     boss(ops, p);
     const lid = must(ops.component.fromBodies({ bodies: ["Plate"] }, meta(ops, "a lid of the plate"))).components![0]!.component;
@@ -555,7 +555,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // it copies; fails_when=the copy's sketch looks for `top` on the copy's fillet, which names its faces after the
   // snapshot; why_new=PN3; seam=cadops pasteNewComponent rebinding target; no_claim=none.
   it("rebinds a face a copied step kept from the frozen body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Block");
     const ex = ops.getState().steps.find((s) => s.command === "solid.extrude")!;
     const part = must(ops.component.fromBodies({ bodies: ["Block"] }, meta(ops, "a part"))).components![0]!.component;
@@ -577,7 +577,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // fails_when=a role keeps the original's ids; why_new=found while porting upstream's join fillet test;
   // seam=cadops pasteNewComponent remap (STEP_IDS_IN); no_claim=none.
   it("gives the copy's ids to a role that names copied steps", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Lid" }, meta(ops, "a lid")));
     const p = plate(ops);
     const j = boss(ops, p);
@@ -593,7 +593,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // seam=cadops pasteNewComponent letGo, dropAsset; no_claim=a batch whose later call fails (the asset is let go but
   // stays held until the design closes).
   it("lets the snapshot's asset go when the paste is refused after writing it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const p = plate(ops);
     const lid = must(ops.component.fromBodies({ bodies: ["Plate"] }, meta(ops, "a lid of the plate"))).components![0]!.component;
     must(ops.component.activate({ component: lid }, meta(ops, "work in the lid")));
@@ -618,7 +618,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // B's copy; fails_when=it is frozen in B and moved again, or frozen twice; why_new=PN3; seam=cadops pasteNewComponent
   // plan (a frozen import after its component's create); no_claim=differently placed components (move_bodies refuses).
   it("freezes a body where it came in and copies a later move inside the copy", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Foreign");
     const assembly = must(ops.component.create({ name: "Assembly" }, meta(ops, "an assembly"))).component!;
     const a = must(ops.component.create({ name: "A", parent: assembly }, meta(ops, "A"))).component!;
@@ -645,7 +645,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // as a second entry (refused as moved in and out) or as the cut; why_new=PN3; seam=pastenew.ts bodyMovesOf (live
   // moves only); no_claim=none.
   it("takes the live move as the entry, not a retracted one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Foreign");
     const part = must(ops.component.create({ name: "Part", parent: "root", activate: false }, meta(ops, "a part"))).component!;
     const first = must(ops.component.moveBodies({ bodies: ["Foreign"], component: part }, meta(ops, "in")));
@@ -663,7 +663,7 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // fails_when=a mesh body is written as STEP; why_new=PN3, PN4; seam=cadops pasteNewComponent; no_claim=a mesh a step
   // outside changed in the component (NuoCAD has no step that changes a mesh's shape yet).
   it("refuses a mesh body moved in, or one that left and came back", () => {
-    const tryPaste = (ops: PilotCadOps, component: string) => {
+    const tryPaste = (ops: DesignOps, component: string) => {
       const rev = ops.getState().revision;
       const assets = ops.assetNames();
       const why = refused(ops.component.pasteNew({ component, translate: [0, 40, 0] }, meta(ops, "a copy")), "BadParams");
@@ -676,12 +676,12 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
     for (const [a, b, cc, d] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) positions.push(...c(a!), ...c(b!), ...c(cc!), ...c(a!), ...c(cc!), ...c(d!));
     const stl = stlBinary([weldMesh(positions, Array.from({ length: positions.length / 3 }, (_, i) => i), 0)], "Cube").bytes;
 
-    const m = new PilotCadOps(kernel, solver);
+    const m = new DesignOps(kernel, solver);
     must(m.execute("file.insert_mesh", { path: must(m.addAsset(stl)).asset, name: "Mesh", units: "mm", gap: 0 }, meta(m, "a mesh")));
     const part = must(m.component.fromBodies({ bodies: ["Mesh"] }, meta(m, "a part of the mesh"))).components![0]!.component;
     expect(tryPaste(m, part)).toMatch(/Paste New of a reassigned mesh body is not supported yet: Mesh/);
 
-    const t = new PilotCadOps(kernel, solver);
+    const t = new DesignOps(kernel, solver);
     const p = must(t.component.create({ name: "Part" }, meta(t, "a part"))).component!;
     must(t.execute("file.insert_mesh", { path: must(t.addAsset(stl)).asset, name: "X", units: "mm", gap: 0 }, meta(t, "a mesh in the part")));
     box(t, "Solid", 20);
@@ -707,7 +707,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // replay agree; fails_when=the copy keeps the removed body, or its removal lands outside the copy; why_new=PN4, PN5;
   // seam=pastenew.ts bringPlan, cadops pasteNewComponent plan; no_claim=none.
   it("removes in the copy a body a step outside removed", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Part" }, meta(ops, "a part")));
     box(ops, "Keep");
     box(ops, "Drop", 20, 5);
@@ -735,7 +735,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // seam=cadops pasteNewComponent;
   // no_claim=Paste from Design (another design), not ported.
   it("freezes a body moved in and removes it where a step outside removed it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Body1");
     const plate = must(ops.component.fromBodies({ bodies: ["Body1"] }, meta(ops, "a plate of it"))).components![0]!.component;
     must(ops.component.activate({ component: plate }, meta(ops, "in the plate")));
@@ -767,7 +767,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // nothing more in the copy; fails_when=the copy removes it twice (the second removal fails) or keeps it;
   // why_new=PN4; seam=pastenew.ts bodyChangesOf (a body outside the tree is not followed); no_claim=none.
   it("removes a body where it left, not again where it was removed outside", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Plate" }, meta(ops, "a plate")));
     box(ops, "Body1");
     box(ops, "Body2", 20);
@@ -795,7 +795,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // seam=pastenew.ts bodyChangesOf, bringPlan; no_claim=none.
   it("copies a body that left, changed outside, came back and was changed again", () => {
     for (const reassigned of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       let part: string;
       let ex: OpResult;
       if (reassigned) {
@@ -852,7 +852,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // why_new=PN4 (folding); seam=pastenew.ts foldPlan, rebindRefs; no_claim=a chamfer (a second fillet stands for
   // upstream's; the chamfer brought from outside is tested below).
   it("folds the steps before an outside cut into the snapshot and rebinds the later ones", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "PlatePart" }, meta(ops, "a plate part"))).component!;
     const p = plate(ops);
     must(ops.solid.fillet({ edges: [{ step: p.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "the front edge rounded")));
@@ -906,7 +906,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // copy holds the body twice, or no notice is given; why_new=PN4; seam=pastenew.ts foldPlan (the needed loop),
   // cadops pasteNewComponent (External Update); no_claim=none.
   it("keeps the steps an outside change cannot fold and freezes the body after them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     const a = box(ops, "A");
     box(ops, "B", 5);
@@ -938,7 +938,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // consumed body, or the paste is refused as changing a source body; why_new=PN4 (NuoCAD's case of an outside removal);
   // seam=pastenew.ts bodyChangesOf (`remove`); no_claim=none.
   it("removes in the copy a part's body an outside combine consumed", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     box(ops, "A");
     box(ops, "B", 20);
@@ -962,7 +962,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // dropped step gets no copy, so its readers must be rebound); seam=cadops pasteNewComponent, rebindRefs;
   // no_claim=none.
   it("refuses clearly when a folded step's face cannot be found on the snapshot", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const lid = must(ops.component.create({ name: "Lid" }, meta(ops, "a lid"))).component!;
     const p = plate(ops);
     must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
@@ -989,7 +989,7 @@ const rotatedVolume = (length: number, hole: number) => length * 20 * 10 - Math.
 
 /** A lid moved to [50, 0, 0] holding the plate, and a hole drilled from the root at the plate's (20, 15), the root's
  *  (70, 15). */
-function movedLid(ops: PilotCadOps): { lid: string; plate: OpResult; hole: OpResult } {
+function movedLid(ops: DesignOps): { lid: string; plate: OpResult; hole: OpResult } {
   const lid = must(ops.component.create({ name: "Lid" }, meta(ops, "a lid"))).component!;
   const p = plate(ops);
   must(ops.occurrence.move({ occurrence: "Lid:1", translate: [50, 0, 0], move_grounded: true }, meta(ops, "the lid to the right")));
@@ -1009,7 +1009,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // why_new=PN5; seam=pastenew.ts bringPlan, cadops pasteNewComponent; no_claim=upstream's solid.move.
   it("brings a hole made from outside into the copy as its own step", () => {
     for (const reassigned of [true, false]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       let lid: string;
       let p: OpResult;
       if (reassigned) {
@@ -1072,7 +1072,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // seam=cadops pasteNewComponent frameDelta, broughtStep; no_claim=a rotated lid (the next test).
   it("brings a hole across placed components moved by the frame change, and freezes it for a lid placed twice", () => {
     for (const twice of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const { lid, hole } = movedLid(ops);
       if (twice) must(ops.occurrence.copy({ component: lid, translate: [0, 100, 0] }, meta(ops, "a second lid")));
       expectClose(world(ops, "Plate").volume_mm3!, plateVolume({ hole: 4 }), 1e-6);
@@ -1102,7 +1102,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // that place moved by the frame change. Kept as it was, the copy does not build and the plate is frozen instead, in the
   // same shape, so the check is `frozen_bodies` and the placement, not the measures alone.
   it("brings a cut whose sketch lies on a construction plane of the part", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     plate(ops);
     must(ops.component.create({ name: "Guide", parent: part, transform: [1, 0, 0, 10, 0, 1, 0, 5, 0, 0, 1, 0] }, meta(ops, "a guide in it")));
@@ -1133,7 +1133,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // cuts elsewhere), its sketch stays in the root, or the copy follows the original; why_new=PN5; seam=cadops
   // broughtStep (the explicit planes); no_claim=Paste from Design (not ported), solid.move.
   it("brings outside edits in on a rotated part and a root sketch's cut", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "RotatedPart" }, meta(ops, "a part"))).component!;
     must(ops.occurrence.move({ occurrence: "RotatedPart:1", translate: [50, 0, 0], axis: [0, 0, 1], angle: 90, move_grounded: true }, meta(ops, "turned and moved")));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "the plate's outline")));
@@ -1181,7 +1181,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // part stands a quarter turn about Z, so in the copy the same groove starts at 60 − 90 = −30° about (20, 0): with the
   // root's angle or base kept there, it would cut another volume.
   it("brings a coil's cut into the copy of a turned part with its start angle turned", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "RotatedPart" }, meta(ops, "a part"))).component!;
     must(ops.occurrence.move({ occurrence: "RotatedPart:1", translate: [50, 0, 0], axis: [0, 0, 1], angle: 90, move_grounded: true }, meta(ops, "turned and moved")));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "the plate's outline")));
@@ -1209,7 +1209,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
 
   // The same groove wound from a square drawn at 60° in the root: the sketch comes with it, so the copy has no start angle.
   it("brings a coil of a root sketch's profile with its sketch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "RotatedPart" }, meta(ops, "a part"))).component!;
     must(ops.occurrence.move({ occurrence: "RotatedPart:1", translate: [50, 0, 0], axis: [0, 0, 1], angle: 90, move_grounded: true }, meta(ops, "turned and moved")));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "the plate's outline")));
@@ -1243,7 +1243,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // does; fails_when=the paste is refused, or lands half a copy, when a brought step fails; why_new=PN5;
   // seam=cadops pasteNewComponent attempt; no_claim=which step failed (upstream's retry does not say either).
   it("makes the copy again with every brought step frozen when the copy does not build", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     movedLid(ops);
     const replayer = (ops as unknown as { replayer: { kernel: typeof kernel } }).replayer;
     replayer.kernel = Object.create(kernel, { revolve: { value: () => { throw new Error("no revolve today"); } } }) as typeof kernel;
@@ -1269,7 +1269,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // seam=cadops pasteProfileFrame, pastenew.ts rebasedProfileFrame; no_claim=a brought step's own recorded profile
   // frame (none of NuoCAD's root steps records one).
   it("takes a copied extrude's profile frame again where its sketch was brought", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     must(ops.component.create({ name: "Lid", parent: part }, meta(ops, "a lid")));
     plate(ops);
@@ -1304,7 +1304,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // sketch then fails), names the original's motor, or the outside placement is kept; why_new=PN5; seam=cadops
   // pasteNewComponent reroot; no_claim=a projection's path (the same walk, a sketch edit's reference).
   it("re-roots a copied path at the copy's placement and refuses one through an outside placement", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const top = must(ops.component.create({ name: "Top" }, meta(ops, "a top"))).component!;
     const asm = must(ops.component.create({ name: "Assembly", parent: top }, meta(ops, "an assembly"))).component!;
     const motor = must(ops.component.create({ name: "Motor", parent: asm }, meta(ops, "a motor"))).component!;
@@ -1324,7 +1324,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
     expect(bodies(reopen(ops))).toEqual(bodies(ops));
 
     // A path through a placement the copy does not hold.
-    const other = new PilotCadOps(kernel, solver);
+    const other = new DesignOps(kernel, solver);
     const p = must(other.component.create({ name: "Part" }, meta(other, "a part"))).component!;
     const sub = must(other.component.create({ name: "Sub", parent: p }, meta(other, "a sub"))).component!;
     const subBody = box(other, "Sub body");
@@ -1350,7 +1350,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // names the outside body (the paste is then refused as changing it), or the cut is frozen; why_new=PN4, PN5;
   // seam=pastenew.ts bringPlan, cadops broughtStep; no_claim=none.
   it("brings a cut outside that also cut a body outside it, narrowed to the part's body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Base");
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     box(ops, "Plate", 20);
@@ -1380,7 +1380,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // original's extrude leaves the copy; undo, redo and a cold replay agree; fails_when=the copy lacks the round, freezes
   // it (PN4), or follows the original; why_new=PN5; seam=pastenew.ts bringPlan; no_claim=none.
   it("brings a fillet made from outside on a part's body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     const ex = box(ops, "Block");
     must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
@@ -1411,7 +1411,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
     ["one edge", (step: string) => [{ step, role: CORNER }]],
     ["every edge", (step: string) => ({ all: step })],
   ] as const)("brings a chamfer of %s made from outside on a part's body", (_, edges) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     const ex = box(ops, "Block");
     must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
@@ -1435,7 +1435,7 @@ describe("Paste New of a chamfer with two distances", () => {
   it("keeps its sides when the copy's step ids are minted in one instant", () => {
     let t = Date.UTC(2026, 11, 22), at: number | null = null, drawn = 0;
     // Once `at` is set every id has the same time, and each sorts before the one minted before it.
-    const ops = new PilotCadOps(kernel, solver, { now: () => at ?? (t += 1000), random: () => (at === null ? 0.5 : 0.99 - Math.floor(drawn++ / 16) / 32) });
+    const ops = new DesignOps(kernel, solver, { now: () => at ?? (t += 1000), random: () => (at === null ? 0.5 : 0.99 - Math.floor(drawn++ / 16) / 32) });
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     const block = box(ops, "Block");
     const beside = (x: number, y: number) => {
@@ -1462,7 +1462,7 @@ describe("Paste New of a chamfer with two distances", () => {
 });
 
 /** The replayer of `ops`, its state made over by `alter` while `run` runs (a stub for what the copy may do to a design). */
-function withReplay<T>(ops: PilotCadOps, alter: (s: ReplayState) => ReplayState, run: () => T): T {
+function withReplay<T>(ops: DesignOps, alter: (s: ReplayState) => ReplayState, run: () => T): T {
   const r = (ops as unknown as { replayer: { replay: (...a: unknown[]) => ReplayState } }).replayer;
   const own = Object.getPrototypeOf(r).replay as (...a: unknown[]) => ReplayState;
   r.replay = (...a: unknown[]) => alter(own.apply(r, a));
@@ -1475,7 +1475,7 @@ function withReplay<T>(ops: PilotCadOps, alter: (s: ReplayState) => ReplayState,
 
 /** A part holding a block, a plate with a boss and a rounded corner, and a peg made in the root and moved in (frozen as
  *  "Peg Base" in the copy). */
-function threeBodies(ops: PilotCadOps): { part: string; block: OpResult; plate: OpResult } {
+function threeBodies(ops: DesignOps): { part: string; block: OpResult; plate: OpResult } {
   const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
   const block = box(ops, "Block", 50);
   const p = plate(ops);
@@ -1494,7 +1494,7 @@ describe("Paste New of moved work (PN6): the copy checked against the original",
   // compared where it is placed rather than in its component; why_new=PN6; seam=copycheck.ts copyRefusal, cadops
   // pasteNewComponent; no_claim=surface bodies (measured, not probed).
   it("checks every body of the copy and lands it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { part } = threeBodies(ops);
     const replayer = (ops as unknown as { replayer: { printMesh: (b: unknown, t: number) => unknown } }).replayer;
     const meshed: number[] = [];
@@ -1518,7 +1518,7 @@ describe("Paste New of moved work (PN6): the copy checked against the original",
   // or its snapshot asset is left behind; why_new=PN6; seam=copycheck.ts sameMeasures, cadops pasteNewComponent
   // inUnit/letGo; no_claim=which step made the difference (upstream does not say either).
   it("refuses whole a copy whose body measures otherwise", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { part } = threeBodies(ops);
     const before = bodies(ops), n = ops.entries().length;
     const added: string[] = [];
@@ -1551,7 +1551,7 @@ describe("Paste New of moved work (PN6): the copy checked against the original",
   // knows is refused before it lands).
   it("refuses a copy that loses a body or cannot match one to the original", () => {
     for (const [lose, expected] of [[true, "copy produced an incomplete or unexpected set of bodies"], [false, "copy did not reproduce body Block"]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const { part } = threeBodies(ops);
       const before = bodies(ops), n = ops.entries().length;
       const why = withReplay(ops, (s) => {
@@ -1575,7 +1575,7 @@ describe("Paste New of moved work (PN6): the copy checked against the original",
   // is reported in other words; why_new=PN6; seam=copycheck.ts copyRefusal, copiedFeatureFailed; no_claim=a real
   // NuoCAD copy that changes an original step (replay builds the steps before it as they were).
   it("refuses a copy that changes an original step's error state", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { part, block } = threeBodies(ops);
     const n = ops.entries().length;
     const why = withReplay(ops, (s) => (s.bodies.has("Block (2)") ? { ...s, steps: s.steps.map((r) => (r.stepId === block.feature ? { ...r, status: "failed" as const, error: "stubbed" } : r)) } : s), () => refused(ops.component.pasteNew({ component: part }, meta(ops, "a copy")), "BadParams").what);
@@ -1591,7 +1591,7 @@ describe("Paste New of moved work (PN6): the copy checked against the original",
   // the probes walk every triangle for every point far more often than upstream's charge allows, or meshing is redone
   // per probe; why_new=PN6; seam=copycheck.ts bodyDiffers; no_claim=timings on a slower machine (the bounds are wide).
   it("keeps the check's cost reasonable on a component of about 30 steps", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Holed" }, meta(ops, "a part"))).component!;
     const p = plate(ops);
     for (let i = 0; i < 26; i++) must(ops.solid.hole({ position: [4 + (i % 13) * 2.6, i < 13 ? 8 : 22, 5], diameter: 1.5, targets: ["Plate"] }, meta(ops, `hole ${i + 1}`)));

@@ -1320,7 +1320,7 @@ export interface EngraveParams {
 /** Points one sketch.line may chain, and entities one list param may name (upstream's 10 000). */
 export const MAX_LIST = 10_000;
 
-/** What a PilotCadOps takes besides its kernel and solver. */
+/** What a DesignOps takes besides its kernel and solver. */
 export interface OpsOptions {
   /** The clock (ms since the epoch) entries are stamped with and step ids minted from; default Date.now. */
   readonly now?: () => number;
@@ -1365,19 +1365,19 @@ export function commandKeys(id: string): readonly string[] | undefined {
  *  snapshot and preview frame (its pick references) and changes nothing. These are the replay state's own objects, memo
  *  topology included: editing what it returns corrupts the memo, so it stays out of the library's API (src/lib/index.ts
  *  does not export it) and a caller that must edit calls getState. */
-export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
+export function replaySteps(ops: DesignOps): readonly StepResult[] {
   return replayStateOf(ops).steps;
 }
 
 /** The bodies, sketches and construction geometry as the steps so far leave them: for a converter of another program's
  *  file (src/solidcraft/), which reads them back after each step it runs. As `replaySteps`, the replay state's own objects. */
-export function builtDesign(ops: PilotCadOps): Pick<ReplayState, "bodies" | "sketches" | "planes" | "axes" | "points"> {
+export function builtDesign(ops: DesignOps): Pick<ReplayState, "bodies" | "sketches" | "planes" | "axes" | "points"> {
   return replayStateOf(ops);
 }
 
 /** Which side of its cuts each piece of a split lies on, `+` or `-` per cut, the piece that keeps the name first: for a
  *  converter as builtDesign is. */
-export function splitSides(ops: PilotCadOps, stepId: string): readonly string[] {
+export function splitSides(ops: DesignOps, stepId: string): readonly string[] {
   return recordedPieces(foldedOf(ops).steps.find((s) => s.stepId === stepId)?.decided)?.map((p) => p.key) ?? [];
 }
 
@@ -1396,7 +1396,7 @@ export interface BodyMade {
 
 /** For the runtime, which tells a view what became of the entities of an older reference (src/view/names.ts): per step on
  *  the path that built bodies, each body it changed. As `replaySteps`, the replay state's own objects. */
-export function bodySteps(ops: PilotCadOps): ReadonlyMap<string, readonly BodyMade[]> {
+export function bodySteps(ops: DesignOps): ReadonlyMap<string, readonly BodyMade[]> {
   const { parts, history, motions, steps } = replayStateOf(ops);
   const read = bodiesRead(foldedOf(ops), parts, steps);
   const unstitched = new Set(steps.filter((s) => s.command === "surface.unstitch").map((s) => s.stepId));
@@ -1428,8 +1428,8 @@ export function bodySteps(ops: PilotCadOps): ReadonlyMap<string, readonly BodyMa
     ]),
   );
 }
-let replayStateOf: (ops: PilotCadOps) => ReplayState;
-let foldedOf: (ops: PilotCadOps) => Folded;
+let replayStateOf: (ops: DesignOps) => ReplayState;
+let foldedOf: (ops: DesignOps) => Folded;
 
 /** BodyMade.read by the step, some of them used up by it. */
 function bodiesRead(folded: Folded, parts: ReplayState["parts"], steps: readonly StepResult[]): Map<string, readonly string[]> {
@@ -1476,7 +1476,7 @@ function withOwnSketches(state: ReplayState): ReplayState {
 /** ReadContext.shortOfMemory: 3 of the 4 GB OCCT's module can have, which leaves room for the largest rebuild. */
 const KERNEL_MEMORY_FULL = 3 * 2 ** 30;
 
-export class PilotCadOps implements CadOps {
+export class DesignOps implements CadOps {
   private readonly log = new DocumentLog();
   private replayer: Replayer;
   /** How often the kernel had started again when the design was built on it (rebuild). */
@@ -1556,8 +1556,8 @@ export class PilotCadOps implements CadOps {
    * landed) and replayed once. The entries are trusted to be well formed: a file goes through `parseLog`
    * (src/log/file.ts) first. A `head` entry that names no earlier entry throws.
    */
-  static fromEntries(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], options: OpsOptions = {}): PilotCadOps {
-    const ops = new PilotCadOps(kernel, solver, options);
+  static fromEntries(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], options: OpsOptions = {}): DesignOps {
+    const ops = new DesignOps(kernel, solver, options);
     for (const e of entries) ops.log.append(e);
     ops.folded = ops.foldOf(ops.log);
     ops.state = ops.replayer.replay(ops.folded);
@@ -5926,7 +5926,7 @@ export class PilotCadOps implements CadOps {
    *  the change landed in it as any parameters.change lands. A preview would keep what extension steps generated. */
   private withParameters(changes: Readonly<Record<string, number | string>>): { ms: number; built: Result<ReplayState> } {
     return this.replayer.aside(() => {
-      const copy = PilotCadOps.fromEntries(this.kernel, this.solver, this.log.all().map((e) => e.entry), { replayer: this.replayer, assets: this.assets });
+      const copy = DesignOps.fromEntries(this.kernel, this.solver, this.log.all().map((e) => e.entry), { replayer: this.replayer, assets: this.assets });
       const started = performance.now();
       const r = copy.parameters.change({ changes }, { intent: "a copy with other parameter values", expected_revision: copy.log.revision, operationId: "~with-parameters" });
       return { ms: performance.now() - started, built: r.ok ? ok(copy.state) : r };

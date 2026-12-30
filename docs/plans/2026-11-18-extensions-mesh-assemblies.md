@@ -59,7 +59,7 @@ mechanical parts, fasteners first; Studio's library of RC components is a librar
 - **A loader that refuses any command the code does not implement** (`E_LOG_UNKNOWN_COMMAND`) and
   two entries with one `operationId` (`E_LOG_DUPLICATE_OPERATION`).
 - **A command catalogue generated from upstream** (`docs/cad-api.md` §1), with dispatch written by
-  hand in `PilotCadOps` (`src/ops/cadops.ts`). `upstreamId` and `canonicalId` are separate fields
+  hand in `DesignOps` (`src/ops/cadops.ts`). `upstreamId` and `canonicalId` are separate fields
   and equal for every entry, so NuoCAD has no command of its own yet.
 - **A core that knows no UI.** `src/kernel`, `src/sketch`, `src/ops`, `src/log` and `src/runtime`
   import nothing from `src/ui` and run under bun; the two WASM modules take their file location as
@@ -629,7 +629,7 @@ shows on the next edit of the step, and the hash in `decided` tells the UI to sa
 
 ### The step registry
 
-`PilotCadOps` dispatches by hand to commands generated from upstream's registry. The registry
+`DesignOps` dispatches by hand to commands generated from upstream's registry. The registry
 makes a command a value: id, value schema, effects, what it names (faces, edges, bodies), and
 either a kernel implementation (NuoCAD's own commands and the ported ones) or a builder (an
 extension's). It is the agent-interface plan's command registry (`CommandDef` in

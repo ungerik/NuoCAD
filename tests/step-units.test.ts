@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { linkHandlers, nodeLinkFiles, nodeStepReader } from "../src/lib/mcp-server.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { stepUnits } from "../src/ops/stepUnits.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -27,8 +27,8 @@ const ANGLE = /\( ?NAMED_UNIT\(\*\) PLANE_ANGLE_UNIT\(\) SI_UNIT\(\$,\.RADIAN\.\
 const added = (text: string, entities: string) => swap(text, /ENDSEC;\s*END-ISO-10303-21;/u, `${entities}ENDSEC;\nEND-ISO-10303-21;`);
 
 /** A design exported as STEP text at a fixed time. */
-function stepOf(build: (ops: PilotCadOps) => void): string {
-  const ops = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
+function stepOf(build: (ops: DesignOps) => void): string {
+  const ops = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
   build(ops);
   return must(ops.file.exportStep({ name: "Fixture" })).data;
 }
@@ -43,16 +43,16 @@ const inches = (text: string, factor = COMPLEX, name = "INCH", more = "") =>
 
 /** `text` inserted into a new design; `old`: as a version before #40672 did, whose step carries no mark. */
 function inserted(text: string, old = false, params: Record<string, unknown> = {}) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const asset = must(ops.addAsset(bytes(text))).asset;
   const r = must(ops.execute("file.insert_step", { path: asset, name: "Part", ...(old ? { complex_unit_factors: false } : {}), ...params }, meta(ops, "bring it in")));
   return { ops, asset, r };
 }
-const volumes = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.measures.volume_mm3!);
+const volumes = (ops: DesignOps) => ops.getState().bodies.map((b) => b.measures.volume_mm3!);
 /** The steps of `command` in the log, as they landed. */
-const landed = (ops: PilotCadOps, command: string) => ops.entries().flatMap(({ entry: e }) => (e.kind === "op" && e.command === command ? [e] : []));
-const marks = (ops: PilotCadOps) => [...landed(ops, "file.import_body"), ...landed(ops, "file.insert_step")].map((e) => (e.params as Record<string, unknown>)["complex_unit_factors"]);
-const importOf = (ops: PilotCadOps) => ops.foldedSteps().find((s) => s.command === "file.insert_step")!.params;
+const landed = (ops: DesignOps, command: string) => ops.entries().flatMap(({ entry: e }) => (e.kind === "op" && e.command === command ? [e] : []));
+const marks = (ops: DesignOps) => [...landed(ops, "file.import_body"), ...landed(ops, "file.insert_step")].map((e) => (e.params as Record<string, unknown>)["complex_unit_factors"]);
+const importOf = (ops: DesignOps) => ops.foldedSteps().find((s) => s.command === "file.insert_step")!.params;
 
 describe("a length unit by its conversion factor", () => {
   it("reads upstream's cube of one inch at its size, whatever way the factor is written", () => {
@@ -158,7 +158,7 @@ describe("an import made before its file's units were read so", () => {
     // The log as a version before wrote it: the same steps without the mark.
     const log = structuredClone(ops.entries().map((e) => e.entry));
     for (const e of log) if (e.kind === "op") delete (e.params as Record<string, unknown>)["complex_unit_factors"];
-    const fresh = PilotCadOps.fromEntries(kernel, solver, log, { assets: ops.assets });
+    const fresh = DesignOps.fromEntries(kernel, solver, log, { assets: ops.assets });
     expect(fresh.getState().steps.every((s) => s.status === "ok")).toBe(true);
     expect(volumes(fresh)[0]).toBeCloseTo(24, 9);
     // Amended, it still does; and beside it the same file comes in at its real size.
@@ -188,13 +188,13 @@ describe("an import made before its file's units were read so", () => {
   });
 
   it("keeps its size in a copy, and as a body brought in by itself", () => {
-    const ops = new PilotCadOps(kernel, solver), asset = must(ops.addAsset(bytes(BLOCK()))).asset;
+    const ops = new DesignOps(kernel, solver), asset = must(ops.addAsset(bytes(BLOCK()))).asset;
     const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "what is copied")));
     must(ops.execute("file.insert_step", { path: asset, complex_unit_factors: false }, meta(ops, "as an older version did")));
     must(ops.component.activateParent({}, meta(ops, "back")));
     must(ops.execute("component.paste_new", { component: holder.feature }, meta(ops, "a copy of its own")));
     expect(volumes(ops)).toEqual([expect.closeTo(24, 9), expect.closeTo(24, 9)]);
-    const one = new PilotCadOps(kernel, solver);
+    const one = new DesignOps(kernel, solver);
     const [mm, inch] = [block([2, 3, 4]), BLOCK()].map((t) => must(one.addAsset(bytes(t))).asset);
     expect(inch).toBe(asset);
     const b = must(one.execute("file.import_body", { path: mm, solid: 1 }, meta(one, "one body")));
@@ -289,8 +289,8 @@ describe("an assembly by its units' factors", () => {
     must(ops.component.activateParent({}, meta(ops, "back")));
     must(ops.occurrence.copy({ component: "Bracket", transform: [0, -1, 0, 10, 1, 0, 0, 0, 0, 0, 1, 1] }, meta(ops, "a second one")));
   });
-  const placed = (ops: PilotCadOps) => ops.getState().occurrences!.map((o) => [o.transform[3], o.transform[11]].map((x) => Number(x!.toFixed(6))));
-  const parts = (ops: PilotCadOps) => ops.getState().components!.map((c) => c.name).sort();
+  const placed = (ops: DesignOps) => ops.getState().occurrences!.map((o) => [o.transform[3], o.transform[11]].map((x) => Number(x!.toFixed(6))));
+  const parts = (ops: DesignOps) => ops.getState().components!.map((c) => c.name).sort();
 
   it("scales shapes and placements alike", () => {
     const { ops, r } = inserted(inches(assembly()));

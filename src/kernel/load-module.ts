@@ -48,7 +48,7 @@ export async function loadKernel({ wasm = KERNEL_FILE, compiled }: KernelSource 
   }
 }
 
-/** A kernel with no bodies, for a CadRuntime or a PilotCadOps: a session of its own. After a crash it can start again
+/** A kernel with no bodies, for a CadRuntime or a DesignOps: a session of its own. After a crash it can start again
  *  (restarts.ts), on the instance that everything here shares then. */
 export async function initKernel(source: KernelSource = {}): Promise<ModuleKernel> {
   const { wasm } = source;

@@ -1,5 +1,5 @@
 // Splines in the sketcher, ported from solidcraft's crates/engine/src/cmd/sketch_create.rs (spline, spline_fit,
-// spline_cv3) and crates/sketch/src/model.rs (CurveKind::Spline), called through PilotCadOps as an agent would. Expected
+// spline_cv3) and crates/sketch/src/model.rs (CurveKind::Spline), called through DesignOps as an agent would. Expected
 // areas are worked out apart from the code under test (a natural or cyclic cubic solved with numpy, Gauss–Legendre
 // areas; the cubic Bézier square in closed form), and upstream's tests give the shapes: ellipse_splines_conic and
 // circles_arcs_and_splines_trim_along_a_path (sketch_modify_tests.rs), drawing_commands_return_the_ids_they_create
@@ -7,7 +7,7 @@
 // pinned here too.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { splineAt } from "./curve-eval.js";
@@ -18,25 +18,25 @@ import { freeSelfCrossings } from "../src/sketch/profiles-freeform.js";
 import { splinePieces } from "../src/sketch/spline.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const pos = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
-const spline = (ops: PilotCadOps, id: string) => view(ops).curves.find((c) => c.id === id) as SketchSpline;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const pos = (ops: DesignOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
+const spline = (ops: DesignOps, id: string) => view(ops).curves.find((c) => c.id === id) as SketchSpline;
 /** The open sketch as a model, for the sketch modules' own helpers. */
-const model = (ops: PilotCadOps) => ({ points: view(ops).points, curves: view(ops).curves, constraints: view(ops).constraints, counters: {} }) as never;
-const areas = (ops: PilotCadOps) => view(ops).profiles.map((p) => p.area).sort((a, b) => b - a);
+const model = (ops: DesignOps) => ({ points: view(ops).points, curves: view(ops).curves, constraints: view(ops).constraints, counters: {} }) as never;
+const areas = (ops: DesignOps) => view(ops).profiles.map((p) => p.area).sort((a, b) => b - a);
 /** The spline's curve at `t` in [0, 1], from where its points are now. */
-const at = (ops: PilotCadOps, id: string, t: number) => {
+const at = (ops: DesignOps, id: string, t: number) => {
   const s = spline(ops, id);
   return splineAt(s.points.map((p) => pos(ops, p)), s.control, s.degree, s.periodic, t);
 };
 
-function extrudeAll(ops: PilotCadOps): number {
+function extrudeAll(ops: DesignOps): number {
   must(ops.sketch.finish({}, meta(ops, "done")));
   must(ops.solid.extrude({ distance: 10 }, meta(ops, "10 mm")));
   return ops.getState().bodies[0]!.measures.volume_mm3!;
@@ -294,7 +294,7 @@ describe("sketch.spline.control_point", () => {
 
 describe("sketch.constraint.curvature and Tangent through a control spline's end legs", () => {
   /** The control points of spline `id`, where they are now. */
-  const pts = (ops: PilotCadOps, id = "s1") => spline(ops, id).points.map((q) => pos(ops, q));
+  const pts = (ops: DesignOps, id = "s1") => spline(ops, id).points.map((q) => pos(ops, q));
   const cross = (u: readonly number[], v: readonly number[]) => u[0]! * v[1]! - u[1]! * v[0]!;
 
   it("upstream curvature_polygon_arc_length_linear_diameter: a level line into a control spline keeps its start straight and tangent", () => {
@@ -370,13 +370,13 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
   });
 
   /** The fit spline's unit direction into its curve at its start, from its first Bézier piece. */
-  const startDir = (ops: PilotCadOps, id: string) => {
+  const startDir = (ops: DesignOps, id: string) => {
     const [a, b] = [splinePieces(model(ops), spline(ops, id))[0]![0]!, splinePieces(model(ops), spline(ops, id))[0]![1]!];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     return [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as const;
   };
   /** The sine of the angle between the fit spline's start direction and line `l`. */
-  const offLine = (ops: PilotCadOps, s: string, l: string) => {
+  const offLine = (ops: DesignOps, s: string, l: string) => {
     const line = view(ops).curves.find((c) => c.id === l) as { start: string; end: string };
     const [p, q] = [pos(ops, line.start), pos(ops, line.end)], d = startDir(ops, s);
     return Math.abs(d[0] * (q[1] - p[1]) - d[1] * (q[0] - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);

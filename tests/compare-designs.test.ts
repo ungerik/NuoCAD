@@ -1,4 +1,4 @@
-// inspect.compare_designs, called through PilotCadOps as an agent calls it: the cases of upstream's
+// inspect.compare_designs, called through DesignOps as an agent calls it: the cases of upstream's
 // crates/engine/src/version_compare_tests.rs at 5961549b18a79fff4998c2c76256fa1725186794 with their oracle values, then
 // what NuoCAD's log adds: bodies known by the step that made them, joined and copied ones, the steps that differ, and
 // design files given as assets.
@@ -15,7 +15,7 @@ import { loadCadRuntime } from "../src/runtime/load.js";
 import { serializeLog } from "../src/log/file.js";
 import { newProject, writeProject } from "../src/project/container.js";
 import { KernelFailure } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { Replayer } from "../src/ops/replay.js";
 import { inspectCompareDesigns, TIME_LIMIT, type CompareDesignsResult } from "../src/ops/commands/inspect.compare_designs.js";
 import { validate } from "../src/ops/schema.js";
@@ -25,29 +25,29 @@ import { box, expectClose, kernel, meta, must, refused, solver } from "./support
 type P3 = [number, number, number];
 const SAVED = "2026-12-25T00:00:00.000Z";
 
-const design = (build: (ops: PilotCadOps) => void = () => {}): PilotCadOps => {
-  const ops = new PilotCadOps(kernel, solver);
+const design = (build: (ops: DesignOps) => void = () => {}): DesignOps => {
+  const ops = new DesignOps(kernel, solver);
   build(ops);
   return ops;
 };
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
-const block = (ops: PilotCadOps, name: string, corner: P3, [length, width, height]: P3) => run(ops, "solid.box", { corner, length, width, height, name }).feature!;
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const block = (ops: DesignOps, name: string, corner: P3, [length, width, height]: P3) => run(ops, "solid.box", { corner, length, width, height, name }).feature!;
 const boxes = (...list: [string, P3, P3][]) => design((ops) => list.forEach(([name, corner, size]) => block(ops, name, corner, size)));
 const cube = (name: string) => boxes([name, [0, 0, 0], [10, 10, 10]]);
 
-const logOf = (ops: PilotCadOps) => serializeLog(ops.entries(), SAVED);
+const logOf = (ops: DesignOps) => serializeLog(ops.entries(), SAVED);
 /** The design file a save writes. */
-const file = (ops: PilotCadOps) => writeProject(newProject(logOf(ops)));
-const given = (into: PilotCadOps, bytes: Uint8Array) => must(into.addAsset(bytes)).asset;
+const file = (ops: DesignOps) => writeProject(newProject(logOf(ops)));
+const given = (into: DesignOps, bytes: Uint8Array) => must(into.addAsset(bytes)).asset;
 
-const read = (ops: PilotCadOps, params: Record<string, unknown>): CompareDesignsResult => {
+const read = (ops: DesignOps, params: Record<string, unknown>): CompareDesignsResult => {
   const r = must(ops.read("inspect.compare_designs", params)) as CompareDesignsResult;
   // Every reply fits the result schema agents are given.
   expect(validate("inspect.compare_designs", inspectCompareDesigns.result!, r)).toBeNull();
   return r;
 };
 /** The files of two designs compared, from a third one that is open. */
-const compare = (a: PilotCadOps, b: PilotCadOps, params: Record<string, unknown> = {}) => {
+const compare = (a: DesignOps, b: DesignOps, params: Record<string, unknown> = {}) => {
   const open = design();
   return read(open, { a: { file: given(open, file(a)) }, b: { file: given(open, file(b)) }, ...params });
 };
@@ -205,7 +205,7 @@ describe("upstream's cases", () => {
 
 describe("two states of one design", () => {
   it("knows a body by its step, whatever its name and shape", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const plate = box(ops, { name: "Plate" });
     block(ops, "Lid", [100, 0, 0], [10, 10, 10]);
     const before = ops.getState().revision;
@@ -224,7 +224,7 @@ describe("two states of one design", () => {
   });
 
   it("names the sketch edit and the parameter a body changed with, and not those of another body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "parameters.add", { name: "thick", expression: "5 mm" });
     const a = box(ops, { name: "A" });
     must(ops.amend(a.extrude.feature!, { distance: "thick" }, meta(ops, "as thick as the parameter")));
@@ -427,7 +427,7 @@ describe("two states of one design", () => {
   });
 
   it("says a body moved when its component stands elsewhere", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "component.create", { name: "Part" });
     block(ops, "Block", [0, 0, 0], [10, 10, 10]);
     const before = ops.getState().revision;
@@ -439,7 +439,7 @@ describe("two states of one design", () => {
   });
 
   it("lists each place of a component by itself, with the step that placed it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "component.create", { name: "Part" });
     block(ops, "Block", [0, 0, 0], [10, 10, 10]);
     const before = ops.getState().revision;
@@ -496,7 +496,7 @@ describe("two states of one design", () => {
   });
 
   it("lists a changed surface body once and draws surface bodies", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Solid" });
     const sheet = run(ops, "surface.extrude", { sketch: ops.getState().steps[0]!.stepId, distance: 5, name: "Sheet" }).feature!;
     const before = ops.getState().revision;
@@ -514,7 +514,7 @@ describe("two states of one design", () => {
   });
 
   it("warns about a step that does not rebuild, and refuses a revision there is none of", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const plate = box(ops, { name: "Plate" });
     const before = ops.getState().revision;
     must(ops.retract(plate.rect.feature!, meta(ops, "the outline goes")));

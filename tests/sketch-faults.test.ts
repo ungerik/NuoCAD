@@ -1,31 +1,31 @@
 // Faults found where the eight sketch packages meet (TODOS.md "Sketch packages: where the merged features collide"),
-// each pinned by the calls that showed it, made through PilotCadOps as an agent would. Expected values are upstream's
+// each pinned by the calls that showed it, made through DesignOps as an agent would. Expected values are upstream's
 // (solidcraft crates/engine/src/cmd/sketch_modify.rs, crates/sketch/src/solver.rs) where upstream has them.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { curveRolePoint, resolvePoint, type SketchArc } from "../src/sketch/model.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
 /** The open sketch as a model, for the model's own helpers. */
-const model = (ops: PilotCadOps) => ({ points: view(ops).points.map((p) => ({ ...p, pos: [...p.pos] as [number, number] })), curves: [...view(ops).curves], constraints: [...view(ops).constraints], counters: {} }) as never;
-const arc = (ops: PilotCadOps, id: string) => view(ops).curves.find((c) => c.id === id) as SketchArc;
+const model = (ops: DesignOps) => ({ points: view(ops).points.map((p) => ({ ...p, pos: [...p.pos] as [number, number] })), curves: [...view(ops).curves], constraints: [...view(ops).constraints], counters: {} }) as never;
+const arc = (ops: DesignOps, id: string) => view(ops).curves.find((c) => c.id === id) as SketchArc;
 /** Where `<curve>.<role>` is: the point the role names, as a constraint or a Break naming it would find it. */
-const at = (ops: PilotCadOps, ref: string) => {
+const at = (ops: DesignOps, ref: string) => {
   const id = resolvePoint(model(ops), ref);
   expect(id, ref).not.toBeNull();
   return view(ops).points.find((p) => p.id === id)!.pos;
 };
 
 /** A clockwise centre-point arc about the origin from [10, 0] round through [0, −10] to [0, 10] (three quarters). */
-function clockwiseArc(ops: PilotCadOps): void {
+function clockwiseArc(ops: DesignOps): void {
   must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10], clockwise: true }, meta(ops, "a clockwise arc")));
   expect(arc(ops, "a1").reversed).toBe(true);
 }
@@ -130,7 +130,7 @@ describe("refusals name what refuses", () => {
   // "projected from the model — use Break Link"); a drag said "its constraints hold it where it is", though no
   // constraint of the sketch holds it.
   it("a drag of projected geometry names Break Link", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch on XY")));
     const r = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back top edge")));
@@ -192,7 +192,7 @@ describe("faults inside one package", () => {
   // redundant, and a Move of the arc then failed to solve. The constraints stay upstream's; the solve holds one end of
   // the copy by the arc's sweep instead.
   it("Mirror of an arc reports nothing redundant, and a Move of the arc then solves with the copy following", () => {
-    const arcs: [string, (ops: PilotCadOps) => unknown][] = [
+    const arcs: [string, (ops: DesignOps) => unknown][] = [
       ["three-point", (ops) => must(ops.sketch.arcThreePoint({ start: [5, 5], through: [10, 10], end: [15, 5] }, meta(ops, "an arc")))],
       ["centre-point", (ops) => must(ops.sketch.arcCenterPoint({ center: [10, 5], start: [15, 5], end: [10, 10] }, meta(ops, "an arc")))],
       ["clockwise", (ops) => must(ops.sketch.arcCenterPoint({ center: [10, 5], start: [15, 5], end: [10, 10], clockwise: true }, meta(ops, "an arc")))],

@@ -3,17 +3,17 @@
 // upstream's words, and that it follows what it was made from.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { expectClose, kernel, meta, must, reopened, solver } from "./support.js";
 
 type P3 = readonly [number, number, number];
 type Params = Record<string, unknown>;
 
-const run = (ops: PilotCadOps, id: string, params: Params): OpResult => must(ops.execute(id, params, meta(ops, id)));
-const amend = (ops: PilotCadOps, step: string, params: Params) => must(ops.amend(step, params, meta(ops, "amend")));
-const status = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
+const run = (ops: DesignOps, id: string, params: Params): OpResult => must(ops.execute(id, params, meta(ops, id)));
+const amend = (ops: DesignOps, step: string, params: Params) => must(ops.amend(step, params, meta(ops, "amend")));
+const status = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
 /** Why a call is refused; nothing lands. */
-const refusal = (ops: PilotCadOps, id: string, params: Params): string => {
+const refusal = (ops: DesignOps, id: string, params: Params): string => {
   const before = ops.getState().revision;
   const r = ops.execute(id, params, meta(ops, "refused"));
   if (r.ok) throw new Error(`expected a refusal of ${id} ${JSON.stringify(params)}`);
@@ -23,21 +23,21 @@ const refusal = (ops: PilotCadOps, id: string, params: Params): string => {
 
 const near = (a: P3, b: P3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const nearest = <T>(all: readonly T[], at: P3, where: (x: T) => P3): T => all.reduce((best, x) => (near(where(x), at) < near(where(best), at) ? x : best));
-const topology = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!;
+const topology = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!;
 /** The face, edge or corner of a step nearest a point, as a call names it. */
-const face = (ops: PilotCadOps, step: string, at: P3) => ({ face: { step, role: nearest(topology(ops, step).faces, at, (f) => f.center).role } });
-const edge = (ops: PilotCadOps, step: string, at: P3) => ({ edge: { step, role: nearest(topology(ops, step).edges, at, (e) => e.midpoint).role } });
-const vertex = (ops: PilotCadOps, step: string, at: P3) => ({ vertex: { step, role: nearest(topology(ops, step).vertices!, at, (v) => v.point).role } });
+const face = (ops: DesignOps, step: string, at: P3) => ({ face: { step, role: nearest(topology(ops, step).faces, at, (f) => f.center).role } });
+const edge = (ops: DesignOps, step: string, at: P3) => ({ edge: { step, role: nearest(topology(ops, step).edges, at, (e) => e.midpoint).role } });
+const vertex = (ops: DesignOps, step: string, at: P3) => ({ vertex: { step, role: nearest(topology(ops, step).vertices!, at, (v) => v.point).role } });
 
-const axis = (ops: PilotCadOps, id: string, params: Params) => {
+const axis = (ops: DesignOps, id: string, params: Params) => {
   const { feature } = run(ops, `construct.axis.${id}`, params);
   return { feature, now: () => ops.getState().axes!.find((a) => a.id === feature)! };
 };
-const point = (ops: PilotCadOps, id: string, params: Params) => {
+const point = (ops: DesignOps, id: string, params: Params) => {
   const { feature } = run(ops, `construct.point.${id}`, params);
   return { feature, now: () => ops.getState().points!.find((p) => p.id === feature)!.at };
 };
-const plane = (ops: PilotCadOps, id: string, params: Params) => {
+const plane = (ops: DesignOps, id: string, params: Params) => {
   const { feature } = run(ops, `construct.plane.${id}`, params);
   return { feature, now: () => ops.getState().planes!.find((p) => p.id === feature)!.frame };
 };
@@ -51,7 +51,7 @@ const pointsAlong = (a: P3, b: P3) => expect((a[0] * b[0] + a[1] * b[1] + a[2] *
 
 /** Upstream's part: a box 40 x 30 x 20 at the origin, a cylinder, a sphere and a torus. */
 function part() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const b = run(ops, "solid.box", { corner: [0, 0, 0], length: 40, width: 30, height: 20, name: "Box" }).feature;
   const c = run(ops, "solid.cylinder", { base: [60, 0, 0], radius: 5, height: 10, name: "Cylinder", operation: "new" }).feature;
   const s = run(ops, "solid.sphere", { center: [0, 0, 60], radius: 5, name: "Sphere", operation: "new" }).feature;
@@ -67,7 +67,7 @@ const back = (p: Part) => face(p.ops, p.b, [20, 30, 10]);
 const corner = (p: Part, x: number, y: number, z: number) => vertex(p.ops, p.b, [x, y, z]);
 
 /** A finished sketch on `on` with what `draw` puts in it. */
-function sketch(ops: PilotCadOps, on: unknown, ...draw: [string, Params][]) {
+function sketch(ops: DesignOps, on: unknown, ...draw: [string, Params][]) {
   const id = run(ops, "sketch.create", { plane: on }).feature;
   const made = draw.map(([command, params]) => run(ops, command, params));
   run(ops, "sketch.finish", {});
@@ -92,7 +92,7 @@ describe("construct.axis", () => {
 
   it("goes through a cone, whose axis comes from its circles", () => {
     const { ops, extrude } = (() => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const k = sketch(ops, "XY", ["sketch.circle.center", { center: [7, 3], radius: 10 }]);
       return { ops, extrude: run(ops, "solid.extrude", { sketch: k.id, distance: 10, taper: -20, name: "Cone" }).feature };
     })();
@@ -104,7 +104,7 @@ describe("construct.axis", () => {
 
   // The kernel gives a cone by two circles 10 mm apart along its side: with a small one the second lies past the tip.
   it.each([20, 5, 3, 1.5])("goes through a 1 mm chamfer of a cylinder of radius %d, and a plane touches it", (radius) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const c = run(ops, "solid.cylinder", { base: [0, 0, 0], radius, height: 10, name: "Pin" }).feature;
     const bevel = run(ops, "solid.chamfer", { edges: [edge(ops, c, [0, 0, 10]).edge], distance: 1 }).feature;
     const cone = { face: { step: bevel, role: topology(ops, bevel).faces.find((f) => f.center[2] > 9.1 && f.center[2] < 9.9)!.role } };
@@ -213,7 +213,7 @@ describe("construct.point", () => {
     const p = part();
     expectClose(point(p.ops, "edge_plane", { edge: edge(p.ops, p.b, [20, 0, 0]), plane: { plane: { origin: [12, 0, 0], normal: [1, 0, 0] } } }).now(), [12, 0, 0]);
     expect(refusal(p.ops, "construct.point.edge_plane", { edge: edge(p.ops, p.b, [20, 0, 0]), plane: { plane: "XY" } })).toContain("the edge is parallel to the plane");
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const cyl = run(ops, "solid.cylinder", { base: [0, 0, 0], radius: 23, height: 20, name: "Can" }).feature;
     const rim = edge(ops, cyl, [-23, 0, 20]);
     const at = (plane: unknown, other_side = false) => point(ops, "edge_plane", { edge: rim, plane, ...(other_side ? { other_side } : {}) });
@@ -234,7 +234,7 @@ describe("construct.point", () => {
   });
 
   it("is where a sketch curve crosses a plane", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const upright = (x: number) => ({ plane: { origin: [x, 0, 0], normal: [1, 0, 0] } });
     const s = sketch(ops, "XY",
       ["sketch.spline.control_point", { points: [[0, 0], [10, 8], [20, -3], [30, 5]] }],
@@ -388,7 +388,7 @@ describe("construct.plane from picked geometry", () => {
   });
 
   it("keeps a hole's side out of its axis where a point places it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "solid.box", { corner: [-20, -20, 0], length: 40, width: 40, height: 12, name: "Block" });
     const cut = run(ops, "solid.cylinder", { base: [0, 0, 0], radius: 5, height: 10, operation: "cut", targets: ["Block"] }).feature;
     const wall = topology(ops, cut).faces.find((f) => Math.abs(f.center[2] - 5) < 1e-6)!;
@@ -400,7 +400,7 @@ describe("construct.plane from picked geometry", () => {
   });
 
   it("touches a free-form face where it is nearest the pick", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const k = sketch(ops, "XY", ["sketch.ellipse", { center: [0, 0], major: [20, 0], minor_radius: 10 }]);
     const body = run(ops, "solid.extrude", { sketch: k.id, distance: 10, name: "Oval" }).feature;
     const wall = topology(ops, body).faces.find((f) => Math.abs(f.center[2] - 5) < 1e-6)!;
@@ -428,7 +428,7 @@ describe("construct.plane from picked geometry", () => {
   });
 
   it("faces a hole's axis along the hole's rim, as its wall does", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "solid.box", { corner: [-20, -20, 0], length: 40, width: 40, height: 10, name: "Plate" });
     const cut = run(ops, "solid.cylinder", { base: [0, 0, 0], radius: 5, height: 10, operation: "cut", targets: ["Plate"] }).feature;
     const rim = topology(ops, cut).edges.find((e) => Math.abs(Math.hypot(e.midpoint[0], e.midpoint[1]) - 5) < 1e-6 && Math.abs(e.midpoint[2] - 10) < 1e-6)!;
@@ -437,7 +437,7 @@ describe("construct.plane from picked geometry", () => {
   });
 
   it("follows a 3D sketch curve", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "sketch.create3d", {});
     const id = ops.getState().activeSketch!;
     const line = run(ops, "sketch.line3d", { points: [[10, 20, 10], [30, 35, 40]] }).created!.wires![0]!;
@@ -563,7 +563,7 @@ describe("a construction step in the design", () => {
   });
 
   it("follows an edge a cut shortens to its middle, which other edges meet in then", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const bar = run(ops, "solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 10, name: "Bar" }).feature;
     const tool = run(ops, "solid.box", { corner: [60, -5, -5], length: 60, width: 20, height: 20, name: "Tool", operation: "new" }).feature;
     run(ops, "solid.combine", { target: "Bar", tools: ["Tool"], operation: "cut" });
@@ -581,7 +581,7 @@ describe("a construction step in the design", () => {
   });
 
   it("keeps to an edge where a fillet or another wall of a sheet touches its middle", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const box = run(ops, "solid.box", { corner: [0, 0, 0], length: 20, width: 30, height: 10, name: "Box" }).feature;
     const top = { edge: { step: box, role: "+z|-y" } };
     const round = run(ops, "solid.fillet", { edges: [{ step: box, role: "-x|-y" }], radius: 8 }).feature;
@@ -595,7 +595,7 @@ describe("a construction step in the design", () => {
 
     // Walls that meet in a T share no edge: a corner of one is on the middle of the other's, whichever was drawn first.
     for (const across of [true, false]) {
-      const sheet = new PilotCadOps(kernel, solver);
+      const sheet = new DesignOps(kernel, solver);
       const sketch = run(sheet, "sketch.create", { plane: "XY" }).feature;
       const lines = [[[0, 0], [20, 0]], [[10, 0], [10, 10]]];
       const ids = (across ? lines : [...lines].reverse()).map((points) => run(sheet, "sketch.line", { points }).created!.curves[0]!);
@@ -611,7 +611,7 @@ describe("a construction step in the design", () => {
   });
 
   it("faces a plane along a rim as the rim's own faces do, also at the end a slanted cut made at its middle", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const disc = run(ops, "solid.cylinder", { base: [0, 0, 0], radius: 10, height: 10, name: "Disc" }).feature;
     const bevel = run(ops, "solid.chamfer", { edges: [edge(ops, disc, [-10, 0, 10]).edge], distance: 1 }).feature;
     const rim = nearest(topology(ops, bevel).edges, [-10, 0, 9], (e) => e.midpoint), path = { edge: { step: bevel, role: rim.role } };
@@ -628,7 +628,7 @@ describe("a construction step in the design", () => {
   });
 
   it("follows a spline edge that a cut along another spline ends at its middle", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const prism = (points: number[][], back: number[][], name: string, z = 0, height = 10) => {
       const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
       run(ops, "sketch.spline.fit_point", { points });
@@ -646,7 +646,7 @@ describe("a construction step in the design", () => {
   });
 
   it("says when a cut leaves both halves of a path", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const bar = run(ops, "solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 10, name: "Bar" }).feature;
     // A wedge on top whose tip touches the middle of the front edge.
     const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
@@ -659,7 +659,7 @@ describe("a construction step in the design", () => {
     expectClose([...point(ops, "along_path", { path: top, t: 0.5, chain: true }).now()], [50, 0, 10]);
 
     // The same at a cusp, where a curve has no direction to tell it by.
-    const other = new PilotCadOps(kernel, solver);
+    const other = new DesignOps(kernel, solver);
     const profile = run(other, "sketch.create", { plane: "XY" }).feature;
     run(other, "sketch.spline.control_point", { points: [[-20, 0], [20, 30], [-20, 30], [20, 0]] });
     run(other, "sketch.line", { points: [[20, 0], [20, 60], [-20, 60], [-20, 0]] });
@@ -674,7 +674,7 @@ describe("a construction step in the design", () => {
   });
 
   it("starts at the face's centre when a plane it was made from is answered by a face", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const box = run(ops, "solid.box", { corner: [100, 0, 0], length: 10, width: 20, height: 30, name: "Box" }).feature;
     const level = run(ops, "construct.plane.offset", { base: "XY", offset: 20 }).feature;
     const side = { plane: "XZ" }, top = { face: { step: box, role: "+z" } };
@@ -685,7 +685,7 @@ describe("a construction step in the design", () => {
   });
 
   it("finds where lines that are nearly parallel meet", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [from, rise] of [[2000, 6e-6], [1000, 1e-5]] as const) {
       const a = run(ops, "construct.axis.two_points", { a: { point: [from, 0, 0] }, b: { point: [from + 1000, rise, 0] } }).feature;
       expectClose([...point(ops, "two_edges", { a: { axis: a }, b: { axis: "X" } }).now()], [from, 0, 0], 1e-3);

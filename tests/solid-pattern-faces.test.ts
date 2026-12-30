@@ -7,29 +7,29 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Vec3 } from "../src/kernel/types.js";
 import type { EntityRef } from "../src/log/document.js";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { kernel, meta, must, reopened, solver } from "./support.js";
 
 type P = Record<string, unknown>;
 const RECT = "solid.pattern.rectangular", RING = "solid.pattern.circular";
-const run = (ops: PilotCadOps, id: string, p: P): OpResult => must(ops.execute(id, p, meta(ops, id)));
-const tried = (ops: PilotCadOps, id: string, p: P) => ops.execute(id, p, meta(ops, id));
-const amended = (ops: PilotCadOps, step: string, p: P): OpResult => must(ops.amend(step, p, meta(ops, "change it")));
+const run = (ops: DesignOps, id: string, p: P): OpResult => must(ops.execute(id, p, meta(ops, id)));
+const tried = (ops: DesignOps, id: string, p: P) => ops.execute(id, p, meta(ops, id));
+const amended = (ops: DesignOps, step: string, p: P): OpResult => must(ops.amend(step, p, meta(ops, "change it")));
 const message = (r: ReturnType<typeof tried>): string => (r.ok ? "it landed" : JSON.stringify(r.error));
-const body = (ops: PilotCadOps, name = "Plate") => ops.getState().bodies.find((b) => b.name === name)!;
-const volume = (ops: PilotCadOps, name = "Plate") => body(ops, name).measures.volume_mm3!;
-const faceCount = (ops: PilotCadOps, name = "Plate") => body(ops, name).measures.faces;
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const body = (ops: DesignOps, name = "Plate") => ops.getState().bodies.find((b) => b.name === name)!;
+const volume = (ops: DesignOps, name = "Plate") => body(ops, name).measures.volume_mm3!;
+const faceCount = (ops: DesignOps, name = "Plate") => body(ops, name).measures.faces;
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
 
 /** The plate of the tests, 120 x 120 x 10 (144000 mm³), centred on the origin. */
-function plate(name = "Plate"): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function plate(name = "Plate"): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   run(ops, "solid.box", { length: 120, width: 120, height: 10, corner: [-60, -60, 0], name });
   return ops;
 }
 
 /** The faces of step `step` whose middles lie at `points`. */
-function at(ops: PilotCadOps, step: string, points: Vec3[]): EntityRef[] {
+function at(ops: DesignOps, step: string, points: Vec3[]): EntityRef[] {
   const faces = stepOf(ops, step).topology!.faces;
   return points.map((p) => {
     const f = faces.filter((x) => Math.hypot(x.center[0] - p[0], x.center[1] - p[1], x.center[2] - p[2]) < 1e-6);
@@ -39,7 +39,7 @@ function at(ops: PilotCadOps, step: string, points: Vec3[]): EntityRef[] {
 }
 
 /** The plate with a 20 x 10 pocket 4 deep at (40, 0): 143200 mm³, 11 faces. */
-function withPocket(): { ops: PilotCadOps; pocket: string; sketch: string; faces: EntityRef[] } {
+function withPocket(): { ops: DesignOps; pocket: string; sketch: string; faces: EntityRef[] } {
   const ops = plate();
   const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature!;
   run(ops, "sketch.rectangle.center", { center: [40, 0], corner: [50, 5] });
@@ -49,7 +49,7 @@ function withPocket(): { ops: PilotCadOps; pocket: string; sketch: string; faces
 }
 
 /** The plate with a 10 x 10 x 5 boss at (40, 0): 144500 mm³, 11 faces. */
-function withBoss(): { ops: PilotCadOps; boss: string; faces: EntityRef[] } {
+function withBoss(): { ops: DesignOps; boss: string; faces: EntityRef[] } {
   const ops = plate();
   const boss = run(ops, "solid.box", { length: 10, width: 10, height: 5, corner: [35, -5, 10], operation: "join" }).feature!;
   return { ops, boss, faces: at(ops, boss, [[40, 0, 15], [35, 0, 12.5], [45, 0, 12.5], [40, -5, 12.5], [40, 5, 12.5]]) };
@@ -224,7 +224,7 @@ describe("a pattern of picked faces", () => {
 
   it("copies faces of a body in a moved component, from it or from outside, along the axes of where it was made", () => {
     for (const inside of [true, false]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const part = run(ops, "component.create", { name: "Part" }).component!;
       run(ops, "solid.box", { length: 120, width: 120, height: 10, corner: [-60, -60, 0], name: "Plate" });
       const cut = run(ops, "solid.box", { length: 20, width: 10, height: 4, corner: [30, -5, 6], operation: "cut" }).feature!;
@@ -247,7 +247,7 @@ describe("a pattern of picked faces", () => {
     const source = plate();
     run(source, "solid.cylinder", { height: 10, radius: 3, base: [40, 0, 0], operation: "cut" });
     const step = must(source.file.exportStep({ name: "Bracket" })).data;
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const asset = must(ops.addAsset(new TextEncoder().encode(step))).asset;
     const part = run(ops, "file.insert_step", { path: asset }).feature!;
     const name = ops.getState().bodies[0]!.name;
@@ -258,7 +258,7 @@ describe("a pattern of picked faces", () => {
     expect(faceCount(ops, name)).toBe(12);
     expect(stepOf(ops, pattern).topology!.faces.filter((f) => f.role.includes(`${pattern}~4:`))).toHaveLength(1);
     // Opened again with the file it was imported from.
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expect(volume(again, name)).toBeCloseTo(volume(ops, name), 6);
   });
 });

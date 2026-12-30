@@ -1,26 +1,26 @@
 // sketch.arc.tangent from a spline's end (upstream crates/engine/src/cmd/sketch_create.rs leaving_dir at 578451de: a
 // spline leaves its last point along its end tangent, its first point against its start tangent; an ellipse has no ends
-// to leave), called through PilotCadOps as an agent would. Upstream has no test of a spline start; the expectations are
+// to leave), called through DesignOps as an agent would. Upstream has no test of a spline start; the expectations are
 // its geometry: the arc starts on the spline's end, leaves along the spline's direction there, and stays tangent.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 import { splinePolyline } from "../src/sketch/curves.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const at = (ops: PilotCadOps, id: string): Vec2 => view(ops).points.find((p) => p.id === id)!.pos as Vec2;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const at = (ops: DesignOps, id: string): Vec2 => view(ops).points.find((p) => p.id === id)!.pos as Vec2;
 const unit = (v: Vec2): Vec2 => [v[0] / Math.hypot(...v), v[1] / Math.hypot(...v)];
 
 /** The arc's direction of travel at `p` as drawn (counter-clockwise unless reversed): it leaves its start that way. */
-function arcLeaving(ops: PilotCadOps, arc: string): { start: Vec2; dir: Vec2; r: number } {
+function arcLeaving(ops: DesignOps, arc: string): { start: Vec2; dir: Vec2; r: number } {
   const c = view(ops).curves.find((x) => x.id === arc)!;
   if (c.type !== "arc") throw new Error(`${arc} is no arc`);
   const ctr = at(ops, c.center), s = at(ops, c.reversed ? c.end : c.start);
@@ -32,7 +32,7 @@ function arcLeaving(ops: PilotCadOps, arc: string): { start: Vec2; dir: Vec2; r:
 describe("a tangent arc from a spline's end (leaving_dir's Spline arm)", () => {
   /** A control point spline through (0,0), (10,10), (20,0), (30,10): it leaves (30,10) along (1,1) and (0,0) along
    *  (−1,−1), its end legs. */
-  const spline = (ops: PilotCadOps) => {
+  const spline = (ops: DesignOps) => {
     const r = must(ops.sketch.splineControlPoint({ points: [[0, 0], [10, 10], [20, 0], [30, 10]] }, meta(ops, "a control spline")));
     const s = view(ops).curves.find((c) => c.id === r.created!.curves[0])!;
     if (s.type !== "spline") throw new Error("no spline");

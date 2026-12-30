@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
-import { PilotCadOps, type Meta, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type Meta, type OpResult } from "../src/ops/cadops.js";
 import type { ComponentPropertiesResult } from "../src/ops/commands/component.properties.js";
 import type { Result } from "../src/ops/errors.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
@@ -18,44 +18,44 @@ const BLOCK: Block = { corner: [5, 5, 4], length: 15, width: 15, height: 8, oper
 const UP = { origin: [0, 12, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] };
 const at = (z: number) => ({ origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
 /** A finished sketch and the first curve `draw` made in it. */
-function sketch(ops: PilotCadOps, plane: unknown, draw: (m: Meta) => Result<OpResult>): { id: string; curve: string } {
+function sketch(ops: DesignOps, plane: unknown, draw: (m: Meta) => Result<OpResult>): { id: string; curve: string } {
   const id = must(ops.sketch.create({ plane } as never, meta(ops, "a sketch"))).feature;
   const curve = must(draw(meta(ops, "its outline"))).created!.curves[0]!;
   must(ops.sketch.finish({}, meta(ops, "done")));
   return { id, curve };
 }
-const square = (ops: PilotCadOps, z: number) => sketch(ops, at(z), (m) => ops.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [20, 20] }, m)).id;
-const post = (ops: PilotCadOps) => sketch(ops, UP, (m) => ops.sketch.line({ points: [[12, 0], [12, 12]] }, m));
+const square = (ops: DesignOps, z: number) => sketch(ops, at(z), (m) => ops.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [20, 20] }, m)).id;
+const post = (ops: DesignOps) => sketch(ops, UP, (m) => ops.sketch.line({ points: [[12, 0], [12, 12]] }, m));
 /** A block of the sizes along x, y and z, extruded up from a rectangle at its corner. */
-function block(ops: PilotCadOps, { corner: [x, y, z], length, width, height, ...rest }: Block, intent: string): Result<OpResult> {
+function block(ops: DesignOps, { corner: [x, y, z], length, width, height, ...rest }: Block, intent: string): Result<OpResult> {
   const id = sketch(ops, at(z), (m) => ops.sketch.rectangleTwoPoint({ p0: [x, y], p1: [x + length, y + width] }, m)).id;
   return ops.solid.extrude({ sketch: id, distance: height, ...rest }, meta(ops, intent));
 }
 /** BLOCK beside the pin, joined to both: it starts at x = 45 and goes back `reach`, by 15 to x = 30, by 40 to the pin. */
-function blockBeside(ops: PilotCadOps): OpResult {
+function blockBeside(ops: DesignOps): OpResult {
   const id = sketch(ops, { origin: [45, 5, 4], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, (m) => ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [15, 8] }, m)).id;
   return must(ops.solid.extrude({ sketch: id, distance: "reach = 15" as never, direction: "negative", operation: "join", targets: BOTH }, meta(ops, "a block beside the pin")));
 }
 
 /** The root's plate (100 × 40 × 5) and the pin (5 × 5 × 25 at [10, 10, 5]) in the component Pins, placed once. */
-function plateAndPin(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function plateAndPin(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(block(ops, { corner: [0, 0, 0], length: 100, width: 40, height: 5, name: "Plate" }, "a plate"));
   must(ops.component.create({ name: "Pins" }, meta(ops, "the pin's component")));
   must(block(ops, { corner: [10, 10, 5], length: 5, width: 5, height: 25, name: "Pin" }, "a pin"));
   must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
   return ops;
 }
-const copyPin = (ops: PilotCadOps) => must(ops.occurrence.copy({ component: "Pins", translate: [50, 0, 0] }, meta(ops, "a second pin"))).occurrence!;
-function twoPins(): PilotCadOps {
+const copyPin = (ops: DesignOps) => must(ops.occurrence.copy({ component: "Pins", translate: [50, 0, 0] }, meta(ops, "a second pin"))).occurrence!;
+function twoPins(): DesignOps {
   const ops = plateAndPin();
   copyPin(ops);
   return ops;
 }
 
 /** How often the world shows body `name`. */
-const shown = (ops: PilotCadOps, name: string) => (must(ops.read("component.properties", { component: "root" })) as ComponentPropertiesResult).bodies.filter((b) => b.name.startsWith(name)).length;
-const cold = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+const shown = (ops: DesignOps, name: string) => (must(ops.read("component.properties", { component: "root" })) as ComponentPropertiesResult).bodies.filter((b) => b.name.startsWith(name)).length;
+const cold = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
 /** Why a call that must not join did not: its refusal, or the error of the step it landed (as solid.combine's). */
 function why(r: Result<OpResult>): string {
   if (!r.ok) return r.error.what;
@@ -65,7 +65,7 @@ function why(r: Result<OpResult>): string {
 
 type Join = { operation: "join"; targets: string[] };
 /** Every command that joins, each making a solid that meets the plate and the pin. */
-const JOINS: Record<string, (ops: PilotCadOps, to: Join) => Result<OpResult>> = {
+const JOINS: Record<string, (ops: DesignOps, to: Join) => Result<OpResult>> = {
   "solid.extrude": (ops, to) => { const s = square(ops, 0); return ops.solid.extrude({ sketch: s, distance: 12, ...to }, meta(ops, "join")); },
   "solid.revolve": (ops, to) => {
     const s = sketch(ops, { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, (m) => ops.sketch.rectangleTwoPoint({ p0: [14, 0], p1: [20, 12] }, m)).id;
@@ -117,7 +117,7 @@ describe("a join that would use up a body placed more than once", () => {
 
   it("is refused for a component placed once inside one placed twice, by a join and by Combine", () => {
     // Combine counted a component's own placements alone (as upstream), so the inner pin went from both frames.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(block(ops, { corner: [0, 0, 0], length: 100, width: 40, height: 5, name: "Plate" }, "a plate"));
     must(ops.component.create({ name: "Frame" }, meta(ops, "a frame")));
     must(block(ops, { corner: [5, 5, 5], length: 15, width: 15, height: 2, name: "Foot" }, "the frame's foot"));
@@ -202,8 +202,8 @@ describe("a join that would use up a body placed more than once", () => {
   });
 
   /** The plate and the pin in `home`, a block beside the pin joined to both. */
-  function besidePin(home: "root" | "Kit"): PilotCadOps {
-    const ops = new PilotCadOps(kernel, solver);
+  function besidePin(home: "root" | "Kit"): DesignOps {
+    const ops = new DesignOps(kernel, solver);
     if (home === "Kit") must(ops.component.create({ name: "Kit" }, meta(ops, "a kit")));
     must(block(ops, { corner: [0, 0, 0], length: 100, width: 40, height: 5, name: "Plate" }, "a plate"));
     must(block(ops, { corner: [10, 10, 5], length: 5, width: 5, height: 25, name: "Pin" }, "a pin"));
@@ -286,7 +286,7 @@ describe("a join that would use up a body placed more than once", () => {
 
   it("refuses the repair of a pin that an earlier join was made to reach meanwhile", () => {
     // Setting x alone is refused; with the pin broken there is no body to lose, until its height is put back.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(block(ops, { corner: [0, 0, 0], length: 100, width: 40, height: 5, name: "Plate" }, "a plate"));
     must(ops.component.create({ name: "Pins" }, meta(ops, "the pin's component")));
     const s = square(ops, 5);
@@ -333,8 +333,8 @@ describe("a join that would use up a body placed more than once", () => {
 
   // A cut's step reads as having built the first body it leaves, which has nothing to do with one it cut away.
   // The cut is higher than the pin, so it takes the plate away with the pin on it too.
-  const over = (ops: PilotCadOps) => sketch(ops, at(35), (m) => ops.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [210, 45] }, m)).id;
-  it.each<[string, (ops: PilotCadOps, targets: string[]) => Result<OpResult>]>([
+  const over = (ops: DesignOps) => sketch(ops, at(35), (m) => ops.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [210, 45] }, m)).id;
+  it.each<[string, (ops: DesignOps, targets: string[]) => Result<OpResult>]>([
     ["a deboss", (ops, targets) => { const s = over(ops); return ops.solid.emboss({ sketch: s, depth: 45, mode: "deboss", targets }, meta(ops, "cut")); }],
     ["a hole", (ops, targets) => ops.solid.hole({ position: [50, 20, 0], direction: [0, 0, 1], diameter: 320, depth: 70, targets }, meta(ops, "cut"))],
     ["an extrude", (ops, targets) => { const s = over(ops); return ops.solid.extrude({ sketch: s, distance: 45, direction: "negative", operation: "cut", targets }, meta(ops, "cut")); }],
@@ -354,8 +354,8 @@ describe("a join that would use up a body placed more than once", () => {
   });
 
   /** Base in the root, Plate and Pin in the component Kit, joined by `join` into one; then a second kit. */
-  const joinedKits = (join: (ops: PilotCadOps) => Result<OpResult>) => {
-    const ops = new PilotCadOps(kernel, solver);
+  const joinedKits = (join: (ops: DesignOps) => Result<OpResult>) => {
+    const ops = new DesignOps(kernel, solver);
     must(block(ops, { corner: [0, 0, -5], length: 100, width: 40, height: 5, name: "Base" }, "a base"));
     must(ops.component.create({ name: "Kit" }, meta(ops, "a kit")));
     must(block(ops, { corner: [0, 0, 0], length: 100, width: 40, height: 5, name: "Plate" }, "a plate"));
@@ -460,7 +460,7 @@ describe("a join that would use up a body placed more than once", () => {
     must(donor.solid.extrude({ sketch: s, distance: 12, operation: "join", targets: BOTH }, meta(donor, "join")));
     const join = donor.entries().at(-1)!.entry as Extract<Entry, { kind: "op" }>;
     copyPin(ops);
-    const opened = PilotCadOps.fromEntries(kernel, solver, [...ops.entries().map((e) => e.entry), join]);
+    const opened = DesignOps.fromEntries(kernel, solver, [...ops.entries().map((e) => e.entry), join]);
     const step = opened.getState().steps.find((s) => s.stepId === join.stepId)!;
     expect(step.status).toBe("failed");
     expect(step.error).toBe(LOST);

@@ -5,11 +5,11 @@
 // through component.properties of the root, whose bodies' boxes are in the world.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { ComponentPropertiesResult } from "../src/ops/commands/component.properties.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function box(ops: PilotCadOps, x0: number, y0: number, w: number, d: number, h: number, name: string): { sketch: string; extrude: string } {
+function box(ops: DesignOps, x0: number, y0: number, w: number, d: number, h: number, name: string): { sketch: string; extrude: string } {
   const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, `${name} sketch`))).feature;
   must(ops.sketch.rectangleTwoPoint({ p0: [x0, y0], p1: [x0 + w, y0 + d] }, meta(ops, `${name} rect`)));
   must(ops.sketch.finish({}, meta(ops, `${name} finish`)));
@@ -18,25 +18,25 @@ function box(ops: PilotCadOps, x0: number, y0: number, w: number, d: number, h: 
 }
 
 /** A body as the world shows it: its first place's measures from component.properties of the root. */
-function world(ops: PilotCadOps, name: string): ComponentPropertiesResult["bodies"][number] {
+function world(ops: DesignOps, name: string): ComponentPropertiesResult["bodies"][number] {
   const all = must(ops.read("component.properties", { component: "root" })) as ComponentPropertiesResult;
   const b = all.bodies.find((x) => x.name === name);
   if (!b) throw new Error(`no body ${name} in the world: ${all.bodies.map((x) => x.name).join(", ")}`);
   return b;
 }
 
-function expectBox(ops: PilotCadOps, name: string, min: readonly number[], max: readonly number[], tol = 1e-6) {
+function expectBox(ops: DesignOps, name: string, min: readonly number[], max: readonly number[], tol = 1e-6) {
   const b = world(ops, name);
   expectClose(b.bbox.min, min, tol);
   expectClose(b.bbox.max, max, tol);
 }
 
 /** A cold replay of the log: what a reopened file shows. */
-const cold = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+const cold = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
 
 /** The motor: a component with a 20 × 20 × 10 housing at its origin, placed 100 mm along x; the root active again. */
 function movedMotor(translate: [number, number, number] = [100, 0, 0]) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor component"))).component!;
   const housing = box(ops, 0, 0, 20, 20, 10, "Housing");
   must(ops.occurrence.move({ occurrence: "Motor:1", translate, move_grounded: true }, meta(ops, "move the motor")));
@@ -71,7 +71,7 @@ describe("frames across components (A2 stage 1, live)", () => {
     must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
     box(ops, 0, 0, 100, 20, 10, "Plate");
     must(ops.solid.combine({ target: "Plate", tools: ["Housing"], operation: "join" }, meta(ops, "join the motor into the plate")));
-    const threads = (o: PilotCadOps) => o.getState().threads!.map((t) => [t.body, t.axis_point.map((x) => Math.round(x))]);
+    const threads = (o: DesignOps) => o.getState().threads!.map((t) => [t.body, t.axis_point.map((x) => Math.round(x))]);
     expect(threads(ops)).toEqual([["Plate", [110, 10, 10]]]);
     must(ops.occurrence.move({ occurrence: "Motor:1", translate: [0, 5, 0], move_grounded: true }, meta(ops, "the motor along the plate's end")));
     expect(threads(ops)).toEqual([["Plate", [110, 15, 10]]]);
@@ -222,9 +222,9 @@ function motorAndHolder() {
 }
 
 /** What the log records for a step: the `decided` of its last op or amend entry (an amend's replaces the step's). */
-const decidedOf = (ops: PilotCadOps, stepId: string) =>
+const decidedOf = (ops: DesignOps, stepId: string) =>
   (ops.entries().filter((e) => (e.entry as { stepId?: string }).stepId === stepId).at(-1)?.entry as { decided?: Record<string, unknown> } | undefined)?.decided;
-const ownBox = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.bbox;
+const ownBox = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.bbox;
 
 describe("frames across components (A2 stage 2, frozen and captured)", () => {
   it("keeps a holder's sketch on the motor's face where it was in the holder when either part moves later", () => {
@@ -320,7 +320,7 @@ describe("frames across components (A2 stage 2, frozen and captured)", () => {
   it("freezes a parent's sketch on its child's face: only the root reads live", () => {
     // Value: upstream captures a face anchor for every author but the root (`author != 0`), a parent reading its child
     // included, so moving the child within the parent later leaves the parent's clip where it was.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const frame = must(ops.component.create({ name: "Frame" }, meta(ops, "frame component"))).component!;
     must(ops.component.create({ name: "Motor", parent: frame }, meta(ops, "a motor in the frame")));
     const housing = box(ops, 0, 0, 20, 20, 10, "Housing");
@@ -372,7 +372,7 @@ function twoMotors() {
 }
 
 /** A root sketch on the housing's top face (`path`: which motor), a 6 × 6 bracket on it, extruded 4. */
-function bracketOn(ops: PilotCadOps, housing: { extrude: string }, path?: string[]) {
+function bracketOn(ops: DesignOps, housing: { extrude: string }, path?: string[]) {
   const sk = must(ops.sketch.create({ plane: { face: { step: housing.extrude, role: "top" }, ...(path ? { path } : {}) } }, meta(ops, "bracket on a motor"))).feature;
   must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [8, 8] }, meta(ops, "bracket outline")));
   must(ops.sketch.finish({}, meta(ops, "bracket finish")));
@@ -423,7 +423,7 @@ describe("frames across components (A2 stage 3: placements, paths, picks)", () =
 
     const moved = must(ops.occurrence.reparent({ occurrence: "Motor:2", parent: "Rig" }, meta(ops, "the second motor into the rig")));
     expect([moved.feature, moved.occurrence, moved.warnings, moved.removed_bodies]).toEqual([copy, copy, [], []]);
-    const stands = (o: PilotCadOps, z: number) => {
+    const stands = (o: DesignOps, z: number) => {
       expect(o.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
       expect(o.foldedSteps().find((s) => s.stepId === onTop)!.params["plane"]).toEqual({ face: { step: housing.extrude, role: "top" }, path: [rig, copy] });
       expectBox(o, "Bracket", [102, 52, 10 + z], [108, 58, 14 + z]);
@@ -567,7 +567,7 @@ describe("frames across components (A2 stage 3: placements, paths, picks)", () =
   it("takes a component's first placement in the log, not the shallowest", () => {
     // Value: upstream component_transform goes through the component's first occurrence in the design's order: a later
     // copy into the root does not become the motor's frame, so a root bracket on the motor stays on the one in the frame.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const frame = must(ops.component.create({ name: "Frame" }, meta(ops, "frame component"))).component!;
     must(ops.occurrence.move({ occurrence: "Frame:1", translate: [0, 0, 50], move_grounded: true }, meta(ops, "lift the frame")));
     must(ops.component.create({ name: "Motor", parent: frame }, meta(ops, "a motor in the frame")));
@@ -597,8 +597,8 @@ const XZ_UP = { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] };
 
 /** The motor of movedMotor with what `draw` adds in it (a path, a profile) before it is moved 100 mm along x; the root
  *  active again. */
-function motorWith<T>(draw: (ops: PilotCadOps) => T) {
-  const ops = new PilotCadOps(kernel, solver);
+function motorWith<T>(draw: (ops: DesignOps) => T) {
+  const ops = new DesignOps(kernel, solver);
   must(ops.component.create({ name: "Motor" }, meta(ops, "motor component")));
   const made = draw(ops);
   must(ops.occurrence.move({ occurrence: "Motor:1", translate: [100, 0, 0], move_grounded: true }, meta(ops, "move the motor")));
@@ -607,7 +607,7 @@ function motorWith<T>(draw: (ops: PilotCadOps) => T) {
 }
 
 /** A finished sketch on `plane` with one polyline through `points`: its step id and its curves. */
-function polyline(ops: PilotCadOps, plane: unknown, points: [number, number][], closed = false): { sketch: string; curves: string[] } {
+function polyline(ops: DesignOps, plane: unknown, points: [number, number][], closed = false): { sketch: string; curves: string[] } {
   const sketch = must(ops.sketch.create({ plane: plane as "XY" }, meta(ops, "a sketch"))).feature;
   const l = must(ops.sketch.line({ points, ...(closed ? { closed } : {}) }, meta(ops, "a polyline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -663,7 +663,7 @@ describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
 
   it("cuts a component's body again when the component moves under a root coil, pipe, sweep, revolve or loft", () => {
     // Value: these steps kept what they had built when the body they cut moved: their memo keys left the placement out.
-    const tools: Record<string, (ops: PilotCadOps) => unknown> = {
+    const tools: Record<string, (ops: DesignOps) => unknown> = {
       coil: (ops) => must(ops.solid.coil({ base: [110, 10, 2], diameter: 8, section_size: 2, revolutions: 2, pitch: 3, operation: "cut", targets: ["Housing"] }, meta(ops, "a coil"))),
       pipe: (ops) => {
         const at = polyline(ops, { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, [[95, 10], [125, 10]]);
@@ -732,7 +732,7 @@ describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
     // Value: a coil reads another component's profile sketch as a sweep does (upstream constructor_profile_sketch): the
     // root's follows the motor, the holder's also keeps its place in the holder when the holder moves.
     const profile = () => motorWith((o) => ({ square: polyline(o, XZ_UP, [[10, -0.5], [11, -0.5], [11, 0.5], [10, 0.5]], true) }));
-    const zs = (o: PilotCadOps) => [world(o, "Coil").bbox.min[2], world(o, "Coil").bbox.max[2]];
+    const zs = (o: DesignOps) => [world(o, "Coil").bbox.min[2], world(o, "Coil").bbox.max[2]];
     const wound = 2 * 2 * Math.PI * 10.5;
     const { ops, square } = profile();
     must(ops.solid.coil({ sketch: square.sketch, base: [100, 0, 0], revolutions: 2, pitch: 3, name: "Coil" }, meta(ops, "a coil from the root")));
@@ -762,7 +762,7 @@ describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
 
 describe("a rebind to a face of a third component", () => {
   it("raises an extrude to that face where its component stands, and keeps it there when the component moves", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     // A component standing at height z, with a 40 x 30 x 20 box in it unless it is the one that holds the post.
     const part = (name: string, z: number) => {
       must(ops.component.create({ name, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, z] }, meta(ops, name)));
@@ -788,7 +788,7 @@ describe("a rebind to a face of a third component", () => {
   });
 
   it("is copied by Paste New with where that component stood, for an extrude's To face and a mirror's plane", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const wall = (name: string, x: number) => {
       must(ops.component.create({ name, transform: [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 50] }, meta(ops, name)));
       const { extrude } = box(ops, 0, 0, 10, 10, 10, `${name} box`);

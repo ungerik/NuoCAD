@@ -1,10 +1,10 @@
 // sketch.offset, ported from solidcraft's crates/engine/src/cmd/sketch_modify.rs (offset, offset_group, offset_side,
-// chain, chain_side) and crates/sketch/src/offset.rs (refresh_offsets), called through PilotCadOps as an agent would.
+// chain, chain_side) and crates/sketch/src/offset.rs (refresh_offsets), called through DesignOps as an agent would.
 // Expected values are upstream's, from crates/engine/src/cmd/sketch_modify_tests.rs at 578451de (test names cited).
 
 import { describe, expect, it, vi } from "vitest";
 import * as offsetModule from "../src/sketch/offset.js";
-import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult, type SketchView } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
@@ -17,13 +17,13 @@ vi.mock("../src/sketch/offset.js", async (importOriginal) => {
   return { ...actual, offsetValueEdit: vi.fn(actual.offsetValueEdit) };
 });
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps): SketchView => ops.sketches().at(-1)!;
+const view = (ops: DesignOps): SketchView => ops.sketches().at(-1)!;
 const at = (v: SketchView, id: string): Vec2 => v.points.find((p) => p.id === id)!.pos;
 const curveOf = (v: SketchView, id: string) => v.curves.find((c) => c.id === id)!;
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -574,7 +574,7 @@ describe("an offset takes no freedom from its sources", () => {
 
 describe("what other tools do with an offset", () => {
   /** A 40 × 30 rectangle at the origin and its copy 2 mm outside: l1…l4 and l5…l8. */
-  function framed(dimensioned = false): { ops: PilotCadOps; offset: OpResult } {
+  function framed(dimensioned = false): { ops: DesignOps; offset: OpResult } {
     const ops = open();
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
     if (dimensioned) {
@@ -799,7 +799,7 @@ describe("what other tools do with an offset", () => {
 // Value: protects=deleting a curve an offset follows (upstream e0c81dbd39, 88d156f2de) releases the offset and keeps its
 // copies where they stood as plain curves, by curve and by a point of it, with undo and redo agreeing; fails_when=the
 // delete refuses again (pruneOffsets' orphan check), the copies move or keep their fixed points, or a copy deleted with
-// its source leaves its distance dimension behind; why_new=NuoCAD refused this delete until b01cd951; seam=PilotCadOps
+// its source leaves its distance dimension behind; why_new=NuoCAD refused this delete until b01cd951; seam=DesignOps
 // sketch.delete; no_claim=Trim of a whole source, which upstream still refuses ("offset source vanished").
 describe("deleting a curve an offset follows (deleting_a_source_of_an_offset_keeps_the_copies_as_ordinary_curves)", () => {
   /** Every point of the copies and each round copy's radius, in order: where the copies stand. */
@@ -809,7 +809,7 @@ describe("deleting a curve an offset follows (deleting_a_source_of_an_offset_kee
       const pts = c.type === "circle" ? [c.center] : c.type === "arc" ? [c.center, c.start, c.end] : c.type === "line" ? [c.start, c.end] : [];
       return [...pts.flatMap((p) => at(v, p)), c.type === "circle" || c.type === "arc" ? (c as { r?: number }).r ?? dist(at(v, (c as { center: string }).center), at(v, (c as { start: string }).start)) : 0];
     });
-  const cases: [string, (ops: PilotCadOps) => void, number, boolean][] = [
+  const cases: [string, (ops: DesignOps) => void, number, boolean][] = [
     ["a chain of lines", (ops) => must(ops.sketch.line({ points: [[0, 0], [20, 0], [20, 10], [0, 10]], closed: true }, meta(ops, "a closed chain"))), 4, false],
     ["a line", (ops) => must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line"))), 1, false],
     ["a line by its end point", (ops) => must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line"))), 1, true],
@@ -871,7 +871,7 @@ describe("dragging an offset", () => {
 
 describe("a rounded convex outline's offset (offset_topology.rs)", () => {
   /** Upstream's rounded(r): a 76 × 66 outline with corners of radius r about (±37, ±32). */
-  function rounded(r: number): { ops: PilotCadOps; rect: OpResult } {
+  function rounded(r: number): { ops: DesignOps; rect: OpResult } {
     const ops = open();
     const rect = must(ops.sketch.rectangleRounded({ p0: [-37 - r, -32 - r], p1: [37 + r, 32 + r], radius: r }, meta(ops, "a rounded rectangle")));
     return { ops, rect };
@@ -930,7 +930,7 @@ describe("a rounded convex outline's offset (offset_topology.rs)", () => {
     expect(areas()).toBe(2);
     // Read back from the file, a corner arc still knows.
     must(ops.amend(o.feature, { construction: true, distance: 1.4 }, meta(ops, "a guide again")));
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => JSON.parse(JSON.stringify(e.entry))));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => JSON.parse(JSON.stringify(e.entry))));
     must(again.amend(o.feature, { distance: 0.5 }, meta(again, "0.5 in")));
     expect(view(again).offsets!.flatMap((x) => x.outputs.map((id) => curveOf(view(again), id).construction))).toEqual(Array(8).fill(true));
 
@@ -1030,7 +1030,7 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
 
   /** An R6 rounded rectangle offset 4 mm outside, its bottom side let go of the lower left corner arc, and that arc's other
    *  end dragged: the bottom side leaves the arc at an angle. */
-  function dragged(): { ops: PilotCadOps; made: readonly string[]; offset: string } {
+  function dragged(): { ops: DesignOps; made: readonly string[]; offset: string } {
     const ops = open();
     must(ops.sketch.rectangleRounded({ p0: [-39, -34], p1: [39, 34], radius: 6 }, meta(ops, "a rounded rectangle")));
     const o = must(ops.sketch.offset({ curves: ["l1"], distance: 4, side: [90, 90] }, meta(ops, "4 out")));
@@ -1041,7 +1041,7 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
     return { ops, made: o.created!.curves, offset: o.feature };
   }
   /** How far the ends of each copy of a line lie from it. */
-  const gaps = (ops: PilotCadOps): number[] => {
+  const gaps = (ops: DesignOps): number[] => {
     const v = view(ops), o = v.offsets![0]!;
     return o.sources.flatMap((s, i) => {
       const src = curveOf(v, s.curve), out = curveOf(v, o.roles![i]!.output);
@@ -1050,7 +1050,7 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
       return [out.start, out.end].map((p) => Math.abs((b[0] - a[0]) * (at(v, p)[1] - a[1]) - (b[1] - a[1]) * (at(v, p)[0] - a[0])) / dist(a, b));
     });
   };
-  const reopened = (ops: PilotCadOps, without?: string) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map(({ entry }) => {
+  const reopened = (ops: DesignOps, without?: string) => DesignOps.fromEntries(kernel, solver, ops.entries().map(({ entry }) => {
     const e = JSON.parse(JSON.stringify(entry)) as typeof entry & { decided?: Record<string, unknown> };
     if (without && e.decided) delete e.decided[without];
     return e;
@@ -1090,7 +1090,7 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
     // Held where it is, so the outline is still rounded all round when it is offset.
     const height = must(ops.sketch.dimension({ entities: ["origin", "p6"], type: "distance_y", value: 28 }, meta(ops, "the arc's end stays")));
     const offset = must(ops.sketch.offset({ curves: ["l1"], distance: 4, side: [100, 100] }, meta(ops, "4 out")));
-    const statusOf = (o: PilotCadOps) => o.getState().steps.find((x) => x.stepId === offset.feature)!.status;
+    const statusOf = (o: DesignOps) => o.getState().steps.find((x) => x.stepId === offset.feature)!.status;
     expect(view(ops).offsets![0]!.roles).toBeDefined();
     must(ops.amend(height.feature, { value: 27.6 }, meta(ops, "a corner")));
     expect(statusOf(ops)).toBe("ok");
@@ -1450,7 +1450,7 @@ describe("code-review fixes", () => {
 describe("code-review fixes, round 2", () => {
   /** A 76 × 66 rounded outline with corners of radius 3, its copy 1 in, the radius dimension deleted, and the drag that
    *  takes the first source corner arc to a tenth of its radius. */
-  function shrinkCorner(ops: PilotCadOps) {
+  function shrinkCorner(ops: DesignOps) {
     const roles = view(ops).offsets![0]!.roles!;
     const k = roles.findIndex((r) => r.kind === "arc");
     const copyArc = roles[k]!.output, source = view(ops).offsets![0]!.sources[k]!.curve;
@@ -1609,7 +1609,7 @@ describe("sketch.offset on a sketch moved to another plane", () => {
   ];
   for (const [name, where, mirror] of planes) {
     it(`keeps the copy of a projected face inside it, moved onto ${name}`, () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const { extrude } = box(ops);
       const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       const face = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face")));
@@ -1632,7 +1632,7 @@ describe("sketch.offset on a sketch moved to another plane", () => {
   // its inside (keepSide, NuoCAD's); fails_when=keepSide starts turning open chains (a divergence from upstream);
   // why_new=that TODOS item; seam=offset.ts placeOffsets → keepSide; no_claim=upstream's own result, read not run.
   it("keeps an open chain's copy on the side of its walk, as upstream, when Redefine turns the sketch over", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const face = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face")));
@@ -1665,7 +1665,7 @@ describe("sketch.offset on a sketch moved to another plane", () => {
   // why_new=found while fixing the case above; seam=offset.ts keepSide, rewalk; no_claim=none. Expected: the copy as it
   // was made, mirrored (y → −y), and the same regions (the rounded rectangle's 34 × 24 copy with radius 2 corners is
   // 816 − (4 − π)·4 = 812.566 mm²).
-  const outlines: [string, (ops: PilotCadOps) => void][] = [
+  const outlines: [string, (ops: DesignOps) => void][] = [
     ["a rounded rectangle", (ops) => void must(ops.sketch.rectangleRounded({ p0: [0, 0], p1: [40, 30], radius: 5 }, meta(ops, "the outline")))],
     ["three lines and an arc", (ops) => {
       must(ops.sketch.line({ points: [[0, 0], [40, 0], [40, 30]] }, meta(ops, "three sides")));
@@ -1676,7 +1676,7 @@ describe("sketch.offset on a sketch moved to another plane", () => {
   for (const [name, draw] of outlines) {
     it(`keeps the copy of ${name} projected inside it, on the plate's bottom face and XY turned over`, () => {
       for (const where of [(step: string) => ({ plane: { face: { step, role: "bottom" } } }), () => ({ plane: "XY", flip: true })]) {
-        const ops = new PilotCadOps(kernel, solver);
+        const ops = new DesignOps(kernel, solver);
         must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
         draw(ops);
         must(ops.sketch.finish({}, meta(ops, "done")));
@@ -1705,19 +1705,19 @@ describe("sketch.offset on a sketch moved to another plane", () => {
 // once that line has room for a copy rather than draw across the corner; fails_when=withoutOverrunLines goes (the offset is
 // refused as larger than the shape), a pick of the left-out line counts as unconsumed, or refuseRoomForLeftOut goes (the
 // amend to 0.3 mm lands with the copy's corner outside the outline); why_new=NuoCAD refused this offset at b01cd951;
-// seam=PilotCadOps sketch.offset and amend, refreshOffsets on the sketch's model; no_claim=open chains (upstream has no
+// seam=DesignOps sketch.offset and amend, refreshOffsets on the sketch's model; no_claim=open chains (upstream has no
 // test of one either).
 describe("an offset leaves out a short line its neighbours run over (offset_leaves_out_a_short_line_its_neighbours_run_over)", () => {
   /** Upstream's outline: a 62 × 48 rectangle with its top right corner cut off by 0.8 mm, l3 the 1.13 mm cut; not joined
    *  to the origin, so its corner there can be dragged as upstream's is. */
-  function outline(): PilotCadOps {
+  function outline(): DesignOps {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [62, 0], [62, 47.2], [61.2, 48], [0, 48]], closed: true, connect: false }, meta(ops, "the cut rectangle")));
     expect(view(ops).curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4", "l5"]);
     return ops;
   }
   /** The copies' distinct corners, sorted. */
-  const corners = (ops: PilotCadOps, made: readonly string[]): Vec2[] => {
+  const corners = (ops: DesignOps, made: readonly string[]): Vec2[] => {
     const v = view(ops), out: Vec2[] = [];
     for (const id of made) {
       const c = curveOf(v, id);
@@ -1792,27 +1792,27 @@ describe("an offset leaves out a short line its neighbours run over (offset_leav
 // a reference dimension turned driving, and the dimension deleted; a dimension that reads other geometry too (a free point
 // to a copy side) moves that geometry and leaves the source as drawn; fails_when=solvedOffsets reads no dimension (the
 // copy is held and the dimension refused as over-constraining) or reads every dimension on a copy (the point's dimension
-// moves the rectangle); why_new=NuoCAD refused this dimension at b01cd951; seam=PilotCadOps sketch.dimension, amend,
+// moves the rectangle); why_new=NuoCAD refused this dimension at b01cd951; seam=DesignOps sketch.dimension, amend,
 // toggle_driven, delete; no_claim=two arcs meeting tangent (those copies stay held, see solvedOffset).
 describe("an offset turns a fillet it uses up into a corner (offset_turns_a_fillet_it_uses_up_into_a_corner)", () => {
   const NO_ROOM = "an arc this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline";
   /** Upstream's L, 60 × 40 with 20 mm legs, its inside corner rounded by the arc a1 of radius 3. */
-  function outline(): PilotCadOps {
+  function outline(): DesignOps {
     const ops = open();
     must(ops.sketch.line({ points: [[20, 23], [20, 40], [0, 40], [0, 0], [60, 0], [60, 20], [23, 20]], connect: false }, meta(ops, "the L")));
     must(ops.sketch.arcCenterPoint({ center: [23, 23], start: [20, 23], end: [23, 20] }, meta(ops, "its round")));
     return ops;
   }
-  const offset = (ops: PilotCadOps, distance: number, side: Vec2 = [50, 35], pick = "l1") => ops.sketch.offset({ curves: [pick], distance, side: [side[0], side[1]], chain: true }, meta(ops, "the offset"));
+  const offset = (ops: DesignOps, distance: number, side: Vec2 = [50, 35], pick = "l1") => ops.sketch.offset({ curves: [pick], distance, side: [side[0], side[1]], chain: true }, meta(ops, "the offset"));
   /** How many of the copies end at `q`. */
-  const meetAt = (ops: PilotCadOps, made: readonly string[], q: Vec2): number => {
+  const meetAt = (ops: DesignOps, made: readonly string[], q: Vec2): number => {
     const v = view(ops);
     return made.filter((id) => {
       const c = curveOf(v, id);
       return (c.type === "line" || c.type === "arc") && [c.start, c.end].some((p) => dist(at(v, p), q) < 1e-9);
     }).length;
   };
-  const reopened = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(ops.entries().map(({ entry }) => entry))) as Parameters<typeof PilotCadOps.fromEntries>[2]);
+  const reopened = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(ops.entries().map(({ entry }) => entry))) as Parameters<typeof DesignOps.fromEntries>[2]);
 
   // The last pick is the round itself, the curve that is left out.
   for (const [d, pick] of [[3, "l1"], [4, "l1"], [6, "l1"], [6, "a1"]] as const) {
@@ -1954,7 +1954,7 @@ describe("an offset turns a fillet it uses up into a corner (offset_turns_a_fill
 
     const entries = JSON.parse(JSON.stringify(outlineWithOffset().entries().map(({ entry }) => entry))) as { command?: string; decided?: { sketch?: { offsets?: { leftOut?: unknown }[] } } }[];
     entries.find((e) => e.command === "sketch.offset")!.decided!.sketch!.offsets![0]!.leftOut = [7];
-    const damaged = PilotCadOps.fromEntries(kernel, solver, entries as unknown as Parameters<typeof PilotCadOps.fromEntries>[2]);
+    const damaged = DesignOps.fromEntries(kernel, solver, entries as unknown as Parameters<typeof DesignOps.fromEntries>[2]);
     expect(view(damaged).offsets ?? []).toHaveLength(0);
   });
   const outlineWithOffset = () => {
@@ -1981,7 +1981,7 @@ describe("a driving dimension on an offset's copy moves its source (an_offset_si
     return dist(at(v, c.start), at(v, c.end));
   };
   /** Upstream's start: a 65 × 94 rectangle about the origin offset 4 inside, its 94 deleted, one freedom left. */
-  function start(): PilotCadOps {
+  function start(): DesignOps {
     const ops = open();
     must(ops.sketch.rectangleCenter({ center: [0, 0], corner: [32.5, 47] }, meta(ops, "a rectangle")));
     must(ops.sketch.dimension({ entities: ["l1"], value: 65 }, meta(ops, "65 wide")));
@@ -1993,7 +1993,7 @@ describe("a driving dimension on an offset's copy moves its source (an_offset_si
     expect(view(ops).report.dof).toBe(1);
     return ops;
   }
-  const follows = (ops: PilotCadOps, inner: number) => {
+  const follows = (ops: DesignOps, inner: number) => {
     const v = view(ops);
     expect(len(v, "l8")).toBeCloseTo(inner, 9);
     expect(len(v, "l2")).toBeCloseTo(inner + 8, 9);
@@ -2093,7 +2093,7 @@ describe("a driving dimension on an offset's copy moves its source (an_offset_si
 // Upstream #33532 (offset_names_owning_sketch_when_given_curve_ids_from_another_sketch) and #36329.
 describe("an id of another sketch", () => {
   it("is refused by Offset and MidPoint with the sketches that have it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "BaseSketch" }, meta(ops, "the base")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));
     must(ops.sketch.finish({}, meta(ops, "done")));

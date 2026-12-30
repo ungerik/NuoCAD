@@ -3,23 +3,23 @@
 // solidcraft's own, measured with its CLI on the same bodies. A chamfer saved before NuoCAD had `corner` stays flat.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { SolidChamferParams } from "../src/ops/chamfer.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 type At = readonly [number, number, number];
-const newOps = () => new PilotCadOps(kernel, solver);
-const stepOf = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
-const facesOf = (ops: PilotCadOps, step: string) => stepOf(ops, step).topology!.faces;
-const volume = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
+const newOps = () => new DesignOps(kernel, solver);
+const stepOf = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
+const facesOf = (ops: DesignOps, step: string) => stepOf(ops, step).topology!.faces;
+const volume = (ops: DesignOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
 /** The edges of a step's body with their middles at the given places. */
-const near = (ops: PilotCadOps, step: string, at: readonly At[]) =>
+const near = (ops: DesignOps, step: string, at: readonly At[]) =>
   at.map((p) => {
     const e = stepOf(ops, step).topology!.edges.find((x) => Math.hypot(...x.midpoint.map((v, k) => v - p[k]!)) < 1e-6);
     if (!e) throw new Error(`no edge at ${p.join(", ")}`);
     return { step, role: e.role };
   });
-const chamfer = (ops: PilotCadOps, params: SolidChamferParams) => must(ops.solid.chamfer(params, meta(ops, "break the corner")));
+const chamfer = (ops: DesignOps, params: SolidChamferParams) => must(ops.solid.chamfer(params, meta(ops, "break the corner")));
 
 /** A closed outline on XY, extruded. */
 function prism(points: [number, number][], height: number) {
@@ -53,7 +53,7 @@ function halfDisc() {
 }
 
 describe("the corner where three chamfers meet", () => {
-  it.each<[string, () => { ops: PilotCadOps; body: string; base: string }, readonly At[] | "all", Omit<SolidChamferParams, "edges">, number, number]>([
+  it.each<[string, () => { ops: DesignOps; body: string; base: string }, readonly At[] | "all", Omit<SolidChamferParams, "edges">, number, number]>([
     ["a box corner", boxed, BOX_CORNER, { distance: 2 }, 24000 - 174, 9],
     ["a box corner, the word spelled the other way", boxed, BOX_CORNER, { distance: 2, corner: "miter" }, 24000 - 174, 9],
     ["a box corner cut flat", boxed, BOX_CORNER, { distance: 2, corner: "chamfer" }, 24000 - 524 / 3, 10],
@@ -82,7 +82,7 @@ describe("the corner where three chamfers meet", () => {
   // Two distances, the same with flip, 30 and 60 degrees: at a corner with inner and outer edges OCCT's facet is warped.
   // The round side is without the angles, which one chamfer beside a round wall already measures otherwise (TODOS.md).
   const PRISM_CORNER: readonly At[] = [[20, 0, 20], [0, 0, 10], [5, 15, 20]];
-  it.each<[string, () => { ops: PilotCadOps; body: string; base: string }, readonly At[], number, readonly number[]]>([
+  it.each<[string, () => { ops: DesignOps; body: string; base: string }, readonly At[], number, readonly number[]]>([
     ["an L's inner corner", () => prism(L_OUTLINE, 20), L_CORNER, 11, [23925.2, 23927.2, 23973.870377224004, 23911.56326715887]],
     ["the foot of a block's corner", () => stepped(40, 10, { size: [20, 20], from: 10, operation: "join" }), [[20, 10, 10], [10, 20, 10], [10, 10, 15]], 14, [20104.8, 20102.8, 20037.67662815979, 20123.077748992513]],
     ["the bottom corner of a pocket", () => stepped(30, 20, { size: [20, 10], from: 10, operation: "cut" }), [[20, 10, 10], [10, 15, 10], [10, 10, 15]], 14, [22108.8, 22108.8, 22043.477765441232, 22124.481160836855]],
@@ -150,7 +150,7 @@ describe("the corner where three chamfers meet", () => {
       const { decided: _, ...rest } = x;
       return (Object.keys(decided).length ? { ...rest, decided } : rest) as typeof x;
     });
-    const ops = PilotCadOps.fromEntries(kernel, solver, entries);
+    const ops = DesignOps.fromEntries(kernel, solver, entries);
     const shown = () => ops.foldedSteps().find((s) => s.stepId === c)!;
     expectClose(volume(ops, "Box"), 24000 - 524 / 3, 1e-6);
     expect(shown().flatCorners).toBe(true);

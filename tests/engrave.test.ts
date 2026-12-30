@@ -1,10 +1,10 @@
 // solid.engrave: NuoCAD's own command (upstream solidcraft has none at 0d753a903ace19a2d8c0ddee6f98d845df70b223), called
-// through PilotCadOps as an agent calls it. A groove along sketch curves cut by a tool turning about the face normal; the
+// through DesignOps as an agent calls it. A groove along sketch curves cut by a tool turning about the face normal; the
 // volumes it removes are checked against closed forms: the tool's cross-section area times the path length, plus the
 // tool's solid of revolution split over the path's ends and corners (Pappus for the closed circle).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 import fs from "node:fs";
@@ -15,14 +15,14 @@ import { describeCommand } from "../src/runtime/commands.js";
 
 const REL = 1e-6;
 const close = (got: number, want: number, rel = REL) => expect(Math.abs(got - want)).toBeLessThanOrEqual(rel * Math.max(1, Math.abs(want)));
-const volumeOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3!;
-const engrave = (ops: PilotCadOps, params: Record<string, unknown>, intent = "engrave") => ops.execute("solid.engrave", params, meta(ops, intent));
+const volumeOf = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3!;
+const engrave = (ops: DesignOps, params: Record<string, unknown>, intent = "engrave") => ops.execute("solid.engrave", params, meta(ops, intent));
 const landed = (r: OpResult) => expect(r.evaluation.status).toBe("ok");
 const BLOCK = 40 * 30 * 10;
 
 /** The box Block, 40 × 30 × 10, and a sketch Path on its top face drawn by `draw`. */
-function blockPath(draw: (ops: PilotCadOps) => void, onFace = true) {
-  const ops = new PilotCadOps(kernel, solver);
+function blockPath(draw: (ops: DesignOps) => void, onFace = true) {
+  const ops = new DesignOps(kernel, solver);
   const block = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
   const plane = onFace ? { face: { step: block.feature, role: "top" } } : { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] };
   const path = must(ops.sketch.create({ plane, name: "Path" } as never, meta(ops, "the groove's sketch")));
@@ -30,14 +30,14 @@ function blockPath(draw: (ops: PilotCadOps) => void, onFace = true) {
   must(ops.sketch.finish({}, meta(ops, "done")));
   return { ops, block, path };
 }
-const line = (ops: PilotCadOps, points: [number, number][]) => must(ops.sketch.line({ points }, meta(ops, "a line")));
+const line = (ops: DesignOps, points: [number, number][]) => must(ops.sketch.line({ points }, meta(ops, "a line")));
 
 /** The V's numbers: half width w at the face, cross-section area, the cone at an end. */
 const V90 = { shape: "v", angle: 90, depth: 2 } as const;
 const W = 2, A = 4, CONE = (Math.PI * W * W * 2) / 3;
-const removed = (ops: PilotCadOps) => BLOCK - volumeOf(ops, "Block");
-const steps = (ops: PilotCadOps) => ops.getState().steps.filter((s) => s.command === "solid.engrave");
-const bodies = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name);
+const removed = (ops: DesignOps) => BLOCK - volumeOf(ops, "Block");
+const steps = (ops: DesignOps) => ops.getState().steps.filter((s) => s.command === "solid.engrave");
+const bodies = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name);
 
 /** The length of a plane curve given by its derivative over [0, 1] (Simpson, 4000 steps). */
 function lengthOf(d: (t: number) => [number, number], n = 4000): number {
@@ -151,7 +151,7 @@ describe("solid.engrave", () => {
   // face's, or a curve off the face lands; why_new=new command; seam=replay engrave (face), cadops embossFace;
   // no_claim=curved faces (refused below).
   it("engraves a picked flat face and refuses curves off it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const block = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
     const path = must(ops.sketch.create({ plane: { origin: [0, 0, 15], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Above" } as never, meta(ops, "above the block")));
     line(ops, [[5, 15], [35, 15]]);
@@ -215,7 +215,7 @@ describe("solid.engrave", () => {
     }
     expect(steps(deep.ops)).toEqual([]);
 
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "the can's sketch")));
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 20 }, meta(ops, "the can")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -242,7 +242,7 @@ describe("solid.engrave", () => {
     landed(must(engrave(guide.ops, { sketch: guide.path.feature, tool: V90 })));
     close(removed(guide.ops), A * 30 + CONE);
 
-    const empty = new PilotCadOps(kernel, solver);
+    const empty = new DesignOps(kernel, solver);
     const alone = must(empty.sketch.create({ plane: "XY" }, meta(empty, "a sketch"))).feature;
     line(empty, [[0, 0], [10, 0]]);
     must(empty.sketch.finish({}, meta(empty, "done")));
@@ -269,7 +269,7 @@ describe("solid.engrave", () => {
   // its body's step, survives a rename of its body (bound by maker), its own amend (tool, curves) rebuilds or is refused
   // as the call is, and a fresh replay of the log builds the same body; fails_when=the memo key misses the sketch, the
   // target is bound by name, or the log lacks what a replay needs; why_new=new command; seam=cadops amendError/
-  // amendDecision, replay engrave memo key, PilotCadOps.fromEntries; no_claim=resolve of a lost face (emboss's tests).
+  // amendDecision, replay engrave memo key, DesignOps.fromEntries; no_claim=resolve of a lost face (emboss's tests).
   it("follows amends and renames, and replays from the log", () => {
     const { ops, block, path } = blockPath((o) => {
       line(o, [[5, 15], [35, 15]]);
@@ -289,7 +289,7 @@ describe("solid.engrave", () => {
     expect(refused(ops.amend(r.feature, { tool: { shape: "flat", diameter: 2, depth: 0 } }, meta(ops, "no depth")), "BadParams").context["pointer"]).toBe("/tool/depth");
     must(ops.amend(block.feature, { distance: 20 }, meta(ops, "a taller block")));
     close(removedFrom("Base", 2 * BLOCK), 2 * (2 * 30 + Math.PI));
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.getState().steps.find((s) => s.stepId === r.feature)!.status).toBe("ok");
     close(volumeOf(fresh, "Base"), volumeOf(ops, "Base"));
   });

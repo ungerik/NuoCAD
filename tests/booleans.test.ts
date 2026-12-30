@@ -1,10 +1,10 @@
 // solid.combine and solid.extrude's join, cut and intersect (upstream crates/engine/src/cmd/features.rs combine and
 // extrude_from, crates/doc/src/eval.rs Combine and apply_traced_with, at 54dafd856a4ca349dfce7ece7446447405a3a761), called
-// through PilotCadOps as an agent calls them. The volumes are oracle 13's analytic values (tests/oracle/13-combine-join):
+// through DesignOps as an agent calls them. The volumes are oracle 13's analytic values (tests/oracle/13-combine-join):
 // box [0,40]² × [0,20] and a cylinder r 12 at (40, 20), z 0..40, half of it inside the box below z 20.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
 import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
 
@@ -18,7 +18,7 @@ const close = (got: number, want: number) => expect(Math.abs(got - want)).toBeLe
 
 /** Oracle 13's two bodies: A (the box) and B (the cylinder, at `center`), each a new body. */
 function twoBodies(center: [number, number] = [40, 20]) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const a = box(ops, { p1: [40, 40], distance: 20, name: "A" }).extrude;
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "the cylinder's sketch")));
   must(ops.sketch.circleCenter({ center, radius: 12 }, meta(ops, "the cylinder")));
@@ -28,9 +28,9 @@ function twoBodies(center: [number, number] = [40, 20]) {
 }
 
 /** The op entry of a step as the log holds it. */
-const decidedOf = (ops: PilotCadOps, step: string) => ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === step);
+const decidedOf = (ops: DesignOps, step: string) => ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === step);
 
-const volumes = (ops: PilotCadOps) => Object.fromEntries(ops.getState().bodies.map((b) => [b.name, b.measures.volume_mm3]));
+const volumes = (ops: DesignOps) => Object.fromEntries(ops.getState().bodies.map((b) => [b.name, b.measures.volume_mm3]));
 
 describe("solid.combine", () => {
   // Value: protects=a combine join fuses the tool into the target, removes the tool, and names each face after the body it
@@ -52,7 +52,7 @@ describe("solid.combine", () => {
   // under the name it had. Here they are the target's, those whose wall it has.
   it("keeps the threads of the tools a join or an intersect uses up", () => {
     const threads = (operation: "join" | "cut" | "intersect", x: number, more: { keep_tools?: boolean; modeled?: boolean; a?: number; twice?: boolean } = {}) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const run = (command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
       const tap = (at: number, name: string) => run("solid.hole", { position: [at, 10, 10], direction: [0, 0, -1], thread: "M6x1", targets: [name], ...(more.modeled ? { modeled: true } : {}) });
       run("solid.box", { length: more.a ?? 20, width: 20, height: 10, corner: [0, 0, 0], name: "A" });
@@ -88,7 +88,7 @@ describe("solid.combine", () => {
   // (decided.target, decided.tools), so renaming the target's extrude keeps the combine, and an amend of an earlier step
   // replays it on the new shape, as does a fresh replay of the log; fails_when=the combine reads bodies by name only (the
   // rename fails it) or keeps the old shape (memo keyed without its inputs); why_new=no step named another's body;
-  // seam=cadops combineDecision, replay namedBody, PilotCadOps.fromEntries; no_claim=upstream, which binds by name.
+  // seam=cadops combineDecision, replay namedBody, DesignOps.fromEntries; no_claim=upstream, which binds by name.
   it("follows its bodies through a rename and an amend, and replays from the log", () => {
     const { ops, a } = twoBodies();
     const c = must(ops.solid.combine({ target: "A", tools: ["B"] }, meta(ops, "join")));
@@ -100,7 +100,7 @@ describe("solid.combine", () => {
     // Box 40 × 40 × 10 and the cylinder: its half inside the box is 10 tall now.
     const want = 40 * 40 * 10 + CYL - (Math.PI * 144 * 10) / 2;
     close(volumes(ops)["Base"]!, want);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(Object.keys(volumes(fresh))).toEqual(["Base"]);
     close(volumes(fresh)["Base"]!, want);
   });
@@ -148,7 +148,7 @@ describe("solid.extrude join, cut and intersect", () => {
   // own or joins every body; why_new=extrude made new bodies only; seam=cadops targetsDecision, replay extrudeScope;
   // no_claim=bodies hidden in the UI (upstream skips hidden ones; NuoCAD's hiding is the UI's alone).
   it("joins the body its sketch is on, and names the boss's faces by the plate and the join", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const plate = box(ops, { p1: [40, 40], distance: 20, name: "Plate" }).extrude;
     must(ops.sketch.create({ plane: { face: { step: plate.feature, role: "top" } } }, meta(ops, "on the top")));
     must(ops.sketch.circleCenter({ center: [20, 20], radius: 5 }, meta(ops, "boss")));
@@ -184,7 +184,7 @@ describe("solid.extrude join, cut and intersect", () => {
 
   // Upstream eval_cost_tests.rs 8386 ("thread on absorbed B must move to A").
   it("gives the threads of a body it joins to another to that one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
     const block = (name: string, x: number) => {
       run("solid.box", { length: 20, width: 20, height: 10, corner: [x, 0, 0], name });
@@ -266,7 +266,7 @@ describe("solid.extrude join, cut and intersect", () => {
   // material a 4 mm square or cube, inside it or standing 3 mm out of its top.
   it.each(["solid.box", "solid.cylinder", "solid.extrude", "solid.combine"])("says that a %s wholly inside the body adds no material", (command) => {
     for (const inside of [true, false]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
       run("solid.box", { length: 10, width: 10, height: 10, name: "Base" });
       const z = inside ? 3 : 7;
@@ -293,7 +293,7 @@ describe("solid.extrude join, cut and intersect", () => {
   // An extrude pushed down from the body's own top shares faces with it, and still adds nothing (upstream
   // inward_face_joins_preserve_the_existing_box).
   it("says that a join pushed into the face it starts on adds no material", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const plate = box(ops, { p1: [40, 40], distance: 20, name: "Plate" }).extrude;
     must(ops.sketch.create({ plane: { face: { step: plate.feature, role: "top" } } }, meta(ops, "on the top")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "at its corner")));
@@ -306,7 +306,7 @@ describe("solid.extrude join, cut and intersect", () => {
   // and a hole wider than the part (#10702).
   it("says which bodies a cut takes away whole", () => {
     for (const keep_tools of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.execute("solid.box", { corner: [2, 2, 2], length: 4, width: 4, height: 4, name: "Small" }, meta(ops, "small")));
       must(ops.execute("solid.box", { length: 10, width: 10, height: 10, name: "Big" }, meta(ops, "big")));
       const r = must(ops.solid.combine({ target: "Small", tools: ["Big"], operation: "cut", keep_tools }, meta(ops, "cut all of it")));
@@ -325,14 +325,14 @@ describe("solid.extrude join, cut and intersect", () => {
 
   // Upstream extruding_a_profile_with_no_area_warns (#34705), its 70 mm triangle as the solver would leave it.
   it("warns of a profile with next to no area, and not of a thin strip or a real triangle", () => {
-    const warned = (draw: (ops: PilotCadOps) => void, params: Record<string, unknown> = {}) => {
-      const ops = new PilotCadOps(kernel, solver);
+    const warned = (draw: (ops: DesignOps) => void, params: Record<string, unknown> = {}) => {
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       draw(ops);
       must(ops.sketch.finish({}, meta(ops, "done")));
       return must(ops.execute("solid.extrude", { distance: 10, name: "A", ...params }, meta(ops, "extrude"))).warnings.filter((w) => w.includes("next to no area"));
     };
-    const triangle = (tip: [number, number]) => (ops: PilotCadOps) => void must(ops.sketch.line({ points: [[0, 0], [70, 0], tip], closed: true }, meta(ops, "a triangle")));
+    const triangle = (tip: [number, number]) => (ops: DesignOps) => void must(ops.sketch.line({ points: [[0, 0], [70, 0], tip], closed: true }, meta(ops, "a triangle")));
     const NOTE = "A profile of the sketch has next to no area (its sides lie almost on a line), so the extrude makes only a sliver of it. Check the sketch's dimensions: the two shorter sides of a triangle must add up to more than the longest side.";
     expect(warned(triangle([40, 0.0004]))).toEqual([NOTE]);
     for (const profiles of ["all", [0]]) expect(warned(triangle([40, 0.0004]), { profiles })).toEqual([NOTE]);
@@ -365,7 +365,7 @@ describe("solid.extrude join, cut and intersect", () => {
   // in the design, an unknown target; fails_when=a refusal lands a step; why_new=new keys; seam=paramsError, the extrude
   // method; no_claim=hostile values (hostile-params.test.ts).
   it("refuses what it does not port", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "s")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "r")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -382,7 +382,7 @@ describe("solid.extrude join, cut and intersect", () => {
 
 describe("booleans after review", () => {
   /** A rectangle sketched on XY, finished. */
-  const rectOnXY = (ops: PilotCadOps, p0: [number, number], p1: [number, number]) => {
+  const rectOnXY = (ops: DesignOps, p0: [number, number], p1: [number, number]) => {
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "a rectangle")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -497,7 +497,7 @@ describe("booleans after review", () => {
     let text = JSON.stringify(ops.entries().map((e) => e.entry));
     const ids = [...new Set(ops.entries().map((e) => ("stepId" in e.entry ? e.entry.stepId : undefined)).filter((x): x is string => typeof x === "string"))];
     ids.forEach((id, i) => (text = text.split(id).join(`s${i + 1}`)));
-    const fresh = PilotCadOps.fromEntries(kernel, solver, JSON.parse(text));
+    const fresh = DesignOps.fromEntries(kernel, solver, JSON.parse(text));
     const combine = fresh.getState().steps.find((s) => s.command === "solid.combine")!;
     expect(combine.status).toBe("ok");
     const roles = combine.topology!.faces.map((f) => f.role);
@@ -525,7 +525,7 @@ describe("booleans after review", () => {
   // re-validates the unchanged target by its stale pre-rename name or combineDecision drops decided.target;
   // why_new=pre-landing review; seam=cadops amendError, combineBodiesError, combineDecision, targetsDecision; no_claim=none.
   it("amends combine tools and extrude targets after a body rename, and refuses a renamed self-tool", () => {
-    const latestOf = (o: PilotCadOps, step: string) => [...o.entries()].reverse().map((e) => e.entry).find((e) => (e.kind === "op" || e.kind === "amend") && e.stepId === step);
+    const latestOf = (o: DesignOps, step: string) => [...o.entries()].reverse().map((e) => e.entry).find((e) => (e.kind === "op" || e.kind === "amend") && e.stepId === step);
     const { ops, a, b } = twoBodies();
     const c = box(ops, { p0: [0, 30], p1: [20, 50], distance: 20, name: "C" }).extrude;
     const comb = must(ops.solid.combine({ target: "A", tools: ["B"] }, meta(ops, "join B")));
@@ -658,7 +658,7 @@ describe("booleans after review", () => {
   // name no later extrude on the path holds; fails_when=it mints Body<n> that a later extrude was given, and that extrude
   // fails; why_new=/gstack-ship review (red team); seam=replay freshName; no_claim=the minted name itself.
   it("names a body a join makes on replay without taking a later extrude's name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const base = box(ops, { p1: [40, 40], distance: 20, name: "Box" }).extrude;
     rectOnXY(ops, [10, 10], [20, 20]);
     must(ops.solid.extrude({ distance: 30, operation: "join" }, meta(ops, "a boss on Box")));
@@ -673,7 +673,7 @@ describe("booleans after review", () => {
     rectOnXY(ops, [100, 0], [105, 5]);
     const cut = must(ops.solid.extrude({ distance: 2, operation: "cut", targets: ["Body1"] }, meta(ops, "a notch")));
     const entries = ops.entries().map((e) => e.entry).map((e) => (e.kind === "op" && e.stepId === cut.feature ? { ...e, params: { ...e.params, name: "Body2" } } : e));
-    expect(Object.keys(volumes(PilotCadOps.fromEntries(kernel, solver, entries))).sort()).toEqual(["Body1", "Body2"]);
+    expect(Object.keys(volumes(DesignOps.fromEntries(kernel, solver, entries))).sort()).toEqual(["Body1", "Body2"]);
   });
 
   // Value: protects=a role holding a position number with more than one #n after it, or inside a round's name, is refused
@@ -693,7 +693,7 @@ describe("booleans after review", () => {
       topology: (b) => kernel.topology(b),
       tessellate: (b, p, t) => kernel.tessellate(b, p, t),
     };
-    const ops = new PilotCadOps(unexplained, solver);
+    const ops = new DesignOps(unexplained, solver);
     const a = box(ops, { p1: [40, 40], distance: 20, name: "A" }).extrude;
     const f = must(ops.solid.fillet({ edges: [{ step: a.feature, role: "side:l1|side:l2" }], radius: 3 }, meta(ops, "round a corner")));
     const numbered = f.faces!.find((x) => x.role.endsWith("#2#2"))!;

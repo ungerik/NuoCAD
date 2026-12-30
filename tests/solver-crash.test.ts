@@ -11,7 +11,7 @@ import { readReproduction, SketchKernel, type Instantiate } from "../src/kernel/
 import type { Sketch } from "../src/kernel/generated/sketch.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers } from "../src/lib/mcp-server.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { serveLoading, type WorkerScope } from "../src/runtime/answer.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -44,7 +44,7 @@ async function fragile(instantiate?: Instantiate, on: (sketch: Sketch) => boolea
 
 /** A design with an open sketch of one slanted line. */
 function drawing(solver: KernelSolver) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   const line = must(ops.execute("sketch.line", { points: [[0, 0], [30, 4]] }, meta(ops, "a line"))).created!.curves[0]!;
   return { ops, line, at: () => ops.sketches()[0]!.points.map((p) => p.pos) };
@@ -75,7 +75,7 @@ describe("a crash of the sketch solver", () => {
     const other = must(ops.execute("sketch.line", { points: [[0, 0], [30, 4]] }, meta(ops, "a line"))).created!.curves[0]!;
     must(ops.execute("sketch.constraint.horizontal_vertical", { line: other, mode: "horizontal" }, meta(ops, "level")));
     crashes.due = 1;
-    const opened = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const opened = DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
     expect(solver.crash).toMatchObject({ count: 1 });
     const failed = opened.getState().steps.filter((s) => s.status === "failed");
     expect(failed.length).toBeLessThanOrEqual(1);

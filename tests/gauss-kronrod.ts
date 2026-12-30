@@ -1,12 +1,12 @@
 // OCCT's own integration through replicad, a measure apart from the kernel under test.
 
 import { getOC } from "replicad";
-import type { PilotCadOps } from "../src/ops/cadops.js";
+import type { DesignOps } from "../src/ops/cadops.js";
 import type { ReplayState } from "../src/ops/replay.js";
 
 /** Body `name`'s volume and centre of mass by OCCT's Gauss–Kronrod integration run to 1e-12, apart from the kernel's
  *  own choice of integration (volumeProperties): the reference a body's measures are checked against. */
-export function gaussKronrod(ops: PilotCadOps, name: string): { volume: number; centre: [number, number, number] } {
+export function gaussKronrod(ops: DesignOps, name: string): { volume: number; centre: [number, number, number] } {
   const body = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!.body as unknown as { shape: { wrapped: unknown } };
   const o = getOC() as unknown as {
     GProp_GProps: new () => { Mass(): number; CentreOfMass(): { X(): number; Y(): number; Z(): number; delete(): void }; delete(): void };

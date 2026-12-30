@@ -55,7 +55,7 @@ import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
 import viteConfig, { lgplSources, sourceOffer } from "../vite.config.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { serializeLog } from "../src/log/file.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
@@ -97,8 +97,8 @@ describe("sketch snapping", () => {
 // Ported from ui-egui drag_snap.rs's tests: the same sketches and cursor positions, at 0.1 mm per pixel.
 describe("sketch drag snapping", () => {
   /** An open sketch drawn through the ops, as the app shows it. */
-  function drawn(draw: (ops: PilotCadOps) => void): SketchView {
-    const ops = new PilotCadOps(kernel, solver);
+  function drawn(draw: (ops: DesignOps) => void): SketchView {
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     draw(ops);
     return ops.sketches().at(-1)!;
@@ -894,7 +894,7 @@ describe("another client of the runtime", () => {
 
   /** The log of a design with a box A of `length`: two of them are at one revision, each with a body A. */
   const design = (length: number) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = ops.execute("solid.box", { length, width: 10, height: 10, name: "A" }, { intent: "a cube", expected_revision: 0, operationId: `cube ${length}` });
     if (!r.ok) throw new Error(r.error.what);
     return serializeLog(ops.entries(), new Date(0).toISOString());
@@ -4043,7 +4043,7 @@ describe("the CREATE tools ported from 122f1135", () => {
     expect(ellipseOutline([0, 0], [10, 0], [12, 3])).toBeNull();
     expect(previewPolylines("sketch.ellipse", [[0, 0], [10, 0]], [12, 3])).toEqual([]);
     // Snapping: the ellipse offers On, the spline's curve nothing (its points snap as points).
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
     must(ops.sketch.splineFitPoint({ points: [[20, 0], [30, 10], [40, 0]], connect: false }, meta(ops, "a spline")));
@@ -4662,21 +4662,21 @@ describe("an amend that sends an older default extrude back as the default", () 
   // names no profiles but recorded {curves} regions (a log written before defaults recorded the "nested" rule) decides
   // afresh when an amend sends profiles: null, as Edit Extrude does for a default, so it records the rule and follows Edit
   // Sketch; an amend that leaves profiles out keeps the regions it recorded; fails_when=the amend reads null as unchanged
-  // and keeps the old regions; why_new=found by the /ship review of the sketcher port; seam=PilotCadOps.fromEntries with
+  // and keeps the old regions; why_new=found by the /ship review of the sketcher port; seam=DesignOps.fromEntries with
   // the extrude's record rewritten as an older log wrote it; no_claim=reading an older log file.
   it("records the default rule for profiles: null and keeps the old regions otherwise", () => {
-    const fresh = new PilotCadOps(kernel, solver);
+    const fresh = new DesignOps(kernel, solver);
     const sk = must(fresh.sketch.create({ plane: "XY" }, meta(fresh, "a sketch"))).feature;
     must(fresh.execute("sketch.rectangle.two_point", { sketch: sk, p0: [0, 0], p1: [40, 30] }, meta(fresh, "a plate")));
     must(fresh.sketch.finish({ sketch: sk }, meta(fresh, "done")));
     const made = must(fresh.solid.extrude({ sketch: sk, distance: 10 }, meta(fresh, "the default"))).feature;
     const older = fresh.entries().map(({ entry: x }) => (x.kind === "op" && x.stepId === made ? { ...x, decided: { profiles: [{ curves: ["l1", "l2", "l3", "l4"] }] } } : x));
-    const nested = (ops: PilotCadOps) => ops.foldedSteps().find((x) => x.stepId === made)!.nested;
-    const kept = PilotCadOps.fromEntries(kernel, solver, older);
+    const nested = (ops: DesignOps) => ops.foldedSteps().find((x) => x.stepId === made)!.nested;
+    const kept = DesignOps.fromEntries(kernel, solver, older);
     expect(nested(kept)).toBeUndefined();
     must(kept.amend(made, { distance: 12 }, meta(kept, "thicker")));
     expect(nested(kept)).toBeUndefined(); // profiles left out: the recorded regions stay
-    const asDefault = PilotCadOps.fromEntries(kernel, solver, older);
+    const asDefault = DesignOps.fromEntries(kernel, solver, older);
     must(asDefault.amend(made, { distance: 12, extent: null, direction: null, profiles: null }, meta(asDefault, "thicker, from Edit Extrude")));
     expect(nested(asDefault)).toBe(true);
     expect(asDefault.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(40 * 30 * 12, 6);
@@ -6134,7 +6134,7 @@ describe("the sketch pattern dialogs", () => {
   // centre flag, or patternGlyphs puts the glyph elsewhere; why_new=only the circular edit was opened; seam=none;
   // no_claim=direction lines picked in the dialog.
   it("opens a rectangular pattern with its Flip and Center, and OK unchanged moves nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.circleCenter({ center: [5, 5], radius: 2 }, meta(ops, "a hole")));
     must(ops.sketch.patternRectangular({ entities: ["c1"], count: 3, spacing: 10, alignment: "left", count2: 3, spacing2: 8, alignment2: "center", reversed2: true }, meta(ops, "a grid")));

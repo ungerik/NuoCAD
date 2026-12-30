@@ -8,7 +8,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops";
+import { DesignOps } from "../src/ops/cadops";
 import { newDesign, openHandedOver, saveDesign, setFileIO } from "../src/ui/file";
 import { breakLink, linkNotice, linkStates, noticeLinksOnOpen, openUpdateLinks, pruneLinkHandles, readAtText, refreshLinks, relinkLink, setLinkHandles, TAB, tickedLinks, updateLinks, useLinks, type LinkHandle, type LinkHost, type LinkOutcome, type LinkView } from "../src/ui/links";
 import { readLink } from "../src/ui/linkHandles";
@@ -59,8 +59,8 @@ async function until(pred: () => boolean, what: string): Promise<void> {
 }
 
 /** A design exported as a STEP file at a fixed time, so the same design gives the same bytes. */
-function stepOf(build: (ops: PilotCadOps) => void): Uint8Array {
-  const src = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
+function stepOf(build: (ops: DesignOps) => void): Uint8Array {
+  const src = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
   build(src);
   return new TextEncoder().encode(must(src.file.exportStep({ name: "Fixture" })).data);
 }

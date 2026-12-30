@@ -3,24 +3,24 @@
 // a and b along an edge of length L between square faces takes a·b·L/2 off.
 
 import { describe, expect, it } from "vitest";
-import { MAX_FILLET_REFS, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, MAX_FILLET_REFS } from "../src/ops/cadops.js";
 import { firstFaces, type ChainEdge } from "../src/kernel/chamferSides.js";
 import type { SolidChamferParams } from "../src/ops/chamfer.js";
 import type { EntityRef } from "../src/log/document.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const BOX_V = 40 * 30 * 20;
-const newOps = () => new PilotCadOps(kernel, solver);
-const volume = (ops: PilotCadOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
-const chamfer = (ops: PilotCadOps, params: SolidChamferParams) => ops.solid.chamfer(params, meta(ops, "break the edge"));
-const topologyOf = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!;
+const newOps = () => new DesignOps(kernel, solver);
+const volume = (ops: DesignOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
+const chamfer = (ops: DesignOps, params: SolidChamferParams) => ops.solid.chamfer(params, meta(ops, "break the edge"));
+const topologyOf = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!;
 /** The edge between two faces of a step, whichever way round its role names them. */
-const edge = (ops: PilotCadOps, step: string, a: string, b: string): { step: string; role: string } => {
+const edge = (ops: DesignOps, step: string, a: string, b: string): { step: string; role: string } => {
   const e = topologyOf(ops, step).edges.find((x) => x.role === `${a}|${b}` || x.role === `${b}|${a}`);
   if (!e) throw new Error(`no edge ${a}|${b} among ${topologyOf(ops, step).edges.map((x) => x.role).join(", ")}`);
   return { step, role: e.role };
 };
-const normalOf = (ops: PilotCadOps, step: string, role: string) => topologyOf(ops, step).faces.find((f) => f.role === role)?.normal ?? null;
+const normalOf = (ops: DesignOps, step: string, role: string) => topologyOf(ops, step).faces.find((f) => f.role === role)?.normal ?? null;
 const unit = (v: number[]) => v.map((x) => x / Math.hypot(...v));
 
 function boxed() {
@@ -30,7 +30,7 @@ function boxed() {
 }
 
 /** Cuts what `draw` sketches on XY out of the targets, `depth` up from the bottom; the cut's step. */
-function cut(ops: PilotCadOps, draw: () => ReturnType<PilotCadOps["sketch"]["finish"]>, depth: number, targets = ["Box"]): string {
+function cut(ops: DesignOps, draw: () => ReturnType<DesignOps["sketch"]["finish"]>, depth: number, targets = ["Box"]): string {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch to cut")));
   must(draw());
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -324,13 +324,13 @@ describe("solid.chamfer on an edge a later step changed", () => {
   });
 
   /** Joins a block standing on XY to the box. */
-  const join = (ops: PilotCadOps, p0: [number, number], p1: [number, number], height = 20) => {
+  const join = (ops: DesignOps, p0: [number, number], p1: [number, number], height = 20) => {
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a block")));
     must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "its outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: height, operation: "join", targets: ["Box"] }, meta(ops, "joined")));
   };
-  const slot = (ops: PilotCadOps, from: number, to: number) => cut(ops, () => ops.sketch.rectangleTwoPoint({ p0: [from, 0], p1: [to, 5] }, meta(ops, "a slot")), 20);
+  const slot = (ops: DesignOps, from: number, to: number) => cut(ops, () => ops.sketch.rectangleTwoPoint({ p0: [from, 0], p1: [to, 5] }, meta(ops, "a slot")), 20);
 
   it.each([
     ["a short piece that a join made longer", 75, 25, 35, 65],
@@ -380,7 +380,7 @@ describe("solid.chamfer on an edge a later step changed", () => {
     const middle = topologyOf(ops, second).edges.find((x) => Math.hypot(x.midpoint[0] - 20, x.midpoint[1], x.midpoint[2] - 20) < 1e-6)!;
     must(ops.amend(c, { edges: [{ step: second, role: middle.role }] }, meta(ops, "only the middle one")));
     expectClose(volume(ops), 23000 - 20 / 2);
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
     expectClose(volume(cold), volume(ops));
   });
 
@@ -486,7 +486,7 @@ describe("solid.chamfer in the timeline", () => {
   it("replays from its log to the same body", () => {
     const { ops, base } = boxed();
     must(chamfer(ops, { edges: { all: base }, distance: 1, angle: 40 }));
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expectClose(volume(again), volume(ops)!);
     expect(again.getState().steps.at(-1)!.topology!.faces.map((f) => f.role)).toEqual(ops.getState().steps.at(-1)!.topology!.faces.map((f) => f.role));
   });

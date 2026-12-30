@@ -3,7 +3,7 @@
 // A value alone keeps the step's record with the new value. Anything else is decided afresh, as the typed call decides it,
 // and keeps the record when it still measures the same. Either way a distance stays on the side it stands on in the sketch
 // now, and only a negative value turns it over (upstream's value edits read the sign from there too). The solver may take a
-// point past zero, so the amend is tried on a copy of the design (PilotCadOps.trial) from each place the free side can start
+// point past zero, so the amend is tried on a copy of the design (DesignOps.trial) from each place the free side can start
 // at (DimensionStart) until one keeps the side, and is refused when none does.
 
 import { canonical } from "../util/json.js";
@@ -15,7 +15,7 @@ import { sketchRefused, type ErrorBase } from "./errors.js";
 import { decidedDimensionIsAngle } from "./exprFields.js";
 import { applySketchEdit, DIMENSION_STARTS, dimensionReading, madeMiddles, primaryOf, sketchDecision, startFlags, startOf, type DimensionStart, type SketchDecision } from "./sketchops.js";
 
-/** What a trial run comes to (PilotCadOps.trial): the refusal, or what the replay decided and the sketch as it stands then. */
+/** What a trial run comes to (DesignOps.trial): the refusal, or what the replay decided and the sketch as it stands then. */
 export type Tried = { error: ErrorBase } | { decided: Decided | undefined; model?: SketchModel | undefined };
 
 /** An amend that can land: the params it records and the decision, or undefined for one that decides afresh. */

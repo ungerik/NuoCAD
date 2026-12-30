@@ -30,7 +30,7 @@ export interface PickOptions {
   readonly body?: string | undefined;
 }
 
-/** What the picks read of the design as it stands: PilotCadOps answers both. */
+/** What the picks read of the design as it stands: DesignOps answers both. */
 export interface PickSource {
   displayBodies(): readonly DisplayBody[];
   displayPlacements(): { readonly first: ReadonlyMap<string, Mat34> };

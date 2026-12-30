@@ -6,7 +6,7 @@ import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { DocumentLog } from "../src/log/document.js";
 import { LOG_CODES, LOG_SCHEMA, parseLog, serializeLog } from "../src/log/file.js";
-import { COMMAND_IDS, loadedParamsError, PilotCadOps, type OpsOptions } from "../src/ops/cadops.js";
+import { COMMAND_IDS, DesignOps, loadedParamsError, type OpsOptions } from "../src/ops/cadops.js";
 import type { History } from "../src/ops/player.js";
 import { sha256Bytes } from "../src/util/sha256.js";
 import { crc32 } from "../src/util/crc32.js";
@@ -25,7 +25,7 @@ function fixed(): OpsOptions {
 }
 
 /** A box with a fillet, an undo and a redo, an amend, and two undos left at the end (so redo has somewhere to go). */
-function build(ops: PilotCadOps): void {
+function build(ops: DesignOps): void {
   const { extrude } = box(ops);
   must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(ops, "round every edge")));
   must(ops.undo(meta(ops, "undo")));
@@ -36,7 +36,7 @@ function build(ops: PilotCadOps): void {
 }
 
 /** What a document builds, for comparing two documents. */
-function built(ops: PilotCadOps) {
+function built(ops: DesignOps) {
   const s = ops.getState();
   return {
     revision: s.revision,
@@ -51,9 +51,9 @@ describe("the log file", () => {
   // Value: protects=a saved log opens as the design it was: the same entries, the same bodies, sketches and statuses, and
   // written again byte for byte; fails_when=the serialiser drops a field (decided, intent, at), the loader recomputes a
   // record differently, or fromEntries replays other than the live document did; why_new=save and open are new;
-  // seam=PilotCadOps.entries → serializeLog → parseLog → fromEntries; no_claim=the UI's Save and Open (below).
+  // seam=DesignOps.entries → serializeLog → parseLog → fromEntries; no_claim=the UI's Save and Open (below).
   it("round-trips a design through the file: same log, same result", () => {
-    const ops = new PilotCadOps(kernel, solver, fixed());
+    const ops = new DesignOps(kernel, solver, fixed());
     build(ops);
     const text = serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z");
     expect(text.split("\n")[0]).toBe(JSON.stringify({ kind: "header", schema: LOG_SCHEMA, app: "NuoCAD", saved: "2026-11-18T10:00:00.000Z" }));
@@ -61,21 +61,21 @@ describe("the log file", () => {
     if (!parsed.ok) throw new Error(parsed.error.what);
     expect(parsed.log.entries).toEqual(ops.entries());
     expect(parsed.log.warnings).toEqual([]);
-    const loaded = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+    const loaded = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
     expect(built(loaded)).toEqual(built(ops));
     expect(serializeLog(loaded.entries(), "2026-11-18T10:00:00.000Z")).toBe(text);
   });
 
   // Value: protects=a script that builds a design twice gets the same log (the plan's "stamps a test cannot fix");
   // fails_when=an entry's `at` or a step id reads the wall clock or Math.random behind the options; why_new=the clock and
-  // minter are new options; seam=PilotCadOps options; no_claim=the runtime's operationIds (a session id of its own).
+  // minter are new options; seam=DesignOps options; no_claim=the runtime's operationIds (a session id of its own).
   it("builds the same log twice with a fixed clock and randomness", () => {
-    const a = new PilotCadOps(kernel, solver, fixed());
-    const b = new PilotCadOps(kernel, solver, fixed());
+    const a = new DesignOps(kernel, solver, fixed());
+    const b = new DesignOps(kernel, solver, fixed());
     build(a);
     build(b);
     // operationIds are the caller's (support.ts meta counts them across the file); everything the ops stamp is the same.
-    const stamped = (o: PilotCadOps) => JSON.stringify(o.entries().map((r) => ({ ...r, entry: { ...r.entry, operationId: "" } })));
+    const stamped = (o: DesignOps) => JSON.stringify(o.entries().map((r) => ({ ...r, entry: { ...r.entry, operationId: "" } })));
     expect(stamped(b)).toBe(stamped(a));
     expect(a.entries()[0]!.entry.at).toBe("2026-11-18T09:00:02.000Z"); // one tick for its step id, one for its stamp
   });
@@ -83,12 +83,12 @@ describe("the log file", () => {
   // Value: protects=redo comes from the log's head entries, so a loaded document redoes what the saved one could, and an
   // edit after an undo still ends redo; fails_when=redo reads an in-memory stack again (a loaded document has nothing to
   // redo), or the stack read from the entries treats a redo as an undo; why_new=TODOS "get_state payload and redo from the
-  // log" (its second half); seam=DocumentLog.redoTarget through PilotCadOps.redo; no_claim=redo across a preview (unchanged).
+  // log" (its second half); seam=DocumentLog.redoTarget through DesignOps.redo; no_claim=redo across a preview (unchanged).
   it("redoes a loaded document's undos, and an edit ends redo", () => {
-    const ops = new PilotCadOps(kernel, solver, fixed());
+    const ops = new DesignOps(kernel, solver, fixed());
     build(ops);
-    const loaded = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
-    const volume = (o: PilotCadOps) => o.getState().bodies[0]!.measures.volume_mm3;
+    const loaded = DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const volume = (o: DesignOps) => o.getState().bodies[0]!.measures.volume_mm3;
     expect(volume(loaded)).toBeCloseTo(40 * 30 * 20, 3); // both undos: the box at 20 mm, no fillet
     for (const o of [ops, loaded]) {
       must(o.redo(meta(o, "redo")));
@@ -106,11 +106,11 @@ describe("the log file", () => {
   // Value: protects=a preview never moves where redo goes: previewing an undo, a redo, a new step or a sketch edit (its
   // trial) after an undo leaves the redo the document had, now that the redo stack is read from the log's head entries;
   // fails_when=a preview or a trial appends to the open document's log, or DocumentLog.clone stops copying the redo
-  // stack (the next redo is refused or goes elsewhere); why_new=PilotCadOps' save and restore of its own stack around
+  // stack (the next redo is refused or goes elsewhere); why_new=DesignOps' save and restore of its own stack around
   // preview and trial went with this change, and the redo test above excludes previews; seam=none; no_claim=the UI's
   // preview queue (the store's previews call the same ops.preview).
   it("keeps redo through previews of undo, redo, a new step and a sketch edit", () => {
-    const ops = new PilotCadOps(kernel, solver, fixed());
+    const ops = new DesignOps(kernel, solver, fixed());
     const { extrude } = box(ops);
     must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(ops, "round every edge")));
     must(ops.undo(meta(ops, "undo")));
@@ -123,7 +123,7 @@ describe("the log file", () => {
     expect(ops.getState().steps.at(-1)!.command).toBe("solid.fillet");
     expect(ops.redo(meta(ops, "redo")).ok).toBe(false);
     // A sketch edit previewed in an open sketch runs its trial on a copy too.
-    const sk = new PilotCadOps(kernel, solver, fixed());
+    const sk = new DesignOps(kernel, solver, fixed());
     must(sk.sketch.create({ plane: "XY" }, meta(sk, "a sketch")));
     must(sk.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(sk, "a square")));
     must(sk.undo(meta(sk, "undo")));
@@ -137,7 +137,7 @@ describe("the log file", () => {
   // (a head past its own index would hang path(), a missing line would load a different design silently);
   // why_new=the loader is new; seam=parseLog; no_claim=params a replay refuses (replay checks what it reads).
   it("refuses what replay cannot survive, with a code and a line", () => {
-    const ops = new PilotCadOps(kernel, solver, fixed());
+    const ops = new DesignOps(kernel, solver, fixed());
     box(ops);
     must(ops.undo(meta(ops, "undo")));
     const lines = serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z").trimEnd().split("\n");
@@ -194,7 +194,7 @@ describe("the log file", () => {
 
 describe("the project file", () => {
   const log = () => {
-    const ops = new PilotCadOps(kernel, solver, fixed());
+    const ops = new DesignOps(kernel, solver, fixed());
     box(ops);
     return serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z");
   };
@@ -426,7 +426,7 @@ describe("what a file may hand the app", () => {
     // gstack-timing-ok: the bound is the contract (a few inflate steps, not 32 MiB of output); generous for CI.
     expect(performance.now() - t0).toBeLessThan(2000);
 
-    const ops = new PilotCadOps(kernel, solver, fixed());
+    const ops = new DesignOps(kernel, solver, fixed());
     box(ops);
     const lines = serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z").trimEnd().split("\n");
     const rec = JSON.parse(lines[2]!) as { entry: { params: Record<string, unknown> } };
@@ -446,7 +446,7 @@ describe("what a file may hand the app", () => {
   // why_new=/ship review pass 2 (security specialist and Red Team); seam=parseLog with loadedParamsError;
   // no_claim=amends (their live check needs the path's state and is not repeated on load).
   it("opens every log a live session can write", () => {
-    const ops = new PilotCadOps(kernel, solver, fixed());
+    const ops = new DesignOps(kernel, solver, fixed());
     must(ops.sketch.create({ plane: { origin: [0, 0, 0], x_dir: [5e6, 0, 0], y_dir: [0, 5e6, 0] }, name: "on:lid" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -464,7 +464,7 @@ describe("the loader's bounds, round 3", () => {
   // why_new=/ship review round 3 (Codex and the native adversarial pass); seam=parseLog with loadedParamsError and
   // readDesignFile; no_claim=the CPU a refused file costs.
   it("refuses an out-of-bounds amend, an overlong text and too many fillet references", () => {
-    const ops = new PilotCadOps(kernel, solver, fixed());
+    const ops = new DesignOps(kernel, solver, fixed());
     const { extrude } = box(ops);
     must(ops.amend(extrude.feature, { distance: 12 }, meta(ops, "thinner")));
     must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round it")));

@@ -4,14 +4,14 @@
 // Trim of the middle leaves two thirds of it in two pieces (200 mm²). Undo, redo and a fresh replay agree.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import { followSplits } from "../src/sketch/modify.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 /** Upstream's Path sketch and the wall swept from its line. */
-function wall(): { ops: PilotCadOps; sketch: string; sheet: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function wall(): { ops: DesignOps; sketch: string; sheet: string } {
+  const ops = new DesignOps(kernel, solver);
   const sketch = must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch"))).feature;
   must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line a")));
   for (const x of [10, 20]) must(ops.sketch.line({ points: [[x, -5], [x, 5]], construction: true }, meta(ops, `a construction line at x = ${x}`)));
@@ -20,14 +20,14 @@ function wall(): { ops: PilotCadOps; sketch: string; sheet: string } {
   return { ops, sketch, sheet };
 }
 
-const area = (ops: PilotCadOps) => must(ops.inspect.measure({ body: "B" })).bodies[0]!.measures.area_mm2;
-const walls = (ops: PilotCadOps, sheet: string) => ops.getState().steps.find((s) => s.stepId === sheet)!.topology!.faces.map((f) => f.role);
+const area = (ops: DesignOps) => must(ops.inspect.measure({ body: "B" })).bodies[0]!.measures.area_mm2;
+const walls = (ops: DesignOps, sheet: string) => ops.getState().steps.find((s) => s.stepId === sheet)!.topology!.faces.map((f) => f.role);
 
 describe("surface.extrude follows a Break or Trim of a listed curve", () => {
   // Value: protects=Break and Trim of a curve a surface extrude lists put every piece in its list (upstream
   // follow_split_curve), so the wall keeps its whole run; undo, redo and a replay from the log agree;
   // fails_when=the extrude keeps only the piece that keeps the id (the wall halves after a Break, as before this port),
-  // or a replay forgets which cut came after the extrude; why_new=53fceb367d; seam=none (PilotCadOps as an agent calls
+  // or a replay forgets which cut came after the extrude; why_new=53fceb367d; seam=none (DesignOps as an agent calls
   // it); no_claim=sweeps, pipes and thin extrudes (not ported in NuoCAD).
   const cuts = [
     ["break", "sketch.break", { curve: "l1", at: [15, 0] }, 1, ["side:l1", "side:l4", "side:l5"]],
@@ -77,7 +77,7 @@ describe("surface.extrude follows a Break or Trim of a listed curve", () => {
   // fails_when=every cut in the sketch's history is spliced in, so a wall picked along one piece grows over the others;
   // why_new=NuoCAD replays the sketch whole, so the cuts carry the step that made them; seam=none.
   it("does not follow a cut made before the extrude", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch")));
     must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line")));
     must(ops.sketch.line({ points: [[10, -5], [10, 5]], construction: true }, meta(ops, "a construction line")));
@@ -123,7 +123,7 @@ describe("surface.extrude follows a Break or Trim of a listed curve", () => {
   // cutting step and replay skips everything it cuts, so the second wall loses a piece (300 mm² for 400); why_new=
   // fix-check review of the amend fix; seam=CadOps.splitsSeen, replay splitsAfter splitKey.
   it("follows a cut that runs again and cuts more after an amend", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sketch = must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch"))).feature;
     must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line a")));
     must(ops.sketch.line({ points: [[0, 5], [30, 5]] }, meta(ops, "the line b")));
@@ -148,7 +148,7 @@ describe("surface.extrude follows a Break or Trim of a listed curve", () => {
   // amend named; fails_when=the record compares piece ids, the renumbered cut reads as new and is followed, so the wall
   // grows back over the pieces left out (300 mm² for 100); why_new=Codex re-check of the amend fix; seam=replay splitKey.
   it("keeps what an amend named when retracting another cut renumbers the pieces", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sketch = must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch"))).feature;
     must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line a")));
     must(ops.sketch.line({ points: [[0, 5], [30, 5]] }, meta(ops, "the line b")));

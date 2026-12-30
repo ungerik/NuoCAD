@@ -9,7 +9,7 @@ import { KernelFailure, type Body, type FaceSetTool, type GeometryKernel, type P
 import { meshBody } from "../../src/kernel/meshbody.js";
 import type { ModuleMethod } from "../../src/kernel/module.js";
 import { at, FLAT, plate } from "./exercise.js";
-import { PilotCadOps } from "../../src/ops/cadops.js";
+import { DesignOps } from "../../src/ops/cadops.js";
 import type { ReplayState } from "../../src/ops/replay.js";
 import { bytesOf } from "../kernel-gate/carried.js";
 import { meta, must, solver } from "../support.js";
@@ -251,7 +251,7 @@ describe("a body with helical walls", () => {
 // Merged, the walls of a round wire go round, and OCCT makes the surface they lie on periodic, which is the wire's own.
 describe("a join that merges a coil's walls", () => {
   it("leaves the coil as it was", () => {
-    const ops = new PilotCadOps(replicad, solver);
+    const ops = new DesignOps(replicad, solver);
     must(ops.sketch.create({ plane: { origin: [0, 0, -5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a plane")));
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
     must(ops.sketch.finish({}, meta(ops, "done")));

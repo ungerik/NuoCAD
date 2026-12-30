@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
-import { loadableCommands, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Golden } from "../src/ops/player.js";
 import { assetsOf, sessionsOf } from "../src/project/container.js";
 import { decodeOwnPng } from "../src/project/png.js";
@@ -194,7 +194,7 @@ describe("the recorded sessions' split", () => {
 
 describe("the log player", () => {
   const session = () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(ops, "round every edge")));
     must(ops.undo(meta(ops, "undo the fillet")));

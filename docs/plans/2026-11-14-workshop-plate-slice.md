@@ -69,7 +69,7 @@ person can try in the app.
 
 ## Done when
 
-- The seven cases pass at their tolerances through `PilotCadOps`, as an agent would call them.
+- The seven cases pass at their tolerances through `DesignOps`, as an agent would call them.
 - A person can make the plate in the app, change `width` and `bore1_d`, delete Bore1, and see Bore2 stay put.
 - The ledger rows for `solid.hole`, `solid.chamfer`, `timeline.delete`, `parameters.add`, `parameters.change`,
   `expr.evaluate`, `Hole` and `Chamfer` are `ported`, each with its decisions in `notes`, and the seven fixtures have rows

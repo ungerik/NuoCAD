@@ -5,7 +5,7 @@
 // to k at the end, A·L·(1 + k + k²)/3; a ruled loft of similar sections a frustum, h/3·(A₁ + A₂ + √(A₁A₂)).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
 import { gaussKronrod } from "./gauss-kronrod.js";
@@ -13,10 +13,10 @@ import { expectClose, kernel, meta, must, onReplicad, solver } from "./support.j
 
 type P2 = [number, number];
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
-const volume = (ops: PilotCadOps, name: string) => measures(ops, name).volume_mm3!;
-const area = (ops: PilotCadOps, name: string) => measures(ops, name).area_mm2;
-const topology = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const volume = (ops: DesignOps, name: string) => measures(ops, name).volume_mm3!;
+const area = (ops: DesignOps, name: string) => measures(ops, name).area_mm2;
+const topology = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
 const π = Math.PI;
 
 /** What a refused call says, and that it changed nothing. */
@@ -30,7 +30,7 @@ function refusal(r: Result<unknown>, code = "BadParams"): string {
 let sketches = 0;
 
 /** A finished sketch on `plane` drawn by `draw`; its step id and the ids of the curves and points it made. */
-function sketch(ops: PilotCadOps, name: string, plane: unknown, draw: (o: PilotCadOps) => unknown): { id: string; curves: string[]; points: string[] } {
+function sketch(ops: DesignOps, name: string, plane: unknown, draw: (o: DesignOps) => unknown): { id: string; curves: string[]; points: string[] } {
   const id = must(ops.sketch.create({ plane, name: `${name} ${++sketches}` } as never, meta(ops, name))).feature;
   const made: { created?: { curves: string[]; points: string[] } }[] = [];
   const recording = new Proxy(ops.sketch, {
@@ -43,7 +43,7 @@ function sketch(ops: PilotCadOps, name: string, plane: unknown, draw: (o: PilotC
       } : v;
     },
   });
-  draw(Object.assign(Object.create(ops) as PilotCadOps, { sketch: recording }));
+  draw(Object.assign(Object.create(ops) as DesignOps, { sketch: recording }));
   must(ops.sketch.finish({}, meta(ops, "done")));
   return { id, curves: made.flatMap((m) => m.created?.curves ?? []), points: made.flatMap((m) => m.created?.points ?? []) };
 }
@@ -52,11 +52,11 @@ function sketch(ops: PilotCadOps, name: string, plane: unknown, draw: (o: PilotC
 const at = (z: number) => ({ origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
 
 /** A disc of radius `r` on the YZ plane through x = `x` (its centre (x, cy, cz) in the world). */
-const disc = (ops: PilotCadOps, x = 0, r = 1, c: P2 = [0, 0]) =>
+const disc = (ops: DesignOps, x = 0, r = 1, c: P2 = [0, 0]) =>
   sketch(ops, "Disc", { origin: [x, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, (o) => must(o.sketch.circleCenter({ center: c, radius: r }, meta(o, "the disc"))));
 
 /** A path on XY: the line (0,0)–(`length`,0) (drawn from `from`), then with `bend` a quarter arc about (10,10) to (20,10). */
-function path(ops: PilotCadOps, from: "start" | "end" = "start", bend = false, plane: unknown = "XY", length = 10): { id: string; curves: string[] } {
+function path(ops: DesignOps, from: "start" | "end" = "start", bend = false, plane: unknown = "XY", length = 10): { id: string; curves: string[] } {
   return sketch(ops, "Path", plane, (o) => {
     const points: [P2, P2] = from === "start" ? [[0, 0], [length, 0]] : [[length, 0], [0, 0]];
     must(o.sketch.line({ points }, meta(o, "the straight")));
@@ -72,7 +72,7 @@ describe("solid.sweep", () => {
   // end caps; fails_when=the path is followed from the far end or the faces lose their curve roles; why_new=T3 of the
   // surfaces plan; seam=Replayer.sweep, ReplicadKernel.sweepPath.
   it("carries a profile along a path", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const d = disc(ops);
     const straight = path(ops);
     const rod = must(ops.solid.sweep({ sketch: d.id, path_sketch: straight.id, path: straight.curves, name: "Rod" }, meta(ops, "a rod")));
@@ -101,9 +101,9 @@ describe("solid.sweep", () => {
 
   // Value: protects=a sweep cuts and joins as an extrude does, an amend of its path rebuilds it and replays the same
   // from the log, and an end scale (not ported on this sweep) is refused by name; fails_when=the boolean scope or the
-  // amend is not wired for sweeps; why_new=T3; seam=Replayer.sweep's boolScope, PilotCadOps.amend.
+  // amend is not wired for sweeps; why_new=T3; seam=Replayer.sweep's boolScope, DesignOps.amend.
   it("cuts a groove, amends and replays", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const base = sketch(ops, "Block sketch", "XY", (o) => must(o.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [15, 5] }, meta(o, "the block"))));
     must(ops.solid.extrude({ sketch: base.id, distance: 5, name: "Block" }, meta(ops, "the block")));
     // The disc's centre on the block's top edge, the path through it.
@@ -128,7 +128,7 @@ describe("solid.sweep", () => {
   // lands; fails_when=an unported param is dropped silently or a bad sweep lands a
   // failed step; why_new=T3 (owner decision: unported params refused by name); seam=sweepParamsError, landTried.
   it("refuses what it cannot build", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const d = disc(ops);
     const straight = path(ops);
     const call = (extra: Record<string, unknown>) => ops.solid.sweep({ sketch: d.id, path_sketch: straight.id, path: straight.curves, ...extra } as never, meta(ops, "refused"));
@@ -178,7 +178,7 @@ describe("surface.sweep", () => {
   // stays a surface, and stays_surface false is refused when the shells do not close, nor a path bending too tight;
   // fails_when=caps are added or the faced rule turns the walls, or the open edges lose their start/end/rim roles; why_new=T3; seam=ReplicadKernel.sweepSheet.
   it("sweeps curves into a surface", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const wall = sketch(ops, "Wall", { origin: [0, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, (o) => must(o.sketch.line({ points: [[0, 0], [2, 0]] }, meta(o, "a strip"))));
     const straight = path(ops);
     const made = must(ops.surface.sweep({ sketch: wall.id, curves: wall.curves, path_sketch: straight.id, path: straight.curves, name: "Strip" }, meta(ops, "a strip")));
@@ -206,7 +206,7 @@ describe("surface.sweep", () => {
   // An L whose second leg runs along the path (upstream a_sheet_sweep_with_a_leg_along_its_path_is_refused, #34115): the
   // first leg alone is a band of area 10.
   it("refuses a profile curve that runs along the path", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const ell = sketch(ops, "Ell", "XZ", (o) => must(o.sketch.line({ points: [[-1, 0], [0, 0], [0, -1]] }, meta(o, "an L"))));
     const up = sketch(ops, "Up", "YZ", (o) => must(o.sketch.line({ points: [[0, 0], [0, 10]] }, meta(o, "the path"))));
     const along = (curves: string[], name: string) => ops.surface.sweep({ sketch: ell.id, curves, path_sketch: up.id, path: up.curves, name }, meta(ops, name));
@@ -217,7 +217,7 @@ describe("surface.sweep", () => {
 
   // Upstream surface_sweep_refuses_a_3d_sketch_profile_with_what_to_do (#35787).
   it("refuses a profile curve of a 3D sketch, saying what to draw", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const prof = must(ops.sketch.create3d({ name: "Prof" }, meta(ops, "a 3D sketch"))).feature;
     const wire = must(ops.sketch.spline3d({ points: [[0, 0, 0], [0, 4, 3], [0, -2, 8], [0, 1, 12]] }, meta(ops, "a wire"))).created!.wires![0]!;
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -231,16 +231,16 @@ describe("surface.sweep", () => {
 describe("solid.sweep refuses what crosses itself", () => {
   // Upstream's block 400 × 400 × 300 below z 0 with a profile across the start of a path drawn on XY.
   const block = 400 * 400 * 300;
-  const swept = (x_dir: P2, profile: (o: PilotCadOps) => unknown, along: (o: PilotCadOps) => unknown, extra: Record<string, unknown> = {}) => {
-    const ops = new PilotCadOps(kernel, solver);
+  const swept = (x_dir: P2, profile: (o: DesignOps) => unknown, along: (o: DesignOps) => unknown, extra: Record<string, unknown> = {}) => {
+    const ops = new DesignOps(kernel, solver);
     must(ops.solid.box({ corner: [-200, -200, -300], length: 400, width: 400, height: 300, name: "Base" } as never, meta(ops, "the block")));
     const p = sketch(ops, "P", { origin: [0, 0, 0], x_dir: [...x_dir, 0], y_dir: [0, 0, 1] }, profile);
     const w = sketch(ops, "W", "XY", along);
     return { ops, r: ops.solid.sweep({ sketch: p.id, path_sketch: w.id, path: w.curves, ...extra } as never, meta(ops, "the sweep")) };
   };
-  const disc = (radius: number) => (o: PilotCadOps) => must(o.sketch.circleCenter({ center: [0, 0], radius }, meta(o, "a disc")));
-  const rectangle = (p0: P2, p1: P2) => (o: PilotCadOps) => must(o.sketch.rectangleTwoPoint({ p0, p1 }, meta(o, "a rectangle")));
-  const spline = (...points: P2[]) => (o: PilotCadOps) => must(o.sketch.splineControlPoint({ points } as never, meta(o, "a spline")));
+  const disc = (radius: number) => (o: DesignOps) => must(o.sketch.circleCenter({ center: [0, 0], radius }, meta(o, "a disc")));
+  const rectangle = (p0: P2, p1: P2) => (o: DesignOps) => must(o.sketch.rectangleTwoPoint({ p0, p1 }, meta(o, "a rectangle")));
+  const spline = (...points: P2[]) => (o: DesignOps) => must(o.sketch.splineControlPoint({ points } as never, meta(o, "a spline")));
   /** The parabola y = (x − 10)²/10 − 10: radius 5 at (10, −10), 29.578857151 long, turning by 2 atan 2. */
   const parabola = spline([0, 0], [10, -20], [20, 0]), across: P2 = [2 / Math.sqrt(5), 1 / Math.sqrt(5)], length = 29.578_857_151;
 
@@ -270,7 +270,7 @@ describe("solid.sweep refuses what crosses itself", () => {
   it.each([3, 4, 4.5, 4.9, 4.99])("measures what a cut, a join and an intersection leave of a tube of radius %d round that bend", (radius) => {
     const half = (π * radius * radius * length) / 2, skin = π * radius * length + π * radius * radius, strip = 2 * radius * length;
     for (const [operation, wantVolume, wantArea] of [["cut", 36_000 - half, 9_600 + skin - strip], ["join", 36_000 + half, 9_600 + skin - strip], ["intersect", half, skin + strip]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.solid.box({ corner: [-20, -40, -10], length: 60, width: 60, height: 10, name: "Base" } as never, meta(ops, "the block")));
       const p = sketch(ops, "P", { origin: [0, 0, 0], x_dir: [...across, 0], y_dir: [0, 0, 1] }, disc(radius));
       const w = sketch(ops, "W", "XY", parabola);
@@ -286,7 +286,7 @@ describe("solid.sweep refuses what crosses itself", () => {
 
   // The tube's walls close round its section where the disc starts, there on the plane that halves it: here at its top.
   it("measures half of it with the line where its walls close off the cut", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.solid.box({ corner: [-20, -40, -10], length: 60, width: 60, height: 10, name: "Base" } as never, meta(ops, "the block")));
     const p = sketch(ops, "P", { origin: [0, 0, 0], x_dir: [0, 0, 1], y_dir: [...across, 0] }, disc(4.99));
     const w = sketch(ops, "W", "XY", parabola);
@@ -296,7 +296,7 @@ describe("solid.sweep refuses what crosses itself", () => {
 
   // Split Body holds the pieces against the body by their volumes, and refused these: "the kernel lost part of the body".
   it.each([3, 4.99])("splits a tube of radius %d along that bend into its two halves", (radius) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const p = sketch(ops, "P", { origin: [0, 0, 0], x_dir: [...across, 0], y_dir: [0, 0, 1] }, disc(radius));
     const w = sketch(ops, "W", "XY", parabola);
     must(ops.solid.sweep({ sketch: p.id, path_sketch: w.id, path: w.curves, name: "Tube" } as never, meta(ops, "the sweep")));
@@ -322,7 +322,7 @@ describe("solid.sweep refuses what crosses itself", () => {
     must(good.r);
     expectClose(volume(good.ops, "Rail"), 32 * (length + 2 * 2 * Math.atan(2)), 1e-3);
     expect(refusal(bad.r)).toContain("the path's radius is 5 mm and the profile reaches 6 mm towards the inside of the bend");
-    const cases: [P2, (o: PilotCadOps) => unknown, P2[]][] = [
+    const cases: [P2, (o: DesignOps) => unknown, P2[]][] = [
       [[-0.3527698366671525, 0.9357101273032319], disc(18.14239242185207), [[0, 0], [23.66, 8.92], [10.02, -8.11], [34.03, -11.42]]],
       [[0.16507493122006012, -0.9862810284511674], disc(1.4919250854821764), [[0, 0], [-11.83, -1.98], [30.64, -10.68], [2.67, -27.4]]],
       [[0.507197616901908, 0.8618297844754643], rectangle([-4.960221, -2], [4.305341, 2]), [[0, 0], [33.95, -19.98], [20.65, -0.92], [28.71, 17.14]]],
@@ -333,7 +333,7 @@ describe("solid.sweep refuses what crosses itself", () => {
       for (const operation of ["join", "cut"]) expect(refusal(swept(x, profile, spline(...points), { operation }).r)).toBe(why);
     }
     // An arc folds a profile that reaches past its centre, and none that stays short of it.
-    const bend = (o: PilotCadOps) => must(o.sketch.arcCenterPoint({ center: [0, 5], start: [0, 0], sweep: 90 }, meta(o, "a bend")));
+    const bend = (o: DesignOps) => must(o.sketch.arcCenterPoint({ center: [0, 5], start: [0, 0], sweep: 90 }, meta(o, "a bend")));
     expect(refusal(swept([0, 1], disc(6), bend).r)).toContain("the path's radius is 5 mm and the profile reaches 6 mm");
     const quarter = swept([0, 1], disc(4.9), bend, { name: "Elbow" });
     must(quarter.r);
@@ -345,7 +345,7 @@ describe("solid.sweep refuses what crosses itself", () => {
   // edited; fails_when=the overlap is counted twice in silence, a sweep that passes clear of itself is refused, or a
   // saved one is lost; why_new=TODOS.md of the twist slice; seam=twist.ts runsIntoItself; no_claim=paths with corners.
   it("refuses a sweep that runs into itself, and keeps a saved one", () => {
-    const back = (y: number) => (o: PilotCadOps) => {
+    const back = (y: number) => (o: DesignOps) => {
       must(o.sketch.line({ points: [[0, 0], [0, 10]] }, meta(o, "up")));
       must(o.sketch.arcCenterPoint({ center: [5, 10], start: [0, 10], sweep: -180 }, meta(o, "over")));
       must(o.sketch.line({ points: [[10, 10], [10, y + 5]] }, meta(o, "down")));
@@ -353,7 +353,7 @@ describe("solid.sweep refuses what crosses itself", () => {
       return must(o.sketch.line({ points: [[5, y], [-10, y]] }, meta(o, "back")));
     };
     const leaning = (y: number) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const p = sketch(ops, "Disc", { origin: [0, 0, 0], x_dir: [0, 0, 1], y_dir: [0.5, -0.8660254037844386, 0] }, disc(1));
       const w = sketch(ops, "Path", "XY", back(y));
       return { ops, w, r: ops.solid.sweep({ sketch: p.id, path_sketch: w.id, path: w.curves, name: "Tube" }, meta(ops, "the tube")) };
@@ -368,7 +368,7 @@ describe("solid.sweep refuses what crosses itself", () => {
     expect(refusal(clear.ops.amend(made.feature, { path_sketch: crossing.id, path: crossing.curves }, meta(clear.ops, "onto the other path")))).toContain(words);
     const old = clear.ops.entries().map((e) => e.entry).map((e) => (e.kind === "op" && e.stepId === made.feature ? { ...e, params: { ...e.params, path_sketch: crossing.id, path: crossing.curves } } : e));
     const last = old.findIndex((e) => e.kind === "op" && e.stepId === made.feature);
-    const saved = PilotCadOps.fromEntries(kernel, solver, [...old.slice(0, last), ...old.slice(last + 1), old[last]!] as never);
+    const saved = DesignOps.fromEntries(kernel, solver, [...old.slice(0, last), ...old.slice(last + 1), old[last]!] as never);
     const kept = saved.getState().steps.find((s) => s.stepId === made.feature)!;
     expect(kept.status).toBe("ok");
     expect(kept.warning).toContain(words);
@@ -384,7 +384,7 @@ describe("solid.loft", () => {
   // sections are smoothed, the apex is lost, or holes fill in; why_new=T3; seam=Replayer.loftStep,
   // ReplicadKernel.loftProfiles.
   it("lofts through sections", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const square = (z: number, h: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-h, -h], p1: [h, h] }, meta(o, name))));
     const s0 = square(0, 5, "Bottom");
     const s1 = square(10, 2.5, "Top");
@@ -419,12 +419,12 @@ describe("solid.loft", () => {
   // or a step, a twist or a narrow groove is refused; why_new=OCCT calls the crossed body valid; seam=replicad.ts
   // loftWallsCross, Replayer.loftStep, refusedAsItLands; no_claim=curved walls that cross.
   it("refuses a loft whose walls cross between its sections, and no other", () => {
-    type Section = (o: PilotCadOps) => unknown;
+    type Section = (o: DesignOps) => unknown;
     const outline = (pts: P2[], degrees = 0, decimals = 9): Section => (o) => {
       const [s, c] = [Math.sin((degrees * π) / 180), Math.cos((degrees * π) / 180)], typed = (v: number) => Number(v.toFixed(decimals));
       return must(o.sketch.line({ points: pts.map(([x, y]): P2 => [typed(c * x - s * y), typed(s * x + c * y)]), closed: true }, meta(o, "the outline")));
     };
-    const loftOf = (sections: Section[], zs = [0, 30, 60], extra: Record<string, unknown> = {}, ops = new PilotCadOps(kernel, solver)) => {
+    const loftOf = (sections: Section[], zs = [0, 30, 60], extra: Record<string, unknown> = {}, ops = new DesignOps(kernel, solver)) => {
       const ids = sections.map((draw, i) => sketch(ops, "Section", at(zs[i]!), draw).id);
       return { ops, r: ops.solid.loft({ sections: ids.map((id) => ({ sketch: id })), name: "Loft", ...extra } as never, meta(ops, "the loft")) };
     };
@@ -477,7 +477,7 @@ describe("solid.loft", () => {
     const sections = [{ sketch: steps.find((e) => e.command === "sketch.create")!.stepId }, ...narrow.map((id) => ({ sketch: id }))];
     expect(refusal(ops.amend(good.feature, { sections }, meta(ops, "narrower")))).toMatch(words);
     const old = [...steps.filter((e) => e.stepId !== good.feature), { ...steps.find((e) => e.stepId === good.feature)!, params: { sections, name: "Loft" }, decided: undefined }];
-    const saved = PilotCadOps.fromEntries(kernel, solver, old as never);
+    const saved = DesignOps.fromEntries(kernel, solver, old as never);
     const kept = saved.getState().steps.find((s) => s.stepId === good.feature)!;
     expect(kept.status).toBe("ok");
     expect(kept.warning).toMatch(words);
@@ -490,7 +490,7 @@ describe("solid.loft", () => {
   // (2026-12-21: Gauss–Kronrod took seconds a loft and a fifth of the test suite's time); seam=volumeProperties,
   // untrimmedPatch; no_claim=how fast it is.
   it("measures a smooth loft as Gauss–Kronrod does", onReplicad(() => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const foot = sketch(ops, "Foot", at(0), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-20, -20], p1: [20, 20] }, meta(o, "the foot"))));
     const shoulder = sketch(ops, "Shoulder", at(50), (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: 18 }, meta(o, "the shoulder"))));
     const neck = sketch(ops, "Neck", at(75), (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: 8 }, meta(o, "the neck"))));
@@ -504,7 +504,7 @@ describe("solid.loft", () => {
   // body and 80 ms over the wall. The two parts add up to the whole, far from the origin too, where the cones they are
   // integrated as are large and cancel.
   it.each([["at the origin", 0], ["far from it", 400]])("measures a smooth loft with a hole in one wall as Gauss–Kronrod does, %s", onReplicad((_, x) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const foot = sketch(ops, "Foot", at(0), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 20, -20], p1: [x + 20, 20] }, meta(o, "the foot"))));
     const waist = sketch(ops, "Waist", at(30), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 12, -12], p1: [x + 12, 12] }, meta(o, "the waist"))));
     const rim = sketch(ops, "Rim", at(60), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 18, -18], p1: [x + 18, 18] }, meta(o, "the rim"))));
@@ -521,9 +521,9 @@ describe("solid.loft", () => {
 
   // Value: protects=what is not ported is refused by name, a section of several profiles or a point between the ends
   // is refused before anything lands, and a loft joins as an extrude does; fails_when=an unported param is dropped
-  // silently; why_new=T3; seam=loftParamsError, PilotCadOps.sectionsError.
+  // silently; why_new=T3; seam=loftParamsError, DesignOps.sectionsError.
   it("refuses what it cannot build, and joins", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const s0 = sketch(ops, "Bottom", "XY", (o) => must(o.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [5, 5] }, meta(o, "bottom"))));
     const s1 = sketch(ops, "Top", at(10), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-2.5, -2.5], p1: [2.5, 2.5] }, meta(o, "top"))));
     const two = sketch(ops, "Two", at(5), (o) => {
@@ -556,7 +556,7 @@ describe("a loft's picks in the log", () => {
   // moves to the region that now has the index, its volume and box change; why_new=pre-landing review of T3 (found by the
   // red team, the extrude beside it stayed); seam=CadOps.loftDecision, Replayer.loftStep, loftChain.
   it("keeps the region a section picked by index after an earlier region grows", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const bottom = must(ops.sketch.create({ plane: "XY", name: "Bottom" }, meta(ops, "two squares"))).feature;
     const small = must(ops.sketch.rectangleTwoPoint({ p0: [-1, -1], p1: [1, 1] }, meta(ops, "A, 2 × 2")));
     must(ops.sketch.rectangleTwoPoint({ p0: [10, -3], p1: [16, 3] }, meta(ops, "B, 6 × 6")));
@@ -582,7 +582,7 @@ describe("surface.loft", () => {
   // without caps that stays a surface, and open and closed sections together are refused; fails_when=caps are added or
   // sections are chained wrong, or the open edges lose their start/end/rim roles; why_new=T3; seam=ReplicadKernel.loftSheet.
   it("lofts curves into a surface", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const line = (z: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, name))));
     const a = line(0, "Low");
     const b = line(10, "High");
@@ -605,7 +605,7 @@ describe("surface.loft", () => {
 
   // Upstream a_refused_surface_loft_section_is_named_with_its_reason (#36306).
   it("names a refused section and says why", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const circles = (z: number, name: string, radii: number[]) => sketch(ops, name, at(z), (o) => radii.forEach((radius) => must(o.sketch.circleCenter({ center: [0, 0], radius }, meta(o, name)))));
     const nameOf = (id: string) => String((ops.entries().find((e) => (e.entry as { stepId?: string }).stepId === id)!.entry as { params: Record<string, unknown> }).params["name"]);
     const ring = circles(0, "Ring", [10, 5]), plain = circles(8, "Plain", [6]);
@@ -618,7 +618,7 @@ describe("surface.loft", () => {
   // Upstream a_surface_refused_for_having_no_profile_says_its_open_curves_can_be_listed (#36838).
   it("says that a sketch's open curves can be listed where it has no profile", () => {
     const hint = "; to build the surface from the sketch's open curves, list their ids in `curves`";
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const line = (z: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.line({ points: [[0, 0], [20, 0]] }, meta(o, name))));
     const a = line(0, "A"), b = line(30, "B");
     expect(refusal(ops.surface.loft({ sections: [{ sketch: a.id }, { sketch: b.id }] }, meta(ops, "a loft")))).toContain(hint);

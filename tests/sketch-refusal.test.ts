@@ -1,19 +1,19 @@
-// What a refused constraint or dimension says is in its way (src/sketch/refusal.ts), through PilotCadOps as an agent
+// What a refused constraint or dimension says is in its way (src/sketch/refusal.ts), through DesignOps as an agent
 // calls it: the sketches and the wording of upstream's sketch_constraints_tests.rs (#36218, #36223).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { ConstraintKind } from "../src/sketch/model.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const line = (ops: PilotCadOps, ...points: [number, number][]) => must(ops.sketch.line({ points, infer: false }, meta(ops, "a line")));
-const idOf = (ops: PilotCadOps, kind: ConstraintKind["kind"]) => ops.sketches().at(-1)!.constraints.find((k) => k.kind.kind === kind)!.id;
+const line = (ops: DesignOps, ...points: [number, number][]) => must(ops.sketch.line({ points, infer: false }, meta(ops, "a line")));
+const idOf = (ops: DesignOps, kind: ConstraintKind["kind"]) => ops.sketches().at(-1)!.constraints.find((k) => k.kind.kind === kind)!.id;
 
 describe("a refusal names the fixed curves in the way", () => {
   it("over_constrain_message_names_the_fixed_lines_in_the_way", () => {
@@ -76,8 +76,8 @@ describe("a_refused_collinear_says_why_in_plain_words_and_names_the_constraints"
     line(ops, [10, 10], [50, 10], [50, 30]);
     return ops;
   };
-  const collinear = (ops: PilotCadOps) => ops.sketch.constraintCollinear({ a: "l1", b: "l2" }, meta(ops, "on one line"));
-  const refusal = (ops: PilotCadOps) => {
+  const collinear = (ops: DesignOps) => ops.sketch.constraintCollinear({ a: "l1", b: "l2" }, meta(ops, "on one line"));
+  const refusal = (ops: DesignOps) => {
     const before = ops.getState().revision;
     const e = refused(collinear(ops), "BadParams").what;
     expect(ops.getState().revision).toBe(before);

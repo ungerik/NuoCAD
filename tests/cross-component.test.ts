@@ -4,12 +4,12 @@
 // once at its parent's origin: a reference across components takes no placement into account yet.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { REGISTRY, registerExtension } from "../src/ops/commands/index.js";
 import { defineCommand, object, optional, text } from "../src/lib/sdk.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function box(ops: PilotCadOps, x0: number, y0: number, w: number, d: number, h: number, name: string): { sketch: string; extrude: string } {
+function box(ops: DesignOps, x0: number, y0: number, w: number, d: number, h: number, name: string): { sketch: string; extrude: string } {
   const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, `${name} sketch`))).feature;
   must(ops.sketch.rectangleTwoPoint({ p0: [x0, y0], p1: [x0 + w, y0 + d] }, meta(ops, `${name} rect`)));
   must(ops.sketch.finish({}, meta(ops, `${name} finish`)));
@@ -17,12 +17,12 @@ function box(ops: PilotCadOps, x0: number, y0: number, w: number, d: number, h: 
   return { sketch: sk, extrude: ex.feature };
 }
 
-const body = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name);
+const body = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name);
 
 /** A motor in a component of its own (a 40 × 40 × 30 block and a loose connector), and a bracket in the root sketched on
  *  the motor's top face: the case STEP import needs, with an extrude standing in for the imported body. */
 function motorAndBracket() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor component"))).component!;
   const housing = box(ops, 0, 0, 40, 40, 30, "Housing");
   const connector = box(ops, 60, 0, 10, 10, 5, "Connector");
@@ -49,7 +49,7 @@ describe("references across components (A2)", () => {
     expectClose(body(ops, "Bracket")!.measures.bbox.min[2], 45, 1e-6);
     expect(ops.getState().conflicts).toEqual([]);
 
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expectClose(cold.getState().bodies.find((b) => b.name === "Bracket")!.measures.bbox.min[2], 45, 1e-6);
   });
 
@@ -99,7 +99,7 @@ describe("component.delete by reference counting (A2, decision 63)", () => {
     expectClose(body(ops, "Bracket")!.measures.volume_mm3!, 30 * 10 * 4, 1e-6);
 
     // A cold replay gives the same design and the same kept steps.
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(cold.getState().bodies.map((b) => b.name)).toEqual(["Bracket"]);
     expect(cold.getState().steps.find((s) => s.stepId === housing.extrude)?.status).toBe("ok");
     expect(cold.getState().steps.find((s) => s.stepId === connector.extrude)?.status).toBe("retracted");
@@ -110,7 +110,7 @@ describe("component.delete by reference counting (A2, decision 63)", () => {
   });
 
   it("keeps a step that shaped the body before the root part read it, and drops one after", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
     const housing = box(ops, 0, 0, 40, 40, 30, "Housing");
     // A cut in the motor's component before the root reads its face: the root reads the cut body.
@@ -138,7 +138,7 @@ describe("component.delete by reference counting (A2, decision 63)", () => {
   // A frozen projection (sketch.project `frozen`) reads its source no more, so it keeps no step of the deleted component.
   it("keeps the motor for a linked projection of its face, not for a frozen one", () => {
     for (const frozen of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
       const housing = box(ops, 0, 0, 40, 40, 30, "Housing");
       must(ops.component.activate({ component: "root" }, meta(ops, "root")));
@@ -177,7 +177,7 @@ describe("component.delete by reference counting (A2, decision 63)", () => {
   // history for good with nothing using them; why_new=the test above releases the kept steps by retracting the user, not
   // by deleting its component; seam=none; no_claim=an undo of the first delete.
   it("lets the kept steps go when the component that used them is deleted too", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
     const housing = box(ops, 0, 0, 40, 40, 30, "Housing");
     const user = must(ops.component.create({ name: "Bracket part", parent: "root" }, meta(ops, "bracket part"))).component!;
@@ -192,12 +192,12 @@ describe("component.delete by reference counting (A2, decision 63)", () => {
     const second = must(ops.component.delete({ component: user }, meta(ops, "delete the bracket part")));
     expect(second.kept).toBeUndefined();
     expect(second.warnings.filter((w) => /stay in the history/.test(w))).toEqual([]);
-    const check = (o: PilotCadOps) => {
+    const check = (o: DesignOps) => {
       expect(o.getState().steps.find((s) => s.stepId === housing.extrude)?.status).toBe("retracted");
       expect(o.getState().bodies).toEqual([]);
     };
     check(ops);
-    check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
+    check(DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
 
     must(ops.undo(meta(ops, "undo the second delete")));
     expect(ops.getState().steps.find((s) => s.stepId === housing.extrude)?.status).toBe("ok");
@@ -228,7 +228,7 @@ describe("component.delete by reference counting (A2, decision 63)", () => {
   });
 
   it("deletes the whole tree, with no warning, when nothing outside uses it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
     const housing = box(ops, 0, 0, 40, 40, 30, "Housing");
     must(ops.component.activate({ component: "root" }, meta(ops, "root")));
@@ -242,9 +242,9 @@ describe("component.delete by reference counting (A2, decision 63)", () => {
 
 const V90 = { shape: "v", angle: 90, depth: 2 } as const;
 /** The canvas a step inserted, as get_state shows it. */
-const canvasOf = (ops: PilotCadOps, id: string) => ops.getState().canvases!.find((c) => c.id === id)!;
+const canvasOf = (ops: DesignOps, id: string) => ops.getState().canvases!.find((c) => c.id === id)!;
 /** The params a step recorded in the log. */
-const paramsOf = (ops: PilotCadOps, stepId: string) => (ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === stepId) as { params: Record<string, unknown> }).params;
+const paramsOf = (ops: DesignOps, stepId: string) => (ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === stepId) as { params: Record<string, unknown> }).params;
 
 describe("references across components (A2): the rest", () => {
   // Value: protects=a sketch in the root, drawn on a face of another component's body, engraves that body by name from a
@@ -254,7 +254,7 @@ describe("references across components (A2): the rest", () => {
   // why_new=the A2 tests cover extrude, fillet, project and emboss across components, none engrave; seam=none;
   // no_claim=an engrave by `face` across components, or curved paths.
   it("engraves another component's body from a sketch in the root, the body staying in its component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "part"))).component!;
     const block = box(ops, 0, 0, 40, 30, 10, "Block");
     must(ops.component.activate({ component: "root" }, meta(ops, "root")));
@@ -268,7 +268,7 @@ describe("references across components (A2): the rest", () => {
     expectClose(body(ops, "Block")!.measures.volume_mm3!, 40 * 30 * 10 - removed, 1e-6);
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Block"]);
 
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     const coldBlock = cold.getState().bodies.find((b) => b.name === "Block")!;
     expect(coldBlock.component).toBe(part);
     expectClose(coldBlock.measures.volume_mm3!, 40 * 30 * 10 - removed, 1e-6);
@@ -281,7 +281,7 @@ describe("references across components (A2): the rest", () => {
   // cross-component emboss and hole run from components that already hold a body (SheetSolid, SubPlate), so the guards'
   // new `face`/`targets` exemption was never reached; seam=none; no_claim=a deboss, or a hole by sketch points.
   it("embosses a face of another component's body and drills a named one from a component with no body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "part"))).component!;
     const block = box(ops, 0, 0, 40, 30, 10, "Block");
     must(ops.component.create({ name: "Badge", parent: "root" }, meta(ops, "badge, no body")));
@@ -309,7 +309,7 @@ describe("references across components (A2): the rest", () => {
   // the amended step against the old body; why_new=the A2 tests amend only an extrude's distance across components;
   // seam=none; no_claim=an amend of an emboss's face or a combine's tools across components.
   it("amends a cut's targets and a fillet's edges onto bodies of another component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, 0, 0, 20, 20, 10, "RootBox");
     const rootPin = box(ops, 50, 0, 10, 10, 10, "RootPin");
     const child = must(ops.component.create({ name: "Child" }, meta(ops, "child"))).component!;
@@ -326,7 +326,7 @@ describe("references across components (A2): the rest", () => {
 
     must(ops.amend(cut, { targets: ["RootBox"] }, meta(ops, "notch the root box instead")));
     must(ops.amend(round, { edges: { all: rootPin.extrude } }, meta(ops, "round the root pin instead")));
-    const check = (o: PilotCadOps) => {
+    const check = (o: DesignOps) => {
       const at = (name: string) => o.getState().bodies.find((b) => b.name === name)!;
       expectClose(at("ChildBox").measures.volume_mm3!, 4000, 1e-6);
       expectClose(at("RootBox").measures.volume_mm3!, 4000 - 250, 1e-6);
@@ -338,7 +338,7 @@ describe("references across components (A2): the rest", () => {
       expect(o.getState().conflicts).toEqual([]);
     };
     check(ops);
-    check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
+    check(DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
   });
 
   // Value: protects=a canvas in one component anchors to a sketch of another, and the anchor survives that sketch moving
@@ -347,7 +347,7 @@ describe("references across components (A2): the rest", () => {
   // "would split canvas from its anchor" refusal comes back, or the move drops the anchor; why_new=the C1 canvas test only
   // shows a cross-component frame_sketch refused; seam=none; no_claim=a canvas on a face of another component's body.
   it("anchors a canvas to another component's sketch, and keeps the anchor when the sketch moves", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const png1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
     const asset = must(ops.addAsset(png1x1)).asset;
     const frame = must(ops.sketch.create({ plane: "XY", name: "Frame" }, meta(ops, "frame sketch"))).feature;
@@ -362,7 +362,7 @@ describe("references across components (A2): the rest", () => {
     expect(canvasOf(ops, cv).component).toBe(pics);
     must(ops.execute("canvas.edit", { canvas: cv, anchor }, meta(ops, "anchor to the root's frame")));
     const corners: [number, number, number][] = [[0, 0, 0], [40, 0, 0], [40, 20, 0], [0, 20, 0]];
-    const placed = (o: PilotCadOps) => {
+    const placed = (o: DesignOps) => {
       const c = canvasOf(o, cv);
       expect(c.anchor).toEqual(anchor);
       expect(c.anchored).toBe(true);
@@ -375,7 +375,7 @@ describe("references across components (A2): the rest", () => {
     expect(ops.sketches().find((k) => k.stepId === frame)!.component).toBe(other);
     expect(canvasOf(ops, cv).component).toBe(pics);
     placed(ops);
-    placed(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
+    placed(DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
   });
 
   // Value: protects=an emboss that names its body through a picked face moves, with its sketch, to a third component: the
@@ -383,7 +383,7 @@ describe("references across components (A2): the rest", () => {
   // fails_when=crossComponentMoveError counts a face emboss or engrave as working on an unnamed body again; why_new=the
   // move test below names `targets`, and a face emboss records none; seam=none; no_claim=a face engrave.
   it("moves an emboss that names its face away from that body's component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "part"))).component!;
     const block = box(ops, 0, 0, 40, 30, 10, "Block");
     must(ops.component.create({ name: "Badge", parent: "root" }, meta(ops, "badge")));
@@ -395,14 +395,14 @@ describe("references across components (A2): the rest", () => {
 
     const moved = must(ops.component.moveFeatures({ features: [logo, em], component: other }, meta(ops, "move the badge")));
     expect(moved.evaluation.status).toBe("ok");
-    const check = (o: PilotCadOps) => {
+    const check = (o: DesignOps) => {
       const at = o.getState().bodies.find((b) => b.name === "Block")!;
       expect(o.getState().steps.find((s) => s.stepId === em)?.status).toBe("ok");
       expect(at.component).toBe(part);
       expectClose(at.measures.volume_mm3!, 12000 + 200, 1e-6);
     };
     check(ops);
-    check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
+    check(DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
   });
 
   // Value: protects=a cut that names its target moves to another component than its target body's: the move lands, the
@@ -411,7 +411,7 @@ describe("references across components (A2): the rest", () => {
   // the replay scopes a moved cut to its new component's bodies; why_new=the C1 move test covers an implicit-target cut,
   // which is still refused; seam=none; no_claim=moving the target body instead of the cut.
   it("moves a cut that names its target away from the target's component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, 0, 0, 20, 20, 10, "RootSlab");
     const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "holder"))).component!;
     box(ops, 0, 0, 20, 20, 10, "HolderBody");
@@ -422,7 +422,7 @@ describe("references across components (A2): the rest", () => {
 
     const moved = must(ops.component.moveFeatures({ features: [cutSk, cut], component: "root" }, meta(ops, "move the cut to the root")));
     expect(moved.evaluation.status).toBe("ok");
-    const check = (o: PilotCadOps) => {
+    const check = (o: DesignOps) => {
       const at = (name: string) => o.getState().bodies.find((b) => b.name === name)!;
       expect(o.getState().steps.find((s) => s.stepId === cut)?.status).toBe("ok");
       expect(at("HolderBody").component).toBe(holder);
@@ -430,7 +430,7 @@ describe("references across components (A2): the rest", () => {
       expectClose(at("RootSlab").measures.volume_mm3!, 4000, 1e-6);
     };
     check(ops);
-    check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
+    check(DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
   });
 
   // Value: protects=deleting a parent component whose kept steps lie in its nested child keeps both component.create
@@ -439,7 +439,7 @@ describe("references across components (A2): the rest", () => {
   // kept step's own component; why_new=the decision-41 tests delete a component one level deep; seam=none;
   // no_claim=a nested child deleted on its own.
   it("keeps both component.create steps when a kept step lies in a nested child of the deleted component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const outer = must(ops.component.create({ name: "Outer" }, meta(ops, "outer"))).component!;
     const inner = must(ops.component.create({ name: "Inner" }, meta(ops, "inner, under outer"))).component!;
     expect(ops.getState().components!.find((c) => c.id === inner)!.parent).toBe(outer);
@@ -455,7 +455,7 @@ describe("references across components (A2): the rest", () => {
     expect(del.kept).toEqual(expect.arrayContaining([outer, inner, housing.sketch, housing.extrude]));
     expect(del.kept).toHaveLength(6);
     expect(del.users).toEqual(["root"]);
-    for (const o of [ops, PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry))]) {
+    for (const o of [ops, DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry))]) {
       expect(o.getState().components).toBeUndefined();
       expect(o.getState().bodies.map((b) => b.name)).toEqual(["Bracket"]);
       expect(o.getState().steps.find((s) => s.stepId === housing.extrude)?.status).toBe("ok");
@@ -493,7 +493,7 @@ describe("references across components (A2): the rest", () => {
   // again and records `{point}`, leaving the extrude at 50 mm; why_new=the C1 test only checked that the extrude landed;
   // seam=none; no_claim=a To corner (`vertex`) across components.
   it("records a To point on another component's face as that face, and follows it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const tall = box(ops, 0, 0, 20, 20, 50, "RootTall");
     must(ops.component.create({ name: "Child" }, meta(ops, "child")));
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "sketch"))).feature;
@@ -504,7 +504,7 @@ describe("references across components (A2): the rest", () => {
     expectClose(body(ops, "ToPt")!.measures.volume_mm3!, 5 * 5 * 50, 1e-6);
 
     must(ops.amend(tall.extrude, { distance: 60 }, meta(ops, "taller")));
-    for (const o of [ops, PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry))]) {
+    for (const o of [ops, DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry))]) {
       const top = o.getState().bodies.find((b) => b.name === "ToPt")!;
       expectClose(top.measures.bbox.max[2], 60, 1e-6);
       expectClose(top.measures.volume_mm3!, 5 * 5 * 60, 1e-6);
@@ -517,7 +517,7 @@ describe("references across components (A2): the rest", () => {
   // records name:"Body1" on a join that made no body; why_new=review finding #1; seam=cadops.ts solid.extrude `makes`;
   // no_claim=a join with all_bodies_touched: true (which ignores faceRule and still makes a new body).
   it("does not reserve a phantom body name when joining onto another component's face from an empty component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
     const housing = box(ops, 0, 0, 20, 20, 10, "Housing");
     must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
@@ -543,7 +543,7 @@ describe("references across components (A2): the rest", () => {
   // outside body; fails_when=usedFromOutside's through(id, at) filters sketchSteps by order < at instead of live before
   // the delete; why_new=review finding #2; seam=replay.ts usedFromOutside `through`; no_claim=cancelled Edit Sketch sessions.
   it("keeps later Edit Sketch sessions of a kept sketch when its component is deleted", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "motor sketch"))).feature;
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 20] }, meta(ops, "first rect")));
@@ -566,12 +566,12 @@ describe("references across components (A2): the rest", () => {
     must(ops.component.activate({ component: "root" }, meta(ops, "root")));
     const del = must(ops.component.delete({ component: motor }, meta(ops, "delete motor")));
     expect(del.kept).toEqual(expect.arrayContaining([motor, sk, edit, rect2, fin2]));
-    const check = (o: PilotCadOps) => {
+    const check = (o: DesignOps) => {
       for (const id of [edit, rect2, fin2]) expect(o.getState().steps.find((s) => s.stepId === id)?.status).toBe("ok");
       expectClose(o.getState().bodies.find((b) => b.name === "Bracket")!.measures.volume_mm3!, (20 * 20 + 10 * 10) * 4, 1e-6);
     };
     check(ops);
-    check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
+    check(DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
 
     must(ops.amend(rect2, { p1: [50, 10] }, meta(ops, "widen second rect through history")));
     expectClose(body(ops, "Bracket")!.measures.volume_mm3!, (20 * 20 + 20 * 10) * 4, 1e-6);
@@ -613,7 +613,7 @@ describe("references across components (A2): the rest", () => {
         ],
       });
     }
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "holder"))).component!;
     const ext = must(ops.execute(ACTIVE_EXT, { name: "Pad" }, meta(ops, "pad")));
     const padBody = ext.generated!["body"]!;

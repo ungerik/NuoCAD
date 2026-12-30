@@ -1,10 +1,10 @@
 // solid.extrude's extents past a distance: a taper, Through All, Two Sides and To Object (upstream
 // crates/doc/src/eval.rs's Extrude arm, extent_sides, second_side and through_all_*; crates/engine/src/cmd/features.rs's
-// extrude params, at 0d753a903ace19a2d8c0ddee6f98d845df70b223), called through PilotCadOps as an agent calls them. The
+// extrude params, at 0d753a903ace19a2d8c0ddee6f98d845df70b223), called through DesignOps as an agent calls them. The
 // volumes are analytic: prisms, and frustums V = h/3 (A0 + A1 + √(A0 A1)) for the tapered square (oracle 05's rule).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 const REL = 1e-6;
@@ -18,27 +18,27 @@ const frustum = (a0: number, h: number, taper: number) => {
 };
 const HOLE = Math.PI * 25; // a circle of radius 5
 
-const body = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
-const opParams = (ops: PilotCadOps, step: string) => (ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === step) as { params: Record<string, unknown> }).params;
+const body = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
+const opParams = (ops: DesignOps, step: string) => (ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === step) as { params: Record<string, unknown> }).params;
 
 /** A 40 × 40 square centred on the origin of XY (oracle 05's profile), its sketch finished. */
-function square(ops: PilotCadOps, plane: unknown = "XY") {
+function square(ops: DesignOps, plane: unknown = "XY") {
   must(ops.sketch.create({ plane }, meta(ops, "the square's sketch")));
   must(ops.sketch.rectangleTwoPoint({ p0: [-20, -20], p1: [20, 20] }, meta(ops, "the square")));
   must(ops.sketch.finish({}, meta(ops, "done")));
 }
 
-type Extents = Parameters<PilotCadOps["solid"]["extrude"]>[0];
+type Extents = Parameters<DesignOps["solid"]["extrude"]>[0];
 
 /** A closed polygon on XY, its sketch finished. */
-function outlined(ops: PilotCadOps, points: [number, number][]) {
+function outlined(ops: DesignOps, points: [number, number][]) {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "the outline's sketch")));
   must(ops.sketch.line({ points, closed: true }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
 }
 
 /** A circle of radius 5 at `center` on `plane`, its sketch finished. */
-function circle(ops: PilotCadOps, center: [number, number], plane: unknown = "XY") {
+function circle(ops: DesignOps, center: [number, number], plane: unknown = "XY") {
   must(ops.sketch.create({ plane }, meta(ops, "the circle's sketch")));
   must(ops.sketch.circleCenter({ center, radius: 5 }, meta(ops, "a circle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -51,7 +51,7 @@ describe("solid.extrude taper", () => {
   // why_new=taper was refused before the extent package; seam=GeometryKernel.extrude's span and BRepOffsetAPI_DraftAngle;
   // no_claim=splines and ellipses (refused below).
   it("drafts the walls outward by a positive taper, at oracle 05's totals", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     square(ops);
     const r = must(ops.solid.extrude({ distance: 30, taper: 10, name: "Frustum" }, meta(ops, "a tapered block")));
     expect(r.evaluation.status).toBe("ok");
@@ -70,7 +70,7 @@ describe("solid.extrude taper", () => {
   // above is one positive side; seam=extent.ts extrudeSpan's taper sides; no_claim=none beyond protects.
   it("shrinks by a negative taper and drafts each side of a symmetric or two-sided extrude on its own", () => {
     const one = (params: Record<string, unknown>) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       square(ops);
       must(ops.solid.extrude({ name: "B", ...params }, meta(ops, "a tapered block")));
       return body(ops, "B");
@@ -97,7 +97,7 @@ describe("solid.extrude taper", () => {
   // caps; no_claim=none beyond protects.
   it("drafts a circle's wall at any angle", () => {
     for (const [radius, taper] of [[8, -9.293], [8, 9.293], [8, -20], [8, 45], [100, 1], [100, -0.5]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       must(ops.sketch.circleCenter({ center: [0, 0], radius }, meta(ops, "a circle")));
       must(ops.sketch.finish({}, meta(ops, "done")));
@@ -111,7 +111,7 @@ describe("solid.extrude taper", () => {
   // Value: protects=both cones of a disc drafted to two sides are walls of its circle; fails_when=either is taken for a
   // cap; why_new=the two-sided rows above are squares; seam=extrudeTopology's caps; no_claim=none beyond protects.
   it("drafts a circle to two sides", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     circle(ops, [0, 0]);
     const r = must(ops.solid.extrude({ distance: 20, distance2: 10, taper: 20, name: "Spindle" }, meta(ops, "a disc drafted both ways")));
     expect(r.faces!.map((f) => f.role).sort()).toEqual(["bottom", "side:c1", "side:c1#2", "top"]);
@@ -127,7 +127,7 @@ describe("solid.extrude taper", () => {
   // disc above has no hole; seam=extrudeTopology's caps; no_claim=a hole of another shape than a circle.
   it("keeps the role of a round hole's wall", () => {
     for (const taper of [-20, 20]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       must(ops.sketch.rectangleTwoPoint({ p0: [-20, -20], p1: [20, 20] }, meta(ops, "the square")));
       must(ops.sketch.circleCenter({ center: [0, 0], radius: 8 }, meta(ops, "the hole")));
@@ -141,9 +141,9 @@ describe("solid.extrude taper", () => {
   // a_refused_taper_on_two_sides_names_the_side (#37645): a 0.2 mm strip beside a 2 mm one closes at 0.1 / tan 3° =
   // 1.9081 mm, and what the refusal says builds does.
   it("says where a taper closes the profile, and a distance and a taper that build", () => {
-    const narrow = (ops: PilotCadOps) => outlined(ops, [[0, 0], [2, 0], [2, 20], [0.2, 20], [0.2, 40], [0, 40]]);
+    const narrow = (ops: DesignOps) => outlined(ops, [[0, 0], [2, 0], [2, 20], [0.2, 20], [0.2, 40], [0, 40]]);
     const why = (extent: Extents) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       narrow(ops);
       return refused(ops.solid.extrude(extent, meta(ops, "a taper that closes")), "BadParams").what;
     };
@@ -152,7 +152,7 @@ describe("solid.extrude taper", () => {
     expect(one).toContain("a distance of 1.9042 mm builds, and so does a taper within 0.5717° of straight");
     expect(one).not.toContain("(for");
     for (const extent of [{ distance: 1.9042, taper: -3 }, { distance: 10, taper: -0.5717 }]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       narrow(ops);
       must(ops.solid.extrude(extent, meta(ops, "what the refusal says builds")));
     }
@@ -166,8 +166,8 @@ describe("solid.extrude taper", () => {
   // NuoCAD refuses a profile that closes whole, where upstream builds its apex; a triangle has no parallel sides, so no
   // width to name, and closes at its incircle's radius (6-8-10: 2 mm). Outward it is the holes and slots that close.
   it("names an arc, a gap and a closing without a width", () => {
-    const why = (draw: (ops: PilotCadOps) => void, taper: number) => {
-      const ops = new PilotCadOps(kernel, solver);
+    const why = (draw: (ops: DesignOps) => void, taper: number) => {
+      const ops = new DesignOps(kernel, solver);
       draw(ops);
       return refused(ops.solid.extrude({ distance: 30, taper }, meta(ops, "a taper that closes")), "BadParams").what;
     };
@@ -176,9 +176,9 @@ describe("solid.extrude taper", () => {
     expect(why((ops) => circle(ops, [0, 0]), -20)).toContain(`the arc there has a radius of 5 mm, which closes ${depth(5, 20)} mm from the start`);
     const triangle = why((ops) => outlined(ops, [[0, 0], [8, 0], [0, 6]]), -20);
     expect(triangle).toContain(`before the far end: it closes ${depth(2, 20)} mm from the start; a distance of `);
-    const slotted = (ops: PilotCadOps) => outlined(ops, [[0, 0], [20, 0], [20, 20], [12, 20], [12, 5], [8, 5], [8, 20], [0, 20]]);
+    const slotted = (ops: DesignOps) => outlined(ops, [[0, 0], [20, 0], [20, 20], [12, 20], [12, 5], [8, 5], [8, 20], [0, 20]]);
     expect(why(slotted, 20)).toContain(`the gap in the profile is 4 mm wide there, which closes ${depth(2, 20)} mm from the start`);
-    const ring = (ops: PilotCadOps) => {
+    const ring = (ops: DesignOps) => {
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a ring's sketch")));
       must(ops.sketch.circleCenter({ center: [0, 0], radius: 30 }, meta(ops, "the outside")));
       must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "the hole")));
@@ -190,13 +190,13 @@ describe("solid.extrude taper", () => {
   // OCCT runs a tapered circle's cone on through its tip and lets it widen again, a valid solid of the wrong shape: a new
   // extrude and an edit are refused, a design saved with one keeps its body and says so.
   it("refuses a tapered circle past its tip, and opens a saved one with a warning", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     circle(ops, [0, 0]);
     const past = "the taper closes the profile before the far end: the arc there has a radius of 5 mm, which closes 13.7374 mm from the start";
     expect(refused(ops.solid.extrude({ distance: 30, taper: -20 }, meta(ops, "past the tip")), "BadParams").what).toContain(past);
     const cone = must(ops.solid.extrude({ distance: 13, taper: -20, name: "Cone" }, meta(ops, "short of the tip")));
     expect(refused(ops.amend(cone.feature!, { distance: 30 }, meta(ops, "past the tip")), "BadParams").what).toContain(past);
-    const saved = PilotCadOps.fromEntries(kernel, solver, ops.entries().map(({ entry: e }) => (e.kind === "op" && e.stepId === cone.feature ? { ...e, params: { ...e.params, distance: 30 } } : e)));
+    const saved = DesignOps.fromEntries(kernel, solver, ops.entries().map(({ entry: e }) => (e.kind === "op" && e.stepId === cone.feature ? { ...e, params: { ...e.params, distance: 30 } } : e)));
     expect(saved.getState().steps.at(-1)).toMatchObject({ status: "ok", warning: expect.stringContaining(past) });
     expect(body(saved, "Cone").volume_mm3).toBeGreaterThan(900);
   });
@@ -204,9 +204,9 @@ describe("solid.extrude taper", () => {
   // Value: protects=upstream's refusals of a taper it cannot build: one that closes the profile before the far end, one on
   // two sides whose ends lie on one side of the plane, one with the second side Through All; NuoCAD's own of a spline or
   // ellipse wall; nothing lands; fails_when=a failed draft lands as a failed step, or OCCT's message leaks without why;
-  // why_new=taper is new; seam=PilotCadOps.solid.extrude's trial; no_claim=upstream's corner rule for splines (not ported).
+  // why_new=taper is new; seam=DesignOps.solid.extrude's trial; no_claim=upstream's corner rule for splines (not ported).
   it("refuses a taper it cannot build, and lands nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     square(ops);
     const revision = ops.getState().revision;
     expect(refused(ops.solid.extrude({ distance: 30, taper: -40 }, meta(ops, "too steep")), "BadParams").what).toMatch(/the taper closes the profile before the far end/);
@@ -229,7 +229,7 @@ describe("solid.extrude Through All", () => {
   // why_new=through_all was rewritten to a big distance by the oracle translator; seam=replay's extrudeSpanOf;
   // no_claim=bodies outside the cut's targets.
   it("cuts through every body, again after the body grows", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { distance: 20 });
     circle(ops, [20, 15]);
     const hole = must(ops.solid.extrude({ through_all: true, operation: "cut" }, meta(ops, "a hole through")));
@@ -238,12 +238,12 @@ describe("solid.extrude Through All", () => {
     must(ops.amend(extrude.feature, { distance: 50 }, meta(ops, "a taller box")));
     close(body(ops, "Box").volume_mm3!, 40 * 30 * 50 - HOLE * 50);
     // The other spelling, symmetric from a plane in the middle, cuts both ways.
-    const other = new PilotCadOps(kernel, solver);
+    const other = new DesignOps(kernel, solver);
     box(other, { distance: 20 });
     circle(other, [20, 15], { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
     must(other.solid.extrude({ extent: "through_all", direction: "negative", operation: "cut" }, meta(other, "down from the middle")));
     close(body(other, "Box").volume_mm3!, 40 * 30 * 20 - HOLE * 10);
-    const both = new PilotCadOps(kernel, solver);
+    const both = new DesignOps(kernel, solver);
     box(both, { distance: 20 });
     circle(both, [20, 15], { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
     must(both.solid.extrude({ through_all: true, extent: "symmetric", operation: "cut" }, meta(both, "both ways")));
@@ -255,7 +255,7 @@ describe("solid.extrude Through All", () => {
   // upstream's refusal; fails_when=the join leaves material past the model, or the margin drifts from upstream's;
   // why_new=Through All is new; seam=extent.ts extrudeSpan; no_claim=none beyond protects.
   it("stops a join on the model's far corner, runs a new body past it, and needs a body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { distance: 20 });
     circle(ops, [60, 15]);
     must(ops.solid.extrude({ through_all: true, operation: "join" }, meta(ops, "a post as tall as the box")));
@@ -263,7 +263,7 @@ describe("solid.extrude Through All", () => {
     circle(ops, [80, 15]);
     must(ops.solid.extrude({ through_all: true, name: "Post" }, meta(ops, "a post past the box")));
     close(body(ops, "Post").bbox.max[2], 20 * 1.02 + 1);
-    const empty = new PilotCadOps(kernel, solver);
+    const empty = new DesignOps(kernel, solver);
     circle(empty, [0, 0]);
     expect(refused(empty.solid.extrude({ through_all: true }, meta(empty, "nothing to reach")), "BadParams").what).toMatch(/through all needs a body to cut/);
   });
@@ -275,7 +275,7 @@ describe("solid.extrude Two Sides", () => {
   // side; fails_when=second_side's sign drifts, or through_all2 reads the wrong side; why_new=distance2 was refused;
   // seam=extent.ts secondSide; no_claim=a second side To Object (refused as not ported).
   it("runs the second side the other way, turned by a negative distance2, or through all", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     square(ops);
     must(ops.solid.extrude({ distance: 20, distance2: 10, name: "A" }, meta(ops, "two sides")));
     close(body(ops, "A").bbox.min[2], -10);
@@ -289,7 +289,7 @@ describe("solid.extrude Two Sides", () => {
     close(body(ops, "C").bbox.min[2], 5);
     close(body(ops, "C").bbox.max[2], 20);
     // A cut 5 up from the middle of the box and through all below it.
-    const cut = new PilotCadOps(kernel, solver);
+    const cut = new DesignOps(kernel, solver);
     box(cut, { distance: 20 });
     circle(cut, [20, 15], { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
     must(cut.solid.extrude({ distance: 5, through_all2: true, operation: "cut" }, meta(cut, "a blind hole from below")));
@@ -300,7 +300,7 @@ describe("solid.extrude Two Sides", () => {
   // through_all2 are one choice, and the second side's To Object is not ported; fails_when=an ambiguous call lands;
   // why_new=Two Sides is new; seam=cadops extentParamsError; no_claim=none beyond protects.
   it("refuses a second side with symmetric, both second sides at once, and to2", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     square(ops);
     expect(refused(ops.solid.extrude({ distance: 20, extent: "symmetric", distance2: 5 }, meta(ops, "x")), "BadParams").what).toMatch(/not symmetric/);
     expect(refused(ops.solid.extrude({ distance: 20, distance2: 5, through_all2: true }, meta(ops, "x")), "BadParams").what).toMatch(/not both/);
@@ -317,7 +317,7 @@ describe("solid.extrude To Object", () => {
   // a corner resolves to a face, or to_offset goes the wrong way; why_new=to was refused; seam=Replayer.toAtPoint and
   // replay's extrudeSpanOf; no_claim=slanted and curved faces (refused below).
   it("runs to a face, a corner or a point, records the face by its role, and follows it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { distance: 20 });
     circle(ops, [60, 15]);
     const post = must(ops.solid.extrude({ to: [20, 15, 20], name: "Post" }, meta(ops, "a post up to the box's top")));
@@ -336,7 +336,7 @@ describe("solid.extrude To Object", () => {
     expect(opParams(ops, free.feature)["to"]).toEqual({ point: [500, 500, 7] });
     close(body(ops, "Free").bbox.max[2], 7);
     // A fresh session replays the log to the same bodies.
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     for (const name of ["Box", "Post", "Corner", "Free"]) close(body(fresh, name).volume_mm3!, body(ops, name).volume_mm3!);
   });
 
@@ -345,7 +345,7 @@ describe("solid.extrude To Object", () => {
   // call lands a failed step; why_new=to is new; seam=cadops extentParamsError and the trial; no_claim=upstream's cut of
   // the profile by a slanted face (not ported).
   it("refuses a slanted face, a To object where it starts, and To with another extent", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { distance: 20 });
     circle(ops, [60, 15]);
     const revision = ops.getState().revision;
@@ -363,10 +363,10 @@ describe("solid.extrude To Object", () => {
   // direction travelled (down), and a taper drafts from the sketch's plane toward that far end, as direction negative
   // does; fails_when=to_offset is added along the normal whatever the way (the end lands at -9, not -15), or the taper
   // of a downward To span leans from the wrong end (extrudeSpan's d < 0 branch); why_new=the To cases above all run up,
-  // and none combines To with a taper; seam=extent.ts extrudeSpan through PilotCadOps.solid.extrude;
+  // and none combines To with a taper; seam=extent.ts extrudeSpan through DesignOps.solid.extrude;
   // no_claim=a To face below the sketch (the point path resolves the same level).
   it("runs down to an object below the sketch, the offset and the taper taken the way it travels", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     square(ops);
     must(ops.solid.extrude({ to: [500, 500, -12], to_offset: 3, name: "Down" }, meta(ops, "down past a point")));
     close(body(ops, "Down").bbox.min[2], -15);
@@ -387,7 +387,7 @@ describe("solid.extrude To Object", () => {
   // slanted face lands; why_new=To Object is the extrude's first reference to a model face; seam=replay's locateFace and
   // cadops resolve; no_claim=corners beyond the same path.
   it("turns a lost To face into a conflict a rebind answers", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a = box(ops, { distance: 20, name: "A" }).extrude;
     const b = box(ops, { p0: [0, 50], p1: [40, 80], distance: 12, name: "B" }).extrude;
     circle(ops, [60, 15]);

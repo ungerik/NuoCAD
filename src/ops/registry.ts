@@ -109,7 +109,7 @@ export interface CommandDef<P = unknown, R = unknown> {
   readonly read?: (params: P, doc: ReadContext) => Result<R>;
   /** Stage 1 only, for the reads that keep the checks they had before the registry (inspect.measure, sketch.export_dxf,
    *  and #23's sketch.inspect and sketch.solve): the pipeline
-   *  skips schema validation and reference resolution, and PilotCadOps answers with the handler of that name, which
+   *  skips schema validation and reference resolution, and DesignOps answers with the handler of that name, which
    *  holds the checks it always had. Stage 2 removes it. */
   readonly ownChecks?: "measureRead" | "exportDxfRead" | "inspectRead" | "solveRead";
   /** An extension step (effects `mutating`): turns the step's values into ordinary NuoCAD steps
@@ -296,7 +296,7 @@ export function sketchesOnPath(doc: Pick<ReadContext, "state" | "folded">): { id
 
 /** A sketch by its step id or its name (case matched exactly, as sketch.edit takes it), or null; absent means the open
  *  sketch. When two components hold sketches of the same name, the active component's wins. The one rule for a sketch
- *  reference: the typed mutations (PilotCadOps.sketchByKey) resolve through it too. */
+ *  reference: the typed mutations (DesignOps.sketchByKey) resolve through it too. */
 export function sketchOf(doc: Pick<ReadContext, "state" | "folded"> & { readonly activeComponent?: string }, key: string | undefined | null): string | null {
   if (key == null) return doc.state.openSketch;
   if (doc.state.sketches.has(key)) return key;

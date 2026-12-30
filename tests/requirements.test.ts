@@ -1,11 +1,11 @@
 // Requirements in construction (docs/plans/2026-12-16-clearance-requirements.md, NuoCAD's own) and intended contacts
 // (upstream assembly.intended_contact.*, #32248, at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through
-// PilotCadOps as an agent calls them. The oracle values are exact for boxes: a gap is the distance between parallel faces.
+// DesignOps as an agent calls them. The oracle values are exact for boxes: a gap is the distance between parallel faces.
 
 import { describe, expect, it, vi } from "vitest";
 import { KernelFailure, type Vec3 } from "../src/kernel/types.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
 import { loosens, type RequirementVerdict } from "../src/ops/requirements.js";
@@ -15,17 +15,17 @@ import { box, expectClose, kernel, meta, must, refused, solver } from "./support
 
 /** A: 40 × 30 × 20 from the origin. B: x 42..60, 2 mm past A. */
 function design() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const a = box(ops, { name: "A" });
   const b = box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
   return { ops, a, b };
 }
 
 const PROSE = "the lid must clear the chip";
-const clearanceReq = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", ...params }, meta(ops, "a clearance requirement")));
+const clearanceReq = (ops: DesignOps, params: Record<string, unknown>) => must(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", ...params }, meta(ops, "a clearance requirement")));
 const verdict = (r: OpResult) => r.requirement!;
-const listed = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.requirement.list(params)) as { requirements: (RequirementVerdict & { weakened?: { reason: string; loosened: string; while: string }[] })[]; counts: Record<string, number> };
-const statusOf = (ops: PilotCadOps, step: string) => listed(ops).requirements.find((v) => v.step === step)!;
+const listed = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.requirement.list(params)) as { requirements: (RequirementVerdict & { weakened?: { reason: string; loosened: string; while: string }[] })[]; counts: Record<string, number> };
+const statusOf = (ops: DesignOps, step: string) => listed(ops).requirements.find((v) => v.step === step)!;
 
 describe("requirements", () => {
   // Value: protects=a requirement is checked again on every change: it passes with its margin, a parameter edit that
@@ -137,7 +137,7 @@ describe("requirements", () => {
     expect(why).toMatchObject({ status: "inert", source: "stated by the owner", a: null });
     expect(listed(ops).counts).toEqual({ pass: 1, fail: 1, conflict: 0, unknown: 0, inert: 1 });
     expect(ops.getState().bodies.map((x) => x.name).sort()).toEqual(["A", "B", "C"]);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(listed(fresh).counts).toEqual(listed(ops).counts);
   });
 });
@@ -288,7 +288,7 @@ describe("requirements, at the edges", () => {
 
   // Value: protects=a requirement and an intended contact build nothing, so neither blocks Cancel Sketch, and both stay
   // after it; fails_when=cancelBlocker counts them as "something outside the sketch changed"; why_new=review of R3/R4;
-  // seam=PilotCadOps.cancelBlocker; no_claim=a body edit while the sketch is open (still blocks).
+  // seam=DesignOps.cancelBlocker; no_claim=a body edit while the sketch is open (still blocks).
   it("lets a sketch opened before a requirement or an intended contact be cancelled", () => {
     const { ops } = design();
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -302,7 +302,7 @@ describe("requirements, at the edges", () => {
   });
 
   // Value: protects=a retract keeps `weaken` only for a requirement: sent with another step it is refused, not dropped
-  // unsaid; fails_when=the extrude is retracted and the reason lost; why_new=review of R4; seam=PilotCadOps.retract;
+  // unsaid; fails_when=the extrude is retracted and the reason lost; why_new=review of R4; seam=DesignOps.retract;
   // no_claim=none beyond protects.
   it("refuses weaken on the retract of a step that is no requirement", () => {
     const { ops, b } = design();
@@ -420,7 +420,7 @@ describe("requirements, at the edges", () => {
     const r = clearanceReq(ops, { min_mm: 1 });
     const op = ops.entries().find((e) => e.entry.kind === "op")!.entry;
     const bad = { ...op, stepId: "m-bad", command: "document.metadata.set", params: { values: 7 } } as typeof op;
-    const fresh = PilotCadOps.fromEntries(kernel, solver, [...ops.entries().map((e) => e.entry), bad]);
+    const fresh = DesignOps.fromEntries(kernel, solver, [...ops.entries().map((e) => e.entry), bad]);
     expect(fresh.getState().steps.find((s) => s.stepId === "m-bad")!.status).toBe("failed");
     expect(statusOf(fresh, r.feature).status).toBe("pass");
   });
@@ -431,7 +431,7 @@ describe("requirements, after review", () => {
   // compound of solids after a disjoint join, and the kernel reads the gap to its nearest wall instead of containment;
   // why_new=found by the outside review of the branch (C1); seam=kernel.distance, solid by solid.
   it("sees a body inside another after a disjoint join made the outer one a compound", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p0: [0, 0], p1: [40, 30], distance: 40, extent: "symmetric", name: "A" });
     box(ops, { p0: [10, 10], p1: [15, 15], distance: 10, name: "B" });
     box(ops, { p0: [200, 0], p1: [210, 10], distance: 10, name: "C" });
@@ -452,7 +452,7 @@ describe("requirements on a tube, after review", () => {
   // bore matches two faces and the requirement is refused (or binds the wall); why_new=outside and native review of the
   // branch (C2, N1); seam=Replayer.faceIndexOn, facesNamedAt (sameFace); no_claim=faces that share centre and normal.
   it("measures from a tube's bore, not its outer wall", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const disc = (radii: number[], name: string) => {
       must(ops.sketch.create({ plane: "XY" }, meta(ops, `${name}'s sketch`)));
       for (const radius of radii) must(ops.sketch.circleCenter({ center: [0, 0], radius }, meta(ops, "a circle")));
@@ -484,7 +484,7 @@ describe("requirements, cost per edit, after review", () => {
         return typeof v === "function" ? (v as (...x: unknown[]) => unknown).bind(target) : v;
       },
     });
-    const ops = new PilotCadOps(counting, solver);
+    const ops = new DesignOps(counting, solver);
     const a = box(ops, { name: "A" });
     box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
     must(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", a_faces: [{ step: a.extrude.feature, role: "side:l2" }], min_mm: 1 }, meta(ops, "faces")));
@@ -523,7 +523,7 @@ describe("requirements and contacts, amends after review", () => {
     const amends = ops.entries().map((e) => e.entry).filter((e) => e.kind === "amend");
     expect(amends.map((e) => (e.decided?.["weakened"] as unknown[]).length)).toEqual([1, 1]);
     expect(listed(ops, { history: true }).requirements[0]!.weakened!.map((w) => w.reason)).toEqual(["first", "second"]);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(listed(fresh, { history: true }).requirements[0]!.weakened!.map((w) => w.reason)).toEqual(["first", "second"]);
   });
 
@@ -563,7 +563,7 @@ describe("requirements, after the second review", () => {
   // is, which reads the gap to the nearest wall instead of containment; why_new=native review of the fixes (C1 covered
   // only compounds of several solids); seam=kernel.distance, solid by solid; no_claim=sheets (measured as they are).
   it("sees a body inside another after a cut made the outer one a compound of one solid", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p0: [0, 0], p1: [40, 30], distance: 40, extent: "symmetric", name: "A" });
     box(ops, { p0: [10, 10], p1: [15, 15], distance: 10, name: "B" });
     box(ops, { p0: [35, 25], p1: [45, 35], distance: 40, extent: "symmetric", name: "Corner" });
@@ -583,7 +583,7 @@ describe("a requirement on one of several faces of one name", () => {
   /** A cylinder of radius 5 cut across at half its height, so that its wall is two faces straight above one another, and a
    *  1 mm cube 1 mm beside the upper one, which a clearance of 3 mm names. */
   function split() {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const c = must(ops.execute("solid.cylinder", { radius: 5, height: 20, name: "C" }, meta(ops, "a post"))) as OpResult;
     const cut = must(ops.execute("solid.box", { corner: [-6, -6, 9], length: 12, width: 12, height: 2, operation: "cut", targets: ["C"] }, meta(ops, "cut across"))) as OpResult;
     must(ops.execute("solid.box", { corner: [6, -0.5, 18], length: 1, width: 1, height: 1, name: "P" }, meta(ops, "a probe")));
@@ -611,7 +611,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // Leant the other way the upper wall comes before the lower one by X, so the names trade, and so would their places in order.
   it("stays on the face picked when the post leans the other way, and among several cuts", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const c = must(ops.execute("solid.cylinder", { radius: 5, height: 20, axis: [0.001, 0, 1], name: "C" }, meta(ops, "a post"))) as OpResult;
     for (const z of [3, 9]) must(ops.execute("solid.box", { corner: [-6, -6, z], length: 12, width: 12, height: 2, operation: "cut", targets: ["C"] }, meta(ops, "cut across")));
     const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
@@ -659,7 +659,7 @@ describe("a requirement on one of several faces of one name", () => {
   // The centres of a ring and of the disc in it lie beside each other on whichever side the groove between them is off the
   // middle, which says nothing of which is which.
   it("stays on the ring round a groove, and on the disc in it, wherever the groove is moved", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.cylinder", { radius: 10, height: 5, name: "C" }, meta(ops, "a disc")));
     const groove = must(ops.execute("solid.torus", { major: 6, minor: 1, center: [0.1, 0, 5], operation: "cut", targets: ["C"] }, meta(ops, "a groove"))) as OpResult;
     const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
@@ -682,7 +682,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // Far off the middle the ring's own centre lies outside the disc, on the side away from it.
   it("stays on the disc in a groove that is moved from one side of the plate to the other", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.cylinder", { radius: 30, height: 5, name: "C" }, meta(ops, "a plate")));
     const groove = must(ops.execute("solid.torus", { major: 6, minor: 1, center: [12, 0, 5], operation: "cut", targets: ["C"] }, meta(ops, "a groove"))) as OpResult;
     const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
@@ -699,7 +699,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // A hole in the middle of one strip leaves no point of it near its centre, as a ring's: that says nothing of the other strip.
   it("asks which of two strips side by side it is while a hole of the one is in the other", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.box", { corner: [0, 0, 0], length: 40, width: 14, height: 5, name: "C" }, meta(ops, "a plate")));
     const hole = must(ops.execute("solid.cylinder", { radius: 1, height: 10, base: [20, 2.5, -1], operation: "cut", targets: ["C"] }, meta(ops, "a hole"))) as OpResult;
     must(ops.execute("solid.box", { corner: [-1, 5, 3], length: 42, width: 4, height: 5, operation: "cut", targets: ["C"] }, meta(ops, "a slot")));
@@ -714,7 +714,7 @@ describe("a requirement on one of several faces of one name", () => {
   });
 
   /** The first body's face `C` has at a point, and a 1 mm cube beside it. */
-  const pickedAt = (ops: PilotCadOps, at: Vec3, probe: Vec3, name: string) => {
+  const pickedAt = (ops: DesignOps, at: Vec3, probe: Vec3, name: string) => {
     must(ops.execute("solid.box", { center: probe, length: 1, width: 1, height: 1, name }, meta(ops, "a probe")));
     const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
     return clearanceReq(ops, { a: "C", b: name, a_faces: [inner.replayer.facesNamedAt(inner.state, "C", at)[0]!], min_mm: 3 }).feature;
@@ -722,7 +722,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // The strip picked stays as it was, but its fellow lies on its other side now: only the cuts beside it tell.
   it("does not pass on another strip when one is cut away and one comes free on the other side", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.box", { corner: [0, 0, 0], length: 40, width: 10, height: 5, name: "C" }, meta(ops, "a plate")));
     const [first] = [[0, 10], [10, 5], [25, 5]].map(([x, length]) => must(ops.execute("solid.box", { corner: [x!, -1, 3], length, width: 12, height: 5, operation: "cut", targets: ["C"] }, meta(ops, "a cut"))) as OpResult);
     const r = pickedAt(ops, [20, 5, 5], [20, 5, 6.5], "P");
@@ -733,7 +733,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   /** A plate with its first body's top cut across at each `[x, length]`, one step a cut. */
   const strips = (long: number, cuts: readonly (readonly [number, number])[]) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.box", { corner: [0, 0, 0], length: long, width: 10, height: 5, name: "C" }, meta(ops, "a plate")));
     return { ops, cuts: cuts.map(([x, length]) => must(ops.execute("solid.box", { corner: [x, -1, 3], length, width: 12, height: 5, operation: "cut", targets: ["C"] }, meta(ops, "a cut"))) as OpResult) };
   };
@@ -753,7 +753,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // One step makes all the cuts, so their number stays: the strip picked is cut in two, and the last one is whole again.
   it("does not pass on one half of the strip when another tool of the same cut splits it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 5, name: "C" }, meta(ops, "a plate")));
     const tools = [30, 50, 70].map((x, i) => must(ops.execute("solid.box", { corner: [x, -1, 3], length: 5, width: 12, height: 5, name: `T${i}` }, meta(ops, "a tool"))) as OpResult);
     must(ops.execute("solid.combine", { target: "C", tools: ["T0", "T1", "T2"], operation: "cut" }, meta(ops, "the cuts")));
@@ -765,7 +765,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // The strip picked, with a hole in it, stays; the end that was cut away comes free and gets the hole, the other end goes.
   it("does not follow a hole to a strip that comes free", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("parameters.add", { name: "s", expression: "0 mm" }, meta(ops, "a switch")));
     must(ops.execute("solid.box", { corner: [0, 0, 0], length: 40, width: 10, height: 5, name: "C" }, meta(ops, "a plate")));
     const cut = (corner: readonly unknown[], length: number) => must(ops.execute("solid.box", { corner, length, width: 12, height: 5, operation: "cut", targets: ["C"] }, meta(ops, "a cut")));
@@ -782,7 +782,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // On +X a cylinder's wall has its seam, which a groove there cuts through: no hole of the wall holds the disc then.
   it.each([["on the seam of the wall", 0], ["elsewhere", 1]] as const)("never passes on the wall round a disc whose groove moves along a post, %s", (_where, side) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.cylinder", { radius: 15, height: 200, name: "C" }, meta(ops, "a post")));
     must(ops.execute("solid.torus", { major: 2.5, minor: 0.5, center: [0, 0, 0], name: "Ring" }, meta(ops, "a ring")));
     const moved = must(ops.execute("solid.move", { bodies: ["Ring"], axis: side ? [1, 0, 0] : [0, 1, 0], angle: 90, translate: side ? [0, 15, 20] : [15, 0, 20] }, meta(ops, "against the wall"))) as OpResult;
@@ -797,7 +797,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // The cap a groove cuts off a ball and the rest of the ball lie beside the same groove; their sizes tell them apart.
   it("does not pass on the rest of a ball when the groove round its cap moves to the other side", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.sphere", { radius: 20, name: "C" }, meta(ops, "a ball")));
     const groove = must(ops.execute("solid.torus", { major: 6, minor: 1, center: [0, 0, 19], operation: "cut", targets: ["C"] }, meta(ops, "a groove"))) as OpResult;
     const r = pickedAt(ops, [0, 0, 20], [0, 0, -21.5], "P");
@@ -834,7 +834,7 @@ describe("a requirement on one of several faces of one name", () => {
 
   // The halves of a ball beside a groove a little off its middle are alike in all but the way they lie, and so is the ball turned over.
   it.each([[0.4], [0]])("does not pass on the other half of a grooved ball that is turned over, the groove %s mm off its middle", (off) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("solid.sphere", { radius: 20, name: "C" }, meta(ops, "a ball")));
     must(ops.execute("solid.torus", { major: 20, minor: 1, center: [0, 0, off], name: "Ring" }, meta(ops, "a ring")));
     const turned = must(ops.execute("solid.move", { bodies: ["C", "Ring"], axis: [1, 0, 0], angle: 1 }, meta(ops, "both turned"))) as OpResult;
@@ -848,7 +848,7 @@ describe("a requirement on one of several faces of one name", () => {
   });
 
   it("stays on the face picked on the opposite hand of a component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part", activate: true }, meta(ops, "a part"))).component!;
     const c = must(ops.execute("solid.cylinder", { radius: 5, height: 20, name: "C" }, meta(ops, "a post"))) as OpResult;
     must(ops.execute("solid.box", { corner: [-6, -6, 9], length: 12, width: 12, height: 2, operation: "cut", targets: ["C"] }, meta(ops, "cut across")));
@@ -914,12 +914,12 @@ describe("a requirement on one of several faces of one name", () => {
   });
 
   /** A design as 0.4.0 saved it, without which face a requirement picked, opened. */
-  const openedOld = (ops: PilotCadOps) => {
+  const openedOld = (ops: DesignOps) => {
     const text = serializeLog(ops.entries(), "2026-12-24T00:00:00.000Z"), old = withoutPicked(text);
     expect(old).not.toBe(text);
     const parsed = parseLog(old, loadableCommands(), loadedParamsError);
     if (!parsed.ok) throw new Error(parsed.error.what);
-    return PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
   };
 
   it("reads which face it picked from the design as it stood, when it was saved without that", () => {

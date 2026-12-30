@@ -2,16 +2,16 @@
 // file's tests one after another and these are the longest of them (tests/shards.ts).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { ThreadParams } from "../src/ops/threadcut.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-const measured = (ops: PilotCadOps) => must(ops.inspect.measure({ body: "Body1" })).bodies[0]!.measures;
+const measured = (ops: DesignOps) => must(ops.inspect.measure({ body: "Body1" })).bodies[0]!.measures;
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.abs(b);
-const thread = (ops: PilotCadOps, params: ThreadParams) => ops.solid.thread(params, meta(ops, "a thread"));
+const thread = (ops: DesignOps, params: ThreadParams) => ops.solid.thread(params, meta(ops, "a thread"));
 
 /** A sketch circle of radius 5 extruded 3.5 along Z; its round wall. */
-function circle(ops: PilotCadOps) {
+function circle(ops: DesignOps) {
   must(ops.sketch.create({ plane: { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a plane")));
   must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a circle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -21,9 +21,9 @@ function circle(ops: PilotCadOps) {
 
 describe("where a modelled thread's groove starts (upstream #29831)", () => {
   type Turn = readonly [axis: readonly [number, number, number], angle: number];
-  const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+  const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
   /** An M10 rod 3.5 long (no whole number of turns) from the origin along `axis`, as a Cylinder or as a sketch circle extruded along Z; its round wall. */
-  const rod = (ops: PilotCadOps, made: "cylinder" | "circle" | "revolved", axis: readonly number[] = [0, 0, 1]) => {
+  const rod = (ops: DesignOps, made: "cylinder" | "circle" | "revolved", axis: readonly number[] = [0, 0, 1]) => {
     if (made === "cylinder") return { step: run(ops, "solid.cylinder", { radius: 5, height: 3.5, axis, name: "Body1" }).feature, role: "side" };
     if (made === "circle") return circle(ops);
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a half section")));
@@ -35,7 +35,7 @@ describe("where a modelled thread's groove starts (upstream #29831)", () => {
   /** The rod threaded, turned before the thread or after it; its volume and its centre of mass, which the groove moves off
    *  the axis. */
   const threaded = (made: Parameters<typeof rod>[1], turn?: { by: Turn; first: boolean }, extra: Partial<ThreadParams> = {}, axis?: readonly number[]) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const face = rod(ops, made, axis);
     const turned = () => run(ops, "solid.move", { bodies: ["Body1"], axis: turn!.by[0], angle: turn!.by[1] }).feature;
     if (turn?.first) turned();
@@ -74,7 +74,7 @@ describe("where a modelled thread's groove starts (upstream #29831)", () => {
     const by: Turn = [[0, 0, 1], 90];
     const t = threaded("cylinder", { by, first: true });
     const world = threaded("cylinder", { by, first: true }, { start_on_face: false });
-    const old = PilotCadOps.fromEntries(kernel, solver, t.ops.entries().map(({ entry: e }) => {
+    const old = DesignOps.fromEntries(kernel, solver, t.ops.entries().map(({ entry: e }) => {
       if (e.kind !== "op" || e.stepId !== t.step) return e;
       const { decided: _, ...rest } = e;
       return rest;
@@ -88,6 +88,6 @@ describe("where a modelled thread's groove starts (upstream #29831)", () => {
     expectClose(centre(), t.centre, 1e-6);
     must(old.amend(t.step, { start_on_face: false }, meta(old, "on the world axes")));
     expectClose(centre(), world.centre, 1e-6);
-    expect(refused(thread(new PilotCadOps(kernel, solver), { face: { step: "x", role: "side" }, start_on_face: "yes" as never }), "BadParams").what).toMatch(/start_on_face.*true or false/);
+    expect(refused(thread(new DesignOps(kernel, solver), { face: { step: "x", role: "side" }, start_on_face: "yes" as never }), "BadParams").what).toMatch(/start_on_face.*true or false/);
   });
 });

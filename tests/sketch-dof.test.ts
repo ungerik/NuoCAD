@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
+import { DesignOps, type Meta } from "../src/ops/cadops.js";
 import { agentCall } from "./agent-call.js";
 import { runScript, toScript, type Step } from "./oracle/translate.js";
 import { kernel, solver } from "./support.js";
@@ -25,24 +25,24 @@ interface Report {
 }
 
 let n = 0;
-const meta = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `dof-${++n}` });
+const meta = (ops: DesignOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `dof-${++n}` });
 
 /** A case's sketch, left open (its steps up to sketch.finish), with `edit` applied to those steps first. */
-function openSketch(name: string, edit: (steps: Step[]) => Step[] = (s) => s): { ops: PilotCadOps; sketch: string } {
+function openSketch(name: string, edit: (steps: Step[]) => Step[] = (s) => s): { ops: DesignOps; sketch: string } {
   const script = toScript(JSON.parse(fs.readFileSync(path.join(DIR, name, "recipe.json"), "utf8")));
   const steps = edit(script.slice(0, script.findIndex((s) => s.command === "sketch.finish")));
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const sketch = runScript(ops, steps)[0]!.feature;
   return { ops, sketch };
 }
 
-function inspect(ops: PilotCadOps, sketch: string): Report {
+function inspect(ops: DesignOps, sketch: string): Report {
   const r = agentCall(ops, "sketch.inspect", { sketch }, meta(ops, "inspect"));
   if (!r.ok) throw new Error(`${r.error.code}: ${r.error.what}`);
   return r.value as Report;
 }
 
-const ready = new PilotCadOps(kernel, solver).listCommands().some((c) => c.id === "sketch.inspect");
+const ready = new DesignOps(kernel, solver).listCommands().some((c) => c.id === "sketch.inspect");
 const run = ready ? it : it.skip;
 const waits = ready ? "" : ": waits for sketch.inspect, package 5 (#23)";
 

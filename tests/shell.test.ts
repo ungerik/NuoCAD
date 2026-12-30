@@ -3,25 +3,25 @@
 // Volumes are analytic. Upstream's are quoted where its tests have them (crates/engine/src/tests.rs, robustness.rs).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { SolidShellParams } from "../src/ops/shell.js";
 import type { EntityRef } from "../src/log/document.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const PI = Math.PI;
-const newOps = () => new PilotCadOps(kernel, solver);
-const measured = (ops: PilotCadOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures;
-const volume = (ops: PilotCadOps, body = "Box") => measured(ops, body).volume_mm3!;
-const shell = (ops: PilotCadOps, params: SolidShellParams) => ops.solid.shell(params, meta(ops, "hollow it out"));
-const stepOf = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
-const topologyOf = (ops: PilotCadOps, step: string) => stepOf(ops, step).topology!;
-const roles = (ops: PilotCadOps, step: string) => topologyOf(ops, step).faces.map((f) => f.role).sort();
-const edge = (ops: PilotCadOps, step: string, a: string, b: string): EntityRef => {
+const newOps = () => new DesignOps(kernel, solver);
+const measured = (ops: DesignOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const volume = (ops: DesignOps, body = "Box") => measured(ops, body).volume_mm3!;
+const shell = (ops: DesignOps, params: SolidShellParams) => ops.solid.shell(params, meta(ops, "hollow it out"));
+const stepOf = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
+const topologyOf = (ops: DesignOps, step: string) => stepOf(ops, step).topology!;
+const roles = (ops: DesignOps, step: string) => topologyOf(ops, step).faces.map((f) => f.role).sort();
+const edge = (ops: DesignOps, step: string, a: string, b: string): EntityRef => {
   const e = topologyOf(ops, step).edges.find((x) => x.role === `${a}|${b}` || x.role === `${b}|${a}`);
   if (!e) throw new Error(`no edge ${a}|${b} among ${topologyOf(ops, step).edges.map((x) => x.role).join(", ")}`);
   return { step, role: e.role };
 };
-const cold = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+const cold = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
 const no = (r: ReturnType<typeof shell>, text: string | RegExp) => expect(refused(r, "BadParams").what).toMatch(text);
 
 /** A 40 × 30 × 20 box, and its extrude's step. */
@@ -31,16 +31,16 @@ function boxed() {
 }
 
 /** The plane parallel to XY at height `z`. */
-const level = (z: number) => ({ origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }) satisfies Parameters<PilotCadOps["sketch"]["create"]>[0]["plane"];
+const level = (z: number) => ({ origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }) satisfies Parameters<DesignOps["sketch"]["create"]>[0]["plane"];
 
 /** An extrude of what `draw` sketches on XY; its step. */
-function extruded(ops: PilotCadOps, draw: () => ReturnType<PilotCadOps["sketch"]["finish"]>, params: Partial<Parameters<PilotCadOps["solid"]["extrude"]>[0]>): string {
+function extruded(ops: DesignOps, draw: () => ReturnType<DesignOps["sketch"]["finish"]>, params: Partial<Parameters<DesignOps["solid"]["extrude"]>[0]>): string {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   must(draw());
   must(ops.sketch.finish({}, meta(ops, "done")));
   return must(ops.solid.extrude({ distance: 20, ...params }, meta(ops, "an extrude"))).feature!;
 }
-const circle = (ops: PilotCadOps, center: [number, number], radius: number) => () => ops.sketch.circleCenter({ center, radius }, meta(ops, "a circle"));
+const circle = (ops: DesignOps, center: [number, number], radius: number) => () => ops.sketch.circleCenter({ center, radius }, meta(ops, "a circle"));
 
 describe("solid.shell sizes", () => {
   it.each([
@@ -383,7 +383,7 @@ describe("solid.shell refusals", () => {
 
   /** A plate with flat-bottomed (or pointed) 6 mm holes from the top, 40 mm apart and 2/5 of its height deep; its
    *  extrude's step. */
-  const drilled = (ops: PilotCadOps, along: number, across: number, tip_angle: number, height = 20) => {
+  const drilled = (ops: DesignOps, along: number, across: number, tip_angle: number, height = 20) => {
     const base = box(ops, { p0: [0, 0], p1: [40 * along, 40 * across], distance: height }).extrude.feature!;
     for (let i = 0; i < along; i++) for (let j = 0; j < across; j++) must(ops.execute("solid.hole", { position: [20 + 40 * i, 20 + 40 * j, height], diameter: 6, depth: 0.4 * height, tip_angle }, meta(ops, "a hole")));
     return base;
@@ -516,14 +516,14 @@ describe("solid.shell refusals", () => {
 });
 
 describe("solid.shell where OCCT answers a wrong solid, or two", () => {
-  const outline = (ops: PilotCadOps, points: [number, number][]) => () => ops.sketch.line({ points: [...points, points[0]!] }, meta(ops, "an outline"));
-  const sideAt = (ops: PilotCadOps, step: string, x: number, y: number): EntityRef => {
+  const outline = (ops: DesignOps, points: [number, number][]) => () => ops.sketch.line({ points: [...points, points[0]!] }, meta(ops, "an outline"));
+  const sideAt = (ops: DesignOps, step: string, x: number, y: number): EntityRef => {
     const f = topologyOf(ops, step).faces.find((q) => Math.abs(q.center[0] - x) < 1e-6 && Math.abs(q.center[1] - y) < 1e-6 && Math.abs(q.normal[2]) < 1e-9);
     if (!f) throw new Error(`no side at ${x}, ${y}`);
     return { step, role: f.role };
   };
   /** The volume where the walls are made right, or null where they are refused: never another number. */
-  const rightOrRefused = (ops: PilotCadOps, r: ReturnType<typeof shell>, expected: number) => {
+  const rightOrRefused = (ops: DesignOps, r: ReturnType<typeof shell>, expected: number) => {
     if (r.ok) expectClose(volume(ops), expected, 1e-5);
     else expect(refused(r, "BadParams").what).toMatch(/the kernel cannot build walls/);
   };
@@ -623,7 +623,7 @@ describe("solid.shell where OCCT answers a wrong solid, or two", () => {
 });
 
 describe("a shell's rims as references", () => {
-  const areaOf = (ops: PilotCadOps, name: string) => measured(ops, name).area_mm2;
+  const areaOf = (ops: DesignOps, name: string) => measured(ops, name).area_mm2;
 
   it.each([[40, 30, 1], [60, 40, 2], [100, 80, 2], [100, 60, 3], [200, 150, 2]])("takes a sketch, a plane and an offset, %d × %d with walls of %d mm", (x, y, t) => {
     const ops = newOps();

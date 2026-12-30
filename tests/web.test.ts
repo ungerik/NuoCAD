@@ -1,10 +1,10 @@
 // solid.web (upstream crates/engine/src/cmd/features_more.rs rib_like and crates/doc/src/eval_more.rs rib_tools at
 // 0b976da3bc2406ccde5b057f049805e1a13a8ab6): a grid of thin walls, one along each of several sketch curves, called
-// through PilotCadOps as an agent would. tests/fixtures/web-grids.json holds what upstream's CLI measured for each grid.
+// through DesignOps as an agent would. tests/fixtures/web-grids.json holds what upstream's CLI measured for each grid.
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { RibMaterial } from "../src/ops/ribOutline.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
@@ -39,8 +39,8 @@ const xy = (z: number) => ({ origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 
 
 /** The steps of a grid run in NuoCAD: the last one's result, the design, the curves' ids by upstream's and the steps' ids. */
 function run(grid: Grid) {
-  const ops = new PilotCadOps(kernel, solver), curve = new Map<string, string>(), made: string[] = [], feature = new Map<string, string>();
-  let last!: ReturnType<PilotCadOps["execute"]>;
+  const ops = new DesignOps(kernel, solver), curve = new Map<string, string>(), made: string[] = [], feature = new Map<string, string>();
+  let last!: ReturnType<DesignOps["execute"]>;
   for (const [i, [command, given]] of grid.steps.entries()) {
     const { body_name, body_names: _, offset, id, ids = id === undefined ? [] : [id], ...params } = given as Params & { id?: string; ids?: string[] };
     if (typeof body_name === "string") params["name"] = body_name;
@@ -59,8 +59,8 @@ function run(grid: Grid) {
   return { ops, last, curve, made };
 }
 const grid = (name: string): Grid => grids.find((g) => g.name === name)!;
-const measured = (ops: PilotCadOps) => must(ops.inspect.measure({})).bodies.map((b) => b.measures);
-const volumes = (ops: PilotCadOps) => measured(ops).map((m) => m.volume_mm3!);
+const measured = (ops: DesignOps) => must(ops.inspect.measure({})).bodies.map((b) => b.measures);
+const volumes = (ops: DesignOps) => measured(ops).map((m) => m.volume_mm3!);
 const roles = (r: OpResult) => r.faces!.map((f) => f.role).filter((f) => f.includes(`${r.feature}:`)).map((f) => f.split(`${r.feature}:`)[1]!).sort();
 
 describe("solid.web beside upstream", () => {
@@ -129,7 +129,7 @@ describe("solid.web in a design", () => {
 
   it.each(["normal", "in_plane"])("keeps a step on one wall there when a wall is added or taken away (%s)", (direction) => {
     // Lines apart over a plate, or in front of an upright: `near` lies before the others in every order of position.
-    const ops = new PilotCadOps(kernel, solver), normal = direction === "normal";
+    const ops = new DesignOps(kernel, solver), normal = direction === "normal";
     must(ops.execute("solid.box", { length: 60, width: 60, height: 3, corner: [0, 0, 0], name: "Base" }, meta(ops, "a plate")));
     const plane = normal ? xy(15) : { origin: [0, 30, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] };
     const sketch = must(ops.sketch.create({ plane }, meta(ops, "the lines"))).feature;
@@ -206,7 +206,7 @@ describe("solid.web in a design", () => {
 
 /** A plate 60 × 40 × 3 with lines 15 up. */
 const plate = (lines: readonly number[][]) => {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const made = (command: string, params: Params) => must(ops.execute(command, params, meta(ops, command)));
   made("solid.box", { length: 60, width: 40, height: 3, corner: [0, 0, 0], name: "Base" });
   const web = (more: Params = {}) => {
@@ -221,7 +221,7 @@ const plate = (lines: readonly number[][]) => {
 describe("solid.web beside split bodies and steps taken whole", () => {
   /** The plate in two at x = `at`, the pieces numbered along x. */
   const planes = (at: number) => ({ trim_planes: [{ origin: [at, 0, 0], normal: [-1, 0, 0] }] });
-  const along = (ops: PilotCadOps) => [...measured(ops)].sort((a, b) => a.bbox.min[0] - b.bbox.min[0]).map((m) => m.volume_mm3!);
+  const along = (ops: DesignOps) => [...measured(ops)].sort((a, b) => a.bbox.min[0] - b.bbox.min[0]).map((m) => m.volume_mm3!);
 
   it("puts each wall on the piece of a split body it stands on, and follows the cut", () => {
     const { ops, made, web } = plate([[5, 20, 20, 20], [40, 20, 55, 20]]);
@@ -311,7 +311,7 @@ describe("solid.web beside split bodies and steps taken whole", () => {
 describe("solid.web of its own, ended on the part", () => {
   it("names a wall's cut ends and its foot by its curve too, so a step on them stays when a wall is added", () => {
     // Lines that run into the rims of a tray: the part cuts every wall's ends and foot.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const made = (command: string, params: Params) => must(ops.execute(command, params, meta(ops, command)));
     made("solid.box", { length: 80, width: 60, height: 20, corner: [0, 0, 0], name: "Tray" });
     const pocket = made("solid.box", { length: 70, width: 50, height: 20, corner: [5, 5, 3], operation: "cut", targets: ["Tray"] }).feature;
@@ -354,7 +354,7 @@ describe("solid.web of its own, ended on the part", () => {
 describe("solid.web along curves that bend within the wall's thickness", () => {
   // Rib's tests hold the numbers of these outlines; here each is one wall of two that cross.
   it("covers what the walls cover, once", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sketch = must(ops.sketch.create({ plane: xy(0) }, meta(ops, "the curves"))).feature;
     must(ops.execute("sketch.spline.fit_point", { points: [[25.8, -5.3], [8.3, 5.6], [21.6, -2.4], [10.4, 8]] }, meta(ops, "a tight spline")));
     must(ops.execute("sketch.line", { points: [[2, -8], [30, 8]] }, meta(ops, "a line across it")));
@@ -370,7 +370,7 @@ describe("solid.web along curves that bend within the wall's thickness", () => {
   it("unites the legs of a narrow arch that lean into each other", () => {
     // An arc of 1.6 radius, its ends 3 apart, drafted until the inner sides meet at the plate.
     const wall = (draft: number) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.execute("solid.box", { length: 40, width: 40, height: 3, corner: [0, 0, 0], name: "Base" }, meta(ops, "a plate")));
       const sketch = must(ops.sketch.create({ plane: xy(13) }, meta(ops, "the arch"))).feature;
       must(ops.execute("sketch.arc.three_point", { start: [18.5, 18], end: [21.5, 18], through: [20, 21] }, meta(ops, "an arc")));

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AUTO_COMMANDS, DATUM_COMMANDS } from "../src/ops/construct.js";
-import { COMMITTED_LIMIT, MAX_FILLET_REFS, MAX_ID_CHARS, MAX_INTENT_CHARS, MAX_LIST, PilotCadOps, WARNINGS_LIMIT, type Meta, type OpResult } from "../src/ops/cadops.js";
+import { COMMITTED_LIMIT, DesignOps, MAX_FILLET_REFS, MAX_ID_CHARS, MAX_INTENT_CHARS, MAX_LIST, WARNINGS_LIMIT, type Meta, type OpResult } from "../src/ops/cadops.js";
 import { KernelFailure, type GeometryKernel } from "../src/kernel/types.js";
 import { unresolvedReference, type Result } from "../src/ops/errors.js";
 import { box, bracket, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
@@ -18,7 +18,7 @@ describe("precondition refusals", () => {
   // why_new=pilot.test.ts covers one Disabled, one BadParams and one UnresolvedReference, not the other ten guards;
   // seam=none; no_claim=green does not prove the refusal texts (what/fix) are helpful, only the codes and that nothing was committed.
   it("refuse without appending: disabled while sketching, bad numbers, unknown ids, empty undo/redo, empty intent", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     refused(ops.undo(meta(ops, "nothing yet")), "Disabled");
     refused(ops.redo(meta(ops, "nothing yet")), "Disabled");
     refused(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [1, 1] }, meta(ops, "no sketch open")), "Disabled");
@@ -64,7 +64,7 @@ describe("frames and directions", () => {
   // why_new=pilot.test.ts only extrudes positive/symmetric on named planes and never asserts `created`;
   // seam=none; no_claim=green does not prove non-orthogonal frames or extrudes of other profiles are placed correctly.
   it("negative direction, an explicit frame and a flipped y_dir give the analytic bounds", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { rect } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10, direction: "negative" });
     // Four axis constraints, and the corner on the origin tied to it (upstream connect: true).
     expect(rect.created).toEqual({ points: ["p1", "p2", "p3", "p4"], curves: ["l1", "l2", "l3", "l4"], constraints: ["k1", "k2", "k3", "k4", "k5"], dimensions: [] });
@@ -72,13 +72,13 @@ describe("frames and directions", () => {
     expectClose(below.bbox.min, [0, 0, -10]); expectClose(below.bbox.max, [40, 30, 0]);
     expectClose(below.center_of_mass, [20, 15, -5]); expectClose(below.volume_mm3, 12000);
 
-    const lifted = new PilotCadOps(kernel, solver);
+    const lifted = new DesignOps(kernel, solver);
     box(lifted, { plane: { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, p0: [0, 0], p1: [40, 30], distance: 10 });
     const up = must(lifted.inspect.measure({})).bodies[0]!.measures;
     expectClose(up.bbox.min, [0, 0, 5]); expectClose(up.bbox.max, [40, 30, 15]);
 
     // y_dir flipped: the normal is x × y = -Z, so sketch +y maps to world -y and the extrude grows downward.
-    const flipped = new PilotCadOps(kernel, solver);
+    const flipped = new DesignOps(kernel, solver);
     const { extrude } = box(flipped, { plane: { x_dir: [1, 0, 0], y_dir: [0, -1, 0] }, p0: [0, 0], p1: [40, 30], distance: 10 });
     const down = must(flipped.inspect.measure({})).bodies[0]!.measures;
     expectClose(down.bbox.min, [0, -30, -10]); expectClose(down.bbox.max, [40, 0, 0]);
@@ -94,7 +94,7 @@ describe("undo and redo as head moves", () => {
   // why_new=pilot.test.ts does one undo and one redo of a fillet and never asserts memoHit true;
   // seam=none; no_claim=green does not prove the log survives serialisation or that memo hits bound replay time.
   it("walks back to an empty design, restores in order, and a branch after undo disables redo", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 3 }, meta(ops, "round it")));
     const afterFillet = ops.getState();
@@ -129,7 +129,7 @@ describe("a step that does not build", () => {
   // the repair leaves the dependent dropped; why_new=pilot.test.ts repairs a failure with no dependent; seam=none;
   // no_claim=a sketch that does not solve (tests/replay.test.ts uses a stub solver for that).
   it("lands as a committed failure, skips the dependents, and a repair brings them back", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
     const corners = must(ops.solid.fillet({ edges: vertical.map((role) => ({ step: extrude.feature, role })), radius: 5 }, meta(ops, "round the corners")));
@@ -161,7 +161,7 @@ describe("execute as the generic entry", () => {
   // seam=none; no_claim=green does not prove an MCP layer maps tool names to these ids (no MCP server exists yet).
   // Added by the /ship test coverage audit.
   it("builds the plate through execute alone, and every listed id dispatches", () => {
-    const commands = new PilotCadOps(kernel, solver).listCommands();
+    const commands = new DesignOps(kernel, solver).listCommands();
     const listed = commands.map((c) => c.id);
     expect(listed).toEqual([
       "sketch.create",
@@ -412,12 +412,12 @@ describe("execute as the generic entry", () => {
     for (const id of listed) {
       // empty params on an empty document: each id lands on its own guard (or succeeds for component.create and
       // sketch.create3d, whose params are all optional), never on UnknownCommand
-      const r = new PilotCadOps(kernel, solver).execute(id, {}, { intent: "probe the dispatch", expected_revision: 0, operationId: `probe-${id}` });
+      const r = new DesignOps(kernel, solver).execute(id, {}, { intent: "probe the dispatch", expected_revision: 0, operationId: `probe-${id}` });
       if (id !== "component.create" && id !== "sketch.create3d") expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).not.toBe("UnknownCommand");
     }
 
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.execute("sketch.create", { plane: "XY", name: "PlateSketch" }, meta(ops, "sketch the plate outline")));
     const rect = must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] }, meta(ops, "a 40 by 30 plate")));
     expect(rect.created!.curves).toEqual(["l1", "l2", "l3", "l4"]);
@@ -444,11 +444,11 @@ describe("pre-landing review fixes", () => {
   // no_claim=other malformed shapes inside otherwise valid params (the overlay's paramsSchema is not applied yet).
   // Pass 3 added edge refs with unknown keys, a negative or fractional index, and both a role and an index.
   it("refuses JSON that is not the documented shape without throwing or appending", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const id of ["sketch.create", "sketch.rectangle.two_point", "sketch.finish", "solid.extrude", "solid.fillet"]) {
       refused(ops.execute(id, null as never, meta(ops, "null params")), "BadParams");
     }
-    // A read takes null params as absent ({}), as the MCP read tool may send them (PilotCadOps.read).
+    // A read takes null params as absent ({}), as the MCP read tool may send them (DesignOps.read).
     expect(must(ops.inspect.measure(null as never))).toEqual({ body_count: 0, bodies: [] });
     for (const plane of ["__proto__", "constructor", "toString"]) refused(ops.sketch.create({ plane }, meta(ops, "a prototype key as a plane")), "BadParams");
     const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
@@ -470,7 +470,7 @@ describe("pre-landing review fixes", () => {
   // rebuilds the body where the new plane says; fails_when=the frame leaves the hash chain and the extrude memo
   // hits with the old body; why_new=no test amends sketch.create; seam=none; no_claim=none beyond protects.
   it("amending a sketch's plane rebuilds the extrude on the new plane", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { sketch } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     const amended = must(ops.amend(sketch.feature, { plane: "YZ" }, meta(ops, "stand the plate up")));
     expect(amended.changed_bodies).toEqual(["Box"]);
@@ -488,7 +488,7 @@ describe("pre-landing review fixes", () => {
   it("a finish memo hit skips the solver, and an unsolved sketch is refused or skips its extrude", () => {
     let solves = 0;
     const counting = { solve: (m: Parameters<typeof solver.solve>[0]) => (solves++, solver.solve(m)) };
-    const ops = new PilotCadOps(kernel, counting);
+    const ops = new DesignOps(kernel, counting);
     box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     const before = solves;
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "an unrelated second sketch")));
@@ -497,7 +497,7 @@ describe("pre-landing review fixes", () => {
 
     let solves2 = true;
     const switchable = { solve: (m: Parameters<typeof solver.solve>[0]) => (solves2 ? solver.solve(m) : { status: "failed" as const, dof: -1, redundant: [], conflicting: ["c1"], solver: "stub" }) };
-    const stuck = new PilotCadOps(kernel, switchable);
+    const stuck = new DesignOps(kernel, switchable);
     solves2 = false;
     const s = must(stuck.sketch.create({ plane: "XY" }, meta(stuck, "a sketch")));
     const rect = must(stuck.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(stuck, "the outline")));
@@ -521,7 +521,7 @@ describe("pre-landing review fixes", () => {
   it("renaming a filleted extrude renames the fillet step's body; measures are computed once per body", () => {
     let measured = 0;
     const counting = { ...kernelReads(kernel), extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: kernel.tessellate.bind(kernel), measure: (b: Parameters<typeof kernel.measure>[0]) => (measured++, kernel.measure(b)) };
-    const ops = new PilotCadOps(counting, solver);
+    const ops = new DesignOps(counting, solver);
     const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10 });
     const f = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round everything")));
     must(ops.amend(extrude.feature, { name: "Plate" }, meta(ops, "rename the plate")));
@@ -543,7 +543,7 @@ describe("retries and the meta triad", () => {
   // why_new=pilot.test.ts retries sketch.create only and checks the result, not the state after it; seam=none;
   // no_claim=retries across a process restart (the committed map lives in memory).
   it("retries every mutation without a second effect", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const at = (op: string): Meta => ({ intent: op, expected_revision: ops.getState().revision, operationId: op });
     const create = must(ops.sketch.create({ plane: "XY" }, at("create")));
     expect(must(ops.sketch.create({ plane: "XY" }, { ...at("create"), expected_revision: 0 }))).toEqual(create);
@@ -573,7 +573,7 @@ describe("retries and the meta triad", () => {
   // fails_when=a meta check is dropped or loosened to coercion; why_new=only an empty intent was tested; seam=none;
   // no_claim=none beyond protects.
   it("refuses a malformed meta triad", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const bad of [
       { intent: "x", expected_revision: "0", operationId: "a" },
       { intent: "x", expected_revision: -1, operationId: "a" },
@@ -594,7 +594,7 @@ describe("the open sketch follows the path", () => {
   // why_new=QA reproduced an undo of sketch.finish letting extrude rebuild the previous sketch; seam=none;
   // no_claim=editing a finished sketch again (upstream's sketch.edit is not ported).
   it("opens and closes with undo, redo and retract, and refuses edits outside it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const first = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     const second = must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a second sketch")));
     refused(ops.sketch.create({ plane: "XY" }, meta(ops, "a third while the second is open")), "Disabled");
@@ -627,7 +627,7 @@ describe("strict params, plane axes and body names", () => {
   // why_new=the guards above test bad numbers only; seam=none; no_claim=the overlay's paramsSchema (not applied
   // by the pilot; docs/cad-api.md §1).
   it("refuses unknown keys, values and types", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     refused(ops.execute("sketch.create", { plane: "XY", offset: 5 }, meta(ops, "an unported key")), "BadParams");
     box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10 });
     for (const params of [
@@ -655,7 +655,7 @@ describe("strict params, plane axes and body names", () => {
   // fails_when=resolveFrame passes raw axes on or accepts degenerate ones; why_new=every frame tested was unit
   // and orthogonal; seam=none; no_claim=left-handed frames (x × y defines the normal by construction).
   it("normalises scaled axes and refuses degenerate ones", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const plane of [{ x_dir: [0, 0, 0], y_dir: [0, 1, 0] }, { x_dir: [1, 0, 0], y_dir: [2, 0, 0] }, { x_dir: [1, 0, 0], y_dir: [1, 1, 0] }]) {
       refused(ops.sketch.create({ plane }, meta(ops, "degenerate axes")), "BadParams");
     }
@@ -671,7 +671,7 @@ describe("strict params, plane axes and body names", () => {
   // count again; why_new=the red team reproduced Body2 becoming Body1 after a retract; seam=none;
   // no_claim=renaming through amend onto a used name (refused as BadParams up front, covered in tests/replay.test.ts).
   it("keeps default body names stable", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "first")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -695,7 +695,7 @@ describe("pass-2 review fixes", () => {
   // dropped; why_new=pass-2 specialists and red team reproduced each; seam=none; no_claim=operationId scoping across
   // clients (one in-memory document).
   it("retries, staleness and the changelog", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "second sketch")));
     const m = meta(ops, "a rectangle");
@@ -727,7 +727,7 @@ describe("pass-2 review fixes", () => {
   // infinite extrusion that hung OCCT); why_new=security and red-team reviews; seam=none; no_claim=OCCT's behaviour
   // near 1e6 mm (the cap is a modelling range, not a measured limit).
   it("plane origins, plane keys and the modelling range", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const plane of [
       { origin: [0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] },
       { origin: { x: 0, y: 0, z: 10 }, x_dir: [1, 0, 0], y_dir: [0, 1, 0] },
@@ -749,7 +749,7 @@ describe("pass-2 review fixes", () => {
   // checks look at built bodies only, the log scan is dropped, or evaluation.reason is omitted; why_new=pass-2
   // maintainability and testing reviews; seam=none; no_claim=none beyond protects.
   it("names and the skipped reason", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { rect, extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10, name: "Plate" });
     expect(extrude.name).toBe("Plate");
     must(ops.retract(extrude.feature, meta(ops, "drop the plate")));
@@ -773,7 +773,7 @@ describe("pass-2 review fixes", () => {
   // (whose conflict is gone) and retract (whose guard would still pass); fails_when=a kind re-runs on retry;
   // why_new=state-machine review listed these cells untested; seam=none; no_claim=none beyond protects.
   it.each(["rect", "extrude", "fillet", "amend", "retract", "resolve"])("a retried %s returns the committed result", (kind) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const plain = (op: () => Result<OpResult>) => {
       const first = must(op());
       const entries = ops.entries().length;
@@ -801,7 +801,7 @@ describe("pass-2 review fixes", () => {
   // Value: protects=undo, redo and retract of a rectangle leave the open sketch alone; fails_when=geometry entries
   // start closing or reopening sketches; why_new=state-machine cells; seam=none; no_claim=none beyond protects.
   it("geometry entries never move the open sketch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const s = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const r = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [4, 3] }, meta(ops, "outline")));
     must(ops.undo(meta(ops, "undo the outline")));
@@ -815,7 +815,7 @@ describe("pass-2 review fixes", () => {
 
 describe("pass-3 review fixes", () => {
   const CORNER = "side:l1|side:l2";
-  const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
+  const status = (ops: DesignOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
 
   // Value: protects=an amend that re-sends the extrude's own name is accepted after a fillet took over the body; a
   // null in an amend removes an optional key (the only way from an explicit direction to a symmetric extent) while a
@@ -825,7 +825,7 @@ describe("pass-3 review fixes", () => {
   // maintainability reviews reproduced each; seam=none; no_claim=cycles through rebind resolutions (the walk follows
   // them; no test builds one).
   it("amends: the own name, a removed key, and no fillet on itself", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { distance: 10, direction: "negative", name: "Box" });
     const f1 = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
     must(ops.amend(extrude.feature, { distance: 12, name: "Box" }, meta(ops, "taller, same name")));
@@ -851,7 +851,7 @@ describe("pass-3 review fixes", () => {
   // edit namespace goes away; why_new=pass-3 red team threw a TypeError with execute(null) and found ops.edit.undo
   // undefined; seam=none; no_claim=method arity (dispatch through execute is covered above).
   it("execute ids and listed method paths", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const id of [null, undefined, "", 42]) refused(ops.execute(id as never, {}, meta(ops, "no id")), "BadParams");
     const long = refused(ops.execute("x".repeat(100_000), {}, meta(ops, "a long id")), "UnknownCommand");
     expect(long.context["nearest"]).toBeNull();
@@ -872,7 +872,7 @@ describe("pass-3 review fixes", () => {
   // review hung OCCT with distance 1e-200 and committed a zero-normal frame with x_dir [1.7e308, 1.7e308, 0]; seam=none;
   // no_claim=the kernel's own guards (tests/replicad.test.ts).
   it("minimum lengths and overflowing axes", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     refused(ops.sketch.create({ plane: { x_dir: [1.7e308, 1.7e308, 0], y_dir: [0, 0, 1] } }, meta(ops, "an overflowing axis")), "BadParams");
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     for (const p1 of [[1e-7, 30], [40, 1e-7]] as [number, number][]) refused(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1 }, meta(ops, "a sliver")), "BadParams");
@@ -893,7 +893,7 @@ describe("pass-3 review fixes", () => {
   // a bare JSON.stringify again; why_new=pass-3 security review threw from eight call sites; seam=none; no_claim=JSON
   // from an agent (it cannot carry these values).
   it("errors never throw on values JSON cannot carry", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const cyclic: Record<string, unknown> = {};
     cyclic["self"] = cyclic;
     refused(ops.sketch.create({ plane: "XY" }, { intent: 1n, expected_revision: 0, operationId: "a" } as never), "BadParams");
@@ -911,7 +911,7 @@ describe("pass-3 review fixes", () => {
   // objects again (an upper-cased role broke the next fillet) or conflictOf hands out the log's ref; why_new=pass-3
   // red team and testing reviews reproduced both; seam=none; no_claim=getOperation results (built per call).
   it("get_state copies, and sketch references read as sketches", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Box" });
     for (const e of ops.getState().steps.find((s) => s.stepId === extrude.feature)!.topology!.edges) (e as { role: string }).role = e.role.toUpperCase();
     const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
@@ -932,7 +932,7 @@ describe("pass-3 review fixes", () => {
   // red team validated a committed failure against the overlay and got "must have required property 'faces'";
   // seam=none; no_claim=fillet face roles (not ported).
   it("solid results always carry faces and edges", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "two outlines")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "one")));
     must(ops.sketch.rectangleTwoPoint({ p0: [20, 10], p1: [60, 40] }, meta(ops, "two, across the first")));
@@ -954,7 +954,7 @@ describe("pass-3 review fixes", () => {
   // why_new=pass-3 testing audit (W1, G3, W2, R2: mutants survived; the own-steps row: 2026-10-25 state-machine review
   // and QA, after Cancel Sketch; Undo/Redo: its second pass); seam=none; no_claim=none beyond protects.
   it("changelog shapes, conflict warnings, held names and stranded sketch ops", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { rect, extrude } = box(ops, { name: "Box" });
     must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
     const from = ops.getState().revision;
@@ -974,14 +974,14 @@ describe("pass-3 review fixes", () => {
       { revision: from + 8, kind: "resolution", conflictKey: key, intent: "forget the corner" },
     ]);
 
-    const held = new PilotCadOps(kernel, solver);
+    const held = new DesignOps(kernel, solver);
     const plate = box(held, { name: "Plate" });
     must(held.retract(plate.rect.feature, meta(held, "drop the outline: Plate stays on the path, unbuilt")));
     expect(status(held, plate.extrude.feature)).toBe("failed");
     box(held, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Other" });
     refused(held.solid.extrude({ distance: 5, name: "Plate" }, meta(held, "a name an unbuilt extrude holds")), "BadParams");
 
-    const stranded = new PilotCadOps(kernel, solver);
+    const stranded = new DesignOps(kernel, solver);
     const s = box(stranded, { name: "Box" });
     const dropped = must(stranded.retract(s.sketch.feature, meta(stranded, "drop the sketch itself")));
     const finish = stranded.getState().steps.find((x) => x.command === "sketch.finish")!;
@@ -993,7 +993,7 @@ describe("pass-3 review fixes", () => {
       expect(refused(stranded.amend(step, {}, meta(stranded, `amend ${name}`)), "BadParams").what).toContain(`went with sketch ${s.sketch.feature}`);
       expect(refused(stranded.retract(step, meta(stranded, `retract ${name}`)), "BadParams").what).toContain(`went with sketch ${s.sketch.feature}`);
     }
-    const own = new PilotCadOps(kernel, solver);
+    const own = new DesignOps(kernel, solver);
     const o = box(own, { name: "Own" });
     must(own.retract(o.extrude.feature, meta(own, "delete the extrude")));
     for (const r of [own.amend(o.extrude.feature, { distance: 8 }, meta(own, "thicker")), own.retract(o.extrude.feature, meta(own, "again"))]) {
@@ -1019,7 +1019,7 @@ describe("Step 11 adversarial review fixes", () => {
   // review, a 5 MB key in a pick grew the log and slowed every later replay); seam=none; no_claim=the log's own growth
   // (it is the document).
   it("bounds the text an agent sends", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const long = (n: number) => "x".repeat(n);
     const m = (intent: string, operationId = `op-long-${intent.length}`): Meta => ({ intent, expected_revision: ops.getState().revision, operationId });
     expect(refused(ops.sketch.create({ plane: "XY" }, m(long(MAX_INTENT_CHARS + 1))), "BadParams").what.length).toBeLessThan(400);
@@ -1044,7 +1044,7 @@ describe("Step 11 adversarial review fixes", () => {
   // why_new=Claude adversarial review (undo, redo, then "undo" again with the same id answered the first undo and
   // undid nothing) and Codex structured review (intent); seam=none; no_claim=none beyond protects.
   it("treats a reused operationId with other meta as reuse, not a retry", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops);
     const first: Meta = { intent: "step back", expected_revision: ops.getState().revision, operationId: "undo" };
     must(ops.undo(first));
@@ -1062,7 +1062,7 @@ describe("Step 11 adversarial review fixes", () => {
   // eviction is removed; why_new=Claude adversarial review, then the fix review (the Conflict's "re-read and retry"
   // applied an evicted operation a second time); seam=none; no_claim=none beyond protects.
   it("keeps a bounded number of committed results, and an evicted operationId stays spent", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const old: Meta = { intent: "a sketch", expected_revision: 0, operationId: "the-first" };
     must(ops.sketch.create({ plane: "XY" }, old));
     for (let i = 0; i < COMMITTED_LIMIT; i++) must(i % 2 ? ops.redo(meta(ops, "redo")) : ops.undo(meta(ops, "undo")));
@@ -1080,7 +1080,7 @@ describe("Step 11 adversarial review fixes", () => {
   // flipped report status failed the finish on every later replay) and Codex structured review (stored results);
   // seam=none; no_claim=none beyond protects.
   it("hands out copies", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     const finishMeta = meta(ops, "done");
@@ -1118,7 +1118,7 @@ describe("Step 11 adversarial review fixes", () => {
   // is removed; why_new=Claude adversarial review: 40,000 duplicate references blocked the process for 11 s and every
   // later amend paid again; seam=none; no_claim=none beyond protects.
   it("refuses repeated and excessive fillet references", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Box" });
     const index = extrude.edges!.find((x) => x.role === CORNER)!.index;
     const revision = ops.getState().revision;
@@ -1147,7 +1147,7 @@ describe("Step 11 adversarial review fixes", () => {
       tessellate: (b, p, t) => kernel.tessellate(b, p, t),
       measure: () => { throw new KernelFailure("measure", "out of bounds memory access", "body measures"); },
     };
-    const ops = new PilotCadOps(broken, solver);
+    const ops = new DesignOps(broken, solver);
     const { extrude } = box(ops, { name: "Box" });
     expect(extrude.evaluation.status).toBe("failed");
     expect(extrude.evaluation.error!.what).toContain("out of bounds memory access");
@@ -1161,7 +1161,7 @@ describe("Step 11 adversarial review fixes", () => {
   // why_new=the Step 11 fix review reproduced each (a 100,000-character key stored in the log, 2–3 MB refusals,
   // 600 failing fillets put 25.6 MB in the result store); seam=none; no_claim=none beyond protects.
   it("checks raw amend keys, clips refusals and caps warnings", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { p1: [10, 10], distance: 10, name: "Box" });
     const revision = ops.getState().revision;
     for (const params of [{ bogus: null }, { direciton: null }, { ["k".repeat(100_000)]: null }]) {
@@ -1201,7 +1201,7 @@ describe("Step 11 adversarial review fixes", () => {
       tessellate: (b, p, t) => kernel.tessellate(b, p, t),
       measure: (b) => { if (filleted.has(b)) { throws++; throw new KernelFailure("measure", "out of bounds memory access", "body measures"); } return kernel.measure(b); },
     };
-    const ops = new PilotCadOps(picky, solver);
+    const ops = new DesignOps(picky, solver);
     const { extrude } = box(ops, { name: "Box" });
     const f1 = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
     expect(f1.evaluation.status).toBe("failed");
@@ -1218,9 +1218,9 @@ describe("refusals that explain (stage 1, part 1d)", () => {
   // over-constraining dimension carries the constraints it conflicts with as rows, the ids its text names (criterion
   // 28); fails_when=the recovery names get_state (which lists no sketch entities), or the rows are missing, carry the
   // refused constraint itself, or differ from sketch.inspect's; why_new=probes 2 and 3 of
-  // docs/plans/2026-11-21-agent-interface.md; seam=PilotCadOps.trial; no_claim=refusals other than over-constraint.
+  // docs/plans/2026-11-21-agent-interface.md; seam=DesignOps.trial; no_claim=refusals other than over-constraint.
   it("names the conflicting constraints of an over-constraining dimension as rows", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     must(ops.sketch.dimension({ entities: ["l2"], value: 10 }, meta(ops, "the step is 10 high")));
     must(ops.sketch.dimension({ entities: ["l6"], value: 40 }, meta(ops, "the back is 40 high")));
@@ -1243,7 +1243,7 @@ describe("refusals that explain (stage 1, part 1d)", () => {
   // (criterion 29); fails_when=fix repeats 21 roles, or a short list loses them; why_new=probe 8 of the plan;
   // seam=unresolvedReference; no_claim=none.
   it("leaves a long list of roles to context.candidates", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     bracket(ops);
     must(ops.sketch.finish({}, meta(ops, "done")));
     const ex = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "a plate")));
@@ -1260,7 +1260,7 @@ describe("refusals that explain (stage 1, part 1d)", () => {
   // step with the steps that built bodies (criterion 30, probe 7); fails_when=the refusal says "the step exposes no
   // entities" and names nothing; why_new=probe 7 of the plan; seam=edgeRefError; no_claim=selectors (stage 5).
   it("names the step behind a body's name, and the steps that built bodies", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Plate" });
     const ex = ops.foldedSteps().find((s) => s.command === "solid.extrude")!.stepId;
     const byName = refused(ops.solid.fillet({ edges: { all: "Plate" }, radius: 1 }, meta(ops, "round the plate by name")), "UnresolvedReference");
@@ -1279,7 +1279,7 @@ describe("refusals that explain (stage 1, part 1d)", () => {
   // can see in get_state; why_new=the existing tests cover a body's name, an unknown id and no bodies at all, not a real
   // step that built none; seam=unknownProducer, through solid.fillet; no_claim=retracted steps.
   it("says a sketch step built no body, and names the step that did", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { sketch, extrude } = box(ops, { name: "Plate" });
     const e = refused(ops.solid.fillet({ edges: { all: sketch.feature }, radius: 1 }, meta(ops, "round the sketch")), "UnresolvedReference");
     expect(e.fix).toBe(`step ${sketch.feature} built no body: use one of the steps in context.candidates`);
@@ -1290,7 +1290,7 @@ describe("refusals that explain (stage 1, part 1d)", () => {
   // entities" (the roles wording) when no step has built a body; why_new=code review of stage 1; seam=unknownProducer;
   // no_claim=none.
   it("says to build a body first when no step has built one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const sk = ops.foldedSteps()[0]!.stepId;
     must(ops.sketch.finish({}, meta(ops, "done")));

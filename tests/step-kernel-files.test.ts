@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { isMeshBody, meshBody, type MeshBody } from "../src/kernel/meshbody.js";
 import type { Body } from "../src/kernel/types.js";
 import { measureMesh, weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { kernel, meta, must, solver } from "./support.js";
 
 const fixture = (name: string) => new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, "fixtures/step", name)));
@@ -41,7 +41,7 @@ function throughAFile(...bodies: readonly Body[]) {
 
 describe("files of other systems", () => {
   it("names each solid an assembly places after its own entity", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { asset } = must(ops.addAsset(fixture("two_parts_placed.step")));
     must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the rig")));
     expect(ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]).sort()).toEqual([["Short", 320], ["Tall", 576]]);

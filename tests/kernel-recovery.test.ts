@@ -1,4 +1,4 @@
-// Getting over a crash of the kernel (CadRuntime.request, PilotCadOps.rebuild, src/kernel/restarts.ts): the design outlives
+// Getting over a crash of the kernel (CadRuntime.request, DesignOps.rebuild, src/kernel/restarts.ts): the design outlives
 // the instance of the module that built it, a change whose build crashed lands on the second try or not at all, and a
 // design with a step that crashes still opens. The crashes are real: the module runs into a trap when it is asked to.
 
@@ -14,7 +14,7 @@ import { heldBodies } from "../src/ops/held.js";
 import { toolContext } from "../src/mcp/context.js";
 import { convertSolidcraft } from "../src/solidcraft/convert.js";
 import { readSolidcraftFile } from "../src/solidcraft/file.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { Replayer } from "../src/ops/replay.js";
 import { documentOf, extrude, outlines, square, XY } from "./solidcraft-support.js";
 
@@ -681,7 +681,7 @@ describe("whoever asks the runtime", () => {
 
   it("to convert a solidcraft file gets it although the design could not be built anew at once", async () => {
     const depth = (d: number) => (_p: unknown, _f: unknown, extent: { type?: string }) => JSON.stringify(extent).includes(String(d));
-    const trap = await crashing("extrude", 1, depth(7) as never), ops = new PilotCadOps(trap.kernel, solver);
+    const trap = await crashing("extrude", 1, depth(7) as never), ops = new DesignOps(trap.kernel, solver);
     const rebuild = ops.rebuild.bind(ops);
     let threw = 0;
     ops.rebuild = () => {
@@ -697,7 +697,7 @@ describe("whoever asks the runtime", () => {
   });
 
   it("to convert a solidcraft file is told of all that is not in it where the design cannot be built anew", async () => {
-    const trap = await crashing("extrude", 1), ops = new PilotCadOps(trap.kernel, solver);
+    const trap = await crashing("extrude", 1), ops = new DesignOps(trap.kernel, solver);
     let threw = 0;
     ops.rebuild = () => {
       threw++;
@@ -713,7 +713,7 @@ describe("whoever asks the runtime", () => {
   });
 
   it("to convert a damaged solidcraft file gets what was built before the kernel was gone", async () => {
-    const trap = await crashing("extrude", 1, ((_p: unknown, _f: unknown, extent: unknown) => JSON.stringify(extent).includes("7")) as never), ops = new PilotCadOps(trap.kernel, solver);
+    const trap = await crashing("extrude", 1, ((_p: unknown, _f: unknown, extent: unknown) => JSON.stringify(extent).includes("7")) as never), ops = new DesignOps(trap.kernel, solver);
     trap.kernel.restart = () => Promise.reject(new Error("no new instance"));
     const read = readSolidcraftFile(documentOf([5, 7].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]), {
       components: [{ id: { toString: 0 } }, { id: 1, name: "Arm", parent: 0 }],
@@ -727,7 +727,7 @@ describe("whoever asks the runtime", () => {
 
   it("to convert a solidcraft file gets it without the feature that crashes", async () => {
     const depth = (d: number) => (_p: unknown, _f: unknown, extent: { type?: string }) => JSON.stringify(extent).includes(String(d));
-    const trap = await crashing("extrude", Infinity, depth(7) as never), ops = new PilotCadOps(trap.kernel, solver);
+    const trap = await crashing("extrude", Infinity, depth(7) as never), ops = new DesignOps(trap.kernel, solver);
     const features = [5, 7, 9].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]);
     const read = readSolidcraftFile(documentOf(features));
     if (!read.ok) throw new Error(read.what);

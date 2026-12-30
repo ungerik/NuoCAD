@@ -595,10 +595,10 @@ trap leaves alone, and the log says how each body is made. So nothing has to be 
 
 - **The kernel starts again.** `ModuleKernel.restart()` opens a session on a new instance (`src/kernel/restarts.ts`).
   The compiled file is kept, so nothing is fetched or compiled again: it takes about 3 ms.
-- **The design is built anew from its log** (`PilotCadOps.rebuild`), with a replayer that has built nothing, as when a
+- **The design is built anew from its log** (`DesignOps.rebuild`), with a replayer that has built nothing, as when a
   file is opened. That costs what opening it costs: 40 cylinders 0.35 s with drawing them, a large design seconds. A
   record of each body (KM6 below) would save that time and hold every body twice, for a thing that happens seldom.
-- **A change whose build crashed never lands** (`PilotCadOps.mutate`). The code above the kernel answers some failures
+- **A change whose build crashed never lands** (`DesignOps.mutate`). The code above the kernel answers some failures
   with another way or an empty result, so whatever came out of a call the kernel crashed in is thrown away.
 - **The request is run once more** (`CadRuntime.request`), as what ran before it can have been at fault. When it crashes
   again it is refused (`KernelFailed`), and the design is what it was. A preview, asked for again with every move of the

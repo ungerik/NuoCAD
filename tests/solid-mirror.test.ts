@@ -5,33 +5,33 @@
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import type { Vec3 } from "../src/kernel/types.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type MirrorParams, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type MirrorParams, type OpResult } from "../src/ops/cadops.js";
 import { stlBinary } from "../src/ops/stl.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-const fresh = () => new PilotCadOps(kernel, solver);
-const mirror = (ops: PilotCadOps, params: MirrorParams, intent = "mirror it") => ops.solid.mirror(params, meta(ops, intent));
-const measures = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
-const names = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name);
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const fresh = () => new DesignOps(kernel, solver);
+const mirror = (ops: DesignOps, params: MirrorParams, intent = "mirror it") => ops.solid.mirror(params, meta(ops, intent));
+const measures = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
+const names = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name);
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
 
-function expectBox(ops: PilotCadOps, name: string, min: Vec3, max: Vec3): void {
+function expectBox(ops: DesignOps, name: string, min: Vec3, max: Vec3): void {
   const m = measures(ops, name);
   expectClose(m.bbox.min, min, 1e-6);
   expectClose(m.bbox.max, max, 1e-6);
 }
 
-function expectReopens(ops: PilotCadOps): void {
+function expectReopens(ops: DesignOps): void {
   const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
   if (!parsed.ok) throw new Error(parsed.error.what);
-  const cold = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+  const cold = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
   expect(cold.getState().steps.map((s) => [s.stepId, s.status])).toEqual(ops.getState().steps.map((s) => [s.stepId, s.status]));
   expect(cold.getState().bodies).toEqual(ops.getState().bodies);
 }
 
 /** Extrudes a small rectangle on a face of `step`, joined to `name`: it builds only when the face is found. */
-function joinOn(ops: PilotCadOps, step: string, role: string, name: string): OpResult {
+function joinOn(ops: DesignOps, step: string, role: string, name: string): OpResult {
   must(ops.sketch.create({ plane: { face: { step, role } } }, meta(ops, "a sketch on the face")));
   must(ops.execute("sketch.project", { refs: [{ face: { step, role } }] }, meta(ops, "its outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -267,7 +267,7 @@ describe("a mesh body", () => {
   const scan = () => {
     const c = (i: number): number[] => [i & 1 ? 10 : 0, i & 2 ? 10 : 0, i & 4 ? 10 : 0];
     const positions = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([a, b, d, e]) => [a, b, d, a, d, e].flatMap((i) => c(i!)));
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { asset } = must(ops.addAsset(stlBinary([weldMesh(positions, Array.from({ length: positions.length / 3 }, (_, i) => i), 0)], "Scan").bytes));
     must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "a scan")));
     return ops;

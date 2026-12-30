@@ -46,11 +46,14 @@ yourself, the `replicad-opencascadejs/wasm?url` import, and `occt` from `serveRu
 which take `kernel` now, only for a file served from elsewhere. `initReplicadKernel` moved from `nuocad` to
 `nuocad/replicad`, and `nuocad` exports `initKernel` in its place. The earlier kernel can still be chosen ("The kernel before").
 
+**Coming from 0.21.0 or earlier:** the class `PilotCadOps` is now `DesignOps`, and `nuocad` no longer exports the old name.
+Replace it in your code, in imports and in types. Nothing else about the class changes.
+
 ## Entries
 
 | Entry | What | Loads a DOM? |
 |---|---|---|
-| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `initKernel` and `initSketchSolver` (to create a kernel or solver directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included), the project container/tree/ignore/screenshots/PNG helpers (`readProject`, `writeProject`, `readDesignFile`, `readZipPreview`, `projectToEntries`, `entriesToProject`, `diffEntries`, `createIgnoreMatcher`, `screenshotsOf`, `addScreenshot`, `applyAutoPreview`, `encodeMaxPng`, `recompressPngMax`), and the platform-agnostic storage backends (`StorageRegistry`, `OpfsBackend`, `GitHubBackend`, `DropboxBackend`, `GoogleDriveBackend`, `OneDriveBackend`, `S3Backend`) | no |
+| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `DesignOps` (the operations, called directly), `initKernel` and `initSketchSolver` (to create a kernel or solver directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included), the project container/tree/ignore/screenshots/PNG helpers (`readProject`, `writeProject`, `readDesignFile`, `readZipPreview`, `projectToEntries`, `entriesToProject`, `diffEntries`, `createIgnoreMatcher`, `screenshotsOf`, `addScreenshot`, `applyAutoPreview`, `encodeMaxPng`, `recompressPngMax`), and the platform-agnostic storage backends (`StorageRegistry`, `OpfsBackend`, `GitHubBackend`, `DropboxBackend`, `GoogleDriveBackend`, `OneDriveBackend`, `S3Backend`) | no |
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); how an extension defines commands (`ExtensionDef`, `defineCommand` and the schema builder: `object`, `length`, `point2`, `optional`, …) and file-format importers (`FileImporter`, `ImportInput`, `ImportOutput`, `ImportError`, `GlbScene`, `GlbMesh`, `GlbNode`, `MeshMaterial`, `MeshTexture`, `TextureWrap`, `linearHex`, `linearOf`, `srgbByte`, `texturesOf`, `imageMime`, `beyondAFan`, `decodeImage`, `decodeModelImage`, `resizeImage`, `Rgba8`, `encodePng`, `errorText`) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/kernel` | OpenCascade through NuoCAD's kernel module, for shapes of the host's own: `loadKernel` and the types of its requests and answers ("The kernel by itself") | no |
@@ -91,7 +94,7 @@ solidcraft design), which are asynchronous, `handle` answers a `failed` value po
 in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `request` (in which case `toolContext`
 falls back to `handle`, and a kernel crash is not recovered from) and `aside` (in which case it converts nothing, mesh
 files pass through unchanged and solidcraft designs are refused). `runtime.ops` is the open document's
-`PilotCadOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
+`DesignOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
 revision, operation id). The kernel module loads once per process, and several runtimes share it and keep their documents apart.
 Each runtime has a sketch solver of its own, made from one compiled file.
 

@@ -1,6 +1,6 @@
 // The design's parameters (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md; upstream
 // crates/engine/src/cmd/parameters.rs and crates/doc/src/params.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e):
-// parameters.* called through PilotCadOps as an agent calls them, and expressions in the values of the tools that take
+// parameters.* called through DesignOps as an agent calls them, and expressions in the values of the tools that take
 // them. Values are mm and degrees (porting guide §5).
 
 import fs from "node:fs";
@@ -8,7 +8,7 @@ import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import { cycleNames, EMPTY_TABLE, importOrder, MAX_IMPORT_BYTES, type ParamTable } from "../src/ops/parameters.js";
 import { withExpressionsJson } from "../src/ops/exprFields.js";
@@ -17,9 +17,9 @@ import { PLATE, registerFixture } from "./extension-fixture.js";
 
 registerFixture();
 
-const call = (ops: PilotCadOps, id: string, params: Record<string, unknown>, intent = id): Result<OpResult> => ops.execute(id, params, meta(ops, intent));
-const volume = (ops: PilotCadOps, body = "Box") => ops.getState().bodies.find((b) => b.name === body)!.measures.volume_mm3!;
-const extrudeOf = (ops: PilotCadOps) => ops.foldedSteps().find((s) => s.command === "solid.extrude")!;
+const call = (ops: DesignOps, id: string, params: Record<string, unknown>, intent = id): Result<OpResult> => ops.execute(id, params, meta(ops, intent));
+const volume = (ops: DesignOps, body = "Box") => ops.getState().bodies.find((b) => b.name === body)!.measures.volume_mm3!;
+const extrudeOf = (ops: DesignOps) => ops.foldedSteps().find((s) => s.command === "solid.extrude")!;
 const reason = (r: Result<OpResult>) => refused(r, "BadParams").what;
 
 describe("parameters.add and expressions in a step's values", () => {
@@ -27,7 +27,7 @@ describe("parameters.add and expressions in a step's values", () => {
   // parameter (appended at the end) re-evaluates the step before it; fails_when=the step freezes the number it landed with,
   // or the log stores the number; why_new=new commands; seam=replay.ts folds the parameter steps first.
   it("an extrude reads a parameter and follows its change", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const added = must(call(ops, "parameters.add", { name: "h", expression: "20 mm" }));
     expect(added).toMatchObject({ name: "h", unit: "mm", value: 20, display_value: 20 });
     box(ops, { distance: "h" as unknown as number });
@@ -44,7 +44,7 @@ describe("parameters.add and expressions in a step's values", () => {
   });
 
   it("a definition typed as a value makes the parameter in the same undo step", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const start = ops.getState().revision;
     const { extrude } = box(ops, { distance: "depth = 15" as unknown as number });
     expect(extrude.defined).toEqual(["depth"]);
@@ -58,7 +58,7 @@ describe("parameters.add and expressions in a step's values", () => {
   });
 
   it("refuses an expression that does not evaluate, naming the value", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -67,7 +67,7 @@ describe("parameters.add and expressions in a step's values", () => {
   });
 
   it("a delete is refused while a step reads the parameter", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "h", value: 20 }));
     box(ops, { distance: "h" as unknown as number });
     expect(reason(call(ops, "parameters.delete", { name: "h" }))).toContain("is used by");
@@ -76,7 +76,7 @@ describe("parameters.add and expressions in a step's values", () => {
   });
 
   it("an amend takes an expression, and a parameter step is never amended", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const added = must(call(ops, "parameters.add", { name: "h", value: 12 }));
     const { extrude } = box(ops);
     must(ops.amend(extrude.feature, { distance: "h + 3" }, meta(ops, "deeper")));
@@ -86,7 +86,7 @@ describe("parameters.add and expressions in a step's values", () => {
   });
 
   it("a change that takes a value out of range fails the step, and setting it back builds it again", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "h", value: 20 }));
     const { extrude } = box(ops, { distance: "h" as unknown as number });
     const r = must(call(ops, "parameters.change", { changes: { h: "0" } }));
@@ -97,7 +97,7 @@ describe("parameters.add and expressions in a step's values", () => {
   });
 
   it("saves and opens a design whose values are expressions", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "h", value: 20 }));
     box(ops, { distance: "h / 2" as unknown as number });
     const text = serializeLog(ops.entries(), "2026-12-20T00:00:00.000Z");
@@ -106,7 +106,7 @@ describe("parameters.add and expressions in a step's values", () => {
   });
 
   it("previews other values without writing them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "h", value: 20 }));
     box(ops, { distance: "h" as unknown as number });
     const rev = ops.getState().revision;
@@ -116,13 +116,13 @@ describe("parameters.add and expressions in a step's values", () => {
     expectClose(volume(ops), 40 * 30 * 20);
   });
 
-  // Value: protects=decision 49's other hand-written fields through PilotCadOps as an agent calls them: a fillet's radius, a
+  // Value: protects=decision 49's other hand-written fields through DesignOps as an agent calls them: a fillet's radius, a
   // surface extrude's distance and a thicken's thickness record their texts and follow a parameter change; fails_when=one
   // tool loses its expressed() wrapper or its HAND_FIELDS row (the text is refused, or replay never evaluates it);
   // why_new=only the UI's call building covered these fields (parameters-ui.test.ts); seam=none; no_claim=solid.hole (oracle
   // case 86 changes a bore's diameter), the fillet's edge choice.
   it("a fillet's radius, a surface extrude's distance and a thicken's thickness read parameters", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "r", value: 3 }));
     const { extrude } = box(ops);
     const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l1|side:l2" }], radius: "r" }, meta(ops, "round a vertical corner")));
@@ -156,7 +156,7 @@ describe("parameters.add and expressions in a step's values", () => {
   // number over the text; why_new=every amend tested sent the expression field itself; seam=none; no_claim=amends of
   // sketch edits (their decisions are re-run).
   it("an amend of another key keeps a value's expression, which still follows a change", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "h", value: 20 }));
     const { extrude } = box(ops, { distance: "h" as unknown as number });
     must(ops.amend(extrude.feature, { extent: "symmetric" }, meta(ops, "both ways")));
@@ -174,7 +174,7 @@ describe("parameters.add and expressions in a step's values", () => {
   // the loader's; why_new=no test reached MAX_EXPRESSION_BYTES; seam=none (loadedParamsError is the loader's own export);
   // no_claim=a parameter's own expression (parameters.ts checks it, with upstream's words).
   it("refuses an expression longer than a saved design may hold, as opening the file would", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "h", value: 20 }));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
@@ -194,10 +194,10 @@ describe("parameters.add and expressions in a step's values", () => {
 });
 
 describe("the parameter table", () => {
-  const list = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("parameters.list", params)) as { parameters: Record<string, unknown>[]; user_groups?: Record<string, unknown>[]; count: number; cycles: string[] };
+  const list = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.read("parameters.list", params)) as { parameters: Record<string, unknown>[]; user_groups?: Record<string, unknown>[]; count: number; cycles: string[] };
 
   it("keeps lengths in mm and angles in degrees, other units only inside an expression", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(must(call(ops, "parameters.add", { name: "w", expression: "1 in" }))).toMatchObject({ unit: "mm", value: 25.4 });
     expect(must(call(ops, "parameters.add", { name: "a", expression: "0.5 rad" }))).toMatchObject({ unit: "deg" });
     expect(reason(call(ops, "parameters.add", { name: "c", expression: "2", unit: "cm" }))).toContain("lengths are kept in mm");
@@ -210,7 +210,7 @@ describe("the parameter table", () => {
   });
 
   it("refuses a cycle, and a change nothing changes appends nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "a", value: 2 }));
     must(call(ops, "parameters.add", { name: "b", expression: "a * 2" }));
     expect(reason(call(ops, "parameters.change", { name: "a", expression: "b + 1" }))).toContain("a");
@@ -222,7 +222,7 @@ describe("the parameter table", () => {
   });
 
   it("groups, namespaces, favourites, order and comments", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "a", value: 1 }));
     must(call(ops, "parameters.add", { name: "b", value: 2, favorite: true }));
     expect(must(call(ops, "parameters.move", { name: "b", before: "a" })).order).toEqual(["b", "a"]);
@@ -242,7 +242,7 @@ describe("the parameter table", () => {
   });
 
   it("text parameters, built from numbers", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "k", value: 12 }));
     const t = must(call(ops, "parameters.add", { name: "label", unit: "text", expression: "'STRIP-' + number(k, 0)" }));
     expect(t).toMatchObject({ unit: "text", text: "STRIP-12", value: null });
@@ -252,12 +252,12 @@ describe("the parameter table", () => {
   });
 
   it("exports CSV and JSON that an import reads back", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "w", expression: "40 mm", comment: "width, overall" }));
     must(call(ops, "parameters.add", { name: "h", expression: "w / 2" }));
     for (const format of ["csv", "json"]) {
       const out = must(ops.read("parameters.export", { format })) as { text: string };
-      const other = new PilotCadOps(kernel, solver);
+      const other = new DesignOps(kernel, solver);
       const r = must(call(other, "parameters.import", { text: out.text }));
       expect(r.imported).toEqual(["w", "h"]);
       expect(list(other).parameters.map((x) => [x["name"], x["value"], x["comment"]])).toEqual([["w", 40, "width, overall"], ["h", 20, ""]]);
@@ -267,7 +267,7 @@ describe("the parameter table", () => {
   });
 
   it("names a driven dimension, which follows the sketch and is read-only", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "outline")));
     const driving = must(ops.execute("sketch.dimension", { entities: ["l1"], value: 40 } as never, meta(ops, "width")));
@@ -282,7 +282,7 @@ describe("the parameter table", () => {
   });
 
   it("a sketch dimension reads a parameter, and its change moves the sketch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "w", value: 40 }));
     must(call(ops, "parameters.add", { name: "turn", expression: "30 deg" }));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -308,7 +308,7 @@ describe("the parameter table", () => {
   // degrees as radians, or uses the number the step landed with; why_new=only length dimensions read a parameter in a test
   // (the `turn` above is never read); seam=none; no_claim=which of the two supplementary angles the solver lands on.
   it("an angle dimension reads an angle parameter, and follows its change", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "turn", expression: "30 deg" }));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.line({ points: [[20, 0], [0, 0], [10, 10]], infer: false }, meta(ops, "two sides meeting at the origin")));
@@ -337,7 +337,7 @@ describe("the parameter table", () => {
   // only after it", or reads the old width; why_new=driven names were only read at the end of the path (expr.evaluate) or
   // refused (an earlier step); seam=none; no_claim=an angle driven dimension.
   it("a later step reads a named driven dimension and follows its sketch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "h", value: 10 }));
     box(ops, { distance: "h" as unknown as number });
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a later sketch")));
@@ -355,7 +355,7 @@ describe("the parameter table", () => {
   });
 
   it("rebuilds an extension step whose values read a changed parameter", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "t", value: 4 }));
     const step = must(ops.execute(PLATE, { width: "50 mm", depth: 20, thickness: "t" }, meta(ops, "a plate")));
     expect(ops.foldedSteps().find((s) => s.stepId === step.feature)?.params).toMatchObject({ width: "50 mm", thickness: "t" });
@@ -388,8 +388,8 @@ describe("the ExpressionEvaluator seam", () => {
 
 // The findings of the 2026-12-20 review of the port (`/code-review --fix`), one regression test each.
 describe("review findings", () => {
-  const list = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("parameters.list", params)) as { parameters: Record<string, unknown>[] };
-  const outline = (ops: PilotCadOps) => {
+  const list = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.read("parameters.list", params)) as { parameters: Record<string, unknown>[] };
+  const outline = (ops: DesignOps) => {
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -401,7 +401,7 @@ describe("review findings", () => {
   // promised to the extrude; why_new=review finding 1; seam=cadops expressed holds aheadMint back; no_claim=emboss and
   // hole, which share the same path.
   it("a definition in a previewed extrude keeps the preview's step id for the extrude", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     outline(ops);
     const params = { distance: "boss_h = 5", name: "Boss" };
     const seen = must(ops.preview((m) => ops.solid.extrude(params, m))).result.feature;
@@ -438,7 +438,7 @@ describe("review findings", () => {
         })],
       });
     }
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "lean", expression: "5 deg" }));
     must(ops.execute(LEAN, { size: 20, lean: "lean" }, meta(ops, "a leaning block")));
     const extrude = () => ops.foldedSteps().find((s) => s.command === "solid.extrude")!;
@@ -454,7 +454,7 @@ describe("review findings", () => {
   // step retracted, not failed; fails_when=stepUsers or replay looks only at the log's own retracts; why_new=review
   // findings 3 and 4; seam=paramops retractedSteps, replay outOfScope; no_claim=a deleted component (same path).
   it("a cancelled sketch session's dimension is no user, and never fails", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "W", value: 40 }));
     const sketch = outline(ops);
     must(ops.sketch.edit({ sketch }, meta(ops, "change it")));
@@ -472,7 +472,7 @@ describe("review findings", () => {
   // fails_when=`width` names both a namespace and a parameter; why_new=review finding 7; seam=parameters.ts groupRename;
   // no_claim=nested namespaces.
   it("a namespace rename may not take a parameter's name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "width", value: 10 }));
     must(call(ops, "parameters.group.create", { name: "motor", namespace: true }));
     must(call(ops, "parameters.add", { name: "motor.kv", value: 900 }));
@@ -484,7 +484,7 @@ describe("review findings", () => {
   // does; fails_when=a comment `=HYPERLINK(...)` goes out only quoted; why_new=review finding 8; seam=parameters.ts
   // csvField; no_claim=JSON, which a spreadsheet does not run.
   it("guards formula-like fields in the include_model CSV export", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "w", value: 10, comment: "=HYPERLINK(\"http://x\")" }));
     for (const include_model of [false, true]) {
       const { text } = must(ops.read("parameters.export", { format: "csv", include_model })) as { text: string };
@@ -501,7 +501,7 @@ describe("the plan's log rules", () => {
   // second box reads the parameter; fails_when=the second definition is refused as a name in use; why_new=audit item
   // (log rule 6); seam=cadops expressed; no_claim=a definition with another expression (refused: the name is in use).
   it("a definition the design already holds is only read", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { distance: "depth = 15" as unknown as number });
     expect(extrude.defined).toEqual(["depth"]);
     const second = box(ops, { p0: [50, 0], p1: [60, 10], distance: "depth = 15" as unknown as number, name: "Peg" }).extrude;
@@ -515,7 +515,7 @@ describe("the plan's log rules", () => {
   // fails_when=the amend lands and leaves the step failed; why_new=audit item (log rule 7); seam=cadops drivenAfter;
   // no_claim=a new step, which lands after every sketch.
   it("an amend may not read a driven dimension of a later sketch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a later sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [100, 0], p1: [140, 30] }, meta(ops, "outline")));
@@ -530,13 +530,13 @@ describe("the plan's log rules", () => {
   // installed; fails_when=the change passes them over in silence; why_new=audit item (log rule 8); seam=cadops
   // changeParameters; no_claim=what the extension would have built.
   it("names the extension steps a change cannot rebuild because their extension is missing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "t", value: 4 }));
     must(ops.execute(PLATE, { width: 50, depth: 20, thickness: "t" }, meta(ops, "a plate")));
     const gone = "test.nuocad.gone/plate";
     // The design opened where the extension is not installed: its step's command is one no extension registered.
     const entries = ops.entries().map((e) => e.entry).map((e) => (e.kind === "op" && e.command === PLATE ? { ...e, command: gone } : e));
-    const opened = PilotCadOps.fromEntries(kernel, solver, entries);
+    const opened = DesignOps.fromEntries(kernel, solver, entries);
     const r = must(call(opened, "parameters.change", { name: "t", expression: "6" }));
     expect(r.warnings.join("\n")).toMatch(/test\.nuocad\.gone\/plate\) reads `t`, which changed, but its extension is not installed/);
     expectClose(volume(opened, "Plate"), 50 * 20 * 4);
@@ -546,7 +546,7 @@ describe("the plan's log rules", () => {
   // comes to now; fails_when=the read refuses the text, or reads a stale value; why_new=audit item (decision 49);
   // seam=cadops read; no_claim=the parameters' own reads, which take expressions as text.
   it("a registry read takes an expression for a number", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
     must(call(ops, "parameters.add", { name: "gap", value: 2.5 }));
@@ -559,15 +559,15 @@ describe("the plan's log rules", () => {
 
 // Found by the pre-landing review of 2026-12-20 (the gstack ship run), each checked against upstream at the ledger pin.
 describe("pre-landing review findings", () => {
-  const list = (ops: PilotCadOps) => must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] };
-  const row = (ops: PilotCadOps, name: string) => list(ops).parameters.find((r) => r["name"] === name);
+  const list = (ops: DesignOps) => must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] };
+  const row = (ops: DesignOps, name: string) => list(ops).parameters.find((r) => r["name"] === name);
 
   // Value: protects=a sketch dimension of type auto, and a toggle_driven value, refuse a parameter of the other kind (an
   // angle on a length, a length on an angle), and replay fails the step when a change makes it so (upstream evaluates a
   // dimension in its own unit); fails_when=`turn` (30 deg) sets a side to 30 mm with an ok result; why_new=every other
   // field's kind is known before the call runs, a dimension's only once the sketch decides it; seam=none.
   it("a dimension refuses a value of the other kind, at the call and on replay", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "turn", expression: "30 deg" }));
     must(call(ops, "parameters.add", { name: "w", expression: "40 mm" }));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -596,7 +596,7 @@ describe("pre-landing review findings", () => {
   // fails_when=the amend is checked against the step's old decision and `turn` on two lines is refused as "expected a
   // length"; why_new=the kind test above amends nothing; seam=none.
   it("judges an amended dimension by what it measures now", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "turn", expression: "30 deg" }));
     must(call(ops, "parameters.add", { name: "w", expression: "40 mm" }));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -613,7 +613,7 @@ describe("pre-landing review findings", () => {
   // fails_when=retracting the add of a parameter an extrude reads, or a rename step, returns ok and fails the steps that
   // read it; why_new=only amend was refused; seam=none.
   it("refuses a retract of a parameter step", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const add = must(call(ops, "parameters.add", { name: "h", expression: "20 mm" }));
     box(ops, { distance: "h" as unknown as number });
     const rename = must(call(ops, "parameters.rename", { name: "h", new_name: "hh" }));
@@ -626,7 +626,7 @@ describe("pre-landing review findings", () => {
   // number parameter"); fails_when=the change lands and the extrude fails with "unknown parameter"; why_new=only the
   // text-to-number direction was refused; seam=none.
   it("refuses turning a number parameter into a text parameter", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "h", expression: "20 mm" }));
     box(ops, { distance: "h" as unknown as number });
     expect(reason(call(ops, "parameters.change", { name: "h", expression: "hello", unit: "text" }))).toContain("`h` is a number parameter");
@@ -639,7 +639,7 @@ describe("pre-landing review findings", () => {
   // replay guesses mm, so the parameter errors right after the add, and again after a save and load; why_new=driven
   // names were only read by steps, never by a unit-less parameter; seam=none; no_claim=the import path, covered below.
   it("a parameter worked out from a named driven angle keeps its unit through replay", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.line({ points: [[20, 0], [0, 0], [10, 10]], infer: false }, meta(ops, "two sides meeting at the origin")));
     const ref = must(ops.sketch.dimension({ entities: ["l1", "l2"], type: "angle", driven: true }, meta(ops, "a reference angle")));
@@ -651,7 +651,7 @@ describe("pre-landing review findings", () => {
     expect(ops.foldedSteps().find((s) => s.command === "parameters.add")!.params["unit"]).toBe("deg");
     const parsed = parseLog(serializeLog(ops.entries(), "2026-12-20T00:00:00.000Z"), loadableCommands(), loadedParamsError);
     if (!parsed.ok) throw new Error(parsed.error.what);
-    const again = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
     expect(row(again, "half")).toMatchObject({ unit: "deg", error: null });
     // `unit: null` (as expr.evaluate's schema takes it) is no unit given: the worked-out unit is recorded over it.
     must(call(ops, "parameters.add", { name: "third", expression: "top_angle / 3", unit: null }));
@@ -663,7 +663,7 @@ describe("pre-landing review findings", () => {
   // reading a driven angle comes back from replay as mm; why_new=the add test above covers only parameters.add;
   // seam=none.
   it("an import records the units it worked out", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.import", { text: "name,expression\nw,40 mm\nturn,15 deg\n" }));
     const text = ops.foldedSteps().find((s) => s.command === "parameters.import")!.params["text"] as string;
     expect(JSON.parse(text)).toEqual([{ name: "w", expression: "40 mm", unit: "mm" }, { name: "turn", expression: "15 deg", unit: "deg" }]);
@@ -674,10 +674,10 @@ describe("pre-landing review findings", () => {
   // through); fails_when=the empty field is read as no unit and the import guesses mm; why_new=the round-trip test
   // imports only lengths; seam=none.
   it("a unit-less parameter survives a CSV round trip", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "n", expression: "4", unit: "" }));
     const { text } = must(ops.read("parameters.export", { format: "csv" })) as { text: string };
-    const other = new PilotCadOps(kernel, solver);
+    const other = new DesignOps(kernel, solver);
     must(call(other, "parameters.import", { text }));
     expect(row(other, "n")).toMatchObject({ unit: "", value: 4 });
   });
@@ -687,14 +687,14 @@ describe("pre-landing review findings", () => {
   // starts with a minus and a digit; why_new=the guard test above starts with `=`; seam=csvField (the export's own
   // writer, which every CSV export calls).
   it("guards a formula that starts like a negative number", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "w", value: -5, comment: "-1+HYPERLINK(\"http://x\")" }));
     must(call(ops, "parameters.add", { name: "v", value: 1, comment: " ＝1+1" }));
     const { text } = must(ops.read("parameters.export", { format: "csv" })) as { text: string };
     expect(text).toContain("'-1+HYPERLINK");
     expect(text).toContain(",' ＝1+1,");
     expect(text).toMatch(/^w,.*,-5,/m);
-    const other = new PilotCadOps(kernel, solver);
+    const other = new DesignOps(kernel, solver);
     must(call(other, "parameters.import", { text }));
     expect(row(other, "w")).toMatchObject({ value: -5, comment: "-1+HYPERLINK(\"http://x\")" });
     expect(row(other, "v")).toMatchObject({ comment: " ＝1+1" });
@@ -705,7 +705,7 @@ describe("pre-landing review findings", () => {
   // (twice an angle) comes in as mm; why_new=the import tests above give every row a unit or read only the design's
   // own parameters; seam=none.
   it("an import infers a row's unit from the rows before it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const text = JSON.stringify([{ name: "a", expression: "30", unit: "deg" }, { name: "b", expression: "a * 2" }, { name: "c", expression: "b / 4" }]);
     must(call(ops, "parameters.import", { text }));
     expect(row(ops, "b")).toMatchObject({ unit: "deg", value: 60 });
@@ -717,7 +717,7 @@ describe("pre-landing review findings", () => {
   // hours), or each listed row searches every reference for its uses (two reads of 5,000 rows took about 10 s);
   // why_new=no test imported or listed more than a few rows; seam=none.
   it("imports thousands of rows in one pass", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const n = 5000;
     const lines = ["name,expression"];
     for (let i = 0; i < n; i++) lines.push(i === 0 ? "p0,1 mm" : `p${i},p${i - 1} + 1 mm`);
@@ -733,7 +733,7 @@ describe("pre-landing review findings", () => {
   // Value: protects=the import refuses a text over its byte limit before reading a row; fails_when=a huge text is parsed
   // row by row first; why_new=the row limit alone let any size of text through to the parser; seam=MAX_IMPORT_BYTES.
   it("refuses an import text over its byte limit", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(reason(call(ops, "parameters.import", { text: "x".repeat(MAX_IMPORT_BYTES + 1) }))).toContain("at most");
   });
 
@@ -741,7 +741,7 @@ describe("pre-landing review findings", () => {
   // fails_when=the member lookup reads the inherited `constructor` and lists the parameter with a function as its group;
   // why_new=the group tests use ordinary names; seam=groupOf.
   it("a parameter named like an Object.prototype member has no group", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const grouped = (name: string) => (must(ops.read("parameters.list", { include_user_groups: true })) as { parameters: Record<string, unknown>[] }).parameters.find((r) => r["name"] === name);
     for (const name of ["constructor", "toString", "hasOwnProperty"]) {
       must(call(ops, "parameters.add", { name, expression: "2 mm" }));
@@ -797,7 +797,7 @@ describe("pre-landing review findings", () => {
   // input order in the table; fails_when=the rows apply in input order, `c` (twice an angle defined later) comes in as mm
   // and the import is refused; why_new=the inference test above reads only rows before it; seam=none.
   it("an import reads a row further down", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "keep", expression: "2 mm" }));
     const text = JSON.stringify([{ name: "first", expression: "1 mm" }, { name: "x", expression: "5" }, { name: "ang", expression: "later", unit: "deg" }, { name: "later", expression: "30 deg" }, { name: "c", expression: "ang * 2" }]);
     must(call(ops, "parameters.import", { text }));
@@ -808,11 +808,11 @@ describe("pre-landing review findings", () => {
 });
 
 describe("a param whose value is of another type", () => {
-  const list = (ops: PilotCadOps) => (must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] }).parameters;
-  const row = (ops: PilotCadOps, name: string) => list(ops).find((r) => r["name"] === name);
+  const list = (ops: DesignOps) => (must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] }).parameters;
+  const row = (ops: DesignOps, name: string) => list(ops).find((r) => r["name"] === name);
   /** `w` (a favourite) and `h`, both 10 mm. */
-  const two = (): PilotCadOps => {
-    const ops = new PilotCadOps(kernel, solver);
+  const two = (): DesignOps => {
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "w", expression: "10 mm", favorite: true }));
     must(call(ops, "parameters.add", { name: "h", expression: "10 mm" }));
     return ops;
@@ -908,7 +908,7 @@ describe("a param whose value is of another type", () => {
   // A parameter stays editable when renaming its namespace has made its name longer than a new name may be (the name is
   // looked up, not made).
   it("takes the name of a parameter that a longer namespace made longer than 64 characters", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.group.create", { name: "shaft", namespace: true }));
     const leaf = "a".repeat(56);
     must(call(ops, "parameters.add", { name: `shaft.${leaf}`, expression: "10 mm" }));
@@ -990,7 +990,7 @@ describe("a param whose value is of another type", () => {
     must(call(ops, "parameters.import", { text: "name,expression\nx,5 mm\n" }));
     const old: Record<string, object> = { "parameters.change": { delete: true, unit: 1 }, "parameters.favorite": { favorite: "no" }, "parameters.import": { path: "/tmp/table.csv" } };
     const added = (e: { command: string; params: Record<string, unknown> }) => (e.params["comment"] === "the height" ? { unit: "deg" } : old[e.command]);
-    const entries = ops.entries().map((e) => (e.entry.kind === "op" && added(e.entry) ? { ...e, entry: { ...e.entry, params: { ...e.entry.params, ...added(e.entry) } } } : e)) as ReturnType<PilotCadOps["entries"]>;
+    const entries = ops.entries().map((e) => (e.entry.kind === "op" && added(e.entry) ? { ...e, entry: { ...e.entry, params: { ...e.entry.params, ...added(e.entry) } } } : e)) as ReturnType<DesignOps["entries"]>;
     const again = reopened(ops, {
       entries,
       edit: (saved) => {
@@ -1006,8 +1006,8 @@ describe("a param whose value is of another type", () => {
 });
 
 /** The design's parameter rows, and the one of a name. */
-const parameterRows = (ops: PilotCadOps) => (must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] }).parameters;
-const parameterRow = (ops: PilotCadOps, name: string) => parameterRows(ops).find((r) => r["name"] === name);
+const parameterRows = (ops: DesignOps) => (must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] }).parameters;
+const parameterRow = (ops: DesignOps, name: string) => parameterRows(ops).find((r) => r["name"] === name);
 
 // Upstream #35009, #38676 and #38784: a number typed with a thousands separator is refused where it is given, and a value
 // saved with one (it was built as the product it reads as) stays as it is.
@@ -1015,14 +1015,14 @@ describe("a number typed with a thousands separator", () => {
   const sizes = { type: "counterbore", cb_diameter: "9 mm", cb_depth: "3 mm" };
   /** A block whose extrude was saved with `distance` as its text. */
   const savedWith = (distance: string) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "tall", expression: "20 mm" }));
     box(ops, { distance: "15 mm" as unknown as number });
     return reopened(ops, { edit: (text) => text.replaceAll('"15 mm"', JSON.stringify(distance)) });
   };
 
   it("is refused at every place a value is given, and changes nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "w", expression: "20 mm" }));
     box(ops);
     const revision = ops.getState().revision;
@@ -1059,7 +1059,7 @@ describe("a number typed with a thousands separator", () => {
     expectClose(volume(ops), 40 * 30 * 20);
     for (const p of [{ distance: "1 016 mm" }, { distance2: "1 015 mm" }]) expect(reason(ops.amend(stepId, p as never, meta(ops, "typed")))).toContain("write the digits without a space");
     // A parameter saved with one is followed as before, and given again unchanged.
-    const params = new PilotCadOps(kernel, solver);
+    const params = new DesignOps(kernel, solver);
     must(call(params, "parameters.add", { name: "h", expression: "15 mm" }));
     const old = reopened(params, { edit: (text) => text.replaceAll('"15 mm"', '"1 015 mm"') });
     must(call(old, "parameters.add", { name: "twice", expression: "h * 2" }));
@@ -1071,7 +1071,7 @@ describe("a number typed with a thousands separator", () => {
   // Upstream an_imported_table_with_thousands_separators_is_refused_naming_its_rows, a_long_refused_table_names_its_first_rows
   // and a_table_exported_with_such_a_product_still_imports.
   it("in an imported table names each such row", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "r", expression: "7 mm" }));
     for (const space of [" ", "\u00a0", "\u2009", "\u202f"]) {
       const csv = `name,unit,expression\nq,mm,1${space}000 mm\nok,mm,5 mm\nr,mm,2${space}500 mm\ns,mm,"1,000.5 mm"\n`;
@@ -1093,15 +1093,15 @@ describe("a number typed with a thousands separator", () => {
     expect(why).toContain("; and 3 more. Nothing was imported");
     // The `value` column of an export says the row is the product it reads as.
     const table = (value: string) => ({ text: `name,unit,expression,value\nq,mm,2 500 mm,${value}\n` });
-    must(call(new PilotCadOps(kernel, solver), "parameters.import", table("1000")));
-    for (const value of ["2500", "2 500", ""]) expect(reason(call(new PilotCadOps(kernel, solver), "parameters.import", table(value)))).toContain("`q`: ");
+    must(call(new DesignOps(kernel, solver), "parameters.import", table("1000")));
+    for (const value of ["2500", "2 500", ""]) expect(reason(call(new DesignOps(kernel, solver), "parameters.import", table(value)))).toContain("`q`: ");
   });
 });
 
 describe("parameters.import reads what other tools and its own export write", () => {
   // Upstream a_semicolon_separated_csv_is_imported_with_its_decimal_commas (#34247).
   it("a CSV with semicolons and decimal commas", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.import", { text: 'name;expression;comment\nlen;2,5 mm;"a; b, c"\nwide;len * 2;\n' }));
     expect(parameterRow(ops, "len")).toMatchObject({ expression: "2,5 mm", value: 2.5, comment: "a; b, c" });
     expect(parameterRow(ops, "wide")).toMatchObject({ expression: "len * 2", value: 5 });
@@ -1109,13 +1109,13 @@ describe("parameters.import reads what other tools and its own export write", ()
 
   // Upstream favorites_survive_export_and_import (#34572).
   it("the favourite marks", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(call(ops, "parameters.add", { name: "len", expression: "25 mm" }));
     must(call(ops, "parameters.add", { name: "note", expression: "len / 4", favorite: true }));
-    const marked = (o: PilotCadOps) => parameterRows(o).filter((x) => x["favorite"]).map((x) => x["name"]);
+    const marked = (o: DesignOps) => parameterRows(o).filter((x) => x["favorite"]).map((x) => x["name"]);
     for (const format of ["csv", "json"]) {
       const { text } = must(ops.read("parameters.export", { format })) as { text: string };
-      const other = new PilotCadOps(kernel, solver);
+      const other = new DesignOps(kernel, solver);
       must(call(other, "parameters.import", { text }));
       expect(marked(other), format).toEqual(["note"]);
       expect(marked(reopened(other)), format).toEqual(["note"]);
@@ -1133,7 +1133,7 @@ describe("parameters.import reads what other tools and its own export write", ()
 describe("a parameters.change of several", () => {
   // Upstream a_refused_change_of_several_names_the_wrong_one (#37615).
   it("names the wrong one when it is refused", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, expression, unit] of [["len", "25", "mm"], ["n", "2", ""], ["area", "len * n", "mm"], ["b", "1", "mm"], ["quotient", "10 mm / n", "mm"], ["c", "quotient * 2", "mm"]]) must(call(ops, "parameters.add", { name, expression, unit }));
     const change = (changes: Record<string, string>) => reason(call(ops, "parameters.change", { changes }));
     expect(change({ len: "len * n", n: "3" })).toContain("parameter `len`: circular reference: len → len (a parameter can't use itself)");

@@ -1,5 +1,5 @@
 // inspect.measure: the bodies' volumes, areas, centres of mass, bounding boxes and face and edge counts (upstream
-// crates/engine/src/cmd/inspect.rs at 578451de). Defined here for its schemas and effects; PilotCadOps answers it with
+// crates/engine/src/cmd/inspect.rs at 578451de). Defined here for its schemas and effects; DesignOps answers it with
 // the checks it had before the registry (ownChecks: an unknown body is BadParams at /body listing the bodies).
 // count_only, limit and offset (upstream 711a833fe1 at b01cd9515700) count or page the matching bodies; body_count is in
 // every reply, as upstream's.
