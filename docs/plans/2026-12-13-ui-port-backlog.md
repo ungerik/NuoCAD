@@ -1849,6 +1849,7 @@ is to be changed in `kernel/`. What was ported since is in `CHANGELOG.md`.
 - **#42093 (16d29e554c)** | medium value | M | bug | src/mcp/files.ts:361
   - Now: nuocad-mcp file.save writes without looking whether the file changed on disk since it was opened or saved; the browser save does not look either. Only saveDirectory has the check, and file.save gives it no version
   - Change: file.save onto the open design's own file remembers its size and time (or hash) from open or last save and compares right before the rename; when they differ it refuses with Conflict and writes nothing, naming another path as the way out. The app does the same through the file handle's lastModified and asks. This is more than upstream's fix, whose base check NuoCAD lacks.
+  - **In NuoCAD since 0.20.1** (2026-12-30): `file.save` looks once more right before it replaces the file.
 - **#35562 (3243e01fb0)** | medium value | S | feature | src/ops/cadops.ts:1140 and 2821
   - Now: mesh.convert always replaces the mesh
   - Change: mesh.convert gets replace_source?: bool (default true: the solid takes the mesh body's place and name). false keeps the mesh and adds the solid beside it as "<mesh> Solid". The Reduce Mesh half waits, as NuoCAD has no mesh.reduce.
@@ -2319,7 +2320,7 @@ is to be changed in `kernel/`. What was ported since is in `CHANGELOG.md`.
 - #40278 #41026 #40505: FreeCAD import
 - #41844 #40489 #39763: reading a newer version's design with fields it does not know
 - #44043 #43077 #43358: copying and pasting features
-- #42591 #41277 #37486: autosave branch (recovery of unsaved work)
+- #42591 #41277 #37486: recovery of unsaved work, in NuoCAD since 0.20.0 with nothing of these left to port
 - #38342 #40544 #36219: Repair Part and healing of imported parts
 - #40696 #41472 #40095: run_script
 - #38263 #39303 #38110: a bill of materials window (NuoCAD has the command assembly.bom only)
