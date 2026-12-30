@@ -17,7 +17,7 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { DropboxBackend } from "../src/storage/dropbox.js";
 import { gdriveLocator, GoogleDriveBackend } from "../src/storage/gdrive.js";
 import { LocalGitBackend, localGitLocator } from "../src/storage/git.js";
-import { readFolder, writeFolder, type FolderFileHandle, type FolderHandle } from "../src/storage/folder.js";
+import { readFolder, writeFolder } from "../src/storage/folder.js";
 import { GitHubBackend, githubLocator } from "../src/storage/github.js";
 import { base64ToBytes, bytesToBase64, safeFetch } from "../src/storage/http.js";
 import { LocalFsBackend, localLocator } from "../src/storage/localFs.js";
@@ -25,6 +25,7 @@ import { OneDriveBackend, onedriveLocator } from "../src/storage/onedrive.js";
 import { parseListObjectsXml, S3Backend, s3Locator } from "../src/storage/s3.js";
 import { defaultRepoTemplate } from "../src/storage/templates.js";
 import { gitBlobSha1 } from "../src/util/sha1.js";
+import { memoryFolder } from "./folder-support.js";
 import { box, kernel, solver } from "./support.js";
 
 const text = (s: string) => new TextEncoder().encode(s);
@@ -46,50 +47,6 @@ function folder(files: Record<string, string> = {}): string {
   return d;
 }
 const read = (dir: string, name: string): string | null => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), "utf8") : null);
-
-/** A folder the browser gives access to, in memory: its files by path, and each one written, in order. */
-function memoryFolder() {
-  const files = new Map<string, Uint8Array>();
-  const times = new Map<string, number>();
-  const written: string[] = [];
-  const missing = () => Object.assign(new Error("not there"), { name: "NotFoundError" });
-  const fileAt = (at: string): FolderFileHandle => ({
-    kind: "file",
-    name: at.split("/").at(-1)!,
-    getFile: async () => {
-      const bytes = files.get(at)!;
-      return { size: bytes.length, lastModified: times.get(at) ?? 0, arrayBuffer: async () => bytes.slice().buffer };
-    },
-    createWritable: async () => {
-      let bytes = new Uint8Array();
-      return {
-        write: async (data) => void (bytes = data.slice()),
-        close: async () => {
-          files.set(at, bytes);
-          times.set(at, written.push(at));
-        },
-      };
-    },
-  });
-  const dirAt = (prefix: string): FolderHandle => ({
-    kind: "directory",
-    name: prefix,
-    getDirectoryHandle: async (name) => dirAt(`${prefix}${name}/`),
-    getFileHandle: async (name, options) => {
-      if (!files.has(prefix + name)) {
-        if (!options?.create) throw missing();
-        files.set(prefix + name, new Uint8Array());
-      }
-      return fileAt(prefix + name);
-    },
-    removeEntry: async (name) => void files.delete(prefix + name),
-    async *entries() {
-      const inside = [...files.keys()].filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length));
-      for (const name of new Set(inside.map((f) => f.split("/")[0]!))) yield [name, inside.includes(name) ? fileAt(prefix + name) : dirAt(`${prefix}${name}/`)];
-    },
-  });
-  return { files, written, handle: dirAt("") };
-}
 
 /** The user's own files, in the places a project uses too. */
 const OWN = { "assets/logo.svg": "<svg/>", "assets/icons/a.png": "png", "sessions/notes.md": "mine", "src/app.ts": "app", "notes.txt": "my notes" };
@@ -716,6 +673,18 @@ describe("local Git, beside the user's own work", () => {
     await expect(backend.save(loc, project({ "sessions/s1.jsonl": text("") }), { includeSessions: true })).rejects.toMatchObject({ code: "Conflict" });
     await backend.save(loc, design, { includeSessions: true });
     expect((await backend.load(loc)).project.files.has("sessions/s1.jsonl")).toBe(true);
+  });
+
+  // What autosave keeps of a design is a structured clone of where it was saved, and the repository's object is a new one.
+  it.each([["directory", "part"], ["zip", "part.nuocad"]] as const)("saves a design recovered after a crash, unless the place changed since (%s)", async (encoding, subpath) => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath }, encoding);
+    const kept = structuredClone(await backend.save(loc, project()));
+    const recovered = changed(project(), '{"schema":1,"recovered":1}\n');
+    await new LocalGitBackend().save(loc, recovered, { previous: kept });
+    // The copy of another page, from before that.
+    await expect(new LocalGitBackend().save(loc, changed(project(), '{"schema":1,"older":1}\n'), { previous: kept })).rejects.toMatchObject({ code: "Conflict" });
+    expect((await backend.load(loc)).project.log).toBe(recovered.log);
   });
 
   it("goes on after a failed commit from the files there, which leave out an ignored record", async () => {
