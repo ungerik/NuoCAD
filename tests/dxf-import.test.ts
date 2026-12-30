@@ -45,6 +45,24 @@ function writeDxf(g: readonly ({ kind: "line"; a: Vec2; b: Vec2 } | { kind: "cir
 }
 
 describe("the DXF reader (upstream dxf.rs)", () => {
+  it("draws nothing that group 60 hides, in the drawing or in a block (hidden_entities_are_not_drawn, #37690)", () => {
+    const line = (hidden: number, y: number) => `0~LINE~8~0~60~${hidden}~10~0~20~${y}~11~10~21~${y}~`;
+    const polyline = (hidden: number) => `0~POLYLINE~60~${hidden}~66~1~70~0~0~VERTEX~10~5~20~5~0~VERTEX~10~6~20~5~0~SEQEND~`;
+    const drawing = (blocks: string, body: string) => readDxfDrawing(tilde(`${blocks}0~SECTION~2~ENTITIES~${body}0~ENDSEC~0~EOF~`));
+    const shown = drawing("", line(0, 0));
+    expect(shapes(shown.geometry)).toHaveLength(1);
+    const hidden = drawing("", `${line(1, 3)}${polyline(1)}${line(0, 0)}`);
+    expect(shapes(hidden.geometry)).toEqual(shapes(shown.geometry));
+    expect({ ...hidden, geometry: [] }).toEqual({ ...shown, geometry: [] });
+    expect(entities(`${polyline(0)}${line(0, 0)}`)).toHaveLength(2);
+    const block = `0~SECTION~2~BLOCKS~0~BLOCK~2~B~10~0~20~0~${line(0, 0)}${line(1, 3)}0~ENDBLK~0~ENDSEC~`;
+    expect(shapes(drawing(block, "0~INSERT~2~B~10~0~20~0~").geometry)).toEqual(shapes(shown.geometry));
+    expect(drawing(block, "0~INSERT~2~B~60~1~10~0~20~0~").geometry).toEqual([]);
+    // Nor does one lift a flat drawing off its plane.
+    const up = (hiding: number) => tilde(`0~SECTION~2~ENTITIES~0~LINE~60~${hiding}~10~0~20~0~30~0~11~5~21~0~31~7~${line(0, 0)}0~ENDSEC~0~EOF~`);
+    expect([0, 1].map((h) => dxfLeavesPlane(up(h)))).toEqual([true, false]);
+  });
+
   // Value: protects=a hostile file is an error, never a crash or a hang; fails_when=any of upstream's hostile cases throws
   // something other than DrawingError; why_new=port of hostile_dxf_never_panics.
   it("never throws anything but a DrawingError on a hostile file (hostile_dxf_never_panics)", () => {

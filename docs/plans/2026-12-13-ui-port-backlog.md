@@ -1529,6 +1529,7 @@ are as of `99b01fec5`. What was ported since is in `CHANGELOG.md`.
 - **#37690 (6d0e27cd6d)** | medium value | S | bug | src/sketch/dxfRead.ts:504, src/sketch/dxf3d.ts
   - Now: Entities a DXF hides (group 60 = 1, such as a dynamic block's unused states) are drawn into the sketch.
   - Change: Entities with group 60 = 1 are left out, inside blocks too. Sketches already inserted keep what they recorded.
+  - **Ported 2026-12-30.**
 - **#35901 (e180a578b5)** | medium value | S | bug | src/sketch/svg.ts (element walk)
   - Now: Every child of an SVG <switch> is drawn.
   - Change: Of a <switch>, only the first child whose conditions (requiredExtensions, requiredFeatures, systemLanguage) hold is drawn. Saved inserts keep their recorded geometry.

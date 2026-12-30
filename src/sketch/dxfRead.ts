@@ -611,6 +611,9 @@ function shapesOf(records: readonly DxfRecord[], k: number, work: Work): Sourced
         }
       }
     }
+    // Group 60 of 1 hides an entity, as AutoCAD keeps the unused states of a dynamic block: it is no part of the drawing
+    // and not left out of it either (upstream #37690). A polyline has read its vertices by now.
+    if (!paper && get(60) === 1) continue;
     out.push({ shape, source });
   }
   return out;

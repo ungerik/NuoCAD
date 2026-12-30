@@ -13,6 +13,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **An agent's picture of some bodies is framed on them** (#39831): `screenshot` and `view.render` with a `view` and with
   `isolate` or `hide` frame the bodies the picture shows. They framed the whole design, so a small part came out tiny or
   off to one side. A picture taken with a camera of its own is as before.
+- **Hidden entities of a DXF stay out of the sketch** (#37690): entities the drawing marks as not visible (group 60 = 1), such as
+  the unused states of a dynamic block, are left out, inside blocks too. Sketches already inserted keep what they have.
 
 ### Pin moved to ca999a7d (2026-12-30)
 
