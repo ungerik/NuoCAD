@@ -147,8 +147,8 @@ export function designContents(target: string): string | null {
 }
 
 /** designContents, with the digests in `written`, by the names in a folder ("" for a file), for what a save just wrote
- *  there: read again, a change made right after it would count as its own. */
-function contentsBeside(target: string, written: ReadonlyMap<string, string>): string | null {
+ *  there: read again, a change made right after it would count as its own. `rules`: the ignore rules it saved by. */
+function contentsBeside(target: string, written: ReadonlyMap<string, string>, rules = ignoreRulesOf(target)): string | null {
   const at = fs.lstatSync(target, { throwIfNoEntry: false });
   if (!at || at.isSymbolicLink()) return null;
   try {
@@ -165,21 +165,25 @@ function contentsBeside(target: string, written: ReadonlyMap<string, string>): s
     };
     const sessions = path.join(target, "sessions");
     const names = new Set([...written.keys(), ...(fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`) : [])]);
-    const rules = ignoreRulesOf(target);
-    // Opening leaves out a file the rules name, readable or not. Marked, as a save would delete it once the rule is gone.
+    // Opening leaves out a file the rules name. Marked, as a save would delete it once the rule is gone.
     const marked = (name: string): string => {
-      if (!rules.ignores(name)) return digest(name);
+      const now = digest(name);
+      return now !== "-" && rules.ignores(name) ? `${IGNORED}${now}` : now;
+    };
+    // An ignored track is in no save's way, so one that can't be read stops none.
+    const markedTrack = (name: string): string => {
       try {
-        return `${IGNORED}${digest(name)}`;
-      } catch {
-        return IGNORED;
+        return marked(name);
+      } catch (e) {
+        if (rules.ignores(name)) return IGNORED;
+        throw e;
       }
     };
     const tracks = [...names]
       .filter((name) => name.startsWith("sessions/") && isManagedProjectPath(name))
       .filter((name) => written.size === 0 || written.has(name) || rules.ignores(name)) // another came after the save
       .sort();
-    return [...REVISION_FILES.map(marked), ...tracks.map((name) => `${name}:${marked(name)}`)].join("|");
+    return [...REVISION_FILES.map(marked), ...tracks.map((name) => `${name}:${markedTrack(name)}`)].join("|");
   } catch {
     return "unreadable";
   }
@@ -434,6 +438,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     }
     let writtenBytes: number;
     let written: ReadonlyMap<string, string>;
+    let savedBy: ReturnType<typeof ignoreRulesOf> | undefined;
     try {
       if (isDirTarget) {
         // Re-verify right before write that `target` was not swapped for a symlink pointing outside `root`.
@@ -447,6 +452,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
           // Directory does not exist yet; parent dir was verified by `moved()` above.
         }
         const before = designContents(target);
+        savedBy = ignoreRulesOf(target);
         let late: ReturnType<typeof moved> = null;
         let res: ReturnType<typeof saveDirectory>;
         try {
@@ -480,7 +486,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         writtenBytes = bytes.length;
         written = new Map([["", digestOf(bytes)]]);
       }
-      hold(target, contentsBeside(target, written));
+      hold(target, contentsBeside(target, written, savedBy));
     } catch (e) {
       unstage();
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.

@@ -355,6 +355,26 @@ describe("an agent's file.save", () => {
     expect(read(root, `part/${name}`)).toBe("theirs");
   });
 
+  it("notices an ignore rule that goes while it writes, and minds none for a file that isn't there", async () => {
+    const root = folder();
+    const { save, open } = agent(root);
+    await save({ path: "part", format: "directory" });
+    const rules = path.join(root, "part/.nuocad-ignore");
+    fs.writeFileSync(rules, "audio.jsonl\n");
+    expect((await save({})).error).toBeUndefined();
+    fs.writeFileSync(path.join(root, "part/audio.jsonl"), "theirs");
+    expect((await open("part")).error).toBeUndefined();
+    const rename = fs.renameSync;
+    const spy = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      spy.mockRestore();
+      fs.rmSync(rules);
+      rename(from, to);
+    });
+    expect((await save({})).error).toBeUndefined();
+    expect((await save({})).error).toMatchObject({ code: "Conflict" });
+    expect(read(root, "part/audio.jsonl")).toBe("theirs");
+  });
+
   it.skipIf(process.platform === "win32")("does not wait for a pipe at the path, or in the folder", async () => {
     const root = folder();
     execFileSync("mkfifo", [path.join(root, "part.nuocad")]);
@@ -727,8 +747,12 @@ describe("local Git, beside the user's own work", () => {
     // One that doesn't know what is there would delete the record's assets.
     await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict" });
     const loaded = await backend.load(loc);
-    await backend.save(loc, changed(loaded.project, '{"schema":1,"x":1}\n'), { previous: loaded });
+    const saved = await backend.save(loc, changed(loaded.project, '{"schema":1,"x":1}\n'), { previous: loaded });
+    await backend.save(loc, changed(loaded.project, '{"schema":1,"x":2}\n'), { previous: saved });
     expect(read(repo, "part/evidence.jsonl")).toBe('{"id":"e1"}\n');
+    // It is in no commit after those either.
+    const other = project({ "evidence.jsonl": text('{"id":"e2"}\n') });
+    await expect(backend.save(loc, changed(other, '{"schema":1,"x":2}\n'), { previous: await backend.load(loc) })).rejects.toMatchObject({ code: "Conflict" });
   });
 
   it("keeps an uncommitted variant whose log the folder's ignore rules name since", async () => {

@@ -606,7 +606,10 @@ export class LocalGitBackend implements VersionedStorageBackend {
       await this.gitText(p.repoPath, ["commit", "-m", message, "--", ...existingOrTracked]);
       commitSha = (await this.headSha(p.repoPath)) ?? undefined;
     }
-    this.uncommitted.delete(target);
+    // What this save left out is still in no commit.
+    const still = left.filter(([name]) => !digests.has(name));
+    if (still.length) this.uncommitted.set(target, new Map(still));
+    else this.uncommitted.delete(target);
 
     return {
       locator,
