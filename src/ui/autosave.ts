@@ -262,7 +262,12 @@ function onPageHide(): void {
 async function forgetDiscarded(from: CopyStore): Promise<void> {
   const text = appStorage()?.getItem(DISCARDED_KEY);
   if (!text) return;
-  const gone = new Set(JSON.parse(text) as string[]);
+  let gone: Set<string>;
+  try {
+    gone = new Set(JSON.parse(text) as string[]);
+  } catch {
+    gone = new Set(); // damaged: every copy is offered
+  }
   for (const c of await from.list()) if (gone.has(c.page) || gone.has(c.id)) await from.remove(c.id);
   appStorage()?.setItem(DISCARDED_KEY, "");
 }

@@ -2,7 +2,7 @@
 // the instance of the module that built it, a change whose build crashed lands on the second try or not at all, and a
 // design with a step that crashes still opens. The crashes are real: the module runs into a trap when it is asked to.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { initKernel } from "../src/kernel/load-module.js";
 import type { ModuleKernel } from "../src/kernel/module.js";
 import { serveLoading, type WorkerScope } from "../src/runtime/answer.js";
@@ -14,6 +14,7 @@ import { toolContext } from "../src/mcp/context.js";
 import { convertSolidcraft } from "../src/solidcraft/convert.js";
 import { readSolidcraftFile } from "../src/solidcraft/file.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { Replayer } from "../src/ops/replay.js";
 import { documentOf, extrude, outlines, square, XY } from "./solidcraft-support.js";
 
 import { useStore } from "../src/ui/store.js";
@@ -320,6 +321,26 @@ describe("a design", () => {
     expect(again.kind === "opened" && again.ok && names(again.snapshot)).toEqual(["One"]);
   });
 
+  it("takes changes again once it can be built, and tells a retry of an earlier change that it landed", async () => {
+    const trap = await crashing("transform", 0), rt = new CadRuntime(trap.kernel, solver);
+    const first: Request = { kind: "apply", mutation: { call: cylinder(1, "One"), intent: "test", expectedRevision: 0, operationId: "mine" } };
+    expect(await rt.request(first)).toMatchObject({ kind: "applied", ok: true, revision: 1 });
+    const replay = vi.spyOn(Replayer.prototype, "replay").mockImplementation(() => {
+      throw new Error("not built");
+    });
+    try {
+      trap.kernel.request({ op: "fail", how: "trap" });
+      const refused = { code: "KernelFailed", what: expect.stringContaining("could not be built again"), sideEffects: "none" };
+      expect(await change(rt, cylinder(2, "Two", 20))).toMatchObject({ ok: false, error: refused });
+      expect(await rt.request({ kind: "preview", call: cylinder(2, "Two", 20) })).toMatchObject({ ok: false, error: refused });
+      expect(await rt.request(first)).toMatchObject({ kind: "applied", ok: true, revision: 1 });
+    } finally {
+      replay.mockRestore();
+    }
+    expect(names(await landed(rt, cylinder(2, "Two", 20)))).toEqual(["One", "Two"]);
+    sound(rt, trap.kernel);
+  });
+
   it("is not given up for a replay that was", async () => {
     const trap = await crashing("primitive", 0), rt = new CadRuntime(trap.kernel, solver), other = rt.connect();
     await landed(rt, cylinder(1, "One"));
@@ -495,11 +516,12 @@ describe("whoever asks the runtime", () => {
       threw++;
       throw new Error("not built");
     };
-    const read = readSolidcraftFile(documentOf([5, 7].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)])));
+    const read = readSolidcraftFile(documentOf([5, 7].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]), { metadata: { author: "Ada" }, canvases: [{ name: "Photo", plane: XY }] }));
     if (!read.ok) throw new Error(read.what);
     const report = await convertSolidcraft(read.file, ops, trap.kernel);
     expect(threw).toBe(20);
-    expect(report.left_out.map((x) => x.type)).toEqual(["extrude", "sketch", "extrude", "unknown"]);
+    const before = "OpenCascade crashed before it and did not start again";
+    expect(report.left_out.map((x) => [x.type, x.why])).toEqual([["extrude", "OpenCascade crashed on it"], ["sketch", before], ["extrude", before], ["metadata", before], ["canvas", before]]);
     expect(ops.entries().filter((e) => e.entry.kind === "op" && e.entry.command === "solid.extrude")).toEqual([]);
   });
 

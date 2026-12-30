@@ -309,6 +309,17 @@ describe("recovering", () => {
     await vi.waitFor(() => expect(kept.copies.size, "at once, as the page may be closed next").toBe(0), { timeout: 300, interval: 10 });
   });
 
+  it("keeps the old copy through a replay while no new ones are kept", async () => {
+    const c = await afterCrash();
+    setPref("keep_unsaved_in_browser", false);
+    await recoverDesign(c.id);
+    expect(await state().beginReplay()).toMatchObject({ ok: true });
+    await state().endReplay();
+    expect([state().replay, openRevision(state()), unsaved(state())]).toEqual([null, 1, true]);
+    await copyWritten();
+    expect([...kept.copies.keys()]).toEqual([c.id]);
+  });
+
   it("saves to where the design was last saved, though the list was made before that", async () => {
     const c = await afterCrash();
     const file = (name: string) => ({ name, requestPermission: async () => "granted", getFile: async () => ({ lastModified: 1 }) }), second = file("second.nuocad");
@@ -426,6 +437,10 @@ describe("the desktop app", () => {
       await offerRecovery();
       expect(kept.copies.size).toBe(0);
       setPref("keep_unsaved_in_browser", true);
+      // A damaged note of what was discarded hides nothing.
+      texts.set("nuocad.unsaved.discarded", "{");
+      expect(await afterCrash()).toMatchObject({ name: "Bracket" });
+      kept.copies.clear();
       // Nothing could be saved then, and the window closes only with Discard Changes.
       useStore.setState({ answers: () => false });
       expect(await leave("a runtime that stopped")).toEqual(["a runtime that stopped", true]);

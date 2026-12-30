@@ -67,7 +67,7 @@ import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type 
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, pathCurves, sweepOrientationParam } from "./spacePath.js";
 import { DesignStates } from "./designState.js";
-import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+import { badParams, clip, conflict, designNotBuilt, disabled, evaluationFailed, fail, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
@@ -1564,14 +1564,20 @@ export class PilotCadOps implements CadOps {
   }
 
   /** Builds the design anew from its log, after the kernel crashed and started again. The log, the files, undo, the
-   *  results kept for a retry and the section on show stay as they are. */
+   *  results kept for a retry and the section on show stay as they are. A build that throws leaves the design as it was
+   *  built before, whose bodies are gone but whose measures can still be read, and `outdated`. */
   rebuild(): void {
-    const starts = this.kernelStarts;
-    this.replayer = this.replayer.afresh();
+    const starts = this.kernelStarts, { replayer, folded } = this;
     this.designs.clear();
-    this.folded = this.foldOf(this.log);
-    this.state = this.replayer.replay(this.folded);
-    // Last: a build that threw left the bodies of before.
+    try {
+      this.replayer = replayer.afresh();
+      this.folded = this.foldOf(this.log);
+      this.state = this.replayer.replay(this.folded);
+    } catch (e) {
+      this.replayer = replayer;
+      this.folded = folded;
+      throw e;
+    }
     this.builtOn = starts;
   }
 
@@ -8329,6 +8335,8 @@ export class PilotCadOps implements CadOps {
       const tail = since.slice(-CHANGELOG_LIMIT);
       return fail(conflict(meta.expected_revision, this.log.revision, tail.map(historyEntry), since.length - tail.length));
     }
+    // It would be built on bodies that are gone.
+    if (this.outdated) return fail(designNotBuilt(id));
     // A dialog's call that its preview built ahead: the preview notes the step id, OK of the same call takes it.
     const ahead = AHEAD_COMMANDS.has(id) && this.aheadMint === null && (!this.draft || this.previewing) && !this.unit;
     if (ahead) this.aheadMint = { key: canonical([id, request, this.log.revision]), preview: this.previewing };

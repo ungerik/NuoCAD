@@ -8,7 +8,7 @@ import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.
 import { crashesOf, crashOf, restartsOf } from "../kernel/restarts.js";
 import { heldBodies } from "../ops/held.js";
 import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
-import { badParams, disabled, internal, kernelCrashed, type ErrorBase, type Result } from "../ops/errors.js";
+import { badParams, designNotBuilt, disabled, internal, kernelCrashed, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
@@ -92,12 +92,14 @@ export class CadRuntime {
   private readonly opPrefix: string;
   /** The replay running, if any: the session that began it (the only one shown its prefix), its histories, the player
    *  whose memo serves every prefix, the prefix shown, and which file it plays (null: the open document's own log). */
-  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps; at: { readonly history: History; readonly upTo: number }; file: number | null } | null = null;
+  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps; at: { readonly history: History; readonly upTo: number }; file: number | null; readonly nth: number } | null = null;
   /** The design last converted (design.convert), its log and its assets: opening that log with those takes the design as it
    *  was built. */
   private converted: { readonly log: string; readonly assets: Readonly<Record<string, Uint8Array>>; readonly ops: PilotCadOps } | null = null;
   /** Counts the files watched in replays. */
   private watched = 0;
+  /** Counts the replays, so that one can be told from another. */
+  private replays = 0;
   /** The kernel's bodies made for this runtime, once it has loaded, and what the last look at them left (tidy). */
   private bodies: { readonly ledger: BodyLedger; left: number; memory: number; document: number } | null = null;
   /** The requests that wait for the kernel to start again, or were sent after one that does (request); null while none. */
@@ -105,7 +107,7 @@ export class CadRuntime {
   /** The kernel starting again (recover), for everyone who needs it. */
   private recovering: Promise<boolean> | null = null;
   /** The design that crashes the kernel whenever it is built, with nothing to blame for it: it is not tried again. */
-  private hopeless: { readonly design: string; readonly replay: CadRuntime["replay"] } | null = null;
+  private hopeless: string | null = null;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -304,7 +306,7 @@ export class CadRuntime {
     return () => {
       inARow = crashes.blamed === blamed ? inARow + 1 : 0;
       ({ blamed } = crashes);
-      if (inARow === BLAMELESS_CRASHES) this.hopeless = { design: this.shownKey, replay: this.replay };
+      if (inARow === BLAMELESS_CRASHES) this.hopeless = this.shownKey;
     };
   }
 
@@ -342,12 +344,12 @@ export class CadRuntime {
   }
 
   private get isHopeless(): boolean {
-    return this.hopeless !== null && this.hopeless.design === this.shownKey && this.hopeless.replay === this.replay;
+    return this.hopeless === this.shownKey;
   }
 
   /** The open design and, while one runs, how far its replay is: either can be what crashes the kernel. */
   private get shownKey(): string {
-    return JSON.stringify([this.changeKey, this.replay?.at ?? null]);
+    return JSON.stringify([this.changeKey, this.replay && [this.replay.nth, this.replay.at]]);
   }
 
   /** Builds what is open anew where the kernel has started again since. The clients keep their meshes: a body that is
@@ -373,17 +375,17 @@ export class CadRuntime {
     const before = this.changeKey;
     // The session's clipboard on the documents that answer it, and what a copy left there kept as its own.
     const given = session.lookClipboard;
+    const changes = req?.kind === "mutate" || req?.kind === "apply";
     try {
-      // Started again by another runtime on the same kernel.
-      if (this.crash === null && !this.isHopeless) this.rebuild();
+      // Started again by another runtime on the same kernel, or it could not be built anew before: each change tries once
+      // more, as a design that takes none could only be opened again.
+      if (this.crash === null && this.outdated && (changes || !this.isHopeless)) {
+        this.rebuild();
+        if (this.sound) this.hopeless = null;
+      }
     } catch (e) {
-      this.forgetHeld(session);
-      return { kind: "failed", error: internal(errorText(e)) };
-    }
-    // It could not be built anew, so a change would be built on what the design no longer is.
-    if (this._ops.outdated && (req?.kind === "mutate" || req?.kind === "apply")) {
-      const error = kernelCrashed(nameOfRequest(req), this.crash ?? "the design could not be built again after an earlier crash");
-      return req.kind === "mutate" ? { kind: "mutated", ok: false, error, snapshot: this.snapshot(session) } : { kind: "applied", ok: false, error, revision: this._ops.revision };
+      // A change is still answered: one that landed before is told so, and any other is refused (PilotCadOps.mutate).
+      if (!changes) return this.defect(req, session, e);
     }
     const views = [this._ops, this.viewFor(session)];
     for (const o of views) o.lookClipboard = given;
@@ -391,8 +393,7 @@ export class CadRuntime {
     try {
       res = this.forDesign(() => this.answer(req, session));
     } catch (e) {
-      this.forgetHeld(session); // what the client holds is unknown now
-      res = { kind: "failed", error: internal(errorText(e)) };
+      res = this.defect(req, session, e);
     }
     const copied = views.find((o) => o.lookClipboard !== given);
     if (copied) session.lookClipboard = copied.lookClipboard;
@@ -400,6 +401,12 @@ export class CadRuntime {
     if (after.revision !== before.revision || after.document !== before.document || after.section !== before.section) this.pushExcept(session, { kind: "revision", ...after });
     this.tidy();
     return res;
+  }
+
+  /** The answer to `req`, which threw `e`: a defect, or a design whose bodies are gone and could not be built anew. */
+  private defect(req: Request, session: RuntimeSession, e: unknown): Response {
+    this.forgetHeld(session); // what the client holds is unknown now
+    return { kind: "failed", error: this._ops.outdated ? designNotBuilt(nameOfRequest(req), errorText(e)) : internal(errorText(e)) };
   }
 
   private ledgerOf(keeper: KeepsBodies): BodyLedger {
@@ -592,7 +599,7 @@ export class CadRuntime {
         }
         const player = new LogPlayer(this.kernel, this.solver, assets);
         const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
-        this.replay = { session, histories, player, shown: player.at(histories.everything, 0), at: { history: "everything", upTo: 0 }, file: req.log !== undefined ? ++this.watched : null };
+        this.replay = { session, histories, player, shown: player.at(histories.everything, 0), at: { history: "everything", upTo: 0 }, file: req.log !== undefined ? ++this.watched : null, nth: ++this.replays };
         const index = new Map(entries.map((r) => [r.entry, r.index]));
         const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
         return { kind: "replay.begun", ok: true, histories: { everything: list(histories.everything), path: list(histories.path) }, warnings };

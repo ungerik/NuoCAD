@@ -1537,15 +1537,14 @@ export const useStore = create<AppState>()((set, get) => {
       replayGrowths.cancel();
       set((s) => ({ replay: s.replay && { ...s.replay, playing: false } }));
       return enqueue(async () => {
-        const r = await c.request({ kind: "replay.end" });
+        let r = await c.request({ kind: "replay.end" });
+        if (r.kind !== "snapshot") r = await c.request({ kind: "snapshot" });
+        // Without the open design to show, the prefix stays a prefix: taken for the design, it could count as saved.
+        if (r.kind !== "snapshot") return get().say(`Replay: ${r.kind === "failed" ? r.error.what : `unexpected runtime answer ${r.kind}`}`, true);
+        const { snapshot } = r;
         // A Measure dialog and a growth preview belong to the prefix shown, not the open design.
         get().openDialog(null);
-        set({ replay: null, selection: [], hover: null, meshes: new Map(), preview: null, previewError: null, previewFor: null });
-        if (r.kind === "snapshot") adopt(r.snapshot);
-        else {
-          const fresh = await c.request({ kind: "snapshot" });
-          if (fresh.kind === "snapshot") adopt(fresh.snapshot);
-        }
+        adopt(snapshot, () => ({ replay: null, selection: [], hover: null, meshes: mergeMeshes(new Map(), snapshot), preview: null, previewError: null, previewFor: null }));
       });
     },
   };
