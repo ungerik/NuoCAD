@@ -463,10 +463,10 @@ function filesThere(rootReal: string, folders: ReadonlySet<string>): Map<string,
   return out;
 }
 
-/** Whether the file at `abs`, no link, holds `bytes`. One that can't be read doesn't. */
+/** Whether the file at `abs`, or the one a link there leads to, holds `bytes`. One that can't be read doesn't. */
 function holds(abs: string, bytes: Uint8Array): boolean {
   try {
-    const at = fs.lstatSync(abs);
+    const at = fs.statSync(abs);
     return at.isFile() && at.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0;
   } catch {
     return false;

@@ -12,6 +12,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readProject, readZipPreview, writeProject } from "../project/container.js";
@@ -19,6 +20,7 @@ import { createIgnoreMatcher, isHiddenSystemPath, MAX_IGNORE_BYTES, NUOCAD_IGNOR
 import {
   entriesToProject,
   entryDigests,
+  foldName,
   isManagedProjectPath,
   LOG_FILE,
   MANIFEST_FILE,
@@ -236,12 +238,40 @@ export class LocalGitBackend implements VersionedStorageBackend {
   }
 
   /** Refuses paths a save would add that the repository's ignore rules leave out: `git add` fails on them, which is known
-   *  only once the files are written. Files that Git tracks already are not ignored, whatever a rule says. */
-  private async refuseIgnored(repoPath: string, rels: readonly string[]): Promise<void> {
+   *  only once the files are written. Files that Git tracks already are not ignored, whatever a rule says. `beside`: the
+   *  other files the save adds, whose own `.gitignore` files count too. */
+  private async refuseIgnored(repoPath: string, project: readonly string[], beside: ReadonlyMap<string, Uint8Array>): Promise<void> {
+    const rels = [...project, ...beside.keys()];
+    await this.refuseIgnoredIn(repoPath, rels);
+    const rules = [...beside].filter(([rel]) => path.posix.basename(rel) === ".gitignore" && !fs.existsSync(path.join(repoPath, ...rel.split("/"))));
+    if (rules.length === 0) return;
+    // Git reads rules from files only: it is asked about a folder that has the rules as they will be, and nothing else.
+    const gitDir = await this.gitText(repoPath, ["rev-parse", "--absolute-git-dir"]);
+    const asSaved = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-git-rules-")));
+    try {
+      const put = (rel: string, bytes: Uint8Array): void => {
+        const at = path.join(asSaved, ...rel.split("/"));
+        fs.mkdirSync(path.dirname(at), { recursive: true });
+        fs.writeFileSync(at, bytes);
+      };
+      const folders = new Set(rels.flatMap((rel) => rel.split("/").map((_, i, parts) => parts.slice(0, i).join("/"))));
+      for (const folder of folders) {
+        const rel = path.posix.join(folder, ".gitignore");
+        const own = path.join(repoPath, ...rel.split("/"));
+        if (fs.statSync(own, { throwIfNoEntry: false })?.isFile()) put(rel, fs.readFileSync(own));
+      }
+      for (const [rel, bytes] of rules) put(rel, bytes);
+      await this.refuseIgnoredIn(asSaved, rels, [`--git-dir=${gitDir}`, `--work-tree=${asSaved}`]);
+    } finally {
+      fs.rmSync(asSaved, { recursive: true, force: true });
+    }
+  }
+
+  private async refuseIgnoredIn(cwd: string, rels: readonly string[], where: readonly string[] = []): Promise<void> {
     if (rels.length === 0) return;
     let out: string;
     try {
-      const run = execFileAsync(this.gitBin, ["check-ignore", "-v", "-z", "--stdin"], { cwd: repoPath, maxBuffer: MAX_PART_BYTES, encoding: "utf8" });
+      const run = execFileAsync(this.gitBin, [...where, "check-ignore", "-v", "-z", "--stdin"], { cwd, maxBuffer: MAX_PART_BYTES, encoding: "utf8" });
       run.child.stdin?.on("error", () => undefined); // git ended early: its exit code says why
       run.child.stdin?.end(rels.join("\0"));
       out = (await run).stdout;
@@ -428,16 +458,20 @@ export class LocalGitBackend implements VersionedStorageBackend {
       const isAsIn = (digests: ReadonlyMap<string, string> | undefined): boolean =>
         digests !== undefined && REVISION_FILES.every((name) => now.ignored(name) || there.get(name) === digests.get(name));
       if (isAsIn(options?.previous?.entryDigests)) return;
-      if (!isAsIn(this.uncommitted.get(target))) throw conflict(changed);
+      const before = this.uncommitted.get(target);
+      if (!before || !isAsIn(before)) throw conflict(changed);
       // Another try of a save whose commit failed has every step and note of it, and maybe more since. A variant of the
       // same design lacks some, which are nowhere else.
-      const mine = projectToEntries(project);
-      for (const [name, bytes] of now.records) {
+      const mine = projectToEntries(includeSessions ? project : withoutNewSessions(project, options?.previous?.entryDigests));
+      const lacks = (name: string, bytes: Uint8Array): boolean => {
         const has = new Set(linesOf(mine.get(name)));
-        if (!now.ignored(name) && !linesOf(bytes).every((line) => has.has(line))) {
-          throw conflict(`The design saved to ${target} before was never committed, and this one lacks a part of it (${name})`);
-        }
-      }
+        return !linesOf(bytes).every((line) => has.has(line));
+      };
+      // A record the ignore rules name counts too when it is still the one that save wrote.
+      const lost =
+        [...now.records].find(([name, bytes]) => (!now.ignored(name) || there.get(name) === before.get(name)) && lacks(name, bytes))?.[0] ??
+        [...before.keys()].find((name) => name.startsWith("sessions/") && !mine.has(name));
+      if (lost !== undefined) throw conflict(`The design saved to ${target} before was never committed, and this one lacks a part of it (${lost}): save it to another place, or with \`force\` to replace that one`);
     };
     refuseReplacing();
     // The files beside the project's: template files at the repository's root, where the user has none of their own, and
@@ -458,6 +492,11 @@ export class LocalGitBackend implements VersionedStorageBackend {
       assertRepoRelPath(repoReal, rel);
       beside.set(rel, exp.bytes);
     }
+    /** Leaves out the template files that would take the place of the design's own. */
+    const yieldTo = (own: Iterable<string>): void => {
+      const taken = new Set([...own].map(foldName));
+      for (const [rel, bytes] of options?.templateFiles ?? []) if (beside.get(rel) === bytes && taken.has(foldName(rel))) beside.delete(rel);
+    };
     const stagePaths: string[] = [];
     let digests: ReadonlyMap<string, string>;
     let warnings: readonly string[] | undefined;
@@ -472,7 +511,8 @@ export class LocalGitBackend implements VersionedStorageBackend {
         if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
         throw new StorageError("IO", errorText(e), { cause: e });
       }
-      await this.refuseIgnored(p.repoPath, [p.subpath, ...beside.keys()]);
+      yieldTo([p.subpath]);
+      await this.refuseIgnored(p.repoPath, [p.subpath], beside);
       refuseReplacing();
       fs.mkdirSync(path.dirname(target), { recursive: true });
       writeFileAtomicGit(target, bytes);
@@ -492,8 +532,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
         alsoExports: undefined,
       };
       // Session tracks asked for are added whatever the rules say.
-      const added = new Set([...planDirectorySave(target, entries, directoryOptions).write, ...[...entries.keys()].filter(isManagedProjectPath)]);
-      await this.refuseIgnored(p.repoPath, [...[...added].filter((rel) => !rel.startsWith("sessions/")).map((rel) => `${prefix}${rel}`), ...beside.keys()]);
+      const added = [...new Set([...planDirectorySave(target, entries, directoryOptions).write, ...[...entries.keys()].filter(isManagedProjectPath)])];
+      yieldTo(added.map((rel) => `${prefix}${rel}`));
+      await this.refuseIgnored(p.repoPath, added.filter((rel) => !rel.startsWith("sessions/")).map((rel) => `${prefix}${rel}`), beside);
       refuseReplacing();
       const savedDir = saveDirectory(target, { ...locator, encoding: "directory" }, project, directoryOptions, repoReal);
       // Of the files NuoCAD doesn't know only those this save wrote: an edit of the user's own to a file beside the

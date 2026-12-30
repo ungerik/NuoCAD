@@ -257,7 +257,13 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
             try {
               keepAside(text, true);
             } catch {
-              fs.rmSync(unreadFile, { force: true });
+              // The file goes anyway, which makes room on a full disk to note the service in the list of the others.
+              fs.rmSync(file, { force: true });
+              try {
+                keepAside(text, false);
+              } catch {
+                fs.rmSync(unreadFile, { force: true });
+              }
             }
             fs.rmSync(file, { force: true });
           }

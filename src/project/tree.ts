@@ -208,10 +208,10 @@ export interface FolderSave {
   readonly digests: ReadonlyMap<string, string>;
 }
 
-/** The assets a save would leave as they are for their name and size, whose bytes its caller compares first (planFolderSave's
- *  `damaged`): one changed in place would make the whole project unreadable. */
+/** The assets a save would leave as they are for their name and size (of a link, not known), whose bytes its caller compares
+ *  first (planFolderSave's `damaged`): one changed in place would make the whole project unreadable. */
 export function assetsToCompare(entries: ReadonlyMap<string, Uint8Array>, there: ReadonlyMap<string, number | null>): string[] {
-  return [...entries].filter(([name, bytes]) => ASSET_PATTERN.test(name) && there.get(name) === bytes.length).map(([name]) => name);
+  return [...entries].filter(([name, bytes]) => ASSET_PATTERN.test(name) && (there.get(name) === null || there.get(name) === bytes.length)).map(([name]) => name);
 }
 
 /** What a save of `entries` into an unpacked folder (or a repository's) writes and deletes. A file NuoCAD doesn't know,

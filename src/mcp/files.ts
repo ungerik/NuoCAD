@@ -29,7 +29,7 @@ import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
 import { imageOf } from "../view/headless.js";
 import { PaintStore } from "../view/paintTextures.js";
-import { LOG_FILE, MANIFEST_FILE, REVISION_FILES } from "../project/tree.js";
+import { isManagedProjectPath, LOG_FILE, MANIFEST_FILE, REVISION_FILES } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -135,15 +135,28 @@ export function readConfined(rootReal: string, given: string, max: number): { by
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 /** What the design at `target` holds, to tell later whether another program changed it: a file's digest, or those of the
- *  records of a project folder (REVISION_FILES), as local Git compares them. Not its time, which a sync service changes
- *  alone. Null when a save there replaces no design: nothing is there, or a symbolic link, whose file stays as it is. */
+ *  records of a project folder (REVISION_FILES), as local Git compares them, and the names of its session tracks, as a
+ *  save deletes those that are not the design's. Not its time, which a sync service changes alone. Null when a save there
+ *  replaces no design: nothing is there, or a symbolic link, whose file stays as it is. */
 export function designContents(target: string): string | null {
+  return contentsBeside(target, new Map());
+}
+
+/** designContents, with the digests in `written`, by the names in a folder ("" for a file), for what a save just wrote
+ *  there: read again, a change made right after it would count as its own. */
+function contentsBeside(target: string, written: ReadonlyMap<string, string>): string | null {
   const at = fs.lstatSync(target, { throwIfNoEntry: false });
   if (!at || at.isSymbolicLink()) return null;
   try {
-    if (!at.isDirectory()) return digestOf(fs.readFileSync(target));
+    if (!at.isDirectory()) return written.get("") ?? digestOf(fs.readFileSync(target));
     if (!fs.existsSync(path.join(target, LOG_FILE))) return null;
-    return REVISION_FILES.map((name) => path.join(target, name)).map((file) => (fs.existsSync(file) ? digestOf(fs.readFileSync(file)) : "-")).join("|");
+    const digest = (name: string): string => {
+      const file = path.join(target, name);
+      return written.get(name) || (fs.existsSync(file) ? digestOf(fs.readFileSync(file)) : "-");
+    };
+    const sessions = path.join(target, "sessions");
+    const tracks = fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`).filter(isManagedProjectPath).sort() : [];
+    return [...REVISION_FILES.map(digest), ...tracks].join("|");
   } catch {
     return "unreadable";
   }
@@ -260,12 +273,12 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // A project folder is locked by its log or its manifest, which every save of it replaces.
     const locked = () => (isDirTarget ? [LOG_FILE, MANIFEST_FILE].map((f) => path.join(target, f)) : [target]).some(readOnlyOnDisk);
     // Once another design is open, `held` is that one's: the check of `opened` below refuses the save.
-    const kept = () => (locked() ? refuseReadOnly(given) : params["overwrite"] === true || design !== opened ? null : refuseReplacing(given, target));
-    const keeps = kept();
-    if (keeps) return keeps;
+    const refusal = () => (locked() ? refuseReadOnly(given) : params["overwrite"] === true || design !== opened ? null : refuseReplacing(given, target));
+    const refused = refusal();
+    if (refused) return refused;
     // The path looked at again after an await: a directory swapped meanwhile (for a link out of the root, say) is
     // refused, and so is a file made read-only or changed meanwhile.
-    const moved = () => (inside(given, "/path", false) !== target ? refuse(`${given}: its directory changed while the design was saved`, "/path", given) : kept());
+    const moved = () => (inside(given, "/path", false) !== target ? refuse(`${given}: its directory changed while the design was saved`, "/path", given) : refusal());
     // The images the canvases show and the STEP and mesh files the imports read go beside the log: a bare log cannot
     // carry them.
     const assets = Object.entries(r.assets ?? {});
@@ -377,6 +390,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       return swapped;
     }
     let writtenBytes: number;
+    let written: ReadonlyMap<string, string>;
     try {
       if (isDirTarget) {
         // Re-verify right before write that `target` was not swapped for a symlink pointing outside `root`.
@@ -391,14 +405,26 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         }
         const res = saveDirectory(target, localLocator(target, "directory"), saved);
         writtenBytes = res.totalBytes ?? 0;
+        written = res.entryDigests ?? new Map();
         warnings.push(...(res.warnings ?? []));
       } else {
         const bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
         if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
-        writeAtomic(target, bytes);
+        // Compressing and staging a large design takes a while: looked at once more, right before the file is replaced.
+        const tmp = stage(target, bytes);
+        const late = moved();
+        if (late) {
+          fs.rmSync(tmp, { force: true });
+          unstage();
+          return late;
+        }
+        putInPlace(tmp, target);
         writtenBytes = bytes.length;
+        written = new Map([["", digestOf(bytes)]]);
       }
-      held.set(target, designContents(target));
+      // One file can have two names, in another case (isSameFile): the older one's contents are out of date.
+      for (const file of [...held.keys()]) if (isSameFile(target, file)) held.delete(file);
+      held.set(target, contentsBeside(target, written));
     } catch (e) {
       unstage();
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
@@ -660,7 +686,11 @@ function readOnlyOnDisk(target: string): boolean {
 /** Writes `bytes` beside `target` under a fresh name (created, never followed if something is there) and renames it
  *  over the target, so a failed write never leaves half a file. */
 function writeAtomic(target: string, bytes: Uint8Array): void {
-  const tmp = stage(target, bytes);
+  putInPlace(stage(target, bytes), target);
+}
+
+/** The staged file renamed over `target`, or deleted when that fails. */
+function putInPlace(tmp: string, target: string): void {
   try {
     fs.renameSync(tmp, target);
   } catch (e) {

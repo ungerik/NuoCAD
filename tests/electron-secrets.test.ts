@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SecretBox } from "../src/electron/compute.js";
 import { createStorageSecrets, MAX_SECRETS_BYTES } from "../src/electron/secrets.js";
 
@@ -225,6 +225,29 @@ describe("the desktop edition's storage credentials", () => {
     expect((await secrets.load()).text).toBe(CREDENTIALS);
     await secrets.save(JSON.stringify({ githubToken: "github_pat_example" }));
     expect(fs.existsSync(file(dir))).toBe(false);
+  });
+
+  // The list names the file that was renamed: without it nothing would look for its sign-ins again.
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("still finds a file it could not open after a service was disconnected on a full disk", async () => {
+    const dir = tmp();
+    await createStorageSecrets({ userData: dir, box: keychain }).save(JSON.stringify({ githubToken: "g", dropboxToken: "old" }));
+    fs.chmodSync(file(dir), 0);
+    const secrets = createStorageSecrets({ userData: dir, box: keychain });
+    await secrets.load();
+    await secrets.save(JSON.stringify({ dropboxToken: "new", onedriveToken: "o" }));
+    // Full until the file of the sign-ins, which goes anyway, makes room.
+    const write = fs.writeFileSync;
+    const full = vi.spyOn(fs, "writeFileSync").mockImplementation((...args) => {
+      if (fs.existsSync(file(dir))) throw new Error("ENOSPC");
+      write(...args);
+    });
+    try {
+      expect(await secrets.save(JSON.stringify({ onedriveToken: "o" }))).toMatchObject({ kept: false, problem: expect.stringContaining("ENOSPC") });
+    } finally {
+      full.mockRestore();
+    }
+    for (const f of fs.readdirSync(dir)) fs.chmodSync(path.join(dir, f), 0o600);
+    expect(JSON.parse((await createStorageSecrets({ userData: dir, box: keychain }).load()).text!)).toEqual({ githubToken: "g" });
   });
 
   it("reads nothing from a damaged file", async () => {

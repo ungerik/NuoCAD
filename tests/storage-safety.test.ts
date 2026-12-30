@@ -229,6 +229,45 @@ describe("an agent's file.save", () => {
     expect(fs.readFileSync(file, "utf8").endsWith("theirs")).toBe(true);
     expect(fs.readdirSync(root)).toEqual(["part.nuocad"]);
   });
+
+  // macOS and Windows: both names are one file there.
+  it("knows a file again that it saved under a name in another case", async () => {
+    const { save } = agent(folder());
+    for (const path of ["Part.jsonl", "part.jsonl", "part.jsonl", "Part.jsonl"]) expect((await save({ path })).error).toBeUndefined();
+  });
+
+  it("notices a change made while it writes the design, or right after", async () => {
+    const root = folder();
+    const { save } = agent(root);
+    const file = path.join(root, "part.nuocad");
+    await save({ path: "part.nuocad" });
+    const theirs = (when: "writeFileSync" | "renameSync") => {
+      const real = fs[when] as (...args: unknown[]) => void;
+      const spy = vi.spyOn(fs, when).mockImplementation((...args: unknown[]) => {
+        spy.mockRestore();
+        real(...args);
+        fs.writeFileSync(file, `theirs, ${when}`);
+      });
+    };
+    theirs("writeFileSync");
+    expect((await save({})).error).toMatchObject({ code: "Conflict" });
+    expect(fs.readFileSync(file, "utf8")).toBe("theirs, writeFileSync");
+    expect(fs.readdirSync(root)).toEqual(["part.nuocad"]);
+    theirs("renameSync");
+    expect((await save({ overwrite: true })).error).toBeUndefined();
+    expect((await save({})).error).toMatchObject({ code: "Conflict" });
+    expect(fs.readFileSync(file, "utf8")).toBe("theirs, renameSync");
+  });
+
+  it("deletes no session track that another program added to its folder", async () => {
+    const root = folder();
+    const { save } = agent(root);
+    await save({ path: "part", format: "directory" });
+    fs.mkdirSync(path.join(root, "part/sessions"));
+    fs.writeFileSync(path.join(root, "part/sessions/s123.jsonl"), "{}\n");
+    expect((await save({})).error).toMatchObject({ code: "Conflict" });
+    expect(read(root, "part/sessions/s123.jsonl")).toBe("{}\n");
+  });
 });
 
 describe("a save into a project folder", () => {
@@ -277,6 +316,39 @@ describe("a save into a project folder", () => {
   });
 
   const local = new LocalFsBackend();
+
+  it("writes an asset again that is a link to a damaged file", async () => {
+    const asset = assetName(STEP, "step");
+    const design = project({ [asset]: STEP });
+    const dir = folder();
+    const loc = localLocator(dir, "directory");
+    const saved = await local.save(loc, design);
+    fs.renameSync(path.join(dir, asset), path.join(dir, "linked.step"));
+    fs.symlinkSync("../linked.step", path.join(dir, asset));
+    // One that is whole stays a link.
+    const next = await local.save(loc, { ...design, log: '{"schema":1,"x":1}\n' }, { previous: saved });
+    expect(fs.lstatSync(path.join(dir, asset)).isSymbolicLink()).toBe(true);
+    fs.writeFileSync(path.join(dir, "linked.step"), STEP.map((b, i) => (i === 0 ? b ^ 1 : b)));
+    await local.save(loc, { ...design, log: '{"schema":1,"x":2}\n' }, { previous: next });
+    expect(new Uint8Array(fs.readFileSync(path.join(dir, asset)))).toEqual(STEP);
+  });
+
+  it("notices a change made while it reads the assets there", async () => {
+    const asset = assetName(STEP, "step");
+    const picked = memoryFolder();
+    const design = project({ [asset]: STEP });
+    const saved = await writeFolder(picked.handle, "x", design);
+    const theirs = text('{"schema":1,"theirs":1}\n');
+    const get = picked.files.get.bind(picked.files);
+    let reads = 0;
+    // The first look at the asset is for its size, the second for its bytes.
+    picked.files.get = (name) => {
+      if (name === asset && ++reads === 2) picked.files.set("log.jsonl", theirs);
+      return get(name);
+    };
+    await expect(writeFolder(picked.handle, "x", { ...design, log: '{"schema":1,"mine":1}\n' }, { previous: saved })).rejects.toMatchObject({ code: "Conflict" });
+    expect(get("log.jsonl")).toEqual(theirs);
+  });
 
   it("writes a whole project where someone deleted it, or a part of it", async () => {
     const dir = folder();
@@ -435,6 +507,27 @@ describe("local Git, beside the user's own work", () => {
     expect(git("ls-files")).toContain(subpath);
   });
 
+  it.each([
+    ["a template of the caller's", "part", { templateFiles: new Map([[".gitignore", text("*.png\n")]]) }, "*.png in .gitignore"],
+    ["a template in a folder", "part", { templateFiles: new Map([["part/.gitignore", text("*.png\n")]]) }, "*.png in part/.gitignore"],
+  ] as const)("writes nothing when the rules that come with the save ignore a file of it: %s", async (_, subpath, options, named) => {
+    const { repo, backend } = start();
+    fs.rmSync(path.join(repo, ".gitignore"));
+    const loc = localGitLocator({ repoPath: repo, subpath }, "directory");
+    await expect(backend.initAndSave(loc, withPreview(), options)).rejects.toMatchObject({ code: "Forbidden", message: expect.stringContaining(named) });
+    expect(fs.readdirSync(repo)).toEqual([".git"]);
+    await backend.initAndSave(loc, withPreview());
+    expect((await backend.load(loc)).project.log).toBe(project().log);
+  });
+
+  it.each([["directory", "part", "part/log.jsonl"], ["zip", "part.nuocad", "part.nuocad"]] as const)("puts no template file in the place of the design's own (%s)", async (encoding, subpath, own) => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath }, encoding);
+    await backend.save(loc, project(), { templateFiles: new Map([[own, text("template")], ["part/README.md", text("read me")]]) });
+    expect((await backend.load(loc)).project.log).toBe(project().log);
+    expect(read(repo, "part/README.md")).toBe("read me");
+  });
+
   it("saves ignored files that Git tracks already, or that a rule takes back", async () => {
     const { repo, git, backend } = start();
     const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
@@ -465,6 +558,31 @@ describe("local Git, beside the user's own work", () => {
     fs.rmSync(hook);
     await backend.save(loc, changed(first, log("4", "a", "b", "d")));
     expect((await backend.load(loc)).project.log).toBe(log("4", "a", "b", "d"));
+  });
+
+  it.each([["directory", "part"], ["zip", "part.nuocad"]] as const)("keeps the session tracks of a save whose commit failed (%s)", async (encoding, subpath) => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath }, encoding);
+    const hook = path.join(repo, ".git/hooks/pre-commit");
+    fs.writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const design = project({ "sessions/s1.jsonl": text("{}\n") });
+    await expect(backend.save(loc, design, { includeSessions: true })).rejects.toMatchObject({ code: "IO" });
+    fs.rmSync(hook);
+    await expect(backend.save(loc, design)).rejects.toMatchObject({ code: "Conflict", message: expect.stringContaining("sessions/s1.jsonl") });
+    await expect(backend.save(loc, project({ "sessions/s2.jsonl": text("{}\n") }), { includeSessions: true })).rejects.toMatchObject({ code: "Conflict" });
+    await backend.save(loc, design, { includeSessions: true });
+    expect((await backend.load(loc)).project.files.has("sessions/s1.jsonl")).toBe(true);
+  });
+
+  it("keeps an uncommitted variant whose log the folder's ignore rules name since", async () => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
+    fs.writeFileSync(path.join(repo, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const log = '{"schema":1}\n{"entry":{"operationId":"a"}}\n';
+    await expect(backend.save(loc, changed(project(), log))).rejects.toMatchObject({ code: "IO" });
+    fs.writeFileSync(path.join(repo, "part/.nuocad-ignore"), "log.jsonl\n");
+    await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict" });
+    expect(read(repo, "part/log.jsonl")).toBe(log);
   });
 
   it("leaves session tracks it is not asked for out of the commit, ignored by Git or not", async () => {
