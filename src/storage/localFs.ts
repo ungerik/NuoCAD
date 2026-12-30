@@ -22,7 +22,6 @@ import {
   foldName,
   folderToken,
   folderUse,
-  isManagedProjectPath,
   LOG_FILE,
   MANIFEST_FILE,
   MAX_ENTRIES,
@@ -464,13 +463,13 @@ function filesThere(rootReal: string, folders: ReadonlySet<string>): Map<string,
   return out;
 }
 
-/** Whether the asset `rel` in the project at `rootReal` holds `bytes`. One that can't be read doesn't, nor a link to another
- *  file of the project, which a save may change. */
+/** Whether the asset `rel` in the project at `rootReal` holds `bytes`. One that can't be read doesn't, nor a link, whose file
+ *  may change under its name, unless it leads into .git, as git-annex makes them. */
 function holds(rootReal: string, rel: string, bytes: Uint8Array): boolean {
   try {
     const abs = path.join(rootReal, ...rel.split("/"));
     const target = path.relative(rootReal, fs.realpathSync(abs)).split(path.sep).join("/");
-    if (fs.lstatSync(abs).isSymbolicLink() && isManagedProjectPath(target)) return false;
+    if (fs.lstatSync(abs).isSymbolicLink() && !target.startsWith(".git/")) return false;
     const at = fs.statSync(abs);
     return at.isFile() && at.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0;
   } catch {

@@ -339,6 +339,20 @@ describe("an agent's file.save", () => {
     expect((await save({}, ctx)).error).toMatchObject({ code: "Conflict" });
   });
 
+  it("refuses to delete a track that the folder ignored when the design was opened", async () => {
+    const root = folder();
+    const { save, open } = agent(root);
+    await save({ path: "part", format: "directory" });
+    fs.mkdirSync(path.join(root, "part/sessions"));
+    fs.writeFileSync(path.join(root, "part/sessions/s123.jsonl"), "theirs");
+    fs.writeFileSync(path.join(root, "part/.nuocad-ignore"), "sessions/\n");
+    expect((await open("part")).error).toBeUndefined();
+    expect((await save({})).error).toBeUndefined();
+    fs.rmSync(path.join(root, "part/.nuocad-ignore"));
+    expect((await save({})).error).toMatchObject({ code: "Conflict" });
+    expect(read(root, "part/sessions/s123.jsonl")).toBe("theirs");
+  });
+
   it.skipIf(process.platform === "win32")("does not wait for a pipe at the path, or in the folder", async () => {
     const root = folder();
     execFileSync("mkfifo", [path.join(root, "part.nuocad")]);
@@ -412,15 +426,16 @@ describe("a save into a project folder", () => {
     expect(new Uint8Array(fs.readFileSync(path.join(dir, asset)))).toEqual(STEP);
   });
 
-  it("leaves a link to a whole asset outside the project's files, but none to a file of the project", async () => {
+  it("leaves a link into .git to a whole asset, as git-annex makes them, but no other", async () => {
     const [asset, dir] = [assetName(STEP, "step"), folder()];
     const loc = localLocator(dir, "directory");
     const design = project({ [asset]: STEP, "preview.png": STEP });
     const saved = await local.save(loc, design);
     const link = (to: string) => (fs.rmSync(path.join(dir, asset)), fs.symlinkSync(to, path.join(dir, asset)));
     const isLink = () => fs.lstatSync(path.join(dir, asset)).isSymbolicLink();
-    fs.writeFileSync(path.join(dir, "store.step"), STEP);
-    link("../store.step");
+    fs.mkdirSync(path.join(dir, ".git"));
+    fs.writeFileSync(path.join(dir, ".git/annexed.step"), STEP);
+    link("../.git/annexed.step");
     await local.save(loc, design, { previous: saved });
     expect(isLink()).toBe(true);
     link("../preview.png");
@@ -675,6 +690,14 @@ describe("local Git, beside the user's own work", () => {
     expect((await backend.load(loc)).project.files.has("sessions/s1.jsonl")).toBe(true);
   });
 
+  it("says that a design is too large, also where one is there already", async () => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath: "part.nuocad" }, "zip");
+    const previous = await backend.save(loc, project());
+    const many = project(Object.fromEntries(Array.from({ length: 10_001 }, (_, i) => [`f${i}`, new Uint8Array()])));
+    await expect(backend.save(loc, many, { previous })).rejects.toMatchObject({ name: "StorageError", code: "TooLarge" });
+  });
+
   // What autosave keeps of a design is a structured clone of where it was saved, and the repository's object is a new one.
   it.each([["directory", "part"], ["zip", "part.nuocad"]] as const)("saves a design recovered after a crash, unless the place changed since (%s)", async (encoding, subpath) => {
     const { repo, backend } = start();
@@ -696,6 +719,8 @@ describe("local Git, beside the user's own work", () => {
     fs.writeFileSync(path.join(repo, "part/.nuocad-ignore"), "evidence.jsonl\n");
     await expect(backend.save(loc, project({ "evidence.jsonl": text('{"id":"e1"}\n') }))).rejects.toMatchObject({ code: "IO" });
     fs.rmSync(hook);
+    // One that doesn't know what is there would delete the record's assets.
+    await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict" });
     const loaded = await backend.load(loc);
     await backend.save(loc, changed(loaded.project, '{"schema":1,"x":1}\n'), { previous: loaded });
     expect(read(repo, "part/evidence.jsonl")).toBe('{"id":"e1"}\n');

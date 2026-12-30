@@ -100,8 +100,7 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
   /** Takes note in the texts set aside of the services disconnected by `text`, and with `also` sets the file aside too. One
    *  that can't be opened is renamed, which needs no reading: it would be lost under the file written in its place. `also`
    *  can be the file's texts themselves, once it is gone. */
-  const keepAside = (text: string, also: boolean | readonly SetAside[]): void => {
-    const gone = goneFrom(text);
+  const keepAside = (text: string, also: boolean | readonly SetAside[], gone = goneFrom(text)): void => {
     const renamed: { from: string; to: string }[] = [];
     const heldBy = (from: string): SetAside[] => {
       try {
@@ -270,7 +269,9 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
                 keepAside(text, others);
               } catch {
                 try {
-                  keepAside(text, false); // the longer list may not fit where the one there does
+                  // The longer list may not fit where the one there does. What the file had is lost then, and an older
+                  // account of the same service must not take its place.
+                  keepAside(text, false, [...servicesIn(known)]);
                 } catch {
                   fs.rmSync(unreadFile, { force: true });
                 }

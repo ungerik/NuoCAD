@@ -181,6 +181,15 @@ function recordsAt(target: string): { readonly records: ReadonlyMap<string, Uint
   return { records: new Map([...projectToEntries(read.project)].filter(([name]) => REVISION_FILES.includes(name))), ignored: () => false, track: (name) => files.get(name) };
 }
 
+/** projectToEntries, whose refusal of a design past the bounds is a StorageError. */
+function entriesOf(project: Project, options?: Parameters<typeof projectToEntries>[2]): Map<string, Uint8Array> {
+  try {
+    return projectToEntries(project, undefined, options);
+  } catch (e) {
+    throw new StorageError(e instanceof ProjectBoundsError ? "TooLarge" : "IO", errorText(e), { cause: e });
+  }
+}
+
 /** The lines of a record but its header, whose time is another one at each save. */
 function linesOf(record: Uint8Array | undefined): string[] {
   const isHeader = (line: string): boolean => {
@@ -459,9 +468,11 @@ export class LocalGitBackend implements VersionedStorageBackend {
       if (!options?.previous?.entryDigests && !now.records.has(LOG_FILE)) return;
       const there = new Map([...now.records].map(([name, bytes]) => [name, sha256Bytes(bytes)]));
       const before = this.uncommitted.get(target);
-      const mine = projectToEntries(includeSessions ? project : withoutNewSessions(project, options?.previous?.entryDigests));
-      // A record the ignore rules name counts only where this save would replace one that a save here could not commit.
-      const counts = (name: string): boolean => !now.ignored(name) || (mine.has(name) && before?.has(name) === true && there.get(name) === before.get(name));
+      const mine = entriesOf(includeSessions ? project : withoutNewSessions(project, options?.previous?.entryDigests));
+      // A record the ignore rules name counts only while it is one that a save here could not commit, and this save would
+      // replace it, or delete its assets as it doesn't know them.
+      const counts = (name: string): boolean =>
+        !now.ignored(name) || ((mine.has(name) || !options?.previous?.entryDigests) && before?.has(name) === true && there.get(name) === before.get(name));
       const isAsIn = (digests: ReadonlyMap<string, string> | undefined): boolean =>
         digests !== undefined && REVISION_FILES.every((name) => !counts(name) || there.get(name) === digests.get(name));
       if (isAsIn(options?.previous?.entryDigests)) return;
@@ -529,7 +540,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
       digests = entryDigests(projectToEntries(whole));
     } else {
       const prefix = p.subpath ? `${p.subpath}/` : "";
-      const entries = projectToEntries(project, undefined, { includeSessions, maxPngCompression: true });
+      const entries = entriesOf(project, { includeSessions, maxPngCompression: true });
       // saveDirectory never writes a hidden path, such as a `.git/config` in a design from a stranger.
       for (const rel of entries.keys()) if (!isHiddenSystemPath(rel)) assertRepoRelPath(repoReal, `${prefix}${rel}`);
       // The Git HEAD was compared above: saveDirectory gets no commit to compare with its files' times.

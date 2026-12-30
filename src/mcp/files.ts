@@ -161,11 +161,18 @@ function contentsBeside(target: string, written: ReadonlyMap<string, string>): s
       return there ? digestOf(fs.readFileSync(file)) : "-";
     };
     const sessions = path.join(target, "sessions");
-    const names = fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`) : [];
-    // A save leaves only the design's own tracks, and those the folder's ignore rules name: another came after it.
-    const ignores = ignoreRulesOf(target);
-    const tracks = names.filter((name) => isManagedProjectPath(name) && (written.size === 0 || written.has(name) || ignores.ignores(name))).sort();
-    return [...REVISION_FILES.map(digest), ...tracks.map((name) => `${name}:${digest(name)}`)].join("|");
+    const names = new Set([...written.keys(), ...(fs.existsSync(sessions) ? fs.readdirSync(sessions).map((name) => `sessions/${name}`) : [])]);
+    const rules = ignoreRulesOf(target);
+    const tracks = [...names].filter((name) => name.startsWith("sessions/") && isManagedProjectPath(name)).sort().flatMap((name) => {
+      if (!rules.ignores(name)) return written.size === 0 || written.has(name) ? [`${name}:${digest(name)}`] : []; // came after the save
+      // Opening leaves it out, readable or not. Marked, as a save would delete it once the rule is gone.
+      try {
+        return [`${name}:ignored ${digest(name)}`];
+      } catch {
+        return [`${name}:ignored`];
+      }
+    });
+    return [...REVISION_FILES.map(digest), ...tracks].join("|");
   } catch {
     return "unreadable";
   }

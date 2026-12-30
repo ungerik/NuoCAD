@@ -250,6 +250,27 @@ describe("the desktop edition's storage credentials", () => {
     expect(JSON.parse((await createStorageSecrets({ userData: dir, box: keychain }).load()).text!)).toEqual({ onedriveToken: "o", githubToken: "g" });
   });
 
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("brings back no older account when the disk has room only for the list there", async () => {
+    const dir = tmp();
+    await createStorageSecrets({ userData: dir, box: keychain }).save(JSON.stringify({ githubToken: "old", gdriveToken: "g" }));
+    fs.chmodSync(file(dir), 0);
+    const secrets = createStorageSecrets({ userData: dir, box: keychain });
+    await secrets.load();
+    await secrets.save(JSON.stringify({ githubToken: "new", onedriveToken: "o" }));
+    const write = fs.writeFileSync;
+    const full = vi.spyOn(fs, "writeFileSync").mockImplementation((...args) => {
+      if (fs.existsSync(file(dir)) || String(args[1]).includes('"data"')) throw new Error("ENOSPC");
+      write(...args);
+    });
+    try {
+      await secrets.save(JSON.stringify({ githubToken: "new" }));
+    } finally {
+      full.mockRestore();
+    }
+    for (const f of fs.readdirSync(dir)) fs.chmodSync(path.join(dir, f), 0o600);
+    expect(JSON.parse((await createStorageSecrets({ userData: dir, box: keychain }).load()).text!)).toEqual({ gdriveToken: "g" });
+  });
+
   it("reads nothing from a damaged file", async () => {
     const dir = tmp();
     fs.writeFileSync(file(dir), "{not json");
