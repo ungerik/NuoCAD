@@ -4,13 +4,14 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: NuoCAD runs on its own kernel module (2026-12-29)
+## v0.19.0 (2026-12-30): NuoCAD runs on its own kernel module
 
 This is no port iteration, so it names no solidcraft commit.
 
 Step KM3 (the switch) of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`). The app, the desktop app, the MCP
 server, the package and the tests run on NuoCAD's own geometry kernel, OpenCascade behind a kernel in Rust, instead of
-replicad. `docs/kernel-km3-switch.md` is the report.
+replicad. `docs/kernel-km3-switch.md` is the report. The kernel module is published for the first time, as the release
+`kernel-e4d82b63d0ca0ea5`, with the source archive that the LGPL asks for.
 
 - **Designs stay what they were.** Every test and recorded session gives the same answers as before, but for explained
   differences, most of them in how the rings that a modelled thread cuts out of a wall are numbered. Where a fillet or another

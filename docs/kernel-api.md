@@ -303,8 +303,9 @@ No build links OCCT libraries that were built with a patch left out unless `NUOC
 ## Publishing a module
 
 The first module, `kernel-e4d82b63d0ca0ea5`, was published on 2026-12-30, on the owner's yes. Each new one needs it again,
-because it gives OpenCascade, linked with NuoCAD's kernel, to others. No workflow publishes with the publishing script (the kernel lane runs it without `--publish` to pack and
-check the release files, uploading nothing, `scripts/kernel/lane-occt.sh`), and a test holds that.
+because it gives OpenCascade, linked with NuoCAD's kernel, to others. No workflow publishes with the publishing script (the
+kernel lane runs it without `--publish` to pack and check the release files, uploading nothing,
+`scripts/kernel/lane-occt.sh`), and a test holds that.
 
 - **Where:** a GitHub release `kernel-<name>` of this repository, never marked as the latest (the plan's decision 2). It holds
   the module with `LICENCES.txt`, the symbols, the source archive, and `SHA256SUMS`.
