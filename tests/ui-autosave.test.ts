@@ -321,7 +321,7 @@ describe("recovering", () => {
     expect([...kept.copies.keys()]).toEqual([c.id]);
   });
 
-  it("keeps the copy when a replay could not be ended, and follows the design from there", async () => {
+  it("keeps the copy when a replay could not be ended, which the next picture of the design does", async () => {
     await box();
     await copyWritten();
     await state().beginReplay();
@@ -331,11 +331,10 @@ describe("recovering", () => {
     await state().endReplay();
     failing.mockRestore();
     await copyWritten();
-    expect([state().replay, openRevision(state()), unsaved(state()), kept.copies.size]).toEqual([null, 1, true, 1]);
-    await state().beginReplay();
-    await copyWritten();
-    expect([unsaved(state()), kept.copies.size]).toEqual([true, 1]);
+    expect([state().replay !== null, openRevision(state()), unsaved(state()), kept.copies.size], "the design stays locked").toEqual([true, 1, true, 1]);
+    expect(await state().beginReplay(), "no other one starts from its steps").toMatchObject({ ok: false });
     await state().endReplay();
+    expect([state().replay, openRevision(state())]).toEqual([null, 1]);
     await box();
     await copyWritten();
     expect([...kept.copies.values()].map((c) => c.revision)).toEqual([2]);

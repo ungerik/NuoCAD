@@ -372,6 +372,8 @@ describe("a design", () => {
     const log = await rt.request({ kind: "log" });
     ends();
     rt.connect((p) => told.push(p));
+    expect(await rt.request({ kind: "open", log: "not a log" })).toMatchObject({ kind: "opened", ok: false });
+    expect(told, "nothing is built anew yet").toEqual([]);
     const again = await rt.request({ kind: "open", log: log.kind === "log" ? log.log : never() });
     expect(again.kind === "opened" && again.ok && names(again.snapshot)).toEqual(["One"]);
     expect(told.map((p) => p.kind)).toEqual(["kernel.restarted", "revision"]);

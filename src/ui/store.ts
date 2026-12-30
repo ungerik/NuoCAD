@@ -607,10 +607,14 @@ export interface Replay {
   readonly follow: boolean;
   /** The open design's revision when the replay began: what Save and leaving the page compare while it runs. */
   readonly docRevision: number;
+  /** The runtime was asked to end it. The next snapshot is the open design's and ends it here too (adopt); until then the
+   *  prefix stays on show and the design locked, as what is seen is not what an edit would change. */
+  readonly ended?: true;
 }
 
 /** Why a change to the construction is refused while a replay runs. */
 export const REPLAYING = "a replay is running (Esc or End Replay ends it)";
+const REPLAY_RUNS: ErrorBase = { code: "Disabled", what: `the design cannot change: ${REPLAYING}`, recovery: "end the replay, then retry", sideEffects: "none", context: {} };
 
 /** Settles once OCCT loaded or failed to (`startError` then says why): at once when the app waits for none. */
 let kernelEnd: Promise<void> = Promise.resolve();
@@ -933,6 +937,8 @@ export const useStore = create<AppState>()((set, get) => {
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
       selection: stillSelected(s.selection, from, snap),
+      // In one update with the design: the prefix taken for it could count as saved, and its kept copy would go.
+      ...(s.replay?.ended ? { replay: null, selection: [], hover: null, preview: null, previewError: null, previewFor: null } : {}),
       ...also?.(s),
     }));
     if (orphaned) get().cancelDialog();
@@ -1086,7 +1092,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (!c) return Promise.resolve({ ok: false, error: internalError("the CAD runtime is not connected") });
       if (get().replay) {
         get().say(REPLAYING, true);
-        return Promise.resolve({ ok: false, error: { code: "Disabled", what: `the design cannot change: ${REPLAYING}`, recovery: "end the replay, then retry", sideEffects: "none", context: {} } });
+        return Promise.resolve({ ok: false, error: REPLAY_RUNS });
       }
       const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
@@ -1454,6 +1460,7 @@ export const useStore = create<AppState>()((set, get) => {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
+        if (get().replay) return { ok: false as const, error: REPLAY_RUNS };
         const r = await c.request(log ? { kind: "replay.begin", log: log.text, ...(log.assets ? { assets: log.assets } : {}) } : { kind: "replay.begin" });
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
@@ -1541,15 +1548,9 @@ export const useStore = create<AppState>()((set, get) => {
         if (r.kind !== "snapshot") r = await c.request({ kind: "snapshot" });
         // A Measure dialog and a growth preview belong to the prefix shown, not the open design.
         get().openDialog(null);
-        const ended = { replay: null, selection: [], hover: null, preview: null, previewError: null, previewFor: null };
-        // In one update with the design: the prefix taken for it could count as saved, and its kept copy would go.
-        if (r.kind === "snapshot") {
-          const { snapshot } = r;
-          return adopt(snapshot, () => ({ ...ended, meshes: mergeMeshes(new Map(), snapshot) }));
-        }
-        // The next snapshot shows the design. Until then the prefix stands for it, at the design's revision.
-        set((s) => ({ ...ended, snapshot: s.snapshot && { ...s.snapshot, state: { ...s.snapshot.state, revision: openRevision(s) } } }));
-        get().say(`Replay: ${r.kind === "failed" ? r.error.what : `unexpected runtime answer ${r.kind}`}`, true);
+        set((s) => ({ replay: s.replay && { ...s.replay, ended: true } }));
+        if (r.kind === "snapshot") adopt(r.snapshot);
+        else get().say(`Replay: ${r.kind === "failed" ? r.error.what : `unexpected runtime answer ${r.kind}`}`, true);
       });
     },
   };

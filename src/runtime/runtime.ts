@@ -330,12 +330,12 @@ export class CadRuntime {
     if (req?.kind === "replay.end" && this.replay?.session === session) this.replay = null;
     if ((await this.recover()) || !REPLACES.has(req?.kind) || this.replay) return;
     await restartsOf(this.kernel)?.restart().catch(() => undefined); // it then refuses, and the answer says so
-    if (this.crash === null) this.tellRestarted();
   }
 
-  /** Tells the clients once of a crash that the kernel got over. */
+  /** Tells the clients once of a crash, when what is open is built on the kernel that started after it. */
   private tellRestarted(): void {
     const crash = this.untold;
+    if (!this.sound) return;
     this.untold = null;
     if (crash !== null) for (const s of this.sessions) this.tell(s, { kind: "kernel.restarted", crash });
   }
@@ -404,10 +404,8 @@ export class CadRuntime {
       // Started again by another runtime on the same kernel, or given up before: each change tries that anew.
       if (this.crash === null && this.outdated && (CHANGES.has(req?.kind) || !this.isHopeless)) {
         this.rebuild();
-        if (this.sound) {
-          this.hopeless = null;
-          this.tellRestarted();
-        }
+        if (this.sound) this.hopeless = null;
+        this.tellRestarted();
       }
     } catch (e) {
       // A change is still answered: one that landed before is told so, and any other is refused (PilotCadOps.mutate). So
@@ -461,6 +459,7 @@ export class CadRuntime {
     this.primary.activeComponent = ROOT_COMPONENT;
     for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
     session.held.clear();
+    this.tellRestarted();
   }
 
   /** Answers a `design.convert` request: the design in a solidcraft file as a NuoCAD log, with what was left out or came out
