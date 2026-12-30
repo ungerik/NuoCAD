@@ -56,7 +56,7 @@ const profileSchema = object({
 });
 const end = object({ point: text(), curve: text() });
 const stepEntity = object({ step: text(), role: optional(text()), index: optional(integer()) });
-/** What a link refers to, as the step that made it names it (src/ops/links.ts refJson). */
+/** What a link refers to, as the step that made it names it (src/ops/projectedGeometry.ts refJson). */
 const linkSource = union(
   [
     literal("origin"),

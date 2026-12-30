@@ -612,7 +612,7 @@ function curveMiddle(sk: SketchView, id: string): V3 | null {
 }
 
 /** The body a step built, as it stands now: the body that step made, else the one a later step (a combine, a fillet)
- *  carried its faces or edges into, as the runtime follows a `{body: {step}}` reference by the body's name (links.ts). */
+ *  carried its faces or edges into, as the runtime follows a `{body: {step}}` reference by the body's name (projectedGeometry.ts). */
 function bodyBuiltBy(before: Snapshot, step: unknown): BodyView | undefined {
   if (typeof step !== "string") return undefined;
   const from = (x: { ref: { step: string; role?: string } | null }) => x.ref !== null && (x.ref.step === step || (x.ref.role ?? "").split("|").some((r) => r.startsWith(`${step}:`)));

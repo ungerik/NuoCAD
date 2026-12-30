@@ -1823,7 +1823,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   three say which place of a component was meant, one that stands in several: the ref is the same in each, and a command
   given no `path` takes the first. The live 3D view gives the `path` beside the ref (`Picked.path`). And they give a
   sketch's curve as `{sketch, id}`, where a projection, a sweep's path and a revolve's axis take `{sketch, curve}`
-  (`src/ops/links.ts` `parseLinkRef`), as the live 3D view gives it.
+  (`src/ops/projectedGeometry.ts` `parseLinkRef`), as the live 3D view gives it.
 - **A name that one step gave on two bodies finds the first (found 2026-12-24 in V11's review)**: a cut through two
   bodies names its walls alike on both, and so does a move of a plate together with the pin that cut its hole. A command
   takes `{step, role}` for the first body that has it (`src/ops/replay.ts` `partOf`), without a word, and turns a face's

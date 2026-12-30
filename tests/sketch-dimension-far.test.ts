@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import { farHalfFromCircle, farHalfFromLine } from "../src/sketch/edgeDimension.js";
 import { circlesMeasured, type DimensionKind } from "../src/sketch/model.js";
-import { sameJson } from "../src/ops/links.js";
+import { sameJson } from "../src/ops/projectedGeometry.js";
 import { constraintRowSchema } from "../src/ops/rows.js";
 import { validate } from "../src/ops/schema.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
@@ -490,7 +490,7 @@ describe("sketch.dimension far names a body's round edge as entities does (03376
 
   // Value: protects=a model edge in `far` names the entity it is in `entities` (by its place there), in either order and
   // aligned or along x, projected once; fails_when=far with an object is refused as malformed, maps to the wrong entity,
-  // or projects the edge twice; why_new=03376f9a2a; seam=links.ts farAsEntities in projectOperands and namedOperands.
+  // or projects the edge twice; why_new=03376f9a2a; seam=projectedGeometry.ts farAsEntities in projectOperands and namedOperands.
   it("measures to the rim's far edge (far_names_a_bodys_round_edge_as_entities_does)", () => {
     const { ops, pt, rim, bottom } = rimAndPoint();
     const before = view(ops).constraints.length;

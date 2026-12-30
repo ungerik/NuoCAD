@@ -42,7 +42,7 @@ describe("model edges and vertices as constraint operands (#6348)", () => {
   // undo), the edge recorded by its role; the line follows the edge when the plate is amended, live and on a fresh
   // replay (a_line_is_constrained_collinear_with_an_edge_of_a_mirrored_body, on a plain plate: NuoCAD has no mirror
   // feature); fails_when=the edge is not projected, needs a second step, or the line keeps its old place;
-  // why_new=the operands waited for the link model (#27); seam=cadops namedOperands → replay readRefs → links.ts
+  // why_new=the operands waited for the link model (#27); seam=cadops namedOperands → replay readRefs → projectedGeometry.ts
   // projectOperands; no_claim=mirrored or patterned bodies.
   it("holds a line collinear with a model edge, and follows it", () => {
     const { ops, plate, rect, line } = plateAndLine();

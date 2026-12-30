@@ -15,7 +15,7 @@ import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import type { BodyView, OpCall } from "../../runtime/protocol";
 import type { EntityRef } from "../../log/document";
-import { isModelOperand, OPERAND_KEYS } from "../../ops/links";
+import { isModelOperand, OPERAND_KEYS } from "../../ops/projectedGeometry";
 import { label } from "../commands";
 import { useStore, type Sel } from "../store";
 import { camera } from "../viewport/camera";
@@ -159,7 +159,7 @@ export function modelRef(sel: Sel, at?: readonly [number, number, number]): Foun
   return { ...found, hover: { x: q.x, y: q.y, label: found.label } };
 }
 
-/** Whether a constraint tool takes a body's edge or corner as a pick (links.ts OPERAND_KEYS). The Dimension tool's command
+/** Whether a constraint tool takes a body's edge or corner as a pick (projectedGeometry.ts OPERAND_KEYS). The Dimension tool's command
  *  takes them too, but the tool does not pick them yet (TODOS.md). */
 export function takesModelPicks(cmd: string | null): boolean {
   return cmd !== null && cmd !== "sketch.dimension" && Object.hasOwn(OPERAND_KEYS, cmd);
@@ -184,7 +184,7 @@ function edgeMiddle(body: BodyView | undefined, index: number): readonly [number
 }
 
 /** Why a constraint tool does not take an edge or a corner in a further place of its component: a constraint reads the
- *  first (links.ts parseOperand). */
+ *  first (projectedGeometry.ts parseOperand). */
 const FURTHER_PLACE = "a constraint reads the first placement of a component placed more than once: pick the edge or corner there";
 
 /** Whether body `name` stands in more than one place (BodyView.placement), so that a selection of its edge or corner does

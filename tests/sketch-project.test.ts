@@ -74,7 +74,7 @@ describe("sketch.project", () => {
 
   // Value: protects=a vertex names the faces that meet there (owner decision 2026-11-19) and projects to a fixed point;
   // fails_when=vertex roles change shape or the point lands elsewhere; why_new=port (upstream drawing_on_a_model_vertex);
-  // seam=kernel vertexRoles → links.ts; no_claim=vertices of a filleted body.
+  // seam=kernel vertexRoles → projectedGeometry.ts; no_claim=vertices of a filleted body.
   it("projects a model vertex, named by the faces that meet there", () => {
     const ops = new DesignOps(kernel, solver);
     const { extrude } = plate(ops);
@@ -158,7 +158,7 @@ describe("sketch.project", () => {
   // (the ring's area exact), and the bottom face, whose loops run the other way, lands on the same geometry (adds nothing);
   // the face is found though its centre lies in the hole (kernel FaceInfo.inside); fails_when=an arc whose normal faces
   // away is not reversed, or the face is looked up at its centre and reported gone; why_new=every face test so far has
-  // straight edges and no centred hole; seam=links.ts projectCurve arcs, replicad insidePoint; no_claim=arcs seen edge-on.
+  // straight edges and no centred hole; seam=projectedGeometry.ts projectCurve arcs, replicad insidePoint; no_claim=arcs seen edge-on.
   it("projects a rounded face with a hole at its centre, either side alike", () => {
     const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a rounded plate")));
@@ -213,7 +213,7 @@ describe("sketch.project", () => {
 
   // Value: protects=a curve that projects to an ellipse is refused with a typed error naming what waits (the brief: refuse
   // it until package 1's curve kinds land); fails_when=it lands as a polygon or a wrong circle; why_new=port;
-  // seam=links.ts projectCurve NotPorted → cause not_ported; no_claim=ellipses themselves.
+  // seam=projectedGeometry.ts projectCurve NotPorted → cause not_ported; no_claim=ellipses themselves.
   it("refuses a circle that projects to an ellipse, saying ellipses are not ported", () => {
     const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a disc")));
@@ -289,7 +289,7 @@ describe("sketch.project", () => {
 describe("sketch.project: other sketches, the origin, axes and planes, outlines", () => {
   // Value: protects=a curve of an earlier sketch projects into another sketch (upstream project_edges_bodies_sketches:
   // the circle stays a circle); the refusals of #17933 (a later sketch's geometry, with how to fix it) and of a sketch's
-  // own geometry; fails_when=those refusals vanish or change the document; why_new=port; seam=links.ts sketch sources;
+  // own geometry; fails_when=those refusals vanish or change the document; why_new=port; seam=projectedGeometry.ts sketch sources;
   // no_claim=an earlier sketch edited after the projection (TODOS.md).
   it("projects an earlier sketch's curve and refuses a later sketch's", () => {
     const ops = new DesignOps(kernel, solver);
@@ -342,7 +342,7 @@ describe("sketch.project: other sketches, the origin, axes and planes, outlines"
 
   // Value: protects=the origin projects to a point, an axis to its line (a point seen end on), a plane to its trace on the
   // sketch plane (#17765) and a parallel plane to nothing (refused); fails_when=a trace is offset or a parallel plane lands;
-  // why_new=port; seam=links.ts planeTrace; no_claim=construction planes and axes (not ported).
+  // why_new=port; seam=projectedGeometry.ts planeTrace; no_claim=construction planes and axes (not ported).
   it("projects the origin, an axis and a plane's trace", () => {
     const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "5 mm up")));
@@ -644,7 +644,7 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
   // Value: protects=a corner is read from the body as it stands, as an edge and a face are: one a fillet before the
   // projection rounded away is refused, a corner the fillet left is still projected; fails_when=the vertex is read from
   // the producer's topology alone and a point lands where there is no material; why_new=/ship Red Team finding;
-  // seam=links.ts readLink vertex; no_claim=a corner moved rather than removed.
+  // seam=projectedGeometry.ts readLink vertex; no_claim=a corner moved rather than removed.
   it("refuses a corner a fillet removed before the projection", () => {
     const ops = new DesignOps(kernel, solver);
     const { extrude } = plate(ops);
@@ -831,7 +831,7 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
 
   // Value: protects=a projected edge is read from the body as it stands: one a fillet before the projection removed is
   // gone (the step fails), not projected from the body the edge was first built on; fails_when=the fallback to the
-  // producer's own body projects a sharp edge the model no longer has; why_new=review finding; seam=links.ts readLink
+  // producer's own body projects a sharp edge the model no longer has; why_new=review finding; seam=projectedGeometry.ts readLink
   // edge; no_claim=faces split by a later step (their inside point may land in the cut).
   it("refuses an edge a fillet removed before the projection", () => {
     const ops = new DesignOps(kernel, solver);
@@ -981,7 +981,7 @@ describe("sketch.intersect and sketch.include_3d", () => {
   // a cylinder's circle, one profile); an edge crossing the plane gives a point; a face gives the section of that face
   // alone (one line, not the body's four), and a face the plane misses is refused; fails_when=the section is offset or
   // missing, or a face reference cuts the whole body (kernel.section's faceAt ignored); why_new=the face form of Intersect
-  // had no test (only bodies and edges); seam=kernel.section, links.ts crossings; no_claim=sections through curved faces
+  // had no test (only bodies and edges); seam=kernel.section, projectedGeometry.ts crossings; no_claim=sections through curved faces
   // at an angle.
   it("cuts a body and an edge with the sketch plane", () => {
     const ops = new DesignOps(kernel, solver);
@@ -1018,7 +1018,7 @@ describe("sketch.intersect and sketch.include_3d", () => {
   // Value: protects=Intersect reads a face from the body as it stands, as Project does: a face a step before the sketch
   // took off the body is refused as gone, not as missing the plane; fails_when=Intersect sections the producer's face
   // without checking it is still there and says "does not meet this sketch plane"; why_new=/code-review finding;
-  // seam=links.ts readLink face; no_claim=a real kernel removing a face (a stub kernel stands in, as for a sketch on one).
+  // seam=projectedGeometry.ts readLink face; no_claim=a real kernel removing a face (a stub kernel stands in, as for a sketch on one).
   it("refuses to intersect a face a step before it removed, as gone", () => {
     const filleted = new WeakSet<object>();
     const gone: GeometryKernel = {
@@ -1042,7 +1042,7 @@ describe("sketch.intersect and sketch.include_3d", () => {
 
   // Value: protects=Include 3D takes an edge in the sketch plane as itself and refuses one that leaves the plane with a
   // typed error (3D curves are not ported); fails_when=an off-plane edge is flattened silently; why_new=port;
-  // seam=links.ts readLink include; no_claim=3D wires.
+  // seam=projectedGeometry.ts readLink include; no_claim=3D wires.
   it("includes an edge in the plane and refuses one that leaves it", () => {
     const ops = new DesignOps(kernel, solver);
     const { extrude } = plate(ops);
@@ -1327,7 +1327,7 @@ describe("a sketch on a face, and sketch.redefine", () => {
 
 describe("refusals and edge cases of reference geometry", () => {
   // Value: protects=every malformed or misdirected reference call is BadParams naming what was wrong, and appends nothing:
-  // links.ts parseLinkRef's forms, Intersect given the origin or a plane, Break Link with neither link nor entities or on
+  // projectedGeometry.ts parseLinkRef's forms, Intersect given the origin or a plane, Break Link with neither link nor entities or on
   // unlinked geometry, an unknown sketch name; fails_when=a parse branch accepts a bad form, the Intersect kind filter or a
   // Break Link guard is dropped, or a refusal lands an entry; why_new=pass-1 tests reach only the happy forms and
   // "already projected"; seam=none; no_claim=the wording beyond the substrings checked.
@@ -1365,7 +1365,7 @@ describe("refusals and edge cases of reference geometry", () => {
     expect(ops.getState().revision).toBe(revision);
   });
 
-  // Value: protects=links.ts producer(): a model reference to a body built after the sketch is refused naming the order,
+  // Value: protects=projectedGeometry.ts producer(): a model reference to a body built after the sketch is refused naming the order,
   // and a reference whose producer is on the path but did not build (its rectangle retracted) makes the step
   // skipped, not a conflict and not failed; fails_when=the order check is dropped (a cycle lands) or LinkSkipped is
   // reported as a conflict; why_new=pass-1 covers a later sketch's geometry and a retracted producer, not these two
@@ -1425,7 +1425,7 @@ describe("refusals and edge cases of reference geometry", () => {
     for (const p of geom(v, edge).ends!) expectClose(p[1], 30, 1e-9);
   });
 
-  // Value: protects=links.ts projectCurve and crossings for faces and circles seen edge-on: a side face square to the sketch
+  // Value: protects=projectedGeometry.ts projectCurve and crossings for faces and circles seen edge-on: a side face square to the sketch
   // plane projects as one line end to end (its vertical edges add nothing); a circle edge square to the plane intersects
   // in its two crossing points; a circle lying in the plane is refused for Intersect; fails_when=edge-on edges land as
   // degenerate lines, a crossing is lost or doubled, or the in-plane circle yields points; why_new=pass-1 covers an edge-on
@@ -1470,7 +1470,7 @@ describe("arcs, axes and other sketches' curves as references", () => {
     return must(ops.solid.extrude({ distance: 10, name: "Rounded" }, meta(ops, "10 thick"))).feature;
   }
 
-  // Value: protects=links.ts projectCurve for an arc seen edge-on: the line covers only as far as the arc reaches along it
+  // Value: protects=projectedGeometry.ts projectCurve for an arc seen edge-on: the line covers only as far as the arc reaches along it
   // (a quarter arc about x = 35 covers x 35..40 from the front), not its whole diameter; fails_when=the arc branch takes the
   // circle's -r..r span, so the line runs from x = 30; why_new=every edge-on test so far is a
   // whole circle (its no_claim names arcs seen edge-on); seam=none; no_claim=arcs that pass through a diameter end mid-sweep.
@@ -1487,7 +1487,7 @@ describe("arcs, axes and other sketches' curves as references", () => {
     expectClose(g.ends!.map((p) => p[0]).sort((a, b) => a - b), [35, 40], 1e-6);
   });
 
-  // Value: protects=links.ts crossings for an arc: of the two points where its circle crosses the sketch plane, only the
+  // Value: protects=projectedGeometry.ts crossings for an arc: of the two points where its circle crosses the sketch plane, only the
   // one on the arc's sweep is kept (the plane x = 37 meets the circle about (35, 25) at y = 25 ± √21; the quarter arc from
   // 0° to 90° holds only y = 25 + √21); fails_when=the sweep filter is dropped or measured from the wrong end, so a second
   // point lands off the edge or the true one is lost; why_new=Intersect is tested on lines and whole circles only (no arc);
@@ -1563,7 +1563,7 @@ describe("arcs, axes and other sketches' curves as references", () => {
     expect(ops.entries()).toHaveLength(entries);
   });
 
-  // Value: protects=links.ts sketchCurveWorld for an arc: an earlier sketch's arc projects as an arc about the same centre,
+  // Value: protects=projectedGeometry.ts sketchCurveWorld for an arc: an earlier sketch's arc projects as an arc about the same centre,
   // counter-clockwise from its start to its end (r 5 from (55, 0) to (50, 5)); its spline is refused with cause
   // not_ported, naming the spline; fails_when=the arc's ends or centre are mapped wrong, the arc comes in the long way
   // round, or a spline is flattened or fails untyped; why_new=sketch sources are tested with lines, circles and points

@@ -36,7 +36,7 @@ import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapse
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { AXIS_ROLE, conflictKey, foldPath, POINT_ROLE, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
-import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkedRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
+import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkedRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./projectedGeometry.js";
 import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { chamferSize } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -5825,7 +5825,7 @@ export class Replayer {
   }
 
   /**
-   * The references a Project, Intersect or Include 3D step reads (links.ts), with the step's resolutions applied, each
+   * The references a Project, Intersect or Include 3D step reads (projectedGeometry.ts), with the step's resolutions applied, each
    * read against the design as replay has built it up to the step. A reference whose source is gone makes the step a
    * conflict (keyed by the reference as the step names it); one whose producer did not build skips it; a retract answering
    * one takes the step off the path. Anything else a reference cannot give is kept as its error, thrown when the edit
@@ -5833,7 +5833,7 @@ export class Replayer {
    */
   private readRefs(step: FoldedStep, command: SketchEditCommand, target: SketchState, folded: Folded, ctx: Ctx): { read: ReadRefs } | { result: StepResult } {
     const base = { stepId: step.stepId, command: step.command };
-    // A Project, Intersect or Include 3D step's refs, or a constraint's or dimension's model operands (links.ts stepRefs).
+    // A Project, Intersect or Include 3D step's refs, or a constraint's or dimension's model operands (projectedGeometry.ts stepRefs).
     const list = stepRefs(command, step.params);
     if (!list || !list.length) return stepFailed(base, "refs must list what to project");
     // Where the sketch is at this place in the log: an earlier move of it to another component may still wait, for what

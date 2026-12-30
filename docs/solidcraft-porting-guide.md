@@ -409,7 +409,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   `boundary|u1`, a surface fillet's round `blend(<a's face>|<b's face>)` and a surface chamfer's bevel
   `chamfer(<a's face>|<b's face>)`; a fair keeps every role. Faces and edges of these steps, and of a surface extrude
   and a thicken, are references as an extrude's are (`NAMED_STEPS` in `src/ops/cadops.ts`).
-- **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
+- **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/projectedGeometry.ts`): a model
   source is an extrude's `{edge|face|vertex: {step, role}}` or any step's `{body: {step}}`, an earlier sketch's
   `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner whose
   role holds a number by position (`face:<k>`, `edge:<k>`, alone or inside another role, with any `#n`), which an amend

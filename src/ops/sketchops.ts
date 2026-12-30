@@ -23,7 +23,7 @@ import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markReference, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
-import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./links.js";
+import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./projectedGeometry.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
@@ -2726,7 +2726,7 @@ function farCircles(m: SketchModel, p: Record<string, unknown>, ents: readonly u
   const f = p["far"];
   if (f === undefined || f === null) return new Set();
   if (!Array.isArray(f) || !f.every((x) => typeof x === "string" || isModelOperand(x))) throw new RangeError(FAR_FORM);
-  // A model edge none of the entities names (one they name is by now the curve it projects to, links.ts farAsEntities).
+  // A model edge none of the entities names (one they name is by now the curve it projects to, projectedGeometry.ts farAsEntities).
   if (f.some(isModelOperand)) throw new RangeError("`far` names an object, which is not one of the `entities`");
   const stray = f.find((id) => !ents.includes(id));
   if (stray !== undefined) throw new RangeError(`\`far\` names \`${stray}\`, which is not one of the \`entities\``);

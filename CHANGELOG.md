@@ -13,6 +13,8 @@ This is no port iteration, so it names no solidcraft commit. Only names change; 
   (`docs/library.md`).
 - **`src/solidcraft/` is now `src/solidcraftImport/`:** NuoCAD's own importer of solidcraft's design files. The old name read
   like code copied from solidcraft.
+- **`src/ops/links.ts` is now `src/ops/projectedGeometry.ts`:** it projects 3D geometry into a sketch, while `linkMatch.ts` and
+  `linkUpdate.ts` beside it are about linked STEP files.
 
 ## v0.21.0 (2026-12-31): fillets that stay on their edge, and the pin at solidcraft 0.77.0
 

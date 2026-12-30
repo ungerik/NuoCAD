@@ -69,7 +69,7 @@ import { MAX_PATH_CURVES, pathCurves, sweepOrientationParam } from "./spacePath.
 import { DesignStates } from "./designState.js";
 import { badParams, clip, conflict, designNotBuilt, disabled, evaluationFailed, fail, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
-import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
+import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./projectedGeometry.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { bodyDatum, changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName, withBodyDatum } from "./bodyMotion.js";
 import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand, withNamedAxis } from "./bodyPattern.js";
@@ -536,7 +536,7 @@ export interface CornerParams {
   sketch?: string;
 }
 /** Model geometry a constraint or dimension takes as an operand: projected into the sketch first, in the same step, it
- *  stands for the projected curve or point (links.ts OPERAND_KEYS; upstream #6348, #7912). */
+ *  stands for the projected curve or point (projectedGeometry.ts OPERAND_KEYS; upstream #6348, #7912). */
 export type ModelOperandRef = { edge: EntityRef } | { vertex: EntityRef } | { axis: "X" | "Y" | "Z" };
 /** A sketch entity id, or model geometry. */
 type Operand = string | ModelOperandRef;
@@ -646,7 +646,7 @@ export interface SketchEditParams {
   "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; z?: number; copy?: boolean; rotate_constraints?: boolean; spatial?: { center?: Vec3; rotation?: Vec3; translate?: Vec3 }; sketch?: string };
   /** A 2-point rectangle with its four corners filleted alike (`radius` below half the shorter side). */
   "sketch.rectangle.rounded": { p0: [number, number]; p1: [number, number]; radius: number; construction?: boolean; connect?: boolean; sketch?: string };
-  /** `refs`: what to project (links.ts LinkRef): "origin", "X"|"Y"|"Z" or {axis}, {plane: XY|XZ|YZ}, {edge|face|vertex:
+  /** `refs`: what to project (projectedGeometry.ts LinkRef): "origin", "X"|"Y"|"Z" or {axis}, {plane: XY|XZ|YZ}, {edge|face|vertex:
    *  {step, role}}, {body: {step}} (its outline), {sketch, curve} or {sketch, point} of an earlier sketch. Linked and
    *  fixed unless `projection_link: false`; `construction` makes the curves construction geometry. */
   "sketch.project": { refs: unknown[]; projection_link?: boolean; construction?: boolean; frozen?: boolean; outline?: boolean; sketch?: string };
@@ -7245,7 +7245,7 @@ export class DesignOps implements CadOps {
       }
       // A reference whose source is gone or did not build is refused as it lands; on replay it is a conflict or a skip.
       if (e.status === "conflict" && e.conflict) {
-        // A projection's corner, edge or face its step built but a later step took off the body (links.ts gone) is
+        // A projection's corner, edge or face its step built but a later step took off the body (projectedGeometry.ts gone) is
         // refused with why, as upstream refuses it; a role the step never had is an unresolved reference.
         const ref = e.conflict.ref;
         const built = isLinkCommand(command) || OPERAND_KEYS[command] ? this.draft.state.steps.find((s) => s.stepId === ref.step)?.topology : undefined;
@@ -8700,7 +8700,7 @@ export class DesignOps implements CadOps {
     return ok(r);
   }
 
-  /** A constraint's or dimension's model operands (links.ts modelOperands) as its step records them, each named as
+  /** A constraint's or dimension's model operands (projectedGeometry.ts modelOperands) as its step records them, each named as
    *  namedRef names a projection's reference; the params unchanged when it has none. */
   private namedOperands(id: string, p: Record<string, unknown>, comp: string = this._activeComponent): Result<Record<string, unknown>> {
     const ops = modelOperands(id, p);
@@ -13030,7 +13030,7 @@ function solidOpParamsError(id: string, p: Record<string, unknown>): ErrorBase |
 function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): ErrorBase | null {
   const point = (k: string) => (inRangeVec(p[k], 2) || typeof p[k] === "string" ? null : badParams(id, `/${k}`, "[x, y] in mm, a point id like \"l1.end\", \"mid:<line>\" or \"on:<curve>:x,y\"", p[k]));
   const ref = (k: string) => (typeof p[k] === "string" ? null : badParams(id, `/${k}`, "a sketch entity id", p[k]));
-  /** A sketch entity id, or model geometry the step projects first (links.ts OPERAND_KEYS). */
+  /** A sketch entity id, or model geometry the step projects first (projectedGeometry.ts OPERAND_KEYS). */
   const MODEL = "{edge: {step, role}}, {vertex: {step, role}} or {axis: \"X\" | \"Y\" | \"Z\"}";
   const operand = (k: string) => (typeof p[k] === "string" || isModelOperand(p[k]) ? null : badParams(id, `/${k}`, `a sketch entity id, or model geometry: ${MODEL}`, p[k]));
   const ids = (k: string) => (Array.isArray(p[k]) && p[k].length > 0 && p[k].every((x) => typeof x === "string") ? null : badParams(id, `/${k}`, "a non-empty list of sketch entity ids", p[k]));

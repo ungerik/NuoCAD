@@ -1412,7 +1412,7 @@ and answers most of those conflicts itself:
   phase that changes only face roles, each to the face matched for it, is not a weakening. The same change sent by
   anyone else still is. A requirement with a face not matched stays in conflict until the user picks or retracts it.
 - **A canvas on an imported face** is rebound like a sketch. Today a canvas's conflict is taken for an edge
-  (`referenceKind`, `src/ops/links.ts`, falls back to `edge` for `canvas.insert`), so a face rebind of it is refused;
+  (`referenceKind`, `src/ops/projectedGeometry.ts`, falls back to `edge` for `canvas.insert`), so a face rebind of it is refused;
   A3a names it a face.
 - **Part properties follow the file unless the user set them.** The import's component takes the part number,
   description and revision of the file's top product when the step lands, and an amend to another file reads them
