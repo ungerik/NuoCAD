@@ -1407,7 +1407,8 @@ welds, joints, rendering, PMI and tests, which NuoCAD lacks or does not need.
 The lines were written from reading upstream's change and NuoCAD's code. No fault was reproduced in NuoCAD, so reproduce
 one before mending it. Sizes S, M and L compare the items with each other; "value" is how much an ordinary user or agent
 notices. "Changes replay" means that the port moves the result of steps saved before, so it needs a marker. NuoCAD paths
-are as of `99b01fec5`. What was ported since is in `CHANGELOG.md`.
+are as of `99b01fec5`: v0.19.0 moved the app to NuoCAD's own kernel module, so what a line names in `src/kernel/replicad.ts`
+is to be changed in `kernel/`. What was ported since is in `CHANGELOG.md`.
 
 | Area | PORT | HAVE | SOLVER | WAITS | IRRELEVANT |
 |---|---|---|---|---|---|
@@ -1814,8 +1815,8 @@ are as of `99b01fec5`. What was ported since is in `CHANGELOG.md`.
 #### Files, meshes, components, parameters and history at ca999a7d (26)
 
 - **#40672 (9db86e6cfd)** | high value | M | bug | changes replay | src/ops/step.ts:909 (text before the reader), src/ops/stepAssembly.ts:407 and src/ops/commands/file.insert_step.ts
-  - Now: OCCT 8.0.1 does not know the complex instance LENGTH_MEASURE_WITH_UNIT + MEASURE_WITH_UNIT (RWStepAP214_ReadWriteModule::CaseStep has no such pair; STEPConstruct_UnitContext then returns "unrecognized"), so by reading the code an inch file written that way comes in at 1 mm per inch; not run with a file
-  - Change: A length unit whose conversion factor is a complex instance is read with its factor (25.4 for the inch), for shapes and for placements. The insert step records that it was read so (upstream saves complex_unit_factors: true); steps without the mark keep their old size. component.update_links gets keep_units?: bool (default false: the real size; true: the size the import was saved with). Placements today go by the unit's name, so shapes and placements can disagree. Confirm with a test file first.
+  - Now: OCCT 8.0.1 does not know the complex instance LENGTH_MEASURE_WITH_UNIT + MEASURE_WITH_UNIT (RWStepAP214_ReadWriteModule::CaseStep has no such pair; STEPConstruct_UnitContext then returns "unrecognized"), so an inch file written that way comes in at 1 mm per inch, with a warning that the unit has no readable size (run 2026-12-30: a 40 × 30 × 10 inch box gives 12,000 mm³, and 196,644,768 mm³ with a plain LENGTH_MEASURE_WITH_UNIT)
+  - Change: A length unit whose conversion factor is a complex instance is read with its factor (25.4 for the inch), for shapes and for placements. The insert step records that it was read so (upstream saves complex_unit_factors: true); steps without the mark keep their old size. component.update_links gets keep_units?: bool (default false: the real size; true: the size the import was saved with). Placements today go by the unit's name, so shapes and placements can disagree.
 - **#43249 (9e16aab0ee)** | high value | M | bug | src/ops/step.ts:909
   - Now: NuoCAD keeps a SolidWorks feature name such as "Chamfer8" as the name of an imported body
   - Change: In a file whose header (originating system, preprocessor or description) contains "solidworks" and does not start with "SolidCraft", a solid named by one SolidWorks feature word and a number (Boss-Extrude1, Cut-Extrude12, Chamfer8, Fillet3, LPattern2; the 28 words of upstream's list in its #43249; hyphens, spaces and case ignored; optional [n]) or "Sharp Edges" counts as a placeholder, so the body takes the product's name. A word without a number or with more words is kept. Only new inserts: existing imports and links keep their names, and Update Links goes on matching by the old ones. Same rule on the assembly path (src/ops/stepAssembly.ts).
