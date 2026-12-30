@@ -2,6 +2,7 @@
 // NUOCAD_KERNEL=replicad the one before it, whose packages (replicad, replicad-opencascadejs) must then be installed. The
 // choice goes with replicad, at step KM4 of docs/plans/2026-12-27-occt-kernel-module.md.
 
+import { initKernel } from "../kernel/load-module.js";
 import type { GeometryKernel } from "../kernel/types.js";
 import { loadCadRuntime } from "./load.js";
 import type { CadRuntime } from "./runtime.js";
@@ -18,6 +19,9 @@ export async function replicadIfChosen(env: Env = process.env): Promise<Geometry
   });
   return initReplicadKernel();
 }
+
+/** The kernel for a script that has no runtime. */
+export const chosenKernel = async (env: Env = process.env): Promise<GeometryKernel> => (await replicadIfChosen(env)) ?? initKernel();
 
 export async function loadChosenRuntime(env: Env = process.env): Promise<CadRuntime> {
   const kernel = await replicadIfChosen(env);

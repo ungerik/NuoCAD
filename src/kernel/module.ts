@@ -1,6 +1,6 @@
-// NuoCAD's own kernel module behind the GeometryKernel seam (step KM0, the gate, of
-// docs/plans/2026-12-27-occt-kernel-module.md, and step KM2, the operations). The gate compares its methods with today's
-// adapter (replicad.ts). A method it has not yet is not here, so a call of one fails at once.
+// NuoCAD's own kernel module behind the GeometryKernel seam: the kernel the app, the package and the tests run on since step
+// KM3 (the switch) of docs/plans/2026-12-27-occt-kernel-module.md. The gate compares its methods with those of the kernel
+// before it (replicad.ts), until that one goes.
 // Which request a method is, and what it returns of the answer, is in requests.ts.
 //
 // The operations, their names, refusals and checks are in the module (kernel/ops). Here are only what JavaScript has and
@@ -71,6 +71,10 @@ const place = (face: number): number => (Number.isInteger(face) && face >= 0 && 
 /** A method and its request, which names the bodies already: whatever is wrong with one of them has been said. */
 interface Asked<M extends Method> { readonly method: M; readonly request: Request }
 
+/** Closes the session of a kernel that nobody has any more, as that of a runtime a host dropped. The kernel's bodies went with
+ *  it, and so did its own registry (`gone`), which then frees none of them; this one outlives every kernel. */
+const dropped = new FinalizationRegistry<KernelSession>((session) => session.close());
+
 export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes">, KeepsBodies {
   private readonly session: KernelSession;
   /** What the module calls each body. The body itself says nothing of it. */
@@ -80,13 +84,14 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   /** Whose bodies are being made. */
   private maker: BodyLedger | null = null;
 
-  /** `trace` as KernelInstance.open has it. `finalizers: false`: only letGo and close free a body. */
+  /** `trace` as KernelInstance.open has it. `finalizers: false`: only letGo and close free a body, and only close the session. */
   constructor(readonly instance: KernelInstance, options: { readonly trace?: boolean; readonly finalizers?: boolean } = {}) {
     const session = (this.session = instance.open(options));
     this.gone = options.finalizers === false ? null : new FinalizationRegistry(({ id, ledger }) => {
       ledger?.live.delete(id.serial);
       session.release(id);
     });
+    if (this.gone) dropped.register(this, session);
   }
 
   ledger(): BodyLedger {

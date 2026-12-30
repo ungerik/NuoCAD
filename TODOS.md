@@ -707,6 +707,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
   integrate face by face, each by its own rule. (Sweeps and pipes in a placed, non-root component, and across
   components, are tested since step A2's frame mapping: `tests/cross-component-frames.test.ts`.)
+- **The volume of a body that trims a sweep round a tight bend is wrong** (found 2026-12-30, older than the kernel module, and
+  the same in both kernels): a sweep's walls are rational splines, so `volumeProperties` (`src/kernel/replicad.ts`) and
+  its copy in the module integrate the whole body at a fixed order, which is exact for a whole wall and not for a trimmed
+  one. The solid is right. To see it, sweep a disc along the spline with the control points (0, 0), (10, −20) and (20, 0),
+  whose tightest radius is 5 mm, and intersect a 60 × 60 × 10 mm block under z 0 with it: the volume that
+  `inspect.measure` gives is 0.6 % too large for a radius of 4 mm, 5 % for 4.5 and 23 % for 4.99, against OCCT's
+  Gauss–Kronrod integration, which matches half the tube to 1e-7. Cut from the block instead, the body is off by nearly as
+  many mm³. Integrate trimmed rational walls by a rule that holds for them, in both kernels or after step KM4 (removing
+  replicad), together with the point before this one.
 - **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
   the kernel's memory (`replay.ts` sweep `tool`, as the engrave tool's pieces are left): the `Kernel` interface has no
   way to free a body, so freeing them needs one, S–M. A world-form `sketch.move` (`spatial`) in a placed component is

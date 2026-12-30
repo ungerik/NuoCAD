@@ -21,11 +21,12 @@ export interface StepData {
 export function stepData(text: string): StepData {
   const lines = text.split(/\r?\n/), first = lines.findIndex((l) => new RegExp(`^#\\d+ = ${BLOCK}\\(`).test(l));
   if (first < 0) return { lines, colours: [], others: [], entities: 0 };
+  const before = new Set(lines.slice(0, first).flatMap((l) => /^(#\d+) ?=/.exec(l)?.[1] ?? []));
   const body = new Map<string, string>(), rest: string[] = [];
   for (const s of statements(lines.slice(first).join("\n"))) {
-    const [, id, what] = /^(#\d+)=(.*)$/s.exec(s) ?? [];
-    if (id && what && !body.has(id)) body.set(id, what);
-    else rest.push(s); // the file's last words, or what is no entity
+    const [, id, what] = /^(#\d+)=(.*);$/s.exec(s) ?? [];
+    if (id && what && !body.has(id) && !before.has(id)) body.set(id, what);
+    else rest.push(s); // the file's last words, what is no entity, or one whose number is taken
   }
   const led = new Set<string>();
   const written = (what: string, on: readonly string[]): string =>
@@ -46,7 +47,8 @@ export function stepData(text: string): StepData {
  *  strings side by side. */
 const outside = (text: string, change: (code: string) => string): string => text.split(/('[^']*')/).map((part, i) => (i % 2 ? part : change(part))).join("");
 
-/** The statements of `text` without the white space between their words, by which OCCT breaks its lines. */
+/** The statements of `text`, each with its semicolon, without the white space between their words, by which OCCT breaks its
+ *  lines. */
 function statements(text: string): string[] {
   const out: string[] = [];
   let open = "";
@@ -54,7 +56,7 @@ function statements(text: string): string[] {
     if (i % 2) return void (open += part);
     const [head = "", ...more] = part.replace(/\s+/g, "").split(";");
     open += head;
-    for (const next of more) out.push(open), (open = next);
+    for (const next of more) out.push(`${open};`), (open = next);
   });
   return [...out, open].filter(Boolean);
 }

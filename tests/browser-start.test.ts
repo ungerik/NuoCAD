@@ -66,8 +66,8 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     rmSync(out, { recursive: true, force: true });
   });
 
-  const settled = async (): Promise<string> => {
-    page = await chrome.open(origin);
+  const settled = async (query = ""): Promise<string> => {
+    page = await chrome.open(origin + query);
     return page.evaluate<string>(SETTLED, 95_000);
   };
 
@@ -82,6 +82,13 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     for (const f of preloaded) expect(existsSync(path.join(out, f)), f).toBe(true);
     expect(html).toContain("Loading NuoCAD…");
   });
+
+  it("runs on the kernel before NuoCAD's own where the address asks for it", async () => {
+    expect(await settled("?kernel=replicad")).toBe("runs");
+    expect(asked.some((u) => /\/replicad_single-[\w-]+\.wasm$/.test(u)), asked.join(" ")).toBe(true);
+    expect(asked.filter((u) => KERNEL.test(u))).toEqual([]);
+    expect(page!.errors).toEqual([]);
+  }, 120_000);
 
   it("runs, and asks for the kernel once", async () => {
     expect(await settled()).toBe("runs");

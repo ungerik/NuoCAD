@@ -15,6 +15,8 @@ import type { Answers } from "../../src/kernel/generated/api.js";
 import type { ReplayState } from "../../src/ops/replay.js";
 import type { PrimitiveSolid } from "../../src/kernel/types.js";
 import { PilotCadOps } from "../../src/ops/cadops.js";
+import type { OpCall } from "../../src/runtime/protocol.js";
+import { CadRuntime } from "../../src/runtime/runtime.js";
 
 type P2 = [number, number];
 
@@ -118,6 +120,24 @@ describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", () => {
     expect(failures.map((f) => (f.ok ? "" : f.failure.detail)).join()).toMatch(/the offset lost open edge/);
     expect(module.liveObjects()).toBeGreaterThan(before + bodies.length - 1);
     for (const b of bodies) module.kernel.instance.release(b.session, b.serial);
+    expect(module.liveObjects()).toBe(before);
+  });
+
+  // The count is the module's own, so a body that only the TypeScript side takes for freed shows (tests/held-bodies.test.ts
+  // counts there).
+  it("is nothing of a design that was edited, once another takes its place", () => {
+    const before = module.liveObjects(), rt = new CadRuntime(module.kernel, solver);
+    const run = (call: unknown) => expect(rt.handle({ kind: "mutate", mutation: { call: call as OpCall, intent: "a step", expectedRevision: rt.ops.revision } })).toMatchObject({ kind: "mutated", ok: true });
+    const box = (height: number) => ({ length: 20, width: 20, height, corner: [0, 0, 0] });
+    run({ op: "execute", id: "solid.box", params: box(10) });
+    run({ op: "execute", id: "solid.cylinder", params: { radius: 4, height: 30, base: [10, 10, -5] } });
+    const [{ name: target, step }, { name: tool }] = rt.ops.getState().bodies as unknown as [{ name: string; step: string }, { name: string }];
+    run({ op: "execute", id: "solid.combine", params: { target, tools: [tool], operation: "cut" } });
+    run({ op: "amend", stepId: step, params: box(12) });
+    run({ op: "undo" });
+    rt.handle({ kind: "preview", call: { op: "execute", id: "solid.sphere", params: { radius: 3 } } as OpCall });
+    expect(module.liveObjects()).toBeGreaterThan(before);
+    rt.handle({ kind: "new" });
     expect(module.liveObjects()).toBe(before);
   });
 });

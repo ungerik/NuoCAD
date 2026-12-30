@@ -11,8 +11,7 @@
 // NUOCAD_KERNEL=replicad measures the kernel before NuoCAD's module.
 
 import { readFileSync } from "node:fs";
-import { initKernel } from "../src/kernel/load-module.js";
-import { replicadIfChosen } from "../src/runtime/chosen.js";
+import { chosenKernel } from "../src/runtime/chosen.js";
 import { assetsOf, readProject } from "../src/project/container.js";
 import type { OpCall, Response, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -26,7 +25,7 @@ import { project, syncCamera, view } from "../src/ui/viewport/view.js";
 
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1]!.split(",") : null;
 const wants = (group: string) => !only || only.includes(group);
-const kernel = (await replicadIfChosen()) ?? (await initKernel());
+const kernel = await chosenKernel();
 const solver = await initSketchSolver();
 
 const rows: Record<string, { median: number; max: number; n: number }> = {};

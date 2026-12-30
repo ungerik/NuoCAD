@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Plugin } from "vite";
+import { normalizePath, type Plugin } from "vite";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -50,6 +50,9 @@ export const KERNEL_ID = "kernel/build/module/nuocad-kernel.id";
 /** The lists of what is in the two files, with their licences, from the repository's root. */
 export const WASM_LICENCES: readonly string[] = [KERNEL.licences, SOLVER.licences];
 
+/** What Vite calls a file: with forward slashes, on Windows too. */
+const idOf = (file: string): string => normalizePath(path.join(ROOT, file));
+
 /** Why the file is not there, or null. */
 function missing({ file, check }: WasmFile): string | null {
   // Windows has no bash of its own, and its checkouts may end lines another way, which gives the file another name.
@@ -71,7 +74,7 @@ function missing({ file, check }: WasmFile): string | null {
  *  the two files and nothing else. The tests: they name the files on disk, as a test with a page would ask its page's server
  *  for them. */
 export function wasmFiles(where: "app" | "package" | "tests"): Plugin {
-  const byName = new Map(FILES.map((f) => [path.join(ROOT, f.namedIn), f]));
+  const byName = new Map(FILES.map((f) => [idOf(f.namedIn), f]));
   return {
     name: "nuocad-wasm-files",
     enforce: "pre",
@@ -86,7 +89,7 @@ export function wasmFiles(where: "app" | "package" | "tests"): Plugin {
     transform(code, id) {
       // Told where its file is (src/kernel/load-module.ts), the script never looks beside itself: without this Vite would
       // copy the file a second time.
-      if (id === path.join(ROOT, KERNEL.script.file)) return { code: code.replace(/\(new URL\("nuocad-kernel\.wasm",\s*import\.meta\.url\)\)\.href/, '"nuocad-kernel.wasm"'), map: null };
+      if (id === idOf(KERNEL.script.file)) return { code: code.replace(/\(new URL\("nuocad-kernel\.wasm",\s*import\.meta\.url\)\)\.href/, '"nuocad-kernel.wasm"'), map: null };
       const f = byName.get(id);
       if (!f || where === "app") return;
       const expression = `new URL("../../${f.file}", import.meta.url)`;

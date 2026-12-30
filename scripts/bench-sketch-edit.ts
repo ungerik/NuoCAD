@@ -5,12 +5,11 @@
 // into a throwaway checkout, on its base commit, on one machine, to compare the two.
 // Usage: bun scripts/bench-sketch-edit.ts
 
-import { initKernel } from "../src/kernel/load-module.js";
-import { replicadIfChosen } from "../src/runtime/chosen.js";
+import { chosenKernel } from "../src/runtime/chosen.js";
 import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
 import { initSketchSolver } from "../src/sketch/load-solver.js";
 
-const ops = new PilotCadOps((await replicadIfChosen()) ?? (await initKernel()), await initSketchSolver());
+const ops = new PilotCadOps(await chosenKernel(), await initSketchSolver());
 let n = 0;
 const meta = (intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `bench-${++n}` });
 const must = <T>(r: { ok: true; value: T } | { ok: false; error: { what: string } }): T => {

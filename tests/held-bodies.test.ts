@@ -3,7 +3,9 @@
 // too early is held by the recorded sessions, which free after every step (tests/sessions-recorded.ts).
 
 import fs from "node:fs";
-import { describe, expect, it } from "vitest";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, vi } from "vitest";
 import { loadKernel } from "../src/kernel/load-module.js";
 import { ModuleKernel } from "../src/kernel/module.js";
 import type { Body } from "../src/kernel/types.js";
@@ -61,7 +63,8 @@ describe("bodies that nothing holds", () => {
       rt.tidy(true);
       return kernel.live;
     };
-    const after = Array.from({ length: 12 }, pass);
+    const first = pass(), memory = kernel.memoryBytes(), after = [first, ...Array.from({ length: 11 }, pass)];
+    expect(kernel.memoryBytes()).toBe(memory);
     expect(names()).toEqual([block]);
     // Each preview leaves its one body in the replayer's memo, which holds 200 steps; nothing else is added.
     expect(after.slice(3).map((x, i) => x - after[i + 2]!), String(after)).toEqual(Array(9).fill(1));
@@ -105,6 +108,30 @@ describe("bodies that nothing holds", () => {
   });
 });
 
+describe("a kernel that nobody has any more", () => {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+
+  it("gives its session and bodies back, as when a host drops a runtime", async () => {
+    const instance = await loadKernel(), closed = vi.spyOn(instance, "close");
+    try {
+      for (let i = 0; i < 5; i++) {
+        const rt = new CadRuntime(new ModuleKernel(instance), solver);
+        rt.handle({ kind: "mutate", mutation: { call: { op: "execute", id: "solid.sphere", params: { radius: 3 } } as OpCall, intent: "a ball", expectedRevision: 0 } });
+        expect(rt.ops.getState().bodies).toHaveLength(1);
+      }
+      // The engine may still have the last one on its stack.
+      for (let i = 0; i < 50 && closed.mock.calls.length < 4; i++) {
+        collect();
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(new Set(closed.mock.calls.map(([session]) => session)).size).toBeGreaterThanOrEqual(4);
+    } finally {
+      closed.mockRestore();
+    }
+  });
+});
+
 describe("the bodies a design holds", () => {
   const body = (): Body => ({ __brand: "Body" });
 
@@ -115,5 +142,6 @@ describe("the bodies a design holds", () => {
     expect(heldBodies([ring, new Map([[c, 1]]), null, 7], [{ d }])).toEqual(new Set([a, b, c]));
     const others = { d };
     expect(heldBodies([{ others }], [others]).size).toBe(0);
+    expect(heldBodies([["a name", a, 3]])).toEqual(new Set([a]));
   });
 });

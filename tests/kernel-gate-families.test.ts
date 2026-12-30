@@ -151,6 +151,12 @@ describe("the colours of an assembly's STEP file", () => {
     expect(differs(text, text.replace(/ENDSEC;\s*END-ISO/, `#${last + 1} = DRAUGHTING_PRE_DEFINED_COLOUR('blue');\n$&`)).join()).toMatch(/what stands behind the colours/);
   });
 
+  it("are not taken for well-formed where a number stands twice in the file, or its last word has no semicolon", () => {
+    const text = file(), block = new RegExp(START.source, "m").exec(text)![0];
+    expect(differs(text, text.replace(block, block.replace(/^#\d+/, "#1"))).join()).toMatch(/colours that the other file has not|what stands behind the colours/);
+    expect(differs(text, text.replace("END-ISO-10303-21;", "END-ISO-10303-21")).join()).toMatch(/what stands behind the colours/);
+  });
+
   it("leave the rest of the file, and a file of one part, to be the same line by line", () => {
     const text = file();
     expect(differs(text, text.replace("'P1'", "'P9'")).join()).toMatch(/line \d+ of the file's data/);

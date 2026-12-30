@@ -7,7 +7,9 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
+import type { ReplayState } from "../src/ops/replay.js";
 import type { Result } from "../src/ops/errors.js";
+import { measureMesh } from "../src/mesh/trimesh.js";
 import { gaussKronrod } from "./gauss-kronrod.js";
 import { expectClose, kernel, meta, must, onReplicad, solver } from "./support.js";
 
@@ -254,6 +256,21 @@ describe("solid.sweep refuses what crosses itself", () => {
       expect(Math.abs(gaussKronrod(ops, "Base").volume - block - want)).toBeLessThan(1e-3 * half);
     }
   }));
+
+  // Read off its print mesh, as the measure of a body whose sweep walls are trimmed is off (TODOS.md, "a sweep round a
+  // tight bend").
+  it("joins and cuts that profile on the kernel the app runs on, too", () => {
+    const half = (π * 4.99 * 4.99 * length) / 2;
+    for (const [operation, want] of [["join", half], ["cut", -half]] as const) {
+      const { ops, r } = swept(across, disc(4.99), parabola, { operation });
+      must(r);
+      const body = (ops as unknown as { state: ReplayState }).state.bodies.get("Base")!.body;
+      const { positions, indices } = kernel.tessellate(body, "print", 0.002);
+      const { volume_mm3, closed } = measureMesh({ positions: Float64Array.from(positions), indices });
+      expect(closed).toBe(true);
+      expect(Math.abs(volume_mm3! - block - want)).toBeLessThan(5e-3 * half);
+    }
+  });
 
   // Value: protects=upstream a_sweep_too_wide_for_its_path_says_so_whatever_its_operation and ..._gives_its_reason_wherever_
   // the_operation_stops (#39597): a disc wider than the path's tightest bend is refused with the place and the sizes, the

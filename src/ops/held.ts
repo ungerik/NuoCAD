@@ -24,10 +24,8 @@ export function heldBodies(roots: readonly unknown[], skip: readonly unknown[] =
   const walk = (): void => {
     for (let x = waiting.pop(); x; x = waiting.pop()) {
       if (x instanceof Replayer) replayers.push(x);
-      if (Array.isArray(x)) {
-        // A list of numbers or texts, as a polyline is, says so with its first.
-        if (typeof x[0] === "object" || typeof x.at(-1) === "object") x.forEach(visit);
-      } else if (x instanceof Map) for (const [k, v] of x) visit(k), visit(v);
+      if (Array.isArray(x)) x.forEach(visit);
+      else if (x instanceof Map) for (const [k, v] of x) visit(k), visit(v);
       else if (x instanceof Set) x.forEach(visit);
       else for (const k of Object.keys(x)) visit((x as Record<string, unknown>)[k]);
     }
