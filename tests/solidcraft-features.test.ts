@@ -435,6 +435,24 @@ describe("files a design holds", () => {
     expect(what(many.report)).toEqual([expect.stringMatching(/^only \d of its 5000 bodies/)]);
   });
 
+  // Upstream #40672: an import saved before it read an inch written as a complex factor as 1 mm, where the factor's first
+  // record is empty (src/ops/stepUnits.ts); one saved since says `complex_unit_factors`.
+  it("brings an inch file in at the size the design had it", async () => {
+    const text = new TextDecoder().decode(read("step/cylinder_twice.step"));
+    const inch = (factor: string) => strToU8(text.replace("GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,", "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9000,").replace(/^ENDSEC;\s*END-ISO-10303-21;/mu, (end) => `#9000=( CONVERSION_BASED_UNIT('INCH',#9001) LENGTH_UNIT() NAMED_UNIT(*) );\n#9001=${factor};\n#9002=( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n${end}`));
+    const size = async (step: Uint8Array, over: Json = {}) => {
+      const name = nameOf(step, "step");
+      const { report, volumes } = await converted(packed([{ id: 1, type: "import", name: "Import", file: "c.step", step: "", step_blob: name, body_names: ["One"], ...over }], { [name]: step }));
+      expect(report).toMatchObject({ converted: 1, left_out: [], changed: [] });
+      return volumes["One"]!;
+    };
+    const mm = await size(read("step/cylinder_twice.step")), real = mm * 25.4 ** 3;
+    const emptyFirst = inch("(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9002))");
+    expect(await size(emptyFirst)).toBeCloseTo(mm, 6);
+    expect((await size(emptyFirst, { complex_unit_factors: true })) / real).toBeCloseTo(1, 9);
+    expect((await size(inch("(MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9002)LENGTH_MEASURE_WITH_UNIT())"))) / real).toBeCloseTo(1, 9);
+  });
+
   it("turns a canvas as far as the file has it, in the component it is in", async () => {
     const png = read("images/palette.png"), picture = nameOf(png, "png");
     // solidcraft keeps the angle in radians.

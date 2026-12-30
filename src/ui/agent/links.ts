@@ -65,7 +65,7 @@ const update: CommandHandler = async (params, ctx) => {
     const r = await readLink(l, true);
     items.push({ link: l, read: "badge" in r ? { error: `${l.file}: ${agentReason(r)}` } : r });
   }
-  return broughtInResult(await bringInLinks(items, sessionLinkHost(ctx)));
+  return broughtInResult(await bringInLinks(items, sessionLinkHost(ctx), params["keep_units"] === true));
 };
 
 const relink: CommandHandler = async (params) => {

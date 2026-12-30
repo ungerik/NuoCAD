@@ -83,6 +83,7 @@ import { readStepText, stepPaints, stepPartProperties, type StepPaint, type Step
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
 import { middleAt, standingEdges } from "./standingEdge.js";
 import { stepNotes } from "./stepNotes.js";
+import { stepUnits } from "./stepUnits.js";
 import { heldRefs, parseSources, type PickedFace, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, framePoint, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
@@ -607,6 +608,9 @@ interface Ctx {
  *  another, `{error}` when the tree cannot be followed or disagrees with the kernel's bodies (the import comes in flat). */
 export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly notes: readonly string[]; readonly paints: readonly (StepPaint | null)[]; readonly plan: StepPlan | { readonly error: string } | null };
 
+/** What a STEP file reads otherwise with its units' factors (Replayer.unitsRead). */
+export type UnitsRead = "shapes" | "placements" | null;
+
 /** A sketch as it was last solved (Replayer.lastSolved), and what holds it (heldBy). */
 interface LastSolved {
   readonly model: SketchModel;
@@ -680,6 +684,8 @@ export class Replayer {
    *  capped): a few short strings a file, kept apart from stepReads (taken from it when the file was read there, else
    *  read from the text alone) so an import's part properties never make the kernel read a file again. */
   private readonly stepRoots = new Map<string, ReturnType<typeof stepPartProperties>>();
+  /** What each STEP asset reads otherwise with its units' factors (unitsRead). */
+  private readonly unitReads = new Map<string, UnitsRead>();
 
   /** The checks a call runs on a step's values (cadops.ts loadedParamsError), run on the numbers a step's expressions come
    *  to: a parameter change that takes a value out of its range fails the step, as the call would be refused. */
@@ -758,10 +764,26 @@ export class Replayer {
     this.assetBytes = bytes;
   }
 
+  /** What of the STEP asset `name` reads otherwise once its units are read by their factors (stepUnits.ts, upstream
+   *  #40672): the shapes' sizes, only the placements, or nothing (most files). */
+  unitsRead(name: string): UnitsRead {
+    const known = this.unitReads.get(name);
+    if (known !== undefined) return known;
+    const bytes = this.assetBytes(name);
+    if (!bytes) return null;
+    const units = stepUnits(bytes);
+    const read = units && (units.shapes ? "shapes" : "placements");
+    this.unitReads.set(name, read);
+    return read;
+  }
+
   /** The bodies the STEP asset `name` holds, turned `up` (the kernel's readStep), read once per file; why not, when the
-   *  design holds no such asset or the kernel cannot read it. */
-  stepFile(name: string, up: StepUp, frame: StepFrame = "file"): StepFileRead | { readonly error: string } {
-    const key = `${name}\u0000${up}\u0000${frame}`;
+   *  design holds no such asset or the kernel cannot read it. `factors`: its units read by their factors, as an import
+   *  that records `complex_unit_factors` reads them; false: as builds before upstream's #40672 did. */
+  stepFile(name: string, up: StepUp, frame: StepFrame, factors: boolean): StepFileRead | { readonly error: string } {
+    // Most files read the same either way: one read serves old and new imports.
+    const anew = factors && this.unitsRead(name) !== null;
+    const key = `${name}\u0000${up}\u0000${frame}${anew ? "\u0000factors" : ""}`;
     const known = this.stepReads.get(key);
     if (known) {
       // Most recently used last, so the oldest goes first.
@@ -769,8 +791,10 @@ export class Replayer {
       this.stepReads.set(key, known);
       return known;
     }
-    const bytes = this.assetBytes(name);
-    if (!bytes) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
+    const file = this.assetBytes(name);
+    if (!file) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
+    const units = anew ? stepUnits(file) : null;
+    const bytes = units?.bytes ?? file;
     let read: StepFileRead | { readonly error: string };
     try {
       const shapes = this.kernel.readStep(bytes, up, frame);
@@ -785,7 +809,7 @@ export class Replayer {
       // The product tree, in the file frame (where the kernel's placements are the file's): the plan an import follows.
       let plan: StepFileRead["plan"] = null;
       if (frame === "file") {
-        const tree = readStepAssembly(bytes);
+        const tree = readStepAssembly(bytes, units?.lengths);
         plan = tree && !("error" in tree) ? stepAssemblyPlan(tree, shapes.shapes.map((x) => x.entity), shapes.shapes.map((x) => x.location)) : tree;
       }
       // The free curves OCCT made edges of are said by name, not counted again among the loose ones.
@@ -841,6 +865,7 @@ export class Replayer {
     for (const key of [...this.stepReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.stepReads.delete(key);
     for (const key of [...this.meshReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.meshReads.delete(key);
     this.stepRoots.delete(name);
+    this.unitReads.delete(name);
   }
 
   /** The kernel with its body reads cached, made on first use (a test may construct the ops before its kernel loads). */
@@ -3699,6 +3724,8 @@ export class Replayer {
         // `frame: part` (an assembly's import, step A1's placements): the body in its own part's frame, placed by its
         // component; otherwise where the file places it.
         const frame = p["frame"] ?? "file";
+        // How it reads the file's units, as the step records it: a step made before upstream's #40672 keeps its size.
+        const factors = p["complex_unit_factors"] === true;
         if (typeof path !== "string") return stepFailed(base, "path must name a STEP asset of the design (assets/<sha256>.step)");
         if (!(typeof k === "number" && Number.isSafeInteger(k) && k >= 1)) return stepFailed(base, "solid must be a whole number of at least 1");
         if (up !== "z" && up !== "y") return stepFailed(base, `up must be "z" or "y", not ${JSON.stringify(up)}`);
@@ -3713,8 +3740,8 @@ export class Replayer {
         // The file is read inside the build, behind the memo: a replay that finds the body built reads no file (a design
         // of more imports than the read cache holds would read them all again on every change otherwise).
         // Whether the file is there is part of the key: a build that failed for want of it is built when it comes.
-        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, frame, flatOnPurpose, this.assetBytes(path) !== undefined]), [name], () => {
-          const read = this.stepFile(path, up, frame);
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, frame, flatOnPurpose, this.assetBytes(path) !== undefined, ...(factors ? ["factors"] : [])]), [name], () => {
+          const read = this.stepFile(path, up, frame, factors);
           if ("error" in read) throw new Error(read.error);
           const shape = read.shapes[k - 1];
           if (!shape) throw new Error(`the STEP file holds ${read.shapes.length} bodies, not ${k}`);

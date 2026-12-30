@@ -9,6 +9,7 @@ import { LeftOut, matrixOf, unique, vec3, worldAxis, type Context, type Expressi
 import { isObject, meshOfBlob, objects, plyOf, strings, text, type Json } from "./file.js";
 import type { PickRef } from "./picks.js";
 import { makerStep } from "../ops/roles.js";
+import { stepUnits } from "../ops/stepUnits.js";
 
 type Params = Record<string, unknown>;
 type Converter = (c: Context, x: Json) => void;
@@ -673,6 +674,8 @@ const importStep: Converter = (c, x) => {
   if ("what" in bytes) throw new LeftOut(bytes.what);
   if (!bytes.length) throw new LeftOut("it holds solidcraft's own shape records, which only solidcraft reads");
   const asset = c.asset(bytes);
+  // A design saved before upstream's #40672 keeps the sizes solidcraft gave it: one that missed a unit's factor read 1 mm.
+  const marked = x["complex_unit_factors"] === true, factors = marked || !stepUnits(bytes)?.emptyFirst;
   const names = c.bodyNames, skipped = new Set(list(x["skip"]));
   const count = typeof x["body_index"] === "number" ? 1 : Math.min(MAX_IMPORTED, Math.max(names.length, objects(c.reads.raw(x["components"])).reduce((n, k) => Math.max(n, ...list(k["bodies"]).map((b) => Number(b) + 1)), 0), 1));
   let failed: string | null = null, made = 0;
@@ -680,7 +683,7 @@ const importStep: Converter = (c, x) => {
     if (skipped.has(i)) continue;
     const solid = typeof x["body_index"] === "number" ? x["body_index"] + 1 : i + 1;
     try {
-      c.make("file.import_body", { path: asset, solid }, [names[i]]);
+      c.make("file.import_body", { path: asset, solid, ...(factors ? {} : { complex_unit_factors: false }) }, [names[i]]);
       made++;
     } catch (e) {
       if (!(e instanceof LeftOut)) throw e;

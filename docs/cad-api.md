@@ -312,7 +312,13 @@ no bodies left is a warning, not a conflict, and with nothing left the step fail
 `docs/plans/2026-12-25-step-bodies.md`).
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
-fixed by its hash, so the numbering moves only when the import is amended to another file.
+fixed by its hash, so the numbering moves only when the import is amended to another file. An import of a file with a
+length or angle unit that OCCT cannot read by itself (an inch whose conversion factor is a complex instance, a foot
+converted from an inch) records `complex_unit_factors: true` on `file.insert_step` and on each body's step (2026-12-30,
+upstream #40672, `src/ops/stepUnits.ts`): its shapes and placements have the size the file states. Such an import without
+it was made before and keeps its size, an inch read as 1 mm, on every replay and amend of the same file. `component.links`
+marks it `older_units`, and `component.update_links` gives it its real size, also where its file did not change, unless
+`keep_units: true`.
 A mesh body (`file.import_mesh`, the step `file.insert_mesh` makes per mesh, 2026-12-20) names no faces, edges or
 corners: a pick on it selects the body, and a step that needs a face refuses it until `mesh.convert` makes it a solid.
 That solid (`mesh.convert`, 2026-12-20) names its flat faces `f1`, `f2`… and its edges and corners by their faces, as

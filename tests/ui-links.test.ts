@@ -10,7 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops";
 import { newDesign, openHandedOver, saveDesign, setFileIO } from "../src/ui/file";
-import { breakLink, linkNotice, linkStates, noticeLinksOnOpen, openUpdateLinks, pruneLinkHandles, readAtText, refreshLinks, relinkLink, setLinkHandles, TAB, updateLinks, useLinks, type LinkHandle, type LinkHost, type LinkOutcome, type LinkView } from "../src/ui/links";
+import { breakLink, linkNotice, linkStates, noticeLinksOnOpen, openUpdateLinks, pruneLinkHandles, readAtText, refreshLinks, relinkLink, setLinkHandles, TAB, tickedLinks, updateLinks, useLinks, type LinkHandle, type LinkHost, type LinkOutcome, type LinkView } from "../src/ui/links";
 import { readLink } from "../src/ui/linkHandles";
 import { bringInLinks } from "../src/mcp/links";
 import { MAX_STEP_BYTES } from "../src/ops/assets";
@@ -233,6 +233,35 @@ describe("Update Links, Relink and Break Link", () => {
     expect(stepParams(two.step)["path"]).toBe(two.asset);
   });
 
+  // An import saved by a version that read its inch as 1 mm (upstream #40672, src/ops/stepUnits.ts), its file unchanged:
+  // Keep Saved Size leaves it alone, else Update gives it its real size and says so, and Relink does not resize it.
+  it("gives an older inch import its real size, unless it keeps its saved one", async () => {
+    await connected();
+    const text = new TextDecoder().decode(FIRST);
+    const inch = text.replace(/\( ?LENGTH_UNIT\(\) NAMED_UNIT\(\*\) SI_UNIT\(\.MILLI\.,\.METRE\.\) ?\)/gu, "( CONVERSION_BASED_UNIT('INCH',#9400) LENGTH_UNIT() NAMED_UNIT(*) )").replace(/ENDSEC;\s*END-ISO-10303-21;/u, "#9400=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9401));\n#9401=( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\nENDSEC;\nEND-ISO-10303-21;");
+    expect(inch).toContain("#9401=");
+    const file = new TextEncoder().encode(inch);
+    handleStore().set("i", handle(() => file));
+    const added = await useStore.getState().addAsset(file);
+    if (!added.ok) throw new Error(added.error.what);
+    await mutated({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name: "Inch", link: { file: "inch.step", handle: "i" }, complex_unit_factors: false } }, "as an older version did");
+    const size = () => useStore.getState().snapshot!.state.bodies.find((b) => b.name === "Peg")!.measures.volume_mm3!;
+    expect(size()).toBeCloseTo(2000, 6);
+    const [link] = await states();
+    expect(link).toMatchObject({ badge: "linked", older_units: true });
+    // Not ticked by itself: its file did not change.
+    expect(tickedLinks(null, [link!])).toEqual([]);
+    expect((await updateLinks([link!], true)).unchanged.map((u) => u.name)).toEqual(["Inch"]);
+    expect(size()).toBeCloseTo(2000, 6);
+    setFileIO({ pick: async () => ({ name: "again.step", bytes: file, handle: handle(() => file) }), save: async () => null, confirm: () => true });
+    expect((await relinkLink(link!))!.error).toBe(false);
+    expect(size()).toBeCloseTo(2000, 6);
+    const out = await updateLinks(await states());
+    expect(out).toMatchObject({ error: false, text: "Update Links: 1 linked file updated", warnings: [expect.stringContaining("take out a scale")] });
+    expect(size()).toBeCloseTo(2000 * 25.4 ** 3, 2);
+    expect((await states())[0]!.older_units).toBeUndefined();
+  });
+
   // The files were read while another design took the place of the one they are linked in.
   it("leaves the design opened meanwhile alone, and does not name the other one's files in it", async () => {
     await connected();
@@ -397,7 +426,7 @@ describe("the dialog's Read column, warnings and conflicts", () => {
       drop: async (a) => void dropped.push(a),
       apply: async () => ({ ok: true, report: [], failed: [{ component: "C1", name: "Shared", step: "s2", error: "keeps its bodies: its one body is not in the new file" }], warnings: ["near"] }),
     };
-    const b = await bringInLinks([{ link: entry("s1"), read: { bytes: new Uint8Array([1]), hash: "1" } }, { link: entry("s2"), read: { bytes: new Uint8Array([2]), hash: "2" } }], host);
+    const b = await bringInLinks([{ link: entry("s1"), read: { bytes: new Uint8Array([1]), hash: "1" } }, { link: entry("s2"), read: { bytes: new Uint8Array([2]), hash: "2" } }], host, false);
     expect(b.updated).toEqual([{ component: "C1", name: "Shared" }]);
     expect(b.failed.map((f) => f.step)).toEqual(["s2"]);
     expect(dropped).toEqual([`assets/${"2".padStart(64, "0")}.step`]);

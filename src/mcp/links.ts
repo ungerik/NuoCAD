@@ -24,6 +24,8 @@ export interface LinkEntry {
   readonly importer: { readonly format: "step" };
   /** When the copy was last read in (ISO 8601), from the import's insert or latest amend. */
   readonly read_at?: string;
+  /** Saved by a version that read this file's inch as 1 mm: an update gives its parts their real size. */
+  readonly older_units?: boolean;
 }
 
 /** Why a link's file cannot be read again (component.links `state`). */
@@ -53,11 +55,11 @@ export interface LinkFailed {
 
 /** What an update needs of the place it runs in: an MCP/agent session (`sessionLinkHost`) or the app's store.
  *  `add` puts a file's bytes in the design's assets (its name, or why not); `drop` lets one go again (an asset the log
- *  names is kept); `apply` makes the one component.apply_link_update. */
+ *  names is kept); `apply` makes the one component.apply_link_update (`keepUnits`: its keep_units). */
 export interface LinkHost {
   add(bytes: Uint8Array): Promise<string | { readonly error: string }>;
   drop(asset: string): Promise<void>;
-  apply(updates: readonly { readonly step: string; readonly path: string; readonly link?: unknown }[], intent: string): Promise<{ readonly ok: true; readonly report: readonly LinkReport[]; readonly failed: readonly LinkFailed[]; readonly warnings: readonly string[]; readonly revision?: number } | { readonly ok: false; readonly error: ErrorBase }>;
+  apply(updates: readonly { readonly step: string; readonly path: string; readonly link?: unknown }[], intent: string, keepUnits: boolean): Promise<{ readonly ok: true; readonly report: readonly LinkReport[]; readonly failed: readonly LinkFailed[]; readonly warnings: readonly string[]; readonly revision?: number } | { readonly ok: false; readonly error: ErrorBase }>;
 }
 
 /** What bringing links in did: as component.update_links answers it, and the refusal of the one apply when it was. */
@@ -173,8 +175,8 @@ export function sessionLinkHost(ctx: ToolContext): LinkHost {
     async drop(asset) {
       await ctx.request({ kind: "asset.drop", name: asset });
     },
-    async apply(updates, intent) {
-      const r = await ctx.execute("component.apply_link_update", { updates }, ctx.meta(intent));
+    async apply(updates, intent, keepUnits) {
+      const r = await ctx.execute("component.apply_link_update", { updates, ...(keepUnits ? { keep_units: true } : {}) }, ctx.meta(intent));
       if (!r.ok) return r;
       const lu = r.value.link_update;
       return { ok: true, report: lu?.report ?? [], failed: lu?.failed ?? [], warnings: [...(r.value.warnings ?? []), ...(lu?.warnings ?? [])], revision: r.value.revision };
@@ -184,8 +186,10 @@ export function sessionLinkHost(ctx: ToolContext): LinkHost {
 
 /** The update workflow, shared by the MCP server, the app's dialog and the app's Agent access: each changed link's bytes
  *  are added as an asset and brought in by one `component.apply_link_update`, so one undo restores every import. A file
- *  that could not be read keeps its bodies and is named in `failed`; any copy the update did not take is dropped by step. */
-export async function bringInLinks(items: readonly { readonly link: LinkEntry; readonly read: LinkRead }[], host: LinkHost): Promise<BroughtIn> {
+ *  that could not be read keeps its bodies and is named in `failed`; any copy the update did not take is dropped by step.
+ *  An import saved by a version that read its file's inch as 1 mm gets its real size, its file changed or not, unless
+ *  `keepUnits` (component.update_links keep_units, upstream #40672). */
+export async function bringInLinks(items: readonly { readonly link: LinkEntry; readonly read: LinkRead }[], host: LinkHost, keepUnits: boolean): Promise<BroughtIn> {
   const failed: LinkFailed[] = [];
   const unchanged: { component: string; name: string }[] = [];
   const updates: { step: string; path: string }[] = [];
@@ -197,6 +201,11 @@ export async function bringInLinks(items: readonly { readonly link: LinkEntry; r
     }
     // The asset's name is the bytes' hash: the same bytes are unchanged without a read by the kernel.
     if (r.hash === stepAssetHash(l.path) || !("bytes" in r)) {
+      if (l.older_units && !keepUnits) {
+        updates.push({ step: l.step, path: l.path });
+        of.set(l.step, l);
+        continue;
+      }
       unchanged.push({ component: l.component, name: l.name });
       continue;
     }
@@ -209,14 +218,16 @@ export async function bringInLinks(items: readonly { readonly link: LinkEntry; r
     of.set(l.step, l);
   }
   if (!updates.length) return { updated: [], unchanged, failed, warnings: [], report: [] };
-  const r = await host.apply(updates, `Update Links: ${updates.length === 1 ? of.get(updates[0]!.step)!.name : `${updates.length} linked files`}`);
+  const r = await host.apply(updates, `Update Links: ${updates.length === 1 ? of.get(updates[0]!.step)!.name : `${updates.length} linked files`}`, keepUnits);
+  // The copies added for the update: an import that keeps its file has its own.
+  const added = updates.filter((u) => u.path !== of.get(u.step)!.path);
   if (!r.ok) {
-    for (const u of updates) await host.drop(u.path);
+    for (const u of added) await host.drop(u.path);
     return { updated: [], unchanged, failed, warnings: [], report: [], refused: r.error };
   }
   // Two imports may share a component: what the update did not take is told by its step.
   const notTaken = new Set(r.failed.map((f) => f.step));
-  for (const u of updates) if (notTaken.has(u.step)) await host.drop(u.path);
+  for (const u of added) if (notTaken.has(u.step)) await host.drop(u.path);
   const updated = updates.filter((u) => !notTaken.has(u.step)).map((u) => of.get(u.step)!).map((l) => ({ component: l.component, name: l.name }));
   return { updated, unchanged, failed: [...failed, ...r.failed], warnings: r.warnings, report: r.report, ...(r.revision !== undefined ? { revision: r.revision } : {}) };
 }
@@ -241,7 +252,7 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
       const read: LinkRead = "bytes" in f ? { bytes: f.bytes, hash: sha256Bytes(f.bytes) } : { error: f.state === "ambiguous" ? f.reason : `${l.file}: ${f.reason}` };
       return { link: l, read };
     });
-    return broughtInResult(await bringInLinks(items, sessionLinkHost(ctx)));
+    return broughtInResult(await bringInLinks(items, sessionLinkHost(ctx), params["keep_units"] === true));
   };
   const relink: CommandHandler = async (params, ctx) => {
     const id = "component.relink";
@@ -256,7 +267,8 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
     const same = sha256Bytes(read.bytes) === stepAssetHash(l.path);
     const asset = same ? l.path : await addStepAsset(ctx, read.bytes, id, "/path", params["path"]);
     if (typeof asset !== "string") return refusal(asset);
-    const r = await ctx.execute("component.apply_link_update", { updates: [{ step: l.step, path: asset, link }] }, ctx.meta(`Relink ${l.name} to ${link.file}`));
+    // Only Update Links gives an older import its real size: a file's new place is no reason to resize its parts.
+    const r = await ctx.execute("component.apply_link_update", { updates: [{ step: l.step, path: asset, link }], ...(l.older_units ? { keep_units: true } : {}) }, ctx.meta(`Relink ${l.name} to ${link.file}`));
     if (!r.ok) {
       if (!same) await ctx.request({ kind: "asset.drop", name: asset });
       return refusal(r.error);

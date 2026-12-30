@@ -5234,6 +5234,11 @@
                   },
                   "x-kind": "array",
                   "description": "the host's, for an ambiguous link: both files it found, absolute and relative"
+                },
+                "older_units": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true: the import was saved by a version that read this file's inch as 1 mm, so its parts are too small: component.update_links gives them their real size, unless keep_units"
                 }
               },
               "required": [
@@ -7471,13 +7476,13 @@
       "batchable": false,
       "supportedVariants": [
         "component, components, every link",
-        "a file whose SHA-256 is its copy's is unchanged without being read by the kernel",
+        "keep_units (upstream #40672)",
+        "a file whose SHA-256 is its copy's is unchanged without being read by the kernel, unless its import gets its real size",
         "the matching of decision 55 (NuoCAD's own: upstream binds a linked face by its place in the file)",
         "report (NuoCAD's own)"
       ],
       "rejectedModes": [
-        "linked_bodies, allow_failing_features (linked designs, step A3b)",
-        "keep_units (upstream #40672 at ca999a7d371d)"
+        "linked_bodies, allow_failing_features (linked designs, step A3b)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -7502,6 +7507,11 @@
             "maxItems": 1000,
             "x-kind": "array",
             "description": "ids or names of linked components; goes on past a file it cannot read (that one keeps its bodies and is named in failed)"
+          },
+          "keep_units": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "default false: a STEP part saved by a version that read an inch as 1 mm gets its real size; true: it keeps the size it was saved with, also where its file changed"
           }
         },
         "x-kind": "object"
@@ -18036,6 +18046,7 @@
         "surface bodies (shells in no solid)",
         "an assembly's products as nested components, a repeated part as one component with several placements",
         "flatten",
+        "complex_unit_factors (upstream #40672 at ca999a7d371d): a length or angle unit whose conversion factor is a complex instance, or that is converted from a converted unit, at its real size",
         "the top product's part number, description and revision as the component's part properties (NuoCAD's)",
         "the file's colours of each body and face, with their opacity and name",
         "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance",
@@ -18870,6 +18881,11 @@
             "x-kind": "real",
             "description": "written by the matching of a changed file: the next free number of a new local name",
             "minimum": 1
+          },
+          "complex_unit_factors": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "recorded by a new import of a file that needs it (default true there): the file's units are read by their conversion factors, also an inch whose factor is a complex instance (LENGTH_MEASURE_WITH_UNIT with MEASURE_WITH_UNIT), so its parts have their real size; false, or a saved step without it: such a unit is read as 1 mm, as it was before"
           }
         },
         "required": [

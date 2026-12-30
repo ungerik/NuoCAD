@@ -109,7 +109,7 @@ import { entityRefsIn, heldRefs, importSource, parseImportSource, parseSources, 
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
-import type { InsertStepParams, LinkRecord } from "./commands/file.insert_step.js";
+import { importPlan, type InsertStepParams, type LinkRecord } from "./commands/file.insert_step.js";
 import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { MAX_MESH_GAP, MESH_READING, MESH_UNITS, type MeshImportOptions, type MeshReading, type MeshUnit } from "../mesh/import.js";
 import { validate, type ObjectSchema } from "./schema.js";
@@ -1135,7 +1135,7 @@ const KEYS = {
   "surface.loft": ["sections", "faced", "stays_surface", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "target_features", "name"],
   // NuoCAD's own: one body of a STEP file, the step file.insert_step generates per body (its schema in own-commands.ts).
-  "file.import_body": ["path", "solid", "name", "up", "frame"],
+  "file.import_body": ["path", "solid", "name", "up", "frame", "complex_unit_factors"],
   // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
   "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
   "mesh.convert": ["body", "tolerance", "method", "repair"],
@@ -2921,7 +2921,9 @@ export class PilotCadOps implements CadOps {
         const path = params["path"] as string;
         const up = (params["up"] ?? "z") as StepUp;
         const frame = (params["frame"] ?? "file") as StepFrame;
-        const read = this.replayer.stepFile(path, up, frame);
+        // A body an import makes reads its file as the import records it.
+        const factors = this.owning ? params["complex_unit_factors"] === true : this.readsFactors(path, params["complex_unit_factors"]);
+        const read = this.replayer.stepFile(path, up, frame, factors);
         if ("error" in read) return fail(badParams(id, "/path", `a STEP file the kernel reads: ${read.error}`, path));
         const solid = params["solid"] as number;
         if (solid > read.shapes.length) return fail(badParams(id, "/solid", `a body of the file: 1 to ${read.shapes.length}`, solid));
@@ -2931,6 +2933,7 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { path, solid, name };
         if (params["up"] !== undefined) p["up"] = params["up"];
         if (params["frame"] !== undefined) p["frame"] = params["frame"];
+        if (factors) p["complex_unit_factors"] = true;
         return this.appendOp(id, p, meta, this.mintStep());
       }),
     insertMesh: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.execute("file.insert_mesh", params, meta),
@@ -4547,7 +4550,7 @@ export class PilotCadOps implements CadOps {
           return asset;
         }
         added.push(asset.value.asset);
-        const read = this.replayer.stepFile(asset.value.asset, "z", "file");
+        const read = this.replayer.stepFile(asset.value.asset, "z", "file", false);
         if ("error" in read || read.shapes.length !== 1) {
           letGo(false);
           return fail(occurrenceRefused(id, "/component", `the frozen copy of ${c.name} does not read back as one body: ${"error" in read ? read.error : `${read.shapes.length} bodies`}`, params["component"]));
@@ -6235,13 +6238,15 @@ export class PilotCadOps implements CadOps {
         const held = this.folded.steps.find((s) => s.stepId === stepId)!.params;
         const current = held["path"];
         // Values the matching reads (body_index, flatten, up) must be plain: an expression among them is rebuilt as X2 did.
-        const plain = ["body_index", "flatten", "up"].every((k) => params[k] === undefined || params[k] === null || typeof params[k] !== "string" || k === "up");
-        const reselects = held["bodies"] !== undefined && ["body_index", "flatten", "up"].some((k) => params[k] !== undefined);
+        const plain = ["body_index", "flatten", "up"].every((k) => params[k] === undefined || params[k] === null || typeof params[k] !== "string" || k === "up") && ["undefined", "boolean"].includes(typeof (params["complex_unit_factors"] ?? undefined));
+        // An older import given its real size (complex_unit_factors) once a matching wrote its maps: they know no parts where
+        // its assembly could not be followed.
+        const reselects = held["bodies"] !== undefined && (["body_index", "flatten", "up"].some((k) => params[k] !== undefined) || (params["complex_unit_factors"] === true && held["complex_unit_factors"] !== true));
         const file = typeof params["path"] === "string" ? params["path"] : current;
         if (plain && typeof file === "string" && (file !== current || reselects)) {
           const { path: _path, link, body_index, ...extra } = params;
           void _path;
-          return this.linkUpdate("amend", [{ step: stepId, path: file, ...(link !== undefined ? { link: link as LinkRecord | null } : {}), ...(typeof body_index === "number" ? { body_index } : {}), ...(body_index === null ? { extra: { ...extra, body_index: null } } : Object.keys(extra).length ? { extra } : {}) }], meta);
+          return this.linkUpdate("amend", [{ step: stepId, path: file, ...(link !== undefined ? { link: link as LinkRecord | null } : {}), ...(typeof body_index === "number" ? { body_index } : {}), ...(body_index === null ? { extra: { ...extra, body_index: null } } : Object.keys(extra).length ? { extra } : {}) }], meta, file === current);
         }
       }
       if (ext?.build) return this.rebuildExtension(ext, stepId, params, meta);
@@ -6314,6 +6319,9 @@ export class PilotCadOps implements CadOps {
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         if (target.value.command === "solid.split_body") return this.amendSplit(stepId, params, meta);
+        // One body of a STEP file by itself: another file is read as a new step reads it (an import's own say how, and are
+        // told by it).
+        if (target.value.command === "file.import_body" && this.regenerating === null) params = this.withUnitsAmended(base, params);
         // A size said twice is kept once, as the call keeps it.
         const twice = isPrimitive(target.value.command) ? primitiveSaidTwice(target.value.command, { ...base, ...params }) : target.value.command === "solid.coil" ? coilSaidTwice({ ...base, ...params }) : [];
         if (twice.length) params = { ...params, ...Object.fromEntries(twice.map((k) => [k, null])) };
@@ -7293,13 +7301,53 @@ export class PilotCadOps implements CadOps {
   /** What a STEP asset holds, for file.insert_step's builder (BuildContext.stepFile): the kernel's bodies counted, the
    *  names its text holds, and the body names in use outside the steps `owner` generated (an amend renames its own
    *  bodies freely). */
-  private stepFileInfo(asset: string, up: StepUp, owner: string): ReturnType<NonNullable<BuildContext["stepFile"]>> {
+  private stepFileInfo(asset: string, up: StepUp, factors: boolean, owner: string): ReturnType<NonNullable<BuildContext["stepFile"]>> {
     if (!STEP_ASSET.test(asset)) return { error: badParams("file.insert_step", "/path", "a STEP asset of this design, assets/<sha256>.step: put the file's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", asset) };
-    const read = this.replayer.stepFile(asset, up);
+    const read = this.replayer.stepFile(asset, up, "file", factors);
     if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset) };
     // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
     // name, so neither may free a name another body holds.
     return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken: this.namesTakenOutside(owner), plan: read.plan };
+  }
+
+  /** Whether a step made now of the STEP asset `path` records `complex_unit_factors`: where the file has a unit that is
+   *  read otherwise with it, unless the call says false (`asked`). */
+  private readsFactors(path: unknown, asked: unknown): boolean {
+    return asked !== false && typeof path === "string" && this.replayer.unitsRead(path) !== null;
+  }
+
+  /** The values of a new STEP import with how it reads its file's units recorded (readsFactors). */
+  private withUnitsRecorded(values: Record<string, unknown>): Record<string, unknown> {
+    const { complex_unit_factors: asked, ...rest } = values;
+    if (asked !== undefined && typeof asked !== "boolean") return values; // refused by its schema
+    return this.readsFactors(rest["path"], asked) ? { ...rest, complex_unit_factors: true } : rest;
+  }
+
+  /** The change `params` of a STEP import that holds `held`, with how it reads its file's units: another file is read as a
+   *  new import reads it, the same one as it was, unless the change says which. */
+  private withUnitsAmended(held: Readonly<Record<string, unknown>>, params: Record<string, unknown>): Record<string, unknown> {
+    const { complex_unit_factors: asked, ...rest } = params;
+    const path = rest["path"] ?? held["path"];
+    if (asked === undefined ? path === held["path"] : asked !== null && typeof asked !== "boolean") return params;
+    if (this.readsFactors(path, asked === null ? false : asked)) return { ...rest, complex_unit_factors: true };
+    return held["complex_unit_factors"] === undefined ? rest : { ...rest, complex_unit_factors: null };
+  }
+
+  /** Whether a STEP import came in flat only because its file's units were read by their names (`values`: without
+   *  `complex_unit_factors`), so its assembly could not be followed as it can now. */
+  private flatByUnits(values: InsertStepParams): boolean {
+    if (values.complex_unit_factors === true || this.replayer.unitsRead(values.path) === null) return false;
+    const followed = (factors: boolean): boolean => {
+      const read = this.replayer.stepFile(values.path, values.up ?? "z", "file", factors);
+      return !("error" in read) && importPlan(values, read.plan) !== null;
+    };
+    return !followed(false) && followed(true);
+  }
+
+  /** Whether an import with `params` reads its file's units as builds before upstream's #40672 did, where that gives its
+   *  bodies another size. */
+  private readsOldUnits(params: Readonly<Record<string, unknown>>): boolean {
+    return params["complex_unit_factors"] !== true && this.replayer.unitsRead(String(params["path"])) === "shapes";
   }
 
   /** The body names in use outside the import `owner`'s own live body steps (an amend renames its own bodies freely). */
@@ -7358,7 +7406,7 @@ export class PilotCadOps implements CadOps {
       const first = all.findIndex((s) => s.owner === stepId || s.stepId === stepId);
       const steps = (first < 0 ? all : all.slice(0, first)).filter((s) => !this.folded.retracted.has(s.stepId)).map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params) }));
       // NuoCAD's own builders read STEP and mesh assets (file.insert_step, file.insert_mesh); an extension's sees no kernel.
-      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up) => this.stepFileInfo(asset, up, stepId), meshFile: (asset, options) => this.meshFileInfo(asset, options, stepId) };
+      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up, factors) => this.stepFileInfo(asset, up, factors, stepId), meshFile: (asset, options) => this.meshFileInfo(asset, options, stepId) };
       out = def.build!(structuredClone(values), ctx);
     } catch (e) {
       if (e instanceof BuildRefused) return fail(e.error);
@@ -7387,6 +7435,7 @@ export class PilotCadOps implements CadOps {
     return this.mutate(def.id, values, meta, () => {
       // Its values may hold expressions (decision 49): checked and built as the numbers they come to; the step keeps the
       // texts, and a parameter change rebuilds it (changeParameters).
+      if (def.id === "file.insert_step") values = this.withUnitsRecorded(values ?? {});
       const numbers = this.extensionNumbers(def, values ?? {}, def.id, "");
       if (!numbers.ok) return numbers;
       const bad = validate(def.id, def.params, numbers.value) ?? def.check?.(numbers.value) ?? null;
@@ -7462,6 +7511,7 @@ export class PilotCadOps implements CadOps {
   private rebuildExtension(def: AnyCommandDef, stepId: string, params: Record<string, unknown>, meta: Meta, was?: { readonly params: Record<string, unknown>; readonly lookup: Lookup }): Result<OpResult> {
     if (params === null || typeof params !== "object" || Array.isArray(params)) return fail(badParams("amend", "/params", "an object of the step's values", params));
     const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+    if (def.id === "file.insert_step") params = this.withUnitsAmended(step.params, params);
     const values: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
     const numbers = this.extensionNumbers(def, values, "amend", "/params", step.params);
@@ -7611,11 +7661,13 @@ export class PilotCadOps implements CadOps {
     const def = REGISTRY.get(id)!;
     const bad = validate(id, def.params, params);
     if (bad) return fail(bad);
-    return this.linkUpdate(id, params["updates"] as { step: string; path: string; link?: LinkRecord | null; body_index?: number }[], meta);
+    return this.linkUpdate(id, params["updates"] as { step: string; path: string; link?: LinkRecord | null; body_index?: number }[], meta, params["keep_units"] === true);
   }
 
-  /** The update itself, for component.apply_link_update and for an amend of an import's file (`id` names the call). */
-  private linkUpdate(id: string, updates: readonly { step: string; path: string; link?: LinkRecord | null; body_index?: number; extra?: Record<string, unknown> }[], meta: Meta): Result<OpResult> {
+  /** The update itself, for component.apply_link_update and for an amend of an import's file (`id` names the call).
+   *  `keepUnits`: an import made before upstream's #40672 goes on reading a file's units as it did, so its bodies keep
+   *  their size; otherwise they are given their real one first, in the same unit, so that the matching compares like sizes. */
+  private linkUpdate(id: string, updates: readonly { step: string; path: string; link?: LinkRecord | null; body_index?: number; extra?: Record<string, unknown> }[], meta: Meta, keepUnits: boolean): Result<OpResult> {
     if (this.draft) return fail(disabled(id, "a preview shows one step, and an update amends imports and rebinds references", "the update itself"));
     const insert = REGISTRY.get("file.insert_step")!;
     const seen = new Set<string>();
@@ -7630,25 +7682,41 @@ export class PilotCadOps implements CadOps {
     // Every revision stays in the project: the new copies together must still fit in a project file.
     const { refusal: limit, warning: near } = this.assets.checkLimits(updates.map((u) => u.path), this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
     if (limit) return fail(disabled(id, `with these files ${limit}`, "fewer files at once, or Break Link on a link whose revisions the project need not keep"));
-    const matcher = new LinkMatcher({ stepFile: (a, up, frame) => this.replayer.stepFile(a, up, frame), measure: (b) => this.replayer.measure(b), faceDescriptors: (b) => this.replayer.faceDescriptors(b) });
+    const matcher = new LinkMatcher({ stepFile: (a, up, frame, factors) => this.replayer.stepFile(a, up, frame, factors), measure: (b) => this.replayer.measure(b), faceDescriptors: (b) => this.replayer.faceDescriptors(b) });
     const failed: { component: string; name: string; step: string; error: string }[] = [];
-    const work: { u: (typeof updates)[number]; step: FoldedStep; comp: string; name: string; values: InsertStepParams; plan: LinkPlan | null }[] = [];
+    const work: { u: (typeof updates)[number]; step: FoldedStep; comp: string; name: string; values: InsertStepParams; plan: LinkPlan | null; real: Record<string, unknown> | null }[] = [];
+    const warnings: string[] = [];
     for (const u of updates) {
       const step = this.folded.steps.find((s) => s.stepId === u.step)!;
       const evaluated = evaluateStep(insert.id, step.params, this.paramLookup(), extensionSchema);
-      const values = (evaluated.ok ? evaluated.params : step.params) as InsertStepParams;
+      const saved = (evaluated.ok ? evaluated.params : step.params) as InsertStepParams;
       const own = step.decided?.["component"];
       const comp = typeof own === "string" && this.state.components.has(own) ? own : ROOT_COMPONENT;
       const name = this.componentNameOf(comp);
-      // The same copy: only the record changes (a relink to a file with the copy's bytes).
+      // How the update reads the units. An import that reads them as it did before goes on so where it is asked to and its
+      // new file has such a unit too; a file without one reads the same either way.
+      const asked = u.extra?.["complex_unit_factors"], older = this.readsOldUnits(saved);
+      const said = warnings.length;
+      const kept = keepUnits && (u.path === saved.path ? saved.complex_unit_factors !== true : older && this.replayer.unitsRead(u.path) === "shapes");
+      const factors = asked !== undefined ? asked === true : !kept;
+      const flat = factors && u.extra?.["flatten"] === undefined && this.flatByUnits(saved) ? { flatten: true } : {};
+      const real = older && factors ? { complex_unit_factors: true, ...flat } : null;
+      if (real) warnings.push(`${name}: its file's units are read as the file states them now, where an older version could read an inch as 1 mm: check its size, and take out a scale made to correct it`);
+      if ("flatten" in flat) warnings.push(`${name}: its file's assembly can be followed now, but its bodies stay together in one component, where the design's later steps know them: insert the file again to bring its parts in as components`);
+      const values: InsertStepParams = { ...saved, ...real };
+      // The same copy: only the record changes (a relink to a file with the copy's bytes), or how its units are read.
       if (values.path === u.path && u.body_index === undefined && u.extra === undefined) {
-        work.push({ u, step, comp, name, values, plan: null });
+        work.push({ u, step, comp, name, values, plan: null, real });
         continue;
       }
+      const read = this.replayer.unitsRead(u.path) !== null || saved.complex_unit_factors !== undefined ? { complex_unit_factors: this.readsFactors(u.path, factors) } : {};
+      const extra = u.extra || "complex_unit_factors" in read || "flatten" in flat ? { ...u.extra, ...flat, ...read } : undefined;
       const names = new Map(this.folded.steps.filter((s) => s.owner === u.step && s.command === "file.import_body" && s.local !== undefined && typeof s.params["name"] === "string").map((s) => [s.local!, s.params["name"] as string]));
-      const plan = planLinkUpdate(matcher, values, u.path, u.body_index, names, u.extra);
-      if ("error" in plan) failed.push({ component: comp, name, step: u.step, error: `keeps its bodies: ${plan.error}` });
-      else work.push({ u, step, comp, name, values, plan });
+      const plan = planLinkUpdate(matcher, values, u.path, u.body_index, names, extra);
+      if ("error" in plan) {
+        failed.push({ component: comp, name, step: u.step, error: `keeps its bodies: ${plan.error}` });
+        warnings.length = said;
+      } else work.push({ u: { ...u, ...(extra ? { extra } : {}) }, step, comp, name, values, plan, real });
     }
     if (!work.length) return fail(disabled(id, `no import could be updated: ${failed.map((f) => `${f.name} ${f.error}`).join("; ")}`, "pick the body with body_index, or Relink to another file"));
     const prior = this.state;
@@ -7660,13 +7728,21 @@ export class PilotCadOps implements CadOps {
           {
             generated: this.generatedByLocal(w.step.stepId),
             userMoved: this.movedPlacements(insert, w.step),
-            oldProps: this.stepRootProperties(matcher, w.values.path, w.values.up ?? "z"),
+            oldProps: this.stepRootProperties(matcher, w.values.path, w.values.up ?? "z", w.values.complex_unit_factors === true),
           },
         ]),
       );
       // How each body step read its file before the rebuild (an amend of `up` reads the new file another way).
       const readBefore = new Map(this.folded.steps.filter((s) => s.command === "file.import_body" && s.owner !== undefined && work.some((w) => w.step.stepId === s.owner)).map((s) => [s.stepId, { frame: s.params["frame"] === "part" ? ("part" as const) : ("file" as const), up: s.params["up"] === "y" ? ("y" as const) : ("z" as const) }]));
       let last: OpResult | null = null;
+      // The bodies at their real size first, from the file they came from: nothing they are made of changes its name.
+      for (const w of work) {
+        if (!w.real) continue;
+        const r = this.rebuildExtension(insert, w.step.stepId, w.real, last === null ? meta : next(`${meta.intent} (${w.name}: its units)`));
+        if (!r.ok) return r;
+        last = r.value;
+      }
+      const sized = this.state;
       for (const w of work) {
         const values: Record<string, unknown> = w.plan
           ? { ...w.u.extra, ...w.plan.values, ...(!w.plan.values.parts && w.values.parts !== undefined ? { parts: null, uses: null } : {}), ...(w.plan.values.body_index === undefined && w.values.body_index !== undefined ? { body_index: null } : {}) }
@@ -7679,12 +7755,12 @@ export class PilotCadOps implements CadOps {
         if (!r.ok) return r;
         last = r.value;
       }
-      const rebinds = this.linkRebinds(new Set(work.filter((w) => w.plan).map((w) => w.step.stepId)), matcher, prior, next, readBefore);
+      const rebinds = this.linkRebinds(new Set(work.filter((w) => w.plan).map((w) => w.step.stepId)), matcher, sized, next, readBefore);
       if (!rebinds.ok) return rebinds;
       if (rebinds.value.last) last = rebinds.value.last;
       if (!last) return fail(disabled(id, "nothing to change: each copy and record is the import's already", "an update with another file"));
       const report = work.map((w) => this.linkReport(w, beforeSnap.get(w.step.stepId)!, matcher, rebinds.value.moved));
-      return ok({ ...last, feature: work[0]!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed, ...(near ? { warnings: [near] } : {}) } });
+      return ok({ ...last, feature: work[0]!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed, ...(near || warnings.length ? { warnings: [...warnings, ...(near ? [near] : [])] } : {}) } });
     });
   }
 
@@ -7712,8 +7788,8 @@ export class PilotCadOps implements CadOps {
   }
 
   /** The part properties the top product of a STEP asset gives its import (stepPartProperties). */
-  private stepRootProperties(matcher: LinkMatcher, asset: string, up: StepUp): Record<string, string> {
-    const read = matcher.read(asset, up, "file");
+  private stepRootProperties(matcher: LinkMatcher, asset: string, up: StepUp, factors: boolean): Record<string, string> {
+    const read = matcher.read(asset, up, "file", factors);
     return "error" in read ? {} : { ...stepPartProperties(read.text.root) };
   }
 
@@ -7739,7 +7815,7 @@ export class PilotCadOps implements CadOps {
       if (!parsed) return null;
       // The file a reference was picked on is read as the step read it before this update, the new one as it reads now.
       const was = file !== undefined ? readBefore.get(stepId) : undefined;
-      return { asset: parsed.asset, solid: parsed.solid, frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z") };
+      return { asset: parsed.asset, solid: parsed.solid, frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z"), factors: !this.readsOldUnits(s.params) };
     };
     const changedMatches = (sources: RefSource, look: SourceLookup): Map<string, FaceMatch> | "none" | "unmatched" => {
       // Never rewrite a reference or clearance while another import it depends on is already stale (keeps its conflict).
@@ -7913,7 +7989,8 @@ export class PilotCadOps implements CadOps {
       if (!m) continue;
       faces = { kept: faces.kept + m.map.size - m.moved.size, moved: faces.moved + m.moved.size, new: faces.new + m.added.length, gone: faces.gone + m.gone.length + m.ambiguous.length };
     }
-    const newProps = this.stepRootProperties(matcher, String(this.folded.steps.find((s) => s.stepId === w.step.stepId)!.params["path"]), w.step.params["up"] === "y" ? "y" : "z");
+    const now = this.folded.steps.find((s) => s.stepId === w.step.stepId)!.params;
+    const newProps = this.stepRootProperties(matcher, String(now["path"]), w.step.params["up"] === "y" ? "y" : "z", now["complex_unit_factors"] === true);
     const shown = this.state.components.get(w.comp)?.metadata ?? {};
     const properties = [...new Set([...Object.keys(oldProps), ...Object.keys(newProps)])].sort().filter((k) => oldProps[k] !== newProps[k]).map((k) => ({ property: k, from: oldProps[k] ?? null, to: newProps[k] ?? null, hidden: shown[k] !== (newProps[k] ?? undefined) }));
     const mine = new Set([...before.values(), ...after.values()].map((s) => s.stepId));
@@ -12402,7 +12479,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         optionalString(id, p, "name") ??
         oneOf(id, p, "up", ["z", "y"]) ??
         oneOf(id, p, "frame", ["file", "part"]) ??
-        (p["frame"] === "part" && p["up"] !== undefined && p["up"] !== "z" ? badParams(id, "/up", "absent with frame: part (a body in its part's frame is turned by its component's placement)", p["up"]) : null)
+        (p["frame"] === "part" && p["up"] !== undefined && p["up"] !== "z" ? badParams(id, "/up", "absent with frame: part (a body in its part's frame is turned by its component's placement)", p["up"]) : null) ??
+        (p["complex_unit_factors"] === undefined || typeof p["complex_unit_factors"] === "boolean" ? null : badParams(id, "/complex_unit_factors", "true or false", p["complex_unit_factors"]))
       );
     case "mesh.convert":
       return (

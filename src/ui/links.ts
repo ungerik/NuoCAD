@@ -186,7 +186,8 @@ export function openUpdateLinks(tick?: readonly string[]): void {
   void refreshLinks(true);
 }
 
-/** The imports ticked in the dialog: those it names, or, until the person ticks one, the Changed ones. */
+/** The imports ticked in the dialog: those it names, or, until the person ticks one, the Changed ones. An unchanged one
+ *  that would only be resized (`older_units`) waits for its tick. */
 export function tickedLinks(ticked: readonly string[] | null, links: readonly LinkView[]): string[] {
   return ticked ? links.filter((l) => ticked.includes(l.step)).map((l) => l.step) : links.filter((l) => l.badge === "changed").map((l) => l.step);
 }
@@ -196,7 +197,13 @@ export function tickedLinks(ticked: readonly string[] | null, links: readonly Li
 export interface UpdateLinksState {
   readonly kind: "updateLinks";
   readonly ticked: readonly string[] | null;
+  /** Whether imports saved by a version that read an inch as 1 mm keep that size (component.update_links keep_units);
+   *  absent: they get their real one. */
+  readonly keepUnits?: boolean;
 }
+
+/** What the dialog says of an import saved by a version that read its file's inch as 1 mm. */
+export const OLDER_UNITS_TIP = "saved by a version that read this file's inch as 1 mm: Update gives its parts their real size";
 
 /** What an Update, a Relink or a Break Link did, for the dialog's report and the status line. */
 export interface LinkOutcome {
@@ -233,8 +240,8 @@ const storeHost = (design: number): LinkHost => ({
     return added.value.asset;
   },
   drop: (asset) => useStore.getState().dropAsset(asset),
-  async apply(updates, intent) {
-    const r = await useStore.getState().mutate({ op: "execute", id: "component.apply_link_update", params: { updates } }, intent, design);
+  async apply(updates, intent, keepUnits) {
+    const r = await useStore.getState().mutate({ op: "execute", id: "component.apply_link_update", params: { updates, ...(keepUnits ? { keep_units: true } : {}) } }, intent, design);
     if (!r.ok) return r;
     const lu = r.result.link_update;
     return { ok: true, report: lu?.report ?? [], failed: lu?.failed ?? [], warnings: [...(r.result.warnings ?? []), ...(lu?.warnings ?? [])], revision: r.result.revision };
@@ -242,10 +249,11 @@ const storeHost = (design: number): LinkHost => ({
 });
 
 /** Brings browser-read links in through `bringInLinks` (src/mcp/links.ts). */
-function bringIn(reads: readonly { readonly l: LinkEntry; readonly r: Read }[], host: LinkHost, unreadWhy: (l: LinkEntry, r: Extract<Read, { badge: unknown }>) => string): Promise<BroughtIn> {
+function bringIn(reads: readonly { readonly l: LinkEntry; readonly r: Read }[], host: LinkHost, keepUnits: boolean, unreadWhy: (l: LinkEntry, r: Extract<Read, { badge: unknown }>) => string): Promise<BroughtIn> {
   return bringInLinks(
     reads.map(({ l, r }) => ({ link: l, read: ("badge" in r ? { error: unreadWhy(l, r) } : r) as LinkRead })),
     host,
+    keepUnits,
   );
 }
 
@@ -260,15 +268,15 @@ function updateText(updated: number, unchanged: number, failed: readonly { reado
 }
 
 /** Update in the Update Links dialog: the ticked links' files read again, asking for permission where the browser wants
- *  it (which needs the click), and brought in (bringIn). */
-export async function updateLinks(links: readonly LinkEntry[]): Promise<LinkOutcome> {
+ *  it (which needs the click), and brought in (bringIn). `keepUnits`: the dialog's Keep Saved Size. */
+export async function updateLinks(links: readonly LinkEntry[], keepUnits = false): Promise<LinkOutcome> {
   const design = useStore.getState().designs, host = storeHost(design);
   // Permission first, one file after another, while the click still counts (reading a large file could outlast it);
   // then the reads.
   for (const l of links) await grantLink(l);
   const reads: { l: LinkEntry; r: Read }[] = [];
   for (const l of links) reads.push({ l, r: await readLink(l, true) });
-  const b = await bringIn(reads, host, (l, r) => `${fileName(l.file)}: ${r.reason}`);
+  const b = await bringIn(reads, host, keepUnits, (l, r) => `${fileName(l.file)}: ${r.reason}`);
   if (b.refused) return settle({ text: `Update Links: ${b.refused.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, report: [], failed: b.failed, unchanged: b.unchanged, warnings: [] }, design);
   return settle({ text: updateText(b.updated.length, b.unchanged.length, b.failed), error: b.failed.length > 0, report: b.report, failed: b.failed, unchanged: b.unchanged, warnings: b.warnings }, design);
 }
@@ -293,7 +301,8 @@ export async function relinkLink(l: LinkEntry): Promise<LinkOutcome | null> {
     await forgetHandle(link.handle);
     return settle({ text: `Relink ${l.name}: ${picked.name}: ${asset.error}`, error: true, ...none }, design);
   }
-  const r = await host.apply([{ step: l.step, path: asset, link }], `Relink ${l.name} to ${picked.name}`);
+  // Only Update Links gives an older import its real size: a file's new place is no reason to resize its parts.
+  const r = await host.apply([{ step: l.step, path: asset, link }], `Relink ${l.name} to ${picked.name}`, l.older_units === true);
   if (!r.ok) {
     if (!same) await host.drop(asset);
     await forgetHandle(link.handle);
