@@ -1200,7 +1200,9 @@ edit that would fail) and records what that run made: the points, curves and con
 ids (`sketch`). An extrude's or fillet's append reads its index picks (an extrude's point picks too) from
 the document as it stands and records the `{curves}` (`profiles`, where those name one region each) or roles
 (`edges`) they name; a `resolution` that rebinds by
-index records the role (`decided` on the resolution entry), one that answers an Offset Plane's lost base plane with a flat face
+index records the role (`decided` on the resolution entry); a fillet's or chamfer's append, and a rebind of its edge, also
+records how each picked edge lies among those that share its name (`edge_places`, `src/ops/edgePlaces.ts`, 2026-12-30), and
+a replay finds the edge by that when an edit has numbered them anew; one that answers an Offset Plane's lost base plane with a flat face
 records that the plane starts at the face's centre (`centred`; an answer without it, from before 2026-12-27, starts at the
 world origin laid onto the face), and one that puts a sketch on a plane or
 face of another component records there where that component stands (`placement`, instead of the one the
@@ -1225,8 +1227,9 @@ The rules that follow:
   recorded regions or nothing instead of the `"nested"` rule (a log written before 2026-11-16): that
   step decides afresh and records the rule, which Open and replay never do (2026-11-22); a fillet's
   picks it already had keep the edges they recorded (or the edge a rebind answering them names), they are checked as such, and only new index picks are read as the
-  document stands. The edit dialogs show what the picks mean (`picks` on the folded steps): the
-  fillet dialog sends its picks back as they are, the extrude dialog sends each region by the pick that
+  document stands (with `current_names`, or in answer to a conflict, every pick is read as the edges are named now,
+  2026-12-30). The edit dialogs show what the picks mean (`picks` on the folded steps): the
+  fillet dialog sends each pick by the name its edge has now, with `current_names`, the extrude dialog sends each region by the pick that
   names it alone (its `{curves}`, or a `{point}` inside it where another region has the same curves), and an extrude of
   `"all"` profiles or an `{all}` fillet goes back as `"all"` or `{all}` until a pick or a clear changes the selection
   (2026-11-22); OK commits only once the preview of the current fields on the current design

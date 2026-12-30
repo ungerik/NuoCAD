@@ -109,12 +109,93 @@ describe.each(BLENDS)("%s of an edge an edit cuts in pieces", (command, size, pe
     expectVolume(ops, b, SHARP - 180 - 28 * perMm);
   });
 
+  it("asks when the piece that was picked is cut away whole", () => {
+    const { ops, cut } = plate(), b = blend(ops, cut);
+    run(ops, "sketch.edit", { sketch: ops.getState().steps.find((x) => x.command === "sketch.create")!.stepId });
+    run(ops, "sketch.rectangle.two_point", { p0: [21, -5], p1: [42, 35] });
+    run(ops, "sketch.finish", {});
+    for (const o of [ops, reopened(ops)]) {
+      expect(step(o, b)).toMatchObject({ status: "conflict", error: expect.stringContaining("may be another edge than the one picked") });
+      expect(total(o)).toBeCloseTo(12_000 - 22 * 90, 6);
+    }
+  });
+
   it("leaves a design saved without the record as it was", () => {
     const { ops, cut } = plate(), b = blend(ops, cut), old = unmarked(ops);
     expect(decidedOf(old, b)?.["edge_places"]).toBeUndefined();
     slots(old, 6);
     expectVolume(old, b, SHARP - 180 - 10 * perMm);
     expect(step(old, b).edges).toBeUndefined();
+  });
+});
+
+/** An amend of a blend whose first pick's name has gone to another piece. */
+describe("an amend that names a blend's edges", () => {
+  /** A fillet right of its slot, then a second slot on the left: `was` is the name picked, which the middle piece has now. */
+  const moved = () => {
+    const { ops, cut } = plate(), was = pick(ops, cut, [31, 30, 10]), b = run(ops, "solid.fillet", { edges: [was], radius: 2 }).feature!;
+    slots(ops, 6);
+    expect(pick(ops, cut, [13, 30, 10])).toEqual(was);
+    return { ops, cut, was, now: pick(ops, cut, [31, 30, 10]), b };
+  };
+  const off = (mm: number) => SHARP - 180 - mm * BLENDS[1][2];
+
+  it("keeps the recorded edge for its old name and says so, and takes the other with current_names", () => {
+    const { ops, was, b } = moved();
+    const kept = must(ops.amend(b, { edges: [was], radius: 2 }, meta(ops, "the same edge")));
+    expect(kept.warnings).toEqual([expect.stringMatching(/^\/params\/edges: .* is the edge step .* recorded, now called .*; another edge has the name .* now/)]);
+    expectVolume(ops, b, off(18));
+    const taken = must(ops.amend(b, { edges: [was] }, meta(ops, "the middle one"), { current_names: true }));
+    expect(taken.warnings).toEqual([]);
+    expectVolume(ops, b, off(10));
+    // It is the middle piece's from now on.
+    run(ops, "parameters.change", { name: "at", expression: "20 mm" });
+    expectVolume(ops, b, off(12));
+  });
+
+  it("keeps its edge under the name it has now, as the dialog sends it, and takes the middle one beside it", () => {
+    const { ops, now, b } = moved();
+    must(ops.amend(b, { edges: [now], radius: 1 }, meta(ops, "smaller"), { current_names: true }));
+    expectVolume(ops, b, SHARP - 180 - (18 * BLENDS[1][2]) / 4);
+    for (const options of [{}, { current_names: true }]) {
+      const m = moved();
+      must(m.ops.amend(m.b, { edges: [m.now, m.was] }, meta(m.ops, "both"), options));
+      expectVolume(m.ops, m.b, off(28));
+    }
+  });
+
+  it("answers the question which edge it was, and an older answer holds no more", () => {
+    const { ops, cut } = plate(), was = pick(ops, cut, [31, 30, 10]), b = run(ops, "solid.fillet", { edges: [was], radius: 2 }).feature!;
+    slots(ops, 36);
+    run(ops, "parameters.change", { name: "at", expression: "30 mm" });
+    const named = step(ops, cut).topology!.edges.find((e) => e.role === was.role)!.midpoint[0], mm = named < 20 ? 30 : 2;
+    const { conflictKey } = step(ops, b).conflict!, others = [15, 35, 39].filter((x) => Math.abs(x - named) > 1e-3);
+    must(ops.resolve(conflictKey, { rebind: pick(ops, cut, [others[0]!, 30, 10]) }, meta(ops, "another one")));
+    const answered = others[0] === 15 ? 30 : 2;
+    expectVolume(ops, b, off(answered));
+    // The name alone still means the answer; as names are now, it is the edge that has it.
+    must(ops.amend(b, { edges: [was] }, meta(ops, "as answered")));
+    expectVolume(ops, b, off(answered));
+    must(ops.amend(b, { edges: [was] }, meta(ops, "that name"), { current_names: true }));
+    expectVolume(ops, b, off(mm));
+  });
+
+  it("answers it by the name alone", () => {
+    const { ops, cut } = plate(), was = pick(ops, cut, [31, 30, 10]), b = run(ops, "solid.fillet", { edges: [was], radius: 2 }).feature!;
+    slots(ops, 36);
+    run(ops, "parameters.change", { name: "at", expression: "30 mm" });
+    expect(step(ops, b).status).toBe("conflict");
+    const mm = step(ops, cut).topology!.edges.find((e) => e.role === was.role)!.midpoint[0] < 20 ? 30 : 2;
+    must(ops.amend(b, { edges: [was] }, meta(ops, "the one of that name")));
+    expectVolume(ops, b, off(mm));
+  });
+
+  it("records how an edge of an older design lies when the list is sent anew", () => {
+    const { ops, cut } = plate(), first = pick(ops, cut, [31, 30, 10]), b = run(ops, "solid.fillet", { edges: [first], radius: 2 }).feature!;
+    const old = unmarked(ops);
+    must(old.amend(b, { edges: [first, pick(old, cut, [31, 0, 10])] }, meta(old, "the other side too")));
+    slots(old, 6);
+    expectVolume(old, b, off(36));
   });
 });
 

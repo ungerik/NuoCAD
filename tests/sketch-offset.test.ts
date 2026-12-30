@@ -1081,6 +1081,22 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
     expectClose(at(view(old), "p6"), [-38.6, -27.6], 1e-9);
     expectClose(gaps(old), Array(8).fill(4), 1e-9);
   });
+
+  it("replays an offset landed before that, without the mark, as refused where an earlier edit made the corner", () => {
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [-39, -34], p1: [39, 34], radius: 6 }, meta(ops, "a rounded rectangle")));
+    const free = view(ops).constraints.filter(({ kind: k }) => (k.kind === "vertical" && k.curve === "l2") || (k.kind === "tangent" && k.a === "l1" && k.b === "a1")).map((c) => c.id);
+    must(ops.sketch.delete({ entities: free }, meta(ops, "let a corner go")));
+    // Held where it is, so the outline is still rounded all round when it is offset.
+    const height = must(ops.sketch.dimension({ entities: ["origin", "p6"], type: "distance_y", value: 28 }, meta(ops, "the arc's end stays")));
+    const offset = must(ops.sketch.offset({ curves: ["l1"], distance: 4, side: [100, 100] }, meta(ops, "4 out")));
+    const statusOf = (o: PilotCadOps) => o.getState().steps.find((x) => x.stepId === offset.feature)!.status;
+    expect(view(ops).offsets![0]!.roles).toBeDefined();
+    must(ops.amend(height.feature, { value: 27.6 }, meta(ops, "a corner")));
+    expect(statusOf(ops)).toBe("ok");
+    expect(statusOf(reopened(ops))).toBe("ok");
+    expect(statusOf(reopened(ops, "corners"))).toBe("failed");
+  });
 });
 
 describe("pre-landing review fixes", () => {

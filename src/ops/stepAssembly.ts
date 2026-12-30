@@ -248,10 +248,14 @@ const STRUCTURE = new Set([
 ]);
 export const SOLIDS = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL"]);
 
+const HEAD = /^\s*(?:\/\*[\s\S]*?\*\/\s*)*#(\d+)\s*=\s*(\(|[A-Za-z_][A-Za-z0-9_]*)/;
+const HEAD_WITH_COMMENTS = /^\s*(?:\/\*[\s\S]*?\*\/\s*)*#(\d+)\s*(?:\/\*[\s\S]*?\*\/\s*)*=\s*(?:\/\*[\s\S]*?\*\/\s*)*(\(|[A-Za-z_][A-Za-z0-9_]*)/;
+
 /** Calls `visit` for each instance of the DATA section whose head `want` takes (a simple instance's type, or "(" for a
  *  complex one), parsed, with the stretch of the text it takes, up to its `;`. Strings and comments are skipped as the
- *  standard has them; linear in the text. */
-export function scan(text: string, want: (id: number, head: string, body: () => string) => boolean, visit: (id: number, inst: Instance, start: number, end: number) => void): void {
+ *  standard has them; linear in the text. `inner`: an instance with a comment between its number and its type counts
+ *  too, which an assembly is read without. */
+export function scan(text: string, want: (id: number, head: string, body: () => string) => boolean, visit: (id: number, inst: Instance, start: number, end: number) => void, inner = false): void {
   const n = text.length;
   let i = text.search(/\bDATA\s*;/);
   if (i < 0) return;
@@ -271,7 +275,7 @@ export function scan(text: string, want: (id: number, head: string, body: () => 
       continue;
     }
     if (c === 0x3b) {
-      const head = /^\s*(?:\/\*[\s\S]*?\*\/\s*)*#(\d+)\s*=\s*(\(|[A-Za-z_][A-Za-z0-9_]*)/.exec(text.slice(start, Math.min(i, start + 400)));
+      const head = (inner ? HEAD_WITH_COMMENTS : HEAD).exec(text.slice(start, Math.min(i, start + 400)));
       if (head) {
         const id = Number(head[1]);
         const type = head[2]!.toUpperCase();

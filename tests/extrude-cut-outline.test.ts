@@ -67,6 +67,15 @@ function plate(more: Call[] = []) {
 }
 
 describe("a picked region whose outline is cut later (#41105)", () => {
+  it.each([0.5, 0.1, 0.02, 0.01, 0.005, 0.001])("keeps the hole where it overlaps the edge by only %s mm", (over) => {
+    const { ops } = plate();
+    must(ops.execute("parameters.change", { name: "X", expression: `${40 + 4 - over} mm` }, meta(ops, "over the edge")));
+    expect(extrude(ops).status, extrude(ops).error).toBe("ok");
+    // To a tenth of what the overlap takes away.
+    const sliver = 10 * holeInside(over - 4);
+    expect(Math.abs(total(ops) - (8000 - sliver))).toBeLessThan(sliver / 10);
+  });
+
   it("keeps a hole that moves over the edge out, as a notch, and says so while it does", () => {
     const { ops, step } = plate();
     expect(picksOf(ops, step)).toEqual([{ curves: ["l1", "l2", "l3", "l4"], holes: [["c1"]] }]);

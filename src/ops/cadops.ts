@@ -82,7 +82,7 @@ import { MATCH_KEEPS_CUTS, MATCH_KEEPS_FACES, namesFaces, patchDecision, recorde
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, MITRED, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
-import { EDGE_PLACES, movedPlaces, recordedPlaces } from "./edgePlaces.js";
+import { EDGE_PLACES, EDGES_NOW, movedPlaces, placeFor, recordedPlaces } from "./edgePlaces.js";
 import { FILLET_KEYS, fullRoundError, isFullRound, type SolidFilletParams } from "./fullRound.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
@@ -1062,8 +1062,9 @@ export interface CadOps {
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
   read(id: string, params?: unknown): Result<unknown>;
-  /** `current_names`: the body names in `params` are the ones the bodies have now. Without it a name the step recorded
-   *  keeps the body it recorded, also after another body took the name (the result warns of it). */
+  /** `current_names`: the names of bodies, and of a fillet's or chamfer's edges, in `params` are the ones they have now.
+   *  Without it a name the step recorded keeps the body or edge it recorded, also after another took the name (the result
+   *  warns of it). */
   amend(stepId: string, params: Record<string, unknown>, meta: Meta, options?: AmendOptions): Result<OpResult>;
   /** `weaken`: why a requirement that is not met is retracted (requirements.ts); refused without it. */
   retract(stepId: string, meta: Meta, weaken?: { reason: string }): Result<OpResult>;
@@ -1502,6 +1503,8 @@ export class PilotCadOps implements CadOps {
   private rawFolded: Folded | null = null;
   /** The step being amended by its bodies' current names (withBodyNames): the view of the log shows it under them. */
   private namedNow: string | null = null;
+  /** The fillet or chamfer being amended by its edges' current names (withEdgeNames): the view of the log shows it so. */
+  private edgesNow: string | null = null;
   /** The change the entries appended now belong to (a batch, an extension step), tagged on each entry (EntryMeta.unit). */
   private unit: string | null = null;
   /** The extension step and local name the op appended now is generated for (an extension step's build). */
@@ -3646,6 +3649,7 @@ export class PilotCadOps implements CadOps {
       const show = <S extends FoldedStep | FoldedRequirement>(s: S): S => (s.stepId === this.namedNow ? this.withNamesNow(s) : s);
       f = { ...f, steps: f.steps.map(show), ...(f.requirements ? { requirements: f.requirements.map(show) } : {}) };
     }
+    if (this.edgesNow !== null) f = { ...f, steps: f.steps.map((s) => (s.stepId === this.edgesNow ? this.withEdgesNow(s) : s)) };
     let lookup: Lookup | undefined;
     let changed = false;
     const steps = f.steps.map((s) => {
@@ -5045,7 +5049,7 @@ export class PilotCadOps implements CadOps {
           let mirrored = suffixedName(name, " (mirror)").trim();
           const taken = this.namesHeld();
           for (let k = 2; taken.has(mirrored); k++) mirrored = suffixedName(name, ` (mirror ${k})`).trim();
-          last = this.appendOp("component.mirror.body", { source: b.maker, axis, name: mirrored }, next(`${meta.intent} (${name})`), this.mintStep(), undefined, comp);
+          last = this.appendOp("component.mirror.body", { source: b.maker, axis, name: mirrored }, next(`${meta.intent} (${name})`), this.mintStep(), this.copyLeftOut(b.maker), comp);
           if (!last.ok) return last;
           const failed = last.value.evaluation.status === "failed" ? last.value.evaluation.error : undefined;
           if (failed) return fail(evaluationFailed(last.value.feature, "component.mirror.body", failed.what));
@@ -5079,7 +5083,7 @@ export class PilotCadOps implements CadOps {
     if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
     if (![...this.state.bodies.values()].some((b) => b.maker === params["source"])) return fail(occurrenceRefused(id, "/source", `no body made by step ${String(params["source"])}`, params["source"]));
     if (this.namesHeld().has(String(params["name"]).trim())) return fail(occurrenceRefused(id, "/name", `a body named ${String(params["name"])} exists already`, params["name"]));
-    return this.appendOp(id, { ...params, name: String(params["name"]).trim() }, meta);
+    return this.appendOp(id, { ...params, name: String(params["name"]).trim() }, meta, this.mintStep(), this.copyLeftOut(params["source"]));
   }
 
   private renameComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -6158,6 +6162,45 @@ export class PilotCadOps implements CadOps {
     }
   }
 
+  /** Runs an amend that sends a fillet's or a chamfer's edges. With `current` they are named as they are now. Without it a
+   *  name the step recorded keeps its edge, and the result says where another edge has that name now; but they are named as
+   *  they are now too where nothing else can be meant: the step asks which edge it was (a conflict), or the list holds a
+   *  recorded name beside the one its edge has now. */
+  private withEdgeNames(stepId: string, params: Record<string, unknown>, current: boolean, run: () => Result<OpResult>): Result<OpResult> {
+    const step = this.folded.steps.find((s) => s.stepId === stepId), sent = params !== null && typeof params === "object" ? parseFilletEdges(params["edges"]) : null;
+    const held = step && EDGE_BLENDS.has(step.command) && !isFullRound(step.command, step.params) ? parseFilletEdges(step.params["edges"]) : null;
+    if (!step || !sent || sent.all || !held || held.all || sent.refs.length > MAX_FILLET_REFS) return run();
+    const names = new Set(sent.refs.map((r) => canonical(r)));
+    const shown = this.meantFilletRefs(step, held.refs);
+    const other = held.refs.flatMap((ref, i) => (ref.role !== undefined && names.has(canonical(ref)) && canonical(ref) !== canonical(shown[i]!) ? [{ ref, now: shown[i]! }] : []));
+    const asked = this.state.steps.find((s) => s.stepId === stepId)?.status === "conflict";
+    if (!current && !asked && !other.some(({ now }) => names.has(canonical(now)))) {
+      const kept = other.flatMap(({ ref, now }) => (this.replayer.edgePlaceOf(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${now.role ?? now.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : []));
+      const r = run();
+      return r.ok && kept.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...kept] }) : r;
+    }
+    const outer = this.edgesNow;
+    this.edgesNow = stepId;
+    this.folded = this.evaluatedView(this.folded);
+    try {
+      return run();
+    } finally {
+      this.edgesNow = outer;
+      if (this.rawFolded !== null) this.folded = this.evaluatedView(this.rawFolded);
+    }
+  }
+
+  /** A fillet's or a chamfer's `step` with its edges under the names they have now, each with how it lies now. */
+  private withEdgesNow(step: FoldedStep): FoldedStep {
+    const held = parseFilletEdges(step.params["edges"]);
+    if (!held || held.all) return step;
+    const edges = this.meantFilletRefs(step, held.refs), was = recordedPlaces(step.decided, held.refs.length);
+    const places = edges.map((r, i) => this.replayer.edgePlaceOf(this.state, r) ?? placeFor(r, was[i]) ?? null);
+    const { edges: _edges, [EDGE_PLACES]: _places, ...decided } = step.decided ?? {};
+    void _edges, void _places;
+    return { ...step, params: { ...step.params, edges }, decided: { ...decided, [EDGES_NOW]: true, ...(places.some((x) => x !== null) ? { [EDGE_PLACES]: places } : {}) } };
+  }
+
   /** The name the body `maker` made has now, or had when a later step took it; `fallback` for a body no step records. A
    *  body its step makes no more (deleted, with its component or alone, failed, a cut now) whose name another body has is
    *  shown as gone, so the name means that other body. */
@@ -6232,7 +6275,7 @@ export class PilotCadOps implements CadOps {
 
   amend(stepId: string, params: Record<string, unknown>, meta: Meta, options: AmendOptions = {}): Result<OpResult> {
     const current = options.current_names === true;
-    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withBodyNames(stepId, params, current, (params) => {
+    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withEdgeNames(stepId, params, current, () => this.withBodyNames(stepId, params, current, (params) => {
       const requirement = this.liveRequirement(stepId);
       if (requirement) return this.amendRequirement(commandOf(requirement.check), stepId, params, meta);
       const target = this.liveStep("amend", stepId);
@@ -6485,7 +6528,7 @@ export class PilotCadOps implements CadOps {
         }
         return this.appendEntry(entry(kept), meta, stepId);
       }, stepId, base);
-    }));
+    })));
   }
 
   retract(stepId: string, meta: Meta, weaken?: { reason: string }): Result<OpResult> {
@@ -7357,12 +7400,6 @@ export class PilotCadOps implements CadOps {
     return !followed(false) && followed(true);
   }
 
-  /** Whether an import with `params` reads its file's units as builds before upstream's #40672 did, where that gives its
-   *  bodies another size. */
-  private readsOldUnits(params: Readonly<Record<string, unknown>>): boolean {
-    return params["complex_unit_factors"] !== true && this.replayer.unitsRead(String(params["path"])) === "shapes";
-  }
-
   /** The body names in use outside the import `owner`'s own live body steps (an amend renames its own bodies freely). */
   private namesTakenOutside(owner: string): Set<string> {
     // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
@@ -7708,7 +7745,7 @@ export class PilotCadOps implements CadOps {
       const name = this.componentNameOf(comp);
       // How the update reads the units. An import that reads them as it did before goes on so where it is asked to and its
       // new file has such a unit too; a file without one reads the same either way.
-      const asked = u.extra?.["complex_unit_factors"], older = this.readsOldUnits(saved);
+      const asked = u.extra?.["complex_unit_factors"], older = this.replayer.readsOldUnits(saved);
       const said = warnings.length;
       const kept = keepUnits && (u.path === saved.path ? saved.complex_unit_factors !== true : older && this.replayer.unitsRead(u.path) === "shapes");
       const factors = asked !== undefined ? asked === true : !kept;
@@ -7828,7 +7865,7 @@ export class PilotCadOps implements CadOps {
       if (!parsed) return null;
       // The file a reference was picked on is read as the step read it before this update, the new one as it reads now.
       const was = file !== undefined ? readBefore.get(stepId) : undefined;
-      return { asset: parsed.asset, solid: parsed.solid, frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z"), factors: !this.readsOldUnits(s.params) };
+      return { asset: parsed.asset, solid: parsed.solid, frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z"), factors: !this.replayer.readsOldUnits(s.params) };
     };
     const changedMatches = (sources: RefSource, look: SourceLookup): Map<string, FaceMatch> | "none" | "unmatched" => {
       // Never rewrite a reference or clearance while another import it depends on is already stale (keeps its conflict).
@@ -8175,7 +8212,8 @@ export class PilotCadOps implements CadOps {
     const command = entry.kind === "op" ? entry.command : held?.command;
     if (command === undefined || !editsSketch(command) || entry.decided?.["corners"] === true) return entry;
     const sketch = entry.params["sketch"] ?? held?.params["sketch"];
-    if (!this.state.sketches.get(String(sketch))?.model.offsets?.some((o) => o.roles)) return entry;
+    const copies = (d: Decided | undefined) => command === "sketch.offset" && (d?.["sketch"] as SketchDecision | undefined)?.offsets?.some((o) => o.roles) === true;
+    if (!this.state.sketches.get(String(sketch))?.model.offsets?.some((o) => o.roles) && !copies(entry.decided) && !copies(held?.decided)) return entry;
     return { ...entry, decided: { ...entry.decided, corners: true } };
   }
 
@@ -9017,14 +9055,19 @@ export class PilotCadOps implements CadOps {
         void _s;
         return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged, step) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
       }
-      case "solid.fillet":
-        return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
+      case "solid.fillet": {
+        const { [EDGES_NOW]: _now, ...decided } = (changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided) ?? {};
+        void _now;
+        const all = { ...decided, ...this.edgesNamedNow(step) };
+        return Object.keys(all).length ? all : undefined;
+      }
       case "solid.chamfer": {
         // How its corners close by default stays as it landed: an edit of an older chamfer does not change its corners.
         const corner = step.decided?.["corner"];
         const from = changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
         const edges = from?.["edges"], places = from?.[EDGE_PLACES];
-        return edges === undefined && corner === undefined && places === undefined ? undefined : { ...(edges === undefined ? {} : { edges }), ...(places === undefined ? {} : { [EDGE_PLACES]: places }), ...(corner === undefined ? {} : { corner }) };
+        const all = { ...(edges === undefined ? {} : { edges }), ...(places === undefined ? {} : { [EDGE_PLACES]: places }), ...(corner === undefined ? {} : { corner }), ...this.edgesNamedNow(step) };
+        return Object.keys(all).length ? all : undefined;
       }
       case "solid.pipe": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
@@ -10046,10 +10089,21 @@ export class PilotCadOps implements CadOps {
     const named = refs.some((r) => r.index !== undefined) ? edgeDecision(refs, (id) => this.edgesOf(id)) : refs;
     const lie = parsed.refs.map((r, i) => {
       const held = kept.get(canonical(r));
-      return held ? held.place : this.replayer.edgePlaceOf(this.state, named?.[i] ?? r);
+      // An edge of a design saved before places were is the one that has its name now.
+      return held?.place ?? (held && was && this.answered(was.stepId, r) ? null : this.replayer.edgePlaceOf(this.state, named?.[i] ?? r));
     });
     const decided = { ...(named && parsed.refs.some((r) => r.index !== undefined) ? { edges: named } : {}), ...(lie.some((x) => x !== null) ? { [EDGE_PLACES]: lie } : {}) };
     return Object.keys(decided).length ? decided : undefined;
+  }
+
+  /** Whether an answered conflict says what the pick `ref` of step `stepId` means. */
+  private answered(stepId: string, ref: EntityRef): boolean {
+    return this.folded.resolutions.has(conflictKey(stepId, ref));
+  }
+
+  /** What an amend by its edges' current names records of that, for the answers the step got before not to hold for them. */
+  private edgesNamedNow(step: FoldedStep): Decided {
+    return this.edgesNow === step.stepId ? { [EDGES_NOW]: true } : {};
   }
 
   /** The edges a fillet's picks mean: a pick the step already had stands for the edge a rebind answering it names, or the
@@ -11289,10 +11343,15 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
-  /** Whether the first body a step names, by its maker, is left out of the mass. */
-  private sourceLeftOut(makers: Decided | undefined): boolean {
-    const first: unknown = Array.isArray(makers?.["bodies"]) ? makers["bodies"][0] : undefined;
-    return typeof first === "string" && !addsMass(this.state.materials, first);
+  /** The body, by its maker, that a copy of the first of a step's bodies is of. */
+  private copiedMaker(makers: Decided | undefined): unknown {
+    return Array.isArray(makers?.["bodies"]) ? makers["bodies"][0] : undefined;
+  }
+
+  /** What a mirrored copy of the body `maker` made records where that body is left out of the mass: the copy stays out too
+   *  (upstream #39806). */
+  private copyLeftOut(maker: unknown): Decided | undefined {
+    return typeof maker === "string" && !addsMass(this.state.materials, maker) ? { left_out: true } : undefined;
   }
 
   /** What a move's or a mirror's bodies mean, recorded when it lands: the step that made each (as removeDecision), and for a
@@ -11304,8 +11363,13 @@ export class PilotCadOps implements CadOps {
   private motionDecision(command: string, params: Record<string, unknown>, comp: string, step?: FoldedStep, grown = false): Decided | undefined {
     const makers = this.removeDecision(params, step);
     const listed = featureIds(command, params);
-    // A mirrored copy of a body left out of the mass stays out too (upstream #39806); one saved before that counts.
-    if (command === "solid.mirror" && !changesInPlace(command, params) && (step ? step.decided?.["left_out"] === true : this.sourceLeftOut(makers))) return { ...makers, left_out: true };
+    // A mirrored copy of a body left out of the mass stays out too; one saved before that counts, for as long as an edit
+    // leaves it a copy of the same body.
+    if (command === "solid.mirror" && !changesInPlace(command, params)) {
+      const same = step && this.copiedMaker(makers) === this.copiedMaker(step.decided);
+      const out = same ? step.decided?.["left_out"] === true : this.copyLeftOut(this.copiedMaker(makers)) !== undefined;
+      if (out) return { ...makers, left_out: true };
+    }
     if (command !== "solid.move" || (!makers && !listed)) return makers;
     const held = new Map<unknown, unknown>();
     const was = step?.decided;

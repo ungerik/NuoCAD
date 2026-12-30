@@ -75,9 +75,10 @@ export function stepUnits(bytes: Uint8Array): StepUnits | null {
       const inst: Instance = raw.map(([t, args]) => [SHORT[t] ?? t, args]);
       units.set(id, inst);
       places.set(id, [start, end]);
-      if (/[a-z]/u.test(text.slice(start, end))) lower.add(id);
+      if (/[a-z]/u.test(text.slice(start, end).replace(/'(?:[^']|'')*'|\/\*[\s\S]*?\*\//gu, ""))) lower.add(id);
       for (const u of refs(record(inst, "GLOBAL_UNIT_ASSIGNED_CONTEXT")?.[0])) assigned.add(u);
     },
+    true,
   );
   /** How many of the SI unit `base` the converted unit `id` is, whether OCCT reads that from the file as it is, and
    *  whether the first record of a factor on the way there is empty. */

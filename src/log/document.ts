@@ -369,7 +369,9 @@ export function foldPath(path: readonly LogEntry[]): Folded {
           // back (a linked file's matching rebinds by the reference's key, step A3a).
           for (const key of [...resolutions.keys()]) {
             const ref = key.startsWith(`${e.stepId}:`) ? refOfConflictKey(key, e.stepId) : null;
-            if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsDatum(steps[i]!.params, ref)) continue;
+            // An amend of a blend that named its edges anew (edgePlaces.ts EDGES_NOW) means none of those answered before.
+            if (e.decided?.["edges_now"] !== true && (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsDatum(steps[i]!.params, ref))) continue;
+            if (!ref) continue;
             resolutions.delete(key);
             resolutionSources.delete(key);
             resolutionMatch.delete(key);

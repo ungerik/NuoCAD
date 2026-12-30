@@ -1293,7 +1293,7 @@ its bytes in the assets, which are content-addressed. So a link is two things th
 | Command | Runs in | What it does |
 |---|---|---|
 | `file.insert_step` `link` | the core, with the host filling the record | as above |
-| `component.links` | a core read, the host adding the file's state | each linked import: `component`, `name`, `step`, `path` (`assets/<sha256>.step`), `file` as stored, optional `relative`, `handle`, and `read_at`, `importer: {format: "step"}`; the host adds `found`, `changed` (the file's SHA-256 against the asset's name), `state` (`missing`, `unreadable`, `not_allowed`, `ambiguous` with both paths, or `needs_permission` in a browser) and `reason`, as upstream's |
+| `component.links` | a core read, the host adding the file's state | each linked import: `component`, `name`, `step`, `path` (`assets/<sha256>.step`), `file` as stored, optional `relative`, `handle`, and `read_at`, `importer: {format: "step"}`; the host adds `found`, `changed` (the file's SHA-256 against the asset's name), `state` (`missing`, `unreadable`, `not_allowed`, `ambiguous` with both paths, or `needs_permission` in a browser) and `reason`, as upstream's; since 2026-12-30 `older_units` marks an import whose file's units an older version read too small |
 | `component.update_links` | the host (a file-io handler in the MCP server, an action in the app) | for `component`, `components` (at most 1,000) or every link: reads the file; one not found or unreadable is in `failed` and keeps its bodies; one whose SHA-256 is its asset's is `unchanged` without being parsed (the asset's name is its hash; upstream parses again); each changed one is added as an asset. Then one call of `component.apply_link_update` with every changed import. Answers upstream's fields and the `report` below |
 | `component.apply_link_update` | the core | `updates: [{step, path, link?, body_index?}]` (1 to 1,000 entries, nullable `link`), assets the host already added: `asset.add` checks pending additions too (so an oversized file can fail individually while other updates proceed), and `apply_link_update` checks the assets the log keeps plus every new one together against the project's limits and refuses the whole update, naming the size it would reach, before writing anything; then matches each import's bodies and faces, old file against new ("Matching bodies and faces"), and writes every amend, resolution and requirement amend it decides in one unit, so one undo restores every import. The batch mutation of today takes registered commands and cannot group `amend` and `resolve` (`src/ops/cadops.ts` batch, `src/runtime/protocol.ts`); this command is the one unit. An agent with assets of its own may call it directly |
 | `component.relink` | the host | another file for a STEP link (decision 57; upstream refuses): `link` changes and, when the bytes differ, `path` with it, through `component.apply_link_update`, so it is matched as an update is |
@@ -2150,8 +2150,9 @@ volume times the density.
   placements. Use `occurrence.properties` for one specific placement. Both omit reference parts within the assembly
   being measured, but include a reference part when you ask for it directly.
 - **Include in Mass** (`body.mass`) excludes a body with `include: false` and restores it with `include: true`.
-  Move and body patterns copy the exclusion at the time they run. As in solidcraft, mirrored bodies, additional
-  pieces of a split, feature patterns and copies of several bodies joined together count by default. If you increase
+  Moves, body patterns and, since 2026-12-30 (upstream #39806), mirrors copy the exclusion at the time they run; mirrors
+  saved before that count. As in solidcraft, additional pieces of a split, feature patterns and copies of several bodies
+  joined together count by default. If you increase
   a pattern's count after excluding its bodies, NuoCAD replays the pattern before the exclusions and can count
   the new copy. Upstream excludes it.
 - **The look** of a material is the last step of `appearance.chain`, after face, body and component.

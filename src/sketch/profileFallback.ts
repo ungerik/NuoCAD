@@ -5,7 +5,7 @@
 // what lay beside it: the step records both with its pick, and this finds the pieces.
 
 import type { SketchCurve, SketchModel } from "./model.js";
-import { findProfiles, inside, interiorPoint, loopPolyline, outerCurves, profileByCurves, type Profile } from "./profiles.js";
+import { findProfiles, insideLoop, interiorPoint, loopPolyline, outerCurves, profileByCurves, type Profile } from "./profiles.js";
 import type { Vec2 } from "../kernel/types.js";
 
 /** A picked region as a step records it: the curves of its outline, those of each hole it had (none: an empty list, which
@@ -89,8 +89,8 @@ function outlinesBeside(m: SketchModel, found: readonly Profile[], picked: reado
   for (const [, ids] of apart.sort(([a], [b]) => (a < b ? -1 : 1))) {
     const loops = alone(m, drawn, ids);
     if (!loops?.length) continue;
-    const rings = loops.map((p) => loopPolyline(p.outer));
-    if (probes.some((q) => q !== null && rings.some((r) => inside(q, r)))) continue;
+    const rings = loops.map((p) => insideLoop(p.outer));
+    if (probes.some((q) => q !== null && rings.some((holds) => holds(q)))) continue;
     if ((curves += ids.length) > MAX_CURVES) return [];
     out.push(ids);
   }
@@ -119,11 +119,11 @@ export function regionPieces(m: SketchModel, found: readonly Profile[], pick: Ke
   if (!loops) return null;
   const hit = profileByCurves(loops.map(outerCurves), curves);
   if (!("index" in hit)) return null;
-  const outline = loopPolyline(loops[hit.index]!.outer);
+  const within = insideLoop(loops[hit.index]!.outer);
   const probes = new Map<number, Vec2>();
   found.forEach((p, i) => {
     const q = probeOf(p);
-    if (q && inside(q, outline)) probes.set(i, q);
+    if (q && within(q)) probes.set(i, q);
   });
   const own = new Set(curves);
   let pieces = joined(found, [...probes.keys()], own);
@@ -136,9 +136,9 @@ export function regionPieces(m: SketchModel, found: readonly Profile[], pick: Ke
     const out = new Set<number>(), by: (readonly string[])[] = [];
     for (const ids of list) {
       if (!ids.some((id) => on.has(id))) continue;
-      const rings = (alone(m, drawn, ids) ?? []).map((p) => loopPolyline(p.outer));
+      const rings = (alone(m, drawn, ids) ?? []).map((p) => insideLoop(p.outer));
       const before = out.size;
-      for (const i of pieces) if (rings.some((r) => inside(probes.get(i)!, r))) out.add(i);
+      for (const i of pieces) if (rings.some((holds) => holds(probes.get(i)!))) out.add(i);
       if (out.size > before) by.push(ids);
     }
     if (out.size >= pieces.length) return [];

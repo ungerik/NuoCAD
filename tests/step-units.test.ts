@@ -80,6 +80,17 @@ describe("a length unit by its conversion factor", () => {
     }
   });
 
+  it("reads past comments: small letters in one say nothing, and one before the type hides nothing", () => {
+    const cube = block([1, 1, 1]);
+    // OCCT reads this factor as it is, so the import needs no mark, and Update Links finds nothing to change.
+    expect(stepUnits(bytes(inches(cube, PLAIN.replace("(LENGTH_MEASURE(", "(/* inch in mm */LENGTH_MEASURE("))))).toBeNull();
+    for (const factor of [`/* inch to mm */ ${COMPLEX}`, COMPLEX.replace("()", "(/* 'none */)")]) {
+      const { ops } = inserted(inches(cube, factor));
+      expect(volumes(ops)[0], factor).toBeCloseTo(INCH3, 6);
+    }
+    expect(volumes(inserted(swap(inches(cube), "#9400=", "#9400 /* a */ = /* b */ ")).ops)[0]).toBeCloseTo(INCH3, 6);
+  });
+
   it("follows a unit converted from a converted one, a foot from an inch", () => {
     const text = inches(block([1, 1, 1]), "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(12.),#9402)", "FOOT", `#9402=( CONVERSION_BASED_UNIT('INCH',#9403) LENGTH_UNIT() NAMED_UNIT(*) );\n#9403=${COMPLEX};\n`);
     expect(volumes(inserted(text).ops)[0]).toBeCloseTo(304.8 ** 3, 3);

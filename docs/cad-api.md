@@ -14,13 +14,13 @@ One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the gene
 filtered by the ledger's `scope` block (601 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: twenty-seven in-scope namespaces in the catalogue (`sketch`,
+- the `CadOps` namespaces: twenty-eight in-scope namespaces in the catalogue (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
-  `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`; since 2026-12-04 the scope is one rule per namespace, porting
+  `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`, `measurement`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
   `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1; `material` is
-  implemented since 2026-12-27; draft
+  implemented since 2026-12-27; `measurement`, new upstream at `ca999a7d`, has no command here yet; draft
   `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly` and `appearance`), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
@@ -305,7 +305,11 @@ copy of a body that a feature made is named as in a pattern of bodies, `<pattern
 A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
-dialogs, which list a step's bodies under their present names, always send it.
+dialogs, which list a step's bodies under their present names, always send it. The same holds for the edges of a
+`solid.fillet` or `solid.chamfer` (2026-12-30), which follow the edge that was picked when an edit cuts it in pieces and
+numbers them anew (`src/ops/edgePlaces.ts`): a name the step recorded keeps its edge, with a warning where another edge has
+that name now, and `current_names: true` reads the names as they are now. They are read so without it too where nothing
+else can be meant: the step is in conflict about its edge, or the list holds a recorded name beside the one its edge has now.
 Where a command takes whole steps (`target_features`, `tool_features`, `body_features`, 2026-12-25), it lists them by step
 id, and the bodies they stand for are worked out at each rebuild, not recorded: a listed step that is gone, failed or has
 no bodies left is a warning, not a conflict, and with nothing left the step fails (`src/ops/featureBodies.ts`,
@@ -317,8 +321,9 @@ length or angle unit that OCCT cannot read by itself (an inch whose conversion f
 converted from an inch) records `complex_unit_factors: true` on `file.insert_step` and on each body's step (2026-12-30,
 upstream #40672, `src/ops/stepUnits.ts`): its shapes and placements have the size the file states. Such an import without
 it was made before and keeps its size, an inch read as 1 mm, on every replay and amend of the same file. `component.links`
-marks it `older_units`, and `component.update_links` gives it its real size, also where its file did not change, unless
-`keep_units: true`.
+marks a linked one `older_units`, and `component.update_links` gives it its real size, also where its file did not change,
+unless `keep_units: true`; `component.relink` keeps the size. An import without a link gets its real size by an
+amend of its `file.insert_step` with `complex_unit_factors: true`.
 A mesh body (`file.import_mesh`, the step `file.insert_mesh` makes per mesh, 2026-12-20) names no faces, edges or
 corners: a pick on it selects the body, and a step that needs a face refuses it until `mesh.convert` makes it a solid.
 That solid (`mesh.convert`, 2026-12-20) names its flat faces `f1`, `f2`… and its edges and corners by their faces, as
@@ -428,9 +433,9 @@ tools rather than one tool per catalogue entry:
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-30 with `--dry-run`
 at the `ca999a7d` pin (no API key was available in the implementation session): 607 tools (601 catalogue
-+ 6 non-catalogue), 252 params schemas (authored, code or registry), 349 of 601 fell
-back to a draft from the params doc (610 params were opaque and carry only a description; every draft
-validates as JSON Schema), 967,293 bytes of serialised tool definitions (940,183 on 2026-12-27 with 245
++ 6 non-catalogue), 255 params schemas (authored, code or registry), 346 of 601 fell
+back to a draft from the params doc (609 params were opaque and carry only a description; every draft
+validates as JSON Schema), 970,366 bytes of serialised tool definitions (940,183 on 2026-12-27 with 245
 params schemas, before the pin moved; 853,671 on 2026-12-25 with 211 params
 schemas, before `material.*` and the rest of `construct.*`; 849,999 earlier that day with 209 params
 schemas, before `solid.rib` and `solid.web`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
@@ -761,6 +766,12 @@ again after a WebAssembly trap (the change that crashed it is tried once more, t
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-12-30, solidcraft `ca999a7d` (following upstream #40156, #36298 and #39806; ledger rows `solid.split_body`,
+  `surface.match` and `solid.mirror`): three defaults changed, for new steps only. Split Body without `keep_name_at`
+  leaves the body's name on the largest piece, where the piece on the plane's front side had it. Surface Match keeps the
+  sheet's other faces (`keep_other_faces: false` leaves the rebuilt face alone, as before). A mirrored copy of a body left
+  out of the mass (`body.mass`, `include: false`) is left out too, where it counted. A saved step records none of the three
+  and keeps its result, also when it is amended, but for a mirror amended to copy another body.
 - 2026-12-25, solidcraft `0b976da3` (following upstream #28499 and #33947; ledger row `parameters.change`): a
   parameter change that a sketch cannot take is refused and every value stays as it was, also in a batch and an
   import. A sketch cannot take a change that leaves its constraints in conflict, turns a length negative or shrinks a

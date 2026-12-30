@@ -12,6 +12,10 @@ import { applyDir, applyPoint, type Mat34 } from "../geom/placement.js";
  *  A step saved without it takes the edge that has the name now. */
 export const EDGE_PLACES = "edge_places";
 
+/** The `decided` key of an amend that named the edges as they were called then: a conflict answered before it asked about
+ *  edges the step named otherwise, so its answer holds no more (document.ts foldPath). */
+export const EDGES_NOW = "edges_now";
+
 /** How a picked edge lay in the body as its step built it. */
 export interface EdgePlace {
   /** The name it had: a reference that a rebind or a copy gave another name is not this edge. */
@@ -75,9 +79,10 @@ export function edgePlace(role: string, mates: readonly EdgeMate[], at: number):
 /** Which of the edges that share the picked one's name now is the one picked; null when that can't be told. `on` says whether
  *  an edge runs through the point the picked one had its middle at. */
 export function edgeMeant(place: EdgePlace, mates: readonly EdgeMate[], on: (at: number) => boolean): number | null {
-  if (mates.length === 1) return 0;
   const by = place.by ?? [], not = place.not ?? [];
   const all = mates.map((_, k) => k), shares = (k: number) => by.some((x) => mates[k]!.ends.has(x)), beside = (k: number) => not.some((x) => mates[k]!.ends.has(x));
+  // The only one left may be another than the one picked: that one can be cut away whole.
+  if (mates.length === 1) return place.of === 1 || shares(0) || !beside(0) || on(0) ? 0 : null;
   // Ending at every face it ended at and at none only others did; else at one of them, or, a piece later cuts left in the
   // middle, at none of either.
   const whole = by.length ? all.filter((k) => by.every((x) => mates[k]!.ends.has(x)) && !beside(k)) : [];

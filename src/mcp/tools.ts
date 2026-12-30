@@ -572,7 +572,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       description: "Change the params of a step already in the design (an Edit Feature): the steps after it rebuild.",
       inputSchema: {
         type: "object",
-        properties: { step_id: { type: "string", description: "The step's id (get_state)" }, params: { type: "object", description: "The params to change" }, current_names: { type: "boolean", description: "Read body names in params as the bodies are called now. Default: a name the step recorded keeps its body, even if another body took the name" }, ...META_PROPERTIES },
+        properties: { step_id: { type: "string", description: "The step's id (get_state)" }, params: { type: "object", description: "The params to change" }, current_names: { type: "boolean", description: "Read body names, and a fillet's or chamfer's edge names, in params as they are now. Default: a name the step recorded keeps its body or edge, even if another took the name" }, ...META_PROPERTIES },
         required: ["step_id", "params", "intent", "expected_revision"],
         additionalProperties: false,
       },

@@ -478,6 +478,33 @@ describe("mass and centre of mass", () => {
     expect(props(reopened(ops)).left_out).toHaveLength(3);
   });
 
+  it("asks again whether a mirrored copy counts when an edit makes it a copy of another body", () => {
+    const ops = design();
+    cube(ops, "Cable");
+    cube(ops, "Block", 20);
+    run(ops, "body.mass", { body: "Cable", include: false });
+    const copy = run(ops, "solid.mirror", { bodies: ["Block"], plane: "YZ", name: "Other" }).feature!, left = () => props(ops).left_out ?? [];
+    expect(left()).toEqual(["Cable"]);
+    must(ops.amend(copy, { bodies: ["Cable"] }, meta(ops, "the cable instead")));
+    expect(left()).toEqual(["Cable", "Other"]);
+    must(ops.amend(copy, { bodies: ["Block"] }, meta(ops, "back")));
+    expect(left()).toEqual(["Cable"]);
+  });
+
+  it("leaves the opposite hand of a body left out of the mass out too, but not in a design saved before", () => {
+    const ops = design();
+    part(ops, "Arm");
+    cube(ops, "Cable");
+    cube(ops, "Link", 20);
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "body.mass", { body: "Cable", include: false });
+    run(ops, "component.mirror", { components: ["Arm"], plane: "YZ", as: "opposite_hand" });
+    for (const o of [ops, reopened(ops)]) expect(props(o).left_out).toHaveLength(2);
+    const old = reopened(ops, { edit: (text) => text.replaceAll('"decided":{"left_out":true},', "").replaceAll(',"decided":{"left_out":true}', "") });
+    expect(old.entries()).not.toEqual(ops.entries());
+    expect(props(old).left_out).toEqual(["Cable"]);
+  });
+
   it("leaves out joined copies of one body left out, but not those of several joined, nor a pattern of features (upstream)", () => {
     const two = (more: Record<string, unknown>, ...bodies: string[]) => {
       const ops = design();

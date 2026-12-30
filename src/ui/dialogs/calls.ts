@@ -3,7 +3,7 @@
 
 import type { BodyView, OpCall } from "../../runtime/protocol";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
-import type { Dialog, ExtrudeTo } from "../store";
+import type { Dialog, EdgePick, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
@@ -633,12 +633,15 @@ export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | str
   // An {all} fillet's edges left alone go back as {all}: it keeps rounding every edge of its body.
   if (d.editing && d.all !== undefined) return { op: "amend", stepId: d.editing, params: { edges: { all: d.all }, radius } };
   if (!d.edges.length) return "select edges first";
-  const edges = d.edges.map((e) => e.ref);
+  const edges = d.edges.map(edgeNow);
   // An edit that turned a full round into a round of edges.
   if (d.editing) return { op: "amend", stepId: d.editing, params: { ...(d.faces ? { type: null, faces: null } : {}), edges, radius } };
   // The protocol's fillet radius is typed a number; the core takes an expression's text there too (exprFields.ts).
   return { op: "solid.fillet", params: { edges, radius } };
 }
+
+/** An edge picked, by the name it has now: the app's amends are read so (store.ts asShown). */
+const edgeNow = (e: EdgePick): EdgePick["ref"] => e.match ?? e.ref;
 
 /** Chamfer Type's choices, as upstream names them. */
 export const CHAMFER_TYPES: Readonly<Record<Extract<Dialog, { kind: "chamfer" }>["size"], string>> = { equal: "Equal Distance", two: "Two Distances", angle: "Distance and Angle" };
@@ -673,7 +676,7 @@ export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | s
   if (corner !== (d.cornerWas === "flat" ? "chamfer" : (d.cornerWas ?? "mitre"))) sizes["corner"] = corner;
   if (d.all === undefined && !d.edges.length) return "select edges first";
   // An {all} chamfer's edges left alone go back as {all}, as a fillet's.
-  const edges = d.all !== undefined ? { all: d.all } : d.edges.map((e) => e.ref);
+  const edges = d.all !== undefined ? { all: d.all } : d.edges.map(edgeNow);
   if (d.editing) return { op: "amend", stepId: d.editing, params: { edges, distance2: null, angle: null, flip: null, ...sizes } };
   return { op: "execute", id: "solid.chamfer", params: { edges, ...sizes } };
 }

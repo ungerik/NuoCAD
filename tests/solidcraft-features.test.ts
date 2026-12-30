@@ -356,12 +356,12 @@ describe("where things stand", () => {
     expect(split.volumes).toEqual({ Q: expect.closeTo(495, 6), "Q (1)": expect.closeTo(495, 6) });
     expect(at(split)).toEqual({ Q: "Arm", "Q (1)": "Arm" });
     // The thin piece the plane faces has the name in a file saved before solidcraft 0.77, whatever the sizes; since then the
-    // file says which piece has it (#40156).
+    // file says which piece has it (#40156), or that none was recorded: the largest.
     const thin = (over: Record<string, unknown>) => converted(documentOf([Q, { id: 2, type: "split", name: "Split", body: "Q", plane: { type: "offset", base: XY, distance: "8" }, body_names: ["Q (1)"], ...over }], places));
-    const [older, newer, first] = [await thin({}), await thin({ name_kept_by: [[1, "piece:1"]] }), await thin({ name_kept_by: [[1, "piece:0"]] })];
+    const [older, newer, first, empty] = [await thin({}), await thin({ name_kept_by: [[1, "piece:1"]] }), await thin({ name_kept_by: [[1, "piece:0"]] }), await thin({ name_kept_by: [] })];
     for (const r of [older, first]) expect(r.volumes).toEqual({ Q: expect.closeTo(200, 6), "Q (1)": expect.closeTo(800, 6) });
-    expect(newer.volumes).toEqual({ Q: expect.closeTo(800, 6), "Q (1)": expect.closeTo(200, 6) });
-    for (const r of [older, newer, first]) expect(at(r)).toEqual({ Q: "Arm", "Q (1)": "Arm" });
+    for (const r of [newer, empty]) expect(r.volumes).toEqual({ Q: expect.closeTo(800, 6), "Q (1)": expect.closeTo(200, 6) });
+    for (const r of [older, newer, first, empty]) expect(at(r)).toEqual({ Q: "Arm", "Q (1)": "Arm" });
     const again = await converted(documentOf([Q, { id: 2, type: "body_transfer", name: "Move", bodies: ["Q"], to: 2 }, shave(3, "*component:2")], places));
     expect(again.volumes).toEqual({ Q: expect.closeTo(900, 6) });
     expect(at(again)).toEqual({ Q: "Leg" });

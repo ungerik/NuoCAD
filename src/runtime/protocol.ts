@@ -33,7 +33,7 @@ export type OpCall =
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
   /** Several mutations as one change (docs/cad-api.md §5): all land, or none. */
   | { readonly op: "batch"; readonly steps: readonly BatchStep[] }
-  /** `current_names`: the body names in `params` are the ones the bodies have now (cadops.ts amend). */
+  /** `current_names`: the names of bodies, and of a blend's edges, in `params` are the ones they have now (cadops.ts amend). */
   | { readonly op: "amend"; readonly stepId: string; readonly params: Record<string, unknown>; readonly current_names?: boolean }
   | { readonly op: "retract"; readonly stepId: string; readonly weaken?: { readonly reason: string } }
   | { readonly op: "resolve"; readonly conflictKey: string; readonly choice: ResolutionChoice }

@@ -63,7 +63,7 @@ export interface ReadContext {
     | "outlineMesh"
     | "stepText"
     | "meshFile"
-    | "unitsRead"
+    | "readsOldUnits"
     | "meshSolid"
     | "solveSketch"
     | "distanceBetween"

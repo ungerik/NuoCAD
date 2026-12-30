@@ -1599,8 +1599,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
-  (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 339 units once each: 310 commands and 29 features (upstream's `FeatureKind`, a feature's record in
+  (`docs/solidcraft-port-ledger.json`, pin `ca999a7d`, 2026-12-30) marks `not_started`, grouped by feature. The
+  table lists all 359 units once each: 329 commands and 30 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1630,13 +1630,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | CAM | `solid.cam` | 1 | — | — |
 | Loft handles | `solid.loft.handles`, `surface.loft.handles` | 2 | — | — |
 | Repair a body | `body.repair`, `Repair` (feature) | 2 | — | — |
-| Body commands | `body.rename`, `body.remove_history`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces` | 6 | — | — |
+| Body commands | `body.rename`, `body.remove_history`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces`, `body.visual_style`, `view.body_styles` | 8 | — | — |
 | Solid Sweep: carry a body along a path, slide, turn or screw | `solid.solid_sweep`, `SolidSweep` (feature) | 2 | — | P3 |
 | Convert a fillet to a chamfer and back | `solid.convert_blend` | 1 | — | — |
 | **Surfaces and meshes** | | | | |
 | Surface midsurface, morph, rebuild, offset curve | `surface.midsurface`, `surface.midsurface_analyze`, `SurfaceMidsurface` (feature), `surface.morph`, `SurfaceMorph` (feature), `surface.rebuild`, `SurfaceRebuild` (feature), `surface.offset_curve` | 8 | — | — |
 | Inset Surface, Surface From Net, Edit Face | `surface.inset`, `SurfaceInset` (feature), `surface.from_net`, `SurfaceFromNet` (feature), `surface.edit_face`, `EditFace` (feature) | 6 | — | — |
 | Mesh reduce and section stack | `mesh.reduce`, `MeshReduce` (feature), `mesh.section_stack` | 3 | — | — |
+| Convert to NURBS | `surface.convert_to_nurbs`, `SurfaceConvertToNurbs` (feature) | 2 | — | — |
 | **Sketch** | | | | |
 | Construction lines and centerlines | `sketch.construction_line`, `sketch.construction_line.angle`, `sketch.construction_line.bisector`, `sketch.construction_line.horizontal`, `sketch.construction_line.parallel`, `sketch.construction_line.perpendicular`, `sketch.construction_line.tangent_at`, `sketch.construction_line.tangent_external`, `sketch.construction_line.tangent_two`, `sketch.construction_line.vertical`, `sketch.centerline`, `sketch.infinite`, `sketch.crosshairs` | 13 | — | — |
 | More curve tools | `sketch.blend_curve`, `sketch.blend_curve3d`, `sketch.conic`, `sketch.equation_curve`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile`, `sketch.helix` | 13 | — | — |
@@ -1645,7 +1646,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Curves from 3D geometry | `sketch.auto_project`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.project_to_surface`, `sketch.fit_curves_to_section`, `sketch.references`, `sketch.update_references` | 7 | — | — |
 | Links to projected geometry | `sketch.freeze_link`, `sketch.link_visibility`, `sketch.remove_link`, `sketch.repair_link`, `sketch.resume_link`, `sketch.unlink_curve_group` | 6 | — | — |
 | More constraints and dimensions | `sketch.constraint.along_axis`, `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.constraint.on_plane`, `sketch.constraint.pierce`, `sketch.auto_constrain_from_datum`, `sketch.finish_auto_constrain`, `sketch.constrainer`, `sketch.dimension_tolerance`, `sketch.toggle_diameter` | 10 | — | — |
-| Editing and transforming sketch geometry | `sketch.copy`, `sketch.cut`, `sketch.paste`, `sketch.move3d`, `sketch.move_point`, `sketch.move_points`, `sketch.detach_point`, `sketch.drag_end`, `sketch.point.divide`, `sketch.merge_lines`, `sketch.offset.break`, `sketch.replace`, `sketch.scale`, `sketch.transform`, `sketch.chain`, `sketch.snap`, `sketch.loose_ends`, `sketch.loose_ends.tie` | 18 | — | — |
+| Editing and transforming sketch geometry | `sketch.copy`, `sketch.cut`, `sketch.paste`, `sketch.move3d`, `sketch.move_point`, `sketch.move_points`, `sketch.detach_point`, `sketch.drag_end`, `sketch.point.divide`, `sketch.merge_lines`, `sketch.offset.break`, `sketch.replace`, `sketch.scale`, `sketch.transform`, `sketch.chain`, `sketch.snap`, `sketch.loose_ends`, `sketch.loose_ends.tie`, `sketch.line.segment_kind`, `sketch.snap.next`, `sketch.snap.previous` | 21 | — | — |
 | Sketch groups | `sketch.group.make`, `sketch.group.open`, `sketch.group.close`, `sketch.group.properties`, `sketch.group.ungroup` | 5 | — | — |
 | Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |
 | **History** | | | | |
@@ -1658,23 +1659,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Positions | `component.capture_position`, `CapturePosition` (feature), `component.revert_position`, `occurrence.align`, `occurrence.drag` | 5 | — | — |
 | Links and other designs | `component.link_mode`, `component.replace_with_link`, `component.set_link_parameters`, `component.insert_design`, `component.paste_from_design`, `component.save_part` | 6 | — | — |
 | Restructure components | `component.copies`, `component.copy_bodies`, `component.extract`, `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 7 | — | — |
-| Component colours | `component.set_color`, `component.cycle_color` | 2 | — | — |
-| Occurrence on/off and BOM type | `occurrence.enable`, `occurrence.bom_type` | 2 | — | — |
+| Component colours | `component.set_color`, `component.cycle_color`, `appearance.identification_color` | 3 | — | — |
+| Occurrence on/off, name and BOM type | `occurrence.enable`, `occurrence.bom_type`, `occurrence.rename` | 3 | — | — |
 | **Inspect** | | | | |
 | List the threads of a design | `model.threads` | 1 | — (`get_state`'s `threads` answers most of it: size, class, hand, starts, modelled or not) | P3 |
 | Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
-| Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |
-| Point queries and analysis | `inspect.classify_points`, `inspect.analysis`, `inspect.terminals` | 3 | — | — |
+| Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks`, `inspect.undercuts` | 9 | — | — |
+| Point queries and analysis | `inspect.classify_points`, `inspect.analysis`, `inspect.terminals`, `inspect.value_at`, `inspect.check_body` | 5 | — | — |
 | Assembly checks | `inspect.free_occurrences`, `inspect.where_used`, `inspect.colored_components`, `inspect.sweep_clearance`, `inspect.tolerance_stack` | 5 | — | — |
+| Measurements kept in the design | `measurement.add`, `measurement.edit`, `measurement.delete`, `measurement.list` | 4 | — | — |
+| Contact between materials | `material.contact` | 1 | — | — |
 | Model queries | `model.body_features`, `model.control_net`, `model.edges`, `model.faces`, `model.mesh`, `model.select` | 6 | — | — |
 | **Selection, browser and view** | | | | |
-| Browser | `browser.find`, `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.show_hidden_at`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.reparent`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.show_all`, `browser.swap_visibility` | 19 | — | — |
+| Browser | `browser.find`, `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.show_hidden_at`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.reparent`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.show_all`, `browser.swap_visibility`, `browser.toggle_bodies` | 20 | — | — |
+| Canvases | `canvas.check_dimensions` | 1 | — | — |
 | Camera | `view.front`, `view.back`, `view.left`, `view.right`, `view.top`, `view.bottom`, `view.isometric`, `view.normal_to`, `view.frame`, `view.level`, `view.spin`, `view.navigate`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.perspective`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 22 | — | — |
 | Saved views | `view.save`, `view.list`, `view.rename`, `view.delete`, `view.review` | 5 | — | — |
 | Display | `view.visual_style`, `view.graphics_preset`, `view.ambient_occlusion`, `view.ground_shadow`, `view.grid`, `view.plane_size`, `view.origin_axes_across_view`, `view.scale_bar`, `view.angle_readout`, `view.isolate_others`, `view.wireframe`, `view.quick_measure` | 12 | — | — |
 | Window layout | `view.browser`, `view.timeline`, `view.layout`, `view.history_layout`, `view.navigation_bar`, `view.ribbon_tabs_only`, `view.status_details`, `view.status_items`, `view.toolbar_reset_all` | 9 | — | — |
 | **Files and documents** | | | | |
-| Exports | `file.export`, `file.export_stl`, `file.export_3mf`, `file.export_obj`, `file.export_face_dxf`, `file.export_view_dxf`, `file.verify_export` | 7 | — | — |
+| Exports | `file.export`, `file.export_stl`, `file.export_3mf`, `file.export_obj`, `file.export_face_dxf`, `file.export_view_dxf`, `file.verify_export`, `file.export_parts` | 8 | — | — |
 | Saving | `file.save_as`, `file.save_all`, `file.revert_saved`, `file.package` | 4 | — | — |
 | Send to other apps | `file.apps`, `file.send_to_app` | 2 | — | — |
 | Import cache | `file.import_cache_clear` | 1 | — | — |
@@ -2002,7 +2006,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Done 2026-11-18 (package 5), wider inputs to ported sketch commands:** Concentric with a circle and a point (24b91bd45, #10487); Tangent from a line's or arc's end point (bfee9bcc1, #13356); Coincident with `{midpoint: line}` (b99d4ddde, #10311; the tool takes a Shift-clicked middle; a midpoint selected without a tool, which package 7 ported, it does not take yet: "Sketch packages: what the parallel merges left"); a point at the crossing of two curves, `"x:<a>+<b>:x,y"` (53941c82e #15387, #4967; the intersection snap that sends it is not ported: "Sketch packages: what the parallel merges left"); Dimension between a point, a line or a circle and a circle (#4064, #1803) and an arc's length from an end point (#754); a clockwise centre-point arc (`clockwise`, #6645). See CHANGELOG "constraints, dimensions and what the solver reports".
   - **Fillet picks:** a tangent join beside the pick is not a second edge (20c15af4e, #12215), and one 2° angle decides a tangent chain (e988252c1, #15445). OCCT decides chains with its own tolerance; compare when the fillet dialog takes chains.
   - **Done 2026-11-18 (package 5), first-dimension scaling:** dimension text positions scale about the pivot too.
-  - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`; `ui.baseline` is now `b01cd951`).
+  - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`; `ui.baseline` is now `ca999a7d`).
   - **New in-scope ids:** `construct.axis`, `construct.plane`, `construct.plane.axis_point`, `construct.point` (the `construct.` prefix): ported 2026-12-27.
   - **Done 2026-11-16 (#8): the sync tool's report was noisy.** Ported units are now grouped per source file (one entry for the 22 sketch commands), and params keys follow the `key?:` / clause-start `key:` grammar (143 type-level changes at 0.42 became 118 real ones). Filtering a file's commits by the command's spec or `fn` lines was not done.
 - **Why:** The ledger tracks command contracts; behaviour inside them, UI commits and new test data are easy to lose between pin moves.
@@ -2013,7 +2017,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** The `122f1135` triage (CHANGELOG "pin moved to 122f1135") recorded a decision for every change to a ported unit. These remain:
   - **Done 2026-11-18 (package 5), negative distance dimensions (f35909ecb, #17503):** the flip is recorded in the step's decision (`flip`) and holds on replay; an amend of the value sets or clears it.
-  - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`; `ui.baseline` is now `b01cd951`).
+  - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`; `ui.baseline` is now `ca999a7d`).
 - **Why:** Behaviour inside ported commands and UI commits are easy to lose between pin moves.
 - **Effort:** human S / CC S per bullet, except the UI triage. **Priority:** P2. **Depends on:** nothing.
 
@@ -2048,7 +2052,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `inspect.section` (all of them landed with it 2026-12-27), `view.save` (`up?`); reworded docs of
   `model.faces`.
 - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
-  `ui.baseline` is now `b01cd951`). The sketch-tool commits went to package 7.
+  `ui.baseline` is now `ca999a7d`). The sketch-tool commits went to package 7.
 - **Sketch names:** a duplicate name is refused at `sketch.create` from this pin on (ASCII case ignored, as upstream),
   but `sketch.edit` still finds a sketch by its name matching case exactly, and `solid.extrude` takes a step id only;
   upstream ignores ASCII case and extrudes by name too.

@@ -584,10 +584,10 @@ const pattern: Converter = (c, x) => {
 
 /** The place of the piece that keeps the name among those the tool gives, as a Split Body of the file has it: the first,
  *  or since solidcraft 0.77 the one it recorded (`name_kept_by`, #40156), its largest when it was made. Null for one it
- *  recorded by a face, which NuoCAD's own rule finds as well. */
+ *  recorded by a face, and for a file of 0.77 that recorded none (its largest then), which NuoCAD's own rule finds as well. */
 function keptPlace(x: Json): number | null {
+  if (x["name_kept_by"] === undefined) return 0;
   const record = list(list(x["name_kept_by"])[0])[1];
-  if (record === undefined) return 0;
   const at = /^piece:(\d+)$/.exec(String(record));
   return at ? Number(at[1]) : null;
 }

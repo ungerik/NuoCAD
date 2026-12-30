@@ -70,7 +70,7 @@ export const componentLinks = defineCommand({
         ...(link.handle !== undefined ? { handle: link.handle } : {}),
         importer: { format: "step" },
         ...(s.changedAt !== undefined ? { read_at: s.changedAt } : {}),
-        ...(s.params["complex_unit_factors"] !== true && doc.replayer.unitsRead(String(s.params["path"])) === "shapes" ? { older_units: true } : {}),
+        ...(doc.replayer.readsOldUnits(s.params) ? { older_units: true } : {}),
       });
     }
     return ok({ links });

@@ -782,6 +782,12 @@ export class Replayer {
     return read;
   }
 
+  /** Whether an import with `params` reads its file's units as builds before upstream's #40672 did, where that gives its
+   *  bodies another size. */
+  readsOldUnits(params: Readonly<Record<string, unknown>>): boolean {
+    return params["complex_unit_factors"] !== true && this.unitsRead(String(params["path"])) === "shapes";
+  }
+
   /** The bodies the STEP asset `name` holds, turned `up` (the kernel's readStep), read once per file; why not, when the
    *  design holds no such asset or the kernel cannot read it. `factors`: its units read by their factors, as an import
    *  that records `complex_unit_factors` reads them; false: as builds before upstream's #40672 did. */
@@ -1959,7 +1965,8 @@ export class Replayer {
     ctx.copied.set(step.stepId, maker);
     materialsAt(ctx, step.stepId, (t) => {
       addSeed(t, step.stepId, maker);
-      copyMass(t, { maker: step.stepId, name }, maker, false);
+      // As a mirrored body's copy: left out where its source was when the step landed; one saved before that counts.
+      copyMass(t, { maker: step.stepId, name }, maker, step.decided?.["left_out"] === true);
     });
     const topology = ctx.topologyOf.get(source.body);
     const key = hash([step.command, ctx.stepHash.get(source.step) ?? source.step, maker, axis]);
@@ -4487,22 +4494,15 @@ export class Replayer {
         const inputs = [step.stepId, faces, chain.at, order, asSaved, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])];
         const key = hash(marked || keeps ? [...inputs, { keeps }] : inputs);
         return this.buildBodies(step, ctx, key, [body.name], () => {
-          if (keeps) {
-            const made = matchInSheet(this.kernel, named(body), faces[0]!, named(target), chain.at, order, true, asSaved);
-            return {
-              changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
-              primary: body.name,
-              ...(made.notes.length ? { warning: `Match on \`${body.name}\`: ${made.notes.join("; ")}.` } : {}),
-            };
-          }
-          const made = marked
-            ? matchInSheet(this.kernel, named(body), faces[0]!, named(target), chain.at, order, false, asSaved)
-            : this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order, asSaved);
+          const made = marked || keeps
+            ? matchInSheet(this.kernel, named(body), faces[0]!, named(target), chain.at, order, keeps, asSaved)
+            : { ...this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order, asSaved), notes: [] };
           const lost = named(body).topology.faces.length - 1;
+          const said = keeps ? (made.notes.length ? `Match on \`${body.name}\`: ${made.notes.join("; ")}.` : null) : lost > 0 ? `Match keeps only the face it rebuilds: \`${body.name}\` loses its other faces (${lost}).` : null;
           return {
             changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
             primary: body.name,
-            ...(lost > 0 ? { warning: `Match keeps only the face it rebuilds: \`${body.name}\` loses its other faces (${lost}).` } : {}),
+            ...(said ? { warning: said } : {}),
           };
         });
       }
@@ -5084,10 +5084,12 @@ export class Replayer {
     // radius, and still does (cadops.ts withWhole).
     const whole = command === "sketch.drag" && record?.["whole"] === true;
     // An edit landed before the copy of a rounded outline followed a corner (#43338) made none: it was refused, or a drag
-    // stopped short of it. It is replayed so, and the design keeps its shape (cadops.ts withCorners).
+    // stopped short of it. It is replayed so, and the design keeps its shape (cadops.ts withCorners). So is the offset that
+    // made the copy: `own` are the outlines a step's own decision copies, by the copy's first curve.
     const corners = record?.["corners"] === true;
+    const own = (d: SketchDecision | undefined) => (command === "sketch.offset" ? (Array.isArray(d?.offsets) ? d.offsets : []).flatMap((o) => (o as typeof o | null)?.roles?.[0]?.output ?? []) : []);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
-      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(whole ? ["whole"] : []), ...(corners ? ["corners"] : [])];
+      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(whole ? ["whole"] : []), ...(corners || (!decided && own(d).length) ? ["corners"] : [])];
       return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
@@ -5156,10 +5158,11 @@ export class Replayer {
     target.model = structuredClone(before);
     // A solver abort is never cached: once the solver works, the next replay solves the step again.
     let aborted = false;
-    const keepRounded = !corners && before.offsets?.some((o) => o.roles) ? roundedOutlines(before) : undefined;
+    const outlines = corners ? [] : [...(before.offsets?.some((o) => o.roles) ? roundedOutlines(before) : []), ...own(decided ?? prior)];
+    const keepRounded = outlines.length ? new Set(outlines) : undefined;
     const solve: Solve = (m, opts) => {
       try {
-        return this.solver.solve(m, keepRounded?.size ? { ...opts, keepRounded } : opts);
+        return this.solver.solve(m, keepRounded ? { ...opts, keepRounded } : opts);
       } catch (e) {
         aborted = true;
         this.threw ??= e;
@@ -9164,11 +9167,12 @@ export class Replayer {
     return out;
   }
 
-  /** The edges on the bodies a step built that have the name `role`, but for its numbers. */
-  private edgeMates(parts: readonly StepPart[], role: string): { readonly role: string; readonly part: StepPart; readonly mate: EdgeMate }[] {
+  /** The edges on the bodies a step built that have the name `role`, but for its numbers. `of`: how many there were when the
+   *  edge looked for was picked. */
+  private edgeMates(parts: readonly StepPart[], role: string, of = 1): { readonly role: string; readonly part: StepPart; readonly mate: EdgeMate }[] {
     const key = edgeKey(role), found = parts.flatMap((part) => part.topology.edges.flatMap((e, k) => (edgeKey(e.role) === key ? [{ part, e, k }] : [])));
-    // One alone is known by its name: nothing of the body is read.
-    if (found.length === 1) return found.map(({ part, e }) => ({ role: e.role, part, mate: { mid: e.midpoint, ends: new Set<string>(), axes: () => [] } }));
+    // One that always was alone is known by its name: nothing of the body is read.
+    if (found.length === 1 && of === 1) return found.map(({ part, e }) => ({ role: e.role, part, mate: { mid: e.midpoint, ends: new Set<string>(), axes: () => [] } }));
     return found.map(({ part, e, k }) => {
       const { faces, ends } = this.edgeFacesOf(part)[k]!;
       return { role: e.role, part, mate: { mid: e.midpoint, ends, axes: () => this.reads.facesAmong(part.body, faces).flatMap((f) => f.axes) } };
@@ -9186,7 +9190,7 @@ export class Replayer {
   /** The name now of the edge picked at `place` on the bodies its step built: null when that can't be told, and the name it
    *  had where the step has none of that name any more. */
   private edgeRoleOf(parts: readonly StepPart[], place: EdgePlace): string | null {
-    const mates = this.edgeMates(parts, place.role);
+    const mates = this.edgeMates(parts, place.role, place.of);
     if (!mates.length) return place.role;
     const near = (a: Vec3, b: Vec3) => dist3(a, b) < 1e-5;
     const at = edgeMeant(place, mates.map((m) => m.mate), (k) => this.reads.edgesAt(mates[k]!.part.body, place.at).some((e) => near(e.mid, mates[k]!.mate.mid)));

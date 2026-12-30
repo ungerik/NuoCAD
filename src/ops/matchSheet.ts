@@ -4,8 +4,8 @@
 // the edge or got shorter than it), the other face stays where it is with a free edge there, and a note says so. Nothing is
 // refused for it.
 //
-// Ported from solidcraft at ca999a7d: crates/kernel-solidcore/src/match_sheet.rs, and what surrounds it in
-// matchsurf.rs. It is built from requests the kernel has (unstitch, match, stitch, split and reads of faces and edges).
+// Ported from solidcraft at ca999a7d371d45aae4e5380d6d927442a1d949fd (MIT; see NOTICE and ATTRIBUTION.md):
+// crates/kernel-solidcore/src/match_sheet.rs, and what surrounds it in matchsurf.rs. It is built from requests the kernel has (unstitch, match, stitch, split and reads of faces and edges).
 
 import { bezierPoint } from "../geom/bezier.js";
 import { add, dist3, dot, sub } from "../geom/vec3.js";
