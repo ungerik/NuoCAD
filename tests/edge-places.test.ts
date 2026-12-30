@@ -365,6 +365,34 @@ describe("an amend that names a blend's edges", () => {
     }
   });
 
+  // An agent that changes the size sends the edges as it read them.
+  it("keeps where its edges were picked when they are sent back as they are shown, a pick by index and merged picks too", () => {
+    for (const byIndex of [false, true]) {
+      const at = (ops: Ops, cut: string, x: number, y: number) => (byIndex ? { step: cut, index: edgeAt(ops, cut, [x, y, 10]).index } : pick(ops, cut, [x, y, 10]));
+      const shown = (ops: Ops, b: string) => ops.foldedSteps().find((s) => s.stepId === b)!.picks;
+      // The piece right of the slot, while the slot is at the plate's end and that edge is one.
+      const one = plate(undefined, 28), a = run(one.ops, "solid.fillet", { edges: [at(one.ops, one.cut, 36, 0)], radius: 1 }).feature!;
+      run(one.ops, "parameters.change", { name: "at", expression: "0 mm" });
+      must(one.ops.amend(a, { edges: shown(one.ops, a), radius: 2 }, meta(one.ops, "a size")));
+      run(one.ops, "parameters.change", { name: "at", expression: "28 mm" });
+      expectVolume(one.ops, a, SHARP - 8 * BLENDS[1][2]);
+      // Both pieces, while the slot ends before that side.
+      const { ops, sketch, slot, cut } = plate(), b = run(ops, "solid.fillet", { edges: [at(ops, cut, 9, 30), at(ops, cut, 31, 30)], radius: 1 }).feature!;
+      const reslot = (entities: readonly string[], p0: number[], p1: number[]) => {
+        run(ops, "sketch.edit", { sketch });
+        run(ops, "sketch.delete", { entities });
+        const { curves } = run(ops, "sketch.rectangle.two_point", { p0, p1 }).created!;
+        run(ops, "sketch.finish", {});
+        return curves;
+      };
+      const short = reslot(slot, [18, -5], [22, 25]);
+      expect(shown(ops, b)).toEqual([pick(ops, cut, [20, 30, 10]), pick(ops, cut, [20, 30, 10])]);
+      must(ops.amend(b, { edges: shown(ops, b), radius: 2 }, meta(ops, "a size")));
+      reslot(short, [14, -5], [18, 35]);
+      expectVolume(ops, b, SHARP - 36 * BLENDS[1][2]);
+    }
+  });
+
   it("records where the edge of an older blend lies once it is picked by its name instead of its index", () => {
     const { ops, cut } = plate(), { index, role } = edgeAt(ops, cut, [31, 30, 10]);
     const b = run(ops, "solid.fillet", { edges: [{ step: cut, index }], radius: 1 }).feature!, old = unmarked(ops);

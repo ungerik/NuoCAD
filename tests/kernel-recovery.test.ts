@@ -21,7 +21,7 @@ import { documentOf, extrude, outlines, square, XY } from "./solidcraft-support.
 import { useStore } from "../src/ui/store.js";
 import { solver } from "./support.js";
 
-type Method = "primitive" | "tessellate" | "distance" | "extrude" | "faceSurfaces" | "transform" | "edgesAt";
+type Method = "primitive" | "tessellate" | "distance" | "extrude" | "faceSurfaces" | "transform" | "edgesAt" | "edgeTopology";
 
 /** A kernel that runs into a trap in `method` as often as `times` says, on the calls that `when` picks. `trapped` counts. */
 async function crashing(method: Method, times: number, when: (...args: never[]) => boolean = () => true) {
@@ -214,8 +214,8 @@ describe("a design", () => {
     sound(rt, trap.kernel);
   });
 
-  it("lets a fillet be put on another edge where the kernel crashes on finding the one it had", async () => {
-    const trap = await crashing("edgesAt", 0), rt = new CadRuntime(trap.kernel, solver);
+  it.each(["edgesAt", "edgeTopology"] as const)("lets a fillet be put on another edge where the kernel crashes in %s on finding the one it had", async (method) => {
+    const trap = await crashing(method, 0), rt = new CadRuntime(trap.kernel, solver);
     const slot = async (...xs: number[]) => {
       for (const x of xs) await landed(rt, { op: "execute", id: "sketch.rectangle.two_point", params: { p0: [x, -5], p1: [x + 2, 35] } });
       await landed(rt, { op: "execute", id: "sketch.finish", params: {} });
@@ -237,9 +237,10 @@ describe("a design", () => {
     expect(await rt.request({ kind: "open", log })).toMatchObject({ ok: true });
     expect(trap.trapped).toBeGreaterThan(0);
     expect(fillet().status).toBe("failed");
-    // The name it recorded is another edge's now: that one is taken, and the answer says so.
+    // The name it recorded is another edge's now: that one is taken, and the answer says so. One alone with its name is not
+    // looked up.
     const before = trap.trapped, stepId = fillet().stepId;
-    for (const [mid, warnings] of [[[3, 0, 10], []], [[13, 30, 10], [expect.stringContaining("could not tell which edge")]]] as const) {
+    for (const [mid, warnings] of [[[0, 15, 10], []], ...(method === "edgesAt" ? [[[13, 30, 10], [expect.stringContaining("could not tell which edge")]] as const] : [])] as const) {
       expect(await rt.request({ kind: "open", log })).toMatchObject({ ok: true });
       const edge = pick([...mid]), r = await change(rt, { op: "amend", stepId, params: { edges: [edge], radius: 1 } });
       expect(r).toMatchObject({ ok: true, result: { warnings } });

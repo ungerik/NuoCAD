@@ -6173,11 +6173,13 @@ export class PilotCadOps implements CadOps {
     if (!step || !sent || sent.all || !Array.isArray(params["edges"]) || !held || held.all || sent.refs.length > MAX_FILLET_REFS) return run(params);
     const shown = this.meantFilletRefs(step, held.refs), lost = this.lostPicks(step), asked = this.askedPicks(step);
     const recorded = new Set(held.refs.map((r) => canonical(r))), unrecorded = (i: number) => !recorded.has(canonical(shown[i]!));
-    // The list as it is shown: what the step recorded of its picks stays. Without `current` it is that list where the step is
-    // not built for a lost pick and no name in it is one the step recorded for another.
-    if (!asked.size && canonical(sent.refs) === canonical(shown) && (current || (lost.size > 0 && held.refs.every((r, i) => canonical(r) === canonical(shown[i]!) || unrecorded(i))))) return run({ ...params, edges: step.params["edges"] });
     // Picks an edit has merged into one edge are shown as that edge each: sent back among others, it is meant once.
     const merged = new Set(shown.map((r) => canonical(r)).filter((k, i, all) => all.indexOf(k) !== i));
+    // The list as it is shown: what the step recorded of its picks stays. Without `current` it is that list where it names an
+    // edge twice, or where no name in it is one the step recorded for another pick; a pick of an older design that has no
+    // place yet gets one.
+    const places = this.pickedPlaces(step, held.refs);
+    if (!asked.size && canonical(sent.refs) === canonical(shown) && (current || merged.size > 0 || held.refs.every((r, i) => canonical(r) === canonical(shown[i]!) || (unrecorded(i) && (places[i] !== undefined || lost.has(i)))))) return run({ ...params, edges: step.params["edges"] });
     if (merged.size) {
       const all = sent.refs.map((r) => canonical(r)), once = (_: unknown, i: number) => !merged.has(all[i]!) || all.indexOf(all[i]!) === i;
       params = { ...params, edges: params["edges"].filter(once) };
@@ -6248,13 +6250,14 @@ export class PilotCadOps implements CadOps {
 
   /** A fillet's or a chamfer's `step` with its edges under the names they have now. Each keeps how it lay when it was picked,
    *  by which later edits find it as they would have; one the step asks about, or that is several picks' now, is taken as it
-   *  lies now. */
+   *  lies now. Where the kernel failed on looking for them nothing is read here: an amend reads those it sends. */
   private withEdgesNow(step: FoldedStep): FoldedStep {
     const held = parseFilletEdges(step.params["edges"]);
     if (!held || held.all) return step;
     const edges = this.meantFilletRefs(step, held.refs), asked = this.askedPicks(step), was = this.pickedPlaces(step, held.refs);
-    const keys = edges.map((r) => canonical(r));
+    const keys = edges.map((r) => canonical(r)), unknown = this.state.steps.find((s) => s.stepId === step.stepId)?.edgesLost === "unknown";
     const places = edges.map((r, i) => {
+      if (unknown) return null;
       const place = was[i], alone = keys.indexOf(keys[i]!) === keys.lastIndexOf(keys[i]!);
       if (place && r.role !== undefined && alone && !asked.has(i)) return { ...place, role: r.role };
       return this.replayer.edgePlaceOf(this.state, r) ?? (place?.role === r.role ? place : undefined) ?? null;
@@ -9119,13 +9122,13 @@ export class PilotCadOps implements CadOps {
         return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged, step) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
       }
       case "solid.fillet": {
-        const all = { ...(changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided), ...this.edgesNamedNow(step) };
+        const all = { ...(changed("edges") || this.edgesNow === step.stepId ? this.filletDecision(merged["edges"], step) : step.decided), ...this.edgesNamedNow(step) };
         return Object.keys(all).length ? all : undefined;
       }
       case "solid.chamfer": {
         // How its corners close by default stays as it landed: an edit of an older chamfer does not change its corners.
         const corner = step.decided?.["corner"];
-        const from = changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
+        const from = changed("edges") || this.edgesNow === step.stepId ? this.filletDecision(merged["edges"], step) : step.decided;
         const edges = from?.["edges"], places = from?.[EDGE_PLACES];
         const all = { ...(edges === undefined ? {} : { edges }), ...(places === undefined ? {} : { [EDGE_PLACES]: places }), ...(corner === undefined ? {} : { corner }), ...this.edgesNamedNow(step) };
         return Object.keys(all).length ? all : undefined;
