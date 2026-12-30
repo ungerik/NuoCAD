@@ -526,7 +526,8 @@ function volumeBy(method: "fixed" | "gauss-kronrod" | "adaptive", shape: { reado
  *  over half a tube round a tight bend, so helical and rational walls are integrated adaptively, and beside a rational one
  *  the analytic faces too: over a cylinder that a tube trims fixed order is off by 2e-4. */
 function surfaceArea(shape: Shape3D): number {
-  const faces = shape.faces;
+  // Each as often as the shape holds it, as measureArea of the whole counts it.
+  const held = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE"), faces = held.map((f) => cast(f as never) as unknown as ReplicadFace);
   try {
     const { walls, rational, within } = splineWalls(faces);
     if (!walls.size) return measureArea(shape);
@@ -543,6 +544,7 @@ function surfaceArea(shape: Shape3D): number {
     }, 0);
   } finally {
     free(...faces);
+    freeAll(held);
   }
 }
 
@@ -13646,9 +13648,15 @@ function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[]
   return withTemps((temps) => {
     const keep = (x: Occ): Occ => (temps.push(x), x);
     const facesOf = (s: Occ) => explore(s, "TopAbs_FACE").map(keep);
+    // Of each piece once: measuring a free-form one can take seconds.
+    const sizes = new Map<Occ, { size: number; center: Vec3 }>();
     const sizeOf = (s: Occ) => {
-      const piece = keep(cast(s as never) as unknown as Occ) as unknown as Shape3D;
-      return solid ? volumeProperties(piece).volume : surfaceArea(piece);
+      const known = sizes.get(s);
+      if (known) return known;
+      const piece = keep(cast(s as never) as unknown as Occ) as unknown as Shape3D, m = solid ? volumeProperties(piece) : null;
+      const found = m ? { size: m.volume, center: m.centerOfMass } : { size: surfaceArea(piece), center: centreOf(piece) };
+      sizes.set(s, found);
+      return found;
     };
     const helical = hasScrewWall(shape);
     const roleOf = new Map(source.topology.faces.map((f) => [f.index, f.role]));
@@ -13750,7 +13758,7 @@ function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[]
             (side ?? farSide(faces, cutter, cut) ? first : second).push({ shape: s, roles });
           }
         }
-        const [was, now] = [cell.pieces, [...first, ...second]].map((ps) => ps.reduce((sum, p) => sum + sizeOf(p.shape), 0)) as [number, number];
+        const [was, now] = [cell.pieces, [...first, ...second]].map((ps) => ps.reduce((sum, p) => sum + sizeOf(p.shape).size, 0)) as [number, number];
         if (!(Math.abs(was - now) <= SPLIT_SIZE * was)) throw new KernelFailure("split", "the kernel lost part of the body in the cut", `${summary}: ${was} before, ${now} after`);
         if (first.length) next.push({ key: `${cell.key}+`, pieces: first });
         if (second.length) next.push({ key: `${cell.key}-`, pieces: second });
@@ -13766,8 +13774,7 @@ function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[]
         const s = cast(p.shape as never) as unknown as Shape3D;
         const lump = { body: { __brand: "Body", shape: s } as ReplicadBody as Body, faceRoles: p.roles, key: p.key };
         lumps.push({ ...lump, size: 0, center: [0, 0, 0] });
-        const m = solid ? volumeProperties(s) : null;
-        lumps[lumps.length - 1] = { ...lump, size: m ? m.volume : surfaceArea(s), center: m ? m.centerOfMass : centreOf(s) };
+        lumps[lumps.length - 1] = { ...lump, ...sizeOf(p.shape) };
       }
     } catch (e) {
       for (const l of lumps) freeAfterFailure((l.body as ReplicadBody).shape);

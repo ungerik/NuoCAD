@@ -19,6 +19,7 @@ use nuocad_kernel_geom::points::EPS;
 use nuocad_kernel_geom::profile;
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, scale, sub, unit_or_zero};
 use nuocad_kernel_occt::{Kind, Shape, Shapes, Splitter};
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
 /// How much smaller or larger all pieces together may be than what they were cut from, as a share of it.
@@ -240,6 +241,22 @@ impl<'a> Cutter<'a> {
 struct Piece {
     shape: Shape,
     roles: Vec<String>,
+    /// Its volume and centre of mass, or its area and centre: measuring a free-form one can take seconds.
+    size: OnceCell<(f64, Vec3)>,
+}
+
+impl Piece {
+    fn new(shape: Shape, roles: Vec<String>) -> Self {
+        Self { shape, roles, size: OnceCell::new() }
+    }
+
+    fn size(&self, solid: bool) -> Result<(f64, Vec3)> {
+        if let Some(known) = self.size.get() {
+            return Ok(*known);
+        }
+        let found = if solid { volume_of(&self.shape)? } else { (area_of(&self.shape)?, centre_of(&self.shape)?) };
+        Ok(*self.size.get_or_init(|| found))
+    }
 }
 
 /// What lies on one side of every cut so far.
@@ -269,7 +286,7 @@ impl Whole<'_> {
     fn size_of(&self, pieces: &[Piece]) -> Result<f64> {
         let mut sum = 0.0;
         for p in pieces {
-            sum += if self.solid { volume_of(&p.shape)?.0 } else { area_of(&p.shape)? };
+            sum += p.size(self.solid)?.0;
         }
         Ok(sum)
     }
@@ -327,7 +344,7 @@ impl Whole<'_> {
         for piece in distinct(&cut.pieces) {
             let own: Vec<usize> = (0..cut.faces.len()).filter(|k| cut.pieces[*k] == piece).collect();
             let shape = shell_of(&own.iter().map(|k| cut.faces[*k].clone()).collect::<Vec<_>>())?;
-            out.push(Piece { shape, roles: own.into_iter().map(role).collect() });
+            out.push(Piece::new(shape, own.into_iter().map(role).collect()));
         }
         out.into_iter()
             .map(|p| {
@@ -378,7 +395,7 @@ impl Whole<'_> {
                 Some(first) => first,
                 None => self.far_side(&faces, cutter, refusal)?,
             };
-            out.push((Piece { shape, roles }, first));
+            out.push((Piece::new(shape, roles), first));
         }
         Ok(out)
     }
@@ -399,7 +416,7 @@ fn split_shape(source: Source, cuts: &[CutWith], sides: Option<&[String]>, op: O
     let mut start = Vec::new();
     for piece in whole.connected(shape)? {
         let roles = piece.explore(Kind::Face)?.iter().map(|f| own.get(f).cloned().unwrap_or_else(|| "face:0".into())).collect();
-        start.push(Piece { shape: piece, roles });
+        start.push(Piece::new(piece, roles));
     }
     let had = start.len();
     let mut cells = vec![Cell { key: String::new(), pieces: start }];
@@ -441,8 +458,9 @@ fn split_shape(source: Source, cuts: &[CutWith], sides: Option<&[String]>, op: O
     }
     let mut lumps = Vec::new();
     for cell in cells {
-        for Piece { shape, roles } in cell.pieces {
-            let (size, center) = if whole.solid { volume_of(&shape)? } else { (area_of(&shape)?, centre_of(&shape)?) };
+        for piece in cell.pieces {
+            let (size, center) = piece.size(whole.solid)?;
+            let Piece { shape, roles, .. } = piece;
             lumps.push(Lump { shape, roles, key: cell.key.clone(), size, center });
         }
     }

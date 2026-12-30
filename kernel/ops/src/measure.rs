@@ -104,7 +104,8 @@ pub fn volume_of(shape: &Shape) -> Result<(f64, Vec3)> {
 /// The surface area, by fixed order. Helical and rational walls are integrated adaptively, as fixed order is off by up to 9 %
 /// over them, and beside a rational one the analytic faces too, of which it gets the trimmed ones wrong by 2e-4.
 pub fn area_of(shape: &Shape) -> Result<f64> {
-    let faces = faces_of(shape)?;
+    // Each as often as the shape holds it, as the area of the whole counts it.
+    let faces = shape.explore(Kind::Face)?;
     let walls = Walls::of(&faces)?;
     if !walls.has(Wall::Spline) {
         return Ok(shape.area()?);

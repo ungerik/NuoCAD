@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: right volumes of trimmed sweeps
+## Unreleased: right volumes of trimmed sweeps (2026-12-30)
 
 This is no port iteration, so it names no solidcraft commit.
 

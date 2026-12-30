@@ -1,5 +1,7 @@
 // Cases the frozen set does not hold, on today's adapter and on the module: the names and the refusals have to be the same.
 
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeCompound, makeLine, type Shape3D } from "replicad";
 import { initReplicadKernel } from "../../src/kernel/replicad.js";
@@ -131,6 +133,19 @@ describe("beside today's adapter", () => {
     });
     expect(module).toEqual(today);
     expect(module).toHaveLength(6);
+  });
+});
+
+describe("measure", () => {
+  // The wall is a rational spline, so the faces are integrated one by one.
+  it("counts the faces of a cylinder twice where a body holds it twice", () => {
+    const step = fs.readFileSync(path.resolve(import.meta.dirname, "../fixtures/step/spline_cylinder.step"));
+    const { shape } = replicad.readStep(step, "z").shapes[0]!.body as unknown as { shape: Shape3D };
+    const twice = handed({ __brand: "Body", shape: makeCompound([shape.clone(), shape.clone()]) } as unknown as Body);
+    for (const m of kernels.map((k, i) => k.measure(twice[i]!))) {
+      expect(m.volume_mm3! / (2 * 6000 * Math.PI)).toBeCloseTo(1, 6);
+      expect(m.area_mm2 / (2 * 1400 * Math.PI)).toBeCloseTo(1, 6);
+    }
   });
 });
 
