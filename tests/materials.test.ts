@@ -489,6 +489,12 @@ describe("mass and centre of mass", () => {
     expect(left()).toEqual(["Cable", "Other"]);
     must(ops.amend(copy, { bodies: ["Block"] }, meta(ops, "back")));
     expect(left()).toEqual(["Cable"]);
+    // What held at the copy's place counts, as for a copy made of the cable then, not what a later step says.
+    const direct = added(ops, () => run(ops, "solid.mirror", { bodies: ["Cable"], plane: "XZ", name: "Direct" }));
+    run(ops, "body.mass", { body: "Cable", include: true });
+    expect(left()).toEqual([direct]);
+    must(ops.amend(copy, { bodies: ["Cable"] }, meta(ops, "the cable again")));
+    for (const o of [ops, reopened(ops)]) expect([...(props(o).left_out ?? [])].sort()).toEqual([direct, "Other"]);
   });
 
   it("leaves the opposite hand of a body left out of the mass out too, but not in a design saved before", () => {
@@ -500,6 +506,15 @@ describe("mass and centre of mass", () => {
     run(ops, "body.mass", { body: "Cable", include: false });
     run(ops, "component.mirror", { components: ["Arm"], plane: "YZ", as: "opposite_hand" });
     for (const o of [ops, reopened(ops)]) expect(props(o).left_out).toHaveLength(2);
+    // Another name leaves it out; as the other hand of the link it counts, and of the cable again it does not.
+    const other = ops.getState().steps.find((s) => s.command === "component.mirror.body")!.stepId, source = ops.foldedSteps().find((s) => s.stepId === other)!.params["source"];
+    const changed = reopened(ops), link = changed.getState().bodies.find((b) => b.name === "Link")!.step;
+    must(changed.amend(other, { name: "Renamed" }, meta(changed, "another name")));
+    for (const o of [changed, reopened(changed)]) expect(props(o).left_out).toEqual(["Cable", "Renamed"]);
+    must(changed.amend(other, { source: link }, meta(changed, "the link instead")));
+    expect(props(changed).left_out).toEqual(["Cable"]);
+    must(changed.amend(other, { source }, meta(changed, "the cable again")));
+    for (const o of [changed, reopened(changed)]) expect(props(o).left_out).toEqual(["Cable", "Renamed"]);
     const old = reopened(ops, { edit: (text) => text.replaceAll('"decided":{"left_out":true},', "").replaceAll(',"decided":{"left_out":true}', "") });
     expect(old.entries()).not.toEqual(ops.entries());
     expect(props(old).left_out).toEqual(["Cable"]);

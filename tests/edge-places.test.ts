@@ -120,6 +120,12 @@ describe.each(BLENDS)("%s of an edge an edit cuts in pieces", (command, size, pe
     }
   });
 
+  it("asks when its slot moves over it to the end, and the other piece grows to its middle", () => {
+    const { ops, cut } = plate(), b = blend(ops, cut);
+    run(ops, "parameters.change", { name: "at", expression: "36 mm" });
+    expect(step(ops, b).status).toBe("conflict");
+  });
+
   it("leaves a design saved without the record as it was", () => {
     const { ops, cut } = plate(), b = blend(ops, cut), old = unmarked(ops);
     expect(decidedOf(old, b)?.["edge_places"]).toBeUndefined();
@@ -208,6 +214,72 @@ describe("an amend that names a blend's edges", () => {
     const mm = step(ops, cut).topology!.edges.find((e) => e.role === was.role)!.midpoint[0] < 20 ? 30 : 2;
     must(ops.amend(b, { edges: [was] }, meta(ops, "the one of that name")));
     expectVolume(ops, b, off(mm));
+  });
+
+  it("keeps the picks the step does not ask about where they are, by either way to read the names", () => {
+    for (const how of [{}, { current_names: true }]) {
+      const { ops, sketch, cut } = plate(), back = pick(ops, cut, [31, 30, 10]), front = pick(ops, cut, [31, 0, 10]);
+      const b = run(ops, "solid.fillet", { edges: [back, front], radius: 1 }).feature!, per = 1 - Math.PI / 4;
+      // A slot on the left gives the front edge another number; the back edge is cut away whole.
+      run(ops, "sketch.edit", { sketch });
+      run(ops, "sketch.rectangle.two_point", { p0: [6, -5], p1: [8, 35] });
+      run(ops, "sketch.rectangle.two_point", { p0: [21, 20], p1: [45, 35] });
+      run(ops, "sketch.finish", {});
+      expect(step(ops, b).status).toBe("conflict");
+      const shown = (o: Ops) => {
+        const { picks, params } = o.foldedSteps().find((s) => s.stepId === b)!;
+        return (picks ?? params["edges"]) as { step: string; role: string }[];
+      };
+      expect(shown(ops)).toEqual([back, pick(ops, cut, [31, 0, 10])]);
+      // The question is answered with the edge on the left: the front one is given as recorded, or as it is shown.
+      const left = pick(ops, cut, [3, 30, 10]), sharp = total(ops);
+      const r = must(ops.amend(b, { edges: [left, "current_names" in how ? shown(ops)[1]! : front] }, meta(ops, "the left one"), how));
+      expectVolume(ops, b, sharp - per * (6 + 18));
+      expect(r.warnings.join("\n")).toMatch("current_names" in how ? /^$/ : /is the edge step \S+ recorded, now called/);
+      // The list as it is shown: only the edge it asked about is the one that has the name now, and the answer says so.
+      run(ops, "edit.undo", {});
+      const as = must(ops.amend(b, { edges: shown(ops), radius: 1 }, meta(ops, "as shown"), { current_names: true }));
+      expect(as.warnings).toEqual([expect.stringMatching(/asked which edge .* takes the edge that has that name now/)]);
+      expect(step(ops, cut).topology!.edges.find((e) => e.role === shown(ops)[1]!.role)!.midpoint).toEqual([31, 0, 10]);
+    }
+  });
+
+  it("reads the recorded list sent back as recorded, though one of its names is another pick's now", () => {
+    const { ops, cut } = plate(new PilotCadOps(kernel, solver), 18);
+    slots(ops, 10);
+    const picks = [pick(ops, cut, [15, 30, 10]), pick(ops, cut, [31, 30, 10])], b = run(ops, "solid.fillet", { edges: picks, radius: 1 }).feature!;
+    slots(ops, 4);
+    const before = total(ops);
+    expect(ops.foldedSteps().find((s) => s.stepId === b)!.picks).toContainEqual(picks[1]);
+    const r = must(ops.amend(b, { edges: picks, radius: 1 }, meta(ops, "the same")));
+    expectVolume(ops, b, before);
+    expect(r.warnings.length).toBeGreaterThan(0);
+  });
+
+  it("keeps an answer given after an amend by current names when a parameter is renamed", () => {
+    const { ops, cut } = plate(), was = pick(ops, cut, [31, 30, 10]);
+    run(ops, "parameters.add", { name: "r", expression: "2 mm" });
+    const b = run(ops, "solid.fillet", { edges: [was], radius: "r" }).feature!;
+    slots(ops, 6);
+    must(ops.amend(b, { edges: [pick(ops, cut, [13, 30, 10])] }, meta(ops, "the middle"), { current_names: true }));
+    run(ops, "sketch.edit", { sketch: ops.getState().steps.find((x) => x.command === "sketch.create")!.stepId });
+    run(ops, "sketch.rectangle.two_point", { p0: [7, -5], p1: [19, 35] });
+    run(ops, "sketch.finish", {});
+    must(ops.resolve(step(ops, b).conflict!.conflictKey, { rebind: pick(ops, cut, [31, 30, 10]) }, meta(ops, "the right one")));
+    const answered = total(ops);
+    run(ops, "parameters.rename", { name: "r", new_name: "round_size" });
+    expectVolume(ops, b, answered);
+  });
+
+  it("reads the names as recorded again after an amend that broke off", () => {
+    const { ops, cut } = plate(), was = pick(ops, cut, [31, 30, 10]), b = run(ops, "solid.fillet", { edges: [was], radius: 2 }).feature!;
+    slots(ops, 6);
+    const replayer = (ops as unknown as { replayer: { edgePlaceOf: unknown } }).replayer, real = replayer.edgePlaceOf;
+    replayer.edgePlaceOf = () => { throw new Error("the kernel stopped"); };
+    expect(() => ops.amend(b, { edges: [was] }, meta(ops, "now"), { current_names: true })).toThrow("the kernel stopped");
+    replayer.edgePlaceOf = real;
+    must(ops.amend(b, { edges: [was] }, meta(ops, "as recorded")));
+    expectVolume(ops, b, SHARP - 180 - BLENDS[1][2] * 18);
   });
 
   it("records how an edge of an older design lies when the list is sent anew", () => {

@@ -43,7 +43,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   could move a round from the 18 mm piece that was picked to another one, without a word, because the pieces are numbered
   anew. New fillets and chamfers record where each picked edge lies and which faces it ends at, and stay on that piece.
   Where that can't be told, as when a slot moves over the picked point or the piece is cut away, the step asks for the
-  edge again. An `amend` reads edge names as the edges are called now with `current_names: true`, as it does body names;
+  edge again; the step's other edges stay where they are. An `amend` reads edge names as the edges are called now with `current_names: true`, as it does body names;
   without it a name the step recorded keeps its edge, and a warning says so. Fillets and chamfers in saved designs keep
   going by the name until their edges are changed.
 - **An offset follows a rounded outline that gets a corner** (#43338). When a drag or a dimension gives a rounded outline a

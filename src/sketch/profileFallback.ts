@@ -5,7 +5,7 @@
 // what lay beside it: the step records both with its pick, and this finds the pieces.
 
 import type { SketchCurve, SketchModel } from "./model.js";
-import { findProfiles, insideLoop, interiorPoint, loopPolyline, outerCurves, profileByCurves, type Profile } from "./profiles.js";
+import { findProfiles, insideLoop, outerCurves, pointInside, profileByCurves, type Profile } from "./profiles.js";
 import type { Vec2 } from "../kernel/types.js";
 
 /** A picked region as a step records it: the curves of its outline, those of each hole it had (none: an empty list, which
@@ -23,7 +23,6 @@ const MAX_OUTLINES = 1024, MAX_LOOP_CURVES = 512, MAX_CURVES = 65_536;
 const MAX_PROFILES = 10_000;
 
 const setKey = (ids: Iterable<string>): string => [...new Set(ids)].sort().join("\u0000");
-const probeOf = (p: Profile): Vec2 | null => interiorPoint(loopPolyline(p.outer), p.holes.map(loopPolyline));
 
 /** Whether a recorded pick may be built from pieces: a step saved before they were recorded has no `holes`, and fails as it did. */
 export function isKeptPick(x: unknown): x is KeptPick {
@@ -75,7 +74,7 @@ function outlinesBeside(m: SketchModel, found: readonly Profile[], picked: reado
   const drawn = new Map([...drawnCurves(m)].filter(([, c]) => c.link === undefined || sections.has(c.link)));
   const own = picked.map((p) => new Set(outerCurves(p)));
   const ofHoles = new Set(picked.flatMap((p) => p.holes.flatMap((h) => h.segments.map((s) => s.curveId))));
-  const probes = picked.map(probeOf);
+  const probes = picked.map(pointInside);
   const candidates = new Map<string, string[]>();
   const add = (ids: Iterable<string>) => candidates.set(setKey(ids), [...new Set(ids)].sort());
   const taken = new Set(picked);
@@ -122,7 +121,7 @@ export function regionPieces(m: SketchModel, found: readonly Profile[], pick: Ke
   const within = insideLoop(loops[hit.index]!.outer);
   const probes = new Map<number, Vec2>();
   found.forEach((p, i) => {
-    const q = probeOf(p);
+    const q = pointInside(p);
     if (q && within(q)) probes.set(i, q);
   });
   const own = new Set(curves);

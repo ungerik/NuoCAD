@@ -88,7 +88,11 @@ describe("a length unit by its conversion factor", () => {
       const { ops } = inserted(inches(cube, factor));
       expect(volumes(ops)[0], factor).toBeCloseTo(INCH3, 6);
     }
-    expect(volumes(inserted(swap(inches(cube), "#9400=", "#9400 /* a */ = /* b */ ")).ops)[0]).toBeCloseTo(INCH3, 6);
+    for (const head of ["#9400 /* a */ = /* b */ ", `#9400=/* ${"the inch * ".repeat(100)}*/`]) expect(volumes(inserted(swap(inches(cube), "#9400=", head)).ops)[0]).toBeCloseTo(INCH3, 6);
+    // Many comments in a row are read once, not in every way they could be put together.
+    const from = performance.now();
+    stepUnits(bytes(swap(inches(cube), "#9400=", `#9401${"/**/".repeat(90)}!;\n#9400=`)));
+    expect(performance.now() - from).toBeLessThan(5000);
   });
 
   it("follows a unit converted from a converted one, a foot from an inch", () => {

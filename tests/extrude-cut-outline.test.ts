@@ -91,6 +91,18 @@ describe("a picked region whose outline is cut later (#41105)", () => {
     expectBody(ops, (800 - holeInside(2) - 9 * PI) * 10, `using the 1 piece inside it ${ISLANDS}; the hole of \`c1\` stays out`);
   });
 
+  it("keeps out a hole that grows over all but a sliver of the region", () => {
+    const ops = session();
+    run(ops, "sketch.create", { plane: "XY", name: "S1" });
+    run(ops, "sketch.circle.center", { center: [0, 0], radius: 10 });
+    const hole = run(ops, "sketch.circle.center", { center: [0.015, 0.0005], radius: 5 }).feature!;
+    run(ops, "sketch.finish", {});
+    run(ops, "solid.extrude", { distance: 10, profiles: [{ point: [-8, 0] }], name: "E1" });
+    must(ops.amend(hole, { radius: 10 }, meta(ops, "as large as the region")));
+    // Two circles of one radius r, d apart: what one leaves of the other is 2 d r wide and high, but for terms in d cubed.
+    expectBody(ops, 2 * Math.hypot(0.015, 0.0005) * 10 * 10, "stays out");
+  });
+
   it("keeps both halves of the region when a line cuts it, and its notch", () => {
     const { ops } = plate();
     edit(ops, [["sketch.line", { points: [[20, 0], [20, 20]] }]]);

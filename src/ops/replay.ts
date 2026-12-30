@@ -3970,12 +3970,15 @@ export class Replayer {
         // Index picks round the edges they named when the step landed (edgeDecision).
         const named = step.decided?.["edges"];
         const decided = Array.isArray(named) && named.length === refs.length && named.every(isEdgeRef) ? named : null;
+        // What the picks mean, by the names their edges have now (`renamed`): with a conflict on one of them too, for an
+        // edit that answers it to leave the others where they are.
+        const effective: EntityRef[] = [], places = [...recordedPlaces(step.decided, refs.length)];
+        let renamed = false;
         const conflictOf = (ref: EntityRef, candidates: readonly string[], error: string): { result: StepResult } => ({
-          result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false },
+          result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false, ...(renamed ? { edges: effective } : {}) },
         });
         // Resolutions first: a retract drops the fillet (its consumers then see it off the path), a rebind
         // replaces the reference it answers.
-        const effective: EntityRef[] = [], places = [...recordedPlaces(step.decided, refs.length)];
         for (const [i, ref] of refs.entries()) {
           const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
           if (resolution && "retract" in resolution) {
@@ -3984,6 +3987,15 @@ export class Replayer {
           }
           if (resolution && "rebind" in resolution) places[i] = resolution.edge_place;
           effective.push(resolution && "rebind" in resolution ? (all ? { step: resolution.rebind.step } : resolution.rebind) : (decided?.[i] ?? ref));
+        }
+        // The edges picked, by the names they have now: an edit can cut an edge in more or fewer pieces, numbered anew.
+        let untold = -1;
+        for (let i = 0; !all && i < refs.length; i++) {
+          const eff = effective[i]!, place = placeFor(eff, places[i]), built = ctx.onPath.has(eff.step) ? ctx.bodyOfStep.get(eff.step) : undefined;
+          if (!place || !built) continue;
+          const role = this.edgeRoleOf(built.parts, place);
+          if (role === null) untold = untold < 0 ? i : untold;
+          else if (role !== eff.role) (renamed = true), (effective[i] = { step: eff.step, role });
         }
         // A producer that left the path orphans its reference; one on the path that did not build skips the fillet.
         for (let i = 0; i < refs.length; i++) {
@@ -3994,14 +4006,9 @@ export class Replayer {
         for (const id of stepIds) {
           if (!ctx.bodyOfStep.has(id)) return stepSkipped(base, `producer step ${id} did not build`);
         }
-        // The edges picked, by the names they have now: an edit can cut an edge in more or fewer pieces, numbered anew.
-        let renamed = false;
-        for (let i = 0; !all && i < refs.length; i++) {
-          const eff = effective[i]!, place = placeFor(eff, places[i]);
-          if (!place) continue;
-          const parts = ctx.bodyOfStep.get(eff.step)!.parts, role = this.edgeRoleOf(parts, place);
-          if (role === null) return conflictOf(refs[i]!, parts.flatMap((x) => x.topology.edges.map((e) => e.role)), `edge ${eff.role} of step ${eff.step} may be another edge than the one picked: the step has several edges of that name now, and an edit can number them anew. Pick the edge again`);
-          if (role !== eff.role) (renamed = true), (effective[i] = { step: eff.step, role });
+        if (untold >= 0) {
+          const eff = effective[untold]!;
+          return conflictOf(refs[untold]!, ctx.bodyOfStep.get(eff.step)!.parts.flatMap((x) => x.topology.edges.map((e) => e.role)), `edge ${eff.role} of step ${eff.step} may be another edge than the one picked: the step has several edges of that name now, and an edit can number them anew. Pick the edge again`);
         }
         // Each step's body as its later moves carried it (builtAt), edge and body alike.
         const moved = new Map(stepIds.map((id) => [id, this.builtAt(ctx, id, step.stepId)!]));
@@ -9195,6 +9202,12 @@ export class Replayer {
     const near = (a: Vec3, b: Vec3) => dist3(a, b) < 1e-5;
     const at = edgeMeant(place, mates.map((m) => m.mate), (k) => this.reads.edgesAt(mates[k]!.part.body, place.at).some((e) => near(e.mid, mates[k]!.mate.mid)));
     return at === null ? null : mates[at]!.role;
+  }
+
+  /** Whether the edge `ref` names, picked at `place` where that is recorded, is found on the bodies its step built. */
+  findsEdge(state: ReplayState, ref: EntityRef, place: EdgePlace | undefined): boolean {
+    const parts = state.parts.get(ref.step) ?? [], role = place ? this.edgeRoleOf(parts, place) : ref.role;
+    return role !== null && parts.some((x) => x.topology.edges.some((e) => (role !== undefined ? e.role === role : e.index === ref.index)));
   }
 
   /** Which face `ref` names, for a reference that has to find it again (PickedFace): how it lay among the faces it shared a

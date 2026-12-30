@@ -281,6 +281,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   ways (colours landed with AP3); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
   OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`). The product data (part
   number, project, description, revision), the header's time stamp, and one product per component (step A1) came 2026-12-20.
+  Also: the assembly reader (`src/ops/stepAssembly.ts` `scan` without `inner`) skips an instance with a comment between its
+  number and its type (`#5=/* inch */(`), so an assembly whose length units are written so comes in as separate bodies at the
+  right size, without its components. No program is known to write that; reading it needs a mark on the import, or saved
+  designs would come apart differently (found in review 2026-12-30).
 - **Why:** Parts from suppliers and other CAD come as STEP assemblies with colours; a flat import loses which solids
   are one part.
 - **Depends on:** nothing.

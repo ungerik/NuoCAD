@@ -386,7 +386,11 @@ export function foldPath(path: readonly LogEntry[]): Folded {
           // An amend that records only those (src/ops/sources.ts, cadops.ts withWhole) decides nothing else: the step
           // decides again, as after an amend without `decided`.
           const decides = e.decided !== undefined && decidesStep(e.decided);
-          steps[i] = { ...s, params, amended: true, changedAt: e.at, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(!decides && was ? { prior: was } : {}) };
+          // `edges_now` says something of this amend alone: a later one that carries the decision on (a parameter's rename)
+          // must not drop the answers given in between.
+          const { edges_now: _now, ...own } = e.decided ?? {};
+          void _now;
+          steps[i] = { ...s, params, amended: true, changedAt: e.at, ...(e.decided ? { decided: copy(own) } : {}), ...(!decides && was ? { prior: was } : {}) };
         }
         break;
       }
