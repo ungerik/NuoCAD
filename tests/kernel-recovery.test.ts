@@ -551,6 +551,23 @@ describe("whoever asks the runtime", () => {
     expect(store.getState().snapshot?.bodies.map((b) => b.name)).toEqual(["One", "Three"]);
   });
 
+  it("in a replay still sees the section that was on show at its step", async () => {
+    const trap = await crashing("primitive", 0), store = useStore;
+    await store.getState().connect(served(trap.kernel));
+    await store.getState().mutate(cylinder(1, "One"), "test");
+    await store.getState().beginReplay();
+    await store.getState().showReplay(1);
+    const section = { planes: [], hatch: true } as never;
+    store.getState().setReplayTrack([{ rev: 0, t: 0, kind: "section", section }], true);
+    trap.kernel.request({ op: "fail", how: "trap" });
+    const said = store.getState().messages.length;
+    await store.getState().readLog(false);
+    await vi.waitFor(() => expect(store.getState().messages.length).toBeGreaterThan(said));
+    await store.getState().settled();
+    expect([store.getState().replay?.at, store.getState().snapshot?.state.section]).toEqual([1, section]);
+    await store.getState().endReplay();
+  });
+
   it("over a worker gets the answers in their order", async () => {
     const trap = await crashing("primitive", 1, radius(2));
     const client = new RuntimeClient(served(trap.kernel)), told: Pushed["kind"][] = [];

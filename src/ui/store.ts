@@ -1058,7 +1058,8 @@ export const useStore = create<AppState>()((set, get) => {
           if (p.kind !== "revision" && p.kind !== "kernel.restarted") return;
           pushed = enqueue(async () => {
             const r = await fresh.request({ kind: "snapshot", refresh: true });
-            if (client === fresh && r.kind === "snapshot") adopt(r.snapshot);
+            const { replay } = get(), shown = replay && !replay.ended ? replay : null;
+            if (client === fresh && r.kind === "snapshot") adopt(shown ? withReplayedSection(r.snapshot, shown, shown.history, shown.at) : r.snapshot);
           }).catch(() => undefined);
         });
         c = fresh;

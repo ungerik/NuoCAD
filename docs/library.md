@@ -83,7 +83,8 @@ const measured = await runtime.request({ kind: "measure" });
 `request` answers every request with a value and never throws. The value is there at once, unless OpenCascade crashed: then
 it is a promise, while the kernel starts again, the design is built anew and the request is tried once more. A change that
 crashes it again is refused with `KernelFailed` and nothing changed, and what is asked meanwhile is answered afterwards, in
-order. Every session is pushed `kernel.restarted`. `handle` is the same without that: always synchronous, and after a crash it
+order. Every session is pushed `kernel.restarted`. A session's `push` runs inside the runtime's work, so it does not call the
+runtime back: ask later, as `RuntimeClient` and the MCP server do. `handle` is the same without that: always synchronous, and after a crash it
 refuses whatever needs a solid, until a `request`. For `file.convert` and `design.convert` (a
 solidcraft design), which are asynchronous, `handle` answers a `failed` value pointing to `aside`. Call
 `runtime.aside(req)` instead: it returns a `Promise<Response>` for those and `null` for every other request. A custom
