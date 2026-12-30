@@ -40,7 +40,7 @@ export const KINDS: readonly Entry[] = [
   { file: "tests/step-export.test.ts", kind: "inside", family: "exchange", what: "how a line that OCCT's writer wrapped is joined (joinWrappedStrings)", then: "done: a Rust test of the same input in kernel/geom/src/step_text.rs" },
   { file: "tests/chamfer.test.ts", kind: "inside", family: "rounds", what: "which side of a chain a bevel's first distance lies on (src/kernel/chamferSides.ts)", then: "a Rust test of the same inputs in kernel/geom-solidcore/src/chamfer_sides.rs" },
   { file: "tests/surface-match.test.ts", kind: "inside", family: "surfaces", what: "which side of a face an edge lies nearest (src/kernel/matchSide.ts)", then: "the Rust tests of the same inputs in kernel/geom-solidcore/src/side.rs, built" },
-  { file: "tests/sweep-twist.test.ts", kind: "inside", family: "solids", what: "where a boolean's result is in doubt (src/kernel/booleanCheck.ts)", then: "kernel/geom/src/doubts.rs tests the same inputs. The tests of src/kernel/twist.ts stay with that file, which the commands use too" },
+  { file: "tests/sweep-twist.test.ts", kind: "inside", family: "solids", what: "where a boolean's result is in doubt (src/kernel/booleanCheck.ts)", then: "kernel/geom/src/boolean_check.rs tests the same inputs. The tests of src/kernel/twist.ts stay with that file, which the commands use too" },
 ];
 
 /** What tells that a test file reaches past GeometryKernel: replicad or OCCT itself, the shape in a body, or a file that

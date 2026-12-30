@@ -240,7 +240,7 @@ translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts`
 `fill.cpp` have the recipes of the same adapter. The same holds for `chamfer.rs` and `chamfer/`, `full_round.rs`,
 `shell.rs` and `shell/`, `draft.rs`, `offset.rs`, `thicken.rs`, `collapse.rs` and `skins.rs` in that folder, and for
 `kernel/geom/src/chain.rs` (`edgeChain`).
-`kernel/geom/src/doubts.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
+`kernel/geom/src/boolean_check.rs` is translated from `src/kernel/booleanCheck.ts`, which is NuoCAD's own.
 `kernel/geom/src/windings.rs` holds the arithmetic of `screws.rs`, from the same functions of `src/kernel/replicad.ts`, and
 `kernel/geom/src/crossing.rs` that of `sweeps/loft.rs` (`loftWallsCross`, which follows upstream's refuse_crossing_walls: the rule, not the Rust).
 `kernel/ops/src/curves.rs` and `kernel/geom/src/curve.rs` are translated from `circumcenter`, `namedCurve`, `liftCurve`,

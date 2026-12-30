@@ -17,6 +17,10 @@ This is no port iteration, so it names no solidcraft commit. Only names change; 
   `linkUpdate.ts` beside it are about linked STEP files.
 - **`src/kernel/client/crossing.ts` is now `src/kernel/client/jsonBuffers.ts`:** it carries what JSON can't hold into the kernel
   module and back. `src/sketch/crossing.ts` is about curves that cross.
+- **`kernel/geom/src/doubts.rs` is now `kernel/geom/src/boolean_check.rs`,** as it is the Rust copy of
+  `src/kernel/booleanCheck.ts`. The kernel module's id is a hash over its sources and their paths, so it changes and the
+  module is published again, although its code does the same. A checkout needs `scripts/kernel/fetch.sh` again (or
+  `scripts/kernel/dev.sh release` where no module of its sources is published).
 
 ## v0.21.0 (2026-12-31): fillets that stay on their edge, and the pin at solidcraft 0.77.0
 

@@ -232,7 +232,7 @@ fn run_with(kind: BooleanKind, args: &[Operand], tools: &[Operand], merge: bool,
     let body = Body::of(whole.unwrap_or(answer));
     if helical {
         let [x, y] = [args, tools].map(|side| side.iter().map(|x| x.body).collect::<Vec<_>>());
-        // The volume is not enough: kernel/geom/src/doubts.rs.
+        // The volume is not enough: kernel/geom/src/boolean_check.rs.
         let kept = trace::stage("compare", || Ok::<_, Fault>(allowed(kind, &x, &y, &body)? && !lost_material(kind, &x, &y, &body)?))?;
         if !trace::check(format!("the {name} lost nothing at the helical faces"), kept) {
             return Err(not_built("boolean", LOST_AT_HELIX, with_helix()));

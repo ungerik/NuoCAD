@@ -8,7 +8,7 @@ use crate::parts::{ON_WALL_MM, boxes_apart, by_a_wall, inside_any, size_of, soli
 use crate::tessellate::ANGLE;
 use crate::trace;
 use nuocad_kernel_api::Vec3;
-use nuocad_kernel_geom::doubts::{Doubt, Joined, Triangles, boolean_doubts, held_volume};
+use nuocad_kernel_geom::boolean_check::{Doubt, Joined, Triangles, boolean_doubts, held_volume};
 use nuocad_kernel_occt::{BooleanKind, Integration, Kind, Mesh, Shape, Shapes};
 
 /// The triangles compared lie off the bodies by at most CHECK_DEFLECTION of the smallest body's size, and are as fine as
