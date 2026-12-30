@@ -30,14 +30,14 @@ offer `.json` files.
 
 | Part | Where |
 |---|---|
-| Reading the file: the zip or JSON, its limits, the design's document, cached sketch planes and body list, `.mesh` blobs | `src/solidcraft/file.ts` |
-| Components, parameters, sketches, features in order, placements, looks, materials, metadata, canvases, the report | `src/solidcraft/convert.ts` |
-| One converter per feature type | `src/solidcraft/features.ts` |
-| What the converters share: steps and bodies made so far, lengths, expressions, planes, profiles | `src/solidcraft/context.ts` |
-| Which settings of a feature were read, to report the others | `src/solidcraft/reads.ts` |
-| Sketch geometry and constraints | `src/solidcraft/sketch.ts` |
-| Finding the face, edge or corner a feature points at | `src/solidcraft/picks.ts` |
-| Project wrapper, status summary, and the truncated `converted` report for agents | `src/solidcraft/report.ts` |
+| Reading the file: the zip or JSON, its limits, the design's document, cached sketch planes and body list, `.mesh` blobs | `src/solidcraftImport/file.ts` |
+| Components, parameters, sketches, features in order, placements, looks, materials, metadata, canvases, the report | `src/solidcraftImport/convert.ts` |
+| One converter per feature type | `src/solidcraftImport/features.ts` |
+| What the converters share: steps and bodies made so far, lengths, expressions, planes, profiles | `src/solidcraftImport/context.ts` |
+| Which settings of a feature were read, to report the others | `src/solidcraftImport/reads.ts` |
+| Sketch geometry and constraints | `src/solidcraftImport/sketch.ts` |
+| Finding the face, edge or corner a feature points at | `src/solidcraftImport/picks.ts` |
+| Project wrapper, status summary, and the truncated `converted` report for agents | `src/solidcraftImport/report.ts` |
 | The runtime's `design.convert` request, run beside the open design | `src/runtime/runtime.ts` |
 | The report window in the app | `src/ui/importReport.ts`, `src/ui/dialogs/ImportReportWindow.tsx` |
 
@@ -128,6 +128,6 @@ bodies with the same volumes as solidcraft's own program builds.
 
 ## When solidcraft's format changes
 
-`SOLIDCRAFT_FORMAT` in `src/solidcraft/file.ts` is the newest document format the converter was written for. A move of the
+`SOLIDCRAFT_FORMAT` in `src/solidcraftImport/file.ts` is the newest document format the converter was written for. A move of the
 ledger pin that raises it reads what the new format changed. Until then a newer file still opens, and the report says that
 the format is newer.

@@ -2,7 +2,7 @@
 // those that came out different, shown once the converted design is there.
 
 import { create } from "zustand";
-import type { SolidcraftReport } from "../solidcraft/convert";
+import type { SolidcraftReport } from "../solidcraftImport/convert";
 
 export const useImportReport = create<{ readonly shown: { readonly file: string; readonly report: SolidcraftReport } | null }>()(() => ({ shown: null }));
 

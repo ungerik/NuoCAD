@@ -1370,7 +1370,7 @@ export function replaySteps(ops: DesignOps): readonly StepResult[] {
 }
 
 /** The bodies, sketches and construction geometry as the steps so far leave them: for a converter of another program's
- *  file (src/solidcraft/), which reads them back after each step it runs. As `replaySteps`, the replay state's own objects. */
+ *  file (src/solidcraftImport/), which reads them back after each step it runs. As `replaySteps`, the replay state's own objects. */
 export function builtDesign(ops: DesignOps): Pick<ReplayState, "bodies" | "sketches" | "planes" | "axes" | "points"> {
   return replayStateOf(ops);
 }

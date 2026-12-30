@@ -24,8 +24,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assetsOf, readDesignFile, type Project } from "../project/container.js";
-import { isSolidcraftFile } from "../solidcraft/file.js";
-import { projectOf, summaryOf } from "../solidcraft/report.js";
+import { isSolidcraftFile } from "../solidcraftImport/file.js";
+import { projectOf, summaryOf } from "../solidcraftImport/report.js";
 import { loadDirectory, localLocator } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
 import { designContents, FILE_INSTRUCTIONS, nodeDesignReader, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";

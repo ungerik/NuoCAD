@@ -1,5 +1,5 @@
 // sketch.insert_geometry (NuoCAD's own, no upstream id): many points, curves and geometric constraints into an open
-// sketch in one step, under the ids given or minted ones. A design read from another CAD file (src/solidcraft/) brings
+// sketch in one step, under the ids given or minted ones. A design read from another CAD file (src/solidcraftImport/) brings
 // its sketches in with it, so their curves keep the ids later steps name them by, and an agent draws a whole outline with
 // its constraints in one call. Dimensions stay steps of their own (sketch.dimension), so each can be edited.
 

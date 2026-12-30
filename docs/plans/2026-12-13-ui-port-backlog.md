@@ -1880,7 +1880,7 @@ is to be changed in `kernel/`. What was ported since is in `CHANGELOG.md`.
 - **#43365 (bea7cb233c)** | low value | S | feature | src/ui/meshPick.ts:11, src/ui/store.ts:525
   - Now: the refusal names Convert Mesh in words only
   - Change: A tool's refusal of a mesh body carries a Convert Mesh button, in its window and in the status message, which closes the tool and starts Convert Mesh on that body. Status needs an optional action.
-- **#44424 (02723bb6f3)** | low value | S | bug | src/solidcraft/context.ts:383
+- **#44424 (02723bb6f3)** | low value | S | bug | src/solidcraftImport/context.ts:383
   - Now: the reader of solidcraft files freezes some formulas with bare numbers to a number when the design's unit is not mm
   - Change: Reader only: a formula with up to six bare numbers in a design in cm, m, in or ft is kept as a formula with the unit written after the fewest bare numbers that give the same value (upstream with_unit_on_bare_lengths), instead of its number. The rest of the pull request waits for design units, which NuoCAD does not have.
 - **#43623 (e1ad6e733f)** | low value | S | feature | src/ops/replay.ts:10415
@@ -1888,7 +1888,7 @@ is to be changed in `kernel/`. What was ported since is in `CHANGELOG.md`.
   - Change: A new solid.move step with copy: true is named "Copy/Move" (then numbered as others are). Names given by hand stay. As NuoCAD works names out at replay, decide whether old designs change too; upstream names new steps only.
 - **#40816 (5c9c13078f)** | low value | M | feature | src/ops/appearance.ts:16
   - Now: a look has name, colour and opacity only
-  - Change: appearance.assign gets emissive?: {color, strength 0 (off) to 10000}, which needs color or appearance; copied, pasted, replaced, listed and chained with the look and written to exported files that hold it. The picture may draw it or not (upstream's does not yet). The solidcraft reader drops it silently today (src/solidcraft/convert.ts:245).
+  - Change: appearance.assign gets emissive?: {color, strength 0 (off) to 10000}, which needs color or appearance; copied, pasted, replaced, listed and chained with the look and written to exported files that hold it. The picture may draw it or not (upstream's does not yet). The solidcraft reader drops it silently today (src/solidcraftImport/convert.ts:245).
 - **#36346 (263397928f)** | low value | L | bug | src/ops/compareBodies.ts, src/mesh/compare.ts
   - Now: inspect.compare measures on display meshes (src/ops/compareBodies.ts:167), as upstream did before; whether the thin turned rod of upstream's test fails in NuoCAD was not run
   - Change: A rod 5 m long and 1 mm across and its copy turned 7.5 degrees about its axis compare identical at tolerance 0.001 mm: distances are taken to the exact faces. Run that case first; if NuoCAD's finer meshing passes it, no port.

@@ -4,8 +4,8 @@
 import { strToU8 } from "fflate";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { SketchSolver } from "../src/sketch/solver.js";
-import { convertSolidcraft } from "../src/solidcraft/convert.js";
-import { readSolidcraftFile } from "../src/solidcraft/file.js";
+import { convertSolidcraft } from "../src/solidcraftImport/convert.js";
+import { readSolidcraftFile } from "../src/solidcraftImport/file.js";
 import { kernel, solver } from "./support.js";
 
 export type Json = Record<string, unknown>;

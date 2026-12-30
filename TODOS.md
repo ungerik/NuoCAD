@@ -2115,7 +2115,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   size and value, are in [`docs/plans/2026-12-13-ui-port-backlog.md`](docs/plans/2026-12-13-ui-port-backlog.md), "PORT at
   ca999a7d"; those that wait for a feature NuoCAD lacks are in its "WAITS at ca999a7d". They were read, not reproduced.
   - **Reading newer solidcraft files:** upstream's design format went from 102 to 108. `SOLIDCRAFT_FORMAT` in
-    `src/solidcraft/file.ts` still names the old one, so files saved by 0.77.0 need the reader extended first.
+    `src/solidcraftImport/file.ts` still names the old one, so files saved by 0.77.0 need the reader extended first.
   - **`measurement.*`** (measurements kept in the design, new upstream) is in scope since this pin move and needs a
     Measure between items, which NuoCAD does not have.
   - **`surface.convert_to_nurbs`** is in scope with the other surface commands and not mapped yet.
@@ -2550,7 +2550,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   built anew from its log at its next request (the kernel plan, "Crashes and recovery", "As built"). Still open, and kept under
   "To observe" of the kernel plan's entry: an operation that hangs.
 - **Known limit:** after a crash while a converted solidcraft design's bodies are put into their components (`moveBodies` in
-  `src/solidcraft/convert.ts`), later groups of that step can be left out, and are named in the report.
+  `src/solidcraftImport/convert.ts`), later groups of that step can be left out, and are named in the report.
 
 ## P2 — Incremental replay
 
@@ -2849,7 +2849,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** [The plan](docs/plans/2026-12-28-solidcraft-files.md) covers SF1 (File › Open… and `doc.open` convert a `.sc`
   file), built. Still open:
   - **A converter with each ported feature.** A port of a feature in the plan's "Left out of SF1" adds its converter to
-    `src/solidcraft/features.ts` in the same change. Offset face, sheet metal, split face, delete face and variable fillets
+    `src/solidcraftImport/features.ts` in the same change. Offset face, sheet metal, split face, delete face and variable fillets
     are missing most often in solidcraft's own files.
   - **Bodies NuoCAD cannot build.** Reading the shapes solidcraft cached (`cache/bodies.bin`) would keep them as fixed bodies
     and let the report compare volumes. Today a shape that differs is not noticed when the bodies' names and number agree.

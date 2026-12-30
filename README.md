@@ -366,7 +366,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
-Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `formats`, `extensions`, `solidcraft`, `log`, `ops`, `project`,
+Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `formats`, `extensions`, `solidcraftImport`, `log`, `ops`, `project`,
 `storage`, `runtime`, `mcp`, `lib`, `ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and
 the software renderer for agent pictures), and the shared helpers in `geom` and `util`), `spec/` (CAD API types,
 generated catalogue, examples),

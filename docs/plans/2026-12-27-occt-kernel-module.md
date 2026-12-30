@@ -619,7 +619,7 @@ trap leaves alone, and the log says how each body is made. So nothing has to be 
   further change, and opening or starting another design, tries once more. Until it works, changes are refused with
   "the design could not be built again after OpenCascade crashed", a retry of a change that landed still gets its
   answer, and the log can be read and saved.
-- **Converting a solidcraft file** (`src/solidcraft/convert.ts`): a feature that crashes the kernel is tried once more
+- **Converting a solidcraft file** (`src/solidcraftImport/convert.ts`): a feature that crashes the kernel is tried once more
   on a fresh instance, and left out if it crashes again. If the conversion loses the kernel for good, the report names
   every feature, placement, look, material, property and canvas that is not in the result.
 - **Not covered:** an operation that hangs, and the end of the whole worker. For the latter the unsaved copy is offered at

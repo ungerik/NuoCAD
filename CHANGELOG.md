@@ -11,6 +11,8 @@ This is no port iteration, so it names no solidcraft commit. Only names change; 
 - **For programs that embed NuoCAD:** the class `PilotCadOps`, every design operation called directly, is now `DesignOps`.
   "Pilot" was left over from the trial port in October. `nuocad` no longer exports the old name: replace it in your code
   (`docs/library.md`).
+- **`src/solidcraft/` is now `src/solidcraftImport/`:** NuoCAD's own importer of solidcraft's design files. The old name read
+  like code copied from solidcraft.
 
 ## v0.21.0 (2026-12-31): fillets that stay on their edge, and the pin at solidcraft 0.77.0
 

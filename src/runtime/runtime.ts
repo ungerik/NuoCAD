@@ -468,7 +468,7 @@ export class CadRuntime {
   private async convertDesign(req: Extract<Request, { kind: "design.convert" }>, session: RuntimeSession): Promise<Response> {
     const over = { document: this.documents, revision: this._ops.revision };
     try {
-      const [{ readSolidcraftFile }, { convertSolidcraft }] = await Promise.all([import("../solidcraft/file.js"), import("../solidcraft/convert.js")]);
+      const [{ readSolidcraftFile }, { convertSolidcraft }] = await Promise.all([import("../solidcraftImport/file.js"), import("../solidcraftImport/convert.js")]);
       const read = readSolidcraftFile(req.bytes);
       if (!read.ok) return { kind: "design.converted", ok: false, error: fileRefused("E_SOLIDCRAFT", read.what) };
       const ops = new DesignOps(this.kernel, this.solver, this.options);

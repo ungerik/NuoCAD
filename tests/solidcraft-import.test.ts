@@ -1,4 +1,4 @@
-// A solidcraft design as a NuoCAD design (src/solidcraft/convert.ts): each feature becomes a step that can be edited, the
+// A solidcraft design as a NuoCAD design (src/solidcraftImport/convert.ts): each feature becomes a step that can be edited, the
 // solids come out as solidcraft has them, and what NuoCAD cannot build is told rather than dropped. bracket.sc is a file
 // solidcraft wrote (tests/fixtures/solidcraft/README.md); the other designs are documents written here in its format.
 
@@ -12,9 +12,9 @@ import { nodeFileHandlers } from "../src/mcp/files.js";
 import { DesignOps } from "../src/ops/cadops.js";
 import { loadCadRuntime } from "../src/runtime/load.js";
 import { SOLVER_MAX_GROUP_UNKNOWNS } from "../src/sketch/drawing.js";
-import { convertSolidcraft } from "../src/solidcraft/convert.js";
-import { readSolidcraftFile } from "../src/solidcraft/file.js";
-import { summaryOf, toldOf } from "../src/solidcraft/report.js";
+import { convertSolidcraft } from "../src/solidcraftImport/convert.js";
+import { readSolidcraftFile } from "../src/solidcraftImport/file.js";
+import { summaryOf, toldOf } from "../src/solidcraftImport/report.js";
 import { sha256Bytes } from "../src/util/sha256.js";
 import { box, converted, documentOf, type Json } from "./solidcraft-support.js";
 import { kernel, solver } from "./support.js";

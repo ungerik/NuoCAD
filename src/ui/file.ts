@@ -4,9 +4,9 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { isSolidcraftFile, SOLIDCRAFT_EXTENSIONS } from "../solidcraft/file";
-import { projectOf, summaryOf } from "../solidcraft/report";
-import type { SolidcraftReport } from "../solidcraft/convert";
+import { isSolidcraftFile, SOLIDCRAFT_EXTENSIONS } from "../solidcraftImport/file";
+import { projectOf, summaryOf } from "../solidcraftImport/report";
+import type { SolidcraftReport } from "../solidcraftImport/convert";
 import { closeImportReport, showImportReport } from "./importReport";
 import { assetsOf, newProject, PROJECT_EXTENSION, ProjectBoundsError, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project, type ReadBounds } from "../project/container";
 import { applyAutoPreview } from "../project/screenshots";

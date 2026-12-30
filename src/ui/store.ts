@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 import type { Converted, ConvertRequest, FormatInfo } from "../formats/convert";
-import type { SolidcraftReport } from "../solidcraft/convert";
+import type { SolidcraftReport } from "../solidcraftImport/convert";
 import type { DisplayTessellation } from "../kernel/types";
 import { type EntityRef } from "../log/document";
 import type { OpResult, State as DesignState } from "../ops/cadops";

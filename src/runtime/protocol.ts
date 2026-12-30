@@ -2,7 +2,7 @@
 // sends requests; the runtime owns the document, the kernel and the solver and answers with values. A Web Worker
 // carries the messages in the browser; tests call CadRuntime directly.
 
-import type { SolidcraftReport } from "../solidcraft/convert.js";
+import type { SolidcraftReport } from "../solidcraftImport/convert.js";
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
@@ -225,7 +225,7 @@ export type Request =
    *  not given opens with a warning (E_ASSET_MISSING): its canvas shows no image. */
   /** `over`: the document and revision it may replace; refused when another is open by now, or the design has changed. */
   | { readonly kind: "open"; readonly log: string; readonly assets?: Readonly<Record<string, Uint8Array>>; readonly over?: DesignMark }
-  /** Builds the design of a solidcraft file (`.sc`, src/solidcraft/) as NuoCAD steps beside the open document, which it
+  /** Builds the design of a solidcraft file (`.sc`, src/solidcraftImport/) as NuoCAD steps beside the open document, which it
    *  leaves alone: the answer's log and assets are for an `open`, and its `over` what was open as it began. Answered by CadRuntime.aside, not handle, once the kernel is there. */
   | { readonly kind: "design.convert"; readonly bytes: Uint8Array }
   /** An image's or a STEP file's bytes into the open document's assets (src/ops/assets.ts), an image checked as a canvas
