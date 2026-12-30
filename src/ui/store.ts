@@ -938,7 +938,7 @@ export const useStore = create<AppState>()((set, get) => {
       tool: sketching ? s.tool : null,
       selection: stillSelected(s.selection, from, snap),
       // In one update with the design: the prefix taken for it could count as saved, and its kept copy would go.
-      ...(s.replay?.ended ? { replay: null, selection: [], hover: null, preview: null, previewError: null, previewFor: null } : {}),
+      ...(s.replay?.ended ? { replay: null, dialog: null, selection: [], hover: null, preview: null, previewError: null, previewFor: null } : {}),
       ...also?.(s),
     }));
     if (orphaned) get().cancelDialog();

@@ -381,6 +381,7 @@ export class CadRuntime {
    *  built again gets a new number, so it is sent again. */
   private rebuild(): void {
     if (!this.outdated) return;
+    this.untold ??= "in another design";
     this.bodies = null;
     this.converted = null;
     this.forDesign(() => {
@@ -405,12 +406,11 @@ export class CadRuntime {
       if (this.crash === null && this.outdated && (CHANGES.has(req?.kind) || !this.isHopeless)) {
         this.rebuild();
         if (this.sound) this.hopeless = null;
-        this.tellRestarted();
       }
     } catch (e) {
       // A change is still answered: one that landed before is told so, and any other is refused (PilotCadOps.mutate). So
-      // is what opens another design.
-      if (!CHANGES.has(req?.kind) && !REPLACES.has(req?.kind)) return this.defect(req, session, e);
+      // is what opens another design, and a replay ends.
+      if (!CHANGES.has(req?.kind) && !REPLACES.has(req?.kind) && req?.kind !== "replay.end") return this.defect(req, session, e);
     }
     const views = [this._ops, this.viewFor(session)];
     for (const o of views) o.lookClipboard = given;
@@ -422,6 +422,8 @@ export class CadRuntime {
     }
     const copied = views.find((o) => o.lookClipboard !== given);
     if (copied) session.lookClipboard = copied.lookClipboard;
+    // After the answer: whoever is told may ask for something at once.
+    this.tellRestarted();
     const after = this.changeKey;
     if (after.revision !== before.revision || after.document !== before.document || after.section !== before.section) this.pushExcept(session, { kind: "revision", ...after });
     this.tidy();
@@ -459,7 +461,6 @@ export class CadRuntime {
     this.primary.activeComponent = ROOT_COMPONENT;
     for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
     session.held.clear();
-    this.tellRestarted();
   }
 
   /** Answers a `design.convert` request: the design in a solidcraft file as a NuoCAD log, with what was left out or came out

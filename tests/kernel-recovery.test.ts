@@ -367,6 +367,33 @@ describe("a design", () => {
     expect(told.map((p) => p.kind)).toEqual(["kernel.restarted", "revision"]);
   });
 
+  it("is not changed by a client told of the restart before the design it opened is answered", async () => {
+    const { rt, ends } = await givenUp();
+    ends();
+    rt.connect((p) => p.kind === "kernel.restarted" && rt.handle(mutation(rt, cylinder(2, "Two", 20))));
+    const made = new CadRuntime(await initKernel(), solver);
+    await landed(made, cylinder(3, "Three"));
+    const log = await made.request({ kind: "log" });
+    const opened = await rt.request({ kind: "open", log: log.kind === "log" ? log.log : never() });
+    expect(opened.kind === "opened" && opened.ok && names(opened.snapshot)).toEqual(["Three"]);
+    expect(rt.ops.displayBodies().map((b) => b.name)).toEqual(["Three", "Two"]);
+  });
+
+  it("leaves its replay at the end although it cannot be built anew then", async () => {
+    const trap = await crashing("primitive", 0), rt = new CadRuntime(trap.kernel, solver);
+    await landed(rt, cylinder(1, "One"));
+    rt.handle({ kind: "replay.begin" });
+    trap.kernel.request({ op: "fail", how: "trap" });
+    await trap.kernel.restart();
+    const replay = vi.spyOn(Replayer.prototype, "replay").mockImplementation(() => {
+      throw new Error("not built");
+    });
+    rt.handle({ kind: "replay.end" });
+    replay.mockRestore();
+    expect(rt.handle({ kind: "replay.show", history: "path", upTo: 0 })).toMatchObject({ kind: "replay.shown", ok: false });
+    expect(rt.handle({ kind: "snapshot" })).toMatchObject({ kind: "snapshot", snapshot: { state: { revision: 1 }, bodies: [{ name: "One" }] } });
+  });
+
   it("opens whole after one that was given up", async () => {
     const { rt, ends } = await givenUp(), told: Pushed[] = [];
     const log = await rt.request({ kind: "log" });
@@ -455,6 +482,8 @@ describe("a design", () => {
 
   it("goes on in a runtime whose neighbour crashed the instance both are on", async () => {
     const trap = await crashing("primitive", 1, radius(2)), a = new CadRuntime(trap.kernel, solver), b = new CadRuntime(await initKernel(), solver), c = new CadRuntime(trap.kernel, solver);
+    const told: string[] = [];
+    c.connect((p) => told.push(p.kind));
     await landed(b, cylinder(1, "One"));
     await landed(c, cylinder(1, "One"));
     await landed(a, cylinder(2, "Two"));
@@ -464,6 +493,7 @@ describe("a design", () => {
     const r = c.handle(mutation(c, cylinder(3, "Three", 20)));
     expect(r.kind === "mutated" && r.ok && names(r.snapshot)).toEqual(["One", "Three"]);
     sound(c, trap.kernel);
+    expect(told, "after its own first change").toEqual(["revision", "kernel.restarted", "revision"]);
   });
 
   it("is shown in a replay as before the crash", async () => {
