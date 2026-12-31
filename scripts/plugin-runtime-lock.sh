@@ -6,8 +6,8 @@
 #
 # Run it after a release, in its own commit: the lockfile needs the release's tarball, which exists only once the
 # release workflow has published it, so the plugin pins a released version at or below the VERSION file's (docs/release.md).
-# NuoCAD brings its own kernel since the first release after 0.18.3; for an older one the script also names replicad and
-# replicad-opencascadejs, at the versions this checkout has. npm locks what else a release asks for by itself.
+# NuoCAD brings its own kernel since the first release after 0.18.3, so the script takes no older one. npm locks what else a
+# release asks for by itself.
 # When the MCP SDK changes between releases, rerun this script with the version in plugins/nuocad/package.json and Node 20
 # first on PATH (see tests/agent-plugin.test.ts), and update the SDK version in plugins/nuocad/README.md. With the first
 # release without planegcs and replicad, take both out of that README and of the comment in
@@ -37,12 +37,9 @@ command -v npm >/dev/null || die 3 "missing prerequisite: npm (install Node.js â
 
 VERSION=${1:-$(cat "$ROOT/VERSION")}
 # Up to 0.18.3 NuoCAD asked its host for the kernel it ran on, two packages of others.
-case "$VERSION" in 0.[0-9].*|0.1[0-7].*|0.18.[0-3]) EARLIER=true ;; *) EARLIER=false ;; esac
-installed() { jq -r .version "$ROOT/node_modules/$1/package.json"; }
+case "$VERSION" in 0.[0-9].*|0.1[0-7].*|0.18.[0-3]) die 2 "NuoCAD $VERSION needs packages of a kernel this checkout no longer has; take 0.19.0 or newer" ;; esac
 
-# Read on their own, so that a package that is not installed ends the script here.
-SDK=$(installed @modelcontextprotocol/sdk) REPLICAD='' OCCT=''
-if [ "$EARLIER" = true ]; then REPLICAD=$(installed replicad); OCCT=$(installed replicad-opencascadejs); fi
+SDK=$(jq -r .version "$ROOT/node_modules/@modelcontextprotocol/sdk/package.json")
 
 PLUGIN="$ROOT/plugins/nuocad"
 WORK=$(mktemp -d)
@@ -52,19 +49,16 @@ jq -n \
   --arg version "$VERSION" \
   --arg tarball "https://github.com/ungerik/NuoCAD/releases/download/v$VERSION/nuocad-$VERSION.tgz" \
   --arg sdk "$SDK" \
-  --argjson earlier "$EARLIER" \
-  --arg replicad "$REPLICAD" \
-  --arg occt "$OCCT" \
   '{
     name: "nuocad-plugin-runtime",
     version: $version,
     private: true,
     description: "What the NuoCAD plugin runs: the launcher in bin/ installs these packages from package-lock.json with npm ci, once, into a cache folder outside the plugin (README.md, What it runs and fetches).",
     license: "BUSL-1.1",
-    dependencies: ({
+    dependencies: {
       "@modelcontextprotocol/sdk": $sdk,
       nuocad: $tarball
-    } + (if $earlier then { replicad: $replicad, "replicad-opencascadejs": $occt } else {} end))
+    }
   }' > "$WORK/package.json"
 
 (cd "$WORK" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund --loglevel=error >&2) ||

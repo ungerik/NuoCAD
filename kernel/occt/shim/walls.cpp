@@ -1,7 +1,4 @@
 // Offsets, drafts, and what walls between two skins are made of. SPDX-License-Identifier: MIT OR Apache-2.0
-//
-// The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts: draftedFaces, closedOffset, shellWays, offsetShell,
-// thickShell, wallBetween, hollowSolid, curvedPlug, plugged, selfCrossError, surfaceDistance, isKinked).
 #include "recipes.hxx"
 
 #include <BRepAdaptor_Surface.hxx>

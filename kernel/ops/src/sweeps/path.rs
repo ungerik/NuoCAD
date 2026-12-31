@@ -76,11 +76,11 @@ struct Along<'a> {
     seam: Option<Vec3>,
 }
 
-pub fn sweep_path(SweepPath { section, path, orientation, twist, as_saved }: &SweepPath) -> Result<(Shape, Topology)> {
-    swept(section, &path.pieces, orientation, twist.map_or(0.0, |t| t.0), *as_saved == Some(true))
+pub fn sweep_path(SweepPath { section, path, orientation, twist }: &SweepPath) -> Result<(Shape, Topology)> {
+    swept(section, &path.pieces, orientation, twist.map_or(0.0, |t| t.0))
 }
 
-fn swept(section: &SweepSection, pieces: &[SpacePiece], orientation: &SweepOrientation, twist: f64, as_saved: bool) -> Result<(Shape, Topology)> {
+fn swept(section: &SweepSection, pieces: &[SpacePiece], orientation: &SweepOrientation, twist: f64) -> Result<(Shape, Topology)> {
     let frame = &section.frame;
     let loops: Vec<&ProfileLoop> = std::iter::once(&section.outer).chain(&section.holes).collect();
     let holes = if section.holes.is_empty() { String::new() } else { format!(" with {} hole(s)", section.holes.len()) };
@@ -140,7 +140,7 @@ fn swept(section: &SweepSection, pieces: &[SpacePiece], orientation: &SweepOrien
         return Err(no(why));
     }
     // Round corners: OCCT's own mitres where they are right, so that a sweep keeps the faces it had, else upstream's way.
-    let round = if turn.is_some() || as_saved { None } else { mitred_path(&READS, pieces, orientation, frame, &job.loops).map_err(no)? };
+    let round = if turn.is_some() { None } else { mitred_path(&READS, pieces, orientation, frame, &job.loops).map_err(no)? };
     job.build(turn.as_ref(), round.as_ref()).explain("sweep", || summary.clone())
 }
 
@@ -170,7 +170,7 @@ impl Job<'_> {
                 return self.twist_loop(l, &t.motion, &t.frame, &t.names[k]);
             }
             // At a corner into an arc OCCT's mitre crosses itself; without one a section that does not turn with the path is
-            // carried round as it is, and so is a saved sweep's.
+            // carried round as it is.
             if round.is_some() { self.sweep_loop(l, &along, n, true) } else { mitred_or_carried(|mitred| self.sweep_loop(l, &along, n, mitred)) }
         };
         let holds = round.is_some_and(|r| trace::check("the kernel's own mitres hold at the path's corners", mitres_hold(&READS, r, &self.section.outer)));
@@ -269,7 +269,7 @@ impl Job<'_> {
         }
         if groups.iter().any(|g| g.len() > 1) {
             // The plain sweep numbers its walls by its faces' centres, down to rounding where they tie: asked, not guessed.
-            let plain = match trace::stage("sweep without the twist", || swept(self.section, self.pieces, self.orientation, 0.0, false)) {
+            let plain = match trace::stage("sweep without the twist", || swept(self.section, self.pieces, self.orientation, 0.0)) {
                 Ok((_, topology)) => topology.faces,
                 Err(e) if !e.is_told() => return Err(e),
                 Err(_) => Vec::new(),

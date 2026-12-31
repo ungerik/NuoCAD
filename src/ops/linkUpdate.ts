@@ -356,7 +356,7 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
   return { values: out, bodies: { kept, added: addedBodies, gone: goneBodies }, parts, placements };
 }
 
-/** An imported face's role as the import names it (replicad.ts readStep). */
+/** An imported face's role as the import names it (`readStep`). */
 const IMPORTED_FACE = /^f[1-9][0-9]*$/u;
 
 /**
@@ -404,7 +404,7 @@ export function mapRole(role: string, matches: ReadonlyMap<string, FaceMatch>, i
   return { role: parts.length === 1 ? parts[0]! : (parts as string[]).slice().sort().join("|"), moved };
 }
 
-/** A role numbered as the sibling of another that names the same faces: `fA|fB#2` (replicad.ts numberRepeats). */
+/** A role numbered as the sibling of another that names the same faces: `fA|fB#2` (kernel/ops/src/names.rs). */
 const SIBLING = /^(.+\|.+)#([1-9][0-9]*)$/u;
 
 /**

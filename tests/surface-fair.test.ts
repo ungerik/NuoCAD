@@ -8,8 +8,7 @@ import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
-import { gaussKronrod } from "./gauss-kronrod.js";
-import { expectClose, kernel, meta, must, onReplicad, solver } from "./support.js";
+import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 type P2 = [number, number];
 
@@ -56,7 +55,7 @@ describe("surface.fair", () => {
   // Value: protects=a face is faired in place: the body keeps its name, its face and edges and their roles, the energy
   // falls, no control point moves further than the tolerance, and the face's box moves no further either (the convex-hull
   // bound); undo, redo, an amend and a fresh replay follow; fails_when=the poles are written to the source body's shared
-  // surface, the boundary moves, or the tolerance is ignored; why_new=T5 of the surfaces plan; seam=ReplicadKernel.fairFaces
+  // surface, the boundary moves, or the tolerance is ignored; why_new=T5 of the surfaces plan; seam=GeometryKernel.fairFaces
   // through DesignOps; no_claim=upstream's energies (OCCT's filling is not SMLib's surface).
   it("fairs a face in place within its tolerance", () => {
     const ops = new DesignOps(kernel, solver);
@@ -113,8 +112,8 @@ describe("surface.fair", () => {
   // Value: protects=a solid's B-spline wall is faired with the solid kept closed and its plane ends untouched, while a
   // plane is refused by its role (upstream: not a B-spline face) and a face whose held rows are its whole net is left as
   // it is (upstream's held_face); fails_when=the seam or the ends lose their edges, or a plane is faired silently;
-  // why_new=T5; seam=ReplicadKernel.fairFaces; no_claim=-.
-  it("fairs a solid's wall and refuses its planes", onReplicad(() => {
+  // why_new=T5; seam=GeometryKernel.fairFaces; no_claim=-.
+  it("fairs a solid's wall and refuses its planes", () => {
     const ops = new DesignOps(kernel, solver);
     const vase = waisted(ops);
     const before = measures(ops, "Vase");
@@ -135,13 +134,8 @@ describe("surface.fair", () => {
     // The ends do not move: the height is the same, the wall bends less (the thin-plate energy pulls the ring in).
     expectClose([after.bbox.min[2], after.bbox.max[2]], [before.bbox.min[2], before.bbox.max[2]], 1e-6);
     expect(after.volume_mm3!).toBeLessThan(before.volume_mm3!);
-    // The faired wall is a patch of degree 14, past what fixed order integrates to rounding (8e-10 of the volume off):
-    // its body keeps Gauss–Kronrod (untrimmedPatch, PATCH_MAX_DEGREE).
-    const gk = gaussKronrod(ops, "Vase");
-    expectClose(after.volume_mm3!, gk.volume, 1e-12 * gk.volume);
-    expectClose(after.center_of_mass!, gk.centre, 1e-10);
     expect(stepOf(ops, r.feature).topology!.faces.map((f) => f.role)).toEqual(["side:c1", "start", "end"]);
-  }));
+  });
 
   // Value: protects=every parameter is checked before anything is built, faces must be the body's, and the keys upstream
   // has and NuoCAD names otherwise are refused by name; fails_when=a bad value reaches the kernel; why_new=T5;

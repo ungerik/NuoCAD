@@ -338,8 +338,8 @@ function closure(entry: string, bundler = false): { files: Set<string>; packages
 
 it("nuocad/viewer loads without the editor store, a CAD runtime, WebGL or the kernel", () => {
   const { files, packages } = closure("src/lib/viewer.ts", true);
-  expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => /^src\/(ui\/(store|App|mount)\.|runtime\/|kernel\/(replicad|module|load-module)\.)/.test(f))).toEqual([]);
-  expect([...packages].filter((p) => /^(zustand|three|@react-three|replicad|@salusoft89)/.test(p))).toEqual([]);
+  expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => /^src\/(ui\/(store|App|mount)\.|runtime\/|kernel\/(module|load-module)\.)/.test(f))).toEqual([]);
+  expect([...packages].filter((p) => /^(zustand|three|@react-three)/.test(p))).toEqual([]);
 });
 
 describe("the entries a host loads without a DOM", () => {
@@ -350,7 +350,7 @@ describe("the entries a host loads without a DOM", () => {
   // no_claim=types, which load nothing.
   it("src/lib/mcp.ts loads no MCP SDK, op layer, kernel or solver", () => {
     const { files, packages } = closure("src/lib/mcp.ts");
-    expect([...packages].filter((p) => p.startsWith("@modelcontextprotocol") || p.startsWith("replicad") || p.startsWith("@salusoft89"))).toEqual([]);
+    expect([...packages].filter((p) => p.startsWith("@modelcontextprotocol"))).toEqual([]);
     const outside = [...files].map((f) => path.relative(ROOT, f)).filter((f) => !f.startsWith("src/mcp/") && !f.startsWith("src/lib/"));
     // src/util modules are leaves with no imports, as src/ops/roles.ts is, which src/view/names.ts reads roles with.
     // src/view/selectNames.ts is a leaf too: the select commands' names, without what they do.
@@ -387,7 +387,7 @@ function tsc(...args: string[]): Promise<{ code: number; lines: string[] }> {
 
 // The offline part of scripts/package-check.sh's type check, which runs only on a release: a host that checks its
 // libraries (skipLibCheck false) reads every declaration the entries reach, and those of the packages they name. An
-// exported signature with a replicad type in it once gave such a host 353 errors in replicad's own declarations. Under
+// exported signature with another package's type in it once gave such a host 353 errors in that package's own declarations. Under
 // nodenext a relative import in a reached declaration also needs its `.js` extension, which src/ui mostly leaves out.
 describe("the declarations a host type-checks", () => {
   it("check without skipLibCheck through package.json's exports, and read no package but the listed ones", async () => {

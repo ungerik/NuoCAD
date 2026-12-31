@@ -1,5 +1,4 @@
-//! Sections moved through space into solids. Translated from src/kernel/replicad.ts, whose functions of the same names these
-//! are; what upstream's rules each follows is written there.
+//! Sections moved through space into solids.
 
 pub mod loft;
 pub mod path;

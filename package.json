@@ -43,10 +43,6 @@
       "types": "./dist/types/lib/kernel.d.ts",
       "import": "./dist/lib/kernel.js"
     },
-    "./replicad": {
-      "types": "./dist/types/lib/replicad.d.ts",
-      "import": "./dist/lib/replicad.js"
-    },
     "./kernel.wasm": "./dist/lib/nuocad-kernel.wasm",
     "./sketch-solver.wasm": "./dist/lib/sketch-solver.wasm",
     "./package.json": "./package.json"
@@ -99,8 +95,6 @@
     "@react-three/fiber": "^9.8.1",
     "react": "~19.3.0",
     "react-dom": "~19.3.0",
-    "replicad": "^1.2.2",
-    "replicad-opencascadejs": "^1.2.1",
     "three": "~0.188.0"
   },
   "peerDependenciesMeta": {
@@ -114,12 +108,6 @@
       "optional": true
     },
     "react-dom": {
-      "optional": true
-    },
-    "replicad": {
-      "optional": true
-    },
-    "replicad-opencascadejs": {
       "optional": true
     },
     "three": {
@@ -144,8 +132,6 @@
     "happy-dom": "21.0.4",
     "react": "~19.3.0",
     "react-dom": "~19.3.0",
-    "replicad": "^1.2.2",
-    "replicad-opencascadejs": "^1.2.1",
     "tailwindcss": "^4.3.5",
     "three": "~0.188.0",
     "tsx": "4.23.16",

@@ -449,8 +449,8 @@ describe("memo keys and bound", () => {
   // cached; the bound evicts only entries the last replay did not use, so a path longer than 200 memoised steps still
   // hits; fails_when=the document-wide resolution set returns to the key, the memo goes back to one entry per step,
   // or eviction ignores use; why_new=performance reviews (passes 1 and 2) measured each; seam=a counting
-  // GeometryKernel and a stub kernel, both the seam's own contract; no_claim=memory freed inside OCCT (shapes are
-  // released by replicad's finalizers, not asserted).
+  // GeometryKernel and a stub kernel, both the seam's own contract; no_claim=memory freed inside OCCT
+  // (tests/kernel-module/apart.check.ts counts its objects).
   const counting = () => {
     const calls = { extrude: 0, fillet: 0 };
     const k: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => (calls.extrude++, kernel.extrude(...a)), fillet: (...a) => (calls.fillet++, kernel.fillet(...a)), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, p, t) => kernel.tessellate(b, p, t) };

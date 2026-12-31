@@ -8,8 +8,7 @@ import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
-import { gaussKronrod } from "./gauss-kronrod.js";
-import { expectClose, kernel, meta, must, onReplicad, solver } from "./support.js";
+import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 type P2 = [number, number];
 
@@ -70,7 +69,7 @@ describe("solid.sweep", () => {
   // Value: protects=a profile carried along a straight and a bent path keeps its section (A·L), the path runs from its
   // end nearest the profile whichever way it was drawn, and the faces are named by the profile's curve with start and
   // end caps; fails_when=the path is followed from the far end or the faces lose their curve roles; why_new=T3 of the
-  // surfaces plan; seam=Replayer.sweep, ReplicadKernel.sweepPath.
+  // surfaces plan; seam=Replayer.sweep, GeometryKernel.sweepPath.
   it("carries a profile along a path", () => {
     const ops = new DesignOps(kernel, solver);
     const d = disc(ops);
@@ -176,7 +175,7 @@ describe("GeometryKernel sweepSheet at a corner", () => {
 describe("surface.sweep", () => {
   // Value: protects=curves swept along a path make walls without caps (L·length), a closed curve an open tube that
   // stays a surface, and stays_surface false is refused when the shells do not close, nor a path bending too tight;
-  // fails_when=caps are added or the faced rule turns the walls, or the open edges lose their start/end/rim roles; why_new=T3; seam=ReplicadKernel.sweepSheet.
+  // fails_when=caps are added or the faced rule turns the walls, or the open edges lose their start/end/rim roles; why_new=T3; seam=GeometryKernel.sweepSheet.
   it("sweeps curves into a surface", () => {
     const ops = new DesignOps(kernel, solver);
     const wall = sketch(ops, "Wall", { origin: [0, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, (o) => must(o.sketch.line({ points: [[0, 0], [2, 0]] }, meta(o, "a strip"))));
@@ -244,18 +243,8 @@ describe("solid.sweep refuses what crosses itself", () => {
   /** The parabola y = (x − 10)²/10 − 10: radius 5 at (10, −10), 29.578857151 long, turning by 2 atan 2. */
   const parabola = spline([0, 0], [10, -20], [20, 0]), across: P2 = [2 / Math.sqrt(5), 1 / Math.sqrt(5)], length = 29.578_857_151;
 
-  // The largest disc that the next test's bend takes; the volume is OCCT's own integration.
-  it("joins and cuts a profile that just fits a bend, to its volume", onReplicad(() => {
-    const half = (π * 4.99 * 4.99 * length) / 2;
-    for (const [operation, want] of [["join", half], ["cut", -half]] as const) {
-      // The whole block is far larger than the tube, so its volume is read as exactly as OCCT can.
-      const { ops, r } = swept(across, disc(4.99), parabola, { operation });
-      must(r);
-      expect(Math.abs(gaussKronrod(ops, "Base").volume - block - want)).toBeLessThan(1e-3 * half);
-    }
-  }));
-
-  it("joins and cuts that profile on the kernel the app runs on, too", () => {
+  // The largest disc that the next test's bend takes.
+  it("joins and cuts a profile that just fits a bend, to its volume", () => {
     const half = (π * 4.99 * 4.99 * length) / 2;
     for (const [operation, want] of [["join", half], ["cut", -half]] as const) {
       const { ops, r } = swept(across, disc(4.99), parabola, { operation });
@@ -382,7 +371,7 @@ describe("solid.loft", () => {
   // Value: protects=a loft through two sections is ruled (a frustum), through three smooth, closes at a point section
   // in an apex, lofts each hole through and cuts it, and names its walls by the first section's curves; fails_when=two
   // sections are smoothed, the apex is lost, or holes fill in; why_new=T3; seam=Replayer.loftStep,
-  // ReplicadKernel.loftProfiles.
+  // GeometryKernel.loftProfiles.
   it("lofts through sections", () => {
     const ops = new DesignOps(kernel, solver);
     const square = (z: number, h: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-h, -h], p1: [h, h] }, meta(o, name))));
@@ -416,8 +405,8 @@ describe("solid.loft", () => {
   // rounded_rectangle_loft_refuses_..., a_loft_of_a_step_whose_corner_passes_the_wall_below_it_builds, ..._narrowing_to_
   // nearly_nothing_builds, a_loft_of_a_twisted_square_builds, with their volumes): refused as the loft lands or is edited,
   // while a saved one keeps opening with the words as a warning; fails_when=a groove whose sides cross builds in silence,
-  // or a step, a twist or a narrow groove is refused; why_new=OCCT calls the crossed body valid; seam=replicad.ts
-  // loftWallsCross, Replayer.loftStep, refusedAsItLands; no_claim=curved walls that cross.
+  // or a step, a twist or a narrow groove is refused; why_new=OCCT calls the crossed body valid; seam=GeometryKernel
+  // loftProfiles, Replayer.loftStep, refusedAsItLands; no_claim=curved walls that cross.
   it("refuses a loft whose walls cross between its sections, and no other", () => {
     type Section = (o: DesignOps) => unknown;
     const outline = (pts: P2[], degrees = 0, decimals = 9): Section => (o) => {
@@ -484,41 +473,6 @@ describe("solid.loft", () => {
     expectClose(volume(saved, "Loft"), 101_625.02, 1e-6);
   });
 
-  // Value: protects=a smooth loft's measures are integrated by fixed order (untrimmedPatch: its walls are single
-  // polynomial patches) and still agree with Gauss–Kronrod to rounding; fails_when=fixed order is chosen for a face it
-  // does not integrate exactly, or the patch test passes a trimmed or many-span face; why_new=fixed order for loft walls
-  // (2026-12-21: Gauss–Kronrod took seconds a loft and a fifth of the test suite's time); seam=volumeProperties,
-  // untrimmedPatch; no_claim=how fast it is.
-  it("measures a smooth loft as Gauss–Kronrod does", onReplicad(() => {
-    const ops = new DesignOps(kernel, solver);
-    const foot = sketch(ops, "Foot", at(0), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-20, -20], p1: [20, 20] }, meta(o, "the foot"))));
-    const shoulder = sketch(ops, "Shoulder", at(50), (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: 18 }, meta(o, "the shoulder"))));
-    const neck = sketch(ops, "Neck", at(75), (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: 8 }, meta(o, "the neck"))));
-    must(ops.solid.loft({ sections: [{ sketch: foot.id }, { sketch: shoulder.id }, { sketch: neck.id }], name: "Jug" }, meta(ops, "the jug")));
-    const m = measures(ops, "Jug"), gk = gaussKronrod(ops, "Jug");
-    expectClose(m.volume_mm3!, gk.volume, 1e-12 * gk.volume);
-    expectClose(m.center_of_mass!, gk.centre, 1e-10);
-  }));
-
-  // A hole through one wall trims it: that wall alone needs Gauss–Kronrod (volumeProperties), which took 2.3 s over the whole
-  // body and 80 ms over the wall. The two parts add up to the whole, far from the origin too, where the cones they are
-  // integrated as are large and cancel.
-  it.each([["at the origin", 0], ["far from it", 400]])("measures a smooth loft with a hole in one wall as Gauss–Kronrod does, %s", onReplicad((_, x) => {
-    const ops = new DesignOps(kernel, solver);
-    const foot = sketch(ops, "Foot", at(0), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 20, -20], p1: [x + 20, 20] }, meta(o, "the foot"))));
-    const waist = sketch(ops, "Waist", at(30), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 12, -12], p1: [x + 12, 12] }, meta(o, "the waist"))));
-    const rim = sketch(ops, "Rim", at(60), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 18, -18], p1: [x + 18, 18] }, meta(o, "the rim"))));
-    must(ops.solid.loft({ sections: [{ sketch: foot.id }, { sketch: waist.id }, { sketch: rim.id }], name: "Vase" }, meta(ops, "a vase")));
-    const whole = measures(ops, "Vase").volume_mm3!;
-    sketch(ops, "Bore", "XZ" /* its v axis is -Z */, (o) => must(o.sketch.circleCenter({ center: [x, -30], radius: 4 }, meta(o, "the bore"))));
-    must(ops.solid.extrude({ distance: 40, name: "Pin" }, meta(ops, "a pin through one wall")));
-    must(ops.solid.combine({ target: "Vase", tools: ["Pin"], operation: "cut" }, meta(ops, "bore it")));
-    const m = measures(ops, "Vase"), gk = gaussKronrod(ops, "Vase");
-    expect(m.volume_mm3!).toBeLessThan(whole - 100);
-    expectClose(m.volume_mm3!, gk.volume, 1e-10);
-    expectClose(m.center_of_mass!, gk.centre, 1e-9);
-  }));
-
   // Value: protects=what is not ported is refused by name, a section of several profiles or a point between the ends
   // is refused before anything lands, and a loft joins as an extrude does; fails_when=an unported param is dropped
   // silently; why_new=T3; seam=loftParamsError, DesignOps.sectionsError.
@@ -580,7 +534,7 @@ describe("a loft's picks in the log", () => {
 describe("surface.loft", () => {
   // Value: protects=a surface lofted through open chains is a ruled sheet between two, through closed ones an open tube
   // without caps that stays a surface, and open and closed sections together are refused; fails_when=caps are added or
-  // sections are chained wrong, or the open edges lose their start/end/rim roles; why_new=T3; seam=ReplicadKernel.loftSheet.
+  // sections are chained wrong, or the open edges lose their start/end/rim roles; why_new=T3; seam=GeometryKernel.loftSheet.
   it("lofts curves into a surface", () => {
     const ops = new DesignOps(kernel, solver);
     const line = (z: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, name))));

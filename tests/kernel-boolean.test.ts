@@ -1,4 +1,4 @@
-// The boolean at the GeometryKernel seam (src/kernel/replicad.ts boolean, meets): join, cut and intersect through OCCT's
+// The boolean at the GeometryKernel seam (boolean, meets): join, cut and intersect through OCCT's
 // BRepAlgoAPI_Fuse, _Cut and _Common, the faces of the result named after the operand faces they came from (upstream's
 // lineage naming: a face keeps its name through a combine, crates/doc/src/lineage.rs at 54dafd85), and the typed
 // failures. The ops-level behaviour (solid.combine, extrude join/cut/intersect) is in tests/booleans.test.ts.
@@ -56,7 +56,7 @@ describe("the kernel boolean", () => {
   // Value: protects=a join measures as upstream's oracle case 13-combine-join (box 40x40x20 + cylinder r12 h40 at (40,20):
   // analytic volume, area, centre of mass, bbox, 9 faces), so flush faces are merged as upstream's flush join merges them;
   // fails_when=SimplifyResult is dropped (the coplanar bottoms stay two faces: 10) or the fuse is wrong; why_new=the
-  // seam had no boolean; seam=ReplicadKernel.boolean; no_claim=the ops path (tests/booleans.test.ts runs the recipe).
+  // seam had no boolean; seam=GeometryKernel.boolean; no_claim=the ops path (tests/booleans.test.ts runs the recipe).
   it("joins as upstream's oracle case 13 measures, flush faces merged", () => {
     const box = kernel.extrude(rect(0, 0, 40, 40), XY, up(20));
     const cyl = kernel.extrude(circle(40, 20, 12), XY, up(40));
@@ -74,7 +74,7 @@ describe("the kernel boolean", () => {
   // the target's, a wall the tool splits in two is numbered `#2` in position order, the tool's wall and cap keep theirs;
   // edges are named by their two faces, and two edges between the same faces (a circle cut at its seam) get `#2`;
   // fails_when=the history mapping drops a face (a `face:<k>` role), or duplicate roles go unnumbered (a reference would
-  // name two edges); why_new=new seam; seam=ReplicadKernel.boolean; no_claim=upstream's `#[faces around]` piece names.
+  // name two edges); why_new=new seam; seam=GeometryKernel.boolean; no_claim=upstream's `#[faces around]` piece names.
   it("names each face after the operand face it came from", () => {
     const box = kernel.extrude(rect(0, 0, 40, 40), XY, up(20));
     const cyl = kernel.extrude(circle(40, 20, 12), XY, up(40));
@@ -92,7 +92,7 @@ describe("the kernel boolean", () => {
   // Value: protects=cut and intersect measure analytically (box less / inside a cylinder quarter-overlap), the tool's
   // wall named by its own role in the cut; a cut that takes everything and an intersection of bodies apart answer no body,
   // not an empty one; fails_when=the operations are swapped, or an empty result is returned as a body of no faces;
-  // why_new=new seam; seam=ReplicadKernel.boolean; no_claim=what the ops make of an empty result (booleans.test.ts).
+  // why_new=new seam; seam=GeometryKernel.boolean; no_claim=what the ops make of an empty result (booleans.test.ts).
   it("cuts and intersects, and answers no body when nothing is left", () => {
     const box = kernel.extrude(rect(0, 0, 40, 40), XY, up(20));
     const cyl = kernel.extrude(circle(40, 20, 12), XY, up(40));
@@ -111,7 +111,7 @@ describe("the kernel boolean", () => {
 
   // Value: protects=a join of bodies that do not meet is one body of two solids (upstream keeps pieces that touch nothing
   // in one body), and an intersect's several tools act as one body (upstream intersection_tool_union); fails_when=the
-  // pieces count is lost or the tools are intersected with each other first; why_new=new seam; seam=ReplicadKernel.boolean;
+  // pieces count is lost or the tools are intersected with each other first; why_new=new seam; seam=GeometryKernel.boolean;
   // no_claim=upstream's `touching: separate`, which NuoCAD does not port.
   it("counts the pieces of a join apart, and intersects with the tools' union", () => {
     const box = kernel.extrude(rect(0, 0, 40, 40), XY, up(20));
@@ -128,7 +128,7 @@ describe("the kernel boolean", () => {
 
   // Value: protects=meets is true for bodies that overlap, touch, or lie one inside the other, false for bodies apart;
   // fails_when=a body inside another reads as apart (BRepExtrema's inner solution), so a join would leave it a piece;
-  // why_new=new seam; seam=ReplicadKernel.meets; no_claim=none.
+  // why_new=new seam; seam=GeometryKernel.meets; no_claim=none.
   it("meets bodies that overlap, touch or nest", () => {
     const box = kernel.extrude(rect(0, 0, 40, 40), XY, up(20));
     expect(kernel.meets(box.body, kernel.extrude(circle(40, 20, 12), XY, up(40)).body)).toBe(true);
@@ -141,7 +141,7 @@ describe("the kernel boolean", () => {
   });
 
   // Value: protects=a boolean without tools, or with an unknown operation, is a typed KernelFailure naming the problem,
-  // never an OCCT throw; fails_when=a guard is dropped; why_new=new seam; seam=ReplicadKernel.boolean; no_claim=the ops
+  // never an OCCT throw; fails_when=a guard is dropped; why_new=new seam; seam=GeometryKernel.boolean; no_claim=the ops
   // refusals that come first (booleans.test.ts).
   it("refuses a boolean it cannot run with a KernelFailure", () => {
     const box = kernel.extrude(rect(0, 0, 40, 40), XY, up(20));
@@ -151,7 +151,7 @@ describe("the kernel boolean", () => {
 
   // Value: protects=splitting an unnumbered face in a second boolean while a `#2` sibling already exists keeps every face,
   // edge and vertex role unique instead of colliding on `#2`; fails_when=namedTopology numbers duplicates from `#2` without
-  // skipping roles already held; why_new=pre-landing review; seam=ReplicadKernel.boolean, namedTopology; no_claim=none.
+  // skipping roles already held; why_new=pre-landing review; seam=GeometryKernel.boolean, namedTopology; no_claim=none.
   it("keeps face and edge roles unique when splitting a face whose #2 sibling already exists", () => {
     const box = kernel.extrude(rect(0, 0, 40, 40), XY, up(20));
     const n1 = kernel.extrude(rect(35, 15, 10, 10), XY, up(20));

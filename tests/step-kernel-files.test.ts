@@ -1,8 +1,7 @@
 // STEP files that OCCT wrote by its own calls, not through NuoCAD's kernel, and meshes through the kernel's own writer
-// and back. Everything here goes through GeometryKernel or the commands, so it runs on any kernel: it takes the place of
-// the tests of tests/step-import.test.ts and tests/mesh-step.test.ts that reach into replicad (tests/kernel-gate/test-kinds.ts).
+// and back. Everything here goes through GeometryKernel or the commands, so it runs on any kernel.
 //
-// Two of the files are what those tests wrote on 2026-12-29 (tests/fixtures/step/):
+// Two of the files are what tests wrote by OCCT's own calls on 2026-12-29 (tests/fixtures/step/):
 //   two_parts_placed.step   an assembly "Rig" of two parts, Short and Tall, each placed by a translation
 //   mesh_beside_solid.step  a cube of 10 mm as a solid, and beside it the same cube as triangles alone
 // and the third is a cylinder as NuoCAD writes it, its round wall rewritten by a script:

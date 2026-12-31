@@ -1,5 +1,4 @@
-//! Sheets from a sketch's open and closed curves. Translated from `extrudeSheet`, `revolveSheet`, `sweepSheet`, `loftSheet`,
-//! `extentSpan`, `facingOut`, `facesOut` and `sheetFacesOut` of src/kernel/replicad.ts.
+//! Sheets from a sketch's open and closed curves.
 
 use super::Op;
 use super::drawn_names::{lofted_names, revolved_names, swept_names, wall_names};

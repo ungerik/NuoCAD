@@ -1,5 +1,4 @@
-//! What is read off a body's faces. Translated from src/kernel/replicad.ts: `faceInside`, `facesAmong`, `faceNormal`,
-//! `faceNearest`, `smoothFaces`, `faceGeometry`, `faceDescriptors`, `facesAt`, `faceSlab`, and what they call.
+//! What is read off a body's faces.
 
 use crate::edges::known_curve;
 use crate::fault::{Explain, Result, refused};
@@ -144,7 +143,7 @@ pub fn faces_at(shape: &Shape, at: Vec3, within: Option<f64>) -> Result<Vec<u32>
 pub fn faces_among(shape: &Shape, indices: &[u32]) -> Result<Vec<FaceAmong>> {
     let summary = || format!("faces {}", indices.iter().map(u32::to_string).collect::<Vec<_>>().join(", "));
     let read = || -> Result<Vec<FaceAmong>> {
-        // Today's adapter counts a face that two solids share twice here, and once where it reads the faces themselves.
+        // A face that two solids share counts twice in `all`, and once in `faces`.
         let (all, faces) = (shape.explore(Kind::Face)?, faces_of(shape)?);
         if indices.iter().any(|k| *k as usize >= all.len()) {
             return Err(refused("facesAmong", format!("the body has {} faces", all.len()), summary()));

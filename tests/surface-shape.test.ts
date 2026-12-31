@@ -56,7 +56,7 @@ describe("surface.ruled", () => {
   // Value: protects=each mode leaves a straight edge the way upstream's does (a_straight_edge_in_every_mode): up the
   // face's normal, across it, at an angle, a draft from a pull direction, along a vector, flipped; fails_when=the side
   // away from the face, the angle's turn or the flip is wrong (the box moves); why_new=T4 of the surfaces plan;
-  // seam=ReplicadKernel.ruled through DesignOps; no_claim=round corners and far-curve handles (refused).
+  // seam=GeometryKernel.ruled through DesignOps; no_claim=round corners and far-curve handles (refused).
   it("leaves a straight edge in every mode", () => {
     const ops = new DesignOps(kernel, solver);
     const box = prism(ops, SQUARE);
@@ -185,7 +185,7 @@ describe("surface.blend", () => {
 
   // Value: protects=a blend between two boxes' facing top rims is the flat 40 × 10 sheet between the tops (upstream
   // surface_blend_bridges_two_box_rims), and stitched it takes both boxes into one body; fails_when=the coplanar g1 loop
-  // is filled as a free surface, the ends pair crosswise, or the stitch keeps the boxes; why_new=T4; seam=ReplicadKernel
+  // is filled as a free surface, the ends pair crosswise, or the stitch keeps the boxes; why_new=T4; seam=GeometryKernel
   // .blend, Replayer.surfaceTool's surface.blend.
   it("bridges two box rims, and stitches the bridge in", () => {
     const { ops, a, b } = boxes();
@@ -291,7 +291,7 @@ describe("surface.boundary", () => {
 
   // Value: protects=upstream's a_boundary_patch_between_two_sketch_curves_is_the_sheet_they_span: two parallel lines span
   // the 20 × 10 sheet between them, flat in the sketch's plane, whatever continuity the sides ask; fails_when=the bridge
-  // joins the wrong ends (a bow tie) or leaves the plane; why_new=T4 of the surfaces plan; seam=ReplicadKernel.boundaryLoop
+  // joins the wrong ends (a bow tie) or leaves the plane; why_new=T4 of the surfaces plan; seam=GeometryKernel.boundaryLoop
   // through DesignOps; no_claim=a crown's exact bow (it is OCCT's filling, not upstream's).
   it("spans two sketch lines with the flat sheet between them", () => {
     for (const continuity of ["g0", "g1", "g2", ["g1", "g2"]]) {
@@ -309,7 +309,7 @@ describe("surface.boundary", () => {
 
   // Value: protects=upstream's three_and_four_curve_loops_are_flat_patches, curves drawn either way round (issue #20380)
   // and a square with a half circle for its top; fails_when=a reversed curve breaks the loop, or the arc is chorded;
-  // why_new=T4; seam=ReplicadKernel.boundaryLoop; no_claim=non-planar loops (the patch is the loop's flat face).
+  // why_new=T4; seam=GeometryKernel.boundaryLoop; no_claim=non-planar loops (the patch is the loop's flat face).
   it("fills three and four curve loops flat, curves drawn either way", () => {
     const cases: [[P2, P2][], number][] = [
       [[[[0, 0], [20, 0]], [[20, 0], [10, 15]], [[10, 15], [0, 0]]], 150],
@@ -339,7 +339,7 @@ describe("surface.boundary", () => {
 
   // Value: protects=a crown bows the two-curve bridge out of its plane, up for a positive crown and down for a negative
   // one, and an amend of it rebuilds; fails_when=the crown is dropped or turned the wrong way; why_new=T4;
-  // seam=ReplicadKernel.boundaryLoop with crownPoints; no_claim=upstream's exact height (OCCT fills through the points).
+  // seam=GeometryKernel.boundaryLoop with crownPoints; no_claim=upstream's exact height (OCCT fills through the points).
   it("bows a two-curve bridge with a crown, and follows an amend", () => {
     const ops = new DesignOps(kernel, solver);
     const { curves } = lines(ops, "XY", WALLS);
@@ -363,7 +363,7 @@ describe("surface.boundary", () => {
 
   // Value: protects=upstream's a_network_of_3d_lines_is_a_hyperbolic_paraboloid with the four lines drawn on four planar
   // sketches (NuoCAD has no 3D sketch): the Coons patch of z = x·y/10 over the 10 × 10 square has the paraboloid's area;
-  // fails_when=the network ignores the v-curves or crosses them the wrong way; why_new=T4; seam=ReplicadKernel.boundaryNetwork;
+  // fails_when=the network ignores the v-curves or crosses them the wrong way; why_new=T4; seam=GeometryKernel.boundaryNetwork;
   // no_claim=upstream's mesh-vertex check (the measure's area and box stand for it).
   it("spans a network of lines on four sketches as the hyperbolic paraboloid", () => {
     const ops = new DesignOps(kernel, solver);
@@ -431,7 +431,7 @@ describe("surface.boundary", () => {
 
   // Value: protects=upstream's a_network_takes_curves_from_several_sketches: u-curves alone loft, one named by sketch and
   // one a bare id of the last sketch, the strip between a ground line and one 10 across and 5 up is 10·√125;
-  // fails_when=a bare id reads the wrong sketch; why_new=T4; seam=ReplicadKernel.boundaryNetwork (ThruSections).
+  // fails_when=a bare id reads the wrong sketch; why_new=T4; seam=GeometryKernel.boundaryNetwork (ThruSections).
   it("lofts u-curves from several sketches", () => {
     const ops = new DesignOps(kernel, solver);
     const low = lines(ops, "XY", [[[0, 0], [10, 0]]], "Low");
@@ -537,7 +537,7 @@ describe("surface.fillet", () => {
   // Value: protects=upstream's surface_fillet_rounds_the_seam_of_two_crossing_sheets: two flats of 20 × 8 and an exact
   // quarter cylinder (radius 2, 20 long), sewn into A, B gone, the round named after the faces it replaces; undo, redo
   // and a fresh replay give the same body; fails_when=the cut keeps the wrong side or the round is not sewn in;
-  // why_new=T4 of the surfaces plan; seam=ReplicadKernel.surfaceCorner through DesignOps; no_claim=expressions.
+  // why_new=T4 of the surfaces plan; seam=GeometryKernel.surfaceCorner through DesignOps; no_claim=expressions.
   it("rounds the seam of two crossing sheets into one body", () => {
     const ops = new DesignOps(kernel, solver);
     const a = sheet(ops, "XY", "A", [-10, -10], [10, 10]);
@@ -610,7 +610,7 @@ describe("surface.fillet", () => {
   // Value: protects=upstream's surface_fillet_rounds_an_l_on_a_floor: the L's two legs are one seam of two edges, rounded
   // inside or outside as the floor's point picks, the rounds meeting in a mitre that carries the L's corner edge on;
   // first cuts back only the L, none leaves both whole and makes the rounds alone; fails_when=a leg's round runs past the
-  // mitre, or a trim mode changes the wrong body; why_new=T4; seam=ReplicadKernel.surfaceCorner.
+  // mitre, or a trim mode changes the wrong body; why_new=T4; seam=GeometryKernel.surfaceCorner.
   it("rounds an L on a floor inside and outside, in every trim", () => {
     for (const [point, rounds, floor] of [[[10, 10, 0], INSIDE, 324], [[25, -3, 0], 44 * π - 8, 266]] as const) {
       const ops = lOnAFloor();
@@ -636,7 +636,7 @@ describe("surface.fillet", () => {
   // Value: protects=upstream's surface_fillet_rounds_a_closed_seam_across_a_surfaces_faces and
   // surface_fillet_rounds_across_a_sheet_of_two_coplanar_faces: a square tube's closed seam with four mitred rounds, and a
   // seam running across two flush faces of one sheet (its own edge between them not rounded); fails_when=a closed seam or
-  // a seam across faces is cut short; why_new=T4; seam=ReplicadKernel.surfaceCorner; no_claim=upstream joins flush faces
+  // a seam across faces is cut short; why_new=T4; seam=GeometryKernel.surfaceCorner; no_claim=upstream joins flush faces
   // into one, so the face counts differ from upstream's there.
   it("rounds a closed seam, and a seam across a sheet's flush faces", () => {
     const square: P2[] = [[0, 0], [20, 0], [20, 20], [0, 20], [0, 0]];
@@ -665,7 +665,7 @@ describe("surface.fillet", () => {
   // surface_fillet_rounds_a_surface_of_several_faces_on_a_solid_face: the ball rolls on the solid's face at the point,
   // the sheet is cut back and sewn to the round under its own name whichever side the solid is and whatever the trim,
   // none makes the round alone, and the solid never changes; fails_when=the solid is cut or the sheet keeps its foot;
-  // why_new=T4; seam=ReplicadKernel.surfaceCorner with a solid side.
+  // why_new=T4; seam=GeometryKernel.surfaceCorner with a solid side.
   it("rounds a sheet standing on a solid's face, the solid unchanged", () => {
     const round = (π / 2) * 2 * 10;
     const sheetAt = { body: "S", point: [0, 5, 6] as [number, number, number] }, topAt = { body: "Box", point: [5, 5, 0] as [number, number, number] };
@@ -710,7 +710,7 @@ describe("surface.fillet", () => {
   // Value: protects=upstream's surface_fillet_rounds_every_seam_of_an_arch_on_a_solid_face: an arch standing on a box's
   // top meets it along two lines, each its own round (r = 1, each turning through π/2 + asin ¼); none makes both rounds,
   // pieces of one body (NuoCAD's one body per step); fails_when=only one seam is rounded; why_new=T4;
-  // seam=ReplicadKernel.surfaceCorner; no_claim=upstream's one body per round with none.
+  // seam=GeometryKernel.surfaceCorner; no_claim=upstream's one body per round with none.
   it("rounds every seam of an arch on a solid's face", () => {
     const b = Math.asin(0.25);
     const arch = (trim: "both" | "first" | "none") => {
@@ -739,7 +739,7 @@ describe("surface.fillet", () => {
 
   // Value: protects=upstream's surface_fillet_refuses_what_it_cannot_round, surface_fillet_to_a_solid_face_refuses_what_it_cannot_round
   // and surface_fillet_refuses_an_l_ending_inside_a_larger_floor: each is refused and nothing lands; fails_when=a bad call
-  // lands a failed step or changes a body; why_new=T4; seam=DesignOps.surface.fillet and ReplicadKernel.surfaceCorner.
+  // lands a failed step or changes a body; why_new=T4; seam=DesignOps.surface.fillet and GeometryKernel.surfaceCorner.
   it("refuses what it cannot round, by name", () => {
     const ops = new DesignOps(kernel, solver);
     boxAndStandingSheet(ops, -5);
@@ -795,7 +795,7 @@ describe("surface.chamfer", () => {
   // Value: protects=upstream's surface_chamfer_bevels_the_seam_of_two_crossing_sheets and surface_chamfer_bevels_an_l_on_a_floor:
   // an equal bevel 2√2 wide, two distances (flats 8 and 7 deep, a bevel √13 wide), by an angle, none (both whole, the bevel
   // alone), and the L's bevels mitred at its corner with the reference (the face whose normal points most up) the same
-  // along the seam; fails_when=a distance goes on the wrong side; why_new=T4; seam=ReplicadKernel.surfaceCorner (MakeChamfer).
+  // along the seam; fails_when=a distance goes on the wrong side; why_new=T4; seam=GeometryKernel.surfaceCorner (MakeChamfer).
   it("bevels crossing sheets and an L on a floor", () => {
     const crossing = (extra: Record<string, unknown>) => {
       const ops = new DesignOps(kernel, solver);
@@ -824,7 +824,7 @@ describe("surface.chamfer", () => {
   // Value: protects=upstream's surface_chamfer_refuses_a_reference_that_changes_along_a_seam: a fold whose faces lean one
   // up and one down standing across a level sheet: the face pointing most up is the fold's at one edge of the seam and
   // the sheet's at the other, so two distances or an angle are refused naming the seam, and an equal bevel builds;
-  // fails_when=the distances silently swap sides partway; why_new=T4; seam=ReplicadKernel.surfaceCorner.
+  // fails_when=the distances silently swap sides partway; why_new=T4; seam=GeometryKernel.surfaceCorner.
   it("refuses a reference that changes along a seam", () => {
     const fold = () => {
       const ops = new DesignOps(kernel, solver);

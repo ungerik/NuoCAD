@@ -8,7 +8,6 @@ set -euo pipefail
 app=${1:-dist/app}
 case "$app" in /*) ;; *) app="$PWD/$app" ;; esac
 cd "$(dirname "$0")/.."
-scripts/lgpl-sources.sh installed
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{print $1}'

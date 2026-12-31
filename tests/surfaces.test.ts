@@ -453,7 +453,7 @@ describe("surface.thicken", () => {
       return [measures(ops, "Slab").volume_mm3!, measures(ops, "Sheet").area_mm2] as const;
     });
     // The volumes are integrated span by span to rounding; the sheet's area at OCCT's fixed order, about 1e-5 off over a
-    // spline's wall (volumeProperties in src/kernel/replicad.ts), hence the tolerance.
+    // spline's wall (kernel/ops/src/measure.rs), hence the tolerance.
     expectClose(volumes[0]![0] + volumes[1]![0], 2 * volumes[0]![1], 1e-4);
   });
 
@@ -1028,7 +1028,7 @@ describe("surface bodies beside the rest of replay and the kernel", () => {
   // Value: protects=the wrap's and the sweep's tiny-piece checks read an arc's chord, as before surfaces: a nearly closed
   // arc (ends 1e-7 apart) is refused by name rather than handed to OCCT's three-point arc; only extrudeSheet measures
   // along the arc, and splits such an arc; fails_when=the shared length helper measures along the arc; why_new=code
-  // review of the rebase (engrave sweeps with it); seam=ReplicadKernel.sweep.
+  // review of the rebase (engrave sweeps with it); seam=GeometryKernel.sweep.
   it("refuses a nearly closed arc as a sweep's path", () => {
     const frame = { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], yDir: [0, 1, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] };
     const square = { segments: [

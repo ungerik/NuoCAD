@@ -1,5 +1,4 @@
-//! Whether an extension runs through the body it extends. Translated from `extensionMeets`, `facesCross`, `middleExtent` and
-//! `normalWithin` of src/kernel/replicad.ts.
+//! Whether an extension runs through the body it extends.
 
 use super::extend::readable;
 use crate::fault::Result;

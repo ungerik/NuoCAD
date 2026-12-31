@@ -1,4 +1,4 @@
-//! What curve an edge runs along. Translated from `curveOf` and `splinePoints` of src/kernel/replicad.ts.
+//! What curve an edge runs along.
 
 use crate::fault::{Fault, Result};
 use nuocad_kernel_api::EdgeCurve;

@@ -137,7 +137,7 @@ const result = object({
 export type SaveMeshParams = Infer<typeof params>;
 export type SavedMesh = Infer<typeof result>;
 
-/** The kernel's refusal of a mesh that is not closed (src/kernel/replicad.ts tessellate). */
+/** The kernel's refusal of a mesh that is not closed (`tessellate`). */
 const NOT_CLOSED = /^the print mesh is not closed: (.*)$/;
 
 export const fileSaveMesh = defineCommand({

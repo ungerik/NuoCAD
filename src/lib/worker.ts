@@ -7,4 +7,4 @@
 export { serveRuntime, type WorkerScope } from "../runtime/serve.js";
 // An embedding app registers its extensions in the worker, before it serves the runtime.
 export { registerExtension } from "../ops/commands/index.js";
-export type { LoadOptions, WasmLocations } from "../runtime/load.js";
+export type { WasmLocations } from "../runtime/load.js";

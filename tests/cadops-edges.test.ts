@@ -60,7 +60,7 @@ describe("precondition refusals", () => {
 
 describe("frames and directions", () => {
   // Value: protects=extrude places the body on the side the direction and the frame's normal say, and the rectangle reports its created ids;
-  // fails_when=a sign flips in the start offset, the frame cross product or replicad's plane handedness, or replay's created ids drift;
+  // fails_when=a sign flips in the start offset, the frame cross product or the plane's handedness, or replay's created ids drift;
   // why_new=pilot.test.ts only extrudes positive/symmetric on named planes and never asserts `created`;
   // seam=none; no_claim=green does not prove non-orthogonal frames or extrudes of other profiles are placed correctly.
   it("negative direction, an explicit frame and a flipped y_dir give the analytic bounds", () => {
@@ -870,7 +870,7 @@ describe("pass-3 review fixes", () => {
   // amend, symmetric), and a plane axis whose length overflows is refused; fails_when=positiveLength goes back to
   // "> 0", the side check back to "!==", or resolveFrame stops checking finite axis lengths; why_new=pass-3 security
   // review hung OCCT with distance 1e-200 and committed a zero-normal frame with x_dir [1.7e308, 1.7e308, 0]; seam=none;
-  // no_claim=the kernel's own guards (tests/replicad.test.ts).
+  // no_claim=the kernel's own guards (tests/kernel-guards.test.ts).
   it("minimum lengths and overflowing axes", () => {
     const ops = new DesignOps(kernel, solver);
     refused(ops.sketch.create({ plane: { x_dir: [1.7e308, 1.7e308, 0], y_dir: [0, 0, 1] } }, meta(ops, "an overflowing axis")), "BadParams");

@@ -1,5 +1,5 @@
 // The reads a UI runtime uses (src/ops/cadops.ts displayBodies, sketches, preview) and the kernel's display mesh
-// (src/kernel/replicad.ts tessellate): what the viewport draws and picks must be the design the log describes.
+// (GeometryKernel.tessellate): what the viewport draws and picks must be the design the log describes.
 
 import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
@@ -9,8 +9,8 @@ const CORNER = "side:l1|side:l2";
 
 describe("tessellate", () => {
   // Value: protects=every face and edge of a body gets its own triangle and segment range in the body's face and
-  // edge order, with the topology's centre and midpoint, so a pick maps to a role; fails_when=replicad's hash-coded
-  // mesh groups are taken as indices or the ranges are dropped; why_new=the viewport is the first consumer of meshes;
+  // edge order, with the topology's centre and midpoint, so a pick maps to a role; fails_when=the
+  // ranges are dropped or name another face; why_new=the viewport is the first consumer of meshes;
   // seam=the kernel itself; no_claim=the visual quality of the tessellation.
   it("gives each face and edge a range in topology order", () => {
     const ops = new DesignOps(kernel, solver);

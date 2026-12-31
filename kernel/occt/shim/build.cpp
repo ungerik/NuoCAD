@@ -1,8 +1,8 @@
 // Building shapes. SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts). Lines, arcs, circles, wires, flat faces and prisms
-// are made as replicad 1.2.2 makes them (shapeHelpers.ts, addThickness.ts; MIT, Copyright 2023 QuaroTech Sàrl; see
-// ATTRIBUTION.md), its sentences for a wire or face that fails included.
+// Lines, arcs, circles, wires, flat faces and prisms are made as replicad 1.2.2 makes them (shapeHelpers.ts,
+// addThickness.ts; MIT, Copyright 2023 QuaroTech Sàrl; see ATTRIBUTION.md), its sentences for a wire or face that fails
+// included.
 #include "copies.hxx"
 #include "guard.hxx"
 #include "recipes.hxx"

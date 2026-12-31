@@ -1,6 +1,4 @@
 // Bevels on edges. SPDX-License-Identifier: MIT OR Apache-2.0
-//
-// The recipe is that of NuoCAD's adapter (src/kernel/replicad.ts, chamferedShape).
 #include "recipes.hxx"
 
 #include <BRepFilletAPI_MakeChamfer.hxx>

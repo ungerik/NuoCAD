@@ -1,4 +1,4 @@
-//! Edges that run on from one another. Translated from src/kernel/replicad.ts: `edgeChain`.
+//! Edges that run on from one another.
 
 use crate::vec3::dist;
 use nuocad_kernel_api::Vec3;

@@ -1,4 +1,4 @@
-//! A body's triangles. Translated from `tessellate` of src/kernel/replicad.ts.
+//! A body's triangles.
 
 use crate::body::Body;
 use crate::fault::{Explain, Result, not_built, refused};
@@ -25,7 +25,7 @@ pub fn tessellate(body: &Body, purpose: Purpose, tolerance: f64) -> Result<Tesse
 }
 
 /// The triangles of a body, each face as often as the body holds it. Their corners are answered as doubles and are rounded
-/// to single precision before, as today's adapter does too: OCCT's mesh passes through floats in both.
+/// to single precision before: OCCT's mesh passes through floats.
 pub fn triangles(shape: &Shape, tolerance: f64) -> Result<ExactTriangles> {
     let made = Mesh::closed(shape, tolerance, ANGLE).explain("tessellate", || format!("triangles, tolerance {}", number(tolerance)))?;
     let m = made.read();

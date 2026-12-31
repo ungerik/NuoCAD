@@ -6,7 +6,6 @@
 import { describe, expect, it } from "vitest";
 import { isMeshBody, meshBody } from "../src/kernel/meshbody.js";
 import { KernelFailure } from "../src/kernel/types.js";
-import { planarFacets } from "../src/mesh/facets.js";
 import { weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
 import { kernel } from "./support.js";
 
@@ -94,9 +93,6 @@ describe("a mesh body in the kernel", () => {
 
 describe("mesh.convert's faceted solid", () => {
   it("joins a cube's twelve triangles into six flat faces", () => {
-    const facets = planarFacets(cube(), 0.05);
-    expect(facets).toHaveLength(6);
-    for (const f of facets) expect(f.loops.map((l) => l.length)).toEqual([4]);
     const { body, topology } = kernel.meshToSolid(meshBody(cube()), 0.05);
     expect(isMeshBody(body)).toBe(false);
     expect(topology.faces).toHaveLength(6);
@@ -108,14 +104,11 @@ describe("mesh.convert's faceted solid", () => {
   });
 
   it("drops a straight run's extra corners and keeps an L's eight faces", () => {
-    const mesh = lPrism();
-    const facets = planarFacets(mesh, 0.05);
-    expect(facets).toHaveLength(8);
-    // The caps keep the L's six corners: the midpoints between two faces on a straight run are dropped.
-    expect(facets.filter((f) => Math.abs(f.normal[2]) > 0.99).map((f) => f.loops[0]!.length)).toEqual([6, 6]);
-    const m = kernel.measure(kernel.meshToSolid(meshBody(mesh), 0.05).body);
+    const m = kernel.measure(kernel.meshToSolid(meshBody(lPrism()), 0.05).body);
     expect(m.volume_mm3).toBeCloseTo(300 * 5, 6);
     expect(m.faces).toBe(8);
+    // The caps keep the L's six corners: the midpoints between two faces on a straight run are dropped.
+    expect(m.edges).toBe(18);
   });
 
   it("refuses a mesh surface", () => {

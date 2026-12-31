@@ -30,7 +30,7 @@ import { loadDirectory, localLocator } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
 import { designContents, FILE_INSTRUCTIONS, nodeDesignReader, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
 import { linkHandlers } from "./links.js";
-import { loadChosenRuntime } from "../runtime/chosen.js";
+import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
 import { nuocadResources } from "./resources.js";
 import { serveStdio, type ServerOptions } from "./server.js";
@@ -166,7 +166,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   const headlessOptions = async (): Promise<ServerOptions | string> => {
     let runtime;
     try {
-      runtime = await loadChosenRuntime();
+      runtime = await loadCadRuntime();
     } catch (e) {
       return `the CAD runtime did not start: ${errorText(e)}`;
     }

@@ -1,5 +1,4 @@
-//! The corner where three chamfers meet, run to a point. Translated from src/kernel/replicad.ts: `flatCorners`,
-//! `planesMeet`, `polyhedron`, `flatPlug`, `middlePlane`, `curvedPlug`, `plugged` and `mitred`.
+//! The corner where three chamfers meet, run to a point.
 
 use crate::body::Body;
 use crate::boolean::UNIFY_ANGLE;

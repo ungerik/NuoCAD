@@ -1,7 +1,5 @@
 // Sections moved through space: along a path, about an axis, from one to the next, and round a cylinder.
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//
-// The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts), its numbers included.
 #include "guard.hxx"
 #include "recipes.hxx"
 

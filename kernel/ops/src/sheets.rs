@@ -1,5 +1,4 @@
-//! Surface bodies. Translated from src/kernel/replicad.ts, whose functions of the same names these are; what upstream's
-//! rules each follows is written there.
+//! Surface bodies.
 
 pub mod blend;
 pub mod boundary;

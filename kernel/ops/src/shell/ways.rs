@@ -1,5 +1,4 @@
-//! The ways a solid's walls are built. Translated from src/kernel/replicad.ts: `closedOffset`, `insetOf`, `sweptOn`,
-//! `pastPlane` and `shellWays`.
+//! The ways a solid's walls are built.
 
 use super::check::{Explained, checked};
 use super::source::{Source, faces_apart};

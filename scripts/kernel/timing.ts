@@ -1,4 +1,4 @@
-// How long today's kernel adapter and any other take for the steps of the timing table of 2026-11-21
+// How long the kernel module that ships and any other build of it take for the steps of the timing table of 2026-11-21
 // (docs/plans/2026-11-21-remote-runtime-findings.md): a 40 × 30 mm rectangle with a hole extruded, every edge filleted at
 // 2 mm, the body tessellated at 0.01 mm, the extrude's distance changed (which builds the fillet again); and loading, and
 // one empty call into the module (docs/kernel-gate-km0-measuring.md, "The timing script").
@@ -16,10 +16,10 @@ import type { Body, GeometryKernel } from "../../src/kernel/types.js";
 import { readFlags } from "./args.js";
 
 const USAGE = `usage: node --import tsx scripts/kernel/timing.ts [--second <file>]... [--runs <n>] [--json <file>]
-  --second <file>  an adapter to time beside today's (tests/kernel-gate/adapter.ts)
+  --second <file>  an adapter to time beside the module that ships (tests/kernel-gate/adapter.ts)
   --runs <n>       warm runs of each adapter, 10 without it
   --json <file>    writes the times as data
-  exit 1 when an adapter fails or built something else than today's, which leaves its times nothing to say`;
+  exit 1 when an adapter fails or built something else than the first, which leaves its times nothing to say`;
 
 /** Milliseconds a step took: altogether, and inside the adapter's methods. */
 interface Time { readonly total: number; readonly kernel: number }
@@ -37,7 +37,7 @@ interface Made {
   readonly lines: number;
 }
 
-const TODAY = "today";
+const SHIPS = "ships";
 const EMPTY_CALLS = 100_000;
 /** The environment variable that makes this script the process of the adapter it names. */
 const CHILD = "KERNEL_TIMING_ADAPTER";
@@ -74,15 +74,16 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
   const solver = await initSketchSolver();
   // What an adapter's missing methods were asked for: the app takes some refusals for an answer and goes on.
   let missed: () => string | null = () => null;
-  let name = "today's adapter", kernel: GeometryKernel, emptyCall: (() => void) | undefined, importing: number, loading: number;
-  if (file === TODAY) {
+  let name = "the kernel module that ships", kernel: GeometryKernel, emptyCall: (() => void) | undefined, importing: number, loading: number;
+  if (file === SHIPS) {
     const t0 = performance.now();
-    const { initReplicadKernel } = await import("../../src/kernel/replicad.js");
+    const { initKernel } = await import("../../src/kernel/load-module.js");
     const t1 = performance.now();
-    kernel = await initReplicadKernel();
+    const ships = await initKernel();
     loading = performance.now() - t1;
     importing = t1 - t0;
-    emptyCall = (await import("../../tests/kernel-gate/today.js")).emptyCall();
+    kernel = ships;
+    emptyCall = () => ships.instance.emptyCall();
   } else {
     const { alone, Watch } = await import("../../tests/kernel-gate/pair.js");
     const { adapterFile } = await import("../../tests/kernel-gate/adapter.js");
@@ -180,7 +181,7 @@ interface Row { readonly what: string; readonly unit: "ms" | "µs"; readonly col
 
 async function main(): Promise<void> {
   const { given } = readFlags(USAGE, { "--second": true, "--runs": true, "--json": true }, false);
-  const files = [TODAY, ...(given.get("--second") ?? [])], runs = Number(given.get("--runs")?.at(-1) ?? 10), json = given.get("--json")?.at(-1);
+  const files = [SHIPS, ...(given.get("--second") ?? [])], runs = Number(given.get("--runs")?.at(-1) ?? 10), json = given.get("--json")?.at(-1);
   if (!Number.isInteger(runs) || runs < 1) {
     console.error(`--runs takes a whole number from 1\n${USAGE}`);
     process.exit(2);
@@ -221,13 +222,13 @@ async function main(): Promise<void> {
   // The script's own process keeps the load at 1 to 2, a little more while a module is compiled.
   if (load > 2 || after > 4) console.log("SOMETHING ELSE IS RUNNING (a load average above 2 before the first run, or above 4 after the last): these numbers are unfit for a decision");
   console.log(`cold: the first run; warm: the median of ${runs}, and the fastest and slowest\n`);
-  const today = adapters[0]!, right = today.made[0]!;
+  const ships = adapters[0]!, right = ships.made[0]!;
   for (const a of adapters) {
-    console.log(`${a.name}${a.file === TODAY ? "" : ` (${a.file})`}: ${a.made[0]!.vertices} vertices, ${a.made[0]!.triangles} triangles, ${a.made[0]!.volume.toFixed(3)} mm³, amended ${a.made[0]!.amended.toFixed(3)} mm³`);
-    console.log(`${"".padEnd(28)}${"cold".padStart(10)}${"warm".padStart(10)}${"fastest".padStart(10)}${"slowest".padStart(10)}      ${a === today ? "" : "beside today's, warm"}`);
+    console.log(`${a.name}${a.file === SHIPS ? "" : ` (${a.file})`}: ${a.made[0]!.vertices} vertices, ${a.made[0]!.triangles} triangles, ${a.made[0]!.volume.toFixed(3)} mm³, amended ${a.made[0]!.amended.toFixed(3)} mm³`);
+    console.log(`${"".padEnd(28)}${"cold".padStart(10)}${"warm".padStart(10)}${"fastest".padStart(10)}${"slowest".padStart(10)}      ${a === ships ? "" : "beside the first, warm"}`);
     for (const r of a.rows) {
-      const beside = today.rows.find((t, i) => t.what === r.what && i === a.rows.indexOf(r));
-      const share = beside && a !== today ? (median(r.warm) / median(beside.warm) - 1) * 100 : null;
+      const beside = ships.rows.find((t, i) => t.what === r.what && i === a.rows.indexOf(r));
+      const share = beside && a !== ships ? (median(r.warm) / median(beside.warm) - 1) * 100 : null;
       console.log(`${r.what.padEnd(28)}${[r.cold, median(r.warm), Math.min(...r.warm), Math.max(...r.warm)].map((x) => x.toFixed(r.unit === "µs" ? 3 : 1).padStart(10)).join("")}  ${r.unit}  ${share === null ? "" : `${share >= 0 ? "+" : ""}${share.toFixed(1)}%`}`);
     }
     console.log();
@@ -237,15 +238,15 @@ async function main(): Promise<void> {
   for (const a of adapters) {
     const wrong = a.made.flatMap((m, i) => otherWork(m, right).map((what) => `run ${i + 1}: ${what}`));
     if (wrong.length) {
-      console.log(`${a.name} did other work than today's adapter in its first run, so its times compare nothing:\n  ${wrong.slice(0, 5).join("\n  ")}`);
+      console.log(`${a.name} did other work than the module that ships in its first run, so its times compare nothing:\n  ${wrong.slice(0, 5).join("\n  ")}`);
       process.exitCode = 1;
-    } else if (a.made.some((m) => m.triangles !== right.triangles)) console.log(`${a.name} made another number of triangles than today's adapter, by less than 1%: compare the times of the tessellation with that in mind`);
+    } else if (a.made.some((m) => m.triangles !== right.triangles)) console.log(`${a.name} made another number of triangles than the module that ships, by less than 1%: compare the times of the tessellation with that in mind`);
   }
 }
 
-/** In what a run's result is not today's: other bodies, or a mesh of more or less work. */
+/** In what a run's result is not the first's: other bodies, or a mesh of more or less work. */
 function otherWork(m: Made, right: Made): string[] {
-  const off = (k: keyof Made, share: number) => (Math.abs(m[k] - right[k]) <= share * right[k] ? [] : [`${k} ${m[k]}, today's ${right[k]}`]);
+  const off = (k: keyof Made, share: number) => (Math.abs(m[k] - right[k]) <= share * right[k] ? [] : [`${k} ${m[k]}, the first's ${right[k]}`]);
   return [...off("volume", 1e-6), ...off("amended", 1e-6), ...off("vertices", 0.01), ...off("triangles", 0.01), ...off("lines", 0.01), ...(m.normals === m.vertices ? [] : [`${m.normals} normals for ${m.vertices} vertices`])];
 }
 

@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A closed loop filled with one surface that is a height field over the loop's plane, and its crown. Translated from
-//! NuoCAD's src/kernel/heightFill.ts, which is ported in method from solidcraft (solidcore-nurbs `fill.rs` and
-//! `loop_dome.rs`, Apache-2.0, see NOTICE and ATTRIBUTION.md) at 0b976da3bc2406ccde5b057f049805e1a13a8ab6. The method is
-//! described there.
+//! A closed loop filled with one surface that is a height field over the loop's plane, and its crown: one smooth rise
+//! of the loop's own shape. Ported in method from solidcraft (solidcore-nurbs `fill.rs` and `loop_dome.rs`, Apache-2.0,
+//! see NOTICE and ATTRIBUTION.md) at 0b976da3bc2406ccde5b057f049805e1a13a8ab6.
+//!
+//! OCCT's filling builds its first surface from the loop's sides and needs three or four of them: on a rim of one edge
+//! (a round hole in a curved wall) it leaves the loop by millimetres. A height field
+//! `S(u, v) = o + u·a + v·b + h(u, v)·n` has no such start: `h` is a biquintic B-spline over the loop's box, the one
+//! that bends least (thin-plate energy inside the loop, a trace of it past the loop) while it passes through the loop's
+//! points, and along sides met at g1 has the slope of the faces beside them. All of it is one linear least-squares
+//! system, banded and symmetric positive definite.
+//!
+//! The crown: `H · (φ / max φ)²`, where `φ` solves `Δφ = −1` inside the loop and is nought on it. It is level along the
+//! loop, so the fill meets the loop and its neighbours as it did, and has no waves of its own; over a circle of radius
+//! R it is `H · (1 − r²/R²)²`.
 
 use nuocad_kernel_api::{Vec2, Vec3};
 use nuocad_kernel_geom::js::hypot;
@@ -595,7 +605,7 @@ mod tests {
 
     #[test]
     fn a_place_given_twice_is_no_corner() {
-        // From a place to itself there is no way to turn from, which counts no corner, as NaN does today.
+        // From a place to itself there is no way to turn from, which counts no corner, as NaN does not.
         let at = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
         let rim: Vec<RimPoint> = at.iter().enumerate().map(|(side, at)| RimPoint { at: *at, normal: None, side }).collect();
         assert_eq!(rim_corners(&rim), 2);

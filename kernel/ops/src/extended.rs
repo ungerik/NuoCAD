@@ -1,4 +1,4 @@
-//! A face's surface past the face. Translated from src/kernel/replicad.ts: `centreOf`, `reachPast` and `extendedFace`.
+//! A face's surface past the face.
 
 use crate::fault::{Fault, Result};
 use crate::parts::size_of;

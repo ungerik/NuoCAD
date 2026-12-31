@@ -1,5 +1,5 @@
 // The kernel module's interface as it is written down: the types in src/kernel/generated/, made from the Rust crate
-// kernel/api, against today's in src/kernel/types.ts, and one call of every method against both the types and the JSON
+// kernel/api, which src/kernel/types.ts takes over, and one call of every method against both the types and the JSON
 // Schemas. None of it needs the module; what the module makes of the same requests is checked in its own lane
 // (tests/kernel-module/forms.check.ts).
 
@@ -11,7 +11,7 @@ import { WHOLE, bodiesIn, withBuffers, written } from "../src/kernel/client/json
 import type * as wire from "../src/kernel/generated/api.js";
 import { FAMILIES } from "../src/kernel/generated/api.js";
 import { REQUESTS } from "../src/kernel/requests.js";
-import type * as here from "../src/kernel/types.js";
+import type { Body } from "../src/kernel/types.js";
 import { everyCall, type Call } from "./kernel-gate/every.js";
 import { METHODS } from "./kernel-gate/methods.js";
 import { answerOf, numbered, requestOf, resultOf } from "./kernel-gate/wire.js";
@@ -20,55 +20,6 @@ import { kernel } from "./support.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
-
-/** A type of src/kernel/types.ts with each body as its id. */
-type Wired<T> = T extends here.Body ? wire.BodyId : T extends string | number | boolean | null | undefined | ArrayBufferView ? T : { [K in keyof T]: Wired<T[K]> };
-type Accepts<A, B> = [B] extends [A] ? true : false;
-
-/** The types both files have under one name. */
-interface Both {
-  BlendSide: [here.BlendSide, wire.BlendSide]; BodyDistance: [here.BodyDistance, wire.BodyDistance];
-  BooleanOperation: [here.BooleanOperation, wire.BooleanOperation];
-  BooleanResult: [here.BooleanResult, wire.BooleanResult]; ChamferSize: [here.ChamferSize, wire.ChamferSize];
-  CornerShape: [here.CornerShape, wire.CornerShape]; CornerSide: [here.CornerSide, wire.CornerSide];
-  CornerTrim: [here.CornerTrim, wire.CornerTrim]; CylinderAxis: [here.CylinderAxis, wire.CylinderAxis];
-  EdgeAt: [here.EdgeAt, wire.EdgeAt]; EdgeCurve: [here.EdgeCurve, wire.EdgeCurve];
-  EdgeEnds: [here.EdgeEnds, wire.EdgeEnds]; EdgeFacts: [here.EdgeFacts, wire.EdgeFacts];
-  EdgeInfo: [here.EdgeInfo, wire.EdgeInfo]; EdgeTopology: [here.EdgeTopology, wire.EdgeTopology];
-  ExtendLimit: [here.ExtendLimit, wire.ExtendLimit]; ExtendMode: [here.ExtendMode, wire.ExtendMode];
-  ExtendOptions: [here.ExtendOptions, wire.ExtendOptions]; Extent: [here.Extent, wire.Extent];
-  FaceAmong: [here.FaceAmong, wire.FaceAmong]; FaceDescriptor: [here.FaceDescriptor, wire.FaceDescriptor];
-  FaceGeometry: [here.FaceGeometry, wire.FaceGeometry]; FaceInfo: [here.FaceInfo, wire.FaceInfo];
-  FaceSetRefusal: [here.FaceSetRefusal, wire.FaceSetRefusal]; FaceSetTool: [here.FaceSetTool, wire.FaceSetTool];
-  FaceSurface: [here.FaceSurface, wire.FaceSurface]; FilletNames: [here.FilletNames, wire.FilletNames];
-  LoftSection: [here.LoftSection, wire.LoftSection]; Measures: [here.Measures, wire.Measures];
-  NameRule: [here.NameRule, wire.NameRule]; NamedBody: [here.NamedBody, wire.NamedBody];
-  NetworkCurve: [here.NetworkCurve, wire.NetworkCurve]; Notice: [here.Notice, wire.Notice];
-  PatchContinuity: [here.PatchContinuity, wire.PatchContinuity]; PatchEdge: [here.PatchEdge, wire.PatchEdge];
-  PlanarAxis: [here.PlanarAxis, wire.PlanarAxis]; PlanarPath: [here.PlanarPath, wire.PlanarPath];
-  PointToSkin: [here.PointToSkin, wire.PointToSkin]; PrimitiveSolid: [here.PrimitiveSolid, wire.PrimitiveSolid];
-  Profile: [here.Profile, wire.Profile]; ProfileLoop: [here.ProfileLoop, wire.ProfileLoop];
-  ProfileSegment: [here.ProfileSegment, wire.ProfileSegment]; RevolveSpan: [here.RevolveSpan, wire.RevolveSpan];
-  RoledBody: [here.RoledBody, wire.RoledBody]; RuledMode: [here.RuledMode, wire.RuledMode];
-  RuledOptions: [here.RuledOptions, wire.RuledOptions]; SectionRegion: [here.SectionRegion, wire.SectionRegion];
-  ShellNames: [here.ShellNames, wire.ShellNames]; ShellOptions: [here.ShellOptions, wire.ShellOptions];
-  SpacePath: [here.SpacePath, wire.SpacePath]; SpacePiece: [here.SpacePiece, wire.SpacePiece];
-  SplitCut: [here.SplitCut, wire.SplitCut]; SplitEdges: [here.SplitEdges, wire.SplitEdges];
-  SplitLump: [here.SplitLump, wire.SplitLump]; SplitLumps: [here.SplitLumps, wire.SplitLumps];
-  SplitTool: [here.SplitTool, wire.SplitTool]; StepBody: [here.StepBody, wire.StepBody];
-  StepFrame: [here.StepFrame, wire.StepFrame]; StepLook: [here.StepLook, wire.StepLook];
-  StepProduct: [here.StepProduct, wire.StepProduct]; StepRead: [here.StepRead, wire.StepRead];
-  StepShape: [here.StepShape, wire.StepShape]; StepUp: [here.StepUp, wire.StepUp];
-  SweepOrientation: [here.SweepOrientation, wire.SweepOrientation];
-  SweepSection: [here.SweepSection, wire.SweepSection]; Tessellation: [here.Tessellation, wire.Tessellation];
-  Topology: [here.Topology, wire.Topology]; TrimKeep: [here.TrimKeep, wire.TrimKeep];
-  TrimTool: [here.TrimTool, wire.TrimTool]; VertexInfo: [here.VertexInfo, wire.VertexInfo];
-}
-/** The names whose two types do not accept each other. */
-type Apart = { [K in keyof Both]: Accepts<Wired<Both[K][0]>, Both[K][1]> extends true ? (Accepts<Both[K][1], Wired<Both[K][0]>> extends true ? never : K) : K }[keyof Both];
-/** A body of a STEP file can be a mesh: its caller holds that as a body, and to the module it is points and triangles. */
-type Meshes = "StepBody" | "StepProduct" | "StepRead" | "StepShape";
-const ALIKE: [Exclude<Apart, Meshes>] extends [never] ? true : Exclude<Apart, Meshes> = true;
 
 let steps: Call[] = [];
 beforeAll(() => void (steps = everyCall(kernel, new Uint8Array(fs.readFileSync(path.join(root, "tests/fixtures/step/cylinder_twice.step"))))));
@@ -87,13 +38,12 @@ const json = (value: unknown): unknown => {
 };
 
 describe("the generated types", () => {
-  it("and today's accept each other, name by name", () => {
-    // The type check is the test of this; what is left is that no name is forgotten.
-    expect(ALIKE).toBe(true);
-    const names = (file: string) => new Set([...read(file).matchAll(/^export (?:type|interface) (\w+)/gm)].map((m) => m[1]!));
-    const mine = names("src/kernel/types.ts"), its = names("src/kernel/generated/api.ts");
-    const listed = [...read("tests/kernel-api.test.ts").matchAll(/(\w+): \[here\.\1, wire\.\1\];/g)].map((m) => m[1]!);
-    expect(listed.sort()).toEqual([...mine].filter((n) => its.has(n)).sort());
+  it("are what src/kernel/types.ts takes a type of the same name from", () => {
+    const declared = (file: string) => new Map([...read(file).matchAll(/^export (?:type|interface) (\w+)(.*)$/gm)].map((m) => [m[1]!, m[2]!]));
+    const its = declared("src/kernel/generated/api.ts"), byHand = [...declared("src/kernel/types.ts")].filter(([name, is]) => its.has(name) && is !== ` = Held<api.${name}>;`);
+    // A body of a STEP file can be a mesh: its caller holds that as a body, and to the module it is points and triangles.
+    // And the app paints the triangles of a body, which the module knows nothing of.
+    expect(byHand.map(([name]) => name).sort()).toEqual(["StepBody", "StepProduct", "StepRead", "StepShape", "Tessellation"]);
   });
 
   it("have every method as an operation, in one family each", () => {
@@ -241,7 +191,7 @@ describe("what JSON cannot carry", () => {
   });
 
   it("what the module notices at a chamfer reaches the caller, and is left out where there is nothing", () => {
-    const body = { __brand: "Body" } as here.Body, notice: wire.Notice = { code: "cornerFlat", detail: "a corner stays flat" };
+    const body = { __brand: "Body" } as Body, notice: wire.Notice = { code: "cornerFlat", detail: "a corner stays flat" };
     const bodies = { id: () => ({ session: 1, serial: 1 }), body: () => body, mesh: () => null, meshBody: () => body };
     const value = { body: { session: 1, serial: 2 }, topology: { faces: [], edges: [] } };
     expect(REQUESTS.chamfer.answer(bodies, value, [notice])).toEqual({ body, topology: value.topology, notices: [notice] });

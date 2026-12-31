@@ -1,4 +1,4 @@
-//! Basic solids. Translated from `primitive` of src/kernel/replicad.ts.
+//! Basic solids.
 
 use crate::MODELLING_RANGE_MM;
 use crate::fault::{Explain, Result, not_built, refused};

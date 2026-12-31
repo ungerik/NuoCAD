@@ -1,6 +1,6 @@
-// A sweep whose profile turns about its path (solid.sweep's `twist`): the motion that carries the section, as B-splines,
-// the control nets of its walls, and the checks that no wrong solid comes out. Pure arithmetic, no OCCT:
-// ReplicadKernel.sweepPath turns the nets into faces.
+// The motion that carries a sweep's section along its path, turning with it or not, and the checks of a sweep that are
+// made before the kernel is asked: a bend that folds it, a sweep that runs into itself, too many walls. Pure arithmetic.
+// The kernel module sweeps by a copy of the motion in Rust (kernel/geom/src/twist.rs), which also makes the walls.
 //
 // The laws are solidcraft's, crates/kernel-solidcore/src/sweep_path.rs (controlled_stations) and smlib_sweeps.rs
 // (sweep_controlled, at_path_start) at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR Apache-2.0, taken under MIT; see
@@ -13,8 +13,8 @@
 import { insidePolygon } from "../geom/polygon.js";
 import { add, cross, dot, len3, scale, sub, unit } from "../geom/vec3.js";
 import type { Vec2, Vec3 } from "../geom/types.js";
-import { quinticPoles, sectionCurves, sectionPolygon, type Jet, type SectionCurve } from "./helix.js";
-import { pieceEnd, pieceStart, pieceTangent } from "./spacePath.js";
+import { sectionCurves, sectionPolygon, type SectionCurve } from "./sectionCurves.js";
+import { pieceStart, pieceTangent } from "./spacePath.js";
 import type { Frame, ProfileLoop, SpacePiece, SweepOrientation } from "./types.js";
 
 const TAU = 2 * Math.PI;
@@ -52,8 +52,6 @@ const STATIONS = 4;
 const JOINT_MM = 5e-6;
 /** Parts of the sweep nearer each other than this count as touching (mm). */
 const CLEAR_MM = 1e-3;
-/** How many pairs of stretches the search for a sweep that meets itself looks at before it gives up. */
-const MAX_PAIRS = 60_000;
 
 /** A vector with its derivatives by the piece's parameter, 0 to 1 along it. */
 type VecJet = readonly [Vec3, Vec3, Vec3];
@@ -78,23 +76,6 @@ export interface TwistMotion {
   /** The frame at the path's start: the path's point, its direction and two axes square to it. */
   readonly start: { readonly p: Vec3; readonly e: readonly [Vec3, Vec3, Vec3] };
   readonly closed: boolean;
-}
-
-/** One wall of a twisted sweep: the control net `poles[i][j]` by section pole and motion pole. */
-export interface TwistWall {
-  readonly curve: SectionCurve;
-  readonly poles: readonly (readonly Vec3[])[];
-  readonly motion: { readonly knots: readonly number[]; readonly mults: readonly number[]; readonly degree: number };
-  /** The centroid of the same wall in a sweep without the twist, near enough: the walls of one curve are told apart by it. */
-  readonly center: Vec3;
-}
-
-/** One loop of the section carried along the path. */
-export interface TwistedLoop {
-  readonly walls: readonly TwistWall[];
-  /** Where the motion takes a point of the section at the path's start and at its end. */
-  readonly at: (p: Vec2, where: "start" | "end") => Vec3;
-  readonly volume: number;
 }
 
 const combine = (a: Vec3, b: Vec3, c: Vec3, k: Vec3): Vec3 => add(add(scale(a, k[0]), b, k[1]), c, k[2]);
@@ -322,7 +303,6 @@ function toStart(m: TwistMotion, frame: Frame, p: Vec2): Vec3 {
 }
 
 const carry = (s: State, c: Vec3): Vec3 => add(s.p[0], combine(s.e[0][0], s.e[1][0], s.e[2][0], c));
-const speedAt = (s: State, c: Vec3): Vec3 => add(s.p[1], combine(s.e[0][1], s.e[1][1], s.e[2][1], c));
 
 /** The area of a loop and the area times its centroid, from its curves (the polygons of n and 2n chords, extrapolated). */
 function areaOf(curves: readonly SectionCurve[]): { area: number; moment: Vec2 } {
@@ -352,64 +332,6 @@ export function sectionReach(loops: readonly ProfileLoop[], frame: Frame, from: 
   return loops.flatMap(sectionCurves).reduce((m, c) => c.poles.reduce((n, p) => Math.max(n, len3(sub(add(add(frame.origin, frame.xDir, p[0]), frame.yDir, p[1]), from))), m), 0);
 }
 
-/** One loop of the section on `frame`, carried along the path; a string says why it sweeps no solid. */
-export function twistedLoop(m: TwistMotion, frame: Frame, loop: ProfileLoop): TwistedLoop | string {
-  const curves = sectionCurves(loop), place = (p: Vec2) => toStart(m, frame, p);
-  const walls = m.pieces.flatMap((piece): TwistWall[] => {
-    const n = piece.spans, knots = Array.from({ length: n + 1 }, (_, i) => i / n), mults = knots.map((_, i) => (i === 0 || i === n ? 6 : 3));
-    const at = knots.map((_, i) => piece.states[i * STATIONS]!);
-    const vec = (of: (s: State) => VecJet): Vec3[] => {
-      const [x, y, z] = ([0, 1, 2] as const).map((k) => quinticPoles(knots, at.map((s): Jet => { const j = of(s); return [j[0][k], j[1][k], j[2][k]]; }))) as [number[], number[], number[]];
-      return x.map((v, i) => [v, y[i]!, z[i]!]);
-    };
-    const p = vec((s) => s.p), e = [vec((s) => s.e[0]), vec((s) => s.e[1]), vec((s) => s.e[2])] as const;
-    return curves.map((curve) => ({
-      curve,
-      poles: curve.poles.map((q) => { const c = place(q); return p.map((v, j) => add(v, combine(e[0][j]!, e[1][j]!, e[2][j]!, c))); }),
-      motion: { knots, mults, degree: 5 },
-      center: plainCenter(piece, along(curve).map(place)),
-    }));
-  });
-  const states = m.pieces.flatMap((x) => x.states), last = states[states.length - 1]!;
-  const { area, moment } = areaOf(curves);
-  const centroid = place([moment[0] / area, moment[1] / area]), normal = sectionNormal(m, frame);
-  // ∫ over the section of how fast it leaves its own plane: the speed is affine over it, so the area times the centroid's.
-  let volume = 0;
-  for (const piece of m.pieces) {
-    const n = piece.states.length - 1;
-    piece.states.forEach((s, i) => { volume += ((i === 0 || i === n ? 1 : i % 2 === 1 ? 4 : 2) * dot(normalAt(s, normal), speedAt(s, centroid))) / (3 * n); });
-  }
-  if (m.closed) {
-    const why = closes(curves, (c) => carry(states[0]!, place(c)), (c) => carry(last, place(c)));
-    if (why) return why;
-  }
-  return { walls, at: (p, where) => carry(where === "start" ? states[0]! : last, place(p)), volume: Math.abs(area) * volume };
-}
-
-/** Points along a section curve, its ends among them. */
-function along(c: SectionCurve): Vec2[] {
-  const spans = c.knots.length - 1, n = Math.max(1, Math.ceil(16 / spans)), out: Vec2[] = [];
-  for (let i = 0; i <= spans * n; i++) {
-    const span = Math.min(spans - 1, Math.floor(i / n)), t = i / n - span;
-    let q = c.poles.slice(span * c.degree, (span + 1) * c.degree + 1).map((p, j) => { const w = c.weights?.[span * c.degree + j] ?? 1; return [p[0] * w, p[1] * w, w]; });
-    while (q.length > 1) q = q.slice(0, -1).map((a, j) => a.map((v, k) => v * (1 - t) + q[j + 1]![k]! * t));
-    out.push([q[0]![0]! / q[0]![2]!, q[0]![1]! / q[0]![2]!]);
-  }
-  return out;
-}
-
-/** The centroid of the wall `points` leave along a piece without the twist, summed over small quadrangles. */
-function plainCenter(piece: PieceMotion, points: readonly Vec3[]): Vec3 {
-  const rows = piece.plain.map((s) => points.map((c) => add(s.p, combine(...s.e, c))));
-  let sum: Vec3 = [0, 0, 0], area = 0;
-  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < points.length; j++) {
-    const a = rows[i]![j]!, b = rows[i]![j + 1]!, c = rows[i + 1]![j + 1]!, d = rows[i + 1]![j]!;
-    const part = len3(cross(sub(c, a), sub(d, b)));
-    sum = add(sum, add(add(a, b), add(c, d)), part / 4), area += part;
-  }
-  return area > 0 ? scale(sum, 1 / area) : rows[0]![0]!;
-}
-
 /** The section's normal in the motion's start frame, on the side the path leaves to. */
 function sectionNormal(m: TwistMotion, frame: Frame): Vec3 {
   const n = unit(frame.normal), k = dot(n, m.start.e[0]) < 0 ? -1 : 1;
@@ -417,199 +339,6 @@ function sectionNormal(m: TwistMotion, frame: Frame): Vec3 {
 }
 
 const normalAt = (s: State, n: Vec3): Vec3 => combine(s.e[0][0], s.e[1][0], s.e[2][0], n);
-
-/** Round a closed path, why the last section does not land on the first (upstream closing_offset), whichever of its curves
- *  meets which; null when it does. */
-function closes(curves: readonly SectionCurve[], first: (p: Vec2) => Vec3, last: (p: Vec2) => Vec3): string | null {
-  const same = (a: SectionCurve, b: SectionCurve) =>
-    a.poles.length === b.poles.length && a.poles.every((p, i) => len3(sub(last(p), first(b.poles[i]!))) <= JOINT_MM && Math.abs((a.weights?.[i] ?? 1) - (b.weights?.[i] ?? 1)) <= 1e-9);
-  const n = curves.length;
-  for (let k = 0; k < n; k++) if (curves.every((c, i) => same(c, curves[(i + k) % n]!))) return null;
-  return "a sweep along a closed path must return to its starting profile, side for side; adjust the twist, and draw the sides that meet with the same pieces";
-}
-
-/** The convex hull of points in a plane. */
-function hull(points: readonly Vec2[]): Vec2[] {
-  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const half = (from: readonly Vec2[]) => {
-    const out: Vec2[] = [];
-    for (const q of from) {
-      while (out.length > 1 && (out[out.length - 1]![0] - out[out.length - 2]![0]) * (q[1] - out[out.length - 2]![1]) - (out[out.length - 1]![1] - out[out.length - 2]![1]) * (q[0] - out[out.length - 2]![0]) <= 0) out.pop();
-      out.push(q);
-    }
-    return out.slice(0, -1);
-  };
-  return [...half(p), ...half([...p].reverse())];
-}
-
-/** The section as the search for a crossing sees it at one place, each part worked out when it is first asked for: the
- *  corners of its hull, which way each moves, and the corners of a coarse outline round it. */
-interface Slice {
-  readonly normal: Vec3;
-  readonly at: () => readonly Vec3[];
-  readonly speed: () => readonly Vec3[];
-  readonly round: readonly Vec3[];
-}
-
-/** The hull of a section, in few corners and with no part of the section outside it. */
-function outerHull(loop: ProfileLoop): Vec2[] {
-  const outline = sectionCurves(loop).map((c) => sectionPolygon([c])), all = hull(outline.flat()), n = all.length;
-  const away = (p: Vec2, a: Vec2, b: Vec2) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return l > 0 ? Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / l : 0; };
-  // Sharp corners stay; of the others as many as make 256, and the hull is widened by what the rest reach past it.
-  const step = Math.max(1, Math.ceil(n / 256)), sharp = (i: number) => {
-    const a = all[(i + n - 1) % n]!, p = all[i]!, b = all[(i + 1) % n]!, x = [p[0] - a[0], p[1] - a[1]] as const, y = [b[0] - p[0], b[1] - p[1]] as const;
-    return Math.atan2(x[0] * y[1] - x[1] * y[0], x[0] * y[0] + x[1] * y[1]) > TAU / 128;
-  };
-  const kept = all.flatMap((_, i) => (i % step === 0 || sharp(i) ? [i] : []));
-  let missed = 0;
-  kept.forEach((from, k) => { const to = kept[k + 1] ?? n; for (let i = from + 1; i < to; i++) missed = Math.max(missed, away(all[i]!, all[from]!, all[to % n]!)); });
-  // A curve bulges past the chord between two points along it a quarter as far as past the chord over both.
-  const bulge = Math.max(0, ...outline.map((c) => c.reduce((most, p, i) => (i > 0 && i + 1 < c.length ? Math.max(most, away(p, c[i - 1]!, c[i + 1]!)) : most), 0))) / 4;
-  return widened(kept.map((i) => all[i]!), missed + (bulge > 1e-12 ? 1.1 * bulge : 0));
-}
-
-const choose = (n: number, k: number): number => { let c = 1; for (let i = 0; i < k; i++) c = (c * (n - i)) / (i + 1); return c; };
-/** What the i-th pole of a quintic and the j-th of a quartic add to the (i + j)-th of their product. */
-const PRODUCT = Array.from({ length: 6 }, (_, i) => Array.from({ length: 5 }, (_, j) => (choose(5, i) * choose(4, j)) / choose(9, i + j)));
-
-/** Whether every one of `corners` leaves the section's plane all along a span: its speed along the section's normal is a
- *  polynomial, which is positive where all its Bézier coefficients are, halved until they tell. */
-function leavesItsPlane(a: State, b: State, h: number, normal: Vec3, corners: readonly Vec3[]): boolean {
-  const nets = [(s: State) => s.p, (s: State) => s.e[0], (s: State) => s.e[1], (s: State) => s.e[2]].map((of) => quinticNet(of(a), of(b), h)) as [Vec3[], Vec3[], Vec3[], Vec3[]];
-  const n = nets[1].map((x, i) => combine(x, nets[2][i]!, nets[3][i]!, normal));
-  // A corner's speed is the path's and so much of each axis's, and so is its part along the normal.
-  const along = nets.map((net) => {
-    const out = new Array<number>(10).fill(0);
-    for (let j = 0; j < 5; j++) { const d = scale(sub(net[j + 1]!, net[j]!), 5 / h); for (let i = 0; i < 6; i++) out[i + j]! += PRODUCT[i]![j]! * dot(n[i]!, d); }
-    return out;
-  }) as [number[], number[], number[], number[]];
-  const slow = 1e-9 * Math.max(len3(a.p[1]), len3(b.p[1]));
-  const positive = (c: readonly number[], depth: number): boolean => {
-    if (!(c[0]! > slow && c[9]! > slow)) return false;
-    if (c.every((x) => x > 0)) return true;
-    if (depth === 0) return false;
-    const low: number[] = [], high: number[] = [];
-    let q = [...c];
-    while (q.length) { low.push(q[0]!), high.unshift(q[q.length - 1]!); q = q.slice(0, -1).map((x, i) => (x + q[i + 1]!) / 2); }
-    return positive(low, depth - 1) && positive(high, depth - 1);
-  };
-  return corners.every((c) => positive(along[0].map((x, i) => x + c[0] * along[1][i]! + c[1] * along[2][i]! + c[2] * along[3][i]!), 12));
-}
-
-/** A hull (counter-clockwise) with every side moved out by `by`. */
-function widened(points: readonly Vec2[], by: number): Vec2[] {
-  if (!(by > 0) || points.length < 3) return [...points];
-  const n = points.length;
-  const out = points.map((p, i): Vec2 => { const q = points[(i + 1) % n]!, l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[1] - p[1]) / l, -(q[0] - p[0]) / l]; });
-  return points.map((p, i) => {
-    const a = out[(i + n - 1) % n]!, b = out[i]!, k = by / Math.max(0.1, 1 + a[0] * b[0] + a[1] * b[1]);
-    return [p[0] + k * (a[0] + b[0]), p[1] + k * (a[1] + b[1])];
-  });
-}
-
-/** The corners of a polygon of at most 16 sides round a hull, at most a fiftieth wider than it. */
-function roundHull(points: readonly Vec2[]): Vec2[] {
-  const n = 16, reach = Array.from({ length: n }, (_, i) => { const a = (i * TAU) / n, c = Math.cos(a), s = Math.sin(a); return Math.max(...points.map((p) => p[0] * c + p[1] * s)); });
-  return reach.map((h, i) => {
-    // Where the sides at the angles a and a + 2π/n meet.
-    const a = (i * TAU) / n, k = (reach[(i + 1) % n]! - h * Math.cos(TAU / n)) / Math.sin(TAU / n);
-    return [h * Math.cos(a) - k * Math.sin(a), h * Math.sin(a) + k * Math.cos(a)];
-  });
-}
-
-/**
- * Why the sweep of `outer` crosses itself, or null. The section must leave its own plane everywhere on it all the way (a
- * path that bends tighter than the section reaches folds it), and no two stretches of the sweep may touch: a stretch is
- * clear of itself while every point of it moves ahead of all the sections before it, and two stretches are clear of each
- * other when the hulls of their middle sections are further apart than the sections of each move from its middle.
- */
-export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): string | null {
-  const around = outerHull(outer);
-  const [corners, coarse] = [around, roundHull(around)].map((ps) => ps.map((p) => toStart(m, frame, p))) as [Vec3[], Vec3[]];
-  const normal = sectionNormal(m, frame);
-  for (const piece of m.pieces) for (let k = 0; k < piece.spans; k++) {
-    if (!leavesItsPlane(piece.states[k * STATIONS]!, piece.states[(k + 1) * STATIONS]!, 1 / piece.spans, normal, corners)) return "the sweep crosses itself: the path bends, or the twist turns, more tightly than the profile reaches from the path; use a smaller profile, a gentler bend or less twist";
-  }
-  const total = m.pieces.length, known = new Map<number, Slice>();
-  // Places run 0…total, one a piece; past the end of a closed path they run on from its start.
-  const slice = (x: number): Slice => {
-    const w = x > total ? x - total : x, seen = known.get(w);
-    if (seen) return seen;
-    const k = Math.min(total - 1, Math.floor(w)), piece = m.pieces[k]!, f = (w - k) * piece.spans, i = Math.min(piece.spans - 1, Math.floor(f));
-    const a = piece.states[i * STATIONS]!, b = piece.states[(i + 1) * STATIONS]!, h = 1 / piece.spans, u = f - i;
-    const value = (of: (s: State) => VecJet) => quinticAt(of(a), of(b), h, u);
-    const rate = (of: (s: State) => VecJet) => { const e = 1e-4, lo = Math.max(0, u - e), hi = Math.min(1, u + e); return scale(sub(quinticAt(of(a), of(b), h, hi), quinticAt(of(a), of(b), h, lo)), 1 / ((hi - lo) * h)); };
-    const p = (s: State) => s.p, e = [(s: State) => s.e[0], (s: State) => s.e[1], (s: State) => s.e[2]] as const;
-    const P = value(p), E = e.map(value) as [Vec3, Vec3, Vec3];
-    let at: Vec3[] | null = null, speed: Vec3[] | null = null;
-    const made: Slice = {
-      normal: unit(combine(...E, normal)),
-      at: () => (at ??= corners.map((c) => add(P, combine(...E, c)))),
-      speed: () => {
-        if (speed) return speed;
-        const dP = rate(p), dE = e.map(rate) as [Vec3, Vec3, Vec3];
-        return (speed = corners.map((c) => unit(add(dP, combine(...dE, c)))));
-      },
-      round: coarse.map((c) => add(P, combine(...E, c))),
-    };
-    known.set(w, made);
-    return made;
-  };
-  const inside = (a: number, b: number): Slice[] => {
-    const n = Math.max(4, Math.ceil((b - a) * 8));
-    return Array.from({ length: n + 1 }, (_, i) => slice(i === n ? b : a + ((b - a) * i) / n));
-  };
-  /** The sections at every station of the motion between `a` and `b`: it was made fine enough to follow the path there, so
-   *  a bend that lies between the few of `inside` shows at these. */
-  const stations = (a: number, b: number): Slice[] => {
-    const out: Slice[] = [];
-    for (let k = Math.floor(a); k < b; k++) {
-      const n = m.pieces[k >= total ? k - total : k]!.spans * STATIONS;
-      for (let i = Math.max(0, Math.ceil((a - k) * n)), last = Math.min(n, Math.floor((b - k) * n)); i <= last; i++) out.push(slice(k + i / n));
-    }
-    return out;
-  };
-  /** Whether every section from `a` to `b` lies ahead of those before it. */
-  const ahead = (a: number, b: number): boolean => inOrder(inside(a, b), a, b) && inOrder(stations(a, b), a, b);
-  const inOrder = (all: readonly Slice[], a: number, b: number): boolean => {
-    const mid = slice((a + b) / 2).normal;
-    const tilt = all.reduce((most, s) => Math.max(most, Math.acos(Math.min(1, dot(s.normal, mid)))), 0);
-    if (!(tilt < Math.PI / 3)) return false;
-    // A little more than the tilt seen, for the sections between those looked at.
-    const least = Math.sin(1.5 * tilt) + 1e-12;
-    return all.every((s) => s.speed().every((v) => dot(v, mid) > least));
-  };
-  const spreads = new Map<string, number>();
-  /** How far the sections from `a` to `b` are from the middle one, at the most: by the coarse outline, since no point of a
-   *  section moves further than the furthest corner of an outline round it. */
-  const spread = (a: number, b: number): number => {
-    const key = `${a},${b}`, seen = spreads.get(key);
-    if (seen !== undefined) return seen;
-    const mid = slice((a + b) / 2).round;
-    const most = 1.1 * [...inside(a, b), ...stations(a, b)].reduce((far, s) => s.round.reduce((f, q, i) => Math.max(f, len3(sub(q, mid[i]!))), far), 0);
-    spreads.set(key, most);
-    return most;
-  };
-  let pairs = 0;
-  const meet = "the sweep crosses itself: two stretches of it run into or touch each other; use a smaller profile, less twist or a path that keeps clear of itself";
-  const pair = (a: number, b: number, c: number, d: number): boolean => {
-    if (ahead(a, d) || (m.closed && ahead(c, total + b))) return true;
-    const near = spread(a, b), far = spread(c, d);
-    if (apart(slice((a + b) / 2).at(), slice((c + d) / 2).at(), near + far)) return true;
-    if (near + far < CLEAR_MM || ++pairs > MAX_PAIRS) return false;
-    if (near >= far) { const x = (a + b) / 2; return pair(a, x, c, d) && pair(x, b, c, d); }
-    const x = (c + d) / 2;
-    return pair(a, b, c, x) && pair(a, b, x, d);
-  };
-  const alone = (a: number, b: number): boolean => {
-    if (ahead(a, b)) return true;
-    if (spread(a, b) < CLEAR_MM) return false;
-    const x = (a + b) / 2;
-    return alone(a, x) && alone(x, b) && pair(a, x, x, b);
-  };
-  if (alone(0, total)) return null;
-  return pairs > MAX_PAIRS ? "the sweep passes so close to itself that the kernel cannot tell in reasonable time whether it touches; use a smaller profile or a path that keeps further from itself" : meet;
-}
 
 /** Whether the hulls of two sets of points are more than `gap` apart (Gilbert's distance algorithm; false when it does not
  *  settle it, so the caller looks closer). */

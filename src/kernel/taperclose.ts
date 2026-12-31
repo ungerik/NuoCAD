@@ -21,21 +21,10 @@ export interface TaperClosing {
 }
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
-/** At most four decimals, rounded down: what is said to build must not lie past what was tried. */
-const down = (x: number) => Math.floor(x * 1e4) / 1e4;
 const short = (x: number) => String(+x.toFixed(4));
-/** How far below the closing to try what is said to build: upstream's share, then lower ones, because OCCT leaves out the
- *  tip of a cone well before it closes. */
-export const BELOW = [0.998, 0.97, 0.94, 0.9] as const;
 
 /** How deep the walls that lean `deg` degrees have moved `offset` mm across. */
 export const closingDepth = (offset: number, deg: number): number => offset / Math.tan(rad(Math.abs(deg)));
-
-/** The distance `share` of the way to where a taper of `deg` closes at `offset`; 0 when it is too short to say. */
-export const distanceBelow = (offset: number, deg: number, share: number): number => down(closingDepth(offset, deg) * share);
-
-/** `share` of the taper that closes the profile at `offset` just at `reach` mm; 0 when it is too small to say. */
-export const taperBelow = (offset: number, reach: number, share: number): number => down(((Math.atan(offset / Math.abs(reach)) * 180) / Math.PI) * share);
 
 /** What is wrong with a tapered extrude that built past where its profile closes, or null: OCCT runs the cone of a circle on
  *  through its tip and lets it widen again. */

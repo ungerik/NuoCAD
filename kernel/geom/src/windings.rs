@@ -1,6 +1,6 @@
-//! How the walls of helical and twisted sweeps turn about an axis, and whether two bodies of them turn against each other
-//! further than the kernel's boolean gets through. Translated from src/kernel/replicad.ts: `windings`, `woundAgainst` and
-//! `goesRound`; what each limit was measured on is written there. The caller reads the points off the walls.
+//! How the walls of helical and twisted sweeps turn about an axis, and whether two bodies of them turn against each
+//! other further than the kernel's boolean gets through. The caller reads the points off the walls. How its limits were
+//! measured: kernel/README.md, "Where the limits come from".
 
 use crate::js::{hypot, sign};
 use crate::vec3::{add, along, cross, dist, dot, length, scale, sub};

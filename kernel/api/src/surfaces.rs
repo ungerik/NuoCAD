@@ -127,10 +127,6 @@ pub struct PatchEdges {
     pub points: Vec<Vec3>,
     /// How much fuller the middle is, by the loop's size.
     pub crown: f64,
-    /// Built as before upstream's change of the crown, for the steps recorded then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub as_saved: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -507,10 +503,6 @@ pub struct MatchSurface {
     #[cfg_attr(feature = "ts", schemars(with = "Vec<[Option<f64>; 3]>"))]
     pub edges: Vec<Vec3>,
     pub order: PatchContinuity,
-    /// Built as before upstream's changes, for the steps recorded then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub as_saved: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

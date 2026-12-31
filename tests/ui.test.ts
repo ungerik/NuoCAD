@@ -268,16 +268,13 @@ describe("sketch drag snapping", () => {
 describe("vite.config.ts", () => {
   /** The kernel module's name in the texts below. */
   const MODULE = "0123456789abcdef";
-  // Value: protects=vite.config.ts settings the app depends on: the root at src/ui, the CAD runtime as a module worker
-  // (OCCT is an ES module), and OCCT's WASM package kept out of dependency pre-bundling, which would
-  // move it away from the .wasm URL the worker passes; fails_when=one of them is dropped (the worker fails to load,
-  // or the WASM 404s at startup); why_new=the app build is new; seam=none; no_claim=that the bundle runs (the app-build
-  // stage of scripts/test.sh builds it).
-  it("keeps the worker and WASM settings the runtime needs", () => {
-    const c = viteConfig as { root?: string; worker?: { format?: string }; optimizeDeps?: { exclude?: string[] }; build?: { outDir?: string } };
+  // Value: protects=vite.config.ts settings the app depends on: the root at src/ui and the CAD runtime as a module worker
+  // (the kernel is an ES module); fails_when=one of them is dropped (the worker fails to load); why_new=the app build is
+  // new; seam=none; no_claim=that the bundle runs (the app-build stage of scripts/test.sh builds it).
+  it("keeps the worker settings the runtime needs", () => {
+    const c = viteConfig as { root?: string; worker?: { format?: string }; build?: { outDir?: string } };
     expect(c.root).toBe("src/ui");
     expect(c.worker?.format).toBe("es");
-    expect(c.optimizeDeps?.exclude).toEqual(expect.arrayContaining(["replicad-opencascadejs"]));
     // dist/app, beside the package build's dist/lib and dist/types (docs/library.md), which the app build's
     // emptyOutDir would otherwise delete.
     expect(c.build?.outDir).toBe("../../dist/app");
@@ -287,13 +284,13 @@ describe("vite.config.ts", () => {
   // lgpl-sources-<12 hex of its sha256>, the names CI uploads; fails_when=a name is parsed from the wrong field, a blank
   // line yields a link, or the tag hash changes; why_new=test.sh checks the tag line only; seam=none; no_claim=the release exists.
   it("links one source archive per line of sources.txt at the release its hash names, and the kernel module's at its own", () => {
-    const text = "replicad 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
+    const text = "ffmpeg 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
     const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
     const base = "https://github.com/ungerik/NuoCAD/releases";
     const lines = lgplSources(text, MODULE).split("\n");
     expect(lines.filter((l) => l.includes(base))).toEqual([
       `${base}/tag/${tag}`,
-      `  ${base}/download/${tag}/replicad.tar.gz`,
+      `  ${base}/download/${tag}/ffmpeg.tar.gz`,
       `  ${base}/download/${tag}/occt.tar.gz`,
       `${base}/tag/kernel-${MODULE}`,
       `  ${base}/download/kernel-${MODULE}/nuocad-kernel-${MODULE}-source.tar.gz`,
@@ -301,7 +298,7 @@ describe("vite.config.ts", () => {
     // The real list: every archive it pins gets its link.
     const real = fs.readFileSync(new URL("../licenses/sources.txt", import.meta.url), "utf8");
     const names = [...lgplSources(real, MODULE).matchAll(/\/download\/lgpl-sources-[0-9a-f]{12}\/(\S+)\.tar\.gz$/gm)].map((m) => m[1]);
-    expect(names).toEqual(["replicad", "opencascade-js", "occt"]);
+    expect(names).toEqual(["occt"]);
   });
 
   // Value: protects=nuocad.com's licences.txt adds the LGPL 2.1 section 6(c) written offer after the links, with its
@@ -310,7 +307,7 @@ describe("vite.config.ts", () => {
   // for; why_new=the offer is new (Erik, 2026-12-20); seam=none; no_claim=that the plugin passes the flag (the
   // release fixture in scripts/tests/run.sh and test.sh's app build check that).
   it("adds the written offer of source after the links only when asked", () => {
-    const text = "replicad 66aa https://example.invalid/p\n";
+    const text = "occt 66aa https://example.invalid/p\n";
     const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
     expect(lgplSources(text, MODULE)).not.toContain("Written offer");
     const withOffer = lgplSources(text, MODULE, { offer: true });

@@ -1,6 +1,4 @@
 //! Faces put together into skins and solids, and picks along smooth edges: what walls and offsets are made with.
-//! Translated from src/kernel/replicad.ts: `shellOf`, `closedShellsSolid`, `smoothChain`, `facePoints`, `madeRole` and
-//! `roleNear`.
 
 use crate::fault::{Result, missing, not_built};
 use crate::names::face_mids;

@@ -11,7 +11,6 @@ import { replayLog } from "../src/ops/player.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { Result } from "../src/ops/errors.js";
 import type { Vec3 } from "../src/geom/types.js";
-import { matchSide } from "../src/kernel/matchSide.js";
 import { expectClose, kernel, meta, must, reopened, solver } from "./support.js";
 
 const R_TARGET = 10, R_SHEET = 11, HEIGHT = 30, SPAN = 0.6;
@@ -78,7 +77,7 @@ describe("surface.match", () => {
   // wall's edge, leaves along the wall's tangent plane, the far side stays on the original edge, the interior stays
   // near the original sheet, the body keeps its name and roles; undo, redo and a fresh replay follow; fails_when=the
   // wrong side is moved, the seam is a crease, the normal is turned against the wall's, or the face is written into the
-  // source step's body; why_new=T5 of the surfaces plan; seam=ReplicadKernel.matchSurface through DesignOps;
+  // source step's body; why_new=T5 of the surfaces plan; seam=GeometryKernel.matchSurface through DesignOps;
   // no_claim=upstream's g2 and g3 curvature oracles (refused here) and its exact interior stray (OCCT's filling).
   it("meets a wall's edge along its tangent plane, the far side kept", () => {
     const ops = new DesignOps(kernel, solver);
@@ -314,37 +313,6 @@ describe("the side a match moves", () => {
   it("is refused where two sides are as close", () => {
     const { made } = crossing(10);
     expect(refusal(made)).toMatch(/the picked target edges sit equally close to more than one side of the face: pick edges nearer the side to move/);
-  });
-
-  // Upstream match_side_prefers_aligned_side_and_refuses_ambiguous_or_perpendicular (eval_surface.rs), its cases by name.
-  it("is told for each of upstream's targets", () => {
-    const u0 = 0, u1 = 1, v0 = 2;
-    /** The sides u0, u1, v0, v1 of the rectangle from the origin to (w, h). */
-    const rectangle = (w: number, h: number) => ([[[0, 0], [0, h]], [[w, 0], [w, h]], [[0, 0], [w, 0]], [[0, h], [w, h]]] as const).map(([a, b]) => ({
-      points: Array.from({ length: 17 }, (_, k): Vec3 => [a[0] + ((b[0] - a[0]) * k) / 16, a[1] + ((b[1] - a[1]) * k) / 16, 0]),
-      tangents: Array.from({ length: 17 }, (): Vec3 => [b[0] - a[0], b[1] - a[1], 0]),
-    }));
-    const square = rectangle(20, 20);
-    const line = (x: number): Vec3[] => [[x, -5, 3], [x, 25, 3]];
-    for (const [x, side] of [[14, u1], [12, u1], [8, u0], [6, u0]] as const) expect(matchSide(square, line(x))).toBe(side);
-    expect(matchSide(square, line(10))).toBe("tie");
-    expect(matchSide(square, [[-5, -5, 3], [25, 25, 3]])).toBe("tie");
-    expect(matchSide(square, [[12, 10, 0], [12, 10, 10]])).toBe("not-aligned");
-    expect(matchSide(square, [[1, 2, 3], [1, 2, 3]])).toBe("no-length");
-    // A slender face: its length along the target does not widen the tie.
-    expect(matchSide(rectangle(20, 3000), [[20, 0, 0], [20, 3000, 0]])).toBe(u1);
-    // A strip beside a target three times as long, told by the distance to it, not by its overhang.
-    expect(matchSide(rectangle(100, 2), [[-100, -1, 3], [200, -1, 3]])).toBe(v0);
-    // Curved targets over the side y = 0: a half circle standing on it, lying in the plate, off it, and a wave.
-    const half = (at: (x: number, h: number) => Vec3) => Array.from({ length: 33 }, (_, k) => at(10 - 10 * Math.cos((Math.PI * k) / 32), 10 * Math.sin((Math.PI * k) / 32)));
-    for (const target of [half((x, h) => [x, 0, h]), half((x, h) => [x, h, 0]), half((x, h) => [x, h, 5]), half((x, h) => [x, 0, h + 5])]) expect(matchSide(square, target)).toBe(v0);
-    expect(matchSide(square, Array.from({ length: 33 }, (_, k): Vec3 => [(20 * k) / 32, 6 * Math.sin((2 * Math.PI * k) / 32), 0]))).toBe(v0);
-    // A closed target has no first point: a quarter of a wall's rim runs along part of the ring over it.
-    const arc = (r: number, z: number, sweep: number, n: number) => Array.from({ length: n }, (_, k): Vec3 => [r * Math.cos((sweep * k) / (n - 1)), r * Math.sin((sweep * k) / (n - 1)), z]);
-    const turned = (points: readonly Vec3[]) => points.map((p): Vec3 => [-p[1], p[0], 0]);
-    const up = (a: number) => ({ points: Array.from({ length: 17 }, (_, k): Vec3 => [10 * Math.cos(a), 10 * Math.sin(a), (20 * k) / 16]), tangents: Array.from({ length: 17 }, (): Vec3 => [0, 0, 1]) });
-    const bottom = arc(10, 0, Math.PI / 2, 17), top = arc(10, 20, Math.PI / 2, 17);
-    expect(matchSide([up(0), up(Math.PI / 2), { points: bottom, tangents: turned(bottom) }, { points: top, tangents: turned(top) }], arc(12, 25, 2 * Math.PI, 65))).toBe(3);
   });
 });
 

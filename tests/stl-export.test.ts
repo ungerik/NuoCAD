@@ -6,7 +6,6 @@
 // writer bug cannot hide behind a reader that shares its code.
 
 import { unzipSync } from "fflate";
-import { drawRectangle, type Sketch } from "replicad";
 import { describe, expect, it } from "vitest";
 import { KernelFailure, type Body, type GeometryKernel } from "../src/kernel/types.js";
 import { DesignOps } from "../src/ops/cadops.js";
@@ -15,7 +14,7 @@ import { binaryStlBytes, f32Text, fromBase64, stlAscii, stlBinary, stlHeader, to
 import { f32Plain, modelXml, write3mf, xmlText } from "../src/ops/threemf.js";
 import { cleanNote, cleanText } from "../src/ops/unicode.js";
 import { svgElements } from "../src/sketch/svg.js";
-import { box, kernel, kernelReads, meta, must, onReplicad, refused, solver } from "./support.js";
+import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
 
 type Facet = { normal: number[]; corners: number[][] };
 
@@ -274,11 +273,9 @@ describe("file.save_mesh", () => {
   // Value: protects=a body whose mesh is not closed is refused with upstream's reason, and a surface body (open edges)
   // with the print tessellation's reason naming it, never written as a solid; fails_when=the kernel's refusal escapes as
   // a throw, the export writes the open mesh, or the mesh refusal loses upstream's wording; why_new=
-  // docs/plans/2026-12-07-surfaces.md:25,68 (STL refuses a surface); seam=a kernel whose print tessellation is handed an
-  // open replicad face (a surface body, refused before meshing since S1), and one whose print mesh fails the closed
-  // check (no real closed body meshes open); no_claim=the mesh check's counts on a real body.
-  it("refuses a body whose mesh is not closed, with upstream's reason", onReplicad(() => {
-    const face = { __brand: "Body", shape: (drawRectangle(10, 10).sketchOnPlane("XY") as Sketch).face() } as unknown as Body;
+  // docs/plans/2026-12-07-surfaces.md:25,68 (STL refuses a surface); seam=a kernel whose print mesh fails the closed check
+  // (no real closed body meshes open); no_claim=the mesh check's counts on a real body.
+  it("refuses a body whose mesh is not closed, with upstream's reason", () => {
     const withPrint = (tessellate: GeometryKernel["tessellate"]): GeometryKernel => ({
       ...kernelReads(kernel),
       extrude: (...a) => kernel.extrude(...a),
@@ -287,9 +284,6 @@ describe("file.save_mesh", () => {
       topology: (b) => kernel.topology(b),
       tessellate,
     });
-    const surface = new DesignOps(withPrint(((b: Body, p: "display" | "print", t?: number) => kernel.tessellate(p === "print" ? face : b, p, t)) as GeometryKernel["tessellate"]), solver);
-    box(surface);
-    expect(refused(surface.file.saveMesh(), "KernelFailed").what).toMatch(/^file\.save_mesh: Box: the body is a surface body \(4 open edges\).*Thicken/);
     const open = new DesignOps(withPrint(((b: Body, p: "display" | "print", t?: number) => {
       if (p === "print") throw new KernelFailure("tessellate", "the print mesh is not closed: 4 open edges, 0 edges run twice the same way", "print");
       return kernel.tessellate(b, p, t);
@@ -298,10 +292,10 @@ describe("file.save_mesh", () => {
     const r = refused(open.file.saveMesh(), "KernelFailed");
     expect(r.what).toBe("file.save_mesh: Box: the mesh written is not a clean closed surface (4 open edges, 0 edges run twice the same way); STL export takes closed solids only, as a slicer would report or repair it");
     expect(refused(open.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toContain("; 3MF export takes closed solids only");
-  }));
+  });
 
-  // Value: protects=the same of a sheet that a command made, whichever adapter runs; fails_when=its open mesh is written, or
-  // the refusal does not name the body; why_new=the test above hands today's adapter a face made by hand, and goes with it.
+  // Value: protects=the same of a sheet that a command made; fails_when=its open mesh is written, or the refusal does not name
+  // the body; why_new=the test above has a kernel that says so of a closed body.
   it("refuses a design whose body is a sheet", () => {
     const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch")));

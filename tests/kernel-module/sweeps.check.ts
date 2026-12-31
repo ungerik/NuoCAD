@@ -1,7 +1,7 @@
-// What only the module says of its sweeps: how it found an answer, and how well it knows where the faces came from.
+// Sweeps that no test of the app reaches, and what the module says of them: how it found an answer, and how well it knows
+// where the faces came from.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { initReplicadKernel } from "../../src/kernel/replicad.js";
 import { KernelFailure, type Body, type Frame, type GeometryKernel, type Profile, type ProfileLoop, type Vec3 } from "../../src/kernel/types.js";
 import { FLAT, plate } from "./exercise.js";
 import { failureOf, openModule } from "./module.js";
@@ -15,7 +15,6 @@ beforeAll(async () => {
 });
 
 describe("helical bodies", () => {
-  // tests/helix.test.ts asks the same of today's adapter, by a search that throws.
   it("are told apart by their boxes, without a search of their distance", async () => {
     const coil = (x: number, turns: number) => kernel.screwSweep(disc(10, 1), { ...AXIAL, origin: [x, 0, 0] }, { origin: [x, 0, 0], direction: [0, 0, 1] }, 3, turns).body;
     const a = coil(0, 6), b = coil(100, 3);
@@ -33,23 +32,21 @@ describe("helical bodies", () => {
 });
 
 describe("a full turn", () => {
-  it("runs from -360 to 0 degrees or from 0 to 360 by the signs of its frame's zeros, as on today's adapter", async () => {
-    const today = await initReplicadKernel();
+  it("runs from -360 to 0 degrees or from 0 to 360 by the signs of its frame's zeros", () => {
     const ring: ProfileLoop = { segments: ([[5, 0, 6, 0], [6, 0, 6, 2], [6, 2, 5, 2], [5, 2, 5, 0]] as const).map(([a, b, c, d], i) => ({ kind: "line", from: [a, b], to: [c, d], curveId: `c${i}` })) };
     // A frame as a cross product leaves it (wallFrame in src/ops/threadcut.ts), and the same with every zero positive.
     const frame: Frame = { origin: [40, 0, 0], xDir: [-0, -1, 0], yDir: [-0, 0, -1], normal: [1, 0, 0] };
     const plain: Frame = { origin: [40, 0, 0], xDir: [0, -1, 0], yDir: [0, 0, -1], normal: [1, 0, 0] };
-    const angles = (k: Pick<GeometryKernel, "revolve" | "faceSurfaces">, f: Frame) => {
-      const { body } = k.revolve(ring, f, { origin: [0, 0], direction: [0, 1] }, 360);
-      return k.faceSurfaces(body).flatMap((s) => (s.kind === "cylinder" ? [s.angles.map((a) => Math.round(a * 180 / Math.PI))] : []));
+    const angles = (f: Frame) => {
+      const { body } = kernel.revolve(ring, f, { origin: [0, 0], direction: [0, 1] }, 360);
+      return kernel.faceSurfaces(body).flatMap((s) => (s.kind === "cylinder" ? [s.angles.map((a) => Math.round(a * 180 / Math.PI))] : []));
     };
-    for (const k of [kernel, today]) expect([angles(k, frame), angles(k, plain)]).toEqual([[[-360, 0], [0, 360]], [[0, 360], [0, 360]]]);
+    expect([angles(frame), angles(plain)]).toEqual([[[-360, 0], [0, 360]], [[0, 360], [0, 360]]]);
   });
 });
 
 describe("a twisted sweep whose path crosses the profile's plane twice", () => {
-  it("starts where the path is nearest to the middle of the outline's points, as on today's adapter", async () => {
-    const today = await initReplicadKernel();
+  it("starts where the path is nearest to the middle of the outline's points", () => {
     // The round end holds most of the points, so their middle lies nearer the second crossing (x = 12), the area's the first.
     const outer: ProfileLoop = { segments: [
       { kind: "line", from: [0.5, 0], to: [9.5, 0], curveId: "a" }, { kind: "arc", from: [9.5, 0], to: [9.5, 2], center: [9.5, 1], mid: [10.5, 1], ccw: true, curveId: "b" },
@@ -58,9 +55,7 @@ describe("a twisted sweep whose path crosses the profile's plane twice", () => {
     const line = (x: number, from: number, to: number) => ({ kind: "line", from: [x, 0, from], to: [x, 0, to], curveId: "p" }) as const;
     const half = (x: number, z: number, radius: number, start: number) => ({ kind: "arc", center: [x, 0, z], x: [1, 0, 0], y: [0, 0, 1], radius, start, end: start + 180, curveId: "p" }) as const;
     const pieces = [line(0, -2, 2), half(-15, 2, 15, 0), line(-30, 2, -2), half(-9, -2, 21, 180), line(12, -2, 2)];
-    const [there, here] = [today, kernel].map((k) => k.measure(k.sweepPath({ frame: FLAT, outer, holes: [] }, { pieces }, "perpendicular", 5).body).volume_mm3);
-    expect(there).toBeCloseTo(1632.0255, 3);
-    expect(here).toBeCloseTo(there!, 3);
+    expect(kernel.measure(kernel.sweepPath({ frame: FLAT, outer, holes: [] }, { pieces }, "perpendicular", 5).body).volume_mm3).toBeCloseTo(1632.0255, 3);
   });
 });
 
@@ -110,20 +105,20 @@ describe("a sweep given what it cannot take", () => {
   };
 
   // A number that is not finite is refused before the request is sent, and the other fault by the module.
-  it.each<[string, Call]>([
-    ["sweep, no path", (k) => k.sweep(disc(10, 1), { frame: FLAT, segments: [] }, [0, 0, NaN])],
-    ["sweepPath, no path", (k) => k.sweepPath({ frame: FLAT, outer: disc(NaN, 1), holes: [] }, { pieces: [] }, "perpendicular")],
-    ["sweepPath, no path and no twist", (k) => k.sweepPath({ frame: FLAT, outer: disc(10, 1), holes: [] }, { pieces: [] }, "perpendicular", NaN)],
-    ["sweepPath, no section", (k) => k.sweepPath({ frame: FLAT, outer: { segments: [] }, holes: [] }, up, { direction: [0, NaN, 1] })],
-    ["screwSweep, no section", (k) => k.screwSweep({ segments: [] }, AXIAL, Z, NaN, 2)],
-    ["revolve, no section", (k) => k.revolve({ segments: [] }, AXIAL, Y, NaN)],
-    ["revolveProfiles, no profile", (k) => k.revolveProfiles([], AXIAL, Y, { start: NaN, sweep: 90 })],
-    ["loftProfiles, one section", (k) => k.loftProfiles([{ ...on(NaN) }])],
-    ["loftProfiles, holes that differ", (k) => k.loftProfiles([on(0), on(NaN, 1)])],
-    ["loftProfiles, holes and a point", (k) => k.loftProfiles([on(0, 1), { point: [0, 0, NaN] }])],
-    ["wrap, no profile", (k) => k.wrap([], { ...FLAT, origin: [0, 0, 20] }, wall, NaN, 5)],
-  ])("says the first of two faults, as today's adapter does: %s", async (_, call) => {
-    expect(refusal(kernel, call)).toEqual(refusal(await initReplicadKernel(), call));
+  it.each<[string, unknown, Call]>([
+    ["sweep, no path", { operation: "sweep", detail: "the path and the section need at least one piece each", input: "a 1-piece section along a 0-piece path" }, (k) => k.sweep(disc(10, 1), { frame: FLAT, segments: [] }, [0, 0, NaN])],
+    ["sweepPath, no path", { operation: "sweep", detail: "the path needs 1…1000 segments", input: "a 1-piece section along a 0-piece path" }, (k) => k.sweepPath({ frame: FLAT, outer: disc(NaN, 1), holes: [] }, { pieces: [] }, "perpendicular")],
+    ["sweepPath, no path and no twist", { operation: "sweep", detail: "the path needs 1…1000 segments", input: "a 1-piece section along a 0-piece path" }, (k) => k.sweepPath({ frame: FLAT, outer: disc(10, 1), holes: [] }, { pieces: [] }, "perpendicular", NaN)],
+    ["sweepPath, no section", { operation: "sweep", detail: "every loop of the section needs at least one piece", input: "a 0-piece section along a 1-piece path" }, (k) => k.sweepPath({ frame: FLAT, outer: { segments: [] }, holes: [] }, up, { direction: [0, NaN, 1] })],
+    ["screwSweep, no section", { operation: "coil", detail: "the section needs at least one piece", input: "a 0-piece section, pitch NaN mm, 2 turns" }, (k) => k.screwSweep({ segments: [] }, AXIAL, Z, NaN, 2)],
+    ["revolve, no section", { operation: "revolve", detail: "the section needs at least one piece", input: "a 0-piece section turned NaN°" }, (k) => k.revolve({ segments: [] }, AXIAL, Y, NaN)],
+    ["revolveProfiles, no profile", { operation: "revolve", detail: "no profile to revolve", input: "0 profile(s), 0 curves, from NaN° through 90°" }, (k) => k.revolveProfiles([], AXIAL, Y, { start: NaN, sweep: 90 })],
+    ["loftProfiles, one section", { operation: "loft", detail: "a loft needs two or more sections, one of them a profile", input: "1 sections" }, (k) => k.loftProfiles([{ ...on(NaN) }])],
+    ["loftProfiles, holes that differ", { operation: "loft", detail: "every section needs the same number of holes", input: "2 sections" }, (k) => k.loftProfiles([on(0), on(NaN, 1)])],
+    ["loftProfiles, holes and a point", { operation: "loft", detail: "a loft to a point takes sections without holes", input: "2 sections" }, (k) => k.loftProfiles([on(0, 1), { point: [0, 0, NaN] }])],
+    ["wrap, no profile", { operation: "wrap", detail: "no profile to wrap", input: "0 profile(s), 0 curves, radius NaN to 5 mm round a wall of radius 20 mm" }, (k) => k.wrap([], { ...FLAT, origin: [0, 0, 20] }, wall, NaN, 5)],
+  ])("says the first of two faults: %s", (_, said, call) => {
+    expect(refusal(kernel, call)).toEqual(said);
   });
 
   const curved = (weights: number[]): ProfileLoop => ({ segments: [
@@ -135,17 +130,14 @@ describe("a sweep given what it cannot take", () => {
   it.each<[string, Call]>([
     ["more", along([[0, 0, 0], [0, 0, 10]], [1, 1, 1])],
     ["fewer", along([[0, 0, 0], [0, 0, 5], [0, 0, 10]], [1, 1])],
-  ])("refuses a path with %s weights than points in today's words", async (_, call) => {
-    const said = refusal(kernel, call);
-    expect(said).toEqual(refusal(await initReplicadKernel(), call));
-    expect(said.detail).toContain("Weights and Poles array size mismatch");
+  ])("refuses a path with %s weights than points", (_, call) => {
+    expect(refusal(kernel, call)).toEqual({ operation: "sweep", detail: "Standard_ConstructionError: Geom_BSplineCurve: Weights and Poles array size mismatch", input: "a 1-piece section along a 1-piece path" });
   });
 
   it("refuses a path without points as one without a direction", () => {
     expect(refusal(kernel, along([], [])).detail).toBe("a path segment has no direction");
   });
 
-  // Today's adapter fails too, by the words of the layer that broke.
   const few: [string, (section: ProfileLoop) => Call][] = [
     ["sweepPath", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, up, "perpendicular")],
     ["sweepPath round a corner", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, { pieces: [...up.pieces, { kind: "line", from: [10, 0, 20], to: [40, 0, 20], curveId: "q" }] }, "perpendicular")],
@@ -155,22 +147,20 @@ describe("a sweep given what it cannot take", () => {
     ["extrude", (s) => (k) => k.extrude([{ outer: s, holes: [], area: 1 }], FLAT, { type: "distance", distance: 5, direction: "positive" })],
     ["wrap", (s) => (k) => k.wrap([{ outer: s, holes: [], area: 1 }], { ...FLAT, origin: [0, 0, 20] }, wall, 19, 21)],
   ];
-  it.each(few)("refuses a drawn curve with fewer weights than points: %s", async (_, of) => {
+  it.each(few)("refuses a drawn curve with fewer weights than points: %s", (_, of) => {
     expect(refusal(kernel, of(curved([1, 1]))).detail).toBe("piece b has fewer weights than points");
-    refusal(await initReplicadKernel(), of(curved([1, 1])));
     expect(kernel.measure(of(curved([1, 1, 1]))(kernel).body).volume_mm3).toBeGreaterThan(0);
   });
 
-  it.each(few)("refuses a drawn curve with a part that has no points: %s", async (_, of) => {
+  it.each(few)("refuses a drawn curve with a part that has no points: %s", (_, of) => {
     const section: ProfileLoop = { segments: [
       { kind: "bezier", from: [9, 0], to: [11, 0], pieces: [[[9, 0], [10, 2], [11, 0]], []], curveId: "b" }, { kind: "line", from: [11, 0], to: [9, 0], curveId: "l" },
     ] };
     expect(refusal(kernel, of(section)).detail).toBe("piece b has a part without points");
   });
 
-  it("refuses a coil of a curve with more weights than points", async () => {
+  it("refuses a coil of a curve with more weights than points", () => {
     const call: Call = (k) => k.screwSweep(curved([1, 1, 1, 1]), AXIAL, Z, 5, 2);
     expect(refusal(kernel, call).detail).toBe("the kernel could not make the wall side:b");
-    refusal(await initReplicadKernel(), call);
   });
 });

@@ -58,7 +58,7 @@ void add_face(const TopoDS_Face& face, nk_mesh& mesh, bool with_normals) {
     for (int i = 1; i <= t->NbTriangles(); i++) {
       int a, b, c;
       t->Triangle(i).Get(a, b, c);
-      if (back) std::swap(b, c); // from the corner OCCT starts with, as today's adapter
+      if (back) std::swap(b, c); // from the corner OCCT starts with
       for (int n : {a, b, c}) mesh.triangles.push_back(base + n);
     }
   }

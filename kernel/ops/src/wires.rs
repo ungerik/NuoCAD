@@ -1,5 +1,4 @@
-//! Loops, paths and chains of curves as wires. Translated from src/kernel/replicad.ts: `bezierEdge`, `sheetEdges`,
-//! `bsplineEdge`, `segmentEdge`, `spaceEdge`, `loopWire`, `pathWire` and `chainWire`.
+//! Loops, paths and chains of curves as wires.
 
 use crate::fault::{Fault, Result, refused};
 use crate::limits::incomplete_curve;

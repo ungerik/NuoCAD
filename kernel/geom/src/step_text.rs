@@ -1,4 +1,4 @@
-//! The text of a STEP file. Translated from `joinWrappedStrings` of src/kernel/replicad.ts.
+//! The text of a STEP file.
 
 /// The text with every line break inside a string taken out. OCCT's writer breaks long lines wherever they reach its width,
 /// inside a string too and even inside one UTF-8 character, which nobody could read then; ISO 10303-21 reads a string's line
@@ -49,7 +49,6 @@ mod tests {
         assert_eq!(joined("/"), "/");
     }
 
-    /// The input of the joiner's test in tests/step-export.test.ts.
     #[test]
     fn a_character_broken_in_two_is_one_again() {
         let broken = [b"#1=X('ab\n\r\ncd');\n/* it's */\n#2=Y('".as_slice(), &[0xe9, 0x83, 0x0a, 0xa8], b"');"].concat();

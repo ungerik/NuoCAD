@@ -1,5 +1,4 @@
-//! Which side of an axis a sketch lies on, how far it reaches past it, and angles round it. Translated from `atAngle`,
-//! `farthestAcross` and `pastAxis` of src/kernel/replicad.ts, which are NuoCAD's own.
+//! Which side of an axis a sketch lies on, how far it reaches past it, and angles round it.
 
 use crate::js::{hypot, rounded};
 use crate::profile::{bezier_at, distance};

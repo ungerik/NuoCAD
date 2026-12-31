@@ -1,5 +1,4 @@
-//! Whether bodies and faces meet. Translated from src/kernel/replicad.ts: `meets`, `facesShare`, `faceStays`, `onBoth`,
-//! `orByPoint` and `pointOnAll`.
+//! Whether bodies and faces meet.
 
 use crate::MIN_LENGTH_MM;
 use crate::boolean::word;

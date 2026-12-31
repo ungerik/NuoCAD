@@ -1,4 +1,4 @@
-//! A sheet between two open chains of edges. Translated from `blendSurface` of src/kernel/replicad.ts.
+//! A sheet between two open chains of edges.
 
 use super::edges::{Beside, edge_beside, edge_chain, name_of_two, point_word};
 use super::fill::{holds, only_face, planar_fill};

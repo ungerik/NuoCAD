@@ -1,4 +1,4 @@
-//! Whether walls are what a shell is. Translated from src/kernel/replicad.ts: `shellFaces` and `checkedShell`.
+//! Whether walls are what a shell is.
 
 use super::source::{Joint, Source, every, face_triangles, faces_apart, first, mesh_tolerance};
 use super::ways::Wanted;

@@ -47,7 +47,7 @@ describe("file.export_step of a design with components (STEP assemblies)", () =>
   // its bodies once in its own frame, a NEXT_ASSEMBLY_USAGE_OCCURRENCE per placement named `<component>:<n>`, and every
   // body back where the design shows it when the file is read; fails_when=a placed part is written once per placement
   // (no product reuse), placements are lost or applied twice, or the names drop their suffix; why_new=A1 makes
-  // placements, and the export was flat; seam=file.export_step, ReplicadKernel.writeStepAssembly; no_claim=OCCT's
+  // placements, and the export was flat; seam=file.export_step, GeometryKernel.writeStepAssembly; no_claim=OCCT's
   // own reading of the names, posed occurrences.
   it("writes a product per component and a placement per occurrence, each body where the design shows it", () => {
     const ops = assembly();

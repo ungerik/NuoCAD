@@ -19,6 +19,5 @@ export interface KeepsBodies {
   letGo(ledger: BodyLedger, held: ReadonlySet<Body>): number;
 }
 
-/** `kernel` as one that keeps its bodies until it is told, or null: today's adapter leaves it to the finalizers, and a
- *  LateKernel is none until it has loaded. */
+/** `kernel` as one that keeps its bodies until it is told, or null: a LateKernel is none until it has loaded. */
 export const keepsBodies = (kernel: object): KeepsBodies | null => ("letGo" in kernel ? (kernel as KeepsBodies) : null);

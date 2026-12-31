@@ -1,6 +1,6 @@
 // Every method of GeometryKernel as a request to NuoCAD's kernel module, and the module's answer as what the method
-// returns (docs/kernel-api.md, "Requests"). Data only: src/kernel/module.ts sends the requests, and the comparison and the
-// tests check calls of today's adapter with the same table.
+// returns (docs/kernel-api.md, "Requests"). Data only: src/kernel/module.ts sends the requests, and the comparison of two
+// modules and the tests read recorded calls with the same table.
 //
 // The two sides differ in how a body is written: an object here, an id of its session there. What a caller may leave out
 // here (a tolerance, an option) has its value there.

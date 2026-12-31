@@ -1,5 +1,4 @@
-//! Surfaces through drawn curves: round a loop of them, or through a network. Translated from `boundaryLoopSurface`,
-//! `boundaryNetworkSurface`, `betweenCrossings`, `nearestParameter` and `offOuterCurve` of src/kernel/replicad.ts.
+//! Surfaces through drawn curves: round a loop of them, or through a network.
 
 use super::Op;
 use super::edges::digits;

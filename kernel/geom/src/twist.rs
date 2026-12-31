@@ -1,5 +1,6 @@
-//! A sweep whose profile turns about its path (src/kernel/twist.ts, all but `foldingBend`): the motion that carries the
-//! section, as B-splines, the control nets of its walls, and the checks that no wrong solid comes out.
+//! A sweep whose profile turns about its path: the motion that carries the section, as B-splines, the control nets of
+//! its walls, and the checks that no wrong solid comes out. The app has the motion and the checks of the path in
+//! TypeScript as well (src/kernel/twist.ts).
 //!
 //! The laws are solidcraft's, crates/kernel-solidcore/src/sweep_path.rs (controlled_stations) and smlib_sweeps.rs
 //! (sweep_controlled, at_path_start) at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR Apache-2.0): the twist grows with
@@ -1227,7 +1228,7 @@ mod tests {
         }
     }
 
-    /// As the TypeScript does: its `unit` answers NaN where the direction runs along the path, and no limit holds for that.
+    /// `unit` answers NaN where the direction runs along the path, and no limit holds for that.
     #[test]
     fn a_vector_without_a_direction_is_not_a_number() {
         assert!(unit([0.0; 3]).iter().all(|x| x.is_nan()));

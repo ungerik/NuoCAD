@@ -1,6 +1,6 @@
 // A sweep round the sharp corners of its path: the smooth runs between the corners with the section's place on each, the
-// plane that halves each corner, what a mitre cuts away, and whether the kernel's own mitres are enough. Pure arithmetic,
-// no OCCT: ReplicadKernel.sweepPath builds the runs, cuts them and joins them.
+// plane that halves each corner, and whether the kernel's own mitres are enough. Pure arithmetic. The kernel module has a
+// copy in Rust (kernel/geom/src/mitre.rs), and builds the runs, cuts them and joins them.
 //
 // The construction is solidcraft's, crates/kernel-solidcore/src/smlib_sweeps.rs (smooth_runs, cornered, mitre_of,
 // corner_mitre_lead, mitre_cutter) at 0b976da3bc2406ccde5b057f049805e1a13a8ab6 (MIT OR Apache-2.0, taken under MIT; see
@@ -37,13 +37,6 @@ export interface MitredPath {
    *  without a corner. */
   readonly mitres: readonly (Mitre | null)[];
   readonly closed: boolean;
-}
-
-/** A box that cuts one end of a run back to its mitre, and how far the run is swept on past the corner for it. */
-export interface MitreCut {
-  readonly lead: number;
-  readonly frame: Frame;
-  readonly size: readonly [number, number, number];
 }
 
 /** The most two directions may differ by for the path to turn a corner (upstream mitre_of): past it the path runs back. */
@@ -186,49 +179,4 @@ export function mitresHold(path: MitredPath, outline: ProfileLoop): boolean {
     const gap = LEFT_MM + a.slack + b.slack;
     return len3(sub(a.middle, b.middle)) > a.reach + b.reach + gap || apart(a.hull, b.hull, gap);
   }));
-}
-
-/**
- * What cuts a run back to the mitre at its start or its end (upstream corner_mitre_lead and mitre_cutter): the box beyond
- * the mitre's plane round the section, from where the run is swept on to, back to where its inside crosses the plane, and
- * little larger, so a path that curls back behind the corner is left alone.
- */
-export function mitreCut(run: PathRun, mitre: Mitre, end: "start" | "end", outline: ProfileLoop): MitreCut {
-  const points = outlinePoints([outline])[0]!, last = run.pieces.length - 1, forward = end === "end";
-  const pose = forward ? run.poses[last + 1]! : run.poses[0]!, piece = forward ? run.pieces[last]! : run.pieces[0]!;
-  const way = forward ? tangentOf(piece, 1) : scale(tangentOf(piece, 0), -1), n = forward ? mitre.normal : scale(mitre.normal, -1);
-  const u = mitre.axis, v = cross(n, u), slope = Math.max(dot(way, n), 1e-6);
-  /** How far the section on a frame reaches from a point, back and forth along a direction. */
-  const span = (f: Frame, from: Vec3, along: Vec3): [number, number] => {
-    const value = (q: Vec2) => dot(sub(point(f, q), from), along);
-    return [leastOver(outline, points, value), -leastOver(outline, points, (q) => -value(q))];
-  };
-  const [n0, n1] = span(pose, mitre.at, n), [u0, u1] = span(pose, mitre.at, u), [v0, v1] = span(pose, mitre.at, v), behind = Math.max(0, -n0), ahead = Math.max(0, n1);
-  const lead = (behind / slope) * 1.1 + Math.max(ahead + behind, u1 - u0, v1 - v0) * 1e-3 + 1e-6, back = ahead / slope;
-  // Along a line the section only moves; along an arc it turns as well, at most this far each way.
-  let [turnU, turnV, turnN] = [0, 0, 0];
-  if (piece.kind === "arc" && back > 0) {
-    const k = cross(piece.x, piece.y), angle = Math.min((back / piece.radius) * 1.1, (Math.abs(piece.end - piece.start) * Math.PI) / 180);
-    const far = (from: Vec3, along: Vec3) => Math.max(...span(pose, from, along).map(Math.abs));
-    const moved = (w: Vec3) => (angle >= Math.PI ? 2 : 1 - Math.cos(angle)) * far(piece.center, add(w, k, -dot(w, k))) + (angle >= Math.PI / 2 ? 1 : Math.sin(angle)) * far(mitre.at, cross(w, k));
-    [turnU, turnV, turnN] = [moved(u), moved(v), moved(n)];
-  }
-  const dv = dot(way, v), low = v0 + Math.min(-back * dv, lead * dv), high = v1 + Math.max(-back * dv, lead * dv), deep = ahead + lead * slope;
-  const box = { u: [u0, u1], v: [low, high], n: deep };
-  if (piece.kind === "bezier" && back > 0) {
-    // Upstream leaves out how a section turns along a spline; here it is carried back to where its inside crosses.
-    const part = Math.min(1, back / pieceLength(piece));
-    let at = pose, w = forward ? 1 : 0;
-    for (let i = 1; i <= 8; i++) {
-      const next = forward ? 1 - (part * i) / 8 : (part * i) / 8, [a, b] = span((at = carriedFrame(piece, at, w, next)), mitre.at, u), [c, d] = span(at, mitre.at, v);
-      box.u = [Math.min(box.u[0]!, a), Math.max(box.u[1]!, b)], box.v = [Math.min(box.v[0]!, c), Math.max(box.v[1]!, d)], box.n = Math.max(box.n, span(at, mitre.at, n)[1]);
-      w = next;
-    }
-  }
-  const padU = 0.05 * (box.u[1]! - box.u[0]!) + turnU + 1e-3, padV = 0.05 * (box.v[1]! - box.v[0]!) + 0.05 * (lead + back) + turnV + 1e-3;
-  return {
-    lead,
-    frame: { origin: add(add(mitre.at, u, box.u[0]! - padU), v, box.v[0]! - padV), xDir: u, yDir: v, normal: n },
-    size: [box.u[1]! - box.u[0]! + 2 * padU, box.v[1]! - box.v[0]! + 2 * padV, 1.05 * box.n + turnN + 1e-3],
-  };
 }

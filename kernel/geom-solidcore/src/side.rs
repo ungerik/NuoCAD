@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Which side of a face a surface match moves: the one that runs along the picked target edges, not the one that happens to
-//! pass closest. Translated from NuoCAD's src/kernel/matchSide.ts, which follows solidcraft (SurfaceEval::match_side of
-//! solidcore-kernel/src/eval/surface.rs, #35139, Apache-2.0, see NOTICE and ATTRIBUTION.md) at
-//! 0b976da3bc2406ccde5b057f049805e1a13a8ab6.
+//! Which side of a face a surface match moves: the one that runs along the picked target edges, not the one that
+//! happens to pass closest. Follows solidcraft (SurfaceEval::match_side of solidcore-kernel/src/eval/surface.rs,
+//! #35139, Apache-2.0, see NOTICE and ATTRIBUTION.md) at 0b976da3bc2406ccde5b057f049805e1a13a8ab6.
 
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::vec3::{along, dot, length, sub};

@@ -4,10 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { meshBody } from "../../src/kernel/meshbody.js";
-import { initReplicadKernel, meshShape } from "../../src/kernel/replicad.js";
-import { bytesOf } from "../kernel-gate/carried.js";
 import { FLAT } from "./exercise.js";
-import { openModule } from "./module.js";
+import { openModule, savedBody } from "./module.js";
 
 describe("an assembly's STEP file", () => {
   it("takes no notice of a product that nothing places", async () => {
@@ -53,7 +51,7 @@ describe("the bodies a STEP file is written from", () => {
 });
 
 describe("one body twice in a STEP file", () => {
-  it("is written under both names, the second as today's adapter copies it: without a coordinate of -0", async () => {
+  it("is written under both names, the second without a coordinate of -0", async () => {
     const kernel = await openModule(), zero = { origin: [-0, -0, -0], xDir: [-1, -0, -0], yDir: [-0, -1, -0], normal: [-0, -0, 1] } as const;
     const { body } = kernel.primitive({ kind: "cylinder", radius: 4, height: 30 }, zero);
     const text = kernel.writeStep("Two", [{ name: "First", body }, { name: "Second", body }]);
@@ -66,11 +64,7 @@ describe("one body twice in a STEP file", () => {
 
 describe("a mesh in a STEP file", () => {
   it("is written also where the kernel holds it as a body, a face without a surface", async () => {
-    // Today's adapter makes one: no operation of the module does.
-    await initReplicadKernel();
-    const positions = Float64Array.of(0, 0, 0, 10, 0, 0, 0, 10, 0), shape = meshShape({ positions, indices: Uint32Array.of(0, 1, 2) }, false);
-    const kernel = await openModule(), [body] = kernel.readBodies(bytesOf([{ shape } as never]), { apart: true });
-    const text = kernel.writeStep("Mesh", [{ name: "Mesh", body: body! }]);
+    const kernel = await openModule(), text = kernel.writeStep("Mesh", [{ name: "Mesh", body: savedBody(kernel, "mesh_face") }]);
     expect(text).toContain("TRIANGULATED_FACE");
     expect(text.replace(/\s/g, "")).toContain("((0.,0.,0.),(10.,0.,0.),(0.,10.,0.))");
   });

@@ -1,6 +1,6 @@
-//! The flat faces of a closed mesh: neighbouring triangles that lie in one plane, within a tolerance, joined into one face
-//! with its boundary loops. Translated from src/mesh/facets.ts, which does what solidcraft's standard conversion of a mesh
-//! does (crates/kernel-api/src/mesh_fit.rs at b01cd9515700, MIT OR Apache-2.0; see ATTRIBUTION.md).
+//! The flat faces of a closed mesh: neighbouring triangles that lie in one plane, within a tolerance, joined into one
+//! face with its boundary loops, as solidcraft's standard conversion of a mesh does (crates/kernel-api/src/mesh_fit.rs
+//! at b01cd9515700, MIT OR Apache-2.0; see ATTRIBUTION.md).
 //!
 //! A face grows from its first triangle across sides shared by exactly two triangles while every corner of the next one
 //! lies within the tolerance of the first triangle's plane, so a gently curved surface does not creep into one face.

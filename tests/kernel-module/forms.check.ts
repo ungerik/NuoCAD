@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { everyCall } from "../kernel-gate/every.js";
 import { numbered, requestOf } from "../kernel-gate/wire.js";
-import { kernel as today } from "../support.js";
+import { kernel as ships } from "../support.js";
 import { answerTo, misfitOf } from "./conforms.js";
 import { everyOperation, FLAT } from "./exercise.js";
 import { failureOf, holedPlates, MODULE_FOLDER, moduleFiles, openModule, stepFile } from "./module.js";
@@ -32,7 +32,7 @@ describe("the module's interface", () => {
     expect(new Set<string>(MODULE_METHODS)).toEqual(new Set(Object.entries(FAMILIES).flatMap(([family, methods]) => (family === "session" ? [] : methods))));
     const b = numbered();
     // On numbers of bodies it has not: one it can't read is refused as such, for its types would not be the client's.
-    for (const c of everyCall(today, stepFile())) {
+    for (const c of everyCall(ships, stepFile())) {
       const answer = kernel.request(requestOf(b, c));
       if (!answer.ok) expect(answer.failure.kind.type, c.method).not.toBe("request");
     }

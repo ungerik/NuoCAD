@@ -1,7 +1,7 @@
 // The colours of an assembly's STEP file, apart from the order they come in. OCCT writes one block of them for each part
-// that has any, and takes the blocks' order from where the parts lie in memory, so it changes from run to run, in today's
-// adapter as in the module (docs/kernel-km2-exchange-sections.md, "The order of colours in an assembly's file"). The owner
-// decided on 2026-12-29 that a comparison takes the blocks in any order, and everything else as strictly as before.
+// that has any, and takes the blocks' order from where the parts lie in memory, so it changes from run to run
+// (docs/kernel-km2-exchange-sections.md, "The order of colours in an assembly's file"). The owner decided on 2026-12-29
+// that a comparison takes the blocks in any order, and everything else strictly.
 
 const BLOCK = "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION";
 

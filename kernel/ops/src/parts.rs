@@ -1,5 +1,4 @@
-//! The parts of a shape, and points on its faces. Translated from src/kernel/replicad.ts, whose functions of the same
-//! names these are.
+//! The parts of a shape, and points on its faces.
 
 use crate::fault::Result;
 use nuocad_kernel_api::Vec3;

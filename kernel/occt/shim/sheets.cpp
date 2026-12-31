@@ -1,6 +1,4 @@
 // Surface bodies: sewing, cutting, and faces on a surface. SPDX-License-Identifier: MIT OR Apache-2.0
-//
-// The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts), its numbers included.
 #include "copies.hxx"
 #include "guard.hxx"
 

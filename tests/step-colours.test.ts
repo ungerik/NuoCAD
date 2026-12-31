@@ -36,7 +36,7 @@ describe("STEP colours (AP3)", () => {
   // Value: protects=the colours go out as the look's own sRGB values (OCCT takes linear colours and writes sRGB, so a look
   // given as is came out lighter), named with the look's name, the see-through face with its transparency; fails_when=
   // the colour is passed to OCCT unconverted (0x20 written as 0.389), the name is left empty, or the face colour lands on
-  // the body; why_new=AP3; seam=ReplicadKernel.writeStep and withColourNames; no_claim=another reader's display of it.
+  // the body; why_new=AP3; seam=GeometryKernel.writeStep and withColourNames; no_claim=another reader's display of it.
   it("writes each look's own colour, its name and its opacity", () => {
     const { ops } = paintedBox();
     const text = must(ops.file.exportStep({})).data;
@@ -368,7 +368,7 @@ describe("looks on placed parts (AP2 and AP3 with A1's placements)", () => {
   // product placed twice), structure: products and listed bodies flat (each placement its own solid, each in the
   // colour); and an import of the assembly brings the looks back onto the part and the face; fails_when=the assembly
   // writer drops the colour tool, a placement's solid goes out uncoloured, or the colour names are written for the flat
-  // names only; why_new=the merge of AP3 with A1's XCAF writer; seam=ReplicadKernel writeXcaf's part, file.export_step,
+  // names only; why_new=the merge of AP3 with A1's XCAF writer; seam=GeometryKernel.writeStep, file.export_step,
   // withColourNames; no_claim=another reader's display of it.
   it("writes the looks into an assembly, a product per body and a flat file of every placement", () => {
     const ops = placedTwice();

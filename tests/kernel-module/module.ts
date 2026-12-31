@@ -7,11 +7,36 @@ import { moduleFiles, openModule } from "../kernel-gate/module.js";
 import { FLAT, plate } from "./exercise.js";
 import type { ModuleKernel } from "../../src/kernel/module.js";
 import type { BodyId, Failure, Request, RoledBody } from "../../src/kernel/generated/api.js";
+import { KernelFailure, type Body } from "../../src/kernel/types.js";
 
 export { MODULE_FOLDER } from "../kernel-gate/module.js";
 export { moduleFiles, openModule };
 export const STEP_FILE = path.resolve(import.meta.dirname, "../fixtures/step/cylinder_twice.step");
 export const stepFile = (): Uint8Array => new Uint8Array(fs.readFileSync(STEP_FILE));
+
+/** A body that no operation makes, from bodies/ (what they are: bodies/README.md). */
+export const savedBody = (kernel: ModuleKernel, name: string): Body => kernel.readBodies(new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, "bodies", `${name}.bin`))), { apart: true })[0]!;
+
+/** How many distinct parts (solids, shells, faces, edges and so on) bodies in OCCT's binary format hold. */
+export function partsIn(bytes: Uint8Array): number {
+  const mark = new TextEncoder().encode("\nTShapes ");
+  let at = 0;
+  while (at < bytes.length && !mark.every((c, i) => bytes[at + i] === c)) at++;
+  const count = Number.parseInt(new TextDecoder().decode(bytes.subarray(at + mark.length, at + mark.length + 12)), 10);
+  if (!Number.isInteger(count)) throw new Error("the bytes are not OCCT's binary format");
+  return count;
+}
+
+/** The sentence `f` is refused with. */
+export function refusalOf(f: () => unknown): string {
+  try {
+    f();
+  } catch (e) {
+    if (e instanceof KernelFailure) return e.message;
+    throw e;
+  }
+  throw new Error("it was not refused");
+}
 
 /** The failure a request ends in. */
 export function failureOf(kernel: ModuleKernel, request: Request, budget = {}): Failure {

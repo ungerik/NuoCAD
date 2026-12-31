@@ -324,7 +324,7 @@ describe("GeometryKernel sweep and revolve", () => {
   // up on the binormal (volume = area × arc length, Pappus), a quarter disc turned 360° about the axis is a hemisphere and
   // 90° a quarter of one with start and end caps, faces named side:<curve>, a section crossing the axis and a path bending
   // tighter than the section are KernelFailures; fails_when=the section is placed in the wrong frame, the mode frees the
-  // binormal, or a self-crossing solid is returned; why_new=new kernel seams; seam=ReplicadKernel.sweep/revolve;
+  // binormal, or a self-crossing solid is returned; why_new=new kernel seams; seam=GeometryKernel.sweep/revolve;
   // no_claim=paths of several pieces with corners (the caller unites pieces).
   it("sweeps a section along a path and turns one about an axis", () => {
     const frame = { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], yDir: [0, 1, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] };

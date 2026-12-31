@@ -158,7 +158,7 @@ describe("sketch.project", () => {
   // (the ring's area exact), and the bottom face, whose loops run the other way, lands on the same geometry (adds nothing);
   // the face is found though its centre lies in the hole (kernel FaceInfo.inside); fails_when=an arc whose normal faces
   // away is not reversed, or the face is looked up at its centre and reported gone; why_new=every face test so far has
-  // straight edges and no centred hole; seam=projectedGeometry.ts projectCurve arcs, replicad insidePoint; no_claim=arcs seen edge-on.
+  // straight edges and no centred hole; seam=projectedGeometry.ts projectCurve arcs, GeometryKernel.faceInside; no_claim=arcs seen edge-on.
   it("projects a rounded face with a hole at its centre, either side alike", () => {
     const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a rounded plate")));

@@ -335,8 +335,8 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // Value: protects=the kernel's STEP writer and reader keep a body's faces in its topology order (a box, a filleted
   // body, one with a hole's cylinder wall), so an import's `f<k>` is the k-th face of the body written; fails_when=OCCT
   // reorders faces on the round trip (the snapshot's rebinding then still matches by place, but this property is what
-  // the plan's face numbering assumes) or moves a face's centre; why_new=PN3's face rebinding; seam=replicad.ts writeStep,
-  // readStep; no_claim=faces split at a seam by the reader (none here).
+  // the plan's face numbering assumes) or moves a face's centre; why_new=PN3's face rebinding; seam=GeometryKernel.writeStep
+  // and readStep; no_claim=faces split at a seam by the reader (none here).
   it("writes and reads a body's faces back in their order", () => {
     const ops = new DesignOps(kernel, solver);
     const b = box(ops, "Block");

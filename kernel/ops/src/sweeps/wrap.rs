@@ -1,5 +1,4 @@
-//! `wrap`: a flat sketch laid round a cylindrical wall and raised or sunk into a solid. Translated from `wrap` and
-//! `wrapTopology` of src/kernel/replicad.ts.
+//! `wrap`: a flat sketch laid round a cylindrical wall and raised or sunk into a solid.
 
 use super::walls::or_not_built;
 use crate::boolean::merged_fuse;

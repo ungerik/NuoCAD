@@ -1,5 +1,5 @@
-//! Volume, area and the rest of a body's measures. Translated from src/kernel/replicad.ts: `volumeProperties` and what it
-//! calls, `surfaceArea` and `measure`; the measurements that chose each integration are written there.
+//! Volume, area and the rest of a body's measures. How its limits were measured: kernel/README.md, "Where the limits
+//! come from".
 
 use crate::body::Body;
 use crate::fault::{Explain, Result};

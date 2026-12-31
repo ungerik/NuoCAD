@@ -13,7 +13,7 @@ export interface Restarts {
   restart(): Promise<void>;
 }
 
-/** `kernel` as one that can start again, or null: replicad's adapter cannot, and a LateKernel can once it has loaded.
+/** `kernel` as one that can start again, or null where it cannot; a LateKernel can once it has loaded.
  *  Undefined where a DesignOps is made without one, to list its commands. */
 export const restartsOf = (kernel: object | undefined): Restarts | null => (kernel && "restart" in kernel ? (kernel as Restarts) : null);
 

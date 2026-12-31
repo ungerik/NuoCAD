@@ -13,7 +13,6 @@ import type { Body, GeometryKernel } from "../../src/kernel/types.js";
 import { MODULE_METHODS, type ModuleKernel, type ModuleMethod } from "../../src/kernel/module.js";
 import { isMeshBody } from "../../src/kernel/meshbody.js";
 import type { SecondAdapter } from "./adapter.js";
-import { carryingOf } from "./carried.js";
 import { disturbance, openModule } from "./module.js";
 
 const isBody = (x: unknown): x is Body => typeof x === "object" && x !== null && (x as Body).__brand === "Body" && !isMeshBody(x as Body);
@@ -44,8 +43,6 @@ export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
     });
   };
   const method = (m: ModuleMethod) => (...args: unknown[]) => {
-    // One handed over from today's adapter was not seen yet.
-    if (inputs) bodies(args, (b) => (written.has(b) ? b : readBack(b)));
     try {
       return bodies((kernel[m] as (...a: unknown[]) => unknown)(...args), readBack);
     } finally {
@@ -57,5 +54,5 @@ export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
 
 export async function openAdapter(): Promise<SecondAdapter> {
   const kernel = await openModule();
-  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}, bodies as bytes`, methods: MODULE_METHODS, kernel: throughBytes(kernel), disturb: disturbance(kernel), carrying: carryingOf(kernel) };
+  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}, bodies as bytes`, methods: MODULE_METHODS, kernel: throughBytes(kernel), disturb: disturbance(kernel) };
 }

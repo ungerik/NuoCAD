@@ -5,7 +5,6 @@
 //! cargo run -p xtask -- module [--variant <name>]   compile the shim and the crates and link the module
 //! cargo run -p xtask -- ffi    [--check]            write kernel/occt/src/ffi.rs, or fail where it is out of date
 //! cargo run -p xtask -- types  [--check]            write src/kernel/generated/, or fail where it is out of date
-//! cargo run -p xtask -- size                        the links that scripts/kernel/size.ts measures
 //! cargo run -p xtask -- key    [--variant <name>]   the name of OCCT's build, for a cache
 //! cargo run -p xtask -- installed [--variant <name>]  the folder of OCCT's build
 //! ```
@@ -17,7 +16,6 @@ mod build;
 mod ffi;
 mod licences;
 mod module;
-mod size;
 mod types;
 
 use build::{Build, Variant};
@@ -40,7 +38,6 @@ fn run(args: &[String]) -> Outcome {
         Some("module") => module::link(&Build::new(variant)?),
         Some("ffi") => ffi::write(args.iter().any(|a| a == "--check")),
         Some("types") => types::write(args.iter().any(|a| a == "--check")),
-        Some("size") => size::links(&Build::new(variant)?),
         Some("installed") => {
             println!("{}", Build::new(variant)?.installed()?.display());
             Ok(())
@@ -49,6 +46,6 @@ fn run(args: &[String]) -> Outcome {
             println!("{}", Build::new(variant)?.key()?);
             Ok(())
         }
-        _ => Err("usage: xtask occt | module | ffi | types | size | key | installed  (see the top of kernel/xtask/src/main.rs)".into()),
+        _ => Err("usage: xtask occt | module | ffi | types | key | installed  (see the top of kernel/xtask/src/main.rs)".into()),
     }
 }

@@ -4,13 +4,12 @@
 // (crates/engine/src/tests/primitive_points.rs).
 
 import { readFileSync } from "node:fs";
-import { getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { DesignOps, loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { movedPrimitive, primitiveSolid } from "../src/ops/primitives.js";
 import { MIN_SOLID_MM, type Vec3 } from "../src/kernel/types.js";
-import { expectClose, kernel, meta, must, onReplicad, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const PI = Math.PI;
 const fresh = () => new DesignOps(kernel, solver);
@@ -41,20 +40,6 @@ describe("the basic solids", () => {
       expect(m.closed).toBe(true);
     }
   });
-
-  it.each(EACH)("%s frees the kernel handle its body was copied from", onReplicad((id, params) => {
-    const ops = fresh();
-    // The one Shape() returns: replicad's cast makes a handle of its own for the body.
-    const shape = vi.spyOn((getOC() as unknown as { BRepBuilderAPI_MakeShape: { prototype: { Shape(): { isDeleted(): boolean } } } }).BRepBuilderAPI_MakeShape.prototype, "Shape");
-    try {
-      run(ops, id, params);
-      const made = shape.mock.results.map((r) => r.value as { isDeleted(): boolean });
-      expect(made.length).toBeGreaterThan(0);
-      expect(made.filter((h) => !h.isDeleted())).toHaveLength(0);
-    } finally {
-      shape.mockRestore();
-    }
-  }));
 
   it("names every face, edge and corner of the thinnest solids, and refuses thinner ones", () => {
     const thin = 1e-5;

@@ -1,15 +1,11 @@
 // The module held to what does not come from the operation under test, on the build for tests (for-tests.ts): volumes
-// against OCCT's own integration to 1e-12, and what is freed. These take the place of what tests/sweep-loft.test.ts,
-// tests/surface-fair.test.ts and tests/primitives.test.ts ask of today's adapter from the inside, which goes at step KM4
-// (tests/kernel-gate/test-kinds.ts). The bodies are today's, handed over.
+// against OCCT's own integration to 1e-12, and what is freed.
 
 import { describe, expect, it } from "vitest";
-import { bytesOf } from "../kernel-gate/carried.js";
 import { expectClose, meta, must, solver } from "../support.js";
 import { FLAT, everyOperation } from "./exercise.js";
 import { CHECKED_BUILD, openForTests } from "./for-tests.js";
 import { stepFile } from "./module.js";
-import { today } from "./today.js";
 import { bodiesIn } from "../../src/kernel/client/jsonBuffers.js";
 import type { Answers } from "../../src/kernel/generated/api.js";
 import type { ReplayState } from "../../src/ops/replay.js";
@@ -36,12 +32,12 @@ const module = CHECKED_BUILD ? null! : await openForTests();
 describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integration of the whole body to 1e-12", () => {
   /** What `measure` says of a body of the design, and the integration apart from it. */
   const both = (ops: DesignOps, name: string) => {
-    const { body } = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!, [own] = module.kernel.readBodies(bytesOf([body]), { apart: true });
-    return { m: module.kernel.measure(own!), gk: module.gaussKronrod(own!) };
+    const { body } = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!;
+    return { m: module.kernel.measure(body), gk: module.gaussKronrod(body) };
   };
 
   it("agrees on a smooth loft, whose walls it integrates by fixed order", () => {
-    const ops = new DesignOps(today, solver);
+    const ops = new DesignOps(module.kernel, solver);
     loft(ops, "Jug", [square(ops, at(0), 20), circle(ops, at(50), 18), circle(ops, at(75), 8)]);
     const { m, gk } = both(ops, "Jug");
     expectClose(m.volume_mm3!, gk.volume, 1e-12 * gk.volume);
@@ -49,7 +45,7 @@ describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integrati
   });
 
   it.each([["at the origin", 0], ["far from it", 400]])("agrees on a smooth loft with a hole in one wall, %s", (_, x) => {
-    const ops = new DesignOps(today, solver);
+    const ops = new DesignOps(module.kernel, solver);
     loft(ops, "Vase", [square(ops, at(0), 20, x), square(ops, at(30), 12, x), square(ops, at(60), 18, x)]);
     const whole = both(ops, "Vase").m.volume_mm3!;
     circle(ops, "XZ" /* its v axis is -Z */, 4, [x, -30]);
@@ -63,7 +59,7 @@ describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integrati
 
   // A patch of degree 14, past what fixed order integrates to rounding.
   it("agrees on a loft whose wall was faired", () => {
-    const ops = new DesignOps(today, solver);
+    const ops = new DesignOps(module.kernel, solver);
     const { feature } = loft(ops, "Vase", [circle(ops, at(0), 5), circle(ops, at(5), 3), circle(ops, at(10), 5)]);
     must(ops.surface.fair({ body: "Vase", faces: [{ step: feature, role: "side:c1" }], keep_edges: false, tolerance: 0.5, iterations: 5 }, meta(ops, "the wall")));
     const { m, gk } = both(ops, "Vase");
@@ -73,7 +69,7 @@ describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integrati
 
   // The parabola y = (x − 10)²/10 − 10 is 29.578857151 long, and the disc's radius of 4.99 just fits its tightest bend of 5.
   it.each([["join", 1], ["cut", -1]] as const)("integrates a block after the %s of a swept disc to its closed form", (operation, sign) => {
-    const ops = new DesignOps(today, solver), half = (Math.PI * 4.99 * 4.99 * 29.578_857_151) / 2;
+    const ops = new DesignOps(module.kernel, solver), half = (Math.PI * 4.99 * 4.99 * 29.578_857_151) / 2;
     must(ops.solid.box({ corner: [-200, -200, -300], length: 400, width: 400, height: 300, name: "Base" } as never, meta(ops, "the block")));
     const disc = circle(ops, { origin: [0, 0, 0], x_dir: [2 / Math.sqrt(5), 1 / Math.sqrt(5), 0], y_dir: [0, 0, 1] }, 4.99);
     const along = sketch(ops, "XY", () => must(ops.sketch.splineControlPoint({ points: [[0, 0], [10, -20], [20, 0]] } as never, meta(ops, "a parabola"))));
@@ -86,7 +82,7 @@ describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integrati
   // The walls of the tube are rational and take the adaptive integration, which is off by up to 13 % over the plate's
   // extruded spline: that is integrated apart.
   it("agrees on a plate with a wavy outline that a bent tube goes through", () => {
-    const ops = new DesignOps(today, solver);
+    const ops = new DesignOps(module.kernel, solver);
     const outline = sketch(ops, "XY", () => {
       must(ops.sketch.splineFitPoint({ points: [[-30, -20], [-10, -26], [12, -17], [30, -24]] } as never, meta(ops, "a wavy side")));
       return must(ops.sketch.line({ points: [[30, -24], [30, 20], [-30, 20], [-30, -20]] } as never, meta(ops, "the straight ones")));

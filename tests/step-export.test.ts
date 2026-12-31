@@ -3,7 +3,6 @@
 // as ISO 10303-21 encodes them, the body names an export gives its solids, and the gates every export passes.
 
 import { describe, expect, it } from "vitest";
-import { joinWrappedStrings } from "../src/kernel/replicad.js";
 import { DesignOps } from "../src/ops/cadops.js";
 import { headerLine, MAX_IMPORTED_TEXT_BYTES, placeholderName, readStepString, readStepText, stepBodyNames, stepPartProperties, stepString, withProductData, withStepHeader } from "../src/ops/step.js";
 import { importName, stepExportBodies } from "../src/ui/stepFile.js";
@@ -91,7 +90,7 @@ describe("file.export_step", () => {
   // and the same design giving the same bytes; fails_when=OCCT's header (its time stamp, "Open CASCADE") stays, a name
   // reaches the file as UTF-8, the schema falls back to AP214, a body's name is lost, or the export's own clock time
   // makes two exports differ; why_new=the STEP port is new;
-  // seam=file.export_step over ReplicadKernel.writeStep and withStepHeader; no_claim=how other CAD reads the file.
+  // seam=file.export_step over GeometryKernel.writeStep and withStepHeader; no_claim=how other CAD reads the file.
   it("writes upstream's header and each body as a named solid", () => {
     const ops = twoBoxes();
     must(ops.execute("document.metadata.set", { values: { author: "Jörg Ünger", organization: "Acme", description: "A test\nbracket" } }, meta(ops, "the design's properties")));
@@ -161,8 +160,8 @@ describe("file.export_step", () => {
   // Value: protects=a body's name reaches the file whole when it is long (OCCT wraps lines inside strings, even inside
   // one UTF-8 character) and when the body's shape is a compound (a fillet's answer, on which OCCT writes no name);
   // fails_when=a long name reads back with a line break or U+FFFD in it, or a filleted body exports as an unnamed
-  // MANIFOLD_SOLID_BREP(''); why_new=the 2026-12-20 outside review found both; seam=ReplicadKernel.writeStep,
-  // joinWrappedStrings, readStepString; no_claim=names on the faces of a body.
+  // MANIFOLD_SOLID_BREP(''); why_new=the 2026-12-20 outside review found both; seam=GeometryKernel.writeStep,
+  // readStepString; no_claim=names on the faces of a body.
   it("keeps long names and the names of filleted bodies", () => {
     const ops = new DesignOps(kernel, solver);
     const wide = "部".repeat(60);
@@ -175,11 +174,6 @@ describe("file.export_step", () => {
     expect(readStepText(bytes(ex.data)).solidNames).toEqual([wide, long, "Round"]);
     expect(ex.data).not.toContain("FFFD");
     expect(ex.data).not.toContain("MANIFOLD_SOLID_BREP('',");
-    // The joiner by itself: a break inside a string goes, even inside a UTF-8 character; one outside a string, or in a
-    // comment, stays.
-    const enc = bytes("#1=X('ab\n\r\ncd');\n/* it's */\n#2=Y('");
-    const split = new Uint8Array([...enc, 0xe9, 0x83, 0x0a, 0xa8, 0x27, 0x29, 0x3b]);
-    expect(new TextDecoder().decode(joinWrappedStrings(split))).toBe("#1=X('abcd');\n/* it's */\n#2=Y('部');");
     expect(readStepString("\\X2\\90E8\n90E8\\X0\\ a\r\nb")).toBe("部部 ab");
   });
 

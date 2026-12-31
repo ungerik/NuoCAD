@@ -1,5 +1,5 @@
-//! Whether a boolean of helical or twisted bodies lost part of one, or left too much. Translated from src/kernel/replicad.ts:
-//! `lostMaterial` and `lostSolid`; what each limit was measured on is written there.
+//! Whether a boolean of helical or twisted bodies lost part of one, or left too much. How its limits were measured:
+//! kernel/README.md, "Where the limits come from".
 
 use crate::body::Body;
 use crate::boolean::word;

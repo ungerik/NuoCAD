@@ -8,9 +8,7 @@
 #   2. type-checks a host's code against the shipped declarations (moduleResolution bundler and nodenext);
 #   3. renders the React viewer with no WebGL or kernel packages available;
 #   4. bundles a host page with Vite: `nuocad/ui`, `nuocad/viewer`, the stylesheet, and a worker serving `nuocad/worker`,
-#      and checks that the package's two .wasm files, the kernel's and the sketch solver's, were emitted once each;
-#   5. does 1 (the plate) and 4 again on the kernel NuoCAD had before its own (`nuocad/replicad`), with the two packages it
-#      needs installed for it: until then the project has neither.
+#      and checks that the package's two .wasm files, the kernel's and the sketch solver's, were emitted once each.
 # Needs the network (npm installs the tarball's dependencies and peers). The release workflow runs it on every tag and
 # on a manual run (workflow_dispatch); scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
 #
@@ -42,7 +40,7 @@ TARBALL=$(npm pack --silent --pack-destination "$WORK" | tail -1)
 TARBALL="$WORK/$TARBALL"
 LISTING=$(tar -tzf "$TARBALL")
 for want in package/dist/lib/index.js package/dist/lib/ui.js package/dist/lib/viewer.js package/dist/types/lib/viewer.d.ts package/dist/lib/worker.js package/dist/lib/sdk.js \
-  package/dist/lib/kernel.js package/dist/types/lib/kernel.d.ts package/dist/lib/replicad.js package/dist/types/lib/replicad.d.ts \
+  package/dist/lib/kernel.js package/dist/types/lib/kernel.d.ts \
   package/dist/lib/nuocad-kernel.js package/dist/lib/nuocad-kernel.wasm package/dist/lib/nuocad-kernel.LICENCES.txt \
   package/dist/lib/sketch-solver.wasm package/dist/lib/sketch-solver.LICENCES.txt package/dist/lib/style.css package/dist/types/lib/index.d.ts package/LICENSE package/NOTICE \
   package/licenses/Apache-2.0.txt package/licenses/LGPL-2.1.txt package/licenses/OCCT-LGPL-exception.txt package/licenses/sources.txt \
@@ -67,14 +65,11 @@ fi
 step "install into a fresh npm project"
 HOST="$WORK/host"
 mkdir -p "$HOST/src"
-# The peers whose names match $1, or with "!" before it those that do not, as npm takes them.
-peers() { node -e 'const [, file, of] = process.argv, not = of.startsWith("!"), re = new RegExp(of.replace("!", "")); console.log(Object.entries(require(file).peerDependencies).filter(([k]) => re.test(k) !== not).map(([k, v]) => `${k}@${v}`).join(" "))' "$ROOT/package.json" "$1"; }
-PEERS=$(peers '!^replicad') EARLIER=$(peers '^replicad')
+PEERS=$(node -p 'Object.entries(require(process.argv[1]).peerDependencies).map(([k, v]) => `${k}@${v}`).join(" ")' "$ROOT/package.json")
 cd "$HOST"
 printf '{ "name": "nuocad-host", "private": true, "type": "module" }\n' >package.json
 # shellcheck disable=SC2086  # PEERS is a list of package specs
 npm install --silent --no-audit --no-fund "$TARBALL" $PEERS
-[ ! -e node_modules/replicad ] || { echo "the package brings replicad, which only a host that chooses the earlier kernel needs" >&2; exit 1; }
 # The host's bundler is its own: the repository's Vite version, installed into the host.
 npm install --silent --no-audit --no-fund --save-dev \
   "@types/react@$(node -p 'require(process.argv[1]).version' "$ROOT/node_modules/@types/react/package.json")" \
@@ -201,7 +196,6 @@ step "type-check a host against the declarations"
 cat >"$HOST/src/host.ts" <<'EOF'
 import { loadCadRuntime, type CadRuntime } from "nuocad";
 import { loadKernel, type KernelInstance } from "nuocad/kernel";
-import { initReplicadKernel } from "nuocad/replicad";
 import type { Request, Response, Snapshot } from "nuocad/sdk";
 import { mountNuoCAD, type MountOptions } from "nuocad/ui";
 import { serveRuntime, type WasmLocations } from "nuocad/worker";
@@ -223,7 +217,6 @@ export async function volumes(): Promise<(number | null)[]> {
 export const bodies = (s: Snapshot): string[] => s.bodies.map((b) => b.name);
 export const serve = (wasm: WasmLocations): Promise<void> => serveRuntime(wasm);
 export const kernel = (): Promise<KernelInstance> => loadKernel();
-export const serveEarlier = (): Promise<void> => serveRuntime({}, { kernel: initReplicadKernel() });
 export const mount = (el: HTMLElement, runtime: Worker): void => {
   const options: MountOptions = { runtime, theme: "light" };
   void mountNuoCAD(el, options).ready;
@@ -285,7 +278,7 @@ import { serveRuntime } from "nuocad/worker";
 void serveRuntime();
 EOF
 cat >"$HOST/vite.config.js" <<'EOF'
-export default { worker: { format: "es" }, optimizeDeps: { exclude: ["nuocad", "replicad-opencascadejs"] } };
+export default { worker: { format: "es" }, optimizeDeps: { exclude: ["nuocad"] } };
 EOF
 # Bundles the page and checks which .wasm files that emitted: `$1`, an extended regular expression for each, in order.
 bundled() {
@@ -298,28 +291,5 @@ bundled() {
 }
 bundled "nuocad-kernel sketch-solver"
 ls "$HOST"/dist/assets/*.css >/dev/null 2>&1 || { echo "the host's bundle has no stylesheet" >&2; exit 1; }
-
-step "the same with the kernel NuoCAD had before its own"
-if NONE=$(NUOCAD_KERNEL=replicad node_modules/.bin/nuocad-mcp plate.nuocad 2>&1 </dev/null) || [[ $NONE != *"npm install replicad"* ]]; then
-  printf 'nuocad-mcp on the earlier kernel, without its packages: %s\n' "$NONE" >&2
-  exit 1
-fi
-# shellcheck disable=SC2086
-npm install --silent --no-audit --no-fund $EARLIER
-sed -e 's|^import fs.*|&\nimport { initReplicadKernel } from "nuocad/replicad";|' -e 's|loadCadRuntime()|loadCadRuntime({}, { kernel: initReplicadKernel() })|' plate.mjs >plate-earlier.mjs
-grep -q 'kernel: initReplicadKernel()' plate-earlier.mjs
-node plate-earlier.mjs
-sed 's|^await client.connect(.*args: \["plate.nuocad"\]|&, env: { ...process.env, NUOCAD_KERNEL: "replicad" }|' mcp-client.mjs >mcp-client-earlier.mjs
-grep -q 'NUOCAD_KERNEL: "replicad"' mcp-client-earlier.mjs
-node mcp-client-earlier.mjs
-cat >"$HOST/src/cad.worker.js" <<'EOF'
-import occt from "replicad-opencascadejs/wasm?url";
-import { initReplicadKernel } from "nuocad/replicad";
-import { serveRuntime } from "nuocad/worker";
-
-void serveRuntime({}, { kernel: initReplicadKernel({ locateFile: () => occt }) });
-EOF
-# The package still names its own kernel's file, so a bundler emits it, though this page never asks for it.
-bundled "nuocad-kernel replicad_single sketch-solver"
 
 echo "package check passed: $(basename "$TARBALL")" >&2

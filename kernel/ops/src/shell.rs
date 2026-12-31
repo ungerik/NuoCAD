@@ -1,6 +1,6 @@
-//! A solid hollowed out, leaving walls. Translated from src/kernel/replicad.ts: `solidWalls`, `shellPieceOrder` and
-//! `shelledShape`; how each limit was measured is written there. OCCT's offsets answer walls that cross or bulge, or that
-//! left a room solid, with success: `ways` lists how a wall is built, and `check` judges each by what a shell is.
+//! A solid hollowed out, leaving walls. OCCT's offsets answer walls that cross or bulge, or that left a room solid,
+//! with success: `ways` lists how a wall is built, and `check` judges each by what a shell is. How its limits were
+//! measured: kernel/README.md, "Where the limits come from".
 
 mod check;
 mod limits;

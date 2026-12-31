@@ -37,7 +37,7 @@ export interface SourceLookup {
 }
 
 const ASSET = /^assets\/([0-9a-f]{64})\.step$/u;
-/** An imported face's role as the import names it (replicad.ts readStep). */
+/** An imported face's role as the import names it (`readStep`). */
 const IMPORTED_FACE = /^f[1-9][0-9]*$/u;
 /** How far a role is followed through the steps that kept it: deeper chains name no import. */
 const MAX_DEPTH = 32;

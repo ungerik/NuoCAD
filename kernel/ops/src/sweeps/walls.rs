@@ -1,5 +1,4 @@
-//! Solids sewn from walls that are B-splines and flat caps, for coils and twisted sweeps. Translated from src/kernel/replicad.ts:
-//! `motionFace`, `movedCap` and `sewnSolid`.
+//! Solids sewn from walls that are B-splines and flat caps, for coils and twisted sweeps.
 
 use crate::fault::{Fault, Result, not_built};
 use crate::parts::faces_of;

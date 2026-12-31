@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The arithmetic of sweeps, coils and tapers held to the app's TypeScript: `sweep_vectors.json` has the inputs and what the
-//! TypeScript answers, written and checked by tests/kernel-sweep-vectors.test.ts, which says how to write it again.
+//! The arithmetic of sweeps, coils and tapers: `sweep_vectors.json` has the inputs and the answers, those the app's
+//! TypeScript has as well written and checked by tests/kernel-sweep-vectors.test.ts, which says how to write them
+//! again.
 
 use nuocad_kernel_api::{Axis, Degrees, Extent, Frame, Profile, ProfileLoop, SpacePiece, SweepOrientation, Vec2, Vec3};
 use nuocad_kernel_geom::frame::in_space;
@@ -25,7 +26,7 @@ fn flat(net: &[Vec<Vec3>]) -> Value {
 fn flat2(points: &[Vec2]) -> Value {
     some(points.as_flattened())
 }
-/// The refusal or the value, as the TypeScript has either.
+/// The refusal or the value, as the file has either.
 fn told<T>(made: Result<T, String>, show: impl Fn(T) -> Value) -> Value {
     made.map_or_else(|e| json!(e), show)
 }
@@ -175,7 +176,7 @@ fn apart(a: &Value, b: &Value, at: &str) -> Option<String> {
 }
 
 #[test]
-fn the_arithmetic_answers_as_the_typescript_does() {
+fn the_arithmetic_gives_the_answers_in_the_file() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("sweep_vectors.json")).unwrap();
     assert!(cases.len() > 100);
     let mut wrong = Vec::new();

@@ -1,5 +1,4 @@
-//! Picked faces of a body moved along their normals, as a surface body of their own. Translated from
-//! src/kernel/replicad.ts: `offsetFaces`, `offsetShell` and `carriedTopology`.
+//! Picked faces of a body moved along their normals, as a surface body of their own.
 
 use crate::collapse::{Verb, collapses};
 use crate::fault::{Explain, Result, not_built, refused};

@@ -1,7 +1,12 @@
-//! Whether a boolean's result is the solid the operation names (src/kernel/booleanCheck.ts, where the reasons are
-//! written). The bodies are looked through along lines spread evenly over them: on each line the result has to be solid
-//! just where the operands say. Pure arithmetic on triangles, which lie a little off the bodies: a stretch where they
-//! disagree is a doubt, for the caller to settle on the bodies themselves.
+//! Whether a boolean's result is the solid the operation names. OCCT can answer a valid, closed solid that is a wrong
+//! one, with no error: two profiles twisted about one axis in opposite hands meet along edges that lie on each other,
+//! and the walls of a bar and of the same bar twisted by a fraction of a degree nearly do. There (measured 2026-12-23)
+//! an intersection came back empty and a cut left the target whole. The volume alone can't tell: a cut may leave
+//! anything from nothing to all of its target.
+//!
+//! So the bodies are looked through along lines spread evenly over them: on each line the result has to be solid just
+//! where the operands say. Pure arithmetic on triangles, which lie a little off the bodies and now and then have a
+//! fault: a stretch where they disagree is a doubt, for the caller to settle on the bodies themselves.
 
 use crate::js::hypot;
 use crate::vec3::{cross, dot, unit};
@@ -312,9 +317,9 @@ mod tests {
         assert!((a - b).abs() <= 1e-9 * b.abs().max(1.0), "{a} is not {b}");
     }
 
-    /// The numbers were written by src/kernel/booleanCheck.ts for the same bodies.
+    /// Numbers of the TypeScript that this file was translated from, which NuoCAD no longer has.
     #[test]
-    fn doubts_are_those_of_the_typescript() {
+    fn finds_the_recorded_doubts() {
         let big = block([0.0; 3], [10.0; 3], true);
         let half = block([5.0, 0.0, 0.0], [15.0, 10.0, 10.0], true);
         let pin = block([4.0, 4.0, 5.0], [4.5, 4.5, 12.0], true);
@@ -341,9 +346,7 @@ mod tests {
         }
     }
 
-    // The inputs of tests/sweep-twist.test.ts, "booleanDoubts", which goes with today's adapter.
-
-    /// A box from `x` to `x + w`, 10 mm deep and high, laid out as that test has it.
+    /// A box from `x` to `x + w`, 10 mm deep and high.
     fn bar(x: f32, w: f32) -> Triangles {
         let points = (0..8).flat_map(|i| [x + if i & 1 != 0 { w } else { 0.0 }, if i & 2 != 0 { 10.0 } else { 0.0 }, if i & 4 != 0 { 10.0 } else { 0.0 }]);
         const QUADS: [[u32; 4]; 6] = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];

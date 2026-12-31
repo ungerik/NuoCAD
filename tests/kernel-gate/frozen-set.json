@@ -1571,7 +1571,7 @@
    "a step's own amend, resolutions and previews: the remaining core cells > a previewed retract and a previewed resolution land on a copy only": "extrude measure fillet",
    "a solver abort > closes the sketch and the document stays usable": "extrude measure"
   },
-  "tests/replicad-boolean.test.ts": {
+  "tests/kernel-boolean.test.ts": {
    "the kernel boolean > joins a grid of walls that cross at one height in one call, every edge named by its two faces": "extrude boolean measure",
    "the kernel boolean > joins as upstream's oracle case 13 measures, flush faces merged": "extrude boolean measure",
    "the kernel boolean > names each face after the operand face it came from": "extrude boolean",
@@ -1581,7 +1581,7 @@
    "the kernel boolean > refuses a boolean it cannot run with a KernelFailure": "extrude boolean",
    "the kernel boolean > keeps face and edge roles unique when splitting a face whose #2 sibling already exists": "extrude boolean"
   },
-  "tests/replicad.test.ts": {
+  "tests/kernel-guards.test.ts": {
    "inputs OCCT does not return on > refuses a vanishing or an infinite extent": "extrude",
    "inputs OCCT does not return on > turns a plane OCCT refuses into a KernelFailure": "extrude",
    "inputs OCCT does not return on > refuses a vanishing fillet radius": "extrude fillet",

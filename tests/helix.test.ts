@@ -1,11 +1,10 @@
 // The kernel's helical sweep (GeometryKernel.screwSweep), against upstream's oracles in tests/kernel-cases/sweeps at
 // b01cd9515700fedc2f2bc2051b472dc93859d65e and against its closed form.
 
-import { getOC } from "replicad";
 import { describe, expect, it } from "vitest";
 import type { Frame, ProfileLoop, Vec2 } from "../src/kernel/types.js";
 import { KernelFailure } from "../src/kernel/types.js";
-import { kernel, onReplicad } from "./support.js";
+import { kernel } from "./support.js";
 
 /** The half-plane through the z axis: section x is the radius, y the height. */
 const AXIAL: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
@@ -72,17 +71,12 @@ describe("screwSweep", () => {
 });
 
 describe("meets", () => {
-  it("tells helical bodies apart by their boxes, without a search of their distance", onReplicad(() => {
-    // 60 and 30 turns 100 mm apart: the search takes over three seconds, and grows with the product of the turns.
+  it("tells helical bodies apart by their boxes", () => {
+    // 60 and 30 turns 100 mm apart. That their distance is not searched, which takes over three seconds and grows with the
+    // product of the turns, tests/kernel-module/sweeps.check.ts counts.
     const far: Frame = { ...AXIAL, origin: [100, 0, 0] };
     const a = kernel.screwSweep(circle(1, [10, 0]), AXIAL, Z, 3, 60).body, b = kernel.screwSweep(circle(1, [10, 0]), far, { ...Z, origin: [100, 0, 0] }, 3, 30).body;
-    const oc = getOC() as unknown as Record<string, unknown>, search = oc["BRepExtrema_DistShapeShape"];
-    oc["BRepExtrema_DistShapeShape"] = function () { throw new Error("searched"); };
-    try {
-      expect(kernel.meets(a, b)).toBe(false);
-    } finally {
-      oc["BRepExtrema_DistShapeShape"] = search;
-    }
+    expect(kernel.meets(a, b)).toBe(false);
     expect(kernel.meets(a, a)).toBe(true);
-  }));
+  });
 });

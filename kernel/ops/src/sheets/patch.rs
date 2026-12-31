@@ -1,4 +1,4 @@
-//! Flat regions made surfaces. Translated from `patchRegions` of src/kernel/replicad.ts.
+//! Flat regions made surfaces.
 
 use super::Op;
 use super::join::{Named, shell_of};

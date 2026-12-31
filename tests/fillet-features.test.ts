@@ -3,11 +3,10 @@
 // a round through a cavity or through another round) the step fails, naming the edge. Volumes are integrated here over the
 // section of the round, and agree with upstream's kernel (solidcraft at b01cd951) on the same parts.
 
-import { getOC } from "replicad";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { EntityRef } from "../src/log/document.js";
-import { box, expectClose, kernel, meta, must, onReplicad, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, solver } from "./support.js";
 
 const BOX_V = 40 * 30 * 20;
 const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((x, i) => x - b[i]!));
@@ -51,13 +50,6 @@ function between(ops: DesignOps, operation: "cut" | "join", shape: Shape2D, low:
   must(ops.sketch.create({ plane: { origin: [0, 0, low], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a sketch")));
   outline(ops, shape);
   return must(ops.solid.extrude({ distance: high - low, operation, targets: ["Box"] }, meta(ops, operation))).feature!;
-}
-/** A pocket near the front top edge, 2 × 1 and 0.5 deep, which a round of 12 mm there takes whole. */
-function shallowNotch(ops: DesignOps): void {
-  must(ops.sketch.create({ plane: { origin: [0, 0, 19.5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a sketch")));
-  must(ops.sketch.rectangleTwoPoint({ p0: [10, 1], p1: [12, 2] }, meta(ops, "a notch")));
-  must(ops.sketch.finish({}, meta(ops, "done")));
-  must(ops.solid.extrude({ distance: 1, operation: "cut", targets: ["Box"] }, meta(ops, "a notch")));
 }
 /** A ball joined to "Box" or cut out of it, turned about its upright axis. */
 function ball(ops: DesignOps, operation: "cut" | "join", centre: [number, number, number], radius: number): void {
@@ -1244,91 +1236,6 @@ describe("a solid.fillet over a feature that is hard to measure", () => {
     expectClose(volume(ops), 1000 * 30 * 20 - taken(12, 1000) - pocket, 1e-9);
     expect(topologyOf(ops, lastStep(ops).stepId).faces).toHaveLength(12);
   });
-
-  // Looking the faces and edges up again for each hole made 143,269 handles for 370 holes, more than can be freed at once,
-  // and each time a body's faces are listed by replicad, their handles stay in the kernel's memory.
-  it.each([
-    ["beside a hole under the round", (k: number): [number, number, number] => [6 + 6 * (k % 8), 20 + 6 * Math.floor(k / 8), 1.5], 20],
-    ["that the round takes whole", (k: number): [number, number, number] => [3 + 3 * (k % 18), 1 + 1.5 * Math.floor(k / 18), 0.5], 0.5],
-    ["half of which the round takes whole", (k: number): [number, number, number] => [2 + Math.floor(k / 2) * 2, k % 2 ? 22 : 2, 0.5], 0.5],
-  ] as const)("looks at a plate's edges and keeps handles in proportion to its holes %s, not to their square", onReplicad((_, at, depth) => {
-    const counted = (holes: number): { looked: number; kept: number } => {
-      const ops = newOps();
-      const base = plate(ops, 60, 80);
-      must(ops.sketch.create({ plane: { origin: [0, 0, 20 - depth], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a sketch")));
-      for (let k = 0; k < holes; k++) {
-        const [x, y, radius] = at(k);
-        must(ops.sketch.circleCenter({ center: [x, y], radius }, meta(ops, "a hole")));
-      }
-      must(ops.sketch.finish({}, meta(ops, "done")));
-      must(ops.solid.extrude({ distance: depth, operation: "cut", targets: ["Box"] }, meta(ops, "the holes")));
-      if (depth === 20) hole(ops, [30, 8, 20], 4, 20);
-      const explorer = (getOC() as unknown as { TopExp_Explorer: { prototype: { Current(): { isDeleted(): boolean } } } }).TopExp_Explorer;
-      const current = explorer.prototype.Current;
-      const given: { isDeleted(): boolean }[] = [];
-      const spy = vi.spyOn(explorer.prototype, "Current").mockImplementation(function (this: unknown) {
-        const handle = current.call(this as never);
-        given.push(handle);
-        return handle;
-      });
-      try {
-        expect(fillet(ops, [edge(ops, base, "top", "side:l1")], 12).evaluation.status).toBe("ok");
-      } finally {
-        spy.mockRestore();
-      }
-      return { looked: given.length, kept: given.filter((h) => !h.isDeleted()).length };
-    };
-    // As many holes more cost the same on a small plate as on a larger one.
-    const [few, some, many] = [counted(16), counted(34), counted(52)];
-    expect(many.looked - some.looked).toBeLessThan(1.05 * (some.looked - few.looked));
-    expect(many.kept - some.kept).toBeLessThan(1.05 * (some.kept - few.kept) + 1);
-  }));
-});
-
-// A handle OCCT gives out keeps its whole shape in the kernel's memory, which only grows, until it is released.
-describe("the kernel's memory after a solid.fillet", () => {
-  it.each([["runs over a hole", "cut", "ok"], ["is refused for a boss", "join", "failed"]] as const)("holds no builder's result when the round %s", onReplicad((_, operation, status) => {
-    const { ops, front } = boxed();
-    sweep(ops, operation, { circle: [20, 8, 3] }, operation === "cut" ? 20 : 25);
-    const o = getOC() as unknown as Record<string, { prototype: { Shape(): { isDeleted(): boolean } } }>;
-    const made: { isDeleted(): boolean }[] = [];
-    const spies = ["BRepFilletAPI_MakeFillet", "BRepAlgoAPI_Cut", "BRepAlgoAPI_Fuse", "BRepAlgoAPI_Common"].map((name) => {
-      const original = o[name]!.prototype.Shape;
-      return vi.spyOn(o[name]!.prototype, "Shape").mockImplementation(function (this: unknown) {
-        const shape = original.call(this as never);
-        made.push(shape);
-        return shape;
-      });
-    });
-    try {
-      expect(fillet(ops, [front], 12).evaluation.status).toBe(status);
-    } finally {
-      for (const s of spies) s.mockRestore();
-    }
-    expect(made.length).toBeGreaterThan(1);
-    expect(made.filter((s) => !s.isDeleted())).toEqual([]);
-  }));
-
-  // What finds the nearest point of a free-form face takes 17 MB: let go of only by the garbage collector, a few hundred of
-  // them filled the kernel's 4 GB within one fillet.
-  it("holds nothing it searched a face with", onReplicad(() => {
-    const { ops, front } = boxed();
-    shallowNotch(ops);
-    const search = (getOC() as unknown as { GeomAPI_ProjectPointOnSurf: { prototype: { LowerDistanceParameters(u: number, v: number): unknown } } }).GeomAPI_ProjectPointOnSurf;
-    const original = search.prototype.LowerDistanceParameters;
-    const used: { isDeleted(): boolean }[] = [];
-    const spy = vi.spyOn(search.prototype, "LowerDistanceParameters").mockImplementation(function (this: unknown, u, v) {
-      used.push(this as { isDeleted(): boolean });
-      return original.call(this as never, u, v);
-    });
-    try {
-      expect(fillet(ops, [front], 12).evaluation.status).toBe("ok");
-    } finally {
-      spy.mockRestore();
-    }
-    expect(used.length).toBeGreaterThan(10);
-    expect(used.filter((s) => !s.isDeleted())).toEqual([]);
-  }));
 });
 
 describe("a solid.fillet of a rim beside a ball in the wall", () => {
@@ -1347,59 +1254,6 @@ describe("a solid.fillet of a rim beside a ball in the wall", () => {
     expect(fillet(ops, rim.map((e) => ({ step: stepId, role: e.role })), 3).evaluation.status).toBe("ok");
     expect(roles(ops, lastStep(ops).stepId).some((r) => r.includes(`:${stepId}:side:`))).toBe(true);
   });
-});
-
-describe("how often a solid.fillet asks the kernel for a distance", () => {
-  // The kernel hands back the edge where a ball meets the pin, or the round, as a spline of up to 200 spans. Looked at in
-  // each of them, three balls took 24 s, and eight nearly two minutes.
-  it("stays in proportion to the balls that the round cuts into", onReplicad(() => {
-    const ops = newOps();
-    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
-    outline(ops, { circle: [0, 0, 20] });
-    must(ops.solid.extrude({ distance: 20, name: "Box" }, meta(ops, "a pin")));
-    for (const x of [18, -18]) {
-      ball(ops, "join", [x, 0, 13.5], 2.5);
-    }
-    const { stepId } = lastStep(ops);
-    const rim = topologyOf(ops, stepId).edges.filter((e) => Math.abs(e.midpoint[2] - 20) < 1e-6);
-    const search = (getOC() as unknown as { BRepExtrema_DistShapeShape: { prototype: { IsDone(): boolean } } }).BRepExtrema_DistShapeShape;
-    const spy = vi.spyOn(search.prototype, "IsDone");
-    try {
-      expect(fillet(ops, rim.map((e) => ({ step: stepId, role: e.role })), 6).evaluation.status).toBe("ok");
-      expect(spy.mock.calls.length).toBeLessThan(2000);
-    } finally {
-      spy.mockRestore();
-    }
-  }));
-});
-
-describe("a solid.fillet the kernel cannot measure", () => {
-  // OCCT's round runs through the bore's rounded floor here, which only a distance between the two tells.
-  it("fails when the kernel finds no distance, rather than take it for clear", onReplicad(() => {
-    const { ops, front } = boxed();
-    const bore = sweep(ops, "cut", { circle: [20, 6, 3] }, 18);
-    const floor = topologyOf(ops, bore).edges.find((e) => Math.abs(e.midpoint[2] - 18) < 1e-6)!;
-    expect(fillet(ops, [{ step: bore, role: floor.role }], 3).evaluation.status).toBe("ok");
-    // Distances fail from the moment the round is built: the ones that find the picked edge come before.
-    const o = getOC() as unknown as { BRepFilletAPI_MakeFillet: { prototype: { Shape(): unknown } }; BRepExtrema_DistShapeShape: { prototype: { IsDone(): boolean } } };
-    const { Shape: shapeOf } = o.BRepFilletAPI_MakeFillet.prototype, { IsDone: isDone } = o.BRepExtrema_DistShapeShape.prototype;
-    let built = false;
-    const spies = [
-      vi.spyOn(o.BRepFilletAPI_MakeFillet.prototype, "Shape").mockImplementation(function (this: unknown) {
-        built = true;
-        return shapeOf.call(this);
-      }),
-      vi.spyOn(o.BRepExtrema_DistShapeShape.prototype, "IsDone").mockImplementation(function (this: unknown) {
-        return !built && isDone.call(this);
-      }),
-    ];
-    try {
-      fillet(ops, [front], 12);
-    } finally {
-      for (const s of spies) s.mockRestore();
-    }
-    expect(failure(ops)).toContain("the kernel could not tell how far two parts of the rounded body are apart");
-  }));
 });
 
 describe("a design saved with a solid.fillet that is refused now", () => {

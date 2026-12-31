@@ -75,11 +75,6 @@ const version = parseVersion(fs.readFileSync(VERSION_FILE, "utf8"));
 const electronVersion = pkg.devDependencies["electron"];
 if (!electronVersion || !/^\d+\.\d+\.\d+$/.test(electronVersion)) fail(`package.json pins no exact electron version (${electronVersion})`);
 
-// The library versions the source archives are for: the app never ships other builds beside their links.
-// bash by name, and the script's path relative: Windows runs no script by its #! line, and the runner's Git Bash reads
-// a POSIX path.
-execFileSync("bash", ["scripts/lgpl-sources.sh", "installed"], { cwd: ROOT, stdio: "inherit" });
-
 // --- The staged app -------------------------------------------------------------------------------------------------
 fs.rmSync(STAGE, { recursive: true, force: true });
 process.env["VITE_EDITION"] = "desktop";
@@ -132,6 +127,8 @@ fs.writeFileSync(path.join(STAGE, "electron/build.json"), JSON.stringify({ updat
 // What a user would otherwise find missing: the page, its notices linking the source archives' release (the one
 // deploy.yml publishes for licenses/sources.txt) and the kernel module's, Electron's notice and the written offer for its LGPL libraries, the
 // WASM libraries, Chromium's licences, and the wording the build is for.
+// bash by name, and the script's path relative: Windows runs no script by its #! line, and the runner's Git Bash reads
+// a POSIX path.
 const tag = execFileSync("bash", ["scripts/lgpl-sources.sh", "tag"], { cwd: ROOT, encoding: "utf8" }).trim();
 const licences = fs.readFileSync(path.join(STAGE, "app/licences.txt"), "utf8");
 if (!licences.includes(`/releases/tag/${tag}\n`)) fail(`app/licences.txt does not link the source archives' release ${tag}`);

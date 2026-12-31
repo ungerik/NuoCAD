@@ -1,5 +1,4 @@
-//! Where points and bodies lie to a body. Translated from src/kernel/replicad.ts: `holds`, `where`, `distance`,
-//! `signedDistances`, and what they call.
+//! Where points and bodies lie to a body.
 
 use crate::faces::faces_at;
 use crate::fault::{Explain, Result, not_built, refused};

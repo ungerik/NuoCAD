@@ -1,6 +1,6 @@
 // A STEP file's product structure, read from its text (the extensions plan's "STEP assemblies (after A1)"): which
 // products it holds, which solids each product's shape holds, and where each NEXT_ASSEMBLY_USAGE_OCCURRENCE places a
-// product in its parent. replicad-opencascadejs 1.2.1 binds no STEPCAFControl_Reader, so OCCT gives the bodies (placed,
+// product in its parent. The kernel reads no assembly structure (STEPCAFControl_Reader), so OCCT gives the bodies (placed,
 // or each in its part's frame) and this gives the tree; file.insert_step's builder checks that the two agree before it
 // brings the file in as nested components (stepAssemblyPlan) and brings it in flat otherwise.
 //

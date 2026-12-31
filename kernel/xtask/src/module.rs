@@ -6,9 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The settings of today's module (replicad-opencascadejs 1.2.1), so that the two are compared like with like, with
-/// four of our own: no file system, no symbol left undefined, only the functions named below exported, and no EVAL_CTORS
-/// (`optimized`).
+/// How the module is linked: no file system, no symbol left undefined, and only the functions named below exported.
 const LINK: &[&str] = &[
     "-sMODULARIZE",
     "-sEXPORT_ES6=1",
@@ -27,7 +25,7 @@ const LINK: &[&str] = &[
 ];
 
 /// The functions JavaScript calls (kernel/wasm/src/lib.rs), and the shim's debug area and memory count.
-pub const EXPORTS: &[&str] = &[
+const EXPORTS: &[&str] = &[
     "nuocad_start",
     "nuocad_alloc",
     "nuocad_free",
@@ -58,14 +56,14 @@ pub fn made(build: &Build) -> Made {
 }
 
 /// What the final link takes.
-pub struct Parts {
-    pub occt: PathBuf,
+struct Parts {
+    occt: PathBuf,
     shim: Vec<PathBuf>,
     crates: PathBuf,
 }
 
 /// Compiles the shim and the crates.
-pub fn prepared(build: &Build) -> Outcome<Parts> {
+fn prepared(build: &Build) -> Outcome<Parts> {
     build.emscripten()?;
     let occt = build.installed()?;
     if !build.is_built()? {
@@ -79,7 +77,7 @@ pub fn link(build: &Build) -> Outcome {
     let made = made(build);
     fs::create_dir_all(made.js.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
     let more = if build.variant == Variant::Tests { FOR_TESTS } else { &[] };
-    link_with(build, &parts, &made.js, &[EXPORTS, more].concat(), &[])?;
+    link_with(build, &parts, &made.js, &[EXPORTS, more].concat())?;
     // Beside the module, so that what fetches or publishes one need not run it.
     fs::write(made.js.with_extension("id"), id(build)? + "\n").map_err(|e| e.to_string())?;
     fs::write(made.js.with_file_name("LICENCES.txt"), crate::licences::text(build)?).map_err(|e| e.to_string())?;
@@ -87,8 +85,8 @@ pub fn link(build: &Build) -> Outcome {
     Ok(())
 }
 
-/// The final link. What none of `exports` needs is left out. `extra` are further arguments, for the links that measure sizes.
-pub fn link_with(build: &Build, parts: &Parts, js: &Path, exports: &[&str], extra: &[String]) -> Outcome {
+/// The final link. What none of `exports` needs is left out.
+fn link_with(build: &Build, parts: &Parts, js: &Path, exports: &[&str]) -> Outcome {
     let Parts { occt, shim, crates } = parts;
     let mut libraries: Vec<PathBuf> = fs::read_dir(occt.join("lib"))
         .map_err(|e| e.to_string())?
@@ -101,7 +99,7 @@ pub fn link_with(build: &Build, parts: &Parts, js: &Path, exports: &[&str], extr
     link.args(build.variant.cxx().iter().filter(|f| !f.starts_with("-g"))).args(LINK);
     link.arg(format!("-sEXPORTED_FUNCTIONS={}", exports.iter().map(|e| format!("_{e}")).collect::<Vec<_>>().join(",")));
     link.args(optimized(build.variant));
-    link.args(shim).arg(crates).args(extra);
+    link.args(shim).arg(crates);
     // OCCT's toolkits need each other both ways.
     link.arg("-Wl,--start-group").args(&libraries).arg("-Wl,--end-group");
     link.arg("-o").arg(js);
@@ -114,7 +112,7 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
         // Names and lines go to two files beside the module. DWARF would keep the optimizer from most of its work: a module
         // linked with -gseparate-dwarf was 42% larger.
         //
-        // Without today's -sEVAL_CTORS=2: its tool moves the code and leaves the lines' file as it was, so every line would
+        // Without -sEVAL_CTORS=2: its tool moves the code and leaves the lines' file as it was, so every line would
         // be wrong. It saves nothing here, neither bytes nor time to load.
         Variant::Release => &["-O3", "--closure=1", "-gsource-map", "--emit-symbol-map"],
         // With a file system: OCCT looks for files of its messages that are not there, and without one the assertions end

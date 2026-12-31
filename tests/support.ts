@@ -17,33 +17,16 @@ export let kernel: GeometryKernel;
 export let solver: Awaited<ReturnType<typeof initSketchSolver>>;
 
 beforeAll(async () => {
-  kernel = gate ? await gate.kernel(await replicadKernel()) : await initKernel();
+  const ships = await initKernel();
+  kernel = gate ? await gate.kernel(ships) : ships;
   solver = await initSketchSolver();
 });
 
-/** The kernel before NuoCAD's own module, loaded only where a test or a comparison asks for it. */
-const replicadKernel = async () => (await import("../src/kernel/replicad.js")).initReplicadKernel();
-
-/** The kernel gate's switches (tests/kernel-gate/switch.ts, docs/kernel-gate-km0-measuring.md): KERNEL=today runs the tests
- *  on replicad's adapter, second or both a second adapter in its place or beside it. None is set in an ordinary run, which
- *  is then as if this were not here. */
+/** The kernel gate's switches (tests/kernel-gate/switch.ts, docs/kernel-gate-km0-measuring.md): KERNEL=second or both runs
+ *  the tests on another adapter in the module's place or beside it. None is set in an ordinary run, which is then as if this
+ *  were not here. */
 const gate = gateFromEnvironment();
 gate?.hook();
-
-/** A test of the inside of replicad's adapter, or one that measures with replicad (tests/kernel-gate/test-kinds.ts): `kernel`
- *  is that adapter while it runs. It goes with the adapter, at step KM4 of docs/plans/2026-12-27-occt-kernel-module.md. */
-export function onReplicad<A extends readonly unknown[]>(test: (...args: A) => unknown): (...args: A) => Promise<void> {
-  return async (...args) => {
-    const own = kernel;
-    // Where the tests run on it anyway, watched or beside another, they stay on that.
-    if (!gate?.onToday) kernel = await replicadKernel();
-    try {
-      await test(...args);
-    } finally {
-      kernel = own;
-    }
-  };
-}
 
 /** Changes to the design of `ctx`, each on the revision it has then: the feature the change made, or an error with what
  *  refused it. */

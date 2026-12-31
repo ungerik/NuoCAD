@@ -1,6 +1,4 @@
-// NuoCAD's own kernel module behind the GeometryKernel seam: the kernel the app, the package and the tests run on since step
-// KM3 (the switch) of docs/plans/2026-12-27-occt-kernel-module.md. The gate compares its methods with those of the kernel
-// before it (replicad.ts), until that one goes.
+// NuoCAD's own kernel module behind the GeometryKernel seam: the kernel the app, the package and the tests run on.
 // Which request a method is, and what it returns of the answer, is in requests.ts.
 //
 // The operations, their names, refusals and checks are in the module (kernel/ops). Here are only what JavaScript has and
@@ -13,7 +11,7 @@ import { applyPoint, determinant } from "../geom/placement.js";
 import { mapMesh, measureMesh, type TriMesh } from "../mesh/trimesh.js";
 import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, type StartModule } from "./client/instance.js";
 import type { BodyId, Budget, Notice, Request } from "./generated/api.js";
-import { fairOptionsError, type FairOptions, type FairReport } from "./fair.js";
+import { fairOptionsError } from "./fair.js";
 import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import { pieceNumbers } from "./spacePath.js";
@@ -23,7 +21,7 @@ import {
   type BlendSide, type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type ChamferSize, type CornerShape, type CornerSide,
   type CornerTrim, type CylinderAxis, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type ExtendLimit, type ExtendMode,
   type ExtendOptions, type Extent, type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface,
-  type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve, type PatchContinuity,
+  type FairOptions, type FairReport, type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve, type PatchContinuity,
   type PatchEdge, type PlanarAxis, type PlanarPath, type PointToSkin, type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment,
   type RevolveSpan, type RoledBody, type RuledOptions, type SectionRegion, type SegmentChain, type ShellNames, type ShellOptions, type SpacePath,
   type SpacePiece, type SplitCut, type SplitEdges, type SplitLumps, type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp,
@@ -208,7 +206,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
     const summary = `${operation} of 1 target and ${tools.length} tool(s)`;
     if (operation !== "join" && operation !== "cut" && operation !== "intersect") this.refuse("boolean", `the operation must be join, cut or intersect, not ${JSON.stringify(operation)}`, summary);
-    // Before anything is said of the target, as today's adapter does.
+    // Before anything is said of the target.
     if (!tools.length) this.refuse("boolean", "no tool body to combine with", summary);
     return this.run(this.ask("boolean", operation, target, tools), summary);
   }
@@ -399,7 +397,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   holds(body: Body, at: Vec3): boolean {
-    // As today's adapter, which asks for the faces at the point first.
+    // The faces at the point are asked for first, so a mesh is refused in the words of that question.
     if (isMeshBody(body)) this.id("facesAt", body);
     return this.run(this.ask("holds", body, at), `a point at ${JSON.stringify(at)}`);
   }
@@ -459,7 +457,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const summary = `${chains.length} chain(s), ${segments.length} curves`;
     this.alive("extrudeSheet");
     if (isEmpty(chains)) this.refuse("extrudeSheet", "no curves to extrude", summary);
-    // A sheet has no taper, and today's adapter takes no notice of one.
+    // A sheet has no taper: one that is given is left out.
     const untapered: Extent = extent.type === "span" ? { type: "span", low: extent.low, high: extent.high } : extent;
     const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
     this.finite([...lengths, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "extrudeSheet", "extent, origin and curves must be finite", input, {
@@ -836,7 +834,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (bad !== undefined) this.refuse(operation, `${whose} has no face ${bad}`, input);
   }
 
-  /** Refuses a number that is not finite, which no request can hold. `before`: what today's adapter refuses ahead of that,
+  /** Refuses a number that is not finite, which no request can hold. `before`: what is refused ahead of that,
    *  and whether it holds; where every number is finite, the module says it itself. */
   private finite(numbers: readonly unknown[], operation: string, detail: string, input: () => string, before: Readonly<Record<string, boolean>> = {}): void {
     this.alive(operation);

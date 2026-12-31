@@ -1,6 +1,4 @@
-//! Wires carried along a path, and faces named by what drew them: for the sheets as for the solids. Translated from
-//! src/kernel/replicad.ts: `chainClosed`, `checkSweepInputs`, `sweepSpine`, `pipeSweep`, `mitredOrTransformed`, `rolesByPoint`
-//! and `nearestFace`.
+//! Wires carried along a path, and faces named by what drew them: for the sheets as for the solids.
 
 use crate::fault::{Fault, Result, not_built, refused};
 use crate::limits::{in_range, too_short};

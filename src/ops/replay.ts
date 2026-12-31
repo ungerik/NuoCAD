@@ -104,7 +104,7 @@ import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, m
 import type { TriMesh } from "../mesh/trimesh.js";
 import { plainLook } from "../mesh/paint.js";
 import { meshAssetFormat } from "./assets.js";
-import { sectionCurves } from "../kernel/helix.js";
+import { sectionCurves } from "../kernel/sectionCurves.js";
 import { mitredPath, mitresHold } from "../kernel/mitre.js";
 import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
 import { builtPastClosing } from "../kernel/taperclose.js";

@@ -1,5 +1,4 @@
-//! The names of a sheet's parts by the curves that drew it. Translated from `sheetTopology`, `revolvedSheetTopology`,
-//! `sweptSheetTopology`, `numberRepeats` and the end of `loftSheet` of src/kernel/replicad.ts.
+//! The names of a sheet's parts by the curves that drew it.
 
 use super::edges::name_of_two;
 use super::topology::open_middles;

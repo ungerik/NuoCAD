@@ -10,7 +10,7 @@ import { namedStackOf } from "../../scripts/kernel/symbols.js";
 const cube = { op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT } as const;
 
 describe("a failure", () => {
-  it("is a KernelFailure as today's adapter throws, with the module's record behind it", async () => {
+  it("is a KernelFailure with the module's record behind it", async () => {
     const kernel = await openModule(), { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
     const why = (() => {
       try {

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Which face a chamfer's first distance runs along. Translated from NuoCAD's src/kernel/chamferSides.ts, which follows
-//! solidcraft (faces_along and sides_kept_along_chains_tied of solidcore-blend blend/chamfer_side.rs, Apache-2.0, see NOTICE
-//! and ATTRIBUTION.md) at b01cd9515700fedc2f2bc2051b472dc93859d65e: the face that faces up most (+Z) at the middle of the
-//! edge, the other one with `flip`. A tangent chain is one chamfer, so its first edge whose faces lean apart sets the side
-//! for the whole of it.
+//! Which face a chamfer's first distance runs along. Follows solidcraft (faces_along and sides_kept_along_chains_tied
+//! of solidcore-blend blend/chamfer_side.rs, Apache-2.0, see NOTICE and ATTRIBUTION.md) at
+//! b01cd9515700fedc2f2bc2051b472dc93859d65e: the face that faces up most (+Z) at the middle of the edge, the other one
+//! with `flip`. A tangent chain is one chamfer, so its first edge whose faces lean apart sets the side for the whole of
+//! it.
 //!
-//! Where no edge of a chain leans apart (the upright edges of a box), upstream goes by the order its kernel lists the faces
-//! in. OCCT's order is another, and moves when an earlier step is amended, so NuoCAD goes by name: the face whose role comes
-//! first, which is the face an edge's role names first (`side:l1|side:l2`). From there on it is upstream's rule: tied chains
-//! that share a face keep that face on one side, so the edges round a box alternate consistently.
+//! Where no edge of a chain leans apart (the upright edges of a box), upstream goes by the order its kernel lists the
+//! faces in. OCCT's order is another, and moves when an earlier step is amended, so NuoCAD goes by name: the face whose
+//! role comes first, which is the face an edge's role names first (`side:l1|side:l2`). From there on it is upstream's
+//! rule: tied chains that share a face keep that face on one side, so the edges round a box alternate consistently.
 
 use nuocad_kernel_geom::js::compare;
 use std::cmp::Ordering;

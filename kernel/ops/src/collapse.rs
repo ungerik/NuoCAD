@@ -1,5 +1,4 @@
-//! Whether an offset folds a curved face onto itself. Translated from src/kernel/replicad.ts: `collapseError` and
-//! `trimLoopsUV`.
+//! Whether an offset folds a curved face onto itself.
 
 use crate::fault::Result;
 use crate::parts::edges_of;

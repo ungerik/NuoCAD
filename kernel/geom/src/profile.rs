@@ -1,5 +1,5 @@
-//! Reading a profile's segments (src/kernel/bezier.ts, and `segmentDistance`, `bezierPolyline`, `segmentLength`, `arcSweep`, `sheetCurveLength`,
-//! `elevate`, `segmentCoords`, `chainCoords`, `segmentSamples`, `nearestSegment`, `segmentTangent` and `wallSegment` of src/kernel/replicad.ts).
+//! Reading a profile's segments. Of the Bézier curves among them the app has the arithmetic in TypeScript as well
+//! (src/kernel/bezier.ts).
 
 use crate::js::hypot;
 use crate::points::EPS;

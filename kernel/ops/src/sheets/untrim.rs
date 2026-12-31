@@ -1,4 +1,4 @@
-//! A face's holes and bounds taken away. Translated from `untrim` of src/kernel/replicad.ts.
+//! A face's holes and bounds taken away.
 
 use super::cut::pick_tolerance;
 use super::join::{Named, shell_of};

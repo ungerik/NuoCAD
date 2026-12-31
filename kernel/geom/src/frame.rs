@@ -1,4 +1,4 @@
-//! Points on a frame's plane: in its coordinates and in space (`world` and `turnedBack` in src/kernel/replicad.ts).
+//! Points on a frame's plane: in its coordinates and in space.
 
 use crate::vec3::{along, dot, sub};
 use nuocad_kernel_api::{Frame, Vec2, Vec3};

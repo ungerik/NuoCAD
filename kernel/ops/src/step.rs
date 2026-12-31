@@ -1,4 +1,4 @@
-//! Reading STEP files. Translated from `readStep` of src/kernel/replicad.ts.
+//! Reading STEP files.
 
 use crate::fault::{Explain, Fault, Result, not_built, refused, unsupported};
 use crate::mesh_solid::triangulated;

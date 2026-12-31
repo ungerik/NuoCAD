@@ -1,5 +1,4 @@
-//! A round or a bevel between two bodies that meet. Translated from `surfaceCornerShapes` and `seamGroups` of
-//! src/kernel/replicad.ts.
+//! A round or a bevel between two bodies that meet.
 
 use super::cut::{pick_tolerance, split_by};
 use super::join::{Named, shell_of};

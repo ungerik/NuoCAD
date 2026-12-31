@@ -5,20 +5,20 @@
 // (product_header) at b01cd9515700 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): FILE_NAME names
 // the file and carries the design's author and organization, FILE_DESCRIPTION its description (`NuoCAD model` when it has
 // none), each header field one line. The time stamp is NuoCAD's (owner, 2026-12-20; upstream leaves it empty): the UTC
-// time of the log entry the head is on, so the same revision gives the same bytes. OCCT writes the entities (src/kernel/replicad.ts writeStep); this module replaces OCCT's header and writes
-// every character past ASCII as the standard's \X2\ or \X4\ escape (OCCT writes UTF-8 bytes, which edition 2 readers
-// refuse).
+// time of the log entry the head is on, so the same revision gives the same bytes. OCCT writes the entities (the kernel's
+// writeStep); this module replaces OCCT's header and writes every character past ASCII as the standard's \X2\ or \X4\
+// escape (OCCT writes UTF-8 bytes, which edition 2 readers refuse).
 //
 // Product data, NuoCAD's (owner, 2026-12-20; upstream writes a product's name alone): PRODUCT.id is the part number,
 // PRODUCT.name the name, PRODUCT.description the description and PRODUCT_DEFINITION_FORMATION.id the revision, written
-// into OCCT's text (withProductData: replicad-opencascadejs binds no StepBasic product classes) and read from a file's
+// into OCCT's text (withProductData) and read from a file's
 // text (readStepText's `root`, stepPartProperties). A part without a number has an empty id, as upstream writes it
 // (owner, 2026-12-25).
 //
 // The names an import gives its bodies follow upstream's `names: auto` (crates/engine/src/cmd/file.rs insert_step at the
 // same commit): a solid's own name where it is meaningful, else its product's, a placeholder (empty, a bare number, an
 // exporter's "translator" or "Open CASCADE" name) giving way. OCCT's reader keeps no names, so they are read from the text
-// by entity number, and the kernel says which entity each body came from (ReplicadKernel.readStep).
+// by entity number, and the kernel says which entity each body came from (GeometryKernel.readStep).
 
 /** The most bodies one file.insert_step brings: the most steps a builder may generate (cadops.ts MAX_GENERATED_STEPS,
  *  held equal by tests/step-import.test.ts), so a larger file is refused with its count rather than the builder's limit. */

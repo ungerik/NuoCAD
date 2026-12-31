@@ -1,4 +1,4 @@
-//! Vectors of three numbers (src/geom/vec3.ts, and `dist` and `scale3` of src/kernel/replicad.ts).
+//! Vectors of three numbers (src/geom/vec3.ts in the app).
 
 use crate::js::hypot;
 use nuocad_kernel_api::Vec3;
@@ -28,8 +28,7 @@ pub fn length(a: Vec3) -> f64 {
 pub fn dist(a: Vec3, b: Vec3) -> f64 {
     hypot(&sub(a, b))
 }
-/// `a` divided by its length, or zero for a zero vector (`unit` of src/kernel/replicad.ts; the one of src/geom/vec3.ts
-/// answers NaN there).
+/// `a` divided by its length, or zero for a zero vector (`unit` of src/geom/vec3.ts answers NaN there).
 pub fn unit(a: Vec3) -> Vec3 {
     let l = length(a);
     if l > 0.0 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0; 3] }

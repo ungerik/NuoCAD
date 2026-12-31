@@ -1,5 +1,4 @@
-//! One solid being shelled, and what is read of its faces. Translated from src/kernel/replicad.ts: `ShellSource`,
-//! `faceTriangles`, `facesApart`, `roomBehind`, `meetingWalls` and the readers of a face's kind and roundness.
+//! One solid being shelled, and what is read of its faces.
 
 use super::SHELL_TOL;
 use crate::fault::{Fault, Result};

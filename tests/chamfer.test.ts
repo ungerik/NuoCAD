@@ -4,7 +4,6 @@
 
 import { describe, expect, it } from "vitest";
 import { DesignOps, MAX_FILLET_REFS } from "../src/ops/cadops.js";
-import { firstFaces, type ChainEdge } from "../src/kernel/chamferSides.js";
 import type { SolidChamferParams } from "../src/ops/chamfer.js";
 import type { EntityRef } from "../src/log/document.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -493,28 +492,7 @@ describe("solid.chamfer in the timeline", () => {
 });
 
 describe("the face the first distance is along", () => {
-  const names = ["a", "b", "c", "d"];
-  const role = (k: number) => names[k]!;
-  const e = (faces: [number, number], up: [number, number] = [0, 0], picked = true): ChainEdge => ({ faces, up, picked });
-
-  it("is the one that leans up more, by the chain's first picked edge that says", () => {
-    expect(firstFaces([[e([0, 1], [0, 1])]], false, role)).toEqual([{ edge: 0, face: 1 }]);
-    expect(firstFaces([[e([0, 1], [0, 1])]], true, role)).toEqual([{ edge: 0, face: 0 }]);
-    expect(firstFaces([[e([0, 1], [0, 1], false), e([1, 2], [0, 0]), e([2, 3], [1, 0])]], false, role)).toEqual([{ edge: 2, face: 2 }]);
-  });
-
-  it("goes by name in a tie, and stays on one side of the faces tied edges share", () => {
-    // The four upright edges of a box: a|b, b|c, c|d, d|a.
-    const ring = [[e([0, 1])], [e([1, 2])], [e([2, 3])], [e([3, 0])]];
-    const faces = firstFaces(ring, false, role).map((x) => x.face);
-    expect(faces[0]).toBe(0);
-    expect(firstFaces([[e([1, 0])]], false, role)[0]!.face).toBe(0);
-    expect(firstFaces(ring, true, role).map((x) => x.face)).toEqual(ring.map((c, k) => c[0]!.faces.find((f) => f !== faces[k])));
-    // Every face is the first face of both its edges, or of neither.
-    names.forEach((_, f) => expect(new Set(ring.flatMap((c, k) => (c[0]!.faces.includes(f) ? [faces[k] === f] : []))).size).toBe(1));
-  });
-
-  it("does so on a box: opposite sides are 2 mm in, the others 5", () => {
+  it("goes by name on a box's upright edges: opposite sides are 2 mm in, the others 5", () => {
     const { ops, base } = boxed();
     const upright = [["side:l1", "side:l2"], ["side:l2", "side:l3"], ["side:l3", "side:l4"], ["side:l1", "side:l4"]].map(([a, b]) => edge(ops, base, a!, b!)) as EntityRef[];
     const r = must(chamfer(ops, { edges: upright, distance: 2, distance2: 5 }));
