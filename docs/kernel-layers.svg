@@ -156,8 +156,8 @@
   <path d="M972 956 L972 980" class="line"/>
   <rect x="804" y="982" width="336" height="122" rx="8" class="rust foreign"/>
   <text x="818" y="1007" class="name">solidcraft's sketch solver</text>
-  <text x="818" y="1027" class="path">MIT or Apache 2.0, with 2 patches in</text>
-  <text x="818" y="1044" class="path">kernel/sketch</text>
+  <text x="818" y="1027" class="path">MIT or Apache 2.0, unchanged from</text>
+  <text x="818" y="1044" class="path">solidcraft's repository</text>
   <text x="818" y="1066">Moves points and radii until every</text>
   <text x="818" y="1086">constraint holds.</text>
   <path d="M972 1104 L972 1128" class="line"/>

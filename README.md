@@ -155,7 +155,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   Change Parameters, File › Change Parameters…). `inspect.parameter_variants` tries named sets of
   values in a copy of the design and says what volume and how many bodies each gives and what breaks;
   `inspect.parameter_sweep` says at which values of one parameter something breaks.
-- **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
+- **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `kernel/geom/src/fair.rs`,
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)): zero-thickness surface bodies
   (`surface.extrude`, `surface.revolve`, `surface.sweep`, `surface.loft`) and `surface.thicken`, which makes a solid of
   one; the tools for open shells, an imported STEP shell included (stitch into a solid, unstitch, reverse normal,
