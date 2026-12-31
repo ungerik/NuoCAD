@@ -65,11 +65,12 @@ afterEach(async () => {
 });
 
 describe("toolContext", () => {
-  // An endpoint is the host's own object: a helper of it named as a method of CadRuntime does not make it one.
-  it("takes a host's endpoint for one whatever else it has", async () => {
-    const ctx = toolContext({ ...endpointOf(await loadCadRuntime()), aside: () => null });
+  // An endpoint is the host's own object: one method named as one of CadRuntime's does not make it a runtime in process.
+  it.each(["aside", "connect", "disconnect"])("takes a host's endpoint for one though it has a method %s", async (name) => {
+    const own = vi.fn(), ctx = toolContext({ ...endpointOf(await loadCadRuntime()), [name]: own });
     expect(await ctx.state()).toMatchObject({ ok: true, value: { revision: 0 } });
     ctx.dispose();
+    expect(own).not.toHaveBeenCalled();
   });
 });
 

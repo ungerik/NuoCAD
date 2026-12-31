@@ -586,6 +586,9 @@
    "display reads > lists sketches and bodies with their roles": "extrude measure",
    "preview > builds a draft without an entry": "extrude measure"
   },
+  "tests/drag.test.ts": {
+   "sketch.drag of a circle or arc whose radius is held > is copied by Paste New as it landed": "extrude measure tessellate"
+  },
   "tests/dxf.test.ts": {
    "sketch.export_dxf > refuses a sketch's DXF while any step of the design does not build, naming the steps": "extrude measure fillet"
   },
@@ -1281,6 +1284,7 @@
   "tests/mesh-import.test.ts": {
    "file.insert_mesh > brings an STL in as a mesh body, scaled by its unit, in a component of its own": "measure topology",
    "file.insert_mesh > replays from the file and rebuilds on an amend of the unit": "measure topology",
+   "file.insert_mesh > keeps the notch of a concave face": "measure topology",
    "file.insert_mesh > brings a 3MF's objects in by name, in the unit it states or the one given": "measure topology",
    "file.insert_mesh > brings an open mesh in as a mesh surface, and a gap closes a rounded one": "measure topology",
    "file.insert_mesh > refuses to cut a solid with a mesh body": "extrude measure topology",

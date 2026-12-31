@@ -132,11 +132,14 @@ mod tests {
             assert_eq!(gap, 1000.0 * 2.0_f64.powi(-21));
             let border = f64::from(sign) * gap * CELLS_PER_GAP * 5.0;
             // Two points a little under a gap apart on the two sides of the border, and one two gaps off.
-            let points: Vec<f32> = [border - 0.45 * gap, border + 0.45 * gap, border + 2.45 * gap].iter().flat_map(|x| [*x as f32, 0.0, 0.0]).collect();
-            let cell = |i: usize| (f64::from(points[3 * i]) / (gap * CELLS_PER_GAP)).floor();
-            assert_ne!(cell(0), cell(1));
-            let (_, vertex_of) = weld_points(&points, gap);
-            assert_eq!(vertex_of, [0, 0, 1]);
+            let (below, above, apart) = (border - 0.45 * gap, border + 0.45 * gap, border + 2.45 * gap);
+            for order in [[below, above, apart], [above, below, apart]] {
+                let points: Vec<f32> = order.iter().flat_map(|x| [*x as f32, 0.0, 0.0]).collect();
+                let cell = |i: usize| (f64::from(points[3 * i]) / (gap * CELLS_PER_GAP)).floor();
+                assert_ne!(cell(0), cell(1));
+                let (_, vertex_of) = weld_points(&points, gap);
+                assert_eq!(vertex_of, [0, 0, 1]);
+            }
         }
     }
 
