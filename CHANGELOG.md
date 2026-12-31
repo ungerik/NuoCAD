@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: The old kernel is gone, and clearer names (2026-12-31)
+## v0.22.0 (2026-12-31): the old kernel is gone, and clearer names
 
 This is no port iteration, so it names no solidcraft commit. In the app nothing changes for designs made with 0.21.0,
 but for the rare cases named under "Removed".
