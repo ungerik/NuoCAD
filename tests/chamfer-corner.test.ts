@@ -140,6 +140,16 @@ describe("the corner where three chamfers meet", () => {
     expectClose(volume(ops, "Box"), 24000 - 524 / 3, 1e-6);
   });
 
+  it("still runs to a point when an amend changes its distance or its edges", () => {
+    const { ops, base } = boxed();
+    const edges = near(ops, base, BOX_CORNER);
+    const c = chamfer(ops, { edges, distance: 1 }).feature!;
+    must(ops.amend(c, { distance: 2 }, meta(ops, "deeper")));
+    expectClose(volume(ops, "Box"), 24000 - 174, 1e-6);
+    must(ops.amend(c, { edges: { all: base } }, meta(ops, "every edge")));
+    expectClose(volume(ops, "Box"), 24000 - 672, 1e-6);
+  });
+
   it("cuts a corner flat that it cannot run to a point, and says so", () => {
     const ops = newOps();
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "outline")));

@@ -80,7 +80,7 @@ export interface ToolContextOptions {
 
 /** The context over a runtime in process (a CadRuntime, as its own session) or over a RuntimeClient. */
 export function toolContext(runtime: InProcessRuntime | RuntimeEndpoint, options: ToolContextOptions = {}): ToolContext {
-  const owned = "aside" in runtime ? inProcess(runtime) : null;
+  const owned = "connect" in runtime ? inProcess(runtime) : null;
   const endpoint: RuntimeEndpoint = owned ?? (runtime as RuntimeEndpoint);
   const listeners = new Set<(p: Pushed) => void>();
   let revision = 0;

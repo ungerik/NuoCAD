@@ -678,7 +678,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     twist therefore changes the shape: a section swept along one Bézier curve measured 1677 mm³ without and 2100 with it.
     Building the untwisted sweep with the twist's walls would settle both.
   - Two bodies twisted about one axis by the same angle, in the same or in opposite hands (a knurl): OCCT returns a wrong
-    solid without an error, at every fuzzy value tried. It is found (`src/kernel/booleanCheck.ts`) and refused; one body
+    solid without an error, at every fuzzy value tried. It is found (`kernel/geom/src/boolean_check.rs`) and refused; one body
     about 1% larger, or 0.05 mm to the side, works. The same goes for a bar and the same bar twisted by less than about
     half a degree. The check asks the kernel's own point search wherever
     the triangles of the result and its operands disagree, and usually takes under two seconds. A result it lets pass is
@@ -686,8 +686,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     thick, few lines meet a short stretch, and a loss of a few percent can pass. Such slivers are 2% of a strip 0.02 mm
     thick. A body thinner than about 0.006 mm is refused for that reason.
     The same profile twisted in opposite hands by more than 270 deg together is refused before the boolean, which hung
-    for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls,
-    added up over the pieces of a path). In the new kernel module none hung without the refusal: of 33 cases (11 pairs of
+    for minutes in 5 of 33 such pairs (`wound_against` in `kernel/ops/src/screws.rs`; along a straight path only, by what is
+    left of the walls, added up over the pieces of a path). That was the kernel NuoCAD had up to version 0.21.0; in the kernel
+    module none hung without the refusal: of 33 cases (11 pairs of
     twists, each joined, cut and intersected) 6 were built and 27 refused, as a part of a body was lost or the result was no
     valid solid, after up to a minute, and a deadline stops them (`docs/kernel-km2-sweeps.md`, 2026-12-29). The refusal stays (owner, 2026-12-29).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
@@ -1216,7 +1217,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       swapped in one change it leaves one at x = 18 under the same name, and a later step on the piece goes there
       without an error.
     - **The volume of a body with a wide hole through a round is off** (found 2026-12-23, older than the checks, and the same
-      when the hole is made after the round): OCCT's fixed-order integration, which `volumeProperties` uses for a body
+      when the hole is made after the round): OCCT's fixed-order integration, which `volume_of` (`kernel/ops/src/measure.rs`) uses for a body
       without a free-form face, is right to 1e-8 for a 6 mm hole through a 12 mm round, but off by 1e-3 on a 12.1 mm cube
       with an 11.6 mm hole and a 12 mm round (354.57 to 355.97 mm³ instead of 355.07). OCCT's adaptive integration gets that
       one right, in 30 ms. The same applies to any body of flat and round faces only whose edges are curved, which is
@@ -1364,12 +1365,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - walls into the body round three or more round blind holes that run into each other or into a side's (through holes,
     pockets with corners and one or two such holes are tried, and the first two mostly work);
   - walls into a part turned by less than a full turn, where a cone of it is so narrow that the walls on the two flat ends
-    close the hollow off (`pinchedCone`): OCCT's offset did not return from it in 14 minutes, and nothing can stop it. Of
+    close the hollow off (`pinched_cone`): OCCT's offset did not return from it in 14 minutes, and nothing can stop it. Of
     170 random turned parts, 10 were such and 4 more that would build in 2 to 3 s are refused with them;
   - a solid turned by exactly 180° about its own edge, closed: refused as "walls that run into each other", which is not
     the cause (probably the two flat halves that lie in one plane). To see it: a half cylinder of radius 20 and height 30,
     shelled closed at 0.2, 1 or 2 mm. At 179° it works;
-  - a sweep with a twist: refused with the wrong reason, a modeled thread or coil to cut after the shell (`hasScrewWall`
+  - a sweep with a twist: refused with the wrong reason, a modeled thread or coil to cut after the shell (`has_screws`
     takes the twisted walls for a screw's). To see it: a 20 mm square swept 40 mm with a twist of 90°, shelled at 1 mm;
   - a body with a closed cavity inside, such as a closed shell's result (one with an opening works);
   - a wall exactly as thick as a round's radius, and two walls that would only just touch;
@@ -1381,23 +1382,22 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - an opened curved face, unless the walls beside it meet it at an edge and go on past it;
   - walls outside or on both sides of rounds that meet at sharp corners, as when the four top edges of a box are rounded
     and its upright ones are not (inside works, and so does rounding the upright edges too).
-- **How a wrong result is found:** `checkedShell` tries points all over the walls (`src/kernel/shellSamples.ts`, up to 3000),
+- **How a wrong result is found:** `checked` (`kernel/ops/src/shell/check.rs`) tries points all over the walls (`kernel/geom/src/shell_samples.rs`, up to 3000),
   since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
   farther apart, so a room smaller than that could be missed.
 - **OCCT can trap on an offset that has no answer.** The shell is then refused and the kernel starts again by itself
-  (2026-12-30; before, the process built nothing more until it was restarted). `shellWays` leaves out the
+  (2026-12-30; before, the process built nothing more until it was restarted). `kernel/ops/src/shell/ways.rs` leaves out the
   offsets known to trap: with no room for a cavity, without intersections where walls meet, and the cavity between three
-  or more blind holes whose walls run together (`crowdedHoles`; it trapped on one plate in eight there and built one shell
+  or more blind holes whose walls run together (`crowded_holes`; it trapped on one plate in eight there and built one shell
   in a hundred). About 1600 random plates with holes then ran without a trap. **Still open:** blind or through holes and
   round bosses packed closer than two walls trapped on 6 of 1,102 plates. *(Decided by the owner, 2026-12-24)*: a known
   limit; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
   bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
-- **A check that is never made:** `facesApart` measures between points when OCCT finds no nearest points between two faces
-  about one axis or centre, but `shapeDistance` answers "infinitely far" there instead of failing. A wall that came out too
-  thin round a bore could pass `checkedShell`. No such part is known. The kernel module does the same
-  (`faces_apart` in `kernel/ops/src/shell/source.rs`), so that both agree. A chamfer has the same gap: "infinitely far"
-  counts as clear where it looks whether a bevel runs into another face, and a corner's point into another part. Both the
-  shell and the chamfer can be changed now that the module is the only kernel.
+- **A check that is never made:** `faces_apart` (`kernel/ops/src/shell/source.rs`) measures between points when OCCT fails to
+  find the nearest points of two faces, but between two faces about one axis or centre OCCT can answer "infinitely far"
+  instead of failing. A wall that came out too thin round a bore could pass `checked`. No such part is known. A chamfer has
+  the same gap: "infinitely far" counts as clear where it looks whether a bevel runs into another face, and a corner's point
+  into another part.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`volume_of` in `kernel/ops/src/measure.rs`) is slow on offset splines. It was not changed.
   Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.
@@ -2123,11 +2123,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     warning: tighten a bend under a pipe to see it. The 15 folded shapes tried all came back; the next one need not.
   - **A hollow sweep whose bore the kernel cannot cut** is refused in its general words about bodies that meet, without a
     word of the path's corners: the cut comes after the fallback that joins the stretches (1 of about 670 random ones).
-  - **OCCT's own corner between two straight legs**, kept where nothing speaks against it (`mitresHold`), now and then
+  - **OCCT's own corner between two straight legs**, kept where nothing speaks against it (`mitres_hold`), now and then
     makes a solid of the wrong volume that it calls valid, for a section a little off square (1 of 473 random ones, before
     2026-12-25 too): a disc of radius 0.985 mm on a plane 0.2° off square, along (0, 0) to (14.7, 0) and on 10 mm at a corner
     of 100°, has 71.23 mm³ instead of 75.29 with the plane leaning away from the turn, the right volume leaning into it. The
-    section's area as seen along the path times the path's length would tell, and `mitredSolid` could take over.
+    section's area as seen along the path times the path's length would tell, and `mitred_solid` could take over.
   - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
     (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
     whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
@@ -2556,7 +2556,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Lazy fillet topology, cheaper topology extraction
 
-- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; `extrudeTopology` matches every edge against every face's edges (O(faces × edges)).
+- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; the extrude's names (`topology_of` in `kernel/ops/src/extrude.rs`) match every edge against every face's edges (O(faces × edges)).
 - **Why:** Each is CPU spent on every new body or solve.
 - **Pros:** Faster replays once bodies get larger than a box.
 - **Cons:** None of them matters at pilot sizes.
@@ -2714,7 +2714,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ### P2 — Edit Feature keeps whole-body and whole-sketch selections
 
-- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; an older one that recorded `{curves}` regions for its default keeps them when Edit Extrude sends `profiles: null`, because the amend reads null and absent alike: re-derive the decision there too. Found by the /ship review of the sketcher port.)
+- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; found by the /ship review of the sketcher port.)
 - **Why:** A distance-only edit pins an "all profiles" extrude to today's regions, so a later sketch change that adds or splits a region makes it fail instead of extruding everything; an `{all}` fillet's radius cannot be changed in its dialog.
 - **Pros:** Edit Feature round-trips every selection form the API accepts.
 - **Cons:** Touches the dialog state, `editFeature`, `extrudeCall`/`filletCall` and the viewport's selection patching.

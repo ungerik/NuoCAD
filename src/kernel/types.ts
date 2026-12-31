@@ -155,12 +155,9 @@ export type TessellationFor<P extends TessellationPurpose> = Extract<Tessellatio
  *  `intersect` the volume the target shares with the tools (taken as one body). */
 export type BooleanOperation = Held<api.BooleanOperation>;
 
-/** A naming rule as data: the role of what was replaced (or a curve's id), between two texts (`nameBy`). A kernel in a
+/** A naming rule as data: the role of what was replaced (or a curve's id), between two texts. A kernel in a
  *  module of its own cannot call a function of its caller, and a recorded call can be read again. */
 export type NameRule = Held<api.NameRule>;
-
-/** The name `rule` gives. */
-export const nameBy = (rule: NameRule, replaced: string): string => rule.before + replaced + rule.after;
 
 /** The rule that names `<by>(<replaced>)`. */
 export const namedAs = (by: string): NameRule => ({ before: `${by}(`, after: ")" });
@@ -688,7 +685,7 @@ export interface GeometryKernel {
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;
   /** The body's triangles for `purpose`, within `tolerance` mm of the exact surface. A `print` tessellation that is
-   *  not closed, is empty, or whose weld gap (src/kernel/tessellation.ts weldGap) passes `tolerance` is refused (a
+   *  not closed, is empty, or whose weld gap (`weld_gap` in kernel/geom/src/mesh.rs) passes `tolerance` is refused (a
    *  KernelFailure), never returned. */
   tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance?: number): TessellationFor<P>;
   /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */

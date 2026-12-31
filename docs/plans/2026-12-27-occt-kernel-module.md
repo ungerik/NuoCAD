@@ -1455,8 +1455,8 @@ How a family moves:
 - **What went:** the adapter `src/kernel/replicad.ts` with the setting that chose it (`?kernel=replicad`, `NUOCAD_KERNEL`,
   the package's entry `nuocad/replicad`), the packages `replicad` and `replicad-opencascadejs` with their source archives, and
   the TypeScript copies of geometry that only the adapter used (`booleanCheck.ts`, `chamferSides.ts`, `heightFill.ts`,
-  `helix.ts`, `matchSide.ts`, and all of `fair.ts` but what a fairing may be asked for). `twist.ts`, `mitre.ts`, `spacePath.ts` and
-  `taperclose.ts` stay, because commands ask them before the kernel is called, and shared vectors hold them to their Rust.
+  `helix.ts`, `matchSide.ts`, and all of `fair.ts` but what a fairing may be asked for). `twist.ts`, `mitre.ts`, `spacePath.ts`,
+  `sectionCurves.ts` and `taperclose.ts` stay, because commands ask them before the kernel is called, and shared vectors hold them to their Rust.
 - **`types.ts`** takes its types from the generated ones. Five are still written by hand, because the app adds something to
   them ([`../kernel-api.md`](../kernel-api.md), "The generated files").
 - **Tests:** what checked the adapter's inside went or asks the module now. The harness of the gate compares two builds of

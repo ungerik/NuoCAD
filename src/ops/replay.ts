@@ -344,8 +344,8 @@ interface Outcome {
   /** The body the step reports (StepResult.bodyName and topology): an extrude's or a combine's target. */
   readonly primary?: string;
   readonly warning?: string;
-  /** Why the call or an edit that lands this is refused, where a step recorded before the refusal still builds with a
-   *  warning (StepResult.landRefusal). */
+  /** Why the call or an edit that lands this is refused, where a step that an earlier step's edit brought there
+   *  still builds, with a warning (StepResult.landRefusal). */
   readonly landRefusal?: string;
   readonly threads?: readonly ThreadInfo[];
   /** Removed bodies whose material another one holds now, by their makers: a join's, or an intersect's tools. Their
@@ -10452,7 +10452,7 @@ const EXTENSION_MEETS = {
   other: "the extension runs through another face of the body: look it over",
 } as const;
 
-/** `made` as a step recorded before the refusal keeps it, with `why` as a warning, and refused as it lands. */
+/** `made` as a step keeps it that an earlier step's edit brought there, with `why` as a warning, and refused as it lands. */
 function refusedAsItLands(made: Outcome, why: string): Outcome {
   return { ...made, warning: [made.warning, why].filter(Boolean).join("; "), landRefusal: made.landRefusal ?? why };
 }
@@ -10737,7 +10737,7 @@ export function pointPick(x: unknown): Vec2 | null {
 export const PROFILE_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.coil", "solid.emboss", "surface.extrude", "surface.revolve", "surface.sweep", "surface.loft", "surface.patch"]);
 
 /** The sketches whose profiles a step of these params builds from: its `sketch`, a loft's sections'. */
-export function profileSketches(command: string, params: Readonly<Record<string, unknown>>): string[] {
+function profileSketches(command: string, params: Readonly<Record<string, unknown>>): string[] {
   if (!PROFILE_COMMANDS.has(command)) return [];
   const sections = Array.isArray(params["sections"]) ? params["sections"].map((x) => (x as { sketch?: unknown } | null)?.sketch) : [];
   return [params["sketch"], ...sections].filter((x): x is string => typeof x === "string");

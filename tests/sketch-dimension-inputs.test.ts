@@ -1590,6 +1590,15 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
 });
 
 describe("what sketch.dimension refuses, named as it is", () => {
+  it("refuses a type it does not know, live and in an edit of one that landed", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [40, 0]], infer: false }, meta(ops, "a line")));
+    const live = refused(ops.sketch.dimension({ entities: ["l1"], type: "chrod" } as never, meta(ops, "misspelt")), "BadParams");
+    const landed = must(ops.sketch.dimension({ entities: ["l1"], value: 50 }, meta(ops, "its length"))).feature!;
+    const edit = refused(ops.amend(landed, { type: "chrod" }, meta(ops, "misspelt")), "BadParams");
+    for (const e of [live, edit]) expect(e.what).toMatch(/type must be one of .*chrod/s);
+  });
+
   /** A line, a circle, an ellipse without axes, a fit point spline and a lone point. */
   const mixed = () => {
     const ops = open();

@@ -6,7 +6,7 @@ gone), and a new idea is often the next part of a plan below. A new plan gets it
 it; `scripts/check-port-docs.sh` fails while a file in this folder has no line.
 
 A plan that names `src/kernel/replicad.ts` was written while NuoCAD ran on replicad (until 2026-12-31). What it says of a
-function there holds for the Rust function of the same name in `kernel/ops/src/`.
+function there holds for the Rust function in `kernel/ops/src/` that does the same, mostly under the same name.
 
 | Plan | Covers | Status |
 |---|---|---|

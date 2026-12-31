@@ -4,23 +4,44 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: Clearer names in the code (2026-12-30)
+## Unreleased: The old kernel is gone, and clearer names (2026-12-31)
 
-This is no port iteration, so it names no solidcraft commit. Only names change; everything does what it did.
+This is no port iteration, so it names no solidcraft commit. In the app nothing changes for designs made with 0.21.0,
+but for the rare cases named under "Removed".
 
-- **For programs that embed NuoCAD:** the class `PilotCadOps`, every design operation called directly, is now `DesignOps`.
-  "Pilot" was left over from the trial port in October. `nuocad` no longer exports the old name: replace it in your code
-  (`docs/library.md`).
+### Removed
+
+- **The kernel NuoCAD had before its own, replicad:** the package's entry `nuocad/replicad`, its two optional peers
+  `replicad` and `replicad-opencascadejs`, the environment variable `NUOCAD_KERNEL` and `?kernel=replicad` in the app's
+  address. NuoCAD runs on its own kernel module alone, as it has by default since 0.19.0.
+- **Support for how older versions built a design.** NuoCAD is an alpha without backwards compatibility: a design saved by an
+  earlier version still opens, but every step is built by today's rules. A step made before a rule changed can come out
+  differently or fail with its reason, for example the corners of a chamfer, a pipe or a sweep, the profiles an extrude takes by
+  default, the start of a modelled thread, or the mass of a mirrored body. `docs/cad-api.md` has the whole list. An undo or an
+  edit of the step repairs an open design. STEP files imported earlier keep their size. For the same reason a design whose
+  sketch was edited until two of its outlines touch now builds like the same sketch drawn anew, and a mirrored body follows
+  whether its source counts in the mass now.
+- **The old name `PilotCadOps`** of the class with every design operation, which is now `DesignOps`. "Pilot" was left over from the
+  trial port in October. Replace it in your code (`docs/library.md`).
+
+### Changed for programs that embed NuoCAD
+
+- An in-process runtime that you pass to `toolContext` needs `request`, `aside`, `connect` and `disconnect`, and is no longer
+  asked for `handle`. A `CadRuntime` has them all.
+
+### Renamed in the source code
+
 - **`src/solidcraft/` is now `src/solidcraftImport/`:** NuoCAD's own importer of solidcraft's design files. The old name read
   like code copied from solidcraft.
 - **`src/ops/links.ts` is now `src/ops/projectedGeometry.ts`:** it projects 3D geometry into a sketch, while `linkMatch.ts` and
   `linkUpdate.ts` beside it are about linked STEP files.
 - **`src/kernel/client/crossing.ts` is now `src/kernel/client/jsonBuffers.ts`:** it carries what JSON can't hold into the kernel
   module and back. `src/sketch/crossing.ts` is about curves that cross.
-- **`kernel/geom/src/doubts.rs` is now `kernel/geom/src/boolean_check.rs`,** as it is the Rust copy of
-  `src/kernel/booleanCheck.ts`. The kernel module's id is a hash over its sources and their paths, so it changes and the
-  module is published again, although its code does the same. A checkout needs `scripts/kernel/fetch.sh` again (or
-  `scripts/kernel/dev.sh release` where no module of its sources is published).
+- **`kernel/geom/src/doubts.rs` is now `kernel/geom/src/boolean_check.rs`:** it finds out whether the result of a boolean can
+  be right.
+
+The kernel module and the sketch solver's file are published again, as their sources changed. A checkout needs
+`scripts/kernel/fetch.sh` and `scripts/kernel/sketch-file.sh` again.
 
 ## v0.21.0 (2026-12-31): fillets that stay on their edge, and the pin at solidcraft 0.77.0
 

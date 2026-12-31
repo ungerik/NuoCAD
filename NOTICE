@@ -50,8 +50,8 @@ and under which licence.
 Parts of solidcore, which the solidcore/ directory of the SolidCraft repository
 holds, are used under the Apache License, Version 2.0 (licenses/Apache-2.0.txt).
 ATTRIBUTION.md lists them ("Material from solidcore"). They were changed: each
-was rewritten from Rust in TypeScript for NuoCAD's own data types and kernel,
-and the header or comment beside it names the file it comes from. solidcore's
+was rewritten for NuoCAD's own data types and kernel, in TypeScript, in Rust or
+in both, and the header or comment beside it names the file it comes from. solidcore's
 notice:
 
   solidcore

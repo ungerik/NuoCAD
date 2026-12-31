@@ -354,6 +354,15 @@ describe("values within the tolerance", () => {
   });
 });
 
+describe("the memory a kernel takes", () => {
+  // A runtime puts it into every snapshot, so a refusal here would keep each test that asks for one from running.
+  it("is the first adapter's own answer, compared with nothing", () => {
+    const watch = new Watch();
+    expect(pair(kernel, wrong({}), watch).memoryBytes()).toBe(kernel.memoryBytes());
+    expect(watch.take()).toBeNull();
+  });
+});
+
 describe("a method outside the slice", () => {
   // The app reads a body's surfaces and takes any failure for "cannot be read": a call that only threw would be lost.
   it("fails loudly on both and alone, and is reported though the caller goes on", () => {

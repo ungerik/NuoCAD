@@ -57,6 +57,6 @@ case "${1:-}" in
     [ $# -eq 2 ] || usage_fail "$USAGE"
     verify "$2"
     ;;
-  -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) usage_fail "$USAGE" ;;
 esac

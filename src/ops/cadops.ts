@@ -8210,10 +8210,10 @@ export class DesignOps implements CadOps {
     return bare;
   }
 
-  /** Face `ref` of one of the bodies `makers` made, as it lies in `state` (PickedFace); null where none of them has it. */
-  private pickedNow(state: ReplayState, makers: readonly unknown[], ref: { readonly step: string; readonly role: string }): PickedFace | null {
+  /** Face `ref` of one of the bodies `makers` made, as it lies now (PickedFace); null where none of them has it. */
+  private pickedNow(makers: readonly unknown[], ref: { readonly step: string; readonly role: string }): PickedFace | null {
     for (const m of makers) {
-      const among = typeof m === "string" ? this.replayer.pickedFace(state, m, ref) : null;
+      const among = typeof m === "string" ? this.replayer.pickedFace(this.state, m, ref) : null;
       if (among) return { ...ref, among };
     }
     return null;
@@ -8230,7 +8230,7 @@ export class DesignOps implements CadOps {
     const before = held ? recordedPicked(held) : new Map<string, PickedFace>(), sent = sentFaces(entry);
     const makers = (["a", "b"] as const).map((k) => entry.decided?.[k] ?? held?.decided?.[k]);
     const picked = entityRefsIn(params).flatMap((ref) =>
-      ref.role === undefined ? [] : ((sent.has(refKey(ref)) ? this.pickedNow(this.state, makers, { step: ref.step, role: ref.role }) : before.get(refKey(ref))) ?? []));
+      ref.role === undefined ? [] : ((sent.has(refKey(ref)) ? this.pickedNow(makers, { step: ref.step, role: ref.role }) : before.get(refKey(ref))) ?? []));
     return picked.length ? { ...entry, decided: { ...entry.decided, [PICKED]: picked } } : entry;
   }
 

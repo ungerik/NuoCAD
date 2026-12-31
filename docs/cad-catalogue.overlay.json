@@ -49839,7 +49839,7 @@
         }
       },
       "authored": true,
-      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet, mitred corners); a hollow pipe's bore is cut from its outside. Where its mitres would be wrong (a leg shorter than they take, legs that meet beside a corner, a corner at an arc or spline) each stretch between two corners is swept alone, cut to the planes that halve its corners and joined, as upstream does; a step saved before that keeps its body. Faces: start and end (an open path's caps), side (the outside), inner (the bore), mitre (a part of a corner's plane that no other stretch covers)."
+      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet, mitred corners); a hollow pipe's bore is cut from its outside. Where its mitres would be wrong (a leg shorter than they take, legs that meet beside a corner, a corner at an arc or spline) each stretch between two corners is swept alone, cut to the planes that halve its corners and joined, as upstream does. Faces: start and end (an open path's caps), side (the outside), inner (the bore), mitre (a part of a corner's plane that no other stretch covers)."
     },
     "solid.press_pull": {
       "canonicalId": "solid.press_pull",
@@ -52499,7 +52499,7 @@
           },
           "start_on_face": {
             "type": "boolean",
-            "description": "where a modeled groove starts round the axis: on the side of a solid.cylinder or of an extruded sketch circle, on the frame that wall was built on, so the thread turns with the part (default true for a new thread); false, or any other wall: on the world axes, as threads made before 2026-12-25 do"
+            "description": "where a modeled groove starts round the axis: on the side of a solid.cylinder or of an extruded sketch circle, on the frame that wall was built on, so the thread turns with the part (default true); false, or any other wall: on the world axes"
           }
         },
         "dependentRequired": {
@@ -55079,7 +55079,7 @@
           "keep_other_faces": {
             "type": "boolean",
             "default": true,
-            "description": "whether the body's other faces stay, joined to the rebuilt one wherever it still runs along the edge they shared; false leaves the rebuilt face alone in the body. An edit of a match saved before they stayed leaves the rebuilt face alone unless it gives true. Where the target faces against the sheet, the faces joined to the rebuilt one are turned over with it; where the match closes the sheet, which stays a surface body, all its faces face outwards. The warning says both"
+            "description": "whether the body's other faces stay, joined to the rebuilt one wherever it still runs along the edge they shared; false leaves the rebuilt face alone in the body. Where the target faces against the sheet, the faces joined to the rebuilt one are turned over with it; where the match closes the sheet, which stays a surface body, all its faces face outwards. The warning says both"
           }
         }
       },

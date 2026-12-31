@@ -436,7 +436,6 @@ export function refreshOffsets(m: SketchModel, only?: OffsetChain): boolean {
   all.forEach((o, i) => {
     if (!picked(o)) return;
     const plan = o.roles ? planConvex(m, lk, o, distances[i]!, writes) : null;
-
     if (plan) topologies.push(plan);
     else planOffset(lk, ofItsCurves(o), distances[i]!, writes);
   });

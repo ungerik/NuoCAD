@@ -125,6 +125,22 @@ mod tests {
     }
 
     #[test]
+    fn points_join_across_the_border_of_a_cell() {
+        // At negative coordinates too, where a cell's number is rounded down.
+        for sign in [1.0_f32, -1.0] {
+            let gap = weld_gap(&[1000.0 * sign, 0.0, 0.0], 0.01);
+            assert_eq!(gap, 1000.0 * 2.0_f64.powi(-21));
+            let border = f64::from(sign) * gap * CELLS_PER_GAP * 5.0;
+            // Two points a little under a gap apart on the two sides of the border, and one two gaps off.
+            let points: Vec<f32> = [border - 0.45 * gap, border + 0.45 * gap, border + 2.45 * gap].iter().flat_map(|x| [*x as f32, 0.0, 0.0]).collect();
+            let cell = |i: usize| (f64::from(points[3 * i]) / (gap * CELLS_PER_GAP)).floor();
+            assert_ne!(cell(0), cell(1));
+            let (_, vertex_of) = weld_points(&points, gap);
+            assert_eq!(vertex_of, [0, 0, 1]);
+        }
+    }
+
+    #[test]
     fn a_triangle_that_collapses_is_dropped() {
         let points = [0.0, 0.0, 0.0, 1e-7, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0];
         let faces = [FaceRange { start: 0, count: 3, center: [0.0; 3] }, FaceRange { start: 3, count: 3, center: [0.0; 3] }];

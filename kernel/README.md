@@ -74,7 +74,7 @@ each checkout has its own folder `checkout-<hash>` (about 600 MB) that stays in 
 The operations were translated from the TypeScript kernel `src/kernel/replicad.ts`, which NuoCAD had up to version 0.21.0,
 and give the answers it gave. Many of its limits (how near counts as the same point, how much volume a cut may lose, when
 OCCT's answer is thrown away and another way tried) were measured, each on the parts that went wrong before. What each was
-measured on is written beside it there, in functions of the same names:
+measured on is written beside it there, in functions of mostly the same names:
 
 ```
 git show 839f46ad3:src/kernel/replicad.ts

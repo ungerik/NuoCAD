@@ -553,7 +553,11 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   const incidental = d.incidental ? new Set(d.incidental) : null;
   if (command === "sketch.constraint.fix") {
     const ids = new Map(d.constraints.flatMap((k) => (k.kind.kind === "fix" ? [[k.kind.point, k.id] as const] : [])));
-    for (const q of fixTargets(m, p)) {
+    // What the step fixed when it landed, a point that an edit of an earlier step has linked since included: a later step
+    // may name its constraint.
+    const targets = fixTargets(m, p);
+    for (const q of fixTargets(m, p, true)) if (ids.has(q)) targets.add(q);
+    for (const q of targets) {
       // Fixing a point already fixed adds nothing, as the edit itself.
       if (m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q)) continue;
       const id = ids.get(q);
@@ -2764,7 +2768,7 @@ export function dimensionReading(p: Readonly<Record<string, unknown>>): string {
   if ((ty === "distance" || ty === "auto") && (o === "horizontal" || o === "vertical")) return o;
   // `aligned`, as orientation or as type, is the distance between them wherever the text is (c7ffca3d2a, #26398).
   if ((ty === "distance" || ty === "auto") && o === "aligned") return "distance";
-  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" || ty === "aligned" ? "distance" : ty === "arclength" ? "arc_length" : ty;
+  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" || ty === "aligned" ? "distance" : ty;
 }
 
 /** Whether `c` is the linked line of an origin axis ({axis}) or a sketch axis (`x` / `y`). */

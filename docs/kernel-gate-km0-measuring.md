@@ -3,9 +3,11 @@
 *Written before step KM4 (removing replicad, 2026-12-31). The harness compares two builds of the kernel module since then, not
 the module with the adapter of replicad: `bun scripts/kernel/compare.ts` runs the module that ships beside the one in the
 folder that `NUOCAD_KERNEL_MODULE` names, or beside itself on an instance of its own. The switch `KERNEL` is `second` or `both`,
-and no longer `today` (`tests/kernel-gate/switch.ts`), and `scripts/kernel/timing.ts` times the module alone. The adapter, the list of OCCT classes
-it used and the tests of its inside are gone; `git show 839f46ad3:<path>` shows a file as it was. The set of tests, the rules of
-the comparison and what a new method of `GeometryKernel` needs hold as they stand here.*
+and no longer `today` (`tests/kernel-gate/switch.ts`). `scripts/kernel/timing.ts` times the module, and another build of it with
+`--second <file>`. The adapter, the list of OCCT classes it used and the tests of its inside are gone; `git show
+839f46ad3:<path>` shows a file as it was. Sixteen tests of the set and two of those left out by name went with it and with the
+rules for designs of older versions, so a run passes 2,390 tests. The other tests, the rules of the comparison and what a new
+method of `GeometryKernel` needs hold as they stand here.*
 
 The report of the first piece of work on step KM0 (the kernel gate of the
 [kernel plan](plans/2026-12-27-occt-kernel-module.md)): before NuoCAD writes its own kernel module in place of replicad,

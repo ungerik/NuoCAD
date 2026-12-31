@@ -49,7 +49,7 @@ which take `kernel` now, only for a file served from elsewhere. `nuocad` exports
 **Coming from 0.21.0 or earlier:** the class `PilotCadOps` is now `DesignOps`, and `nuocad` no longer exports the old name.
 Replace it in your code, in imports and in types. Nothing else about the class changes. The entry `nuocad/replicad`, which ran
 a design on the kernel before NuoCAD's own, is gone, with `NUOCAD_KERNEL` and `?kernel=replicad`. A design is read by the rules
-of the version that opens it: a step that an older version built by another rule can come out differently ([cad-api.md](cad-api.md)).
+of the version that opens it: a step that an older version built by another rule can come out differently ([cad-api.md](cad-api.md)), but a STEP import keeps the size it had.
 An in-process runtime that you pass to `toolContext` needs `request`, `aside`, `connect` and `disconnect`; it is no longer asked
 for `handle`.
 

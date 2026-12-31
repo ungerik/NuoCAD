@@ -7,9 +7,9 @@
 import type { Extent, Profile, ProfileLoop, ProfileSegment, Vec2 } from "./types.js";
 
 /** What a taper that the kernel cannot build says (upstream's words). */
-export const TAPER_CLOSES = "the taper closes the profile before the far end";
+const TAPER_CLOSES = "the taper closes the profile before the far end";
 /** What to do about it, where nothing was tried that builds. */
-export const TAPER_HINT = "; use a smaller taper or a shorter distance";
+const TAPER_HINT = "; use a smaller taper or a shorter distance";
 
 /** The part of a profile that a taper closes: `strip` between two parallel lines `size` mm apart (`gap`: a slot or a
  *  hole of the profile, not the profile itself), an `arc` of radius `size` mm, or a side between two others (`side`). */
@@ -24,7 +24,7 @@ const rad = (deg: number) => (deg * Math.PI) / 180;
 const short = (x: number) => String(+x.toFixed(4));
 
 /** How deep the walls that lean `deg` degrees have moved `offset` mm across. */
-export const closingDepth = (offset: number, deg: number): number => offset / Math.tan(rad(Math.abs(deg)));
+const closingDepth = (offset: number, deg: number): number => offset / Math.tan(rad(Math.abs(deg)));
 
 /** What is wrong with a tapered extrude that built past where its profile closes, or null: OCCT runs the cone of a circle on
  *  through its tip and lets it widen again. */

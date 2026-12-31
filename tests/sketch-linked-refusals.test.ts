@@ -18,6 +18,33 @@ function projectedOutline(w: number, h: number): { ops: DesignOps; lines: string
 
 const view = (ops: DesignOps) => ops.sketches().at(-1)!;
 
+describe("a Fix on projected geometry that is linked again after it", () => {
+  // The Fix lands while the point is free, and a later step deletes its constraint by name. An edit of an earlier step then
+  // links the point, which a Fix leaves alone as it lands (below): this one keeps the constraint the later step names.
+  it.each(["the Break Link before it is taken away", "the projection is made linked"])("keeps the constraint a later step deletes: %s", (how) => {
+    for (const later of ["delete", "take off"]) {
+      const ops = new DesignOps(kernel, solver);
+      const { extrude } = box(ops, { p1: [40, 30] });
+      const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch under the box"))).feature!;
+      const breaks = how.startsWith("the Break Link");
+      const refs = [{ face: { step: extrude.feature, role: "top" } }];
+      const projected = must(ops.sketch.project({ refs, ...(breaks ? {} : { projection_link: false }) }, meta(ops, "the top face's outline")));
+      const line = view(ops).curves.find((c) => projected.created!.curves.includes(c.id))!;
+      if (line.type !== "line") throw new Error("no line");
+      const broken = breaks ? must(ops.sketch.breakLink({ entities: [line.id] }, meta(ops, "on its own"))).feature! : null;
+      must(ops.sketch.constraintFix({ entity: line.start }, meta(ops, "fix its corner")));
+      const fix = view(ops).constraints.at(-1)!;
+      expect(fix.kind.kind).toBe("fix");
+      must(later === "delete" ? ops.execute("sketch.delete", { entities: [fix.id] }, meta(ops, "not fixed")) : ops.sketch.constraintFix({ entity: line.start, fixed: false }, meta(ops, "not fixed")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.solid.extrude({ sketch, distance: 5, name: "Plate" }, meta(ops, "a plate of it")));
+      must(broken === null ? ops.amend(projected.feature!, { projection_link: true }, meta(ops, "linked")) : ops.retract(broken, meta(ops, "linked again")));
+      expect(ops.getState().steps.filter((s) => s.stepId !== broken && s.status !== "ok"), later).toEqual([]);
+      expect(ops.getState().bodies.find((b) => b.name === "Plate")!.measures.volume_mm3, later).toBeCloseTo(40 * 30 * 5, 6);
+    }
+  });
+});
+
 describe("constraints on projected geometry", () => {
   // Value: protects=Fix on a projected line or its end changes nothing (upstream c_fix skips linked points and curves),
   // so the sketch reports no redundant constraint after it; fails_when=Fix adds Fix constraints on linked points, which

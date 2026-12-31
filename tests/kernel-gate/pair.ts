@@ -103,6 +103,8 @@ export function pair<K extends GeometryKernel>(first: K, second: SecondAdapter, 
   };
 
   return withMethods(first, (m) => {
+    // Said beside the module's methods, as no operation of it: each kernel takes the memory it takes (families/index.ts).
+    if (m === "memoryBytes") return () => first.memoryBytes();
     const ours = calling(first, m), their = second.methods.includes(m) ? calling(second.kernel, m) : undefined;
     if (!ours || !their) return outside(watch, second, m);
     const rule = RULES[m as keyof typeof RULES] as (c: Comparison, a: unknown, b: unknown, args: readonly unknown[]) => void;
