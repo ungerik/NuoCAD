@@ -3,11 +3,12 @@
 // and privacy policy. A small window in the Preferences frame, modal as Preferences and the demos are: the rest of the
 // app is inert meanwhile, and Esc closes it.
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { version } from "../../version.js";
 import { closeAbout, COPYRIGHT, LICENCE_NAME, licenceUrl, REPOSITORY, useAbout } from "../about";
 import { Button } from "../components/ui/button.js";
 import { desktop, DESKTOP_ASSETS, downloadUrl, RELEASES, type DesktopSystem } from "../desktop";
+import { useModal } from "./modal";
 
 function Link(props: { href: string; children: React.ReactNode }) {
   return (
@@ -19,27 +20,8 @@ function Link(props: { href: string; children: React.ReactNode }) {
 
 export function AboutWindow() {
   const { open, legal, downloads } = useAbout();
-  const backdrop = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const own = backdrop.current;
-    if (!open || !own?.parentElement) return;
-    const before = document.activeElement;
-    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
-    for (const c of others) c.setAttribute("inert", "");
-    close.current?.focus();
-    // Esc closes it, before the app's own keys (capture): those do not run behind it.
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") e.preventDefault(), closeAbout();
-      e.stopPropagation();
-    };
-    addEventListener("keydown", key, true);
-    return () => {
-      removeEventListener("keydown", key, true);
-      for (const c of others) c.removeAttribute("inert");
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
-    };
-  }, [open]);
+  const backdrop = useModal(open, close, closeAbout);
   if (!open) return null;
   return (
     <div ref={backdrop} className="prefs-backdrop" onPointerDown={(e) => e.target === e.currentTarget && closeAbout()}>

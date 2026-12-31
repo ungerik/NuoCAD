@@ -4,7 +4,7 @@
 // the module does after a WebAssembly trap is in tests/kernel-recovery.test.ts and tests/kernel-module/failures.check.ts.
 
 import { describe, expect, it } from "vitest";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2, type Vec3 } from "../src/kernel/types.js";
+import { MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2, type Vec3 } from "../src/kernel/types.js";
 import { kernelFailure, kernel } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };

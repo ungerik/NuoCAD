@@ -1757,8 +1757,6 @@ describe("fixes from the package 7 /ship review", () => {
 });
 
 describe("fixes from the second package 7 /ship review", () => {
-  const mods = { ctrl: false, alt: false, shift: false };
-
   // Value: protects=main's Offset dialog meeting the midpoint pick: with midpoints left out (as the dialog asks), a
   // click at a line's middle is the line; fails_when=the dialog's pick sees a midpoint there and the click does nothing;
   // why_new=second /ship review (red team); seam=sketchSelAt's option; no_claim=the viewport's two call sites passing it.

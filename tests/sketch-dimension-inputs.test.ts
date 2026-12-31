@@ -453,20 +453,20 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // it, whether it leaves the entities alone or names the edge the rebind chose.
   it("keeps its side of the edge a rebind answered it with", () => {
     for (const y of [25, 5]) {
-      const back = (ops: DesignOps, step: string) => ({ edge: { step, role: "side:l3|top" } });
+      const back = (step: string) => ({ edge: { step, role: "side:l3|top" } });
       const amended = (change: (q: string, now: unknown) => Record<string, unknown>) => {
         const ops = new DesignOps(kernel, solver);
         const plate = box(ops).extrude.feature, small = box(ops, { p1: [10, 10], distance: 5, name: "Small" }).extrude.feature;
         const third = box(ops, { p1: [10, 12], distance: 5, name: "Third" }).extrude.feature;
         must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
         const q = must(ops.sketch.point({ point: [20, y], connect: false }, meta(ops, "a point"))).created!.points[0]!;
-        const d = must(ops.sketch.dimension({ entities: [q, back(ops, plate)], value: -5 } as never, meta(ops, "turned over"))).feature!;
+        const d = must(ops.sketch.dimension({ entities: [q, back(plate)], value: -5 } as never, meta(ops, "turned over"))).feature!;
         must(ops.sketch.finish({}, meta(ops, "done")));
         must(ops.retract(plate, meta(ops, "no plate")));
-        must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: back(ops, small).edge }, meta(ops, "the small box's edge")));
+        must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: back(small).edge }, meta(ops, "the small box's edge")));
         // Turned over from where it was drawn: 25 lies above the small box's edge at 10, 5 below it.
         expect(at(ops, q)[1]).toBeCloseTo(y === 25 ? 5 : 15, 6);
-        must(ops.amend(d, { value: 4, ...change(q, back(ops, small)) } as never, meta(ops, "a little less")));
+        must(ops.amend(d, { value: 4, ...change(q, back(small)) } as never, meta(ops, "a little less")));
         expect(at(reopened(ops), q)).toEqual(at(ops, q));
         const y4 = at(ops, q)[1];
         // Decided with the small box's edge now, which the entities may still name as the plate's.
@@ -474,10 +474,10 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
         expect(at(ops, q)[1] - 10).toBeCloseTo((y4 - 10) * 0.75, 6);
         // Gone as well, and answered once more: the step's record names the small box's edge, its entities maybe the plate's.
         must(ops.retract(small, meta(ops, "no small box")));
-        must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: back(ops, third).edge }, meta(ops, "the third box's edge")));
+        must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: back(third).edge }, meta(ops, "the third box's edge")));
         const y3 = at(ops, q)[1];
         expect(Math.abs(y3 - 12)).toBeCloseTo(3, 6);
-        must(ops.amend(d, { value: 3, entities: [q, back(ops, third)] } as never, meta(ops, "as it is, by the edge it has now")));
+        must(ops.amend(d, { value: 3, entities: [q, back(third)] } as never, meta(ops, "as it is, by the edge it has now")));
         expect(at(ops, q)[1]).toBeCloseTo(y3, 6);
         return y4;
       };

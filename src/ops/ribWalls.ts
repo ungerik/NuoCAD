@@ -7,7 +7,7 @@
 // 0b976da3bc2406ccde5b057f049805e1a13a8ab6 (crates/: MIT OR Apache-2.0, taken under MIT; solidcore/: Apache-2.0 only,
 // rewritten here in TypeScript; see NOTICE and ATTRIBUTION.md).
 
-import { add, cross, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
+import { add, cross, dist3, dot, normalize, sub, unit } from "../geom/vec3.js";
 import type { Body, Frame, GeometryKernel, Profile, RoledBody, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { KernelFailure } from "../kernel/types.js";

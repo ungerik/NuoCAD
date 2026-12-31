@@ -12,16 +12,7 @@ import { bomTypeOf } from "../bom.js";
 import { BOM_QUANTITY, FINISH, MATERIAL } from "../metadata.js";
 import { bomTexts, isVirtual, partText } from "../partprops.js";
 import { defineCommand } from "../registry.js";
-import { flag, nullable, object, optional, string, union, integer, type Infer, type Schema } from "../schema.js";
-
-/** A JSON object of any keys. */
-const anyObject = (description: string): Schema<Record<string, unknown>> => ({
-  kind: "object",
-  optional: false,
-  description,
-  check: (v, at) => (v !== null && typeof v === "object" && !Array.isArray(v) ? null : { pointer: at, expected: "an object", got: v }),
-  json: () => ({ type: "object", "x-kind": "object", description }),
-});
+import { anyObject, flag, integer, nullable, object, optional, string, union, type Infer } from "../schema.js";
 
 const text = (what: string) => nullable(string(), `${what}, or null when it has none`);
 

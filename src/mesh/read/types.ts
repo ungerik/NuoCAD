@@ -5,8 +5,6 @@ import type { MeshPaint } from "../paint.js";
 
 export type MeshFormat = "stl" | "obj" | "ply" | "3mf" | "gltf" | "glb";
 
-export const MESH_FORMATS: readonly MeshFormat[] = ["stl", "obj", "ply", "3mf", "gltf", "glb"];
-
 /** Length units a mesh's coordinates may be in, with millimetres per unit. `um` (a micron) is NuoCAD's: a 3MF file may
  *  state it; upstream's list is mm, cm, m, in, ft. */
 export const MESH_UNITS = { um: 0.001, mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 } as const;

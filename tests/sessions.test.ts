@@ -18,7 +18,7 @@ import { captionFor, parseTrack } from "../src/ui/track.js";
 import { demoThumbnail, THUMB_HEIGHT, THUMB_WIDTH } from "../src/runtime/thumbnail.js";
 import { demoProblem, isDemo, recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { box, kernel, meta, must, solver } from "./support.js";
-import { CHECKS, DEMOS, demos, design, load, nameOf, PARTS, recordings } from "./sessions-recorded.js";
+import { CHECKS, DEMOS, demos, load, nameOf, PARTS, recordings } from "./sessions-recorded.js";
 
 describe("demos", () => {
   const callsOf = (file: string) => JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, ".calls.json"), "utf8")) as CallsFile;

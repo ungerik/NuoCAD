@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { EntityRef } from "../src/log/document.js";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { SolidSplitBodyParams } from "../src/ops/splitbody.js";
-import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { kernel, meta, must, refused, solver } from "./support.js";
 
 type V3 = [number, number, number];
 const newOps = () => new DesignOps(kernel, solver);

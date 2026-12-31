@@ -12,7 +12,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { loadCadRuntime, registerExtension, RuntimeClient, type Transport } from "../src/lib/index.js";
+import { loadCadRuntime, registerExtension, RuntimeClient } from "../src/lib/index.js";
 import { callTool, definePrompt, defineResource, nuocadTools, toolContext, type ToolContext } from "../src/lib/mcp.js";
 import { createServer, nodeFileHandlers, nodeImageReader } from "../src/lib/mcp-server.js";
 import { defineCommand, length, object } from "../src/lib/sdk.js";

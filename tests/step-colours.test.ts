@@ -8,9 +8,12 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import { LIBRARY, unnamedColour } from "../src/ops/appearance.js";
-import { colourName, readStepText, stepPaint, withColourNames } from "../src/ops/step.js";
+import { colourName, readStepText, stepPaints, type StepText, withColourNames } from "../src/ops/step.js";
 import { THREEMF_MODEL } from "../src/ops/threemf.js";
 import { box, kernel, meta, must, solver } from "./support.js";
+
+/** What the file paints its one shape `entity` with, of `faceCount` faces. */
+const stepPaint = (t: StepText, entity: number | null, faceCount: number) => stepPaints(t, [{ entity, faceCount }])[0]!;
 
 type Shown = { name: string; appearance: { name: string; color: string; opacity: number } | null; faces: { face: number; appearance: { name: string; color: string; opacity: number } }[] };
 const shown = (ops: DesignOps, body: string) => (must(ops.appearance.list({ body })) as { body: Shown }).body;
@@ -51,7 +54,7 @@ describe("STEP colours (AP3)", () => {
 
   // Value: protects=a file exported with looks comes back in them: the body in its named colour, the top face in its
   // own, the other faces in the body's, by the import's own face numbering; fails_when=faces are matched in another order
-  // than the shell's, the transparency is dropped, or the name is lost; why_new=AP3; seam=stepPaint over readStepText,
+  // than the shell's, the transparency is dropped, or the name is lost; why_new=AP3; seam=stepPaints over readStepText,
   // file.import_body's paint, Replayer.resolveLooks; no_claim=files whose reader heals faces (their face colours are left
   // out).
   it("reads the colours of a file it wrote back onto the body and its face", () => {
@@ -165,7 +168,7 @@ describe("reading a file's colours", () => {
   // Value: protects=upstream's colour reading, case by case from its colour_names test: COLOUR_RGB's name kept (trimmed,
   // escapes read, control characters dropped, a blank one none), a pre-defined colour called by its name, a see-through
   // style's opacity, a face's over-riding colour by its place in the shell, the first style of an item winning;
-  // fails_when=any of these reads otherwise; why_new=AP3; seam=readStepText's styling and stepPaint; no_claim=complex
+  // fails_when=any of these reads otherwise; why_new=AP3; seam=readStepText's styling and stepPaints; no_claim=complex
   // instances, which no exporter writes colours as.
   it("reads colours, names, opacity and faces as upstream does", () => {
     expect(paint(style(70, "#101", "COLOUR_RGB('Steel - Satin',1.,0.5,0.)"))).toEqual({ body: { color: "#ff8000", opacity: 1, name: "Steel - Satin" }, faces: [] });
@@ -207,7 +210,7 @@ describe("reading a file's colours", () => {
   // Value: protects=faces found by their place in a solid with a void (outer shell first, then the void's), through an
   // ORIENTED_FACE, in a surface model's shells, and a file whose oriented shell leads back to itself read without
   // recursing forever; fails_when=a void's faces are skipped or come first, an ORIENTED_FACE is taken for the face, or a
-  // cycle overflows the stack and fails the import; why_new=the 2026-12-20 ship review; seam=stepFaces through stepPaint;
+  // cycle overflows the stack and fails the import; why_new=the 2026-12-20 ship review; seam=stepFaces through stepPaints;
   // no_claim=OCCT's own order for such files (the round trip above checks it for a plain solid).
   it("finds faces through voids, oriented faces and surface models", () => {
     const blue = "COLOUR_RGB('Accent',0.,0.,1.)";
@@ -307,7 +310,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
 
   // Value: protects=a hostile file's styles nested hundreds of thousands deep read as no colour, never a stack overflow
   // that fails an import of geometry that came in before colours were read; fails_when=stepParams recurses without a
-  // bound (RangeError out of stepPaint); why_new=the 2026-12-20 adversarial review, finding 2; seam=stepParams'
+  // bound (RangeError out of stepPaints); why_new=the 2026-12-20 adversarial review, finding 2; seam=stepParams'
   // PARAMS_DEPTH, stepPaints' catch; no_claim=none.
   it("reads a style nested past any depth as no colour", () => {
     const deep = "(".repeat(200_000) + ")".repeat(200_000);

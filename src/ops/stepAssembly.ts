@@ -67,7 +67,7 @@ export function readStepAssembly(bytes: Uint8Array, lengths?: ReadonlyMap<number
   // read: a B-spline's are many and long.
   const wanted = (head: string, body: () => string) =>
     STRUCTURE.has(head) || SOLIDS.has(head) || head === "MAPPED_ITEM" || head.endsWith("SHAPE_REPRESENTATION") || (head === "(" && /REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION|LENGTH_UNIT|GLOBAL_UNIT_ASSIGNED_CONTEXT/i.test(body()));
-  scan(text, (id, head, body) => wanted(head, body), (id, inst) => {
+  scan(text, (_id, head, body) => wanted(head, body), (id, inst) => {
     const first = inst[0]![0];
     if (SOLIDS.has(first)) solidIds.add(id);
     else if (first === "MAPPED_ITEM") mapped.add(id);

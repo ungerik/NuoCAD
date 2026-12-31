@@ -23,7 +23,7 @@ import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markReference, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
-import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./projectedGeometry.js";
+import { isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./projectedGeometry.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";

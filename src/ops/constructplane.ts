@@ -20,7 +20,7 @@ import { frameDir, framePoint, toWorld } from "../geom/frame.js";
 import { applyDir, applyPoint, placeFrame, type Mat34 } from "../geom/placement.js";
 import { add, cross, dot, sub, unit } from "../geom/vec3.js";
 import { ellipseCurve } from "../sketch/ellipse.js";
-import { lineEnds, pointById, resolvePoint, type SketchCurve, type SketchModel } from "../sketch/model.js";
+import { lineEnds, pointById, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import { splineCurve } from "../sketch/spline.js";
 import { isLineWire, wireById } from "../sketch/wire.js";
 import { isEdgeRef } from "./edgeRefs.js";

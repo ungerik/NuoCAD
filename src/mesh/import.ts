@@ -14,7 +14,7 @@ import { MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshUni
 import { MAX_MESH_COORDINATE, defectPlaces, meshBox, meshDefects, meshKind, orientMesh, weldMesh, type MeshDefects, type MeshKind, type TriMesh } from "./trimesh.js";
 import type { Vec3 } from "../kernel/types.js";
 
-export { MESH_FORMATS, MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshUnit } from "./read/types.js";
+export { MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshUnit } from "./read/types.js";
 
 /** The format of a mesh file by its bytes, or null: GLB and 3MF (a zip) by their magic, PLY by its header, binary STL
  *  by its size, ASCII STL by "solid" and facets, a .gltf as JSON with an asset, OBJ as text with `v` and `f` lines. */

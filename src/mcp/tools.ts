@@ -55,7 +55,7 @@ export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array
  *  STEP_ASSET and MESH_ASSET have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already
  *  in the design and goes through as it is. */
 const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg|step|stl|obj|ply|3mf|gltf|glb)$/;
-/** The formats of a mesh asset (src/mesh/read/types.ts MESH_FORMATS, repeated for the same reason). */
+/** The formats of a mesh asset (src/mesh/read/types.ts MeshFormat, repeated for the same reason). */
 const MESH_ASSET_FORMATS: ReadonlySet<string> = new Set(["stl", "obj", "ply", "3mf", "gltf", "glb"]);
 /** The commands whose `path` names a mesh file (file.insert_mesh): a file path given there is read (options.meshFiles),
  *  and the file's name becomes the import's `name` when the call gives none, as upstream names it after the file. */

@@ -9,7 +9,7 @@
 // viewport, the software renderer, picks, labels, highlights and the 3D view in a chat. No DOM and no three.js.
 
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
-import { add, cross, dot, len3, scale, sub } from "../geom/vec3.js";
+import { add, cross, dot, scale, sub } from "../geom/vec3.js";
 import { sectionCuts, sectionHatchLine, sectionKeeps, sectionOn, sectionPlaneFrame, type SectionCut, type SectionState } from "../ops/section.js";
 import type { SketchView } from "../ops/cadops.js";
 import type { BodyView } from "../runtime/protocol.js";

@@ -26,7 +26,6 @@ export interface ParsedThemeColor {
   readonly alpha: number;
 }
 
-export const THEME_WHITE_FOREGROUND: ThemeRgbColor = { r: 255, g: 255, b: 255 };
 export const THEME_BLACK_FOREGROUND: ThemeRgbColor = { r: 0, g: 0, b: 0 };
 const THEME_LIGHT_FOREGROUND: ThemeRgbColor = { r: 250, g: 250, b: 252 };
 const THEME_DARK_FOREGROUND: ThemeRgbColor = { r: 24, g: 24, b: 27 };
@@ -281,10 +280,6 @@ export function parseThemeColor(value: unknown): ParsedThemeColor | null {
 export function toCanonicalThemeColor(value: unknown): string | null {
   const parsed = parseThemeColor(value);
   return parsed ? formatOklchThemeColor(parsed.color, parsed.alpha) : null;
-}
-
-export function isThemeColor(value: unknown): value is string {
-  return toCanonicalThemeColor(value) !== null;
 }
 
 export function themeColorToHex(value: string): string | null {

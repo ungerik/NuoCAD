@@ -16,12 +16,10 @@ import {
   cornersOn,
   dedupeIds,
   extractSvg,
-  imageToModel,
   MODEL_VIEW_SIDE,
   modelToImage,
   padGeometry,
   paddingPicks,
-  pixelOnCanvas,
   placeOnCanvas,
   readModelSvg,
   roundHalfEven,
@@ -31,6 +29,7 @@ import {
 import { classifySvg, DEFAULT_FILTER, filteredSvg } from "../src/sketch/svgFilter.js";
 import { agentCall } from "./agent-call.js";
 import { kernel, meta, must, solver } from "./support.js";
+import { imageToModel } from "./unlimited-svg-support.js";
 
 /** A PNG header of w × h (canvas.test.ts's): enough for canvas.insert, which reads only the header. */
 function png(w: number, h: number, salt = 0): Uint8Array {
@@ -249,9 +248,6 @@ describe("the drawing lands on the picture (sketch.insert_svg through DesignOps)
     const { world, mode } = insertOnCanvas(ops, c, frame);
     expect(mode).toBe("affine");
     expectOnPicture(c, world);
-    // The ghost's and the tests' map agrees with the canvas's quad.
-    expect(pixelOnCanvas(local, 300, 200, [0, 200])).toEqual([10, 10]);
-    expect(pixelOnCanvas(local, 300, 200, [0, 0])).toEqual([15, 52]);
   });
 
   // Value: protects=a canvas that is not on the open sketch's plane is refused rather than squashed onto it;

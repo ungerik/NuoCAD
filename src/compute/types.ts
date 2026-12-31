@@ -3,9 +3,8 @@
 // Inference Endpoint, a Hugging Face Space, or the local bridge (`nuocad-bridge`). The module is plain TypeScript over an
 // injected `fetch`: no DOM, no Bun or Node globals, so it moves unchanged into an Electron main process.
 
-/** What a task's kind names: `svg.vectorize` now; `aero.*` is the slot Wingwright's AeroSandbox runner will fill (a
- *  Python stack the bridge runs as a subprocess), typed here so the bridge and the app agree on its shape. */
-export type TaskKind = "svg.vectorize" | AeroKind;
+/** `aero.*`, beside `svg.vectorize`: the slot Wingwright's AeroSandbox runner will fill (a Python stack the bridge runs
+ *  as a subprocess), typed here so the bridge and the app agree on its shape. */
 export type AeroKind = `aero.${string}`;
 
 /** `svg.vectorize`: a picture redrawn as SVG by Unlimited-SVG. `image` is the PNG the model reads, already padded to its

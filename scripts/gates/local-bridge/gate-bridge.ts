@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
-import { acceptWebSocket, type WsConnection } from "./websocket.js";
+import { acceptWebSocket } from "./websocket.js";
 
 export interface GateOptions {
   readonly allowedOrigins: readonly string[];

@@ -65,11 +65,6 @@ const NUMERIC: Readonly<Record<string, FieldKind>> = { length: "length", coordin
 
 const token = (k: string) => k.replace(/~/g, "~0").replace(/\//g, "~1");
 
-/** Whether `command`'s params may hold expressions at all. */
-export function takesExpressions(command: string, schemaOf?: SchemaOf): boolean {
-  return Object.hasOwn(HAND_FIELDS, command) || schemaOf?.(command) !== undefined;
-}
-
 /** The expressions (string values in number fields) of a step's params. A number needs no evaluation and is left out. */
 export function exprFields(command: string, params: Readonly<Record<string, unknown>>, schemaOf?: SchemaOf): ExprField[] {
   const out: ExprField[] = [];

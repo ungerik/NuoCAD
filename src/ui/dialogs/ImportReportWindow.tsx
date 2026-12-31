@@ -1,32 +1,15 @@
 // What a solidcraft design lost on its way into NuoCAD (src/ui/importReport.ts): the features left out, each with the
 // reason, and those that came out different. Modal in the Preferences frame as About is; Esc closes it.
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Button } from "../components/ui/button.js";
 import { closeImportReport, reportText, useImportReport } from "../importReport";
+import { useModal } from "./modal";
 
 export function ImportReportWindow() {
   const shown = useImportReport((s) => s.shown);
-  const backdrop = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const own = backdrop.current;
-    if (!shown || !own?.parentElement) return;
-    const before = document.activeElement;
-    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
-    for (const c of others) c.setAttribute("inert", "");
-    close.current?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") e.preventDefault(), closeImportReport();
-      e.stopPropagation();
-    };
-    addEventListener("keydown", key, true);
-    return () => {
-      removeEventListener("keydown", key, true);
-      for (const c of others) c.removeAttribute("inert");
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
-    };
-  }, [shown]);
+  const backdrop = useModal(shown !== null, close, closeImportReport);
   if (!shown) return null;
   const { file, report: r } = shown;
   return (

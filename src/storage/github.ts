@@ -71,12 +71,8 @@ function encodeRefPath(ref: string): string {
 export const GITHUB_WARN_BLOB_BYTES = 50 * 1024 * 1024;
 export const GITHUB_MAX_BLOB_BYTES = 100 * 1024 * 1024;
 
-export interface GitHubAuth {
-  /** Personal Access Token (fine-grained PAT) or OAuth/GitHub App access token. Omit for unauthenticated public reads. */
-  readonly token?: string | null;
-}
-
 export interface GitHubBackendOptions {
+  /** The personal access token (fine-grained PAT) or the OAuth or GitHub App access token; none for public reads. */
   readonly getToken?: () => string | null | undefined | Promise<string | null | undefined>;
   readonly apiBase?: string;
   readonly fetch?: FetchLike;

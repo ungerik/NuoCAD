@@ -14,7 +14,6 @@ const move = (ops: DesignOps, params: MoveParams, intent = "move it") => ops.sol
 const measures = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
 const names = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name);
 const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
-const faceOf = (ops: DesignOps, step: string, role: string) => stepOf(ops, step).topology!.faces.find((f) => f.role === role)!;
 const opEntry = (ops: DesignOps, id: string) => ops.entries().map((r) => r.entry).find((e) => e.kind === "op" && e.stepId === id)!;
 
 function expectBox(ops: DesignOps, name: string, min: Vec3, max: Vec3): void {

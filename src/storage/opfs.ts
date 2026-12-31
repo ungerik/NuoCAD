@@ -12,7 +12,6 @@ import { readFolder, writeFile, writeFolder, type FolderFileHandle, type FolderH
 import {
   StorageError,
   type LoadedProject,
-  type ProjectEncoding,
   type ProjectLocator,
   type ProjectSummary,
   type SavedState,

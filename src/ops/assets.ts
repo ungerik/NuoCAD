@@ -137,14 +137,14 @@ export class AssetStore {
     return { ok: false, error: imageRefused(`with this file ${refused}`) };
   }
 
-  /** The parts a save would write for `asset` beside `kept` and other in-flight adds, with lazy deflated sizing. */
-  private measurePack(asset: string | readonly string[], kept: Iterable<string>, log: string): {
+  /** The parts a save would write for `assets` beside `kept` and other in-flight adds, with lazy deflated sizing. */
+  private measurePack(assets: readonly string[], kept: Iterable<string>, log: string): {
     readonly parts: readonly (readonly [string, number])[];
     readonly maxZip: number;
     zipSize(): number;
   } {
     const base = baseParts(log);
-    const names = [...new Set([...kept, ...[...this.adds.keys()].filter((n) => !DESIGN_ASSET.test(n)), ...(typeof asset === "string" ? [asset] : asset)])].filter((n) => this.held.has(n)).sort();
+    const names = [...new Set([...kept, ...[...this.adds.keys()].filter((n) => !DESIGN_ASSET.test(n)), ...assets])].filter((n) => this.held.has(n)).sort();
     const parts: (readonly [string, number])[] = [...base.map(([n, b]) => [n, b.length] as const), ...names.map((n) => [n, this.held.get(n)!.length] as const)];
     const framing = zipFramingBytes(parts.map(([n]) => n));
     const maxZip = parts.reduce((sum, [, bytes]) => sum + partZipBytesAtMost(bytes), framing);
@@ -173,9 +173,8 @@ export class AssetStore {
    * tracks or notes past them, and the save says so. The project file's size is measured only near its bound: each
    * asset deflated once, as a save deflates it.
    */
-  private saveRefusal(asset: string | readonly string[], kept: Iterable<string>, log: string): string | null {
-    const pack = this.measurePack(asset, kept, log);
-    return this.refusalFor(pack);
+  private saveRefusal(asset: string, kept: Iterable<string>, log: string): string | null {
+    return this.refusalFor(this.measurePack([asset], kept, log));
   }
 
   private refusalFor(pack: ReturnType<AssetStore["measurePack"]>): string | null {
@@ -195,26 +194,14 @@ export class AssetStore {
     return size > share * this.bounds.file ? `the project file would be ${size} bytes, ${percent(size, this.bounds.file)}% of the ${this.bounds.file} a project may be: ${advice}` : null;
   }
 
-  /** Checks both the hard save refusal and the near-limits warning in one pass (decision 56: every revision stays in
-   *  the project). A design already refused carries no warning. */
+  /** Why a save would refuse the design with all of `assets` beside the ones `kept` names (and those other adds hold), as
+   *  saveRefusal says it, and else a warning when it comes past `share` of a project file's limits (the parts together, or
+   *  the project file's size): an update of linked files checks its new copies together (component.apply_link_update),
+   *  and says so when they come near (decision 56: every revision stays in the project). */
   checkLimits(assets: readonly string[], kept: Iterable<string>, log: string, share = NEAR_LIMITS): { readonly refusal: string | null; readonly warning: string | null } {
     const pack = this.measurePack(assets, kept, log);
     const refusal = this.refusalFor(pack);
     return { refusal, warning: refusal ? null : this.nearWarningFor(pack, share) };
-  }
-
-  /** Why a save would refuse the design with all of `assets` beside the ones `kept` names (and those other adds hold),
-   *  or null: an update of several linked files checks its new copies together (component.apply_link_update). */
-  refusalWith(assets: readonly string[], kept: Iterable<string>, log: string): string | null {
-    return this.saveRefusal(assets, kept, log);
-  }
-
-  /** A warning when the design with all of `assets` beside the ones `kept` names (and those other adds hold) comes past
-   *  `share` of a project file's limits (the parts together, or the project file's size), or null: an update of linked
-   *  files says so (decision 56: every revision stays in the project). A design already refused (refusalWith) is not
-   *  asked. */
-  nearLimits(assets: readonly string[], kept: Iterable<string>, log: string, share = NEAR_LIMITS): string | null {
-    return this.nearWarningFor(this.measurePack(assets, kept, log), share);
   }
 
   /** A STEP file's bytes in, its size capped (MAX_STEP_BYTES): its name. What it holds is read when a step names it. */

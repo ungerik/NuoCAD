@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A STEP file of a motor: Housing 40 × 40 × `h` (faces f1 to f6, f6 on top) and a Shaft 10 × 10 × 10 on its top. */
 function motorStep(h: number): string {

@@ -9,7 +9,7 @@ import { DesignOps } from "../src/ops/cadops.js";
 import { inTheWay } from "../src/ops/sketchops.js";
 import { constraintError, misses, missedBy } from "../src/sketch/constraint-error.js";
 import { KernelSolver } from "../src/sketch/kernel-solver.js";
-import { addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
+import { addArc, addConstraint, addEllipse, addLine, addPoint, addSpline, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
 import type { SketchSolver, SolveOptions, SolveReport } from "../src/sketch/solver.js";
 import { kernel, meta, must, solver } from "./support.js";
 

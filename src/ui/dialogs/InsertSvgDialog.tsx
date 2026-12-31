@@ -12,7 +12,6 @@ import type { Frame as PlaneFrame, Vec2 } from "../../kernel/types";
 import type { SvgInsertPlan } from "../../sketch/drawing";
 import { filterRows, removedElements, setRow, togglePick, unitKept, type DrawingClassified, type FilterRow } from "../../sketch/svgFilter";
 import { Button, Input } from "../components/ui/index.js";
-import { activeSketch } from "../sketch/tools";
 import { formatBare, parseLength } from "../sketch/snap";
 import { useStore, type Dialog } from "../store";
 import { lookAtOpenedSketch } from "../viewTurns";

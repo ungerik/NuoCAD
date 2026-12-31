@@ -172,11 +172,6 @@ export function renderMcpTutorialView(ctx: McpTutorialContext = {}): RenderedMcp
   return { edition, editionLabel, appName, version: ver, title, toc: compiled.toc, statusHtml, archHtml, bodyHtml, fullHtml };
 }
 
-/** Builds the complete, self-contained HTML tutorial customized to the detected (or given) Web or Electron edition. */
-export function renderMcpTutorialHtml(ctx: McpTutorialContext = {}): string {
-  return renderMcpTutorialView(ctx).fullHtml;
-}
-
 /** Opens the customized MCP HTML tutorial in a new tab/window, falling back to an in-app modal viewer if blocked
  *  (e.g. browser pop-up blocker or Electron's setWindowOpenHandler). */
 export function openMcpTutorial(ctx: McpTutorialContext = {}): "custom" | "tab" | "modal" {

@@ -81,13 +81,6 @@ export function modelToImage(vb: readonly [number, number, number, number], pad:
   return [kx, 0, 0, ky, -vx * kx - pad.dx * (w / pad.dw), -vy * ky - pad.dy * (h / pad.dh)];
 }
 
-/** The inverse map: a picture pixel to the model's units (for tests and fakes that write a model's answer). */
-export function imageToModel(vb: readonly [number, number, number, number], pad: PadGeometry, w: number, h: number): Affine {
-  const [vx, vy, vw, vh] = vb;
-  const kx = (pad.dw / w) * (vw / pad.side), ky = (pad.dh / h) * (vh / pad.side);
-  return [kx, 0, 0, ky, vx + pad.dx * (vw / pad.side), vy + pad.dy * (vh / pad.side)];
-}
-
 export { extractSvg };
 
 /** A start tag's attributes as written (name, raw value with its quote) from `from` (just past `<name`), and where the
@@ -248,14 +241,6 @@ export function placeOnCanvas(m: ModelSvg, local: readonly [Vec2, Vec2, Vec2, Ve
   const O: Vec2 = [tl[0], tl[1]];
   const whole: Affine = [u[0], -u[1], -v[0], v[1], O[0], -O[1]];
   return { text: writeSvg(m, whole), placement: { at: [0, 0], scale: 1, angle: 0, align: "origin", dpi: 25.4 }, mode: "affine" };
-}
-
-/** Where a picture pixel lands in the sketch's coordinates for a canvas with these local corners (canvasTrace.ts's map,
- *  for tests and the ghost). */
-export function pixelOnCanvas(local: readonly [Vec2, Vec2, Vec2, Vec2], w: number, h: number, p: Vec2): Vec2 {
-  const [bl, br, , tl] = local;
-  const s = p[0] / w, t = 1 - p[1] / h;
-  return [bl[0] + (br[0] - bl[0]) * s + (tl[0] - bl[0]) * t, bl[1] + (br[1] - bl[1]) * s + (tl[1] - bl[1]) * t];
 }
 
 /** The elements of `text` (writeSvg's, unmirrored and unplaced, so its units are the picture's pixels at 96 dpi) that

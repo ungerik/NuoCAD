@@ -563,7 +563,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
 
   it("parents from_bodies under each body's owning component and protects move_features against implicit-target cuts, sketch collisions and moved-step amends", () => {
     const ops = new DesignOps(kernel, solver);
-    const c1 = must(ops.component.create({ name: "Holder" }, meta(ops, "holder"))).component!;
+    must(ops.component.create({ name: "Holder" }, meta(ops, "holder")));
     const holderBox = box(ops, 20, 20, 10, "HolderBody", "CommonSketch");
 
     // Implicit-target cut in Holder modifying HolderBody: moving only the cut + its sketch must be refused!
@@ -747,7 +747,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     refused(ops.solid.extrude({ sketch: boxA.sketch, distance: 5 }, meta(ops, "extrude deleted sketch")), "UnresolvedReference");
 
     // Historical move_bodies in A->B must NOT block unrelated move_features from B->root.
-    const comp1 = must(ops.component.create({ name: "Comp1" }, meta(ops, "c1"))).component!;
+    must(ops.component.create({ name: "Comp1" }, meta(ops, "c1")));
     const b1 = box(ops, 10, 10, 5, "MovedBody");
     const fillet1 = must(ops.solid.fillet({ edges: { all: b1.extrude }, radius: 1 }, meta(ops, "fillet b1"))).feature;
     expect(fillet1).toBeTruthy();

@@ -389,7 +389,7 @@ export function classifySvg(text: string): SvgClassified {
       stack.push(...kids[i]!);
     }
   };
-  elements.forEach((e, i) => {
+  elements.forEach((e) => {
     const parent = e.parent >= 0 ? styles[e.parent]! : ROOT_STYLE;
     styles.push(styleOf(e.attrs, parent));
     defined.push((e.parent >= 0 && defined[e.parent]!) || DEFINED_ONLY.has(e.name));

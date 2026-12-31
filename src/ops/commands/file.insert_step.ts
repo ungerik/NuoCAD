@@ -28,7 +28,7 @@
 //   component in the import's own. `flatten: true` and `body_index` come in flat: one component, a body per placement.
 // - OCCT's reader (STEPControl_Reader), not upstream's: no IGES, FreeCAD or Rhino files, no `reader: cadmpeg`; no PMI; a
 //   flat import's bodies take no product prefix. Its colours are read from the file's text instead (extensions plan AP3,
-//   src/ops/step.ts stepPaint): each body's and face's, shown as the design's looks show them, outside the chain
+//   src/ops/step.ts stepPaints): each body's and face's, shown as the design's looks show them, outside the chain
 //   (Replayer.resolveLooks), in an assembly's parts as in a flat import.
 // - `matrix` and `tolerance` are upstream's (the extensions plan's decision 53, wired once A1 and P1 were both on main):
 //   `matrix` places the import's own component in the active component, a rigid 3×4 or 4×4 row-major placement, flat or

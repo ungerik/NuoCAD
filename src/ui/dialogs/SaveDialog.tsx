@@ -44,31 +44,13 @@ import {
   useStorageUI,
 } from "../storage";
 import { CloudAccount } from "./CloudAccount";
+import { storageTabs, type StorageTab } from "./storageTabs";
 import { PreviewViewport, type PreviewViewportHandle } from "../viewport/PreviewViewport";
 
 const FULL_SHOT_WIDTH = 1280;
 const FULL_SHOT_HEIGHT = 800;
 
-type TargetTab =
-  | typeof OPFS_BACKEND_ID
-  | "local-file"
-  | "local-dir"
-  | typeof GITHUB_BACKEND_ID
-  | typeof DROPBOX_BACKEND_ID
-  | typeof GDRIVE_BACKEND_ID
-  | typeof ONEDRIVE_BACKEND_ID
-  | typeof S3_BACKEND_ID;
-
-const TABS: readonly { readonly id: TargetTab; readonly label: string }[] = [
-  { id: OPFS_BACKEND_ID, label: "Browser Workspace" },
-  { id: "local-file", label: "Local ZIP (.nuocad)" },
-  { id: "local-dir", label: "Local Folder" },
-  { id: GITHUB_BACKEND_ID, label: "GitHub" },
-  { id: DROPBOX_BACKEND_ID, label: "Dropbox" },
-  { id: GDRIVE_BACKEND_ID, label: "Google Drive" },
-  { id: ONEDRIVE_BACKEND_ID, label: "OneDrive" },
-  { id: S3_BACKEND_ID, label: "S3" },
-];
+const TABS = storageTabs("Local ZIP (.nuocad)");
 
 /** Where a design of this name goes unless the user types another path: in a cloud folder, and in a repository. */
 const cloudPathFor = (name: string) => `/${name || "Untitled"}.nuocad`;
@@ -87,7 +69,7 @@ export function SaveDialog() {
   const designs = useStore((s) => s.designs);
 
   const previewRef = useRef<PreviewViewportHandle>(null);
-  const [tab, setTab] = useState<TargetTab>(OPFS_BACKEND_ID);
+  const [tab, setTab] = useState<StorageTab>(OPFS_BACKEND_ID);
   const [name, setName] = useState(doc.name || "Untitled");
   const [opfsFormat, setOpfsFormat] = useState<"directory" | "zip">("directory");
   const [busy, setBusy] = useState(false);
@@ -126,7 +108,7 @@ export function SaveDialog() {
     setCloudPath(cloudPathFor(doc.name));
     setError(null);
     setConflict(null);
-    if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as TargetTab);
+    if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as StorageTab);
   }, [open, doc.name, activeBackend]);
   // A place found taken was asked for the design open then: Force Overwrite must not write another one there.
   useEffect(() => setConflict(null), [designs]);

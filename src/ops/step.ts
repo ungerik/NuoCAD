@@ -301,7 +301,7 @@ export interface StepText {
   readonly named: ReadonlyMap<number, string>;
   /** Each PRODUCT's name, in the file's order. */
   readonly products: readonly string[];
-  /** The instances the file's colours are read from (stepPaint), by entity number, in the file's order: its styles and
+  /** The instances the file's colours are read from (stepPaints), by entity number, in the file's order: its styles and
    *  colours, and the solids', shells' and faces' lists that place a face; none when the file styles nothing. */
   readonly styling?: ReadonlyMap<number, StepInstance>;
   /** The file's top product: its one product, or the one product an assembly places no other in (no
@@ -320,7 +320,7 @@ export interface StepProduct {
   readonly partNumber?: string;
 }
 
-/** An instance of the file as stepPaint reads it: its type, and its text from its number to its closing parenthesis. */
+/** An instance of the file as stepPaints reads it: its type, and its text from its number to its closing parenthesis. */
 export interface StepInstance {
   readonly type: string;
   readonly text: string;
@@ -455,7 +455,7 @@ export function readStepText(bytes: Uint8Array): StepText {
   return { solidNames: solids.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), root: rootProduct(productData, formations, definitions, placed, partNumbers), ...(styling.size ? { styling } : {}) };
 }
 
-/** A parameter of an instance as stepPaint reads it: a reference `#n`, a string (its text between the quotes, unread), a
+/** A parameter of an instance as stepPaints reads it: a reference `#n`, a string (its text between the quotes, unread), a
  *  number, a list, a typed value `NAME(…)`, an enumeration `.NAME.`; `$` and `*` are null. */
 type StepParam = { readonly ref: number } | { readonly str: string } | { readonly enumeration: string } | number | null | readonly StepParam[] | { readonly typed: string; readonly args: readonly StepParam[] };
 
@@ -728,7 +728,7 @@ export interface StepShapeFaces {
 }
 
 /**
- * What the file paints each of `shapes` with, in their order (stepPaint). The kernel's reader makes a body of each shell of
+ * What the file paints each of `shapes` with, in their order. The kernel's reader makes a body of each shell of
  * a surface model, all with the model's number: the k-th of them takes the model's k-th shell's faces. A face is found by
  * its place in its solid's shells, the order the kernel's reader keeps: where the file lists another number of faces than
  * the body has (the reader healed or split some), no face is painted. A file whose styles cannot be read paints nothing.
@@ -755,11 +755,6 @@ export function stepPaints(t: StepText, shapes: readonly StepShapeFaces[]): (Ste
     // Colours are a dressing: a file whose styles break the reader still brings its shapes in.
     return shapes.map(() => null);
   }
-}
-
-/** What the file paints the one shape of `entity` with, of `faceCount` faces (stepPaints). */
-export function stepPaint(t: StepText, entity: number | null, faceCount: number): StepPaint | null {
-  return stepPaints(t, [{ entity, faceCount }])[0]!;
 }
 
 /** What one body of an export is called and the looks it shows, by name: its own (absent: none) and its faces' by index. */

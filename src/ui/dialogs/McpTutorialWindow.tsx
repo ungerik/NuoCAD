@@ -4,9 +4,10 @@
 // 'none'` CSP while keeping interactive client tabs, code copy buttons, TOC navigation, and Download HTML.
 
 import { Download } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Button } from "../components/ui/button.js";
 import { closeMcpTutorial, downloadMcpTutorial, useMcpTutorial } from "../mcpTutorial";
+import { modalKeys, useModalBackdrop } from "./modal";
 
 async function copyCode(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -51,25 +52,16 @@ function activateTab(group: Element, index: number): void {
 
 export function McpTutorialWindow() {
   const { open, view } = useMcpTutorial();
-  const backdrop = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const own = backdrop.current;
-    if (!open || !own?.parentElement) return;
-    const before = document.activeElement;
-    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
-    for (const c of others) c.setAttribute("inert", "");
+  const backdrop = useModalBackdrop(open, () => {
     close.current?.focus();
-    const key = (e: KeyboardEvent) => {
+    return modalKeys((e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        e.stopPropagation();
         closeMcpTutorial();
-        return;
-      }
-      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         const tabBtn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[role="tab"]');
         const group = tabBtn?.closest("[data-tabs]");
         if (tabBtn && group) {
@@ -77,23 +69,14 @@ export function McpTutorialWindow() {
           const current = buttons.indexOf(tabBtn);
           if (current >= 0) {
             e.preventDefault();
-            e.stopPropagation();
             const next = (current + (e.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length;
             activateTab(group, next);
             buttons[next]?.focus();
-            return;
           }
         }
       }
-      e.stopPropagation();
-    };
-    addEventListener("keydown", key, true);
-    return () => {
-      removeEventListener("keydown", key, true);
-      for (const c of others) c.removeAttribute("inert");
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
-    };
-  }, [open]);
+    });
+  });
 
   if (!open || !view) return null;
   const dialogLabel = `MCP Tutorial (${view.edition === "electron" ? "Electron" : "Web"})`;

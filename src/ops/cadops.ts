@@ -18,7 +18,7 @@
 // (ExtrudeParams) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same licence): their checks and refusals' wording.
 
 import { GONE, nearestId } from "./ids.js";
-import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
+import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, type ExportDxfParams } from "./dxfops.js";
 import { insertGeometryError, type InsertGeometryParams } from "../sketch/insertGeometry.js";
 import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
@@ -54,8 +54,8 @@ import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstrain
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, namesTargets, type FeatureFrame } from "./featureBodies.js";
 import { bodiesOwner, FEATURE_KEYS } from "../log/stepOrder.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
-import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
+import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
 import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
@@ -68,15 +68,15 @@ import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
 import { DesignStates } from "./designState.js";
 import { badParams, clip, conflict, designNotBuilt, disabled, evaluationFailed, fail, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
-import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./projectedGeometry.js";
+import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./projectedGeometry.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { bodyDatum, changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName, withBodyDatum } from "./bodyMotion.js";
 import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand, withNamedAxis } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
-import { extentOf, isPlaneCommand, parsePlaneAxis, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefOf, sketchAxis, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
+import { extentOf, isPlaneCommand, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefOf, sketchAxis, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { autoParamsError, constructMethods, constructRefKeys, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type ConstructMethods, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
-import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
+import { LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
 import { namesFaces, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, type SolidChamferParams } from "./chamfer.js";
@@ -121,13 +121,14 @@ import { extensionSchema, parameterRefused, parameterReply, retractedSteps, step
 import { definition, evaluate, kindOf, references, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
-import { isSectionStep, planeRows, type KeptSection, type SectionPlane, type SectionState } from "./section.js";
+import { isSectionStep, planeRows, type KeptSection, type SectionState } from "./section.js";
 import { planeNamed, sectionCall, type SectionPlanes, type SectionReply } from "./sectionCalls.js";
 import { SectionHistory, type SectionStepView } from "./sectionHistory.js";
 import type { SectionListResult, SectionMeasured } from "./commands/inspect.section.js";
 import { isSectionCommand, SECTION_KEYS, SECTION_PARAMS, type SectionCommand, type SectionMeasureParams } from "./section-params.js";
 import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
-import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, requirementCounts, requirementRow, requirementsGate, unmetRequirements, loosens, nameOfMaker, type ContactInfo, type RequirementRow, type RequirementVerdict, type UnmetRequirement } from "./requirements.js";
+import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, requirementCounts, requirementRow, loosens, nameOfMaker, type ContactInfo, type RequirementRow, type RequirementVerdict, type UnmetRequirement } from "./requirements.js";
+import { exportGate } from "./exportGate.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fillOutline, freeCanvasName, originPlaneName, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type Asset } from "./assets.js";
@@ -139,17 +140,17 @@ import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 import { componentInstances, componentNameOf as componentNameIn, componentWorld, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, rebasePaths, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, MAX_PLACEMENT_DEPTH, mulMat, orthogonalityError, orthonormalised, placeFrame, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
 import { MAX_COMPONENT_NAME as MAX_COMPONENT_NAME_CHARS } from "./components.js";
-import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
+import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentView } from "./components.js";
 import type { ComponentListParams, ComponentListResult } from "./commands/component.list.js";
 import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
 import { MATERIAL_KEYS, MATERIAL_LEFT_OUT, MATERIAL_PARAMS } from "./material-params.js";
 import { materialCall, type MaterialResult } from "./materialops.js";
-import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, gramsOf, isMaterialStep, materialOf, weightOfBody, type MaterialRef, type MaterialStep } from "./materials.js";
-import { applyAppearanceStep, cloneAppearances, designGivesLook, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
+import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, isMaterialStep, materialOf, weightOfBody, type MaterialRef, type MaterialStep } from "./materials.js";
+import { applyAppearanceStep, cloneAppearances, designGivesLook, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
 import { MAX_FIT_POINTS, MIN_CONTROL_POINTS, type WireExact } from "../sketch/wireGeom.js";
-import { isPointWire, NEEDS_3D, wireById, wiresOf, type SketchWire, type WireConstraint } from "../sketch/wire.js";
+import { isPointWire, NEEDS_3D, wireById, wiresOf, type WireConstraint } from "../sketch/wire.js";
 import { spatialParamsError } from "../sketch/spatialMove.js";
 
 /** The commands that draw 3D curves: available only in a sketch with 3D on (upstream in_sketch_3d). */
@@ -5979,18 +5980,14 @@ export class DesignOps implements CadOps {
     if (params != null && (typeof params !== "object" || Array.isArray(params))) return fail(badParams("sketch.export_dxf", "/", "an object of named parameters", params));
     const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
     if (!opts.ok) return opts;
-    // The steps' statuses and intents only: getState would deep-copy every step and measure every body.
-    const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
-    const gate = exportGateError(this.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })));
-    if (gate) return fail(gate);
-    const unmet = requirementsGate("sketch.export_dxf", this.state.requirements, (params as { proceed?: unknown } | undefined)?.proceed === true);
-    if (unmet) return fail(unmet);
+    // The replay's state as it is: getState would deep-copy every step and measure every body.
+    const gate = exportGate("sketch.export_dxf", { state: this.state, folded: this.folded }, (params as { proceed?: unknown } | undefined)?.proceed === true);
+    if (!gate.ok) return gate;
     const id = params?.sketch == null ? this.state.openSketch : this.sketchByKey(params.sketch);
     const view = id ? this.sketches().find((k) => k.stepId === id) : undefined;
     if (!view) return fail(badParams("sketch.export_dxf", "/sketch", params?.sketch == null ? "a sketch's step id or name (no sketch is open)" : "a sketch on the path: its sketch.create step id or its name", params?.sketch));
     const r = exportDxf({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }, opts.value);
-    const went = unmetRequirements(this.state.requirements);
-    return r.ok && went.length ? ok({ ...r.value, requirements_unmet: went }) : r;
+    return r.ok ? ok({ ...r.value, ...gate.value }) : r;
   }
 
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -10301,7 +10298,6 @@ export class DesignOps implements CadOps {
     // A pipe's, a sweep's or a coil's Target Bodies and name are checked as an extrude's are: a target no body holds, or one made
     // after the step, and a name another body holds would land and then fail the step on replay, its body gone.
     if (command === "solid.pipe" || command === "solid.sweep" || command === "solid.coil" || WALL_COMMANDS.has(command) || PRIMITIVES.has(command)) {
-      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       const targets = this.amendTargetsError(stepId, params, merged);
       if (targets) return targets;
@@ -10371,7 +10367,6 @@ export class DesignOps implements CadOps {
       }
     }
     if (command === "solid.hole") {
-      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if (typeof merged["sketch"] === "string") {
         const sketch = this.sketchByKey(merged["sketch"], stepComp) ?? merged["sketch"];
         const sketchChanged = "sketch" in params && sketch !== current["sketch"];
@@ -10837,7 +10832,6 @@ export class DesignOps implements CadOps {
       if (numbered) return fail(numbered);
       named = { [kind]: { step: ref.step, role: hit.role } };
     }
-    const refKind = "face" in named ? "face" : "vertex" in named ? "vertex" : null;
     const ref = (named["face"] ?? named["vertex"]) as EntityRef | undefined;
     if (before !== undefined && ref) {
       const order = this.folded.steps.map((s) => s.stepId);
@@ -11885,13 +11879,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
   "solid.pipe": {
     path_body: "absent: a pipe along a body's edges is not ported yet; give path_sketch and path",
     path_edges: "absent: a pipe along a body's edges is not ported yet; give path_sketch and path",
-    keep_removed: "absent: a cut that also keeps the material it removes as bodies is not ported yet",
-    new_component: "absent: operation new_component is not ported yet; make the component first (component.create)",
-    component_name: "absent: operation new_component is not ported yet; make the component first (component.create)",
-    all_bodies_touched: "absent: a join, cut or intersect applies to targets, or with none to every body before it",
-    body_name: "absent: give the new body's name as name",
-    body_names: "absent: give the new body's name as name",
-    participants: "absent: use targets to limit which bodies a join, cut or intersect applies to",
+    ...TOOL_REFUSED_KEYS,
   },
   "solid.coil": COIL_REFUSED_KEYS,
   "solid.rib": RIB_REFUSED_KEYS,
@@ -11909,13 +11897,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
     rails: "absent: guide rails are not ported yet",
     rail_fit: "absent: guide rails are not ported yet",
     whole_curves: "absent: NuoCAD keeps a wall per profile piece (upstream's whole_curves face merging is not ported yet)",
-    keep_removed: "absent: a cut that also keeps the material it removes as bodies is not ported yet",
-    new_component: "absent: operation new_component is not ported yet; make the component first (component.create)",
-    component_name: "absent: operation new_component is not ported yet; make the component first (component.create)",
-    all_bodies_touched: "absent: a join, cut or intersect applies to targets, or with none to every body before it",
-    body_name: "absent: give the new body's name as name",
-    body_names: "absent: give the new body's name as name",
-    participants: "absent: use targets to limit which bodies a join, cut or intersect applies to",
+    ...TOOL_REFUSED_KEYS,
   },
   "solid.revolve": {
     face: "absent: a revolve turns a sketch's profiles (a body's flat face as the profile is not ported yet; sketch on the face and project its edges)",

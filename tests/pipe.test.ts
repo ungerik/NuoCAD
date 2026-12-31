@@ -303,10 +303,6 @@ describe("solid.pipe refuses what crosses itself", () => {
     return ["w1", "w2", "w3"];
   };
   const length = 80 + 15 * Math.PI;
-  const lines = (...points: [number, number, number][]): Bend => (ops) => {
-    must(ops.sketch.line3d({ points }, meta(ops, "the legs")));
-    return points.slice(1).map((_, i) => `w${i + 1}`);
-  };
   /** A route in a 3D sketch, and a pipe along it. */
   const piped = (route: Bend, params: Record<string, unknown>, before?: (ops: DesignOps) => unknown) => {
     const ops = new DesignOps(kernel, solver);

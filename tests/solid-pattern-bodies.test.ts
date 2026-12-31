@@ -466,7 +466,7 @@ describe("a pattern in a component", () => {
   });
 
   it("goes with it when the part is mirrored, moved to another part or deleted", () => {
-    const { ops, part: arm, pattern } = part();
+    const { ops, pattern } = part();
     run(ops, "component.activate", { component: "root" });
     const twin = run(ops, "component.mirror", { components: ["Arm"], plane: "YZ", as: "opposite_hand" });
     expect(twin.evaluation.status).toBe("ok");

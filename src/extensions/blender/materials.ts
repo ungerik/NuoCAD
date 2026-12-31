@@ -338,7 +338,7 @@ export class MaterialReader {
       return { ...(a.image ? a : b.image ? b : {}), ...(a.layer !== undefined ? { layer: a.layer } : b.layer !== undefined ? { layer: b.layer } : {}), value };
     }
     if (!loaded(a) && !loaded(b)) {
-      const own = [(x: number, y: number) => y, (x: number, y: number) => x + y, (x: number, y: number) => x * y, (x: number, y: number) => x - y, (x: number, y: number) => 1 - (1 - x) * (1 - y)][blend];
+      const own = [(_x: number, y: number) => y, (x: number, y: number) => x + y, (x: number, y: number) => x * y, (x: number, y: number) => x - y, (x: number, y: number) => 1 - (1 - x) * (1 - y)][blend];
       return { value: pair((x, y) => Math.max(0, x * (1 - t) + t * (own ? own(x, y) : y))) };
     }
     this.notes.add("a mix of images is the main one alone");

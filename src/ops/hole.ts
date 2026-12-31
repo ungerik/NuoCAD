@@ -35,9 +35,6 @@ export const DEFAULT_TIP_ANGLE_DEG = 118;
 /** Default countersink included angle (degrees). */
 export const DEFAULT_CS_ANGLE_DEG = 90;
 
-/** Supported clearance fit words (close/normal/loose plus ISO 273 older names fine/medium/coarse). */
-export const CLEARANCE_FITS = ["close", "normal", "loose", "fine", "medium", "coarse"] as const;
-
 export type ClearanceFit = "close" | "normal" | "loose";
 export type HoleType = "simple" | "drilled" | "counterbore" | "countersink";
 export type ScrewHeadStandard = "ISO 4762" | "ISO 7380-1" | "ISO 10642";

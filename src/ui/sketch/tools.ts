@@ -11,7 +11,7 @@ import { create } from "zustand";
 import type { OpResult, SketchView } from "../../ops/cadops";
 import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation, SKETCH_EDIT_KEYS } from "../../ops/sketchops";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
-import { arcAngles, axisDir, centerOf, curveEnds, isAngle, radiusOf, type LinearAxis, type SketchModel, type SketchConstraint, resolvePoint } from "../../sketch/model";
+import { axisDir, centerOf, curveEnds, isAngle, radiusOf, type LinearAxis, type SketchModel, type SketchConstraint, resolvePoint } from "../../sketch/model";
 import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";

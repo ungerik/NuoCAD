@@ -3,7 +3,7 @@
 // curves and constraints name points and curves by their place in the lists (crates/sketch/src/model.rs at 0b976da3);
 // here they are named by id, as NuoCAD's are. A pure translation: ./convert.ts runs the commands.
 
-import type { InsertedConstraint, InsertedCurve, InsertedPoint } from "../sketch/insertGeometry.js";
+import type { InsertedConstraint, InsertedCurve } from "../sketch/insertGeometry.js";
 import type { Vec2 } from "../kernel/types.js";
 import { isObject, objects, text, type Json } from "./file.js";
 import { isSet } from "./reads.js";

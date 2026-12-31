@@ -13,7 +13,7 @@ import type { CanvasView } from "../src/ops/canvas";
 import { toWorld } from "../src/geom/frame";
 import { ComputeError } from "../src/compute/errors";
 import type { ComputeHost, ComputeTask, Progress, RunOptions, SvgVectorizeOutput } from "../src/compute/types";
-import { apply, imageToModel, MODEL_VIEW_SIDE, padGeometry } from "../src/compute/unlimitedSvg";
+import { apply, MODEL_VIEW_SIDE, padGeometry } from "../src/compute/unlimitedSvg";
 import { canvasById, canvasMenuItems } from "../src/ui/canvasActions";
 import { COMPUTE_KEY, computeSettings, computeUnready, DEFAULT_COMPUTE, parseComputeSettings, setComputeEnv, setComputeSettings, testConnection, useCompute } from "../src/ui/compute";
 import { ComputePage } from "../src/ui/dialogs/ComputePage";
@@ -26,6 +26,7 @@ import { useStore } from "../src/ui/store";
 import { recorder } from "../src/ui/track";
 import { planeOf, setImagePreparer, setVectorizeHost, useVectorize, vectorizeCanvas } from "../src/ui/vectorize";
 import { connected, mutated } from "./ui-support";
+import { imageToModel } from "./unlimited-svg-support";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

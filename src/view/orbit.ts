@@ -89,25 +89,6 @@ export function isValid(c: OrbitCamera): boolean {
   return finite3(c.target) && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(rollOf(c)) && Number.isFinite(c.distance) && c.distance > 0;
 }
 
-/** Where `p` lies from the target along the camera's right, up and back axes (camera.rs frame_coords). */
-export function frameCoords(c: OrbitCamera, p: V3): V3 {
-  const { right, up, back: b } = axes(c);
-  const d = sub(p, c.target);
-  return [dot(d, right), dot(d, up), dot(d, b)];
-}
-
-/** The camera moved so `p` lies at `coords` (from frameCoords) in its frame: with the distance unchanged, `p` is where it
- *  was on screen (camera.rs place). */
-export function place(c: OrbitCamera, p: V3, coords: V3): OrbitCamera {
-  const { right, up, back: b } = axes(c);
-  return { ...c, target: sub(p, add(add(scale(right, coords[0]), up, coords[1]), b, coords[2])) };
-}
-
-/** The picture turned about the line of sight (camera.rs roll_by): positive turns the model clockwise on screen. */
-export function rollBy(c: OrbitCamera, radians: number): OrbitCamera {
-  return Number.isFinite(radians) ? { ...c, roll: (rollOf(c) + radians) % TAU } : c;
-}
-
 /** The same camera turned so its screen right and back are `right` and `back` (world directions; camera.rs with_frame).
  *  Straight up or down the heading is kept and roll carries the turn. Null when the frame gives no finite angles. */
 export function withFrame(c: OrbitCamera, right: V3, backDir: V3): OrbitCamera | null {
@@ -314,12 +295,6 @@ export function orbitUnrolling(c: OrbitCamera, dx: number, dy: number): OrbitCam
   const s = Math.sin(roll), k = Math.cos(roll);
   const unroll = Math.min((Math.hypot(dx, dy) * Math.PI) / UNROLL_TRAVEL, Math.abs(roll));
   return { ...orbit(c, dx * k + dy * s, dy * k - dx * s), roll: roll - Math.sign(roll) * unroll };
-}
-
-/** An orbit step about `pivot` (camera.rs orbit_about): the camera turns rigidly about it, so the pivot keeps its place
- *  on screen, in perspective as in parallel views. `step` is the orbit style (`orbit` by default). */
-export function orbitAbout(c: OrbitCamera, dx: number, dy: number, pivot: V3, step: (c: OrbitCamera, dx: number, dy: number) => OrbitCamera = orbit): OrbitCamera {
-  return place(step(c, dx, dy), pivot, frameCoords(c, pivot));
 }
 
 /** Frames a bounding box, keeping the orientation (viewport_layout.rs:82-138, simplified to the whole viewport). */

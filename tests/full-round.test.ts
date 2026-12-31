@@ -104,7 +104,7 @@ describe("solid.fillet type full_round", () => {
 
   it("refuses other faces and any size without changing the bar", () => {
     const { ops, faces, top } = bar();
-    const [side, end, far] = faces as [EntityRef, EntityRef, EntityRef];
+    const [side, end] = faces as [EntityRef, EntityRef, EntityRef];
     for (const params of [
       { type: "full_round", faces: [side, end] },
       { type: "full_round", faces: [side, end, side] },

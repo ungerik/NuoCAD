@@ -8,7 +8,6 @@ import { initSketchSolver } from "../src/sketch/load-solver.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { DesignOps, loadableCommands, loadedParamsError, type Meta, type OpResult } from "../src/ops/cadops.js";
 import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
-import type { ReplayState } from "../src/ops/replay.js";
 import type { ToolContext } from "../src/mcp/context.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { gateFromEnvironment } from "./kernel-gate/switch.js";

@@ -5,7 +5,6 @@
 
 import { describe, expect, it } from "vitest";
 import { isMeshBody, meshBody } from "../src/kernel/meshbody.js";
-import { KernelFailure } from "../src/kernel/types.js";
 import { weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
 import { kernelFailure, kernel } from "./support.js";
 

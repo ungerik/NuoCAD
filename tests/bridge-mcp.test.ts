@@ -19,7 +19,7 @@ import { LONG_CALL_TOOLS } from "../src/mcp/longCalls.js";
 import { uiTools } from "../src/mcp/ui.js";
 import { userTools } from "../src/mcp/user.js";
 import { viewTools } from "../src/mcp/view.js";
-import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, description, structured, tab, text } from "./bridge-support.js";
+import { agent, bridge, cad, cleanUp, closers, description, structured, tab, text } from "./bridge-support.js";
 
 afterEach(cleanUp);
 

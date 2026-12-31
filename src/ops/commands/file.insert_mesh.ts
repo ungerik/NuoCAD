@@ -29,7 +29,7 @@ import { BuildRefused, BUILDER_RESULT, defineCommand, type GeneratedStep } from 
 import { badParams } from "../errors.js";
 import { meshAssetFormat } from "../assets.js";
 import { importedName, MAX_GENERATED_STEPS_IMPORT, uniqueBodyNames } from "../step.js";
-import { nullable, number, object, oneOf, optional, text, type Infer } from "../schema.js";
+import { nullable, number, object, oneOf, optional, text } from "../schema.js";
 import { MAX_MESH_GAP } from "../../mesh/import.js";
 
 const ID = "file.insert_mesh";
@@ -49,8 +49,6 @@ const params = object({
     by: optional(text(200, "the extension that read it, with its version")),
   }, "what the asset was made from, when it was converted from another file; a note that changes nothing built (the app and the MCP server give it)"))),
 });
-
-export type InsertMeshParams = Infer<typeof params>;
 
 export const fileInsertMesh = defineCommand({
   id: ID,

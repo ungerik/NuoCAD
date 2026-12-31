@@ -11,14 +11,10 @@ import {
   cross,
   DEFAULT_CAMERA,
   dot,
-  eye,
-  frameCoords,
   interpolate,
   orbit,
-  orbitAbout,
   orbitUnlimited,
   orbitUnrolling,
-  rollBy,
   rollOf,
   rotateInView,
   sub,
@@ -40,6 +36,11 @@ const HALF = PI / 2;
 const K = 0.008;
 const dist = (a: V3, b: V3) => Math.hypot(...sub(a, b));
 const near = (a: V3, b: V3, tol = 1e-9) => dist(a, b) < tol;
+/** Where `p` lies from the target along the camera's right, up and back axes (camera.rs frame_coords). */
+const frameCoords = (c: OrbitCamera, p: V3): V3 => {
+  const { right, up, back: b } = axes(c), d = sub(p, c.target);
+  return [dot(d, right), dot(d, up), dot(d, b)];
+};
 const cam = (o: Partial<OrbitCamera>): OrbitCamera => ({ ...DEFAULT_CAMERA, ...o });
 /** The Navigation preferences at upstream's defaults, with `o` on top. */
 const nav = (o: Partial<OrbitPrefs> = {}): OrbitPrefs => ({ free_orbit: false, arcball_orbit: false, arcball_sensitivity: 2, free_orbit_upright: false, upright_orbit_unrolls: true, ...o });
@@ -102,7 +103,7 @@ describe("roll and the screen-axis rotation (camera.rs)", () => {
     expect(rollOf(front)).toBe(0);
     syncCamera(front);
     expect(project([1, 0, 0]).y).toBeCloseTo(300, 6);
-    syncCamera(rollBy(front, HALF));
+    syncCamera({ ...front, roll: HALF });
     const p = project([1, 0, 0]);
     expect(p.x).toBeCloseTo(400, 6);
     expect(p.y).toBeGreaterThan(300);
@@ -113,26 +114,6 @@ describe("roll and the screen-axis rotation (camera.rs)", () => {
     expect(eventShapeOk(event({ ...old, roll: 2.5 }))).toBe(true);
     expect(eventShapeOk(event({ ...old, roll: "x" }))).toBe(false);
     expect(eventShapeOk(event({ ...old, roll: 1e9 }))).toBe(false);
-  });
-
-  // Value: protects=camera.rs orbit_about_keeps_the_pivot_on_screen, in both projections and rolled; fails_when=the pivot
-  // drifts on screen as the view turns about it; why_new=orbit_about is new; seam=view.ts project; no_claim=an orbit
-  // point preference (NuoCAD turns about the view's centre).
-  it("keeps the pivot on screen when it orbits about it", () => {
-    Object.assign(view, { width: 800, height: 600 });
-    const pivot: V3 = [12, -7, 9];
-    for (const perspective of [false, true]) {
-      for (const roll of [0, 0.4]) {
-        let c = cam({ target: [3, 4, -2], distance: 150, yaw: 0.3, pitch: 0.5, roll, perspective, ...(perspective ? { fov: 0.6 } : {}) });
-        syncCamera(c);
-        const before = project(pivot);
-        for (let i = 0; i < 10; i++) c = orbitAbout(c, 25, -12, pivot);
-        syncCamera(c);
-        const after = project(pivot);
-        expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeLessThan(1e-6);
-        expect(dist(eye(c), pivot)).toBeGreaterThan(1);
-      }
-    }
   });
 
   // Value: protects=camera.rs horizontal_orbit_follows_the_cursor and upstream's turntable sign (yaw + dx): dragging right

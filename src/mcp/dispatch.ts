@@ -8,10 +8,6 @@ import { callTool, listTools, type Tool, type ToolResult } from "./tool.js";
 import { toBase64 } from "../util/base64.js";
 import { isRecord } from "../util/json.js";
 
-/** The requests answered here, by their MCP method names. */
-export const MCP_METHODS = ["tools/list", "tools/call", "resources/list", "resources/templates/list", "resources/read"] as const;
-export type McpMethod = (typeof MCP_METHODS)[number];
-
 /** A request refused as MCP refuses one (an unknown resource, a missing parameter): its JSON-RPC error code. */
 export class McpRequestError extends Error {
   constructor(

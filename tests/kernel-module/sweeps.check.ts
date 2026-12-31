@@ -2,7 +2,7 @@
 // where the faces came from.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { KernelFailure, type Body, type Frame, type GeometryKernel, type Profile, type ProfileLoop, type Vec3 } from "../../src/kernel/types.js";
+import { KernelFailure, type Body, type Frame, type GeometryKernel, type ProfileLoop, type Vec3 } from "../../src/kernel/types.js";
 import { FLAT, plate } from "./exercise.js";
 import { failureOf, openModule } from "./module.js";
 
@@ -91,7 +91,6 @@ describe("a sweep given what it cannot take", () => {
   const up = { pieces: [{ kind: "line", from: [10, 0, 0], to: [10, 0, 20], curveId: "p" }] } as const;
   const Z = { origin: [0, 0, 0], direction: [0, 0, 1] } as const, Y = { origin: [0, 0], direction: [0, 1] } as const;
   const wall = { origin: [0, 0, 0], axis: [0, 1, 0], radius: 20 } as const;
-  const profile: Profile = { outer: disc(10, 1), holes: [], area: Math.PI };
   const on = (x: number, holes = 0) => ({ frame: { ...FLAT, origin: [0, 0, x] as Vec3 }, profile: plate(10, 10, Array.from({ length: holes }, () => [5, 5, 1])) });
   type Call = (k: Pick<GeometryKernel, "sweep" | "sweepPath" | "screwSweep" | "revolve" | "revolveProfiles" | "loftProfiles" | "wrap" | "extrude" | "measure">) => { readonly body: Body };
   const refusal = (k: Parameters<Call>[0], call: Call) => {

@@ -4,8 +4,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  cycles, definition, describe as describeValue, evaluate, evaluateAs, evaluateCount, evaluateParams, FUNCTIONS, isBareNumber,
-  isLiteral, kindFromUnit, KINDS, kindOf, defaultUnit, paramEdges, paramNameProblem, references, renameReference, reservedKind,
+  cycles, definition, describe as describeValue, evaluate, evaluateAs, evaluateCount, evaluateParams, FUNCTIONS,
+  kindFromUnit, KINDS, kindOf, defaultUnit, paramNameProblem, references, renameReferences, reservedKind,
   roundReported, toKind, unitInfo, unitProblem, UNITS, valueInUnit, valueOfKind, withoutFormulaMarker,
   thousandsSeparator, typedProblem,
   type Kind, type Lookup, type ParamDef, type Value,
@@ -15,6 +15,8 @@ const length = (mm: number): Value => valueOfKind("length", mm);
 const angle = (deg: number): Value => valueOfKind("angle", deg);
 const mass = (g: number): Value => valueOfKind("mass", g);
 const num = (x: number): Value => valueOfKind("unitless", x);
+
+const renameReference = (expr: string, from: string, to: string) => renameReferences(expr, (n) => (n === from ? to : null));
 
 const unknown: Lookup = (n) => ({ error: `unknown ${n}` });
 const none: Lookup = () => ({ error: "no parameters" });
@@ -147,8 +149,6 @@ describe("evaluation", () => {
     expect(val("max（１，２）", "unitless")).toBe(2);
     expect(val("２　１／８ in", "length")).toBe(2.125 * 25.4);
     expect(Math.abs(val("１e３ mm", "length") - 1000)).toBeLessThan(1e-9);
-    expect(isBareNumber("－１２．５")).toBe(true);
-    expect(isLiteral("１２．５ mm")).toBe(true);
     // Names and units keep their rules: full-width letters are no unit, and a full-width digit in a name stays the
     // name's, kept as typed when the expression is renamed.
     expect(ev("５ ｍｍ", "length").ok).toBe(false);
@@ -519,7 +519,6 @@ describe("evaluation", () => {
     near("7.85 g/cm^3 * (10 mm)^3", "mass", 7.85);
     near("7.85 g/cm³ * 1 cm³", "mass", 7.85);
     expect(describeValue(value("7.85 g/cm³", unknown))).toBe("a value in length^-3·mass");
-    expect(isLiteral("50 g") && isLiteral("-2 m²") && !isBareNumber("50 g")).toBe(true);
     expect(references("2 g + kg * lb + g2")).toEqual(["g2"]);
     expect(Math.abs(valueInUnit(mass(500), "kg") - 0.5)).toBeLessThan(1e-12);
     expect(Math.abs(valueInUnit(mass(453.592_37), "lb") - 1)).toBeLessThan(1e-12);
@@ -652,7 +651,6 @@ describe("evaluation", () => {
       for (const k of KINDS) evaluateAs(s, k, look);
       references(s);
       renameReference(s, "width", "w2");
-      isLiteral(s);
     }
   });
 });
@@ -795,25 +793,19 @@ describe("parameters", () => {
     expect(some.errors.has("nosuch")).toBe(false);
   });
 
-  it("finds the parameters of loops and the edges between parameters", () => {
+  it("finds the parameters of loops", () => {
     const defs = [def("b", "a * 2", "mm"), def("a", "10 mm", "mm"), def("x", "y", "mm"), def("y", "z + 1", "mm"), def("z", "x", "mm"), def("s", "s", "mm"), def("t", "x", "mm")];
     expect(cycles(defs)).toEqual(new Set(["x", "y", "z", "s"]));
-    expect(paramEdges(defs)).toEqual([["b", "a"], ["x", "y"], ["y", "z"], ["z", "x"], ["s", "s"], ["t", "x"]]);
     const long = Array.from({ length: 20_000 }, (_, i) => def(`p${i}`, `p${(i + 1) % 20_000}`, "mm"));
     expect(cycles(long).size).toBe(20_000);
     expect(cycles(long.slice(0, -1)).size).toBe(0);
   });
 });
 
-describe("names, literals and renames", () => {
-  it("renames references and tells literals", () => {
+describe("names and renames", () => {
+  it("renames references and takes the formula marker off", () => {
     expect(renameReference("width*2 + widths + width(1) + sin(width)", "width", "w")).toBe("w*2 + widths + width(1) + sin(w)");
     expect(renameReference("10 mm", "mm", "x")).toBe("10 mm");
-    expect(isLiteral("20") && isLiteral("-1.5 in") && isLiteral("3 deg")).toBe(true);
-    expect(isLiteral("d1") || isLiteral("2 * 3") || isLiteral("2 width")).toBe(false);
-    expect(isBareNumber(" -1.5 ") && isBareNumber("+2") && !isBareNumber("20 mm") && !isBareNumber("(2)")).toBe(true);
-    // A leading `=` only marks a formula: `=5` is the bare number `5`, not `==5`.
-    expect(isBareNumber("=5") && isBareNumber(" = -1.5") && !isBareNumber("=5 mm") && !isBareNumber("==5") && !isBareNumber("=d3")).toBe(true);
     expect([withoutFormulaMarker("=w / 2"), withoutFormulaMarker("  =w"), withoutFormulaMarker(" w")]).toEqual(["w / 2", "w", " w"]);
   });
 
@@ -876,7 +868,6 @@ describe("names, literals and renames", () => {
     expect(references("w = 3")).toEqual([]);
     expect(renameReference("w = a * 2", "a", "len")).toBe("w = len * 2");
     expect(renameReference("a = a * 2", "a", "len")).toBe("a = len * 2");
-    expect(isLiteral("w = 20") || isBareNumber("w = 20")).toBe(false);
     expect(err("w = w", "length", lookup)).toContain("unknown parameter `w`");
     expect(err("w =", "length", lookup)).toContain("`w =` needs a value after the `=`");
     for (const bad of ["w = = 3", "2 = 3", "w == 3", "w = 3 = 4", "= 5 ="]) expect(ev(bad, "length", lookup).ok, bad).toBe(false);

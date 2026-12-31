@@ -8,7 +8,6 @@ import type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition } fr
 export const DEFAULT_THEME_ID = "nuocad" as const;
 
 export const BUILT_IN_THEME_IDS = ["nuocad", "neutral", "grove", "ocean", "ember", "iris"] as const;
-export type BuiltInThemeId = (typeof BUILT_IN_THEME_IDS)[number];
 
 export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
   "system",

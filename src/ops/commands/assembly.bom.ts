@@ -49,7 +49,6 @@ export const assemblyBomResult = object({
   text: optional(string("the file's text: CSV columns item, part_number, description, revision, count, definition, material, quantity, finish, and mass_g with mass; or JSON {rows, total_occurrences, total_mass_g with mass}")),
 });
 
-export type AssemblyBomParams = Infer<typeof assemblyBomParams>;
 export type AssemblyBomResult = Infer<typeof assemblyBomResult>;
 
 function refused(pointer: string, reason: string): { ok: false; error: ErrorBase } {

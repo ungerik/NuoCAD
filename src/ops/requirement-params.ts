@@ -106,8 +106,6 @@ export const unmetRow = object({
 export const requirementListParams = object({ history: optional(nullable(flag("each requirement's amends that loosened it, with their reasons"))) });
 export const contactListParams = object({});
 
-export type ClearanceRequirementParams = Infer<typeof clearanceParams>;
-export type NoOverlapRequirementParams = Infer<typeof noOverlapParams>;
 export type FaceRef = Infer<typeof faceRef>;
 
 export const REQUIREMENT_PARAMS = {
@@ -116,7 +114,6 @@ export const REQUIREMENT_PARAMS = {
   "requirement.rationale": rationaleParams,
 } as const;
 export type RequirementCommand = keyof typeof REQUIREMENT_PARAMS;
-export const REQUIREMENT_COMMANDS = Object.keys(REQUIREMENT_PARAMS) as RequirementCommand[];
 export const isRequirementCommand = (id: string): id is RequirementCommand => id in REQUIREMENT_PARAMS;
 
 export const CONTACT_PARAMS = {

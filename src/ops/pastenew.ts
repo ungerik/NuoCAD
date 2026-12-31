@@ -8,7 +8,7 @@
 import { makerStep } from "./roles.js";
 import { EDGE_BLENDS } from "./edgeRefs.js";
 import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
-import type { Body, Topology, Vec3 } from "../kernel/types.js";
+import type { Body, Vec3 } from "../kernel/types.js";
 import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
 import { bodyDatum } from "./bodyMotion.js";
 import { constructRefList, datumOfRole, isConstructCommand, refValue, withRefAt } from "./construct.js";

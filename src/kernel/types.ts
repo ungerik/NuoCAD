@@ -71,11 +71,9 @@ export type FaceInfo = Held<api.FaceInfo>;
 /** An edge of a body, named by the faces it joins; `of` as FaceInfo's. */
 export type EdgeInfo = Held<api.EdgeInfo>;
 
-/** A corner of a body. An extrude names it by the faces that meet there, sorted and joined with `|` (owner decision
- *  2026-11-19, following the edge rule): the corner of `side:l1`, `side:l2` and `top` is `side:l1|side:l2|top`. */
-export type VertexInfo = Held<api.VertexInfo>;
-
-/** The named faces, edges and corners of a body. */
+/** The named faces, edges and corners of a body. An extrude names a corner by the faces that meet there, sorted and joined
+ *  with `|` (owner decision 2026-11-19, following the edge rule): the corner of `side:l1`, `side:l2` and `top` is
+ *  `side:l1|side:l2|top`. */
 export type Topology = Held<api.Topology>;
 
 /** A body edge (or a section or outline curve) in world coordinates: exact for lines, circles and arcs, any other curve as
@@ -87,15 +85,12 @@ export type EdgeCurve = Held<api.EdgeCurve>;
  *  one first. */
 export type FaceGeometry = Held<api.FaceGeometry>;
 
-/** One edge of a body as the select-by-rule commands read it. `faces`: the faces it bounds, by index (one for an open edge,
- *  or a seam its face uses twice). `turn` and `convex` only between two faces: how far their outward normals turn across the
- *  edge, in degrees, at its sharpest point, and whether the material's corner there points outward (null where the faces
- *  fold back or run on and it cannot be told). */
-export type EdgeFacts = Held<api.EdgeFacts>;
-
-/** How a body's edges and faces hang together, in the body's own order (the order `topology(body)` indexes). A face's
- *  loops list its edges in the order they run round it, the outer loop first; a seam stands twice in its loop. A point
- *  (a sphere's pole, a cone's tip) is in none. */
+/** How a body's edges and faces hang together, in the body's own order (the order `topology(body)` indexes), as the
+ *  select-by-rule commands read it. An edge's `faces` are those it bounds, by index (one for an open edge, or a seam its
+ *  face uses twice). Its `turn` and `convex` are known only between two faces: how far their outward normals turn across
+ *  the edge, in degrees, at its sharpest point, and whether the material's corner there points outward (null where the
+ *  faces fold back or run on and it cannot be told). A face's loops list its edges in the order they run round it, the
+ *  outer loop first; a seam stands twice in its loop. A point (a sphere's pole, a cone's tip) is in none. */
 export type EdgeTopology = Held<api.EdgeTopology>;
 
 /** A body's measures. A surface body (open edges, or a closed shell that is not a solid: `closed` false) encloses no

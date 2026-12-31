@@ -4,11 +4,12 @@
 // the open design, which the replay leaves untouched. File › Open Demo Design… opens the same window to open a demo's finished
 // design instead, without its replay (openDemoDesign). Modal, as Preferences: the rest of the app is inert meanwhile.
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Badge, Button } from "../components/ui/index.js";
 import { closeDemos, openDemoDesign, openDemos, playDemo, useDemos, type Demo } from "../demos";
 import { openCopyLink } from "../linkWindow";
 import { useStore, type AppState } from "../store";
+import { modalKeys, useModalBackdrop } from "./modal";
 
 /** The demos grouped for the window, in the catalog's order. */
 export function demoGroups(list: readonly Demo[]): { group: string; demos: Demo[] }[] {
@@ -24,7 +25,6 @@ export function demoGroups(list: readonly Demo[]): { group: string; demos: Demo[
 export function DemosWindow() {
   const { list, open, mode } = useDemos();
   const toOpen = mode === "open";
-  const backdrop = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   /** Whether the window closes to play a demo: the focus then stays off the button that opened it (Help, in the app
    *  bar), so Space reaches the demo (Stop) and does not click that button. */
@@ -32,27 +32,21 @@ export function DemosWindow() {
   /** The element that had the focus when the window opened: it gets it back when the window closes, or when a picked
    *  demo could not start. */
   const opener = useRef<Element | null>(null);
-  useEffect(() => {
-    const own = backdrop.current;
-    if (!open || !own?.parentElement) return;
-    const before = document.activeElement;
-    opener.current = before;
-    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
-    for (const c of others) c.setAttribute("inert", "");
-    first.current?.focus();
-    // Esc closes it, before the app's own keys (capture): those do not run behind it.
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") e.preventDefault(), closeDemos();
-      e.stopPropagation();
-    };
-    addEventListener("keydown", key, true);
-    return () => {
-      removeEventListener("keydown", key, true);
-      for (const c of others) c.removeAttribute("inert");
-      if (!toDemo.current && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+  const backdrop = useModalBackdrop(
+    open,
+    (_own, before) => {
+      opener.current = before;
+      first.current?.focus();
+      return modalKeys((e) => {
+        if (e.key === "Escape") e.preventDefault(), closeDemos();
+      });
+    },
+    () => {
+      const played = toDemo.current;
       toDemo.current = false;
-    };
-  }, [open]);
+      return !played;
+    },
+  );
   if (!open) return null;
   let n = 0;
   return (

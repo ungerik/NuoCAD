@@ -535,7 +535,7 @@ describe("compareMeshes", () => {
     const m: CompareMesh = {
       positions: [...Array.from(plain.positions), 10.0000005, 9.9999995, 10],
       // The second of its triangles, (0,0) (20,20) (0,20), is split at a point just across the diagonal.
-      indices: Array.from(plain.indices).flatMap((v, i, all) => (i === 9 ? [4, 6, 24, 6, 7, 24, 7, 4, 24] : i > 9 && i < 12 ? [] : [all[i]!])),
+      indices: Array.from(plain.indices).flatMap((v, i) => (i === 9 ? [4, 6, 24, 6, 7, 24, 7, 4, 24] : i > 9 && i < 12 ? [] : [v])),
       faces: plain.faces.map((f, k) => (k < 1 ? f : k === 1 ? { start: 6, count: 12 } : { start: f.start + 6, count: 6 })),
     };
     expect(Math.abs(enclosedVolume(m) - 4000)).toBeLessThan(1e-3);

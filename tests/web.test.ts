@@ -61,7 +61,6 @@ function run(grid: Grid) {
 const grid = (name: string): Grid => grids.find((g) => g.name === name)!;
 const measured = (ops: DesignOps) => must(ops.inspect.measure({})).bodies.map((b) => b.measures);
 const volumes = (ops: DesignOps) => measured(ops).map((m) => m.volume_mm3!);
-const roles = (r: OpResult) => r.faces!.map((f) => f.role).filter((f) => f.includes(`${r.feature}:`)).map((f) => f.split(`${r.feature}:`)[1]!).sort();
 
 describe("solid.web beside upstream", () => {
   it.each(grids.filter((g) => g.bodies && !(g.name in OTHERWISE)))("$name", (g) => {

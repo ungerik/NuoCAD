@@ -5,10 +5,10 @@
 //
 // Step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md ("Parameters").
 
-import type { Folded, FoldedStep } from "../log/document.js";
+import type { Folded } from "../log/document.js";
 import type { ErrorBase } from "./errors.js";
 import { clip } from "./errors.js";
-import { exprFields, fieldsReading, type SchemaOf } from "./exprFields.js";
+import { fieldsReading, type SchemaOf } from "./exprFields.js";
 import { REGISTRY } from "./commands/index.js";
 import type { ObjectSchema } from "./schema.js";
 import { findParam, isParameterCommand, isText, reported, type Applied, type Evaluated, type ParamGroup, type ParamTable, type ParamUser } from "./parameters.js";
@@ -19,11 +19,6 @@ export const extensionSchema: SchemaOf = (command) => {
   const d = REGISTRY.get(command);
   return d?.build ? (d.params as ObjectSchema<unknown>) : undefined;
 };
-
-/** Whether a step's values may hold expressions: a hand-written tool's main fields or an extension step's numbers. */
-export function holdsExpressions(step: Pick<FoldedStep, "command" | "params">): boolean {
-  return exprFields(step.command, step.params, extensionSchema).length > 0;
-}
 
 /** The steps on the path whose values read `name` (upstream's feature and dimension users), as the log stores them.
  *  `gone`: the steps replay left retracted though the log does not retract them itself (the edits of a deleted sketch or
