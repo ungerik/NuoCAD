@@ -426,15 +426,14 @@ licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains 
 For browser distribution, run `bun run build:distribution` (requires network access) and publish
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
 is for local testing and omits the source archives. nuocad.com itself offers them in two GitHub
-releases that its `licences.txt` links — `lgpl-sources-<hash>` (OCCT as replicad has it, with
-replicad and opencascade.js, pinned in `licenses/sources.txt`) and `kernel-<name>` (NuoCAD's kernel
-module and its OCCT source archive) — together with a written offer of the same source, valid for at
+releases that its `licences.txt` links — `lgpl-sources-<hash>` (OCCT as its authors publish it,
+pinned in `licenses/sources.txt`) and `kernel-<name>` (NuoCAD's kernel
+module and the source archive that builds it, OCCT included) — together with a written offer of the same source, valid for at
 least three years ([docs/deploy.md](docs/deploy.md)). The desktop app, whose downloads sit on the
 same repository's releases, links the same two releases; its `licences.txt` adds Electron's licence
 and a written offer of the source of Electron's own LGPL libraries. A host that ships the `nuocad`
 package's kernel module must provide its notices (`dist/lib/nuocad-kernel.LICENCES.txt`) and its
-source (and `dist/lib/sketch-solver.LICENCES.txt` for the sketch solver); one that also bundles the
-optional replicad peers must provide notices and sources for the versions it ships.
+source (and `dist/lib/sketch-solver.LICENCES.txt` for the sketch solver).
 
 - Upstream and third-party notices: [NOTICE](NOTICE)
 - Files adapted from SolidCraft, T3 Code and other upstream sources: [ATTRIBUTION.md](ATTRIBUTION.md)

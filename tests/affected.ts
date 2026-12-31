@@ -128,7 +128,6 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/electron-secrets.test.ts": [],
   "tests/link-update.test.ts": [],
   "tests/mesh-import.test.ts": [],
-  "tests/mesh-step.test.ts": [],
   "tests/step-import.test.ts": [],
   "tests/step-units.test.ts": [],
   "tests/storage-safety.test.ts": [],
@@ -150,7 +149,6 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
   "tests/affected.test.ts": ["tests/", "src/"],
   // They look for tests by name: the longest, those with a kernel of their own, the recorded sessions'.
   "tests/shards.test.ts": ["tests/"],
-  "tests/kernel-test-kinds.test.ts": ["tests/"],
   "tests/licences.test.ts": ["kernel/", "src/kernel/client/", "src/kernel/generated/"],
   "tests/kernel-gate.test.ts": Object.keys(OWN_KERNEL),
   "tests/sessions.test.ts": ["backwards", "golden", "reopen", "rerecord", "undo-runtime"].map((part) => `tests/sessions-${part}.test.ts`),

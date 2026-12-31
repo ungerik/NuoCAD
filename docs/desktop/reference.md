@@ -70,7 +70,6 @@ Exit codes: `0` success, `1` check failed or trust cancelled, `2` usage error, `
 | Variable | Scope | Default | Effect |
 |---|---|---|---|
 | `NUOCAD_DEV_URL` | Unpackaged app only | unset | Dev server URL loaded instead of `app://nuocad/index.html` (`bun run electron:dev`). Ignored when `app.isPackaged` is `true`. |
-| `NUOCAD_KERNEL` | Every build | unset | `replicad` runs designs on the kernel NuoCAD had up to 0.18, to compare a result, until step KM4 of the kernel plan (removing replicad). |
 | `XDG_CONFIG_HOME` | Main process | `~/.config` | Base directory for shared state (`$XDG_CONFIG_HOME/nuocad/bridge.json`, `bridge-mcp-token`, `bridge-current.port`). |
 | `NUOCAD_SMOKE_AGENT_PORT` | `--smoke` only | unset | Turns on Agent access on the given loopback port, reloads the window, prints `smoke: agent ready`, and keeps running until terminated. |
 | `APPIMAGE` | Linux AppImage | set by AppImage runtime | Used by `relaunchOptions` (`src/electron/appFiles.ts`) so relaunching after quit starts the AppImage file rather than its temporary mount path. |

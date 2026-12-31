@@ -8,7 +8,7 @@
 // leaves the profile, and comes before the turn the orientation gives. Upstream skins its walls through stations; here a
 // point of the section with the coordinates c about the path's start is P + c0·E0 + c1·E1 + c2·E2 all along the path, with
 // P the path's point and E the turned frame, so a wall is the tensor product of its section curve and one quintic
-// B-spline of P and E, which has the value and two derivatives exact at every knot (as helix.ts does for a coil).
+// B-spline of P and E, which has the value and two derivatives exact at every knot (as kernel/geom/src/helix.rs does for a coil).
 
 import { insidePolygon } from "../geom/polygon.js";
 import { add, cross, dot, len3, scale, sub, unit } from "../geom/vec3.js";
@@ -339,23 +339,6 @@ function sectionNormal(m: TwistMotion, frame: Frame): Vec3 {
 }
 
 const normalAt = (s: State, n: Vec3): Vec3 => combine(s.e[0][0], s.e[1][0], s.e[2][0], n);
-
-/** Whether the hulls of two sets of points are more than `gap` apart (Gilbert's distance algorithm; false when it does not
- *  settle it, so the caller looks closer). */
-export function apart(a: readonly Vec3[], b: readonly Vec3[], gap: number): boolean {
-  const furthest = (of: readonly Vec3[], way: Vec3) => of.reduce((best, q) => (dot(q, way) > dot(best, way) ? q : best));
-  let z = sub(b[0]!, a[0]!);
-  for (let i = 0; i < 40; i++) {
-    const l = len3(z);
-    if (l <= gap) return false;
-    const u = scale(z, 1 / l), p = sub(furthest(b, scale(u, -1)), furthest(a, u));
-    if (dot(p, u) > gap) return true;
-    const d = sub(p, z), dd = dot(d, d);
-    if (!(dd > 0)) return false;
-    z = add(z, d, Math.min(1, Math.max(0, -dot(z, d) / dd)));
-  }
-  return false;
-}
 
 /** Whether a loop is one circle about the path's direction where it starts: a twist turns it onto itself. */
 export function turnsOntoItself(pieces: readonly SpacePiece[], frame: Frame, loop: ProfileLoop): boolean {

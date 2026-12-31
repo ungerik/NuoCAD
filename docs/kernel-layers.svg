@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1326" width="1200" height="1326" role="img" aria-labelledby="t d">
   <title id="t">NuoCAD&#x27;s kernels and solver, layer by layer</title>
-  <desc id="d">The app, AI agents and embedding programs ask the CAD runtime. It calls two TypeScript interfaces. GeometryKernel leads to nuocad-kernel.wasm: a Rust kernel over a C++ shim over OpenCascade. SketchSolver leads to nuocad-sketch.wasm: solidcraft&#x27;s Rust sketch solver. Both files share the API in kernel/api. Mesh bodies stay in TypeScript, and replicad remains selectable until step KM4 (removing replicad).</desc>
+  <desc id="d">The app, AI agents and embedding programs ask the CAD runtime. It calls two TypeScript interfaces. GeometryKernel leads to nuocad-kernel.wasm: a Rust kernel over a C++ shim over OpenCascade. SketchSolver leads to nuocad-sketch.wasm: solidcraft&#x27;s Rust sketch solver. Both files share the API in kernel/api. Mesh bodies stay in TypeScript.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; fill: #1f2933; }
     .title { font-size: 28px; font-weight: 700; } .sub { font-size: 17px; fill: #52606d; }
@@ -9,7 +9,7 @@
     rect { stroke-width: 1.5; } .page { fill: #fbfbf9; stroke: #d9dde2; }
     .ts { fill: #e3effc; stroke: #3b7dd8; } .rust { fill: #fdebdc; stroke: #d2691e; } .cpp { fill: #ece6fa; stroke: #7a5cc7; }
     .file { fill: #ffffff; stroke: #52606d; } .plain { fill: #ffffff; stroke: #b8c0c9; } .bad { fill: #fdeceb; stroke: #c9453c; }
-    .foreign { stroke-width: 4; } .old { stroke-dasharray: 7 5; fill: #f1f2f4; stroke: #7b8794; }
+    .foreign { stroke-width: 4; }
     .line { stroke: #3e4c59; stroke-width: 2; fill: none; marker-end: url(#tip); }
   </style>
   <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#3e4c59"/></marker></defs>
@@ -26,8 +26,6 @@
   <text x="290" y="113">C++</text>
   <rect x="345" y="100" width="22" height="16" rx="3" class="plain foreign"/>
   <text x="375" y="113">thick border: another project's code</text>
-  <rect x="645" y="100" width="22" height="16" rx="3" class="old"/>
-  <text x="675" y="113">dashed: goes with step KM4 (removing replicad)</text>
 
   <!-- Who asks -->
   <rect x="40" y="136" width="360" height="56" rx="8" class="ts"/>
@@ -58,8 +56,7 @@
   <rect x="784" y="334" width="376" height="54" rx="8" class="ts"/>
   <text x="798" y="359" class="name">SketchSolver: 2D sketches, 3 methods</text>
   <text x="798" y="379" class="path">src/sketch/solver.ts</text>
-  <path d="M393 388 L393 416" class="line"/>
-  <path d="M653 388 L653 416" class="line"/>
+  <path d="M510 388 L510 416" class="line"/>
   <path d="M972 388 L972 416" class="line"/>
 
   <!-- What stands behind them in TypeScript -->
@@ -73,22 +70,14 @@
   <text x="54" y="562">only for STEP files</text>
   <text x="54" y="582">and meshToSolid.</text>
   <path d="M258 460 L238 460" class="line"/>
-  <rect x="260" y="418" width="266" height="86" rx="8" class="ts"/>
+  <rect x="260" y="418" width="500" height="86" rx="8" class="ts"/>
   <text x="274" y="443" class="name">ModuleKernel</text>
   <text x="274" y="463" class="path">src/kernel/module.ts</text>
   <text x="274" y="485">Turns methods into requests.</text>
-  <rect x="260" y="532" width="266" height="76" rx="8" class="ts"/>
+  <rect x="260" y="532" width="500" height="76" rx="8" class="ts"/>
   <text x="274" y="557" class="name">Client</text>
   <text x="274" y="577" class="path">src/kernel/client</text>
   <text x="274" y="599">Sessions; copies answers out.</text>
-  <rect x="546" y="418" width="214" height="190" rx="8" class="old"/>
-  <text x="560" y="443" class="name">replicad</text>
-  <text x="560" y="463" class="path">src/kernel/replicad.ts</text>
-  <text x="560" y="485">The kernel before, with</text>
-  <text x="560" y="505">an OpenCascade build of</text>
-  <text x="560" y="525">its own. Only on</text>
-  <text x="560" y="545">request:</text>
-  <text x="560" y="565">?kernel=replicad</text>
   <rect x="784" y="418" width="376" height="86" rx="8" class="ts"/>
   <text x="798" y="443" class="name">KernelSolver</text>
   <text x="798" y="463" class="path">src/sketch/kernel-solver.ts</text>
@@ -97,9 +86,9 @@
   <text x="798" y="557" class="name">Client</text>
   <text x="798" y="577" class="path">src/kernel/client/sketch.ts</text>
   <text x="798" y="599">Runs the request; starts anew after a crash.</text>
-  <path d="M393 504 L393 530" class="line"/>
+  <path d="M510 504 L510 530" class="line"/>
   <path d="M972 504 L972 530" class="line"/>
-  <path d="M393 608 L393 640" class="line"/>
+  <path d="M510 608 L510 640" class="line"/>
   <path d="M972 608 L972 640" class="line"/>
 
   <!-- The API both files share -->

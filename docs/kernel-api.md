@@ -9,7 +9,7 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). Since step KM3 (the switch,
 [kernel-km3-switch.md](kernel-km3-switch.md)), the app, the desktop app, the MCP server, the package and the tests run on the
-module; replicad can still be chosen until step KM4 (removing replicad). The types cover every operation, and since step KM2
+module, and step KM4 (removing replicad) took out the kernel before it. The types cover every operation, and since step KM2
 (moving the operations) the module has all 75 methods (`MODULE_METHODS` in [`src/kernel/module.ts`](../src/kernel/module.ts))
 and the session's three. They were moved family by family, each with a report: [solids and reads](kernel-km2-solids.md),
 [rounds and walls](kernel-km2-rounds.md), [exchange and sections](kernel-km2-exchange-sections.md),
@@ -228,7 +228,7 @@ A file holds the user's geometry. Nothing sends it anywhere.
 
 ## What changed in `GeometryKernel`, and what did not
 
-The owner allowed changes to the interface on 2026-12-27. These were made over replicad's adapter too, so both have one interface:
+The owner allowed changes to the interface on 2026-12-27:
 
 | Was | Is | Why |
 |---|---|---|
@@ -260,9 +260,10 @@ the solver answers in recorded sessions. In `api.schema.json`, `Request` is the 
 In the JSON Schema, `edges` and `holes` midpoints accept `null` for a number that is not finite, and `#/$defs/done` accepts
 any `value`.
 
-Until step KM4 (replicad goes), `src/kernel/types.ts` stays written by hand and `tests/kernel-api.test.ts` checks that each of
-its types and the generated one accept each other, a body counting as its id. Four differ, all around STEP, because a body of a
-file may be a mesh. The test also checks a call of every method against the types and the schemas.
+`src/kernel/types.ts` takes its types from the generated ones since step KM4 (removing replicad): `Held` puts a body where the
+interface has a body's id, and lets nothing be changed. Five are written by hand, which `tests/kernel-api.test.ts` names: four
+around STEP, because a body of a file may be a mesh, and the tessellation, because the app paints a body's triangles. The test
+also checks a call of every method against the types and the schemas.
 
 The generated files and the client in `src/kernel/client/` are under the kernel's licence, MIT or Apache-2.0 at your choice,
 and use nothing else of NuoCAD (`tests/licences.test.ts`). `src/kernel/module.ts`, `requests.ts` and `types.ts` connect them
@@ -352,12 +353,12 @@ skip them.
 ## OCCT's newest release
 
 `scripts/kernel/newest.sh` builds the module at OCCT's newest release, runs the module's own tests and the comparison with
-replicad's adapter, and writes `kernel/build/newest.md`. The pin does not move, and a patch that does not fit the newer source is
+the module at the pinned release, and writes `kernel/build/newest.md`. The pin does not move, and a patch that does not fit the newer source is
 left out and named. `.github/workflows/kernel-newest.yml` runs it every Monday and by hand; differences are the report's
 content and fail nothing.
 
 On 2026-12-28 the newest release was 8.0.2 (`83f9abe9`). Every patch fits, the module has 17,626,614 bytes, and its own tests
-pass. Beside replicad's adapter on 8.0.1, 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
+pass. Beside the kernel NuoCAD had then (replicad's, on 8.0.1), 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
 liner to the sleeve round it" (`tests/primitives.test.ts`), the joined body has the same faces in the same places, but like
 faces are numbered in another order: their names (`side`, `side#2` and so on) follow positions that differ by about 10⁻⁹ mm and
 that OCCT's rounding decides. A saved design that refers to one of these faces by its number could then mean its neighbour, so

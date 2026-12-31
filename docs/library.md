@@ -43,11 +43,15 @@ colour). For TypeScript install the matching React types.
 
 **Coming from 0.18 or earlier:** OCCT was a peer then. Remove `replicad` and `replicad-opencascadejs` unless you use them
 yourself, the `replicad-opencascadejs/wasm?url` import, and `occt` from `serveRuntime({ occt })` and `loadCadRuntime({ occt })`,
-which take `kernel` now, only for a file served from elsewhere. `initReplicadKernel` moved from `nuocad` to
-`nuocad/replicad`, and `nuocad` exports `initKernel` in its place. The earlier kernel can still be chosen ("The kernel before").
+which take `kernel` now, only for a file served from elsewhere. `nuocad` exports `initKernel` in place of
+`initReplicadKernel`.
 
 **Coming from 0.21.0 or earlier:** the class `PilotCadOps` is now `DesignOps`, and `nuocad` no longer exports the old name.
-Replace it in your code, in imports and in types. Nothing else about the class changes.
+Replace it in your code, in imports and in types. Nothing else about the class changes. The entry `nuocad/replicad`, which ran
+a design on the kernel before NuoCAD's own, is gone, with `NUOCAD_KERNEL` and `?kernel=replicad`. A design is read by the rules
+of the version that opens it: a step that an older version built by another rule can come out differently ([cad-api.md](cad-api.md)).
+An in-process runtime that you pass to `toolContext` needs `request`, `aside`, `connect` and `disconnect`; it is no longer asked
+for `handle`.
 
 ## Entries
 
@@ -57,7 +61,6 @@ Replace it in your code, in imports and in types. Nothing else about the class c
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); how an extension defines commands (`ExtensionDef`, `defineCommand` and the schema builder: `object`, `length`, `point2`, `optional`, …) and file-format importers (`FileImporter`, `ImportInput`, `ImportOutput`, `ImportError`, `GlbScene`, `GlbMesh`, `GlbNode`, `MeshMaterial`, `MeshTexture`, `TextureWrap`, `linearHex`, `linearOf`, `srgbByte`, `texturesOf`, `imageMime`, `beyondAFan`, `decodeImage`, `decodeModelImage`, `resizeImage`, `Rgba8`, `encodePng`, `errorText`) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/kernel` | OpenCascade through NuoCAD's kernel module, for shapes of the host's own: `loadKernel` and the types of its requests and answers ("The kernel by itself") | no |
-| `nuocad/replicad` | `initReplicadKernel`, the kernel before NuoCAD's own ("The kernel before"); needs the optional peers `replicad` and `replicad-opencascadejs` | no |
 | `nuocad/kernel.wasm`, `nuocad/sketch-solver.wasm` | The two WebAssembly files, for a host that serves them itself | — |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `designContents`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
@@ -91,10 +94,8 @@ runtime back: ask later, as `RuntimeClient` and the MCP server do. `handle` is t
 refuses whatever needs a solid, until a `request`. For `file.convert` and `design.convert` (a
 solidcraft design), which are asynchronous, `handle` answers a `failed` value pointing to `aside`. Call
 `runtime.aside(req)` instead: it returns a `Promise<Response>` for those and `null` for every other request. A custom
-in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) may omit `request` (in which case `toolContext`
-falls back to `handle`, and a kernel crash is not recovered from) and `aside` (in which case it converts nothing, mesh
-files pass through unchanged and solidcraft designs are refused). `runtime.ops` is the open document's
-`DesignOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
+in-process runtime adapter passed to `toolContext` (`InProcessRuntime`) has `request`, `aside`, `connect` and
+`disconnect`. `runtime.ops` is the open document's `DesignOps`, for calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected
 revision, operation id). The kernel module loads once per process, and several runtimes share it and keep their documents apart.
 Each runtime has a sketch solver of its own, made from one compiled file.
 
@@ -116,21 +117,6 @@ session.close(); // frees its bodies
 It is the instance the runtime of the same process or worker runs on, so the file loads once, and a session apart, so nothing
 a host builds touches a design. Requests, answers, failures and who frees a body are in [kernel-api.md](kernel-api.md). The
 API can still change between versions, until the kernel plan's step KM7 (`nuocad/kernel` as the interface of NuoCAD itself).
-
-## The kernel before
-
-Until step KM4 of the kernel plan (removing replicad), a host can run a design on the kernel NuoCAD had up to 0.18, to
-compare a result: install `replicad` and `replicad-opencascadejs`, then
-
-```ts
-import { initReplicadKernel } from "nuocad/replicad";
-
-const runtime = await loadCadRuntime({}, { kernel: initReplicadKernel() });
-```
-
-In a worker: `serveRuntime({}, { kernel: initReplicadKernel({ locateFile: () => occt }) })`, with `occt` the address of
-`replicad-opencascadejs/wasm`. This kernel does not start again after a crash. `nuocad-mcp` and `nuocad-bridge` take `NUOCAD_KERNEL=replicad`, and NuoCAD's own app the
-address `?kernel=replicad`. NuoCAD's agent plugin can't: it installs no replicad.
 
 ## Read-only React viewer
 
@@ -618,16 +604,13 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   takes a labelled screenshot of it (drawn in software) and reads the live 3D view's page through `nuocad-mcp` with an
   MCP client, checks that `nuocad-mcp` answers `events/list` over protocol revision 2026-07-28 (verifying the bundled
   SDK v2), and type-checks the host and viewer examples under `moduleResolution` bundler and nodenext.
-  All of that runs without replicad installed; then it installs replicad and chooses the kernel before in each way there is.
   It renders `DesignViewer` to static HTML without three, React Three Fiber, the CAD kernel or the sketch solver,
   then bundles a host page with the viewer and editor in Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
   package of a branch without publishing (as long as the branch's kernel module is already published);
   `scripts/test.sh` does not run it, since it needs the network.
   `tests/library.test.ts` type-checks the script's host offline in the normal check lane and lists the packages the
-  declarations may read. replicad is not one of them: its declarations need the `esnext.disposable` lib and
-  `manifold-3d`, which a host does not have, so no exported signature in a file the entries' declarations reach names a
-  replicad type, those of internal files such as `src/kernel/replicad.ts` included.
+  declarations may read.
   The relative imports that remain in those declarations carry their `.js` extension, which `nodenext` requires.
 
 ## Versions

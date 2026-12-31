@@ -38,8 +38,7 @@ the move-the-pin runbook (§13.4); the companion feature table (§9); the comman
 
 Where to look first: `src/ops/cadops.ts` (the six pilot methods and the log verbs),
 `tests/pilot.test.ts` (the oracle cases and the acceptance scenario, written as an agent would
-call the ops), `src/kernel/module.ts` and `kernel/` (NuoCAD's own OCCT kernel module; `src/kernel/replicad.ts`
-is the earlier replicad adapter, selectable until step KM4 (removing replicad)), `src/sketch/kernel-solver.ts`
+call the ops), `src/kernel/module.ts` and `kernel/` (NuoCAD's own OCCT kernel module), `src/sketch/kernel-solver.ts`
 (what a sketch becomes for the solver, and what NuoCAD does with its answer), `src/log/document.ts` (the append-only log).
 
 **Cheat sheet, pilot subset** (solidcraft term → NuoCAD term):
@@ -260,7 +259,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 |---|---|---|---|
 | `geom` (vectors, planes, frames, meshes) | 14k | `@<org>/geom` | re-implemented; TypeScript has no `Vec3` to inherit, so a small module of tuples and frames (`src/geom/` today: types, vectors, frames, polygons) |
 | `sketch` (model, constraints, LM solver, profiles, links, offsets, text) | 21.6k | `@<org>/sketch` | model and vocabulary ported (`src/sketch/model.ts`); the solver is upstream's own crate, compiled to WebAssembly (`kernel/sketch`), behind the `SketchSolver` seam (§8) |
-| `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`; `src/kernel/replicad.ts` selectable until step KM4 (removing replicad)) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
+| `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through NuoCAD's kernel module + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
 | `engine/cmd/*` (396 command specs at the first pin, 1289 at ca999a7d) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
@@ -377,7 +376,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
 
 - A reference is `{ step, index?, role? }`. The pilot resolves by `role` when given, else by `index`.
   Roles are what survive a replay: indices are stable only for one build.
-- **Roles an extrude exposes** (`src/kernel/replicad.ts`, `extrudeTopology`): faces `top` (the cap whose
+- **Roles an extrude exposes** (`kernel/ops/src/extrude.rs`): faces `top` (the cap whose
   outward normal is the sketch normal), `bottom` (the cap facing the other way; a positive extent starts `bottom` on
   the sketch plane, a negative one `top`, a symmetric one neither), `side:<curveId>` (the wall
   grown from that profile curve); edges `<roleA>|<roleB>` with the two face roles sorted, so the
@@ -453,7 +452,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   it joins, with the others as aliases; NuoCAD has no aliases). A face the history does not explain is `face:<k>`, which
   references refuse. The round's role is qualified by the fillet's step, so a later boolean keeps it as it is. Faces,
   edges and corners of a `solid.fillet` step are references as an extrude's are. Since 2026-12-23 OCCT's answer is checked
-  (`filletedShape` in `src/kernel/replicad.ts`), because it reports success on a body with a hole dropped or with no
+  (`kernel/ops/src/fillet.rs`), because it reports success on a body with a hole dropped or with no
   volume: a hole or pocket the round runs over is taken out, the body rounded and the hole cut again, its names kept; what
   would lose a boss or run a round through something else fails, naming the edge. What is left of a round on top of an
   island in a pocket, and each piece of a pocket's face the round cuts in several, adds the faces it ends at to its name,
@@ -550,21 +549,20 @@ The four outcomes, as `tests/pilot.test.ts` exercises them:
 
 Also measured in the pilot, worth stating as rules:
 
-- **The kernel instance survives its own failures.** replicad-opencascadejs 1.1.0 (OCCT, WASM
+- **The kernel instance survives its own failures.** The OCCT build of the pilot (replicad-opencascadejs 1.1.0, WASM
   exceptions on) throws a catchable `WebAssembly.Exception` for an impossible fillet and the next
-  build on the same instance succeeds. The adapter turns the exception into `KernelFailure` with
+  build on the same instance succeeds. The pilot's adapter turned the exception into `KernelFailure` with
   the OCCT message; no process boundary is needed for this failure class (design.md's SCAFFOLD
   question).
 - **A WebAssembly trap is not an OCCT exception.** A `WebAssembly.RuntimeError` (signature mismatch,
   out-of-bounds access) may leave the shared heap corrupt: the /ship security review (2026-10-19)
-  corrupted it with ~400 repeated traps until a plain box failed in another document. The adapter
-  latches on the first trap and refuses every later build with a `KernelFailure` that says to restart
-  the process (`tests/replicad.test.ts`), and replay caches failed builds so a trapping step does not
-  run again on every append. NuoCAD's own kernel module, which took the adapter's place, starts a new instance after
-  a trap, and the design is built anew from its log (`src/kernel/restarts.ts`, 2026-12-30).
+  corrupted it with ~400 repeated traps until a plain box failed in another document. NuoCAD's
+  kernel module therefore starts a new instance after a trap, and the design is built anew from its log
+  (`src/kernel/restarts.ts`, 2026-12-30); replay caches failed builds so a trapping step does not run again on every
+  append.
 - **OCCT does not return on some in-range inputs.** An extrusion of about 1e-162 mm or of 2 × 1e308 mm
   spins forever. Lengths, radii and rectangle sides below 1e-6 mm are refused at the API, in replay
-  and in the adapter (`MIN_LENGTH_MM`), and non-finite lengths in the adapter.
+  and in the kernel (`MIN_LENGTH_MM`), and non-finite lengths in the kernel.
 - **`expected_revision` is required and compared to `revision`, never to `head`.** A stale value is
   refused with `Conflict { currentRevision, changelog }` where the changelog lists the entries since
   the stale revision with their intents: the latest 20, with `omitted` counting the rest.

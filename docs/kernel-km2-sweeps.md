@@ -1,5 +1,8 @@
 # The sweeps in NuoCAD's own kernel module
 
+*Written before step KM4 (removing replicad, 2026-12-31). The adapter `src/kernel/replicad.ts` and the scripts and tests that
+compared with it are gone; `git show 839f46ad3:<path>` shows a file as it was.*
+
 The report on one of the six families of step KM2 (moving the kernel's operations) of the
 [kernel plan](plans/2026-12-27-occt-kernel-module.md). The plan replaces replicad, through which NuoCAD uses the C++ kernel
 OpenCascade (OCCT) today, with a WebAssembly module built in this repository. This family is the operations that carry a

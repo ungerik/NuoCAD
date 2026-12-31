@@ -11,7 +11,6 @@ switch) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md), solids are
   edges, refuses, checks, and computes what OpenCascade lacks.
 - **Sketches:** upstream solidcraft's Rust sketch solver.
 - **Meshes:** NuoCAD's own TypeScript.
-- **replicad,** the kernel before, can still be chosen until step KM4 (removing replicad). It has an OpenCascade of its own.
 
 A program that embeds NuoCAD can also call the kernel without the runtime: `loadKernel` of `nuocad/kernel` gives it the client
 in the picture ([library.md](library.md), "The kernel by itself").

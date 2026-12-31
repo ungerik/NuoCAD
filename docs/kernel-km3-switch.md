@@ -1,5 +1,8 @@
 # Step KM3: the switch to NuoCAD's own kernel module
 
+*Written before step KM4 (removing replicad, 2026-12-31). The adapter `src/kernel/replicad.ts` and the scripts and tests that
+compared with it are gone; `git show 839f46ad3:<path>` shows a file as it was.*
+
 Step KM3 of the [plan for NuoCAD's own kernel module](plans/2026-12-27-occt-kernel-module.md) made that module the kernel that
 the app, the desktop app, the package, the MCP server and the tests run on. The module is OpenCascade (OCCT, in C++) behind
 NuoCAD's kernel in Rust, one WebAssembly file built from [`kernel/`](../kernel/README.md). Before, they ran on replicad and its

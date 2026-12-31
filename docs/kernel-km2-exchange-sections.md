@@ -1,5 +1,8 @@
 # STEP files, meshes and sections in the kernel module
 
+*Written before step KM4 (removing replicad, 2026-12-31). The adapter `src/kernel/replicad.ts` and the scripts and tests that
+compared with it are gone; `git show 839f46ad3:<path>` shows a file as it was.*
+
 The report of two of the six families of step KM2 (moving the operations) of the
 [kernel plan](plans/2026-12-27-occt-kernel-module.md): **e. Exchange** (`readStep`, `writeStep`, `writeStepAssembly`,
 `meshToSolid`) and **f. Sections and outlines** (`section`, `sectionRegions`, `silhouette`). They are now in NuoCAD's own

@@ -1,5 +1,8 @@
 # Step KM2, family a: solids and reads
 
+*Written before step KM4 (removing replicad, 2026-12-31). The adapter `src/kernel/replicad.ts` and the scripts and tests that
+compared with it are gone; `git show 839f46ad3:<path>` shows a file as it was.*
+
 A report on the first of the six families of step KM2 (moving the operations) of
 [the kernel plan](plans/2026-12-27-occt-kernel-module.md): the 33 operations that make plain solids and read a body are now
 in NuoCAD's own kernel module (`kernel/`: OpenCascade, short OCCT, behind a C++ shim and a Rust kernel). The app still runs on

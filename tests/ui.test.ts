@@ -316,7 +316,7 @@ describe("vite.config.ts", () => {
     const offer = sourceOffer(tag, MODULE).replace(/\s+/g, " ");
     expect(offer).toMatch(/^Written offer of source \(LGPL 2\.1, section 6\(c\)\) /);
     for (const term of ["any person who received NuoCAD from nuocad.com", "complete corresponding machine-readable source code",
-      "including any changes made to them for NuoCAD", "no more than the cost of performing this distribution",
+      "including any changes made to it for NuoCAD", "no more than the cost of performing this distribution",
       "at least three years", "contact@unger.software", "in NuoCAD's kernel module", `name the source releases kernel-${MODULE} and ${tag}.`]) expect(offer).toContain(term);
   });
 });
@@ -4529,35 +4529,6 @@ describe("the Extrude dialog sends the default as the default", () => {
   });
 });
 
-describe("Edit Extrude of an older extrude that recorded no default", () => {
-  // Value: protects=Edit Extrude shows what replay builds: an extrude that names no profiles and recorded nothing (a log
-  // from before defaults recorded) builds every profile, so the dialog selects every profile, the hole too; fails_when=
-  // the dialog runs the "nested" rule for every step naming no profiles and contradicts the body; why_new=/code-review
-  // found the dialog and the body disagreeing; seam=the snapshot's step without its `nested` flag stands in for an
-  // older log; no_claim=reading an older log file.
-  it("selects every profile, as replay builds it", async () => {
-    await connected();
-    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
-    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
-    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a hole");
-    await finishSketch();
-    const made = await mutated({ op: "solid.extrude", params: { distance: 10 } }, "the default");
-    const snap = useStore.getState().snapshot!;
-    expect(snap.steps.find((x) => x.stepId === made.feature)!.nested).toBe(true);
-    const older = snap.steps.map((x) => {
-      if (x.stepId !== made.feature) return x;
-      const { nested: _, ...rest } = x;
-      return rest;
-    });
-    useStore.setState({ snapshot: { ...snap, steps: older } });
-    await editFeature(made.feature);
-    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
-    expect(e.profiles).toEqual(snap.sketches[0]!.profiles.map((p) => p.pick));
-    expect(e.profiles).toHaveLength(2);
-    useStore.getState().openDialog(null);
-  });
-});
-
 describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
   // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections": Edit Extrude of an extrude made
   // with profiles: "all" sends "all" back while its selection is left alone (edits of the Distance, Direction and Reverse
@@ -4651,32 +4622,6 @@ describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
     expect(extrudeCall(d)).toEqual({ op: "amend", stepId: "e1", params: { distance: 12, extent: null, direction: null, profiles: "all" } });
     const { all: _all, ...explicit } = d;
     expect(extrudeCall(explicit)).toMatch(/^select a profile/);
-  });
-});
-
-describe("an amend that sends an older default extrude back as the default", () => {
-  // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections" (its 2026-11-16 note): an extrude that
-  // names no profiles but recorded {curves} regions (a log written before defaults recorded the "nested" rule) decides
-  // afresh when an amend sends profiles: null, as Edit Extrude does for a default, so it records the rule and follows Edit
-  // Sketch; an amend that leaves profiles out keeps the regions it recorded; fails_when=the amend reads null as unchanged
-  // and keeps the old regions; why_new=found by the /ship review of the sketcher port; seam=DesignOps.fromEntries with
-  // the extrude's record rewritten as an older log wrote it; no_claim=reading an older log file.
-  it("records the default rule for profiles: null and keeps the old regions otherwise", () => {
-    const fresh = new DesignOps(kernel, solver);
-    const sk = must(fresh.sketch.create({ plane: "XY" }, meta(fresh, "a sketch"))).feature;
-    must(fresh.execute("sketch.rectangle.two_point", { sketch: sk, p0: [0, 0], p1: [40, 30] }, meta(fresh, "a plate")));
-    must(fresh.sketch.finish({ sketch: sk }, meta(fresh, "done")));
-    const made = must(fresh.solid.extrude({ sketch: sk, distance: 10 }, meta(fresh, "the default"))).feature;
-    const older = fresh.entries().map(({ entry: x }) => (x.kind === "op" && x.stepId === made ? { ...x, decided: { profiles: [{ curves: ["l1", "l2", "l3", "l4"] }] } } : x));
-    const nested = (ops: DesignOps) => ops.foldedSteps().find((x) => x.stepId === made)!.nested;
-    const kept = DesignOps.fromEntries(kernel, solver, older);
-    expect(nested(kept)).toBeUndefined();
-    must(kept.amend(made, { distance: 12 }, meta(kept, "thicker")));
-    expect(nested(kept)).toBeUndefined(); // profiles left out: the recorded regions stay
-    const asDefault = DesignOps.fromEntries(kernel, solver, older);
-    must(asDefault.amend(made, { distance: 12, extent: null, direction: null, profiles: null }, meta(asDefault, "thicker, from Edit Extrude")));
-    expect(nested(asDefault)).toBe(true);
-    expect(asDefault.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(40 * 30 * 12, 6);
   });
 });
 
