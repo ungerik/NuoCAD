@@ -75,7 +75,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
     ...(options.themes ? { hostThemes: options.themes } : {}),
   });
 
-  // Backwards-compatible `theme` mount option: `"dark"` / `"light"` sets appearance default; any other id selects that
+  // The `theme` mount option: `"dark"` / `"light"` sets appearance default; any other id selects that
   // theme_id (and adopts its appearance if registered).
   const themeDefaults: { theme?: ThemeName; theme_id?: string } = {};
   if (options.theme === "dark" || options.theme === "light") {

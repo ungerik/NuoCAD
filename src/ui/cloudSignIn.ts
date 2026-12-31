@@ -18,7 +18,7 @@ export const SIGN_IN_CHANNEL = "nuocad-oauth";
  *  that embeds it, or a dev server on another port, takes a pasted access token instead. */
 export function canSignIn(provider: SignInProvider): boolean {
   const app = desktop();
-  if (app) return provider === "gdrive" ? app.cloud?.googleDrive === true : Boolean(app.cloud);
+  if (app) return provider !== "gdrive" || app.cloud.googleDrive;
   if (provider === "github") return false;
   const origin = (globalThis as { location?: { origin?: string } }).location?.origin;
   return origin !== undefined && SIGN_IN_ORIGINS.includes(origin);

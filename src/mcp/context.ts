@@ -19,14 +19,13 @@ interface OwnedEndpoint extends RuntimeEndpoint {
   close(): void;
 }
 
-/** A runtime called in process: CadRuntime's request, connect and disconnect. */
+/** A runtime called in process: CadRuntime's request, aside, connect and disconnect. */
 export interface InProcessRuntime {
-  handle(req: Request, session?: RuntimeSession): Response;
-  /** handle(), which gets over a crash of the kernel (CadRuntime.request). Without it a crash is the end of every solid. */
-  request?(req: Request, session?: RuntimeSession): Response | Promise<Response>;
-  /** Answers what takes no turn among the design's requests (CadRuntime.aside), else null. Without it no file is
-   *  converted: Blender files, zips and glTF in several files are not read, nor are solidcraft designs. */
-  aside?(req: Request, session?: RuntimeSession): Promise<Response> | null;
+  /** Answers a request, and gets over a crash of the kernel (CadRuntime.request). */
+  request(req: Request, session?: RuntimeSession): Response | Promise<Response>;
+  /** Answers what takes no turn among the design's requests (CadRuntime.aside), as reading a file of another program,
+   *  else null. */
+  aside(req: Request, session?: RuntimeSession): Promise<Response> | null;
   connect(push?: (p: Pushed) => void): RuntimeSession;
   disconnect(session: RuntimeSession): void;
 }
@@ -81,7 +80,7 @@ export interface ToolContextOptions {
 
 /** The context over a runtime in process (a CadRuntime, as its own session) or over a RuntimeClient. */
 export function toolContext(runtime: InProcessRuntime | RuntimeEndpoint, options: ToolContextOptions = {}): ToolContext {
-  const owned = "handle" in runtime ? inProcess(runtime) : null;
+  const owned = "aside" in runtime ? inProcess(runtime) : null;
   const endpoint: RuntimeEndpoint = owned ?? (runtime as RuntimeEndpoint);
   const listeners = new Set<(p: Pushed) => void>();
   let revision = 0;
@@ -181,11 +180,7 @@ function inProcess(runtime: InProcessRuntime): OwnedEndpoint {
   const listeners = new Set<(p: Pushed) => void>();
   const session = runtime.connect((p) => queueMicrotask(() => listeners.forEach((l) => l(p))));
   return {
-    request: async (req) => {
-      // An adapter made before `aside` was: it converts nothing, and a mesh file goes in as it is.
-      if (req.kind === "file.convert" && !runtime.aside) return { kind: "file.converted", ok: true, kept: true };
-      return (await runtime.aside?.(req, session)) ?? runtime.request?.(req, session) ?? runtime.handle(req, session);
-    },
+    request: async (req) => (await runtime.aside(req, session)) ?? runtime.request(req, session),
     onPush(listen) {
       listeners.add(listen);
       return () => void listeners.delete(listen);

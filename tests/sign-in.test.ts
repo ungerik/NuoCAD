@@ -347,6 +347,7 @@ describe("keeping a sign-in", () => {
   it("in the desktop edition, keeps it in the keychain and has the main process sign in and renew", async () => {
     const saved: (string | null)[] = [];
     const cloud = {
+      googleDrive: false,
       signIn: async (_p: string, onCode?: (c: string) => void) => (onCode?.("AAAA-BBBB"), { ok: true, tokens: { accessToken: "ghu_1", expiresAt: Date.now() - 1, refreshToken: "ghr_1" } }),
       cancel: () => undefined,
       refresh: async () => ({ ok: true, tokens: { accessToken: "ghu_2", expiresAt: Date.now() + HOUR, refreshToken: "ghr_2" } }),

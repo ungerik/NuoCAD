@@ -209,13 +209,6 @@ describe("an imported mesh's materials", () => {
 });
 
 describe("an agent's import of a file by its path", () => {
-  // Another program's adapter to the runtime may be older than conversions are (docs/library.md): it reads what it did.
-  it("takes a mesh file as it is through an adapter that converts nothing", async () => {
-    const rt = await loadCadRuntime();
-    const ctx = toolContext({ handle: (r, s) => rt.handle(r, s), connect: (p) => rt.connect(p), disconnect: (s) => rt.disconnect(s) });
-    expect(await ctx.request({ kind: "file.convert", name: "block.glb", bytes: painted() })).toMatchObject({ ok: true, kept: true });
-  });
-
   it("converts it with the files beside it, inside the folder served and no farther, and notes where it came from", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-paint-"));
     cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));
